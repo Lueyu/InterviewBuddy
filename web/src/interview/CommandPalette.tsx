@@ -251,7 +251,7 @@ export default function CommandPalette({
         icon: "plus",
         title: english ? "New chat" : "新建对话",
         meta: english ? "Chat workspace" : "聊天工作台",
-        keywords: "新建对话 new chat conversation start 聊天 对话",
+        keywords: "新建对话 伴学对话 new chat conversation start 聊天 对话",
         run: () => navigate("/chat?new=1"),
       },
       {
@@ -269,6 +269,14 @@ export default function CommandPalette({
         meta: english ? "Session memory" : "会话记忆",
         keywords: "打开记忆审核 open memory review 记忆 审核",
         run: () => onOpenMemory(),
+      },
+      {
+        id: "cmd-hub-library",
+        icon: "book",
+        title: english ? "Open Library & Question Bank" : "资料库与题库",
+        meta: english ? "Library" : "资料库与题库",
+        keywords: "资料库与题库 题库与资料 资料库 题库 错题本 笔记 播客 library bank materials wrongbook notes podcasts",
+        ...destination("/library"),
       },
       {
         id: "cmd-hub-exam",

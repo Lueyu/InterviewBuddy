@@ -2454,6 +2454,10 @@
     display: contents;
   }
 
+  .ia-minimal-more-wrap {
+    margin-inline-start: 0;
+  }
+
   .ia-chat .ia-minimal-reply-actions :is(button.ia-minimal-action-btn, .ia-chat-note > button, .ia-chat-note > a) {
     min-height: 38px;
     padding-inline: 5px;

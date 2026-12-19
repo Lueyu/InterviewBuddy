@@ -310,6 +310,7 @@ export function CodeEditor({
         indentUnit.of("    "),
         bracketMatching(),
         closeBrackets(),
+        EditorView.lineWrapping,
         obsidianTheme,
         syntaxHighlighting(obsidianSyntax),
         langCompartment.current.of(languageExtension(languageRef.current)),
