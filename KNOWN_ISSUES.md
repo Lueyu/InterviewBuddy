@@ -326,11 +326,11 @@
 - **为什么是问题**：你的持久队列（租约 + fencing + 幂等重放）是全项目最硬核的分布式工程亮点，但本地文件 Outbox 留下了"单机耦合"破绽，面试官追问容器无状态扩缩容时会卡壳。
 - **目标方案**：已完成并合入 `dev`。
 
-### F2. 三套后台任务队列各自实现，缺统一抽象与多 Worker 竞争消费验证 `P2` `OPEN`
-- **现状**：评分（`assessment_jobs`）、项目分析（`project_jobs`）、播客（`podcast_jobs`）维护三套相似租约代码，且全局 advisory lock 限制单并发。
-- **代码**：`server/app/domains/assessment/jobs.py`；`server/app/domains/project/jobs.py`；`server/app/domains/podcast/jobs.py`。ADR 见 `docs/adr/0001`。
-- **为什么是问题**：架构理由清晰（单租户控成本防打爆上游），不急于大重构合并三套代码，放冻结池准备扩展话术（按 `workspace_id % N` 分片锁或 `FOR UPDATE SKIP LOCKED`）即可。
-- **目标方案**：冲刺期不重构存量三队列；面试讲清 `SKIP LOCKED + fencing token` 水平扩展路径。
+### F2. 三套后台任务队列统一 `FOR UPDATE SKIP LOCKED` 抽象、可配置并发上限与多 Worker 竞争消费验证 `P2` `DONE`
+- **现状（已闭环，2026-12-20）**：在 `server/app/platform/runtime/job_queue.py` 抽取统一任务队列与租约围栏原语（`PoolSlotSpec`、`ConcurrencyPolicy`、`acquire_claim_admission`、`skip_locked_candidates`、`claimable_step_predicate`、`grant_fenced_lease` / `renew_fenced_lease` / `release_fenced_lease` / `revoke_fenced_lease`），统一改造评分（`assessment/jobs.py`）、项目分析（`project/jobs.py`）与播客（`podcast/jobs.py`）三条队列：① 认领查询全部走 PostgreSQL `FOR UPDATE [OF ...] SKIP LOCKED` 消除锁等待与重复认领；② 用亚毫秒级事务内准入检查替代长持有全局锁，在 `server/app/config.py` 提供可配置 `WORKER_MAX_CONCURRENCY`（2C2G 默认 `1`，可水平扩至 `N > 1`）与 `WORKER_WORKSPACE_MAX_CONCURRENCY`（按租户隔离嘈杂邻居），心跳/完成/失败/模型 RPC 全程不持准入锁；③ 配套 `server/migrations/20261220_pg18_hot_query_composite_indexes.sql` 的 `O(active)` 部分队列索引（`ix_assessment_scoring_steps_queue` `32 kB`、`ix_project_analysis_steps_queue` `16 kB`、`ix_project_analysis_steps_ws_active_lease` `16 kB`），将 Worker 轮询活跃计数从 `Seq Scan`（`190` 块 / `0.305ms`）压至 `Index Only Scan`（`2` 块 / `0.008ms`，`38.1x`）；④ 在隔离 PG18.6 上通过 `server/tests/test_f2_skip_locked_workers.py` 7/7 并发验证（4 并发评分/项目/播客 Worker 零重复精确一次、全局/工作区并发上限实测、过期租约与旧 `fencing_token` 崩溃恢复围栏）及 127/127 存量 Worker/Job 回归全绿。
+- **代码**：`server/app/platform/runtime/job_queue.py`；`server/app/config.py`；`server/app/domains/assessment/jobs.py`；`server/app/domains/project/jobs.py`；`server/app/domains/podcast/jobs.py`；`server/migrations/20261220_pg18_hot_query_composite_indexes.sql`；`docs/adr/0025-unified-skip-locked-job-queue.md`（取代 `docs/adr/0001-global-single-worker-concurrency.md`）；`server/tests/test_f2_skip_locked_workers.py`。
+- **为什么是问题**：已闭环；单机默认 `1` 并发控成本与多 Worker 水平扩展均通过同一套 `SKIP LOCKED + fencing_token` 底座原生支持。
+- **目标方案**：已完成，保持 `ADR-0025` 契约与 PG18 并发竞争回归门禁不变。
 
 ### F3. 零豁免全量 CI 门禁与跨平台隔离测试闭环 `P0` `DONE`
 - **现状（已闭环）**：PR #50（`4cbb877`）已合入 `dev` 并全绿通过 GitHub Actions 四个门禁作业（`backend` 在 `ubuntu-24.04` 零 `--ignore` 全量跑通 2,002 项隔离测试、`frontend` 单测/类型检查/构建、`lint-baseline` 统计摘要、`gate-contract` 11 项安全与 PG16/`age v1.3.2` 契约自检），同时将 `server/tests/study_chat_crash_probe.py` 对齐第 1 波 G6/H1/H2/E2 安全与计费闸门。
@@ -428,11 +428,11 @@
 - **目标方案**：保持单语句原子快照读取与现有写入保护不变。
 
 
-### G10. Windows STARTTLS测试曾挂起，尚未稳定复现 `P2` `OPEN`
-- **现状**：一次整波完整运行在`test_loopback_smtp[starttls-accepted-None]`停滞，进程和数据库诊断后只终止本轮pytest，保留部分日志及非零退出。独立旧8场景与12次STARTTLS重复随后均通过，尚未稳定复现。SMTP测试、证书和合成配置函数与本轮起点的AST相同；同文件其他模型传输夹具曾修改，不声称全文件未变。
-- **代码**：`server/tests/test_feedback_delivery.py:234`及Python3.12的异步服务器关闭流程。
-- **为什么是问题**：测试若无限等待，无法区分业务失败、TLS关闭和服务器连接清理。当前只确认挂起及所处测试；服务器等待未脱离连接是主要假设，尚未捕获实际回调异常或等待链，不能直接断言生产发送有故障。后续全量通过也不表示此偶发风险已修好。
-- **目标方案**：保留实时节点日志和限定该夹具的阶段/计数/等待链观测；复现后再依据证据选择夹具生命周期修正或受控运行时方案。外层期限只保留失败并防止无限等待，不跳过测试、不吞掉关闭错误、不更改生产SMTP期限或UNKNOWN分类。此项在批准16项之外保持OPEN。
+### G10. Windows STARTTLS 回环测试挂起根因定位与夹具生命周期闭环 `P2` `DONE`
+- **现状（已闭环，2026-12-20）**：精准定位根因为 Python 3.12+ `asyncio.Server.wait_closed()` 会一直等待 `_active_count == 0`，而 `Server.close()` 仅关闭监听套接字；当 `smtplib.SMTP.close()` 未发送 TLS `close_notify` 直接断开 STARTTLS/SSL 连接时，Windows IOCP 要么在 `writer.wait_closed()` 抛出 `ConnectionResetError`，要么让 `SSLProtocol` 卡在默认 30s `ssl_shutdown_timeout`（或滞留连接未 detach 导致 `_active_count > 0` 永久挂起）。在 `server/tests/test_feedback_delivery.py` 落地 `_managed_loopback_server` + `_TrackedConnection` + `_abort_connection_transports` + `_transport_wait_chain` 生命周期与等待链诊断夹具：统一登记全部 accepted transport 与 handler task、设置 `ssl_shutdown_timeout=1.0`、在优雅排空窗口后强制 abort 卡死 transport（同时覆盖 TLS 包装层与底层 raw socket 以触发 `Server._detach`），并在仍未收敛时输出结构化状态/栈链诊断；新增确定性复现用例 `test_starttls_server_shutdown_detaches_lingering_client_without_hanging`（未跳过测试、未吞业务错误、未改生产 SMTP 期限或 `UNKNOWN` 分类）。全量 `test_feedback_delivery.py` 39/39 通过，且 Windows Python 3.12.10 连续 50/50 轮 STARTTLS + SSL 压力循环零挂起全绿（总耗时 `411.27s`）。
+- **代码**：`server/tests/test_feedback_delivery.py`。
+- **为什么是问题**：已闭环；彻底消除 Windows Python 3.12+ 下 STARTTLS 回环测试的偶发无限挂起，并保留完整等待链排障可观测性。
+- **目标方案**：保持 `_managed_loopback_server` 确定性清理与滞留客户端回归测试不变。
 
 ### G11. Prometheus `/metrics` 独立 Worker 进程跨进程 LLM 指标聚合与权限收口（补齐 `G2` 盲区） `P1` `DONE`
 - **现状（已闭环）**：在 `server/app/ai/telemetry/metrics.py` 落地兼顾 Windows 本地与无状态容器的共享 PostgreSQL 跨进程聚合器，新增 `WORKER_LLM_DURATION_MS_SUM`、`WORKER_LLM_TTFT_MS_SUM`、`WORKER_LLM_TTFT_COUNT` 等 7 项 `careerpilot_worker_llm_*` 指标并在 Worker rollup 启用时保证 Web 计数零重复；`server/app/entrypoints/workers/project_worker/loop.py` 在每类任务后/周期/停机均实时 flush；`/metrics` 升级 `require_developer_or_owner` + `Cache-Control: no-store`。真实双 OS 进程实测（`worker_pid != api_pid`，隔离 PG16，`docs/benchmarks/g11-multiprocess-metrics-20261207.json`）：7 项 `careerpilot_worker_llm_*` 全部非零、`zero_web_llm_double_count: true`，8 态鉴权/吊销矩阵（匿名 401、普通用户 403、Owner/Dev 200、吊销令牌 403 `DEV_TOKEN_REVOKED` / 吊销 Cookie 401）全绿。
@@ -756,7 +756,7 @@
 | 轨道 | 项 | 内容 | 依赖 |
 |---|---|---|---|
 | 9-A | **B5 + B6 + D7 + D8 + J4** | 已正式裁定 `ACCEPTED` 的五项取舍（策略在线自动激活熔断、确定性追问计划、当时暂缓本地代码沙箱与多模态输入，后续范围见 ADR 0019–0021、不做播客听感评测）——只维护 ADR 与面试话术，不写代码 | 0-C |
-| 9-B | **D2 + D3 + F2 + G7 + G8 + G9 + G10 + J1 + J2 + J3** | 低边际收益演进项（自由文本事后抽检、大样本题目难度/画像统计效度、SM-2 曲线、人工映射草稿、三队列合并、Alembic 迁移、观测表归档；原 `A5`、`E5` 已于 2026-12-19 闭环）——拿到满意 Offer 前全部冻结 | 8 波后按需 |
+| 9-B | **D2 + D3 + J1 + J2 + J3** | 低边际收益演进项（自由文本事后抽检、大样本题目难度/画像统计效度、SM-2 曲线、人工映射草稿；原 `A5`、`E5`、`G7`、`G8`、`G9` 已于 2026-12-19 闭环，`F2`、`G10` 已于 2026-12-20 闭环）——拿到满意 Offer 前全部冻结 | 8 波后按需 |
 | 9-C | **H6 + H7** | 通用 Web/SaaS 边角工程债（Python 锁文件、注册版会话轮换；原 `H5`、`I3` 已于 2026-12-19 闭环）——与 AI Agent 核心能力无关，冲刺期冻结 | 8 波后按需 |
 
 **门禁**：守住定力！任何想在冲刺期偷做第 9 波"简单体力活"逃避第 5–8 波硬核真化改造与实测的行为，一律视为战略违纪。

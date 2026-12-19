@@ -1,32 +1,38 @@
 """Durable grading claims. LLM work must happen after these transactions close."""
 import os
 import random
-from functools import lru_cache
 from copy import deepcopy
 from dataclasses import dataclass
+from datetime import datetime, timedelta
+from functools import lru_cache
 from uuid import uuid4
-from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import select, text
+from sqlalchemy import select
 
-from app.platform.i18n.core import message as localized_message
-from app.platform.i18n.core import request_language
-from app.models import AnalysisStep, Exam, ExamAnswer, ScoringRun, ScoringStep, Trace, Workspace
-from app.ai.telemetry.http_middleware import current_correlation_id, current_trace_id
 from app.ai.eval.rubric_contract import JUDGE_VERSION
+from app.ai.eval.rubric_judge import JUDGE_PROMPT_VERSION
+from app.ai.telemetry.http_middleware import current_correlation_id, current_trace_id
+from app.ai.telemetry.tracing import emit_event, finish_trace, start_trace
+from app.domains.assessment.runtime_cfg import runtime_config
 from app.domains.assessment.versions import digest, ensure_revision, question_snapshot
 from app.domains.bank.practice import is_bank_practice_snapshot
-from app.ai.eval.rubric_judge import JUDGE_PROMPT_VERSION
 from app.domains.project.runtime_cfg import model_fingerprint
-from app.domains.assessment.runtime_cfg import runtime_config
-from app.ai.telemetry.tracing import emit_event, finish_trace, start_trace
+from app.models import AnalysisStep, Exam, ExamAnswer, ScoringRun, ScoringStep, Trace, Workspace
+from app.platform.i18n.core import message as localized_message
+from app.platform.i18n.core import request_language
+from app.platform.runtime import job_queue as jq
 
 ACTIVE=('QUEUED','RUNNING','RETRY_WAIT')
 LOCAL_GRADING_IDLE = timedelta(minutes=2)
 LOCAL_RETRY_LIMIT = timedelta(minutes=10)
 TERMINAL=('COMPLETED','CANCELLED','FAILED','NEEDS_REVIEW')
 
-def now():return datetime.now(timezone.utc)
+_LLM_WORKER_POOL = (
+    jq.PoolSlotSpec(ScoringStep.status, ('RUNNING',), ScoringStep.lease_expires_at, ScoringRun.workspace_id, join_target=ScoringRun, join_on=ScoringStep.run_id == ScoringRun.id),
+    jq.PoolSlotSpec(AnalysisStep.status, ('RUNNING',), AnalysisStep.lease_expires_at, AnalysisStep.workspace_id),
+)
+
+def now():return jq.utcnow()
 
 
 @lru_cache(maxsize=1)
@@ -243,35 +249,34 @@ def interrupt_local_steps(pending, at):
             }]
         step.error_category = "LOCAL_GRADING_INTERRUPTED"
         step.error = message
-        step.status = "FAILED"
-        step.lease_owner = step.lease_expires_at = step.next_retry_at = None
-        step.updated_at = at
-        step.fencing_token += 1
+        jq.revoke_fenced_lease(step, status="FAILED", at=at, bump_fencing=True, clear_next_retry=True)
 
 
-async def claim_step(session, owner, lease_seconds=45, at=None, *, only_run_id: int | None = None, local_epoch: str | None = None):
-    at=at or now()
-    await session.execute(text('SELECT pg_advisory_xact_lock(20261117, 0)'))
-    if only_run_id is None:
-        for model in (ScoringStep,AnalysisStep):
-            if await session.scalar(select(model.id).where(model.status=='RUNNING',model.lease_expires_at>at).limit(1)):
-                await session.commit();return None
-    q = select(ScoringStep.id,ScoringRun.id).join(ScoringRun).where(
-        ScoringRun.status.in_(ACTIVE),ScoringStep.status.in_(('QUEUED','RETRY_WAIT','RUNNING')))
+async def claim_step(session, owner, lease_seconds=45, at=None, *, only_run_id: int | None = None, local_epoch: str | None = None, max_concurrency: int | None = None, workspace_max_concurrency: int | None = None):
+    at = at or now()
+    decision = None
+    if only_run_id is None or max_concurrency is not None or workspace_max_concurrency is not None:
+        policy = jq.resolve_concurrency_policy(max_concurrency=max_concurrency, workspace_max_concurrency=workspace_max_concurrency, pool_key=jq.POOL_KEY_LLM_WORKERS)
+        decision = await jq.acquire_claim_admission(session, _LLM_WORKER_POOL, at=at, policy=policy)
+        if not decision.admitted:
+            await session.commit(); return None
+    q = select(ScoringStep.id, ScoringRun.id).join(ScoringRun, ScoringStep.run_id == ScoringRun.id).where(
+        ScoringRun.status.in_(ACTIVE), jq.claimable_step_predicate(ScoringStep.status, ScoringStep.next_retry_at, ScoringStep.lease_expires_at, at=at))
     if only_run_id is not None:
         q = q.where(ScoringRun.id == only_run_id)
-    rows=(await session.execute(q.order_by(ScoringRun.id,ScoringStep.order_no))).all()
-    for step_id,run_id in rows:
-        run,exam=await lock_run(session,run_id,skip_locked=True)
-        if not run or run.status not in ACTIVE or exam.active_scoring_run_id!=run.id or \
-            exam.scoring_generation!=run.generation or exam.status in ('ABORTED','COMPLETED'):continue
+    if decision is not None and decision.saturated_workspaces:
+        q = q.where(ScoringRun.workspace_id.notin_(decision.saturated_workspaces))
+    rows = (await session.execute(jq.skip_locked_candidates(q.order_by(ScoringRun.id, ScoringStep.order_no), ScoringStep))).all()
+    for step_id, run_id in rows:
+        run, exam = await lock_run(session, run_id, skip_locked=True)
+        if not run or run.status not in ACTIVE or exam.active_scoring_run_id != run.id or \
+            exam.scoring_generation != run.generation or exam.status in ('ABORTED', 'COMPLETED'): continue
         if local_epoch is not None:
             # Multiple API processes may observe the same rescore. Serialize the
             # entire browser run and reject tasks left behind by a route switch.
             if only_run_id != run.id or not current_browser_run(run, local_epoch, owner):
                 break
-            if await session.scalar(select(ScoringStep.id).where(
-                ScoringStep.run_id == run.id, ScoringStep.status == 'RUNNING').limit(1)):
+            if await session.scalar(select(ScoringStep.id).where(ScoringStep.run_id == run.id, ScoringStep.status == 'RUNNING').limit(1)):
                 break
             # Pre-upgrade runs have no reservation. Retain their first owner even
             # between steps and during provider backoff, when step leases are clear.
@@ -279,65 +284,56 @@ async def claim_step(session, owner, lease_seconds=45, at=None, *, only_run_id: 
                 run.meta = {**run.meta, 'local_grading_owner': owner}
         if only_run_id is None and (run.meta or {}).get('ephemeral_local_byok'):
             continue
-        step=await session.scalar(select(ScoringStep).where(ScoringStep.id==step_id,ScoringStep.run_id==run.id)
-            .with_for_update(skip_locked=True).execution_options(populate_existing=True))
-        if not step or step.status not in ('QUEUED','RETRY_WAIT','RUNNING') or step.next_retry_at and step.next_retry_at>at:continue
-        if step.status=='RUNNING':
-            # Heartbeats do not take the global dispatch lock. Recheck after
+        step = await session.scalar(select(ScoringStep).where(ScoringStep.id == step_id, ScoringStep.run_id == run.id).with_for_update(skip_locked=True).execution_options(populate_existing=True))
+        if not step or step.status not in ('QUEUED', 'RETRY_WAIT', 'RUNNING') or (step.next_retry_at and step.next_retry_at > at): continue
+        if step.status == 'RUNNING':
+            # Heartbeats do not take the claim admission lock. Recheck after
             # acquiring the row, since a renewal may have committed after scan.
-            if step.lease_expires_at and step.lease_expires_at>at:continue
-            step.retry_count+=1
-            step.attempts=[*step.attempts,{'attempt':step.attempt_count,'outcome':'OUTCOME_UNKNOWN',
-                'at':at.isoformat(),'reason':'lease_expired; provider billing may have occurred'}]
-            if step.retry_count>=3:
-                step.status='FAILED';step.error_category='WORKER_LOST';step.error='本题连续失去后台任务，已停止自动接管';continue
-        step.attempt_count+=1;step.fencing_token+=1
-        step.status='RUNNING';step.lease_owner=owner;step.lease_expires_at=at+timedelta(seconds=lease_seconds)
-        step.next_retry_at=None;step.updated_at=at;run.status='RUNNING';run.updated_at=at
-        run_meta=run.meta or {}
-        claim=Claim(step.id,run.id,run.exam_id,run.workspace_id,run.generation,owner,step.fencing_token,step.input_hash,deepcopy(step.input_json),
-                    run_meta.get('correlation_id') or '',run_meta.get('trace_id') or '')
-        await session.commit();return claim
-    await session.commit();return None
+            if not jq.is_lease_expired(step.lease_expires_at, at): continue
+            step.retry_count += 1
+            step.attempts = [*step.attempts, {'attempt': step.attempt_count, 'outcome': 'OUTCOME_UNKNOWN',
+                'at': at.isoformat(), 'reason': 'lease_expired; provider billing may have occurred'}]
+            if step.retry_count >= 3:
+                step.error_category = 'WORKER_LOST'; step.error = '本题连续失去后台任务，已停止自动接管'
+                jq.revoke_fenced_lease(step, status='FAILED', at=at, bump_fencing=True, clear_next_retry=True); continue
+        fencing_token = jq.grant_fenced_lease(step, owner=owner, lease_seconds=lease_seconds, at=at)
+        run.status = 'RUNNING'; run.updated_at = at
+        run_meta = run.meta or {}
+        claim = Claim(step.id, run.id, run.exam_id, run.workspace_id, run.generation, owner, fencing_token,
+                      step.input_hash, deepcopy(step.input_json), run_meta.get('correlation_id') or '', run_meta.get('trace_id') or '')
+        await session.commit(); return claim
+    await session.commit(); return None
 
 
 async def owned(session, claim, at=None):
-    run,exam=await lock_run(session,claim.run_id)
-    if not run:return None,None
-    step=await session.scalar(select(ScoringStep).where(ScoringStep.id==claim.step_id).with_for_update().execution_options(populate_existing=True))
-    at=at or now()
-    if not run or not step or run.status not in ACTIVE or step.status!='RUNNING' or \
-        step.lease_owner!=claim.owner or step.fencing_token!=claim.fencing_token or \
-        not step.lease_expires_at or step.lease_expires_at<=at or run.generation!=claim.generation:
-        return None,None
-    if run.workspace_id!=claim.workspace_id or run.exam_id!=claim.exam_id or step.run_id!=run.id or step.input_hash!=claim.input_hash:
-        return None,None
-    if not exam or exam.active_scoring_run_id!=run.id or exam.scoring_generation!=run.generation or exam.status in ('ABORTED','COMPLETED'):
-        return None,None
-    return step,run
+    run, exam = await lock_run(session, claim.run_id)
+    if not run: return None, None
+    step = await session.scalar(select(ScoringStep).where(ScoringStep.id == claim.step_id).with_for_update().execution_options(populate_existing=True))
+    at = at or now()
+    if run.status not in ACTIVE or run.generation != claim.generation or not jq.is_fenced_lease_owned(step, owner=claim.owner, fencing_token=claim.fencing_token, at=at):
+        return None, None
+    if run.workspace_id != claim.workspace_id or run.exam_id != claim.exam_id or step.run_id != run.id or step.input_hash != claim.input_hash:
+        return None, None
+    if not exam or exam.active_scoring_run_id != run.id or exam.scoring_generation != run.generation or exam.status in ('ABORTED', 'COMPLETED'):
+        return None, None
+    return step, run
 
 
-async def heartbeat(session,claim,lease_seconds=45):
-    step,run=await owned(session,claim)
-    if not step:await session.commit();return False
-    step.lease_expires_at=now()+timedelta(seconds=lease_seconds)
-    await session.commit();return True
+async def heartbeat(session, claim, lease_seconds=45, at=None):
+    ts = at or now()
+    step, _run = await owned(session, claim, at=ts)
+    if not step or not jq.renew_fenced_lease(step, owner=claim.owner, fencing_token=claim.fencing_token, lease_seconds=lease_seconds, at=ts):
+        await session.commit(); return False
+    await session.commit(); return True
 
 
-async def release_step(session,claim):
+async def release_step(session, claim, at=None):
     """Voluntarily release a claimed scoring step before external RPC dispatch on shutdown."""
-    step,run=await owned(session,claim)
-    if not step:
-        await session.commit()
-        return False
-    step.status='QUEUED'
-    step.lease_owner=None
-    step.lease_expires_at=None
-    step.next_retry_at=None
-    step.attempt_count=max(0,step.attempt_count-1)
-    step.updated_at=now()
-    await session.commit()
-    return True
+    ts = at or now()
+    step, _run = await owned(session, claim, at=ts)
+    if not step or not jq.release_fenced_lease(step, owner=claim.owner, fencing_token=claim.fencing_token, at=ts):
+        await session.commit(); return False
+    await session.commit(); return True
 
 
 def public_result(result):
@@ -368,11 +364,11 @@ async def complete_step(session,claim,result,*,outbox_identity=None):
     step,run=await owned(session,claim)
     if not step:await session.commit();return False
     completed_at=now()
-    step.result_json=public_result(result);step.status='SUCCEEDED';step.error=None;step.error_category=None
+    step.result_json=public_result(result);step.error=None;step.error_category=None
     record=attempt_record(step,result,'SUCCEEDED')
     if outbox_identity is not None:record['outbox_identity']=outbox_identity
     step.attempts=[*step.attempts,record]
-    step.lease_owner=None;step.lease_expires_at=None;step.updated_at=completed_at;run.updated_at=completed_at
+    jq.clear_fenced_lease(step,status='SUCCEEDED',at=completed_at);run.updated_at=completed_at
     await session.execute(
         update(AssessmentStepOutbox)
         .where(
@@ -408,9 +404,10 @@ async def fail_step(session,claim,error):
         retry = False
         step.status = "FAILED"
         safe_message = step.error = "服务方要求的等待时间过长，本次浏览器评分已停止。请稍后手动重试。"
-    step.next_retry_at=now()+timedelta(seconds=delay) if retry else None
-    step.lease_owner=None;step.lease_expires_at=None;step.updated_at=now()
-    run.error_category=category;run.error=safe_message;run.updated_at=now()
+    ts = now()
+    step.next_retry_at = ts + timedelta(seconds=delay) if retry else None
+    jq.clear_fenced_lease(step, status='RETRY_WAIT' if retry else 'FAILED', at=ts)
+    run.error_category=category;run.error=safe_message;run.updated_at=ts
     if run.mode in ('OFFICIAL', 'PRACTICE'):
         answer=await session.scalar(select(ExamAnswer).where(ExamAnswer.exam_question_id==step.exam_question_id))
         answer.points=None;answer.verdict='SCORING_FAILED';answer.judge_version=None
@@ -485,10 +482,8 @@ async def resume(session,ws,exam):
             retry['prior_input_hash'] = step.input_hash
             step.input_hash = digest({'input':step.input_json,'judge':JUDGE_VERSION,'model':run.model_fingerprint})
         step.attempts=[*step.attempts, retry]
-        step.status='QUEUED';step.next_retry_at=None;step.retry_count=0;step.repair_count=0
-        step.error = step.error_category = None
-        step.updated_at = now()
-        step.fencing_token+=1;step.lease_owner=None;step.lease_expires_at=None
+        step.retry_count=0;step.repair_count=0;step.error=step.error_category=None
+        jq.revoke_fenced_lease(step,status='QUEUED',at=now(),bump_fencing=True,clear_next_retry=True)
     run.status='QUEUED';run.error=None;run.error_category=None;run.updated_at=now()
     meta_updates=execution
     if corr_id := current_correlation_id():
@@ -518,7 +513,7 @@ async def cancel(session,ws,exam):
         if step.status=='SUCCEEDED':continue
         if step.status=='RUNNING':
             step.attempts=[*step.attempts,{'attempt':step.attempt_count,'outcome':'OUTCOME_UNKNOWN','at':now().isoformat(),'reason':'cancelled while provider may still be processing'}]
-        step.status='CANCELLED';step.fencing_token+=1;step.lease_owner=None;step.lease_expires_at=None;step.next_retry_at=None
+        jq.revoke_fenced_lease(step,status='CANCELLED',at=now(),bump_fencing=True,clear_next_retry=True)
     run.status='CANCELLED';run.updated_at=now();exam.status='ABORTED';exam.score=None;exam.gained_points=None
     if run.trace_id:
         trace = await session.get(Trace, run.trace_id)

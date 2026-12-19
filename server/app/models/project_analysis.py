@@ -1,7 +1,7 @@
 """Immutable, versioned repository understanding; never a competency record."""
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, func
+from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint, desc, func, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -10,7 +10,16 @@ from app.db import Base
 
 class ProjectAnalysis(Base):
     __tablename__ = 'project_analyses'
-    __table_args__ = (UniqueConstraint('workspace_id', 'request_key', name='uq_project_analysis_request'),)
+    __table_args__ = (
+        UniqueConstraint('workspace_id', 'request_key', name='uq_project_analysis_request'),
+        Index(
+            'ix_project_analyses_active',
+            'status',
+            'id',
+            postgresql_where=text("status IN ('QUEUED', 'RUNNING', 'RETRY_WAIT', 'BLOCKED')"),
+        ),
+        Index('ix_project_analyses_ws_project_id', 'workspace_id', 'project_id', desc('id')),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     project_id: Mapped[int] = mapped_column(ForeignKey('projects.id', ondelete='CASCADE'), index=True)
@@ -43,7 +52,24 @@ class ProjectAnalysis(Base):
 
 class AnalysisStep(Base):
     __tablename__ = 'project_analysis_steps'
-    __table_args__ = (UniqueConstraint('run_id', 'step_key', name='uq_project_step_key'),)
+    __table_args__ = (
+        UniqueConstraint('run_id', 'step_key', name='uq_project_step_key'),
+        Index(
+            'ix_project_analysis_steps_queue',
+            'status',
+            'lease_expires_at',
+            'next_retry_at',
+            'id',
+            postgresql_where=text("status IN ('QUEUED', 'RETRY_WAIT', 'RUNNING')"),
+        ),
+        Index(
+            'ix_project_analysis_steps_ws_active_lease',
+            'workspace_id',
+            'status',
+            'lease_expires_at',
+            postgresql_where=text("status = 'RUNNING'"),
+        ),
+    )
     id: Mapped[int] = mapped_column(primary_key=True)
     run_id: Mapped[int] = mapped_column(ForeignKey('project_analyses.id', ondelete='CASCADE'), index=True)
     workspace_id: Mapped[int] = mapped_column(ForeignKey('workspaces.id', ondelete='CASCADE'), index=True)

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-from sqlalchemy import func, select, text
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domains.project import jobs as project_jobs
@@ -248,11 +248,12 @@ async def upsert_scanned_project_and_memories(
 
 async def archive_project(session: AsyncSession, workspace_id: int, project_id: int) -> bool:
     """Use the same memory and lease fences for user archive and import undo."""
-    await session.execute(text("SELECT pg_advisory_xact_lock(20261117, 0)"))
+    from app.platform.runtime.job_queue import revoke_fenced_lease, utcnow
+
     await lock_project_memories(session, workspace_id)
     project = await session.scalar(select(Project).where(
         Project.id == project_id, Project.workspace_id == workspace_id, Project.archived_at.is_(None),
-    ))
+    ).with_for_update())
     if project is None:
         return False
     memories = await session.scalars(select(MemoryItem).where(
@@ -263,20 +264,20 @@ async def archive_project(session: AsyncSession, workspace_id: int, project_id: 
             memory.status = MemoryItem.STATUS_SUPERSEDED
         memory.revision += 1
         memory.meta = {**(memory.meta or {}), "project_deleted": True}
-    project.archived_at = datetime.now(timezone.utc)
+    ts = utcnow()
+    project.archived_at = ts
     project.pending_update = None
     runs = await session.scalars(select(ProjectAnalysis).where(
         ProjectAnalysis.project_id == project_id, ProjectAnalysis.status.in_(project_jobs.OPEN),
-    ).with_for_update())
+    ).order_by(ProjectAnalysis.id).with_for_update())
     for run in runs:
         run.status = "CANCELLED"
+        run.updated_at = ts
         steps = await session.scalars(select(AnalysisStep).where(
             AnalysisStep.run_id == run.id, AnalysisStep.status != "SUCCEEDED",
-        ))
+        ).order_by(AnalysisStep.id).with_for_update())
         for step in steps:
-            step.status = "CANCELLED"
-            step.fencing_token += 1
-            step.lease_owner = step.lease_expires_at = None
+            revoke_fenced_lease(step, status="CANCELLED", at=ts, bump_fencing=True, clear_next_retry=True)
     from app.ai.rag.knowledge_indexer import delete_knowledge_document_index
     from app.models import KnowledgeDocument
 

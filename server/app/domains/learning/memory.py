@@ -5,10 +5,10 @@ from uuid import uuid4
 
 from sqlalchemy import select
 
-from app.platform.i18n.core import message as localized_message
+from app.ai.telemetry.tracing import emit_event
 from app.models import EvolutionCandidate, Exam, MemoryItem, ScoringRun, ScoringStep, Workspace
 from app.models.learning_feedback import LearningActivity, LearningGoal, LearningSubmission
-from app.ai.telemetry.tracing import emit_event
+from app.platform.i18n.core import message as localized_message
 
 LEARNING_TYPES = ('LearningObservation', 'LearningPreference')
 
@@ -26,11 +26,14 @@ def memory_view(row):
         'scope_note': '确认只表示接受这段描述，不代表模型测评已经校准或整个能力域已经掌握。'}
 
 
-async def attach_learning_context(session, goal):
-    await session.flush()
-    rows = (await session.scalars(select(MemoryItem).where(MemoryItem.workspace_id == goal.workspace_id,
-        MemoryItem.mtype.in_(LEARNING_TYPES), MemoryItem.status == 'ACTIVE', MemoryItem.freshness == 'CURRENT',
-        MemoryItem.confirmed_at.is_not(None)).order_by(MemoryItem.id.desc()).limit(100))).all()
+async def attach_learning_context(session, goal, *, preloaded_rows=None):
+    if preloaded_rows is None:
+        await session.flush()
+        rows = (await session.scalars(select(MemoryItem).where(MemoryItem.workspace_id == goal.workspace_id,
+            MemoryItem.mtype.in_(LEARNING_TYPES), MemoryItem.status == 'ACTIVE', MemoryItem.freshness == 'CURRENT',
+            MemoryItem.confirmed_at.is_not(None)).order_by(MemoryItem.id.desc()).limit(100))).all()
+    else:
+        rows = preloaded_rows
     candidates = [row for row in rows if eligible_learning(row)
                   and set((row.meta or {}).get('skill_ids', [])).intersection(goal.skill_ids)]
     if len(candidates) > 1:
@@ -87,8 +90,14 @@ async def cancel_pending_feedback(session, goal, reason):
         LearningSubmission.scoring_run_id == ScoringRun.id).where(LearningSubmission.workspace_id == goal.workspace_id,
         LearningSubmission.goal_id == goal.id, ScoringRun.mode == 'PRACTICE',
         ScoringRun.status.notin_(('COMPLETED','CANCELLED'))))).all()
+    exam_ids = [run.exam_id for _sub, run in pairs if run.exam_id is not None]
+    exams_by_id = (
+        {e.id: e for e in (await session.scalars(select(Exam).where(Exam.id.in_(exam_ids)))).all()}
+        if exam_ids
+        else {}
+    )
     for submission, run in pairs:
-        exam = await session.get(Exam, run.exam_id)
+        exam = exams_by_id.get(run.exam_id)
         if exam:
             await assessment_jobs.cancel(session, SimpleNamespace(id=goal.workspace_id), exam)
             submission.status = 'CANCELLED'
@@ -124,9 +133,14 @@ async def _propose_teaching_change(session, goal, activity, submission):
         LearningSubmission.workspace_id == goal.workspace_id, LearningSubmission.activity_id == activity.id,
         LearningSubmission.status == 'COMPLETED', LearningSubmission.id != submission.id)
         .order_by(LearningSubmission.id.desc()).limit(3))).all()
+    run_ids = [old.scoring_run_id for old in previous if old.scoring_run_id is not None]
+    steps_by_run: dict[int, ScoringStep] = {}
+    if run_ids:
+        for step in (await session.scalars(select(ScoringStep).where(ScoringStep.run_id.in_(run_ids)))).all():
+            steps_by_run.setdefault(step.run_id, step)
     repeated = False
     for old in previous:
-        step = await session.scalar(select(ScoringStep).where(ScoringStep.run_id == old.scoring_run_id))
+        step = steps_by_run.get(old.scoring_run_id)
         rows = (step.result_json or {}).get('criterion_scores', []) if step else []
         if rows and any(c.get('score', 0) < 3 for c in rows):
             repeated = True; break

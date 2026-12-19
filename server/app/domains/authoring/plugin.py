@@ -1,11 +1,10 @@
 """Declarative Creation Mode CapabilityPlugin (`AUTHORING_PLUGIN`: `skill`, `pack`, `profile_doc`) + live workspace overlays."""
 from __future__ import annotations
 
-from app.platform.runtime.product_boundary import frozen
-
 from pathlib import PurePosixPath
 from typing import Any
 
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.harness.contracts import CapabilityPlugin, OpSpec, PackContract, ResourceKind, SkillIndexEntry
@@ -31,7 +30,9 @@ from app.domains.authoring.validators import (
     validate_profile_doc_payload,
     validate_skill_markdown,
 )
-from app.platform.workspace.authored_store import AuthoredStore, get_authored_store
+from app.models import AuthoredDocument
+from app.platform.runtime.product_boundary import frozen
+from app.platform.workspace.authored_store import AuthoredDoc, AuthoredStore, DbDocumentStore, get_authored_store
 
 _WS_SKILL_OVERLAYS: dict[int, SkillIndexRegistry] = {}
 _WS_SKILL_CONTENTS: dict[tuple[int, str], str] = {}
@@ -90,32 +91,47 @@ def _remove_ws_pack_overlay(workspace_id: int, pack_id: str) -> None:
     _WS_PACK_FILES.pop((ws_id, pack_id), None)
 
 
+async def _batch_load_authored_docs(
+    session: AsyncSession | None, store: AuthoredStore, workspace_id: int, *, prefixes: tuple[str, ...] = ("",),
+) -> list[AuthoredDoc]:
+    """Fetch matching authored documents in 1 DB query (eliminates list_paths + N*get N+1)."""
+    if session is not None and isinstance(store, DbDocumentStore):
+        stmt = select(AuthoredDocument).where(AuthoredDocument.workspace_id == int(workspace_id))
+        non_empty = [p for p in prefixes if p]
+        if non_empty:
+            stmt = stmt.where(or_(*(AuthoredDocument.path.like(f"{p}%") for p in non_empty)))
+        rows = (await session.scalars(stmt.order_by(AuthoredDocument.path.asc()))).all()
+        return [AuthoredDoc(r.path, r.content, r.version, r.content_sha256, r.updated_at) for r in rows]
+    docs: list[AuthoredDoc] = []
+    for pfx in prefixes:
+        for path in await store.list_paths(workspace_id, prefix=pfx):
+            if (doc := await store.get(workspace_id, path)) is not None:
+                docs.append(doc)
+    return docs
+
+
 async def _hydrate_workspace_overlays(session: AsyncSession | None, workspace_id: int) -> None:
     try:
         store = get_authored_store(session)
     except ValueError:
         return
     ws_id = int(workspace_id)
-    skill_reg = get_workspace_skill_registry(ws_id)
-    for sp in await store.list_paths(ws_id, prefix="skills/"):
-        stem = PurePosixPath(sp).stem
-        if not sp.endswith(".md") or (skill_reg.get(stem) is not None and (ws_id, stem) in _WS_SKILL_CONTENTS):
-            continue
-        doc = await store.get(ws_id, sp)
-        if doc is None:
-            continue
-        try:
-            _norm, _s_name, entry = validate_skill_markdown(doc.content, expected_name=stem, file_path=sp, plugin_id=f"authored:ws-{ws_id}")
-            _upsert_ws_skill_overlay(ws_id, entry, doc.content)
-        except Exception:
-            continue
-
+    skill_reg, pack_reg = get_workspace_skill_registry(ws_id), get_workspace_pack_registry(ws_id)
     grouped: dict[str, dict[str, str]] = {}
-    for pp in await store.list_paths(ws_id, prefix="packs/"):
-        parts = pp.split("/")
-        if len(parts) >= 3 and (doc := await store.get(ws_id, pp)) is not None:
-            grouped.setdefault(parts[1], {})[pp] = doc.content
-    pack_reg = get_workspace_pack_registry(ws_id)
+    for doc in await _batch_load_authored_docs(session, store, ws_id, prefixes=("skills/", "packs/")):
+        if doc.path.startswith("skills/"):
+            stem = PurePosixPath(doc.path).stem
+            if not doc.path.endswith(".md") or (skill_reg.get(stem) is not None and (ws_id, stem) in _WS_SKILL_CONTENTS):
+                continue
+            try:
+                _norm, _s_name, entry = validate_skill_markdown(doc.content, expected_name=stem, file_path=doc.path, plugin_id=f"authored:ws-{ws_id}")
+                _upsert_ws_skill_overlay(ws_id, entry, doc.content)
+            except Exception:
+                continue
+        elif doc.path.startswith("packs/"):
+            parts = doc.path.split("/")
+            if len(parts) >= 3:
+                grouped.setdefault(parts[1], {})[doc.path] = doc.content
     for pid, files_map in grouped.items():
         if pack_reg.get_loaded(pid) is not None:
             continue
@@ -183,12 +199,9 @@ def resolve_workspace_authored_pack_contract(workspace_id: int, pack_id: str | N
     return pack_reg.get(pack_id) if pack_reg is not None else None
 
 
-async def _load_existing_pack_files(store: AuthoredStore, ws_id: int, pack_id: str) -> dict[str, str]:
-    out: dict[str, str] = {}
-    for p in await store.list_paths(ws_id, prefix=f"packs/{pack_id}/"):
-        if (doc := await store.get(ws_id, p)) is not None:
-            out[p] = doc.content
-    return out
+async def _load_existing_pack_files(store: AuthoredStore, ws_id: int, pack_id: str, session: AsyncSession | None = None) -> dict[str, str]:
+    docs = await _batch_load_authored_docs(session or getattr(store, "_session", None), store, ws_id, prefixes=(f"packs/{pack_id}/",))
+    return {doc.path: doc.content for doc in docs}
 
 
 async def prepare_skill_proposal(session: AsyncSession, ctx: Any, op_name: str, params: dict[str, Any]) -> dict[str, Any]:
@@ -383,16 +396,16 @@ async def undo_profile_doc_op(session: AsyncSession, ctx: Any, before: dict[str,
 async def list_authored_skills_res(session: AsyncSession, ctx: Any, filters: dict[str, Any] | None = None, limit: int = 20, **_kw: Any) -> list[dict[str, Any]]:
     ws_id, store, q = _ws_id(ctx), get_authored_store(session), str((filters or {}).get("query") or "").strip().lower()
     out: list[dict[str, Any]] = []
-    for path in await store.list_paths(ws_id, prefix="skills/"):
-        if not path.endswith(".md") or (doc := await store.get(ws_id, path)) is None:
+    for doc in await _batch_load_authored_docs(session, store, ws_id, prefixes=("skills/",)):
+        if not doc.path.endswith(".md"):
             continue
         try:
-            _n, s_name, entry = validate_skill_markdown(doc.content, file_path=path, plugin_id=f"authored:ws-{ws_id}")
+            _n, s_name, entry = validate_skill_markdown(doc.content, file_path=doc.path, plugin_id=f"authored:ws-{ws_id}")
         except AuthoringValidationError:
             continue
         if q and q not in s_name.lower() and q not in entry.description.lower() and q not in entry.title.lower():
             continue
-        out.append({"name": s_name, "file_path": path, "title": entry.title, "description": entry.description, "command": entry.command, "tags": list(entry.tags), "version": doc.version, "source": "authored"})
+        out.append({"name": s_name, "file_path": doc.path, "title": entry.title, "description": entry.description, "command": entry.command, "tags": list(entry.tags), "version": doc.version, "source": "authored"})
         if len(out) >= limit:
             break
     return out
@@ -409,20 +422,26 @@ async def get_authored_skill_res(session: AsyncSession, ctx: Any, resource_id: A
 
 async def list_authored_packs_res(session: AsyncSession, ctx: Any, filters: dict[str, Any] | None = None, limit: int = 20, **_kw: Any) -> list[dict[str, Any]]:
     ws_id, store, q = _ws_id(ctx), get_authored_store(session), str((filters or {}).get("query") or "").strip().lower()
+    docs = await _batch_load_authored_docs(session, store, ws_id, prefixes=("packs/",))
+    by_pack: dict[str, dict[str, AuthoredDoc]] = {}
+    for doc in docs:
+        parts = doc.path.split("/")
+        if len(parts) >= 3:
+            by_pack.setdefault(parts[1], {})[doc.path] = doc
     out: list[dict[str, Any]] = []
-    for path in await store.list_paths(ws_id, prefix="packs/"):
-        parts = path.split("/")
-        if not path.endswith("/pack.json") or len(parts) != 3 or (doc := await store.get(ws_id, path)) is None:
+    for pack_id, pack_docs in by_pack.items():
+        manifest_path = f"packs/{pack_id}/pack.json"
+        if (doc := pack_docs.get(manifest_path)) is None:
             continue
         try:
-            files_map = await _load_existing_pack_files(store, ws_id, parts[1])
-            pid, _s, _r, loaded = validate_pack_payload(pack_id=parts[1], files={k.split(f"packs/{parts[1]}/", 1)[1]: v for k, v in files_map.items()}, is_update=True)
+            files_map = {k.split(f"packs/{pack_id}/", 1)[1]: d.content for k, d in pack_docs.items()}
+            pid, _s, _r, loaded = validate_pack_payload(pack_id=pack_id, files=files_map, is_update=True)
         except AuthoringValidationError:
             continue
         m = loaded.manifest
         if q and q not in pid.lower() and q not in m.name_zh.lower() and q not in m.name_en.lower():
             continue
-        out.append({"id": pid, "file_path": path, "name_zh": m.name_zh, "name_en": m.name_en, "industry_key": m.industry_key, "pack_skills": list(m.pack_skills), "allowed_tools": list(m.allowed_tools), "version": doc.version, "source": "authored"})
+        out.append({"id": pid, "file_path": manifest_path, "name_zh": m.name_zh, "name_en": m.name_en, "industry_key": m.industry_key, "pack_skills": list(m.pack_skills), "allowed_tools": list(m.allowed_tools), "version": doc.version, "source": "authored"})
         if len(out) >= limit:
             break
     return out
@@ -436,7 +455,7 @@ async def get_authored_pack_res(session: AsyncSession, ctx: Any, resource_id: An
     store = get_authored_store(session)
     if (manifest_doc := await store.get(ws_id, f"packs/{pid}/pack.json")) is None:
         return None
-    files_map = await _load_existing_pack_files(store, ws_id, pid)
+    files_map = await _load_existing_pack_files(store, ws_id, pid, session=session)
     _pid, stored, _r, loaded = validate_pack_payload(pack_id=pid, files={k.split(f"packs/{pid}/", 1)[1]: v for k, v in files_map.items()}, is_update=True)
     m = loaded.manifest
     return {"id": pid, "file_path": f"packs/{pid}/pack.json", "name_zh": m.name_zh, "name_en": m.name_en, "industry_key": m.industry_key, "pack_skills": list(m.pack_skills), "allowed_tools": list(m.allowed_tools), "version": manifest_doc.version, "files": sorted(stored.keys()), "content": manifest_doc.content, "source": "authored"}
@@ -445,10 +464,10 @@ async def get_authored_pack_res(session: AsyncSession, ctx: Any, resource_id: An
 async def list_profile_docs_res(session: AsyncSession, ctx: Any, filters: dict[str, Any] | None = None, limit: int = 20, **_kw: Any) -> list[dict[str, Any]]:
     ws_id, store, prefix = _ws_id(ctx), get_authored_store(session), str((filters or {}).get("prefix") or "").strip()
     out: list[dict[str, Any]] = []
-    for path in await store.list_paths(ws_id, prefix=prefix):
-        if (not prefix and (path.startswith("skills/") or path.startswith("packs/"))) or (doc := await store.get(ws_id, path)) is None:
+    for doc in await _batch_load_authored_docs(session, store, ws_id, prefixes=(prefix,)):
+        if not prefix and (doc.path.startswith("skills/") or doc.path.startswith("packs/")):
             continue
-        out.append({"file_path": path, "version": doc.version, "content_sha256": doc.content_sha256, "content": doc.content})
+        out.append({"file_path": doc.path, "version": doc.version, "content_sha256": doc.content_sha256, "content": doc.content})
         if len(out) >= limit:
             break
     return out

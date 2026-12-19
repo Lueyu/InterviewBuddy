@@ -5,7 +5,7 @@ import sys
 import time
 from contextlib import asynccontextmanager
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from app.ai.llm.billing import BillingScope
@@ -151,21 +151,54 @@ async def _load_project_dossier_summary(
         projects = (await session.scalars(stmt.order_by(Project.id.desc()).limit(3))).all()
         if not projects:
             return None
+        analysis_ids = [
+            proj.latest_valid_analysis_id
+            for proj in projects
+            if getattr(proj, "latest_valid_analysis_id", None)
+        ]
+        analyses_by_id: dict[int, ProjectAnalysis] = {}
+        if analysis_ids:
+            analyses_by_id = {
+                row.id: row
+                for row in (
+                    await session.scalars(select(ProjectAnalysis).where(ProjectAnalysis.id.in_(analysis_ids)))
+                ).all()
+            }
+
+        project_ids = [proj.id for proj in projects]
+        ranked_findings = (
+            select(
+                ProjectFinding.id.label("finding_id"),
+                func.row_number()
+                .over(partition_by=ProjectFinding.project_id, order_by=ProjectFinding.id.desc())
+                .label("rn"),
+            )
+            .where(
+                ProjectFinding.project_id.in_(project_ids),
+                ProjectFinding.workspace_id == workspace_id,
+            )
+            .subquery()
+        )
+        finding_rows = (
+            await session.scalars(
+                select(ProjectFinding)
+                .join(ranked_findings, ProjectFinding.id == ranked_findings.c.finding_id)
+                .where(ranked_findings.c.rn <= 3)
+                .order_by(ProjectFinding.project_id, ProjectFinding.id.desc())
+            )
+        ).all()
+        findings_by_project: dict[int, list[ProjectFinding]] = {}
+        for f in finding_rows:
+            findings_by_project.setdefault(f.project_id, []).append(f)
+
         dossiers: list[dict] = []
         for proj in projects:
             analysis = (
-                await session.get(ProjectAnalysis, proj.latest_valid_analysis_id)
+                analyses_by_id.get(proj.latest_valid_analysis_id)
                 if getattr(proj, "latest_valid_analysis_id", None)
                 else None
             )
-            findings = (
-                await session.scalars(
-                    select(ProjectFinding)
-                    .where(ProjectFinding.project_id == proj.id, ProjectFinding.workspace_id == workspace_id)
-                    .order_by(ProjectFinding.id.desc())
-                    .limit(3)
-                )
-            ).all()
+            findings = findings_by_project.get(proj.id, [])
             report = analysis.report if (analysis and isinstance(analysis.report, dict)) else {}
             dossiers.append(
                 {

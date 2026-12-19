@@ -7,6 +7,7 @@ from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import defer
 
 from app.ai.telemetry.analytics.attribution import (
     _iso,
@@ -14,6 +15,7 @@ from app.ai.telemetry.analytics.attribution import (
     _window_start,
 )
 from app.models.system_diagnostic import SystemDiagnostic
+
 
 async def build_diagnostics_analytics(
     session: AsyncSession,
@@ -25,7 +27,11 @@ async def build_diagnostics_analytics(
 ) -> dict[str, Any]:
     """Compute funnel, top failing fields/repairs, model matrix, billing overruns & Zero-LLM auto insights."""
     cutoff = _window_start(days)
-    stmt = select(SystemDiagnostic).where(SystemDiagnostic.created_at >= cutoff)
+    stmt = (
+        select(SystemDiagnostic)
+        .options(defer(SystemDiagnostic.repro_payload))
+        .where(SystemDiagnostic.created_at >= cutoff)
+    )
     if not include_eval:
         stmt = stmt.where(SystemDiagnostic.is_eval.is_(False))
     if model and model.strip() and model.strip().lower() != "all":

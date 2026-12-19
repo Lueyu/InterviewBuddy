@@ -2,22 +2,55 @@
 import hashlib
 import json
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
 
 from sqlalchemy import select, text
 
-from app.platform.i18n.core import Locale, request_language
-from app.models import AnalysisStep, AppSetting, Project, ProjectAnalysis
 from app.ai.telemetry.error_fingerprint import record_project_failure_diagnostic as _emit_project_failure_diagnostic
 from app.ai.telemetry.http_middleware import current_correlation_id, current_trace_id
+from app.models import AnalysisStep, AppSetting, Project, ProjectAnalysis, ScoringRun, ScoringStep
+from app.platform.i18n.core import Locale, request_language
+from app.platform.runtime.job_queue import (
+    POOL_KEY_LLM_WORKERS,
+    PoolSlotSpec,
+    acquire_claim_admission,
+    claimable_step_predicate,
+    clear_fenced_lease,
+    grant_fenced_lease,
+    is_fenced_lease_owned,
+    is_lease_expired,
+    release_fenced_lease,
+    renew_fenced_lease,
+    resolve_concurrency_policy,
+    revoke_fenced_lease,
+    skip_locked_candidates,
+)
+from app.platform.runtime.job_queue import utcnow as _queue_utcnow
 
 ACTIVE = ('QUEUED', 'RUNNING', 'RETRY_WAIT')
 OPEN = ACTIVE + ('PAUSED_USER', 'PAUSED_BUDGET', 'BLOCKED', 'WAITING_WORKER')
 HANDOFF_KEY = 'project_worker_handoff'
 MODEL_STAGES = {'plan_modules', 'analyze_module', 'cross_module', 'explain_section', 'extract_candidates','analyze_change_impact'}
 
+_LLM_WORKER_POOL = (
+    PoolSlotSpec(
+        status_col=ScoringStep.status,
+        active_statuses=('RUNNING',),
+        lease_expires_col=ScoringStep.lease_expires_at,
+        workspace_col=ScoringRun.workspace_id,
+        join_target=ScoringRun,
+        join_on=ScoringStep.run_id == ScoringRun.id,
+    ),
+    PoolSlotSpec(
+        status_col=AnalysisStep.status,
+        active_statuses=('RUNNING',),
+        lease_expires_col=AnalysisStep.lease_expires_at,
+        workspace_col=AnalysisStep.workspace_id,
+    ),
+)
+
 def utcnow():
-    return datetime.now(timezone.utc)
+    return _queue_utcnow()
 
 def fingerprint(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=False, default=str).encode()).hexdigest()
@@ -122,79 +155,96 @@ async def ensure_steps(session, run, specs):
     await session.flush()
 
 
-async def claim_step(session, owner, lease_seconds=45, now=None):
-    now=now or utcnow()
-    # Serialise the very short claim decision, not provider execution. Global
-    # concurrency is deliberately one, including multiple Worker processes.
-    await session.execute(text('SELECT pg_advisory_xact_lock(20261117, 0)'))
-    from app.models import ScoringStep
-    scoring_live=await session.scalar(select(ScoringStep.id).where(ScoringStep.status=='RUNNING',
-        ScoringStep.lease_expires_at>now).limit(1))
-    if scoring_live:
+async def claim_step(
+    session,
+    owner,
+    lease_seconds=45,
+    now=None,
+    *,
+    max_concurrency: int | None = None,
+    workspace_max_concurrency: int | None = None,
+):
+    now = now or utcnow()
+    policy = resolve_concurrency_policy(
+        max_concurrency=max_concurrency,
+        workspace_max_concurrency=workspace_max_concurrency,
+        pool_key=POOL_KEY_LLM_WORKERS,
+    )
+    decision = await acquire_claim_admission(session, _LLM_WORKER_POOL, at=now, policy=policy)
+    if not decision.admitted:
         await session.commit()
         return None
-    live=await session.scalar(select(AnalysisStep.id).where(AnalysisStep.status=='RUNNING',
-        AnalysisStep.lease_expires_at>now).limit(1))
-    if live:
-        await session.commit()
-        return None
-    rows=(await session.execute(select(AnalysisStep,ProjectAnalysis).join(ProjectAnalysis,
-        AnalysisStep.run_id==ProjectAnalysis.id).join(Project,Project.id==AnalysisStep.project_id).where(
-        ProjectAnalysis.status.in_(ACTIVE),Project.archived_at.is_(None),
-        AnalysisStep.status.in_(('QUEUED','RETRY_WAIT','RUNNING'))).order_by(AnalysisStep.id)
-        .with_for_update(of=AnalysisStep,skip_locked=True))).all()
+    q = (
+        select(AnalysisStep, ProjectAnalysis)
+        .join(ProjectAnalysis, AnalysisStep.run_id == ProjectAnalysis.id)
+        .join(Project, Project.id == AnalysisStep.project_id)
+        .where(
+            ProjectAnalysis.status.in_(ACTIVE),
+            Project.archived_at.is_(None),
+            claimable_step_predicate(AnalysisStep.status, AnalysisStep.next_retry_at, AnalysisStep.lease_expires_at, at=now),
+        )
+    )
+    if decision.saturated_workspaces:
+        q = q.where(AnalysisStep.workspace_id.notin_(decision.saturated_workspaces))
+    rows = (await session.execute(skip_locked_candidates(q.order_by(AnalysisStep.id), ProjectAnalysis, AnalysisStep))).all()
     blocked_events: list[tuple[int, int, int, str, str, str, str, str | None, int]] = []
     seen_config_blocked: set[int] = set()
-    for step,run in rows:
-        if run.status=='BLOCKED' and (run.result_meta or {}).get('error_category')=='CONFIG_CHANGED' and run.id not in seen_config_blocked:
+    done_by_run: dict[int, set[str]] = {}
+    for step, run in rows:
+        if run.status == 'BLOCKED' and (run.result_meta or {}).get('error_category') == 'CONFIG_CHANGED' and run.id not in seen_config_blocked:
             seen_config_blocked.add(run.id)
             blocked_events.append((run.workspace_id, run.project_id, run.id, step.stage, step.step_key, 'CONFIG_CHANGED', run.error or '', (run.result_meta or {}).get('correlation_id'), step.retry_count))
         if run.status not in ACTIVE:
             continue
-        if step.next_retry_at and step.next_retry_at>now:
+        if step.next_retry_at and step.next_retry_at > now:
             continue
-        done=set((await session.scalars(select(AnalysisStep.step_key).where(
-            AnalysisStep.run_id==run.id,AnalysisStep.status=='SUCCEEDED'))).all())
+        done = done_by_run.get(run.id)
+        if done is None:
+            done = set((await session.scalars(select(AnalysisStep.step_key).where(
+                AnalysisStep.run_id == run.id, AnalysisStep.status == 'SUCCEEDED'))).all())
+            done_by_run[run.id] = done
         if not set(step.requires).issubset(done):
             continue
-        if step.status=='RUNNING':
-            step.retry_count+=1
-            step.attempts=[*(step.attempts or []),{'attempt':step.attempt_count,'outcome':'OUTCOME_UNKNOWN',
-                'at':now.isoformat(),'reason':'lease_expired; external billing cannot be guaranteed exactly once'}]
+        if step.status == 'RUNNING':
+            if not is_lease_expired(step.lease_expires_at, now):
+                continue
+            step.retry_count += 1
+            step.attempts = [*(step.attempts or []), {'attempt': step.attempt_count, 'outcome': 'OUTCOME_UNKNOWN',
+                'at': now.isoformat(), 'reason': 'lease_expired; external billing cannot be guaranteed exactly once'}]
             if step.uses_model:
-                step.status='BLOCKED';step.error_category='OUTCOME_UNKNOWN'
-                step.error='后台租约已过期，模型调用结果与费用未知；请检查后显式恢复。'
-                step.lease_owner=None;step.lease_expires_at=None;step.fencing_token+=1
-                run.status='BLOCKED';run.error=step.error;run.updated_at=now
+                step.error_category = 'OUTCOME_UNKNOWN'
+                step.error = '后台租约已过期，模型调用结果与费用未知；请检查后显式恢复。'
+                revoke_fenced_lease(step, status='BLOCKED', at=now, bump_fencing=True, clear_next_retry=True)
+                run.status = 'BLOCKED'; run.error = step.error; run.updated_at = now
                 blocked_events.append((run.workspace_id, run.project_id, run.id, step.stage, step.step_key, 'OUTCOME_UNKNOWN', step.error, (run.result_meta or {}).get('correlation_id'), step.retry_count))
                 continue
-            if step.retry_count>=3:
-                step.status='BLOCKED';step.error_category='WORKER_LOST'
-                step.error='本阶段连续丢失 Worker 租约；已停止自动接管，请检查 Worker 后恢复。'
-                step.lease_owner=None;step.lease_expires_at=None;step.fencing_token+=1
-                run.status='BLOCKED';run.error=step.error;run.updated_at=now
+            if step.retry_count >= 3:
+                step.error_category = 'WORKER_LOST'
+                step.error = '本阶段连续丢失 Worker 租约；已停止自动接管，请检查 Worker 后恢复。'
+                revoke_fenced_lease(step, status='BLOCKED', at=now, bump_fencing=True, clear_next_retry=True)
+                run.status = 'BLOCKED'; run.error = step.error; run.updated_at = now
                 blocked_events.append((run.workspace_id, run.project_id, run.id, step.stage, step.step_key, 'WORKER_LOST', step.error, (run.result_meta or {}).get('correlation_id'), step.retry_count))
                 continue
-        used=dict(run.usage or {})
+        used = dict(run.usage or {})
         call_limit = (run.budget or {}).get('max_model_calls')
-        if step.uses_model and call_limit is not None and used.get('model_calls',0)>=call_limit:
-            run.status='PAUSED_BUDGET'; run.error='已达到本次分析调用预算；已完成阶段保留。'
-            run.updated_at=now
+        if step.uses_model and call_limit is not None and used.get('model_calls', 0) >= call_limit:
+            run.status = 'PAUSED_BUDGET'; run.error = '已达到本次分析调用预算；已完成阶段保留。'
+            run.updated_at = now
             blocked_events.append((run.workspace_id, run.project_id, run.id, step.stage, step.step_key, 'BUDGET_EXHAUSTED', run.error, (run.result_meta or {}).get('correlation_id'), step.retry_count))
             continue
-        attempts=list(step.attempts or [])
-        step.attempt_count+=1; step.fencing_token+=1
-        step.attempts=attempts
-        step.status='RUNNING';step.lease_owner=owner;step.lease_expires_at=now+timedelta(seconds=lease_seconds)
-        step.started_at=step.started_at or now;step.updated_at=now;step.next_retry_at=None
-        run.status='RUNNING';run.started_at=run.started_at or now;run.updated_at=now
+        step.attempts = list(step.attempts or [])
+        fencing_token = grant_fenced_lease(step, owner=owner, lease_seconds=lease_seconds, at=now)
+        step.started_at = step.started_at or now
+        run.status = 'RUNNING'; run.started_at = run.started_at or now; run.updated_at = now
         if step.uses_model:
-            used['model_calls']=used.get('model_calls',0)+1
-            run.usage=used
+            used['model_calls'] = used.get('model_calls', 0) + 1
+            run.usage = used
         run_meta = run.result_meta or {}
-        claim=Claim(step.id,step.step_key,run.id,run.workspace_id,run.project_id,step.stage,
-                    dict(step.input_json),owner,step.fencing_token,
-                    run_meta.get('correlation_id') or '', run_meta.get('http_trace_id') or '')
+        claim = Claim(
+            step.id, step.step_key, run.id, run.workspace_id, run.project_id, step.stage,
+            dict(step.input_json), owner, fencing_token,
+            run_meta.get('correlation_id') or '', run_meta.get('http_trace_id') or '',
+        )
         await session.commit()
         for ws_id, proj_id, r_id, stg, s_key, err_cat, msg, corr, r_cnt in blocked_events:
             await _emit_project_failure_diagnostic(workspace_id=ws_id, project_id=proj_id, run_id=r_id, stage=stg, step_key=s_key, error_category=err_cat, message=msg, correlation_id=corr, retry_count=r_cnt)
@@ -205,61 +255,66 @@ async def claim_step(session, owner, lease_seconds=45, now=None):
     return None
 
 async def _owned(session, claim, now):
-    await session.execute(text('SELECT pg_advisory_xact_lock(20261117, 0)'))
-    # Consistent run -> step lock order also used by controls/publication.
-    run=await session.scalar(select(ProjectAnalysis).where(ProjectAnalysis.id==claim.run_id,
-        ProjectAnalysis.workspace_id==claim.workspace_id).with_for_update().execution_options(populate_existing=True))
-    step=await session.scalar(select(AnalysisStep).where(AnalysisStep.id==claim.step_id).with_for_update()
-        .execution_options(populate_existing=True))
-    now=now or utcnow()
-    if not run or not step or run.status not in ACTIVE or step.status!='RUNNING' or \
-        step.lease_owner!=claim.owner or step.fencing_token!=claim.fencing_token or \
-        not step.lease_expires_at or step.lease_expires_at<=now:
-        return None,None
-    return step,run
+    # Consistent run -> step row-level lock order (no global advisory lock on heartbeats/completions).
+    run = await session.scalar(
+        select(ProjectAnalysis)
+        .where(ProjectAnalysis.id == claim.run_id, ProjectAnalysis.workspace_id == claim.workspace_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    step = await session.scalar(
+        select(AnalysisStep)
+        .where(AnalysisStep.id == claim.step_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    now = now or utcnow()
+    if not run or run.status not in ACTIVE:
+        return None, None
+    if not is_fenced_lease_owned(step, owner=claim.owner, fencing_token=claim.fencing_token, at=now):
+        return None, None
+    return step, run
 
-async def heartbeat(session,claim,lease_seconds=45,now=None):
-    step,run=await _owned(session,claim,now)
-    if not step:
-        await session.commit();return False
-    step.lease_expires_at=(now or utcnow())+timedelta(seconds=lease_seconds)
-    # Heartbeat is liveness, not meaningful progress; don't update progress time.
-    await session.commit();return True
-
-
-async def release_step(session,claim,now=None):
-    """Voluntarily release a claimed analysis step before external RPC dispatch on shutdown."""
-    step,run=await _owned(session,claim,now)
-    if not step:
+async def heartbeat(session, claim, lease_seconds=45, now=None):
+    ts = now or utcnow()
+    step, _run = await _owned(session, claim, ts)
+    if not step or not renew_fenced_lease(step, owner=claim.owner, fencing_token=claim.fencing_token, lease_seconds=lease_seconds, at=ts):
         await session.commit()
         return False
-    ts=now or utcnow()
-    step.status='QUEUED'
-    step.lease_owner=None
-    step.lease_expires_at=None
-    step.next_retry_at=None
-    step.attempt_count=max(0,step.attempt_count-1)
-    step.updated_at=ts
-    if step.uses_model and isinstance(run.usage,dict) and int(run.usage.get('model_calls') or 0)>0:
-        used=dict(run.usage)
-        used['model_calls']=int(used['model_calls'])-1
-        run.usage=used
+    # Heartbeat is liveness, not meaningful progress; don't update progress time.
     await session.commit()
     return True
 
-async def complete_step(session,claim,artifact,usage=None,request_meta=None,now=None):
-    step,run=await _owned(session,claim,now)
+
+async def release_step(session, claim, now=None):
+    """Voluntarily release a claimed analysis step before external RPC dispatch on shutdown."""
+    ts = now or utcnow()
+    step, run = await _owned(session, claim, ts)
+    if not step or not release_fenced_lease(step, owner=claim.owner, fencing_token=claim.fencing_token, at=ts):
+        await session.commit()
+        return False
+    if step.uses_model and isinstance(run.usage, dict) and int(run.usage.get('model_calls') or 0) > 0:
+        used = dict(run.usage)
+        used['model_calls'] = int(used['model_calls']) - 1
+        run.usage = used
+    await session.commit()
+    return True
+
+async def complete_step(session, claim, artifact, usage=None, request_meta=None, now=None):
+    ts = now or utcnow()
+    step, run = await _owned(session, claim, ts)
     if not step:
-        await session.commit();return False
-    now=now or utcnow()
-    step.status='SUCCEEDED';step.output_json=artifact;step.usage=usage or {'known':False}
-    step.request_meta=request_meta or {};step.error=None;step.error_category=None
-    step.attempts=[*(step.attempts or []),{'attempt':step.attempt_count,'outcome':'SUCCEEDED',
-        'at':now.isoformat(),'usage':step.usage,'request_meta':step.request_meta}]
-    step.lease_owner=None;step.lease_expires_at=None;step.updated_at=now
-    run.status='RUNNING';run.error=None;run.updated_at=now
-    await record_span(session,run,step,'OK')
-    await session.commit();return True
+        await session.commit()
+        return False
+    step.output_json = artifact; step.usage = usage or {'known': False}
+    step.request_meta = request_meta or {}; step.error = None; step.error_category = None
+    step.attempts = [*(step.attempts or []), {'attempt': step.attempt_count, 'outcome': 'SUCCEEDED',
+        'at': ts.isoformat(), 'usage': step.usage, 'request_meta': step.request_meta}]
+    clear_fenced_lease(step, status='SUCCEEDED', at=ts)
+    run.status = 'RUNNING'; run.error = None; run.updated_at = ts
+    await record_span(session, run, step, 'OK')
+    await session.commit()
+    return True
 
 def _retry_allowed(step, category):
     """Evaluate the already-recorded failure in this finite automatic window.
@@ -307,14 +362,15 @@ async def fail_step(session,claim,category,message,retry_after=None,request_id=N
     step.usage=usage or {'known':False};step.request_meta=request_meta or {}
     step.attempts=[*(step.attempts or []),{'attempt':step.attempt_count,'outcome':category,
         'at':now.isoformat(),'request_id':request_id,'usage':step.usage,'request_meta':step.request_meta}]
-    terminal_blocked = not _retry_allowed(step,category)
+    terminal_blocked = not _retry_allowed(step, category)
     if not terminal_blocked:
-        step.status='RETRY_WAIT';run.status='RETRY_WAIT'
-        step.next_retry_at=now+timedelta(seconds=max(float(retry_after or 0),min(300,5*2**step.retry_count)))
+        run.status = 'RETRY_WAIT'
+        step.next_retry_at = now + timedelta(seconds=max(float(retry_after or 0), min(300, 5 * 2**step.retry_count)))
+        clear_fenced_lease(step, status='RETRY_WAIT', at=now)
     else:
-        step.status='BLOCKED';run.status='PAUSED_BUDGET' if category in ('BUDGET_EXHAUSTED', 'DAILY_BUDGET_EXHAUSTED') else 'BLOCKED'
-    step.lease_owner=None;step.lease_expires_at=None;step.updated_at=now
-    run.error=step.error;run.updated_at=now
+        run.status = 'PAUSED_BUDGET' if category in ('BUDGET_EXHAUSTED', 'DAILY_BUDGET_EXHAUSTED') else 'BLOCKED'
+        clear_fenced_lease(step, status='BLOCKED', at=now)
+    run.error = step.error; run.updated_at = now
     retry_cnt = step.retry_count
     err_text = step.error
     req_meta_snap = dict(step.request_meta or {})
@@ -335,28 +391,44 @@ async def fail_step(session,claim,category,message,retry_after=None,request_id=N
         )
     return True
 
-async def control_run(session,run_id,workspace_id,action, *, commit=True):
-    await session.execute(text('SELECT pg_advisory_xact_lock(20261117, 0)'))
-    run=await session.scalar(select(ProjectAnalysis).where(ProjectAnalysis.id==run_id,
-        ProjectAnalysis.workspace_id==workspace_id).with_for_update().execution_options(populate_existing=True))
-    if not run:raise LookupError('分析任务不存在')
-    if action not in {'pause','resume','cancel'}:raise ValueError('未知操作')
+async def control_run(session, run_id, workspace_id, action, *, commit=True):
+    # Consistent run -> step row-level lock order (no global advisory lock contention).
+    run = await session.scalar(
+        select(ProjectAnalysis)
+        .where(ProjectAnalysis.id == run_id, ProjectAnalysis.workspace_id == workspace_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if not run:
+        raise LookupError('分析任务不存在')
+    if action not in {'pause', 'resume', 'cancel'}:
+        raise ValueError('未知操作')
     if run.status == 'WAITING_WORKER' and action != 'cancel':
         raise ValueError('已排队等待后台升级，可以取消')
-    if run.status in ('COMPLETED','CANCELLED','FAILED_FINAL'):
+    if run.status in ('COMPLETED', 'CANCELLED', 'FAILED_FINAL'):
         raise ValueError('任务已结束；如需重新分析请创建新任务')
-    rows=(await session.scalars(select(AnalysisStep).where(AnalysisStep.run_id==run.id,
-        AnalysisStep.status.notin_(('SUCCEEDED','SUPERSEDED'))).with_for_update())).all()
+    ts = utcnow()
+    rows = (await session.scalars(
+        select(AnalysisStep)
+        .where(AnalysisStep.run_id == run.id, AnalysisStep.status.notin_(('SUCCEEDED', 'SUPERSEDED')))
+        .order_by(AnalysisStep.id)
+        .with_for_update()
+    )).all()
     for step in rows:
-        if step.status=='RUNNING':
-            step.attempts=[*(step.attempts or []),{'attempt':step.attempt_count,'outcome':'OUTCOME_UNKNOWN',
-                'reason':action,'at':utcnow().isoformat()}]
-        step.fencing_token+=1;step.lease_owner=None;step.lease_expires_at=None
-        step.status='CANCELLED' if action=='cancel' else 'QUEUED'
-        step.next_retry_at=None
-        if action=='resume':step.retry_count=0
-    run.status={'pause':'PAUSED_USER','resume':'QUEUED','cancel':'CANCELLED'}[action]
-    run.updated_at=utcnow()
+        if step.status == 'RUNNING':
+            step.attempts = [*(step.attempts or []), {'attempt': step.attempt_count, 'outcome': 'OUTCOME_UNKNOWN',
+                'reason': action, 'at': ts.isoformat()}]
+        revoke_fenced_lease(
+            step,
+            status='CANCELLED' if action == 'cancel' else 'QUEUED',
+            at=ts,
+            bump_fencing=True,
+            clear_next_retry=True,
+        )
+        if action == 'resume':
+            step.retry_count = 0
+    run.status = {'pause': 'PAUSED_USER', 'resume': 'QUEUED', 'cancel': 'CANCELLED'}[action]
+    run.updated_at = ts
     if action=='resume':
         run.error=None
         if corr_id := current_correlation_id():
@@ -372,8 +444,8 @@ async def control_run(session,run_id,workspace_id,action, *, commit=True):
     return run
 
 async def record_span(session,run,step,status):
-    from app.models import Trace
     from app.ai.telemetry.tracing import add_span
+    from app.models import Trace
     trace_id=(run.result_meta or {}).get('trace_id')
     trace=await session.get(Trace,trace_id) if trace_id else None
     if trace:
@@ -383,6 +455,7 @@ async def record_span(session,run,step,status):
                 'input_hash':step.input_hash,'usage':step.usage,'request_meta':step.request_meta,
                 'error_category':step.error_category,'cost_known':False})
         if run.status in ('BLOCKED','PAUSED_BUDGET'):
+            from datetime import timezone
             now=utcnow()
             trace.status='FAILED';trace.fail_reason=run.error;trace.finished_at=now
             if trace.started_at is not None:

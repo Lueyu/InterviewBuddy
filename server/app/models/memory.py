@@ -13,7 +13,7 @@
 """
 from datetime import datetime
 
-from sqlalchemy import DateTime, Float, ForeignKey, Integer, String, Text, func
+from sqlalchemy import DateTime, Float, ForeignKey, Index, Integer, String, Text, desc, func
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -22,6 +22,9 @@ from app.db import Base
 
 class MemoryItem(Base):
     __tablename__ = "memory_items"
+    __table_args__ = (
+        Index("ix_memory_items_ws_status_updated", "workspace_id", "status", desc("updated_at"), desc("id")),
+    )
 
     STATUS_CANDIDATE = "CANDIDATE"      # 导入对话/项目分析提取的候选, 待确认
     STATUS_ACTIVE = "ACTIVE"
