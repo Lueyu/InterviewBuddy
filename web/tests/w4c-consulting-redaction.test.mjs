@@ -253,20 +253,13 @@ for (const variant of ["historical", "engineering"]) {
       await flush();
     });
 
-    // Step 1 -> 2 -> 3 -> 4
-    await act(async () => {
-      renderer.root.findAllByProps({ className: "cp-ob-cta-btn" })[0].props.onClick();
-      await flush();
-    });
-    assert.match(collectText(renderer.toJSON()), historical ? /\/ 4/ : /\/ 5/);
+    // Step 1 -> Step 2 (Experience & optional upload)
+    assert.match(collectText(renderer.toJSON()), /1 \/ 3/);
     await act(async () => {
       await renderer.root.findAllByProps({ className: "cp-ob-cta-btn" })[0].props.onClick();
       await flush();
     });
-    await act(async () => {
-      renderer.root.findAllByProps({ className: "cp-ob-cta-btn" })[0].props.onClick();
-      await flush();
-    });
+    assert.match(collectText(renderer.toJSON()), /2 \/ 3/);
 
     // Direct upload .md without any PrivacyRedactionModal
     const textFile = new File(["RAG project architecture notes"], "project_notes.md", { type: "text/markdown" });
@@ -313,7 +306,8 @@ for (const variant of ["historical", "engineering"]) {
       await flush();
     });
     assert.equal(patchActions.filter((p) => p.action === "mark_experience_imported").length, marksBefore + 1);
-    assert.ok(renderer.root.findByProps({ "data-testid": historical ? "exam-dest" : "cp-ob-device-step" }));
+    assert.ok(renderer.root.findByProps({ "data-testid": "cp-ob-ready-summary" }));
+    assert.match(collectText(renderer.toJSON()), /3 \/ 3/);
     await act(async () => renderer.unmount());
   });
 }
@@ -409,28 +403,46 @@ test("AddContextPopover hides local folder picker when repo_scan === false and o
   await act(async () => view.unmount());
 });
 
-test("InterviewShell displays historical consulting read-only and explicitly switches back to engineering", async (t) => {
+test("InterviewShell displays read-only bound consulting badge and hides EdgeStatusCapsule with zero in-place pack switch", async (t) => {
   setupEnv(t, "/chat");
-  const patchedProfiles = [];
-  let activeIndustry = "management_consulting";
 
-  globalThis.fetch = async (url, init = {}) => {
+  globalThis.fetch = async (url) => {
     const raw = String(url);
-    const method = (init.method || "GET").toUpperCase();
     if (raw.includes("/packs")) {
       return Response.json({
         ...CONSULTING_PACK_PAYLOAD,
-        active_pack_id: activeIndustry === "management_consulting" ? "management-consulting" : "ai-engineering",
+        active_pack_id: "management-consulting",
       });
     }
     if (raw.includes("/settings/overview")) {
       return Response.json({
         account: { display_name: "Alice" },
+        pack_binding: {
+          pack_id: "management-consulting",
+          pack_name_zh: "管理咨询",
+          pack_name_en: "Management Consulting",
+          locked: true,
+          can_switch: false,
+          recommended_action: "register_new_account",
+          message_zh: "已绑定管理咨询方向",
+          message_en: "Bound to Management Consulting",
+        },
+        ui_capabilities: {
+          code_ide: false,
+          repo_scan: false,
+          docker_sandbox: false,
+          sandbox: false,
+          case_exhibit: true,
+          pptx_redaction: true,
+          voice_asr: true,
+          online_podcast: true,
+        },
         workspace: {
           id: 11,
           slug: "u-alice",
           name: "个人工作区",
-          industry_key: activeIndustry,
+          pack_id: "management-consulting",
+          industry_key: "management_consulting",
           target_role: "管理咨询顾问",
           target_level: "senior_3_5",
           is_demo: false,
@@ -438,16 +450,30 @@ test("InterviewShell displays historical consulting read-only and explicitly swi
         counts: {},
       });
     }
-    if (raw.includes("/onboarding/state") && method === "PATCH") {
-      const body = JSON.parse(String(init.body || "{}"));
-      patchedProfiles.push(body);
-      if (body.industry_key) activeIndustry = body.industry_key;
-      return Response.json({ onboarding: {}, workspace: { industry_key: activeIndustry } });
-    }
-    if (raw.includes("/onboarding/state") && method === "GET") {
+    if (raw.includes("/onboarding/state")) {
       return Response.json({
         onboarding: { should_show_wizard: false, should_show_tour: false, show_checklist: false, focus_domains: [] },
-        workspace: { id: 11, slug: "u-alice", name: "个人工作区", industry_key: activeIndustry, is_demo: false },
+        pack_binding: {
+          pack_id: "management-consulting",
+          pack_name_zh: "管理咨询",
+          pack_name_en: "Management Consulting",
+          locked: true,
+          can_switch: false,
+          recommended_action: "register_new_account",
+          message_zh: "已绑定管理咨询方向",
+          message_en: "Bound to Management Consulting",
+        },
+        ui_capabilities: {
+          code_ide: false,
+          repo_scan: false,
+          docker_sandbox: false,
+          sandbox: false,
+          case_exhibit: true,
+          pptx_redaction: true,
+          voice_asr: true,
+          online_podcast: true,
+        },
+        workspace: { id: 11, slug: "u-alice", name: "个人工作区", pack_id: "management-consulting", industry_key: "management_consulting", is_demo: false },
         llm: { configured: true, source: "shared", presets: [] },
         checklist: { role_configured: true, model_ready: true, first_practice_done: true, material_or_competency_checked: true, completed_count: 4, total_count: 4 },
       });
@@ -484,35 +510,18 @@ test("InterviewShell displays historical consulting read-only and explicitly swi
     await flush();
   });
 
-  const switcher = view.root.findByProps({ "data-testid": "shell-pack-switcher" });
-  assert.match(collectText(switcher), /管理咨询/);
-
+  const pill = view.root.findByProps({ "data-testid": "shell-pack-switcher" });
+  assert.match(collectText(pill), /管理咨询/);
   await act(async () => {
-    switcher.props.onClick();
+    pill.props.onClick();
   });
-  const mcOption = view.root.findByProps({ "data-testid": "shell-pack-option-management-consulting" });
-  assert.equal(mcOption.props.disabled, true);
-  assert.equal(patchedProfiles.length, 0);
-  const engineeringOption = view.root.findByProps({ "data-testid": "shell-pack-option-ai-engineering" });
-  assert.equal(engineeringOption.props.disabled, false);
-  await act(async () => {
-    await engineeringOption.props.onClick();
-    await flush();
-  });
-
-  assert.equal(patchedProfiles.length, 1);
-  assert.equal(patchedProfiles[0].industry_key, "tech_ai");
-  assert.match(collectText(view.root.findByProps({ "data-testid": "shell-pack-switcher" })), /AI 工程/);
-  await act(async () => {
-    view.root.findByProps({ "data-testid": "shell-pack-switcher" }).props.onClick();
-  });
-  const selected = view.root.findByProps({ "data-testid": "shell-pack-option-ai-engineering" });
-  assert.equal(selected.props["aria-checked"], true);
-  await act(async () => {
-    selected.props.onClick();
-    await flush();
-  });
-  assert.equal(patchedProfiles.length, 1, "Reselecting the current pack must not reset a customized profile");
-  assert.equal(view.root.findAllByProps({ "data-testid": "shell-pack-menu" }).length, 0);
+  assert.ok(view.root.findByProps({ "data-testid": "shell-pack-bound-management-consulting" }));
+  assert.equal(
+    view.root.findByProps({ "data-testid": "shell-pack-switch-account-link" }).props.to,
+    "/register?switch_track=1",
+  );
+  assert.equal(view.root.findAllByProps({ "data-testid": "shell-pack-option-ai-engineering" }).length, 0);
+  assert.equal(view.root.findAllByProps({ "data-testid": "edge-status-capsule" }).length, 0);
+  assert.doesNotMatch(collectText(view.toJSON()), /设置与设备/);
   await act(async () => view.unmount());
 });

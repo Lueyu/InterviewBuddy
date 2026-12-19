@@ -25,6 +25,7 @@ interface ProjectRecord {
 }
 import { requireProjectReceipt, uploadProjectMaterial } from "../kit/safeMaterialUpload";
 import { UnifiedProse } from "../kit/UnifiedProse";
+import { usePackCapabilities } from "../packCapabilities";
 import KnowledgeBaseWorkspace from "./KnowledgeBaseWorkspace";
 import { KnowledgeScopeSummaryBar } from "./KnowledgeScopeSummaryBar";
 import Podcasts from "./Podcasts";
@@ -200,10 +201,11 @@ export function Projects({
   packCapabilities?: Partial<PackUiCapabilities>;
   embedded?: boolean;
 } = {}) {
+  const ctxCaps = usePackCapabilities();
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState("recent");
   const [ingestTab, setIngestTab] = useState<"url" | "paste">(() =>
-    packCapabilities?.repo_scan === false ? "paste" : "url",
+    (packCapabilities?.repo_scan ?? ctxCaps.canRepoScan) === false ? "paste" : "url",
   );
   const [resolvedPackCaps, setResolvedPackCaps] = useState<PackUiCapabilities | null>(null);
   const [scanUrl, setScanUrl] = useState("");
@@ -275,11 +277,11 @@ export function Projects({
   }, []);
 
   const repoScanEnabled =
-    packCapabilities?.repo_scan ?? resolvedPackCaps?.repo_scan ?? true;
+    packCapabilities?.repo_scan ?? resolvedPackCaps?.repo_scan ?? ctxCaps.canRepoScan;
   const pptxRedactionEnabled =
-    packCapabilities?.pptx_redaction ?? resolvedPackCaps?.pptx_redaction ?? false;
+    packCapabilities?.pptx_redaction ?? resolvedPackCaps?.pptx_redaction ?? ctxCaps.rawCapabilities.pptx_redaction;
   const caseExhibitEnabled =
-    packCapabilities?.case_exhibit ?? resolvedPackCaps?.case_exhibit ?? false;
+    packCapabilities?.case_exhibit ?? resolvedPackCaps?.case_exhibit ?? ctxCaps.canCaseExhibit;
 
   const projects = (resource.data?.items ?? []).filter((item) =>
     matches(
@@ -1346,12 +1348,14 @@ export function Materials({ initialTab = "notes" }: { initialTab?: MaterialsTab 
           : tab === "notes"
             ? "notes"
             : undefined;
+  const materialCaps = usePackCapabilities();
+  const consultingMaterials = materialCaps.isConsulting;
 
   return (
     <>
       <div className="cp-subhub-head" data-testid="materials-hub-header">
         <div className="cp-subhub-head-left">
-          <h1>资料库</h1>
+          <h1>{consultingMaterials ? "商业资料" : "资料库"}</h1>
           <div className="cp-materials-tabs" role="tablist" aria-label="资料库视图切换">
             <button
               type="button"
@@ -1361,7 +1365,7 @@ export function Materials({ initialTab = "notes" }: { initialTab?: MaterialsTab 
               className={`cp-segment-tab${tab === "docs" ? " is-active" : ""}`}
               onClick={() => selectTab("docs")}
             >
-              参考文档
+              {consultingMaterials ? "商业文档" : "参考文档"}
             </button>
             <button
               type="button"
@@ -1371,7 +1375,7 @@ export function Materials({ initialTab = "notes" }: { initialTab?: MaterialsTab 
               className={`cp-segment-tab${tab === "projects" ? " is-active" : ""}`}
               onClick={() => selectTab("projects")}
             >
-              项目档案
+              {consultingMaterials ? "商业案例与项目" : "项目档案"}
             </button>
             <button
               type="button"
@@ -1381,7 +1385,7 @@ export function Materials({ initialTab = "notes" }: { initialTab?: MaterialsTab 
               className={`cp-segment-tab${tab === "jds" ? " is-active" : ""}`}
               onClick={() => selectTab("jds")}
             >
-              收藏 JD
+              {consultingMaterials ? "岗位 JD" : "收藏 JD"}
             </button>
             <button
               type="button"
@@ -1391,7 +1395,7 @@ export function Materials({ initialTab = "notes" }: { initialTab?: MaterialsTab 
               className={`cp-segment-tab${tab === "notes" ? " is-active" : ""}`}
               onClick={() => selectTab("notes")}
             >
-              复习笔记
+              {consultingMaterials ? "复盘笔记" : "复习笔记"}
             </button>
           </div>
         </div>

@@ -22,6 +22,27 @@
   padding-block: 24px;
 }
 
+@media (max-height: 500px) and (min-width: 560px) {
+  .interview-app .ia-exam-page {
+    padding-block: 10px 16px;
+  }
+  .interview-app .ia-exam-page > h1 {
+    font-size: 19px;
+    margin-bottom: 10px;
+  }
+  .interview-app .ia-exam-card {
+    padding: 14px 16px;
+  }
+  .interview-app .cp-exam-pod-head {
+    padding-bottom: 10px;
+    gap: 10px;
+  }
+  .interview-app .cp-exam-pod-body {
+    margin-top: 12px;
+    gap: 12px;
+  }
+}
+
 .interview-app .ia-exam-page > h1 {
   font-size: clamp(22px, 2.8vw, 28px);
   margin: 0 0 16px;

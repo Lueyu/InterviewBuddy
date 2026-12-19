@@ -20,6 +20,7 @@ import { SwipeCardDeck } from "../mobile/SwipeCardDeck";
 import { LiquidSegmented, TactileButton } from "../kit/TactileControls";
 import { triggerTactile } from "../kit/tactileFeedback";
 import { useOnboarding } from "../onboarding/OnboardingContext";
+import { usePackCapabilities } from "../packCapabilities";
 import { InlineExamTaskCard } from "../tasks/InlineExamTaskCard";
 import { useTaskCenter } from "../tasks/TaskCenterContext";
 import {
@@ -184,7 +185,13 @@ export function ExamConfiguration({
   const [mobileVoiceMinutes, setMobileVoiceMinutes] = useState<10 | 15 | 25>(15);
   const [startingDeckId, setStartingDeckId] = useState<string | null>(null);
   const { state: onboardingState } = useOnboarding();
-  const defaultPracticalFmt = onboardingState?.workspace.default_practical_format ?? "code";
+  const caps = usePackCapabilities({ onboarding: onboardingState });
+  const defaultPracticalFmt = caps.canCodeIde
+    ? (onboardingState?.workspace.default_practical_format ?? "code")
+    : "case_proposal";
+  const visibleFormatCards = caps.canCodeIde
+    ? FORMAT_CARDS
+    : FORMAT_CARDS.filter((card) => card.key !== "code");
   const { tasks, launchLiveExamTask, openDrawer } = useTaskCenter();
   const [launchedTaskId, setLaunchedTaskId] = useState<string | null>(null);
   const [launchedFallbackTask, setLaunchedFallbackTask] = useState<BackgroundTaskItem | null>(null);
@@ -232,7 +239,9 @@ export function ExamConfiguration({
   const storageKey = workspaceStorageKey("ia-exam-create:" + (positiveId(sessionId) ?? "new"));
 
   const minutes = stepToMinutes(durationStep);
-  const selectedFormats = CANONICAL_FORMATS.filter((fmt) => mix[fmt] > 0);
+  const selectedFormats = CANONICAL_FORMATS.filter(
+    (fmt) => (caps.canCodeIde || fmt !== "code") && mix[fmt] > 0,
+  );
   const totalCount = selectedFormats.reduce((sum, fmt) => sum + mix[fmt], 0);
 
   const selectedSet =
@@ -443,10 +452,11 @@ export function ExamConfiguration({
         id="cp-exam-topic-input"
         type="search"
         maxLength={120}
-        placeholder={copy(
-          "如：Agent 状态机、RAG 评测…",
-          "e.g. Agent state machine, RAG eval…",
-        )}
+        placeholder={
+          caps.canCodeIde
+            ? copy("如：Agent 状态机、RAG 评测…", "e.g. Agent state machine, RAG eval…")
+            : copy("如：盈利能力拆解、Market Sizing、商业尽调…", "e.g. Profitability case, Market Sizing, Commercial DD…")
+        }
         value={query}
         onChange={(event) => setQuery(event.target.value)}
       />
@@ -715,13 +725,23 @@ export function ExamConfiguration({
           </div>
 
           <div className="ib-v32-swiss-format-list">
-            {FORMAT_CARDS.map((card) => {
+            {visibleFormatCards.map((card) => {
               const qty = mix[card.key];
               const active = qty > 0;
+              const consultingTitles: Partial<Record<CanonicalQuestionFormat, [string, string]>> = {
+                multi_choice: ["商业权衡多选", "Business Trade-off Multi"],
+                fill_blank: ["商业概念与测算填空", "Concept & Sizing Slot"],
+                spot_bug: ["商业方案排错辨析", "Case Trap Diagnosis"],
+                open: ["结构化案例深答题", "Structured Case Q&A"],
+                case_proposal: ["案例推演 / 市场估算 / 高管汇报", "Case Proposal & Sizing"],
+              };
+              const mcTitle = !caps.canCodeIde ? consultingTitles[card.key] : undefined;
               const displayTitle =
                 card.key === "code"
                   ? copy("代码实操 (浏览器本地运行)", "Code (Local Browser Run)")
-                  : copy(card.zhTag, card.enName);
+                  : mcTitle
+                    ? copy(mcTitle[0], mcTitle[1])
+                    : copy(card.zhTag, card.enName);
               return (
                 <div
                   key={card.key}

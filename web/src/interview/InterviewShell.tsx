@@ -52,6 +52,7 @@ import {
 } from "./layout/ShellNavHelpers";
 import { useAutoSyncLegacyByokToCloud } from "./settings/cloudByokSync";
 import { useOnboarding } from "./onboarding/OnboardingContext";
+import { usePackCapabilities } from "./packCapabilities";
 import { TaskCenterProvider } from "./tasks/TaskCenterContext";
 import { TaskCenterDrawer } from "./tasks/TaskCenterDrawer";
 import { useIsMobile, useMediaQuery, useMobileKeyboardOpen } from "./mobile/useMobileViewport";
@@ -171,7 +172,22 @@ function InterviewShellInner() {
 
   const matchedHubIdx = matchDestinationIndex(location.pathname);
   const page = matchedHubIdx >= 0 ? SIDEBAR_NAV_DESTINATIONS[matchedHubIdx] : undefined;
-  const currentTitle = resolveRouteTitle(location.pathname, english, isMobile);
+  const ovWs = overview?.workspace as Record<string, unknown> | undefined;
+  const caps = usePackCapabilities({
+    onboarding: onboardingState,
+    overview,
+    packId:
+      optimisticPackId ??
+      onboardingState?.workspace?.pack_id ??
+      (typeof ovWs?.pack_id === "string" ? ovWs.pack_id : null) ??
+      packCatalog.activePackId,
+    industryKey:
+      (typeof ovWs?.industry_key === "string" ? ovWs.industry_key : null) ??
+      onboardingState?.workspace?.industry_key ??
+      null,
+    showRepoConnector: onboardingState?.workspace?.show_repo_connector ?? null,
+  });
+  const currentTitle = resolveRouteTitle(location.pathname, english, isMobile, caps.canRepoScan);
   const stageRef = useRef<HTMLElement>(null);
   const settingsTab = location.pathname === "/settings" ? new URLSearchParams(location.search).get("tab") : null;
 
@@ -457,11 +473,8 @@ function InterviewShellInner() {
     };
   }, [packMenuOpen]);
 
-  const ovWs = overview?.workspace as Record<string, unknown> | undefined;
   const activePack = resolveActivePack(packCatalog.packs, {
-    packId:
-      onboardingState?.workspace?.pack_id ??
-      (typeof ovWs?.pack_id === "string" ? ovWs.pack_id : null),
+    packId: caps.packId,
     activePackId: optimisticPackId ?? packCatalog.activePackId,
     industryKey:
       (typeof ovWs?.industry_key === "string" ? ovWs.industry_key : null) ??
@@ -471,7 +484,7 @@ function InterviewShellInner() {
   });
   async function handleSelectPack(pack: DomainPackItem) {
     setPackMenuOpen(false);
-    if (switchingPack || pack.id === activePack.id) return;
+    if (caps.isPackLocked || switchingPack || pack.id === activePack.id) return;
     setOptimisticPackId(pack.id);
     setSwitchingPack(true);
     try {
@@ -630,6 +643,7 @@ function InterviewShellInner() {
           className={className}
           pathname={location.pathname}
           collapsed={collapsed}
+          canRepoScan={caps.canRepoScan}
           tourId={options?.tourId}
           ariaLabel={label("主导航", "Main navigation")}
           label={label}
@@ -792,20 +806,27 @@ function InterviewShellInner() {
                   data-testid="shell-pack-switcher"
                   aria-expanded={packMenuOpen}
                   aria-haspopup="menu"
-                  aria-label={label("切换行业能力包", "Switch domain pack")}
-                  title={label("切换行业能力包", "Switch Domain Pack")}
+                  aria-label={
+                    caps.isPackLocked
+                      ? label("当前绑定求职方向", "Bound career track")
+                      : label("选择求职方向", "Choose career track")
+                  }
+                  title={
+                    caps.isPackLocked
+                      ? label("当前账号绑定方向（换方向请新建账号）", "Bound career track (create new account to switch)")
+                      : label("选择求职方向", "Choose career track")
+                  }
                   disabled={switchingPack}
                   onClick={() => setPackMenuOpen((open) => !open)}
                 >
                   <span className="ib-v32-rail-pack-label">
-                    {activePack.id === "ai-engineering"
+                    {caps.isAiEngineering
                       ? label("AI 工程包", "AI Engineering")
-                      : activePack.id === "management-consulting" ||
-                          activePack.industry_key === "management_consulting"
+                      : caps.isConsulting
                         ? label("管理咨询包", "Management Consulting")
                         : english
-                          ? activePack.en_name || activePack.name
-                          : activePack.zh_name || activePack.name}
+                          ? caps.packNameEn
+                          : caps.packNameZh}
                   </span>
                   <span className="ib-v32-rail-pack-caret" aria-hidden="true">
                     ▾
@@ -816,46 +837,78 @@ function InterviewShellInner() {
                     className="cp-pack-menu ib-v32-rail-pack-menu"
                     role="menu"
                     data-testid="shell-pack-menu"
-                    aria-label={label("可用行业能力包", "Available domain packs")}
+                    aria-label={label("求职方向与账号绑定", "Career track & account binding")}
                   >
-                    {packCatalog.packs
-                      .filter(
-                        (pack) =>
-                          pack.id === "ai-engineering" ||
-                          pack.id === activePack.id,
-                      )
-                      .map((pack) => {
-                        const selected = pack.id === activePack.id;
-                        const capTag = pack.ui_capabilities.case_exhibit
-                          ? label("案例推演 · 图表分析", "Case · Exhibit Analysis")
-                          : label("代码实证 · 本地插件", "Code Proof · Local Plugins");
-                        return (
-                          <button
-                            key={pack.id}
-                            type="button"
-                            role="menuitemradio"
-                            aria-checked={selected}
-                            disabled={switchingPack || pack.id !== "ai-engineering"}
-                            data-testid={`shell-pack-option-${pack.id}`}
-                            className={`cp-pack-menu-item${selected ? " is-selected" : ""}`}
-                            onClick={() => void handleSelectPack(pack)}
-                          >
-                            <div className="cp-pack-menu-title">
-                              <strong>
-                                {english ? pack.en_name || pack.name : pack.zh_name || pack.name}
-                              </strong>
-                              {selected && <Icon name="check" size={13} />}
-                            </div>
-                            <small>{capTag}</small>
-                          </button>
-                        );
-                      })}
+                    {caps.isPackLocked ? (
+                      <>
+                        <div className="cp-pack-menu-item is-selected" data-testid={`shell-pack-bound-${caps.packId}`}>
+                          <div className="cp-pack-menu-title">
+                            <strong>{english ? caps.packNameEn : caps.packNameZh}</strong>
+                            <Icon name="check" size={13} />
+                          </div>
+                          <small>
+                            {label(
+                              "当前账号已绑定该方向，保证题库与记忆纯净",
+                              "Account bound to this track for clean isolation",
+                            )}
+                          </small>
+                        </div>
+                        <Link
+                          to="/register?switch_track=1"
+                          role="menuitem"
+                          className="cp-pack-menu-item"
+                          data-testid="shell-pack-switch-account-link"
+                          onClick={() => setPackMenuOpen(false)}
+                        >
+                          <div className="cp-pack-menu-title">
+                            <strong>{label("换方向？新建账号 →", "Switch track? New account →")}</strong>
+                          </div>
+                          <small>
+                            {label("独立题库、画像与长期记忆", "Separate bank, dossier & memory")}
+                          </small>
+                        </Link>
+                      </>
+                    ) : (
+                      packCatalog.packs
+                        .filter(
+                          (pack) =>
+                            pack.id === "ai-engineering" ||
+                            pack.id === "management-consulting" ||
+                            pack.id === activePack.id,
+                        )
+                        .map((pack) => {
+                          const selected = pack.id === activePack.id;
+                          const capTag = pack.ui_capabilities.case_exhibit
+                            ? label("商业案例 · 市场估算 · PEI", "Cases · Market Sizing · PEI")
+                            : label("系统设计 · 代码实战 · 项目深挖", "Systems · Coding · Project Grill");
+                          return (
+                            <button
+                              key={pack.id}
+                              type="button"
+                              role="menuitemradio"
+                              aria-checked={selected}
+                              disabled={switchingPack}
+                              data-testid={`shell-pack-option-${pack.id}`}
+                              className={`cp-pack-menu-item${selected ? " is-selected" : ""}`}
+                              onClick={() => void handleSelectPack(pack)}
+                            >
+                              <div className="cp-pack-menu-title">
+                                <strong>
+                                  {english ? pack.en_name || pack.name : pack.zh_name || pack.name}
+                                </strong>
+                                {selected && <Icon name="check" size={13} />}
+                              </div>
+                              <small>{capTag}</small>
+                            </button>
+                          );
+                        })
+                    )}
                   </div>
                 )}
               </div>
               <div className="ib-v5-rail-links">
                 <Link to="/docs" className="ib-v5-rail-link" data-testid="rail-docs-link">
-                  {label("架构文档", "Docs")}
+                  {caps.canRepoScan ? label("架构文档", "Docs") : label("使用文档", "Docs")}
                 </Link>
                 <Link to="/welcome" className="ib-v5-rail-link" data-testid="rail-welcome-link">
                   {label("产品首页", "Home")}
@@ -963,7 +1016,7 @@ function InterviewShellInner() {
             <strong>{currentTitle}</strong>
           </div>
           <div className="ia-top-tools">
-            <EdgeStatusCapsule />
+            {caps.canRepoScan && <EdgeStatusCapsule />}
             <button
               type="button"
               className="ia-cmdk-trigger"
@@ -1253,6 +1306,7 @@ function InterviewShellInner() {
         onOpenFeedback={() => setMobileFeedbackSignal((n) => n + 1)}
         displayName={displayName}
         isOwner={isOwner}
+        canRepoScan={caps.canRepoScan}
         dark={dark}
         english={english}
         setPreference={setPreference}
@@ -1274,6 +1328,7 @@ function InterviewShellInner() {
         onReplayWizard={() => void replayWizard()}
         onReplayTour={() => void replayTour()}
         dark={dark}
+        caps={caps}
       />
     </div>
   );

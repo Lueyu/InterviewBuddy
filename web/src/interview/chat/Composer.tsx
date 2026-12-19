@@ -31,6 +31,7 @@ import { useLocale, useT } from "../../i18n";
 import { ComposerSwallowDoodle } from "../kit/ConsoleArtwork";
 import { Icon as KitIcon } from "../kit/Icon";
 import { HoldToTalkButton } from "../voice/HoldToTalkButton";
+import { usePackCapabilities } from "../packCapabilities";
 import { AddContextPopover } from "./AddContextPopover";
 import {
   BUILTIN_SKILLS,
@@ -156,6 +157,9 @@ export default function Composer({
   showPaperSwallow = false,
   hasPendingQuote = false,
   topSlot,
+  canRepoScan,
+  canCaseExhibit,
+  canPptxRedaction,
 }: {
   input: string;
   put: (text: string) => void;
@@ -217,11 +221,18 @@ export default function Composer({
   showPaperSwallow?: boolean;
   hasPendingQuote?: boolean;
   topSlot?: ReactNode;
+  canRepoScan?: boolean;
+  canCaseExhibit?: boolean;
+  canPptxRedaction?: boolean;
 }) {
   const t = useT();
   const english = useLocale() === "en";
   const label = (zh: string, en: string) => (english ? en : zh);
   const mobile = useIsMobile();
+  const packCaps = usePackCapabilities();
+  const effectiveRepoScan = canRepoScan ?? packCaps.canRepoScan;
+  const effectiveCaseExhibit = canCaseExhibit ?? packCaps.canCaseExhibit;
+  const effectivePptxRedaction = canPptxRedaction ?? packCaps.canPptxRedaction;
 
   const localTextarea = useRef<HTMLTextAreaElement | null>(null);
   const localFileInput = useRef<HTMLInputElement | null>(null);
@@ -694,7 +705,14 @@ export default function Composer({
         selectedModel={selectedModel}
         hasAuthorizedFolder={Boolean(authorizedFolder)}
         authorizedFolderName={authorizedFolder?.folder_name ?? null}
-        onPickDocFiles={() => triggerFilePicker(".pdf,.docx,.pptx,.md,.txt,.zip")}
+        repoScanEnabled={effectiveRepoScan}
+        caseExhibitEnabled={effectiveCaseExhibit}
+        pptxRedactionEnabled={effectivePptxRedaction}
+        onPickDocFiles={() =>
+          effectiveRepoScan
+            ? triggerFilePicker(".pdf,.docx,.pptx,.md,.txt,.zip")
+            : triggerFilePicker(".pdf,.docx,.pptx,.md,.txt")
+        }
         onPickFolder={triggerFolderPicker}
         onPickImageFiles={() => triggerFilePicker(".png,.jpg,.jpeg,.webp,.gif")}
         onClose={closeContextPopover}
@@ -1091,7 +1109,9 @@ export default function Composer({
                 ? label("写下回答，再点发送…", "Write your answer…")
                 : activeSkills.length
                   ? label("补充要求，或直接发送…", "Add details or tap send…")
-                  : label("输入或点语音…", "Type or speak…")
+                  : effectiveRepoScan
+                    ? label("输入或点语音…", "Type or speak…")
+                    : label("输入案例思路或点语音…", "Type case notes or speak…")
               : undefined) ||
             (mockMode?.active
               ? label(
@@ -1099,14 +1119,24 @@ export default function Composer({
                   "Write your answer to the current interview question, then submit…",
                 )
               : activeSkills.length > 0
-                ? label(
-                    `已挂载 ${activeSkills.map((s) => s.command).join(" + ")}：直接按 Enter 启动，或补充项目名/链接/具体要求…`,
-                    `${activeSkills.map((s) => s.command).join(" + ")} ready: press Enter to launch, or add specifics…`,
-                  )
-                : label(
-                    "输入项目细节、粘贴目标 JD，或直接开口讲思路…",
-                    "Share project details, paste a target JD, or tap to speak…",
-                  ))
+                ? effectiveRepoScan
+                  ? label(
+                      `已挂载 ${activeSkills.map((s) => s.command).join(" + ")}：直接按 Enter 启动，或补充项目名/链接/具体要求…`,
+                      `${activeSkills.map((s) => s.command).join(" + ")} ready: press Enter to launch, or add specifics…`,
+                    )
+                  : label(
+                      `已挂载 ${activeSkills.map((s) => s.command).join(" + ")}：直接按 Enter 启动，或补充案例背景与要求…`,
+                      `${activeSkills.map((s) => s.command).join(" + ")} ready: press Enter to launch, or add case details…`,
+                    )
+                : effectiveRepoScan
+                  ? label(
+                      "输入项目细节、粘贴目标 JD，或直接开口讲思路…",
+                      "Share project details, paste a target JD, or tap to speak…",
+                    )
+                  : label(
+                      "输入 Case 题目、粘贴商业背景或目标 JD，开始结构化演练…",
+                      "Share a case prompt, business brief, or target JD to start structuring…",
+                    ))
           }
         />
 
@@ -1119,8 +1149,16 @@ export default function Composer({
               className={`ia-composer-toolbar-pill${contextOpen ? " is-active" : ""}`}
               data-testid="composer-plus-trigger"
               aria-expanded={contextOpen}
-              aria-label={label("添加本地文件、文件夹授权或图片", "Add local files, folder access, or images")}
-              title={label("添加本地文件 / 授权文件夹 / 图片", "Add local files, folder, or images")}
+              aria-label={
+                effectiveRepoScan
+                  ? label("添加本地文件、文件夹授权或图片", "Add local files, folder access, or images")
+                  : label("添加案例文稿、简历或图表截图", "Add case decks, resume, or chart images")
+              }
+              title={
+                effectiveRepoScan
+                  ? label("添加本地文件 / 授权文件夹 / 图片", "Add local files, folder, or images")
+                  : label("添加案例文稿 / 简历 / 图表截图", "Add case decks, resume, or chart images")
+              }
               disabled={disabled || running}
               onClick={() => {
                 mentionRange.current = null;
@@ -1133,7 +1171,11 @@ export default function Composer({
               }}
             >
               <KitIcon name="plus" size={14} />
-              <span className="ia-composer-toolbar-label">{label("挂载简历或代码", "Attach Resume or Code")}</span>
+              <span className="ia-composer-toolbar-label">
+                {effectiveRepoScan
+                  ? label("挂载简历或代码", "Attach Resume or Code")
+                  : label("挂载案例或简历", "Attach Case or Resume")}
+              </span>
             </button>
 
             <button

@@ -19,6 +19,7 @@ import { prefetchRoute } from "../../query/prefetch";
 import { LibraryReelWaveDoodle } from "../kit/ConsoleArtwork";
 import { LiveWaveform } from "../kit/MotionFeedback";
 import { useOnboarding } from "../onboarding/OnboardingContext";
+import { usePackCapabilities } from "../packCapabilities";
 import {
   canPreview,
   duration,
@@ -124,6 +125,8 @@ function LibraryHome() {
   const english = useLocale() === "en";
   const text = (zh: string, en: string) => (english ? en : zh);
   const { state: obState } = useOnboarding();
+  const caps = usePackCapabilities({ onboarding: obState });
+  const consulting = caps.isConsulting;
   const queryClient = useOptionalQueryClient();
   const summaryQuery = useAppQuery(librarySummaryQuery());
   const summary = summaryQuery.data;
@@ -276,14 +279,23 @@ function LibraryHome() {
       <header className="cp-bento-head">
         <div className="cp-bento-head-left">
           <div className="cp-bento-title-row">
-            <h1>{text("题库与资料", "Library & Knowledge")}</h1>
+            <h1>
+              {consulting
+                ? text("案例库与资料", "Cases & Materials")
+                : text("题库与资料", "Library & Knowledge")}
+            </h1>
             <LibraryReelWaveDoodle />
           </div>
           <p className="cp-bento-subtitle">
-            {text(
-              "按资料库、题库、记忆与播客归档，对话与模拟面试自动查证引用。",
-              "Organized across Materials, Questions, Memory, and Podcasts with automatic chat grounding.",
-            )}
+            {consulting
+              ? text(
+                  "按商业资料、案例题库、记忆与通勤播客归档，对话与案例模拟自动查证引用。",
+                  "Organized across Business Docs, Case Bank, Memory, and Podcasts with automatic practice grounding.",
+                )
+              : text(
+                  "按资料库、题库、记忆与播客归档，对话与模拟面试自动查证引用。",
+                  "Organized across Materials, Questions, Memory, and Podcasts with automatic chat grounding.",
+                )}
           </p>
         </div>
         <div className="cp-bento-head-actions">
@@ -292,7 +304,9 @@ function LibraryHome() {
             className="cp-bento-btn-ghost"
             data-testid="bento-rag-settings-link"
           >
-            {text("搜索增强设置", "Retrieval Settings")}
+            {consulting
+              ? text("检索偏好", "Retrieval Settings")
+              : text("搜索增强设置", "Retrieval Settings")}
           </Link>
           <Link
             to="/library/materials?tab=docs"
@@ -320,7 +334,7 @@ function LibraryHome() {
                   <span className="cp-bento-icon is-accent">
                     <BentoIcon name="layers" />
                   </span>
-                  <h2>{text("资料库", "Materials")}</h2>
+                  <h2>{consulting ? text("商业资料", "Business Docs") : text("资料库", "Materials")}</h2>
                   <span className="cp-bento-rag-pill" data-testid="bento-rag-ready-pill">
                     <span className="cp-bento-rag-dot" aria-hidden="true" />
                     <span className="cp-tabular cp-bento-rag-label-desktop">
@@ -338,16 +352,21 @@ function LibraryHome() {
                 <Link
                   to="/library/materials?tab=docs"
                   className="cp-bento-card-arrow"
-                  aria-label={text("进入资料库", "Open Materials")}
+                  aria-label={consulting ? text("进入商业资料", "Open Business Docs") : text("进入资料库", "Open Materials")}
                 >
                   ↗
                 </Link>
               </div>
               <p className="cp-bento-card-desc">
-                {text(
-                  "文档、项目档案、心仪 JD 与复习笔记，伴学与模考自动查证原文，无需手动 @。",
-                  "Docs, project dossiers, shortlisted JDs, and study notes — automatically retrieved in chat.",
-                )}
+                {consulting
+                  ? text(
+                      "行业报告、商业案例经历、岗位 JD 与复盘笔记，对话与案例模拟自动引用。",
+                      "Reports, case dossiers, target JDs, and notes — automatically referenced in practice.",
+                    )
+                  : text(
+                      "文档、项目档案、心仪 JD 与复习笔记，伴学与模考自动查证原文，无需手动 @。",
+                      "Docs, project dossiers, shortlisted JDs, and study notes — automatically retrieved in chat.",
+                    )}
               </p>
 
               <div className="cp-bento-asset-grid">
@@ -363,11 +382,13 @@ function LibraryHome() {
                     </span>
                     <div className="cp-bento-asset-meta">
                       <div className="cp-bento-asset-title-line">
-                        <strong>{text("参考文档", "Docs")}</strong>
+                        <strong>{consulting ? text("商业文档", "Business Docs") : text("参考文档", "Docs")}</strong>
                         <span>{english ? `${docsCount}` : `${docsCount} 篇`}</span>
                       </div>
                       <span className="cp-bento-asset-desc">
-                        {text("PDF · Markdown · 技术讲义", "PDF · Markdown · Slides")}
+                        {consulting
+                          ? text("PDF · PPTX · 行业报告", "PDF · PPTX · Industry Reports")
+                          : text("PDF · Markdown · 技术讲义", "PDF · Markdown · Slides")}
                       </span>
                     </div>
                   </div>
@@ -386,11 +407,13 @@ function LibraryHome() {
                     </span>
                     <div className="cp-bento-asset-meta">
                       <div className="cp-bento-asset-title-line">
-                        <strong>{text("项目档案", "Projects")}</strong>
+                        <strong>{consulting ? text("商业案例", "Business Cases") : text("项目档案", "Projects")}</strong>
                         <span>{english ? `${projectsCount}` : `${projectsCount} 项`}</span>
                       </div>
                       <span className="cp-bento-asset-desc">
-                        {text("脱敏架构卡片与工程亮点", "Redacted architecture & highlights")}
+                        {consulting
+                          ? text("脱敏案例卡片与量化商业成果", "Redacted case stories & impact")
+                          : text("脱敏架构卡片与工程亮点", "Redacted architecture & highlights")}
                       </span>
                     </div>
                   </div>
@@ -409,11 +432,13 @@ function LibraryHome() {
                     </span>
                     <div className="cp-bento-asset-meta">
                       <div className="cp-bento-asset-title-line">
-                        <strong>{text("收藏 JD", "Shortlisted JDs")}</strong>
+                        <strong>{consulting ? text("岗位 JD", "Target JDs") : text("收藏 JD", "Shortlisted JDs")}</strong>
                         <span>{english ? `${jdsCount}` : `${jdsCount} 份`}</span>
                       </div>
                       <span className="cp-bento-asset-desc">
-                        {text("心仪岗位与能力匹配靶心", "Target roles & calibration")}
+                        {consulting
+                          ? text("咨询与战略岗位能力要求拆解", "Target roles & capability focus")
+                          : text("心仪岗位与能力匹配靶心", "Target roles & calibration")}
                       </span>
                     </div>
                   </div>
@@ -432,11 +457,13 @@ function LibraryHome() {
                     </span>
                     <div className="cp-bento-asset-meta">
                       <div className="cp-bento-asset-title-line">
-                        <strong>{text("复习笔记", "Study Notes")}</strong>
+                        <strong>{consulting ? text("复盘笔记", "Review Notes") : text("复习笔记", "Study Notes")}</strong>
                         <span>{english ? `${studyNotesCount}` : `${studyNotesCount} 篇`}</span>
                       </div>
                       <span className="cp-bento-asset-desc">
-                        {text("知识卡片与个人复盘总结", "Revision notes & key takeaways")}
+                        {consulting
+                          ? text("MECE 框架与案例复盘总结", "MECE frameworks & case takeaways")
+                          : text("知识卡片与个人复盘总结", "Revision notes & key takeaways")}
                       </span>
                     </div>
                   </div>
@@ -464,7 +491,7 @@ function LibraryHome() {
                   <span className="cp-bento-icon is-seal">
                     <BentoIcon name="book" />
                   </span>
-                  <h2>{text("题库", "Questions")}</h2>
+                  <h2>{consulting ? text("案例题库", "Case Bank") : text("题库", "Questions")}</h2>
                   <span className="cp-bento-card-count">
                     {summaryLoading
                       ? "—"
@@ -476,16 +503,21 @@ function LibraryHome() {
                 <Link
                   to="/library/questions"
                   className="cp-bento-card-arrow"
-                  aria-label={text("进入题库", "Open Questions")}
+                  aria-label={consulting ? text("进入案例题库", "Open Case Bank") : text("进入题库", "Open Questions")}
                 >
                   ↗
                 </Link>
               </div>
               <p className="cp-bento-card-desc">
-                {text(
-                  "沉淀高频母题、自动汇集未攻克错题与面经拆题。",
-                  "Manage core questions, unresolved mistakes, and extracted interview notes.",
-                )}
+                {consulting
+                  ? text(
+                      "沉淀高频商业案例、自动汇集薄弱复盘与面经拆题。",
+                      "Manage core business cases, review items, and extracted interview notes.",
+                    )
+                  : text(
+                      "沉淀高频母题、自动汇集未攻克错题与面经拆题。",
+                      "Manage core questions, unresolved mistakes, and extracted interview notes.",
+                    )}
               </p>
 
               <div className="cp-bento-rows">
@@ -497,13 +529,15 @@ function LibraryHome() {
                 >
                   <div className="cp-bento-row-main">
                     <div className="cp-bento-row-title-line">
-                      <strong>{text("我的题库", "Question Bank")}</strong>
+                      <strong>{consulting ? text("我的案例题库", "Case & Question Bank") : text("我的题库", "Question Bank")}</strong>
                       <span className="cp-bento-pill is-neutral">
                         {english ? `${questionsCount}` : `${questionsCount} 题`}
                       </span>
                     </div>
                     <span className="cp-bento-row-sub">
-                      {text("按能力域、难度或收藏筛选练习", "Filter by domain, difficulty, or favorites")}
+                      {consulting
+                        ? text("按案例主题、难度或收藏筛选练习", "Filter by case topic, difficulty, or favorites")
+                        : text("按能力域、难度或收藏筛选练习", "Filter by domain, difficulty, or favorites")}
                     </span>
                   </div>
                   <span className="cp-bento-chevron" aria-hidden="true">›</span>
@@ -517,7 +551,7 @@ function LibraryHome() {
                 >
                   <div className="cp-bento-row-main">
                     <div className="cp-bento-row-title-line">
-                      <strong>{text("错题本", "Wrong Book")}</strong>
+                      <strong>{consulting ? text("错题复盘", "Mistake Review") : text("错题本", "Wrong Book")}</strong>
                       <span className={`cp-bento-pill ${wrongCount > 0 ? "is-seal" : "is-neutral"}`}>
                         {wrongCount > 0
                           ? english
@@ -601,10 +635,15 @@ function LibraryHome() {
                 </Link>
               </div>
               <p className="cp-bento-card-desc">
-                {text(
-                  "保存求职背景与偏好，夜间自动沉淀近期薄弱点。",
-                  "Durable profile preferences plus nightly Dreaming consolidation.",
-                )}
+                {consulting
+                  ? text(
+                      "保存求职背景与表达风格，定期沉淀近期薄弱点。",
+                      "Durable profile preferences and periodic weakness consolidation.",
+                    )
+                  : text(
+                      "保存求职背景与偏好，夜间自动沉淀近期薄弱点。",
+                      "Durable profile preferences plus nightly Dreaming consolidation.",
+                    )}
               </p>
 
               <div className="cp-bento-rows cp-bento-memory-rows">
@@ -644,7 +683,11 @@ function LibraryHome() {
                 >
                   <div className="cp-bento-row-main">
                     <div className="cp-bento-row-title-line">
-                      <strong>{text("夜间整理 · Dreaming", "Dreaming")}</strong>
+                      <strong>
+                        {consulting
+                          ? text("薄弱点定期复盘", "Weakness Digest")
+                          : text("夜间整理 · Dreaming", "Dreaming")}
+                      </strong>
                       <span className={`cp-bento-pill ${dreamPending > 0 ? "is-amber" : "is-neutral"}`}>
                         {dreamPending > 0
                           ? english
@@ -680,7 +723,7 @@ function LibraryHome() {
                   <span className="cp-bento-icon is-amber">
                     <BentoIcon name="headphones" />
                   </span>
-                  <h2>{text("播客", "Podcasts")}</h2>
+                  <h2>{consulting ? text("通勤播客", "Commute Podcasts") : text("播客", "Podcasts")}</h2>
                   <span className="cp-bento-card-count">
                     {summaryLoading
                       ? "—"

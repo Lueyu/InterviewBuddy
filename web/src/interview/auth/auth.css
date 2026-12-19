@@ -2274,6 +2274,49 @@
   }
 }
 
+.cp-auth-field-caption {
+  font-size: var(--cp-font-size-xs);
+  font-weight: 600;
+  color: var(--cp-text-secondary);
+}
+
+.cp-auth-pack-pills {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+
+.cp-auth-pack-pill {
+  min-height: 2.375rem;
+  padding: 0.375rem 0.75rem;
+  border-radius: 0.625rem;
+  border: 1px solid var(--cp-border-control);
+  background: var(--cp-surface-card);
+  color: var(--cp-text-secondary);
+  font-size: var(--cp-font-size-xs);
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color var(--cp-dur-fast) var(--cp-ease-out), background-color var(--cp-dur-fast) var(--cp-ease-out), color var(--cp-dur-fast) var(--cp-ease-out);
+}
+
+.cp-auth-pack-pill:hover {
+  border-color: var(--cp-border-control-hover);
+  color: var(--cp-text-primary);
+}
+
+.cp-auth-pack-pill.is-selected {
+  background: var(--cp-accent-tint);
+  border-color: var(--cp-accent-solid);
+  color: var(--cp-accent-text);
+  font-weight: 700;
+}
+
+@media (max-width: 768px) {
+  .cp-auth-pack-pill {
+    min-height: 44px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .cp-auth-primary-btn,
   .cp-auth-secondary-btn,

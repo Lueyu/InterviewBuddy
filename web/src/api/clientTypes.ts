@@ -1,3 +1,5 @@
+import type { PackBindingState, PackUiCapabilities } from './auth';
+
 interface CaseProposalSection {
   key: string;
   title: string;
@@ -265,8 +267,11 @@ export interface SettingsOverview {
   account: { display_name: string; email: string };
   workspace: {
     id: number; name: string; slug: string; target_role: string; target_level: string;
+    pack_id?: string | null; industry_key?: string | null;
     is_demo: boolean; created_at: string;
   };
+  pack_binding?: PackBindingState | null;
+  ui_capabilities?: Partial<PackUiCapabilities> | null;
   members: { display_name: string; email: string; role: string }[];
   counts: {
     evidence: number; memory: number; tasks: number; questions: number;

@@ -30,6 +30,7 @@ interface TwinProjectsTabProps {
   onStartVoiceMock?: (durationMinutes: 15 | 30 | 45) => void;
   isEn: boolean;
   isStrictMobile: boolean;
+  canRepoScan?: boolean;
 }
 
 export function TwinProjectsTab({
@@ -46,6 +47,7 @@ export function TwinProjectsTab({
   onStartVoiceMock,
   isEn,
   isStrictMobile,
+  canRepoScan = true,
 }: TwinProjectsTabProps) {
   const inRouter = useInRouterContext();
   const [narrativeTab, setNarrativeTab] = useState<"1m" | "3m" | "10m">("1m");
@@ -108,16 +110,27 @@ export function TwinProjectsTab({
   const homeSummary = jdBattleground?.green_home[0]?.requirement || unknownSummary;
   const transferSummary = jdBattleground?.yellow_defense[0]?.requirement || unknownSummary;
   const gapSummary = jdBattleground?.red_danger[0]?.requirement || unknownSummary;
-  const reverseIntakeLabel = isEn ? "Add project context →" : "补充项目事实 →";
+  const reverseIntakeLabel = canRepoScan
+    ? isEn ? "Add project context →" : "补充项目事实 →"
+    : isEn ? "Add case context →" : "补充案例经历 →";
   const intakeUrl = "/chat?" + new URLSearchParams({
-    topic: isEn
-      ? "Help me describe a project. First ask what I was responsible for, then ask about trade-offs and results."
-      : "我想补充一段项目经历。请先问我负责了什么，再逐步追问技术取舍和结果。",
+    topic: canRepoScan
+      ? isEn
+        ? "Help me describe a project. First ask what I was responsible for, then ask about trade-offs and results."
+        : "我想补充一段项目经历。请先问我负责了什么，再逐步追问技术取舍和结果。"
+      : isEn
+        ? "Help me structure a business case or PEI story. Start with business context and goal, then probe my analysis, numbers, and personal role."
+        : "我想补充一段商业案例或 PEI 领导力经历。请先问我业务背景与目标，再逐步追问分析方法、量化成果与个人贡献。",
   });
 
   const blockDefs: Array<{ key: keyof typeof blocks; title: string }> = [
     { key: "target_focus", title: isEn ? "Target Focus" : "求职靶心" },
-    { key: "project_chips", title: isEn ? "Project Chips" : "项目底牌" },
+    {
+      key: "project_chips",
+      title: canRepoScan
+        ? isEn ? "Project Chips" : "项目底牌"
+        : isEn ? "Case & Project Cards" : "商业案例底牌",
+    },
     { key: "combat_power", title: isEn ? "Combat Power" : "真实战力" },
     { key: "pinned_habits", title: isEn ? "Pinned Habits" : "盯防病灶" },
   ];
@@ -133,24 +146,32 @@ export function TwinProjectsTab({
         <div className="ib-v5-section-head">
           <div>
             <h2 className="ib-v5-focal-title">
-              {isEn ? "Import Resume, Project Docs, or Interview Notes" : "直接导入简历、项目文档或面经"}
+              {canRepoScan
+                ? isEn ? "Import Resume, Project Docs, or Interview Notes" : "直接导入简历、项目文档或面经"
+                : isEn ? "Import Resume, Case Decks, or Interview Notes" : "直接导入简历、商业案例文稿或面经"}
             </h2>
             <p className="ib-v5-domains-sub">
-              {isEn
-                ? "Select a file to parse directly into your prep dossier — no redaction modal barrier."
-                : "选择文件后直接解析入档，无脱敏弹窗阻断；导入完成后自动关联到备战档案与面经追问上下文。"}
+              {canRepoScan
+                ? isEn
+                  ? "Select a file to parse directly into your prep dossier — no redaction modal barrier."
+                  : "选择文件后直接解析入档，导入完成后自动关联到备战档案与面经追问上下文。"
+                : isEn
+                  ? "Upload your resume, PPTX case deck, or interview notes to tailor PEI and case coaching."
+                  : "上传简历、PPTX 案例文稿或面经，解析后自动关联到备战档案与 PEI / 案例追问上下文。"}
             </p>
           </div>
           <div className="ib-v5-hub-toolbar">
-            <button
-              type="button"
-              className="ib-v5-btn ib-v5-btn--sm"
-              data-testid="twin-remote-deep-research-btn"
-              onClick={handleTriggerRemoteDeepResearch}
-            >
-              <Cpu size={14} aria-hidden="true" />
-              <span>{isEn ? "Code sync info" : "源码同步说明"}</span>
-            </button>
+            {canRepoScan && (
+              <button
+                type="button"
+                className="ib-v5-btn ib-v5-btn--sm"
+                data-testid="twin-remote-deep-research-btn"
+                onClick={handleTriggerRemoteDeepResearch}
+              >
+                <Cpu size={14} aria-hidden="true" />
+                <span>{isEn ? "Code sync info" : "源码同步说明"}</span>
+              </button>
+            )}
             <button
               type="button"
               className="ib-v5-btn ib-v5-btn--primary ib-v5-btn--sm"
@@ -172,7 +193,9 @@ export function TwinProjectsTab({
           </div>
         </div>
         <div className="ib-v5-direct-upload-formats cp-tabular">
-          {isEn ? "Supports .md · .txt · .pdf · .docx · .pptx · .zip (self-hosted only)" : "支持 .md · .txt · .pdf · .docx · .pptx · .zip（仅本机自托管）"}
+          {canRepoScan
+            ? isEn ? "Supports .md · .txt · .pdf · .docx · .pptx · .zip (self-hosted only)" : "支持 .md · .txt · .pdf · .docx · .pptx · .zip（仅本机自托管）"
+            : isEn ? "Supports .pdf · .pptx · .docx · .md · .txt" : "支持 .pdf · .pptx · .docx · .md · .txt"}
         </div>
         {deepResearchStatus ? (
           <div className="ib-v5-section-sub" role="status" data-testid="twin-deep-research-status">
@@ -185,7 +208,9 @@ export function TwinProjectsTab({
       <section className="ib-v32-defense-bar" data-testid="twin-followup30-gate">
         <div className="ib-v32-defense-left">
           <strong className="ib-v32-defense-title">
-            {isEn ? "30-Q Project Defense Line" : "30 问项目追问防线"}
+            {canRepoScan
+              ? isEn ? "30-Q Project Defense Line" : "30 问项目追问防线"
+              : isEn ? "30-Q Case & PEI Defense Line" : "30 问案例与 PEI 追问防线"}
           </strong>
           <span className="ib-v32-status-chip is-warn">
             {isEn ? "Readiness not assessed" : "答题就绪情况未验证"}
@@ -272,7 +297,9 @@ export function TwinProjectsTab({
       {/* 1 / 3 / 10 Minute Spoken Narratives */}
       <section className="ib-v5-card ib-v32-narrative-card" data-testid="twin-narratives-panel">
         <span className="ib-v5-domains-sub">
-          {isEn ? "Project materials · source requires verification" : "项目材料 · 来源需核对"}
+          {canRepoScan
+            ? isEn ? "Project materials · source requires verification" : "项目材料 · 来源需核对"
+            : isEn ? "Case & experience materials · source requires verification" : "案例与经历材料 · 来源需核对"}
         </span>
         <div className="ib-v32-narrative-top">
           <div
@@ -450,9 +477,13 @@ export function TwinProjectsTab({
               className="cp-exam-textarea"
               aria-label={isEn ? "Paste target JD" : "粘贴目标岗位 JD"}
               placeholder={
-                isEn
-                  ? "Paste full target Job Description here..."
-                  : "粘贴完整目标岗位 JD，自动对齐你的代码与口述依据…"
+                canRepoScan
+                  ? isEn
+                    ? "Paste full target Job Description here..."
+                    : "粘贴完整目标岗位 JD，自动对齐你的代码与口述依据…"
+                  : isEn
+                    ? "Paste full target Job Description here..."
+                    : "粘贴完整目标岗位 JD，自动对齐你的商业案例与口述依据…"
               }
               value={jdDraft}
               onChange={(e) => setJdDraft(e.target.value)}

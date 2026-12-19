@@ -14,6 +14,7 @@ import { TwinCompassDoodle } from "../kit/ConsoleArtwork";
 import { DegradedNoLlmBanner, humanizeInlineTokens } from "../kit/EditorialProvenance";
 import { uploadProjectMaterial } from "../kit/safeMaterialUpload";
 import { useIsMobile } from "../mobile/useMobileViewport";
+import { usePackCapabilities } from "../packCapabilities";
 import { TwinMemoryTab } from "./TwinMemoryTab";
 import { TwinOverviewTab } from "./TwinOverviewTab";
 import { TwinProjectsTab } from "./TwinProjectsTab";
@@ -94,6 +95,7 @@ export function TwinProfile({
   const [activeTab, setActiveTab] = useState<TwinTabId>(initialTab);
   const profile = initialProfile || profileQuery.data || null;
   const memoryData = initialMemory || memoryQuery.data || null;
+  const caps = usePackCapabilities({ packId: profile?.pack_id });
 
   const [narrativesOverride, setNarrativesOverride] = useState<TwinSpokenNarratives | null>(
     initialNarratives || null,
@@ -454,11 +456,15 @@ export function TwinProfile({
             profile.has_active_project === false && !onColdStart ? (
               inRouter ? (
                 <Link className="ib-v5-btn" to="/library/projects">
-                  {isEn ? "Add project" : "添加项目"}
+                  {caps.canRepoScan
+                    ? isEn ? "Add project" : "添加项目"
+                    : isEn ? "Add case" : "添加案例经历"}
                 </Link>
               ) : (
                 <a className="ib-v5-btn" href="/library/projects">
-                  {isEn ? "Add project" : "添加项目"}
+                  {caps.canRepoScan
+                    ? isEn ? "Add project" : "添加项目"
+                    : isEn ? "Add case" : "添加案例经历"}
                 </a>
               )
             ) : (
@@ -471,7 +477,9 @@ export function TwinProfile({
               >
                 {preparing
                   ? isEn ? "Preparing…" : "整理中…"
-                  : isEn ? "Project questions" : "整理项目追问"}
+                  : caps.canRepoScan
+                    ? isEn ? "Project questions" : "整理项目追问"
+                    : isEn ? "Case questions" : "整理案例追问"}
               </button>
             )
           )}
@@ -499,9 +507,13 @@ export function TwinProfile({
                 ? isEn
                   ? "Import"
                   : "导入资料"
-                : isEn
-                  ? "Import Resume / Docs"
-                  : "导入简历 / 项目 / 面经"}
+                : caps.canRepoScan
+                  ? isEn
+                    ? "Import Resume / Docs"
+                    : "导入简历 / 项目 / 面经"
+                  : isEn
+                    ? "Import Resume / Cases"
+                    : "导入简历 / 案例 / 面经"}
           </button>
         </div>
       </header>
@@ -552,7 +564,9 @@ export function TwinProfile({
           data-testid="twin-tab-projects"
           onClick={() => setActiveTab("projects")}
         >
-          {isEn ? "Projects & JD" : isStrictMobile ? "项目底牌" : "项目底牌与 JD"}
+          {caps.canRepoScan
+            ? isEn ? "Projects & JD" : isStrictMobile ? "项目底牌" : "项目底牌与 JD"
+            : isEn ? "Cases & Projects" : isStrictMobile ? "商业案例" : "商业案例与项目经历"}
         </button>
       </nav>
 
@@ -639,6 +653,7 @@ export function TwinProfile({
           onStartVoiceMock={effectiveOnStartVoiceMock}
           isEn={isEn}
           isStrictMobile={isStrictMobile}
+          canRepoScan={caps.canRepoScan}
         />
       ) : null}
     </div>

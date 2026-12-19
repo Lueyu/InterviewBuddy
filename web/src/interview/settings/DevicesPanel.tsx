@@ -20,13 +20,18 @@ import { humanizeInternalEnum } from "../kit/EditorialProvenance";
 import { ErrorNotice, type ErrorLike } from "../kit/ErrorNotice";
 import { Icon } from "../kit/Icon";
 import { TactileButton } from "../kit/TactileControls";
+import { usePackCapabilities } from "../packCapabilities";
 
 export function DevicesPanel() {
   const english = useLocale() === "en";
   const label = (zh: string, en: string) => (english ? en : zh);
+  const caps = usePackCapabilities();
 
   const queryClient = useOptionalQueryClient();
-  const devicesQuery = useAppQuery(devicesListQuery());
+  const devicesQuery = useAppQuery({
+    ...devicesListQuery(),
+    enabled: caps.hydrated && caps.canRepoScan,
+  });
   const devices: PairedDeviceItem[] = devicesQuery.data?.items ?? [];
   const loading = devicesQuery.isPending && !devicesQuery.data;
   const [busy, setBusy] = useState(false);
@@ -39,6 +44,7 @@ export function DevicesPanel() {
   const setError = setActionError;
 
   useEffect(() => {
+    if (!caps.hydrated || !caps.canRepoScan) return;
     let cancelled = false;
     curriculumApi
       .getCloudSourcePolicy()
@@ -51,7 +57,7 @@ export function DevicesPanel() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [caps.hydrated, caps.canRepoScan]);
 
   async function handleToggleCloudSource(nextVal: boolean) {
     if (policyBusy || sourcePolicy?.is_demo) return;
@@ -108,6 +114,24 @@ export function DevicesPanel() {
 
   const origin = resolveServerOrigin();
   const cmdPair = pairing ? buildVerifiedPairingCommands(pairing, origin) : null;
+
+  if (!caps.canRepoScan) {
+    return (
+      <section className="ia-settings-card" data-testid="devices-disabled-notice">
+        <header className="ia-settings-card-head">
+          <div className="ia-settings-card-title">
+            <h2>{label("当前方向无需配对本地设备", "Local Device Pairing Not Needed")}</h2>
+            <p>
+              {label(
+                "管理咨询与商业分析方向无需连接本地代码仓库，你可以直接在网页和手机端完成全部案例与语音练习。",
+                "Management Consulting & Strategy BA practice runs fully in your browser without pairing a local code device.",
+              )}
+            </p>
+          </div>
+        </header>
+      </section>
+    );
+  }
 
   return (
     <div className="ia-settings-panel-stack cp-device-panel" data-testid="devices-panel">

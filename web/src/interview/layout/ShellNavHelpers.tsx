@@ -54,6 +54,7 @@ interface SlidingSidebarNavProps {
   className: string;
   pathname: string;
   collapsed: boolean;
+  canRepoScan?: boolean;
   tourId?: string;
   ariaLabel: string;
   label: (zh: string, en: string) => string;
@@ -65,6 +66,7 @@ export function SlidingSidebarNav({
   className,
   pathname,
   collapsed,
+  canRepoScan = true,
   tourId,
   ariaLabel,
   label,
@@ -162,7 +164,12 @@ export function SlidingSidebarNav({
         <SidebarBrushMark />
       </span>
       {SIDEBAR_NAV_DESTINATIONS.map((item, idx) => {
-        const fullLabel = label(item.zh, item.en);
+        const fullLabel =
+          !canRepoScan && item.to === "/settings"
+            ? label("设置", "Settings")
+            : !canRepoScan && item.to === "/library"
+              ? label("案例库与资料", "Case Library")
+              : label(item.zh, item.en);
         const isMatched = idx === activeIndex;
         return (
           <NavLink

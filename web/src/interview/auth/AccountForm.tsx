@@ -13,7 +13,23 @@ import { useSpotlightHover } from '../kit/tactileFeedback';
 import { evaluatePasswordStrength } from './passwordStrength';
 import { GitHubBrandIcon, GoogleBrandIcon, WeChatBrandIcon } from './OAuthIcons';
 
+import { AI_ENGINEERING_PACK_ID, CONSULTING_PACK_ID } from '../packCapabilities';
+
 const USERNAME_RE = /^[a-zA-Z0-9_-]{3,32}$/;
+
+function resolveInitialPackId(search?: string): string {
+  const raw = search ?? (typeof window !== 'undefined' ? window.location?.search ?? '' : '');
+  const pack = new URLSearchParams(raw).get('pack')?.trim().toLowerCase();
+  if (pack === CONSULTING_PACK_ID || pack === 'management_consulting' || pack === 'consulting') {
+    return CONSULTING_PACK_ID;
+  }
+  return AI_ENGINEERING_PACK_ID;
+}
+
+function isSwitchTrackQuery(search?: string): boolean {
+  const raw = search ?? (typeof window !== 'undefined' ? window.location?.search ?? '' : '');
+  return new URLSearchParams(raw).get('switch_track') === '1';
+}
 
 function formatCountdown(seconds: number): string {
   const m = Math.floor(seconds / 60);
@@ -24,6 +40,8 @@ function formatCountdown(seconds: number): string {
 interface AccountFormProps {
   providers: AuthProvidersResponse | null;
   initialMode?: 'login' | 'register';
+  initialSearch?: string;
+  onCancelSwitchTrack?: () => void;
   initialError?: string | null;
   onAuthenticated: (resp: AuthSessionResponse, isNewRegistration: boolean) => void;
   onOpenReset: () => void;
@@ -34,6 +52,8 @@ interface AccountFormProps {
 export default function AccountForm({
   providers,
   initialMode = 'login',
+  initialSearch,
+  onCancelSwitchTrack,
   initialError = null,
   onAuthenticated,
   onOpenReset,
@@ -59,6 +79,8 @@ export default function AccountForm({
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [accountTier, setAccountTier] = useState<AccountTier>('standard');
+  const [selectedPackId, setSelectedPackId] = useState<string>(() => resolveInitialPackId(initialSearch));
+  const isSwitchTrack = isSwitchTrackQuery(initialSearch);
   const [developerToken, setDeveloperToken] = useState('');
   const [showLoginDevToken, setShowLoginDevToken] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
@@ -205,6 +227,7 @@ export default function AccountForm({
           password,
           remember_me: rememberMe,
           account_tier: accountTier,
+          pack_id: selectedPackId,
           ...(accountTier === 'developer' ? { developer_token: developerToken.trim() } : {}),
         });
         setPassword('');
@@ -531,6 +554,43 @@ export default function AccountForm({
 
               <div className="cp-auth-field">
                 <div className="cp-auth-label-row">
+                  <span className="cp-auth-field-caption">{text('求职方向（单账号单方向）', 'Career track (1 account = 1 track)')}</span>
+                  {onCancelSwitchTrack ? (
+                    <button type="button" className="cp-auth-link-btn" onClick={onCancelSwitchTrack}>
+                      {text('← 返回当前账号', '← Back to current')}
+                    </button>
+                  ) : null}
+                </div>
+                <div
+                  className="cp-auth-pack-pills"
+                  role="radiogroup"
+                  data-testid="cp-register-pack-selector"
+                  aria-label={text('选择账号求职方向', 'Choose career track')}
+                >
+                  {[
+                    { id: AI_ENGINEERING_PACK_ID, zh: 'AI 工程', en: 'AI Engineering' },
+                    { id: CONSULTING_PACK_ID, zh: '管理咨询', en: 'Management Consulting' },
+                  ].map((opt) => {
+                    const active = selectedPackId === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={active}
+                        data-testid={`register-pack-${opt.id}`}
+                        className={`cp-auth-pack-pill${active ? ' is-selected' : ''}`}
+                        onClick={() => setSelectedPackId(opt.id)}
+                      >
+                        {text(opt.zh, opt.en)}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="cp-auth-field">
+                <div className="cp-auth-label-row">
                   <label htmlFor="cp-auth-username">{text('用户名', 'Username')}</label>
                   {usernameValid && (
                     <span className="cp-auth-inline-hint is-ok">{text('✓ 格式合法', '✓ Valid format')}</span>
@@ -586,10 +646,15 @@ export default function AccountForm({
                   <div className="cp-auth-owner-banner" role="note" data-testid="cp-register-isolation-note">
                     <span className="cp-auth-owner-dot" aria-hidden="true" />
                     <span>
-                      {text(
-                        '每个账号都有独立的学习档案。',
-                        'Your study profile is private.',
-                      )}
+                      {isSwitchTrack
+                        ? text(
+                            '每个账号专注绑定一个求职方向，新建账号即可完全隔离备战另一方向。',
+                            'Each account binds one career track for clean memory and question isolation.',
+                          )
+                        : text(
+                            '每个账号都有独立的学习档案。',
+                            'Your study profile is private.',
+                          )}
                     </span>
                   </div>
                 )}
