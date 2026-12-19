@@ -492,12 +492,18 @@ export default function DevTelemetryPage() {
     };
   }, [summary]);
 
-  // Normalized HTTP Error Total (FIX BUG-2)
+  // Normalized HTTP Error Total (FIX BUG-2: support `total`, backend `counts`, and legacy `by_status`)
   const httpErrorTotal = useMemo(() => {
     if (!httpErrors) return 0;
     if (typeof httpErrors.total === "number") return httpErrors.total;
-    if (httpErrors.by_status && typeof httpErrors.by_status === "object") {
-      return Object.values(httpErrors.by_status).reduce(
+    const buckets =
+      httpErrors.counts && typeof httpErrors.counts === "object"
+        ? httpErrors.counts
+        : httpErrors.by_status && typeof httpErrors.by_status === "object"
+          ? httpErrors.by_status
+          : null;
+    if (buckets) {
+      return Object.values(buckets).reduce(
         (acc, v) => acc + (typeof v === "number" ? v : 0),
         0,
       );

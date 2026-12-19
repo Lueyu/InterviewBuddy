@@ -212,7 +212,13 @@ export interface OpsHealthData {
 }
 
 export interface OpsHttpErrorsData {
+  scope?: string;
+  pid?: number;
+  started_at?: string;
+  reset?: string;
+  durable?: boolean;
   total?: number;
+  counts?: Record<string, number>;
   by_status?: Record<string, number>;
   recent?: unknown[];
   [key: string]: unknown;
@@ -596,8 +602,8 @@ interface RsiSafetyFuse {
   judge_configured?: boolean;
   judge_source?: string;
   skipped_no_key_jobs?: number;
-  daily_cost_cny?: number;
-  daily_max_cny?: number;
+  daily_cost_cny?: number | null;
+  daily_max_cny?: number | null;
 }
 
 interface RsiLowScoreEval {

@@ -201,7 +201,7 @@ async def delete_task(
         if rec.get("status") == "running":
             raise HTTPException(409, "Cannot delete an active deep scan task")
         store.discard_job(task_id)
-        return {"ok": True, "task_id": task_id, "deleted": True}
+        return {"ok": True, "id": task_id, "task_id": task_id, "mode": "discarded", "deleted": True}
     return await delete_or_dismiss_task(session, ws.id, task_id)
 
 

@@ -6,6 +6,8 @@ import logging
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
+from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -229,7 +231,10 @@ async def patch_device_plugin_endpoint(
     if not isinstance(raw_json, dict):
         raise HTTPException(status_code=422, detail="Expected JSON object payload")
     ensure_no_plugin_code_keys(raw_json)
-    body = PatchDevicePluginBody.model_validate(raw_json)
+    try:
+        body = PatchDevicePluginBody.model_validate(raw_json)
+    except ValidationError as exc:
+        raise RequestValidationError(exc.errors()) from exc
 
     row = await session.scalar(
         select(Device).where(Device.id == device_id, Device.workspace_id == ws.id, Device.revoked_at.is_(None))

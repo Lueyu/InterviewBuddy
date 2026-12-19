@@ -108,6 +108,7 @@ async def list_project_cards(
     ws: Workspace = Depends(get_workspace),
     session: AsyncSession = Depends(get_session),
 ) -> dict[str, Any]:
+    require_pack_capability(ws, "repo_scan")
     stmt = select(ProjectCard).where(ProjectCard.workspace_id == ws.id)
     if project_id is not None:
         stmt = stmt.where(ProjectCard.project_id == project_id)
@@ -121,6 +122,7 @@ async def get_project_card(
     ws: Workspace = Depends(get_workspace),
     session: AsyncSession = Depends(get_session),
 ) -> dict[str, Any]:
+    require_pack_capability(ws, "repo_scan")
     row = await session.scalar(
         select(ProjectCard).where(ProjectCard.id == card_pk, ProjectCard.workspace_id == ws.id)
     )
