@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func, select, update
 
+from app.ai.packs import require_pack_capability
 from app.api.deps import get_workspace_principal
 from app.api.v1.study_chat_helpers import (
     _guard_voice_session,
@@ -363,6 +364,7 @@ async def archive(session_id: int, session: Db, ws: Owner):
 async def authorize_session_folder(session_id: int, body: AuthorizedFolderIn, session: Db, ws: Owner):
     from app.api.v1.project_autopilot import require_source_analysis
 
+    require_pack_capability(ws, "repo_scan")
     require_source_analysis()
     row = await _parent_attr("owned", owned)(session, ws.id, session_id, lock=True)
     meta = body.mount(ws.id, row.id)

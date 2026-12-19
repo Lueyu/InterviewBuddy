@@ -353,20 +353,23 @@ async def finalize_or_fail_live_exam_run(
         _publish(task_id, "completed", finalized_snap)
     try:
         from app.ai.rsi.online_judge import enqueue_rsi_eval_job
+        from app.ai.rsi.snapshots import build_exam_generation_snapshot
 
         await enqueue_rsi_eval_job(
             target_kind="exam_generation",
             target_id=f"exam:{exam_id}",
             workspace_id=workspace_id,
-            payload_snapshot={
-                "exam_id": exam_id,
-                "task_id": task_id,
-                "model": model_name,
-                "outcome": diag_outcome,
-                "target_total": target_total,
-                "bank_filled_count": len(bank_filled_questions),
-                "summary": diag_summary,
-            },
+            payload_snapshot=build_exam_generation_snapshot(
+                exam_id=exam_id,
+                task_id=task_id,
+                model=model_name,
+                outcome=diag_outcome,
+                target_total=target_total,
+                bank_filled_count=len(bank_filled_questions),
+                summary=diag_summary,
+                final_questions=final_questions,
+                bank_filled_questions=bank_filled_questions,
+            ),
         )
     except Exception:
         pass

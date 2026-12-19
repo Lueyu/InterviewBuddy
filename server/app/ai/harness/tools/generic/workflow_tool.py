@@ -18,7 +18,7 @@ from app.ai.harness.tools.generic.errors import (
     contains_raw_secret,
     persist_policy_proposal,
     resolve_harness_registry,
-    resolve_pack_contract,
+    resolve_pack_contract_for_session,
     summarize_value,
     teaching_error,
     write_config_audit_log,
@@ -92,7 +92,7 @@ async def run_workflow_tool(
             session_write_mode=effective_write_mode,
             settings_values={**dict(runtime.settings_values or {}), "session.write_mode": effective_write_mode},
         )
-    pack = resolve_pack_contract(ctx)
+    pack = await resolve_pack_contract_for_session(session, ctx, registry=reg)
     decision = PolicyEngine().decide(principal, runtime, pack, (wf, op), payload=dumped_params)
 
     if decision.kind == "deny":

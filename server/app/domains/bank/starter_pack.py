@@ -15,7 +15,11 @@ from pydantic import Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.ai.packs import industry_key_for_pack, resolve_pack_id_for_workspace
+from app.ai.packs import (
+    industry_key_for_pack,
+    resolve_pack_default_practical_format,
+    resolve_pack_id_for_workspace,
+)
 from app.platform.i18n.generation import with_output_language
 from app.platform.i18n.core import request_language
 from app.models import Question, Workspace
@@ -149,9 +153,9 @@ async def generate_tailored_starter_pack(
 
     ws_skills = await ensure_workspace_skills(session, ws)
     active_pack_id = resolve_pack_id_for_workspace(ws)
-    meta = get_industry_meta(ws.industry_key or industry_key_for_pack(active_pack_id))
+    meta = get_industry_meta(industry_key_for_pack(active_pack_id))
     practical_fmt: QuestionFormat = (
-        "code" if meta["default_practical_format"] == "code" else "case_proposal"
+        "code" if resolve_pack_default_practical_format(ws) == "code" else "case_proposal"
     )
     mix = _default_starter_mix(count, practical_fmt)
     total = sum(mix.values())

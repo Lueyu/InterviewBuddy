@@ -27,7 +27,15 @@ from app.models import (
     Workspace,
 )
 from app.ai.harness.registry import get_harness_registry
-from app.ai.packs import industry_key_for_pack, pack_id_for_industry, resolve_pack_id_for_workspace
+from app.ai.packs import (
+    build_pack_binding_state,
+    industry_key_for_pack,
+    pack_id_for_industry,
+    require_pack_switch_allowed,
+    resolve_pack_default_practical_format,
+    resolve_pack_id_for_workspace,
+    resolve_workspace_ui_capabilities,
+)
 from app.api.v1.packs import serialize_pack_summary
 from app.domains.bank.taxonomy import (
     SENIORITY_LEVELS,
@@ -50,6 +58,7 @@ _DEFAULT_PREFS = {
     "version": 3,
     "wizard_completed_at": None,
     "wizard_skipped_at": None,
+    "pack_locked_at": None,
     "tour_completed_at": None,
     "tour_skipped_at": None,
     "checklist_dismissed": False,
@@ -158,23 +167,17 @@ async def _build_state_payload(
     if not packs_reg.all():
         packs_reg.load_default_packs()
     active_pack_id = resolve_pack_id_for_workspace(ws, registry=packs_reg)
-    loaded_pack = packs_reg.get_loaded(active_pack_id)
-    industry_meta = get_industry_meta(ws.industry_key or industry_key_for_pack(active_pack_id, registry=packs_reg))
+    industry_meta = get_industry_meta(industry_key_for_pack(active_pack_id, registry=packs_reg))
     industries_list = list(get_industries())
-    ui_capabilities = (
-        loaded_pack.manifest.ui_capabilities.model_dump()
-        if loaded_pack is not None
-        else {
-            "code_ide": bool(industry_meta["show_repo_connector"]),
-            "repo_scan": bool(industry_meta["show_repo_connector"]),
-            "docker_sandbox": bool(industry_meta["show_repo_connector"]),
-            "sandbox": bool(industry_meta["show_repo_connector"]),
-            "case_exhibit": not bool(industry_meta["show_repo_connector"]),
-            "pptx_redaction": not bool(industry_meta["show_repo_connector"]),
-            "voice_asr": True,
-            "online_podcast": True,
-        }
+    ui_capabilities = resolve_workspace_ui_capabilities(ws, registry=packs_reg)
+    pack_binding = build_pack_binding_state(
+        ws,
+        session_count=session_count,
+        exam_count=exam_count,
+        registry=packs_reg,
     )
+    serialized_packs = [serialize_pack_summary(p) for p in packs_reg.all()]
+    available_packs = [p for p in serialized_packs if p.get("creation_enabled")]
     starter_status = str(ob.get("starter_pack_status") or ("ready" if starter_items else "idle"))
     if starter_items:
         starter_status = "ready"
@@ -224,18 +227,22 @@ async def _build_state_payload(
             "name": ws.name,
             "pack_id": active_pack_id,
             "industry_key": industry_meta["key"],
-            "default_practical_format": industry_meta["default_practical_format"],
-            "show_repo_connector": industry_meta["show_repo_connector"],
+            "default_practical_format": resolve_pack_default_practical_format(ws, registry=packs_reg),
+            "show_repo_connector": bool(ui_capabilities.get("repo_scan", False)),
             "ui_capabilities": ui_capabilities,
+            "pack_binding": pack_binding,
             "target_role": ws.target_role,
             "target_level": ws.target_level,
             "custom_level_label": ob.get("custom_level_label"),
             "is_demo": False,
             "has_existing_profile": bool(session_count > 0 or exam_count > 0 or (ws.target_role or "").strip()),
         },
+        "pack_binding": pack_binding,
+        "ui_capabilities": ui_capabilities,
+        "available_packs": available_packs,
         "workspace_skills": serialize_workspace_skills(ws_skills),
         "industries": industries_list,
-        "packs": [serialize_pack_summary(p) for p in packs_reg.all()],
+        "packs": serialized_packs,
         "seniority_levels": list(SENIORITY_LEVELS),
         "llm": {
             "configured": llm_ready,
@@ -311,17 +318,56 @@ async def patch_onboarding_state(
         packs_reg = get_harness_registry().packs
         if not packs_reg.all():
             packs_reg.load_default_packs()
-        if body.pack_id is not None and body.pack_id.strip():
-            clean_pack_id = body.pack_id.strip()
-            require_new_pack(clean_pack_id)
-            synced_industry = body.industry_key.strip() if (body.industry_key and body.industry_key.strip()) else industry_key_for_pack(clean_pack_id, registry=packs_reg)
-            require_new_pack(pack_id_for_industry(normalize_industry_key(synced_industry), registry=packs_reg))
-            ws.pack_id = clean_pack_id
-            ws.industry_key = normalize_industry_key(synced_industry)
-        elif body.industry_key is not None and body.industry_key.strip():
-            require_new_pack(pack_id_for_industry(normalize_industry_key(body.industry_key), registry=packs_reg))
-            ws.industry_key = normalize_industry_key(body.industry_key)
-            ws.pack_id = pack_id_for_industry(ws.industry_key, registry=packs_reg)
+        if (body.pack_id is not None and body.pack_id.strip()) or (
+            body.industry_key is not None and body.industry_key.strip()
+        ):
+            session_count = int(
+                await session.scalar(select(func.count(StudySession.id)).where(StudySession.workspace_id == ws.id)) or 0
+            )
+            exam_count = int(
+                await session.scalar(select(func.count(Exam.id)).where(Exam.workspace_id == ws.id)) or 0
+            )
+            if body.pack_id is not None and body.pack_id.strip():
+                clean_pack_id = body.pack_id.strip()
+                require_new_pack(clean_pack_id)
+                if body.industry_key and body.industry_key.strip():
+                    norm_industry = normalize_industry_key(body.industry_key.strip())
+                    ind_pack_id = pack_id_for_industry(norm_industry, registry=packs_reg)
+                    if ind_pack_id != clean_pack_id:
+                        raise HTTPException(
+                            status_code=422,
+                            detail={
+                                "code": "PACK_INDUSTRY_MISMATCH",
+                                "pack_id": clean_pack_id,
+                                "industry_key": norm_industry,
+                                "resolved_industry_pack_id": ind_pack_id,
+                                "message": f"pack_id ({clean_pack_id}) 与 industry_key ({norm_industry}) 所属职业方向不一致。",
+                            },
+                        )
+                else:
+                    norm_industry = industry_key_for_pack(clean_pack_id, registry=packs_reg)
+                require_pack_switch_allowed(
+                    ws,
+                    clean_pack_id,
+                    session_count=session_count,
+                    exam_count=exam_count,
+                    registry=packs_reg,
+                )
+                ws.pack_id = clean_pack_id
+                ws.industry_key = norm_industry
+            else:
+                norm_industry = normalize_industry_key(str(body.industry_key or ""))
+                target_pack_id = pack_id_for_industry(norm_industry, registry=packs_reg)
+                require_new_pack(target_pack_id)
+                require_pack_switch_allowed(
+                    ws,
+                    target_pack_id,
+                    session_count=session_count,
+                    exam_count=exam_count,
+                    registry=packs_reg,
+                )
+                ws.industry_key = norm_industry
+                ws.pack_id = target_pack_id
         if body.target_role is not None and body.target_role.strip():
             ws.target_role = body.target_role.strip()[:160]
         if body.target_level is not None and body.target_level.strip():
@@ -340,6 +386,7 @@ async def patch_onboarding_state(
         )
     elif body.action == "complete_wizard":
         ob["wizard_completed_at"] = now
+        ob["pack_locked_at"] = ob.get("pack_locked_at") or now
         ob["force_wizard"] = False
     elif body.action == "skip_wizard":
         ob["wizard_skipped_at"] = now
@@ -374,18 +421,18 @@ async def patch_onboarding_state(
     elif body.action == "skip_device_pair":
         ob["device_step_skipped_at"] = now
     elif body.action == "replay_wizard":
+        ob["pack_locked_at"] = ob.get("pack_locked_at") or ob.get("wizard_completed_at")
         ob["wizard_completed_at"] = None
         ob["wizard_skipped_at"] = None
         ob["tour_completed_at"] = None
         ob["tour_skipped_at"] = None
         ob["force_wizard"] = True
     elif body.action == "replay_tour":
-        if not ob.get("wizard_completed_at") and not ob.get("wizard_skipped_at"):
-            ob["wizard_completed_at"] = now
         ob["tour_completed_at"] = None
         ob["tour_skipped_at"] = None
     elif body.action == "reset_all":
-        ob = {**_DEFAULT_PREFS, "force_wizard": True}
+        preserved_lock = ob.get("pack_locked_at") or ob.get("wizard_completed_at")
+        ob = {**_DEFAULT_PREFS, "force_wizard": True, "pack_locked_at": preserved_lock}
 
     _write_onboarding_prefs(ws, ob)
     session.add(ws)

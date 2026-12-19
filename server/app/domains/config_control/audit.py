@@ -7,17 +7,24 @@ from datetime import datetime, timezone
 from typing import Any
 
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.harness.contracts import Channel, PackContract, PolicyPrincipal, RuntimeCapabilities
 from app.ai.harness.policy import PolicyEngine, PolicyTarget
 from app.ai.harness.registry import ensure_plugins_bootstrapped, get_harness_registry
+from app.ai.packs import (
+    industry_key_for_pack,
+    pack_id_for_industry,
+    require_pack_switch_allowed,
+    resolve_pack_id_for_workspace,
+)
 from app.ai.telemetry.diagnostics import redact_sensitive_payload
 from app.domains.config_control.llm_runtime import runtime_undo_target, undo_runtime_edit
 from app.domains.config_control.receipts import present_receipt
-from app.models import ConfigAuditLog, StudySession, Workspace
+from app.models import ConfigAuditLog, Exam, StudySession, Workspace
 from app.models.workspace_skill import WorkspaceSkill
+from app.platform.runtime.product_boundary import require_new_pack
 
 
 def serialize_audit(row: ConfigAuditLog) -> dict[str, Any]:
@@ -164,12 +171,26 @@ async def _undo_legacy_llm_runtime(
 async def _undo_legacy_benchmark_profile(
     session: AsyncSession, ws: Workspace, _row: ConfigAuditLog, before: dict[str, Any]
 ) -> None:
+    if "industry_key" in before and before["industry_key"] is not None and hasattr(ws, "industry_key"):
+        from app.domains.bank.taxonomy import normalize_industry_key
+
+        norm_ind = normalize_industry_key(str(before["industry_key"]))
+        target_pack = pack_id_for_industry(norm_ind)
+        require_new_pack(target_pack)
+        s_cnt = int(await session.scalar(select(func.count(StudySession.id)).where(StudySession.workspace_id == ws.id)) or 0)
+        e_cnt = int(await session.scalar(select(func.count(Exam.id)).where(Exam.workspace_id == ws.id)) or 0)
+        require_pack_switch_allowed(ws, target_pack, session_count=s_cnt, exam_count=e_cnt)
+        ws.pack_id = target_pack
+        ws.industry_key = industry_key_for_pack(target_pack)
     ws.target_role = before.get("target_role") or ws.target_role
     ws.target_level = before.get("target_level") or ws.target_level
-    if "industry_key" in before and hasattr(ws, "industry_key"):
-        ws.industry_key = before["industry_key"]
     if "onboarding" in before:
-        ws.preferences = {**(ws.preferences or {}), "onboarding": before["onboarding"]}
+        cur_ob = (ws.preferences or {}).get("onboarding") if isinstance(ws.preferences, dict) else {}
+        cur_lock = (cur_ob.get("pack_locked_at") or cur_ob.get("wizard_completed_at")) if isinstance(cur_ob, dict) else None
+        restored_ob = dict(before["onboarding"]) if isinstance(before["onboarding"], dict) else {}
+        if cur_lock and not restored_ob.get("pack_locked_at"):
+            restored_ob["pack_locked_at"] = cur_lock
+        ws.preferences = {**(ws.preferences or {}), "onboarding": restored_ob}
     prev_skills = before.get("skills")
     if isinstance(prev_skills, list) and prev_skills:
         await _restore_workspace_skill_targets(session, ws.id, prev_skills)
@@ -479,7 +500,8 @@ async def undo_config_audit(
     )
     reg = get_harness_registry()
     packs_reg = getattr(reg, "packs", None)
-    resolved_pack = pack if pack is not None else (packs_reg.get(pack_id) if (pack_id and packs_reg is not None) else None)
+    eff_pack_id = pack_id or resolve_pack_id_for_workspace(ws, registry=packs_reg)
+    resolved_pack = pack if pack is not None else (packs_reg.get(eff_pack_id) if (eff_pack_id and packs_reg is not None) else None)
 
     before = dict(row.before_json or {})
     client_effects: list[dict[str, Any]] = [{"type": "refresh_context"}]

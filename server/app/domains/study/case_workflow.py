@@ -382,6 +382,7 @@ async def _case_end(session: AsyncSession, ctx: Any, params: Any) -> dict[str, A
 CASE_WORKFLOW_SPEC = WorkflowSpec(
     name="case",
     description="管理咨询 Case 四阶段状态机（clarify → issue_tree → quant_exhibit → synthesis），支持卡壳图表教学与换景复测。",
+    required_pack_capability="case_exhibit",
     actions={
         "start": OpSpec(
             name="start",

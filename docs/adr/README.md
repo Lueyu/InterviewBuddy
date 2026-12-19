@@ -17,7 +17,7 @@
 
 > 「记录既有决策」不等于「宣称没有缺口」——每篇 ADR 均须如实列出负面代价、已知短板与复核触发条件。
 
-## ADR 索引（`0001`–`0023`）
+## ADR 索引（`0001`–`0024`）
 
 | 编号与标题 | 状态 | 关联范围 | 一句话摘要 |
 |---|---|---|---|
@@ -40,10 +40,11 @@
 | [0017: 作者层文件化（AuthoredStore）与夜间记忆整理（Memory Dreaming）](0017-authored-layer-files-and-memory-dreaming.md) | `ACCEPTED` | Wave 5 / `AuthoredStore` & Dreaming | 保留个人材料、密钥与证据分层。ADR 0020 关闭所有部署的自动记忆整理。 |
 | [0018: 存储分层、300 MB 云端配额、半精度向量、全站熔断与 `ObjectStore`](0018-storage-split-quotas-and-object-store.md) | `ACCEPTED` | Wave 3 / Storage & Quotas | 延续 ADR 0013：PG 启用 `halfvec` 与 300 MB 云端配额、播客 MP3 迁出至 30 天 TTL `ObjectStore`（纯 httpx OSS / 本地磁盘）、`¥40/日` 熔断与 `codekit` 5 GB LRU 缓存。 |
 | [0019 设备连接与执行回执](0019-device-execution-and-transport.md) | `ACCEPTED` | 设备与考试 | 在线单进程请求、显式离线队列、租约隔离和本机手动维护。 |
-| [0020 AI 工程主线与冻结范围](0020-ai-engineering-product-boundary.md) | `ACCEPTED` | 产品入口、插件与后台 | AI 工程开放新建，保留历史材料。MCP 只读，自动记忆整理关闭。 |
+| [0020 AI 工程主线与冻结范围](0020-ai-engineering-product-boundary.md) | `ACCEPTED` | 产品入口、插件与后台 | AI 工程开放新建，保留历史材料；MCP 只读、自动记忆整理及自定义包/插件冻结（管理咨询双主线激活由 ADR 0024 修订）。 |
 | [0021 口述练习的会话与题序](0021-voice-practice-turns.md) | `ACCEPTED` | Chat 与 Exam | 服务端保存题序和回答回执，练习不产生正式成绩。 |
 | [0022 复盘与分身生成边界](0022-accepted-grounded-debrief-generation.md) | `ACCEPTED` | 复盘、引用与审批 | 模型输出需要原始材料支撑。缺少可用结果时保留原答，明确提示未完成。 |
 | [0023: 四层每日自动化 RSI 自进化飞轮](0023-sota-rsi-daily-flywheel.md) | `ACCEPTED` | `scripts/rsi` / RSI Lab / Daily Workflow | 将单体脚本拆为严格无环四层包与双轨门禁（Track A 确定性修复 vs Track B 真模型盲测），通过每日定时 Autopilot 与后端 `flywheel_stages` 形成闭环，保留 ADR-0005 Tier 3 熔断。 |
+| [0024: 双旗舰职业主线、一账号一方向绑定锁与声明式能力隔离](0024-dual-career-pack-isolation-and-binding.md) | `ACCEPTED` | `product_boundary` / `ai/packs/binding` / API & Harness | 修订 ADR 0020：激活 `management-consulting` 与 `ai-engineering` 双旗舰主线，以 `binding.py` 强制一账号一方向锁，并由 `PackContract` 统一驱动全链路 fail-closed 能力隔离。 |
 
 ## 附：第 1 波专项实施细则归档
 

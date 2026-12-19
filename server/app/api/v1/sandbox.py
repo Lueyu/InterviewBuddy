@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai.packs import require_pack_capability
 from app.api.deps import get_workspace, require_auth
 from app.config import get_settings
 from app.db import get_session
@@ -283,6 +284,7 @@ async def run_exam_question_code(
     session: AsyncSession = Depends(get_session),
 ) -> Any:
     """Validate exam ownership before dispatching to the chosen local device."""
+    require_pack_capability(ws, "code_ide")
     exam = (
         await session.execute(select(Exam).where(Exam.id == exam_id, Exam.workspace_id == ws.id))
     ).scalar_one_or_none()
@@ -319,6 +321,7 @@ async def verify_code_sandbox(
     session: AsyncSession = Depends(get_session),
 ) -> Any:
     """Validate path safety and enforce DEVICE_REQUIRED boundary on server sandbox verification."""
+    require_pack_capability(ws, "sandbox")
     block_reason = _validate_read_only_files(req.read_only_files)
     if block_reason is not None:
         return JSONResponse(

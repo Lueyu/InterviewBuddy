@@ -23,7 +23,7 @@ from app.ai.harness.tools.generic.errors import (
     contains_raw_secret,
     persist_policy_proposal,
     resolve_harness_registry,
-    resolve_pack_contract,
+    resolve_pack_contract_for_session,
     summarize_value,
     teaching_error,
 )
@@ -319,7 +319,6 @@ async def run_readonly_command_tool(
     ctx: AgentToolContext,
     args: RunReadonlyCommandArgs,
 ) -> dict[str, Any]:
-    del session
     repo_err = _validate_repo_alias(args.repo)
     if repo_err is not None:
         return teaching_error(
@@ -352,10 +351,10 @@ async def run_readonly_command_tool(
             extra={"server_exec": False},
         )
     runtime = build_runtime_capabilities(ctx)
-    pack = resolve_pack_contract(ctx)
+    pack = await resolve_pack_contract_for_session(session, ctx)
     target = PolicyTarget(
         name="run_readonly_command", risk="T0",
-        required_pack_capability="repo_scan" if pack is not None else None,
+        required_pack_capability="repo_scan",
         required_device_capability="readonly_exec", ui_navigate="/settings?tab=devices",
     )
     dispatch_rpc, has_live = _ensure_exec_wss_gateway()
@@ -438,11 +437,11 @@ async def sandbox_run_tool(
     eff_mode = strictest_write_mode(runtime.session_write_mode, live_mode)
     if eff_mode != runtime.session_write_mode:
         runtime = replace(runtime, session_write_mode=eff_mode)
-    pack = resolve_pack_contract(ctx)
+    pack = await resolve_pack_contract_for_session(session, ctx)
     target = PolicyTarget(
         name="sandbox_run",
         risk="T2",
-        required_pack_capability="sandbox" if pack is not None else None,
+        required_pack_capability="sandbox",
         required_device_capability="docker",
         ui_navigate="/settings?tab=devices",
     )

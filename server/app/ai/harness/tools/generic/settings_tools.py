@@ -26,7 +26,7 @@ from app.ai.harness.tools.generic.errors import (
     contains_raw_secret,
     persist_policy_proposal,
     resolve_harness_registry,
-    resolve_pack_contract,
+    resolve_pack_contract_for_session,
     summarize_value,
     teaching_error,
     write_config_audit_log,
@@ -185,7 +185,7 @@ async def propose_settings_patch_tool(
 
     principal = build_policy_principal(ctx)
     runtime = build_runtime_capabilities(ctx)
-    pack = resolve_pack_contract(ctx)
+    pack = await resolve_pack_contract_for_session(session, ctx)
     engine = PolicyEngine()
 
     if spec.secret:

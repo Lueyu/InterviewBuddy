@@ -11,6 +11,11 @@ from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai.packs import (
+    build_pack_binding_state,
+    require_pack_switch_allowed,
+    resolve_workspace_ui_capabilities,
+)
 from app.api.deps import get_workspace, require_auth
 from app.api.v1.settings_export import _row as _row, build_workspace_export_payload
 from app.api.v1.settings_workspaces import (
@@ -18,6 +23,7 @@ from app.api.v1.settings_workspaces import (
     WorkspaceUpdate,
     _delete_account_or_owner_workspace,
     _sync_workspace_pack_and_industry,
+    _workspace_activity_counts,
     _workspace_view,
 )
 from app.config import get_settings
@@ -31,6 +37,7 @@ from app.models import (
     MemoryItem,
     PublicContentDraft,
     Question,
+    StudySession,
     User,
     Workspace,
     WorkspaceMember,
@@ -92,6 +99,9 @@ async def settings_overview(
         "drafts": await count(select(func.count(PublicContentDraft.id)).where(PublicContentDraft.workspace_id == ws.id)),
         "publications": await count(select(func.count(ContentPublication.id)).where(ContentPublication.workspace_id == ws.id)),
     }
+    session_count = await count(select(func.count(StudySession.id)).where(StudySession.workspace_id == ws.id))
+    pack_binding = build_pack_binding_state(ws, session_count=session_count, exam_count=counts["exams"])
+    ui_capabilities = resolve_workspace_ui_capabilities(ws)
 
     try:
         eff = await get_workspace_llm_config(ws.id, is_owner=scope.is_owner)
@@ -122,6 +132,8 @@ async def settings_overview(
             "email": owner["email"] if owner else None,
         },
         "workspace": _parent_attr("_workspace_view", _workspace_view)(ws),
+        "pack_binding": pack_binding,
+        "ui_capabilities": ui_capabilities,
         "members": members,
         "counts": counts,
         "connections": connections,
@@ -146,6 +158,8 @@ async def update_workspace(
             industry_key=data.get("industry_key"),
             fallback_industry=getattr(ws, "industry_key", None) or "general",
         )
+        session_count, exam_count = await _workspace_activity_counts(session, ws.id)
+        require_pack_switch_allowed(ws, new_pack, session_count=session_count, exam_count=exam_count)
         data["pack_id"] = new_pack
         data["industry_key"] = new_ind
     for k, v in data.items():

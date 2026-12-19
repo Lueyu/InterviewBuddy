@@ -48,7 +48,7 @@ def _format_rule_result(
 
     default_reason = (
         generation_message('grade.blank_answer', language)
-        if qtype in ('open', 'code')
+        if qtype in ('open', 'code', 'case_proposal')
         else generation_message('grade.multiple_choice', language)
     )
     formatted = {
@@ -108,7 +108,16 @@ def rule_result(payload, *, semantic_matches: set[int] | None = None, semantic_u
         eff_choice = choice if choice is not None else (structured.get('choice_index') if isinstance(structured, dict) else None)
         if eff_choice is not None and (not options or type(eff_choice) is not int or not 0 <= eff_choice < len(options)):
             raise AssessmentJudgeError('INVALID_INPUT', '排错题冻结选项不合法，不能生成有效成绩')
-    if qtype in ('open', 'code') and (submitted.get('text_answer') or '').strip():
+    has_case_sections = (
+        qtype == 'case_proposal'
+        and isinstance(structured, dict)
+        and isinstance(structured.get('sections'), list)
+        and any(
+            isinstance(sec, dict) and str(sec.get('body') or sec.get('content') or '').strip()
+            for sec in structured.get('sections') or []
+        )
+    )
+    if qtype in ('open', 'code', 'case_proposal') and ((submitted.get('text_answer') or '').strip() or has_case_sections):
         raise AssessmentJudgeError('INVALID_INPUT', '非空开放题不得规则降级评分')
 
     if qtype == 'fill_blank':

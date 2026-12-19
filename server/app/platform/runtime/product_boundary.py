@@ -30,14 +30,14 @@ PRODUCT_CAPABILITIES: dict[str, dict[str, Any]] = {
         "summary_en": "AI Engineering flagship track: open for new practice, mock exams, local source checks, and competency tracking.",
     },
     "management_consulting_pack": {
-        "status": "historical_readonly",
+        "status": "active_new",
         "pack_id": "management-consulting",
-        "new_creation": False,
+        "new_creation": True,
         "historical_read": True,
         "export_supported": True,
-        "switch_to_ai_engineering": True,
-        "summary_zh": "管理咨询历史包：禁止新建练习；已有工作区保留历史只读与导出，并支持单向切换至 AI 工程主线。",
-        "summary_en": "Management Consulting (legacy): new creation is frozen; existing workspaces remain readable/exportable and can switch to AI Engineering.",
+        "switch_to_ai_engineering": False,
+        "summary_zh": "管理咨询主线（MBB / 大厂战略与 BA）：开放新建 Case 实战、Exhibit 图表推演、PEI 深挖与方案写作考核。",
+        "summary_en": "Management Consulting flagship track (MBB / Big-Tech Strategy & BA): open for new Case drills, Exhibit analysis, PEI coaching, and case-proposal exams.",
     },
     "manual_fact_correction": {
         "status": "manual_only",
@@ -113,7 +113,7 @@ def require_new_pack(pack_id: str | None) -> None:
                 "code": "PACK_CREATION_FROZEN",
                 "pack_id": pack_id,
                 "allowed_packs": sorted(_ACTIVE_NEW_PACK_IDS),
-                "message": "当前仅开放 AI 工程主线；其他行业保留历史读取、导出及切换至 AI 工程主线。",
+                "message": "当前仅开放官方旗舰职业方向（AI 工程、管理咨询）；自定义或未开放行业包仍保持冻结。",
             },
         )
 

@@ -12,9 +12,11 @@ from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai.packs import require_pack_capability
 from app.api.deps import require_auth, require_local_owner
 from app.db import get_session
-from app.models.auth import AuthSession
+from app.models.auth import AuthAccount, AuthSession
+from app.models.workspace import Workspace
 from app.platform.auth.developer_tokens import (
     issue_developer_token,
     list_developer_tokens,
@@ -106,6 +108,14 @@ async def oauth_start(
         if principal.account_id is None:
             raise HTTPException(status_code=400, detail="仅账号会话支持绑定第三方平台。")
         account_id = principal.account_id
+        if provider.strip().lower() == "github" and intent == "github_repo":
+            ws_id = principal.workspace_id
+            if ws_id is None:
+                acct_row = await session.get(AuthAccount, account_id)
+                ws_id = getattr(acct_row, "workspace_id", None) if acct_row is not None else None
+            ws_row = await session.get(Workspace, int(ws_id)) if ws_id is not None else None
+            if ws_row is not None:
+                require_pack_capability(ws_row, "repo_scan")
 
     public_origin = resolve_origin(request)
     payload = await begin_flow(

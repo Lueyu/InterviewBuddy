@@ -69,7 +69,7 @@ _EXTRA_TELEMETRY_REDACTION_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("pem_partial", re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*")),
     ("jwt", re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{4,}")),
     ("bearer_generic", re.compile(r"(?i)\bBearer\s+[A-Za-z0-9._~+/=-]{12,}")),
-    ("dsn_creds", re.compile(r"(?i)\b([a-z][a-z0-9+.-]{1,20}://)([^/\s:@]{1,80}):([^/\s@]{1,120})@")),
+    ("dsn_creds", re.compile(r"(?i)\b([a-z][a-z0-9+.-]{1,20}://)([^/\s:@]{0,80}):([^/\s@]{1,120})@")),
     (
         "kv_secret",
         re.compile(

@@ -6,6 +6,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai.packs import require_pack_capability
 from app.api.deps import get_workspace, require_auth
 from app.api.v1.devices_shared import (
     AuthoredPutBody,
@@ -36,6 +37,7 @@ from app.domains.devices.service import (
     reject_task,
     update_device_heartbeat,
 )
+from app.domains.devices.task_kinds import required_capability_for_device_task
 from app.models import Workspace
 from app.models.device import Device
 from app.platform.auth.local_credentials import AuthenticatedPrincipal
@@ -70,6 +72,9 @@ async def create_device_task_endpoint(
     session: AsyncSession = Depends(get_session),
 ) -> dict[str, Any]:
     _ensure_not_demo(ws)
+    req_cap = required_capability_for_device_task(body.kind, body.params)
+    if req_cap is not None:
+        require_pack_capability(ws, req_cap)
     try:
         row = await enqueue_device_task(
             session,

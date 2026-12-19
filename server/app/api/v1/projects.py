@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai.packs import require_pack_capability
 from app.api.deps import get_workspace
 from app.api.v1.projects_ingest import (
     _import_repository_url,
@@ -95,6 +96,7 @@ async def create_project(
             )
         owner, repo, provider = "", "", "manual"
     else:
+        require_pack_capability(ws, "repo_scan")
         provider, owner, repo = _parse_repo_url(body)
         duplicate = await session.scalar(
             select(Project.id)

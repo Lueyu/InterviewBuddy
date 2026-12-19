@@ -359,8 +359,15 @@ async def test_devices_plugin_policy_engine_and_authored_sync(
     assert d_demo.kind == "deny" and d_demo.reason_code == "DEMO_READ_ONLY"
 
     # sandbox.run_repo_tests / profile.pull are T2 -> HITL on web, non-approvable on non-web
-    d_t2_cli = engine.decide(cli_p, rt, None, (res_kind, res_kind.ops["create"]), {"kind": "sandbox.run_repo_tests", "params": {"repo": "a", "command_key": "unit"}})
+    if not reg.packs.all():
+        reg.packs.load_default_packs()
+    ai_pack = reg.packs.get("ai-engineering")
+    mc_pack = reg.packs.get("management-consulting")
+    assert ai_pack is not None and mc_pack is not None
+    d_t2_cli = engine.decide(cli_p, rt, ai_pack, (res_kind, res_kind.ops["create"]), {"kind": "sandbox.run_repo_tests", "params": {"repo": "a", "command_key": "unit"}})
     assert d_t2_cli.kind == "hitl" and d_t2_cli.risk_tier == "T2" and d_t2_cli.can_approve is False
+    d_t2_mc = engine.decide(web_p, rt, mc_pack, (res_kind, res_kind.ops["create"]), {"kind": "sandbox.run_repo_tests", "params": {"repo": "a", "command_key": "unit"}})
+    assert d_t2_mc.kind == "deny" and d_t2_mc.reason_code == "PACK_FORBIDDEN"
     d_t2_web = engine.decide(web_p, rt, None, (res_kind, res_kind.ops["create"]), {"kind": "profile.pull", "params": {}})
     assert d_t2_web.kind == "hitl" and d_t2_web.can_approve is True
 

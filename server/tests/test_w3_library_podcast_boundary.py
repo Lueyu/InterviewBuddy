@@ -264,8 +264,9 @@ async def test_ib23_capability_matrix_and_packs_api_single_source_of_truth() -> 
     matrix = get_product_capability_matrix()
     assert set(CAPABILITY_STATUSES) == {"active_new", "historical_readonly", "manual_only", "frozen"}
     assert matrix["ai_engineering_pack"]["status"] == "active_new"
-    assert matrix["management_consulting_pack"]["status"] == "historical_readonly"
-    assert matrix["management_consulting_pack"]["switch_to_ai_engineering"] is True
+    assert matrix["management_consulting_pack"]["status"] == "active_new"
+    assert matrix["management_consulting_pack"]["new_creation"] is True
+    assert matrix["management_consulting_pack"]["switch_to_ai_engineering"] is False
     assert matrix["manual_fact_correction"]["status"] == "manual_only"
     assert matrix["custom_pack_creation"]["status"] == "frozen"
     assert matrix["local_dynamic_plugins"]["status"] == "frozen"
@@ -276,10 +277,11 @@ async def test_ib23_capability_matrix_and_packs_api_single_source_of_truth() -> 
     matrix["ai_engineering_pack"]["status"] = "frozen"
     assert PRODUCT_CAPABILITIES["ai_engineering_pack"]["status"] == "active_new"
 
-    # require_new_pack & frozen enforce the matrix
+    # require_new_pack & frozen enforce the matrix (dual active flagship packs + custom frozen)
     require_new_pack("ai-engineering")
+    require_new_pack("management-consulting")
     with pytest.raises(HTTPException) as exc_pack:
-        require_new_pack("management-consulting")
+        require_new_pack("custom.frozen")
     assert exc_pack.value.status_code == 409
     assert exc_pack.value.detail["code"] == "PACK_CREATION_FROZEN"
 
@@ -289,13 +291,13 @@ async def test_ib23_capability_matrix_and_packs_api_single_source_of_truth() -> 
     assert exc_frozen.value.detail["code"] == "FEATURE_FROZEN"
     assert exc_frozen.value.detail["capability"] == "local_dynamic_plugins"
 
-    # /packs reflects the exact matrix
+    # /packs reflects the exact dual-active matrix
     listed = await list_packs()
     assert listed["capabilities"]["ai_engineering_pack"]["status"] == "active_new"
-    assert listed["capabilities"]["management_consulting_pack"]["status"] == "historical_readonly"
+    assert listed["capabilities"]["management_consulting_pack"]["status"] == "active_new"
     consulting = await get_pack("management-consulting")
-    assert consulting["creation_enabled"] is False
-    assert consulting["capability_status"] == "historical_readonly"
+    assert consulting["creation_enabled"] is True
+    assert consulting["capability_status"] == "active_new"
 
 
 @pytest.mark.asyncio
@@ -336,26 +338,29 @@ async def test_ib23_legacy_consulting_workspace_reads_exports_and_switches_to_ai
     )
 
     try:
-        # 1. Historical read & export stay available
+        # 1. Historical read & export stay available and expose pack_binding + ui_capabilities
         overview = await settings_overview(ws=legacy_ws, scope=principal, session=db_session)
         assert overview["workspace"]["pack_id"] == "management-consulting"
         assert overview["counts"]["questions"] == 1
+        assert overview["ui_capabilities"]["repo_scan"] is False
+        assert overview["ui_capabilities"]["case_exhibit"] is True
+        assert overview["pack_binding"]["pack_id"] == "management-consulting"
+        assert overview["pack_binding"]["locked"] is False
 
         exported = await export_workspace(ws=legacy_ws, session=db_session)
         assert exported.status_code == 200
         assert "某零售连锁毛利下滑 MECE 拆解" in exported.body.decode("utf-8")
 
-        # 2. Attempting to set/create management-consulting pack returns 409
-        with pytest.raises(HTTPException) as exc_mc:
-            await update_workspace(
-                WorkspaceUpdate(pack_id="management-consulting"),
-                ws=legacy_ws,
-                session=db_session,
-            )
-        assert exc_mc.value.status_code == 409
-        assert exc_mc.value.detail["code"] == "PACK_CREATION_FROZEN"
+        # 2. Updating within management-consulting succeeds cleanly now that it is active_new
+        same_pack = await update_workspace(
+            WorkspaceUpdate(pack_id="management-consulting", target_role="战略与商业分析顾问"),
+            ws=legacy_ws,
+            session=db_session,
+        )
+        assert same_pack["workspace"]["pack_id"] == "management-consulting"
+        assert same_pack["workspace"]["target_role"] == "战略与商业分析顾问"
 
-        # 3. Switching legacy consulting workspace to ai-engineering succeeds cleanly
+        # 3. Switching an unlocked workspace (0 sessions, 0 exams, wizard not completed) to ai-engineering succeeds cleanly
         switched = await update_workspace(
             WorkspaceUpdate(pack_id="ai-engineering"),
             ws=legacy_ws,

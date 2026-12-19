@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai.packs import require_pack_capability
 from app.api.deps import get_workspace
 from app.db import get_session
 from app.platform.runtime.profile import get_profile_defaults
@@ -236,11 +237,13 @@ async def settings_view(session, workspace_id):
 
 @router.get('/project-autopilot/settings')
 async def get_settings(ws: Workspace = Depends(get_workspace), session: AsyncSession = Depends(get_session)):
+    require_pack_capability(ws, "repo_scan")
     return await settings_view(session, ws.id)
 
 
 @router.put('/project-autopilot/settings')
 async def put_settings(req: SettingsIn, ws: Workspace = Depends(get_workspace), session: AsyncSession = Depends(get_session)):
+    require_pack_capability(ws, "repo_scan")
     require_source_analysis()
     if req.enabled and not req.acknowledge_source_transfer:
         raise HTTPException(400, localized_message("errors.confirm_which_source_files_may_be_transferred_before_enabling"))
@@ -282,6 +285,7 @@ async def control_run(run_id: int, action: Literal['pause','resume','cancel'], w
 @router.post('/projects/{project_id}/reanalyze')
 @router.post('/projects/{project_id}/check-updates')
 async def reanalyze(project_id: int, req: ReanalyzeIn | None = None, ws: Workspace = Depends(get_workspace), session: AsyncSession = Depends(get_session)):
+    require_pack_capability(ws, "repo_scan")
     project = await owned_project(session, ws.id, project_id)
     if project_kind(project) == 'manual':
         raise HTTPException(409, localized_message("errors.this_manual_project_has_no_repository_to_analyze_you"))

@@ -6,7 +6,15 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.ai.harness.tools.generic.errors import build_runtime_capabilities, resolve_harness_registry, teaching_error
+from app.ai.harness.policy import PolicyEngine, PolicyTarget
+from app.ai.harness.tools.generic.errors import (
+    build_deny_response,
+    build_policy_principal,
+    build_runtime_capabilities,
+    resolve_harness_registry,
+    resolve_pack_contract_for_session,
+    teaching_error,
+)
 from app.ai.harness.tools.registry import AgentToolContext, AgentToolSpec, StrictToolArgs
 
 
@@ -49,6 +57,30 @@ class CodeSearchTextArgs(StrictToolArgs):
     repo: str | None = Field(default=None, max_length=200, description="Optional repository/project identifier.")
     path_prefix: str = Field(default="", max_length=240, description="Optional relative path prefix filter.")
     limit: int = Field(default=30, ge=1, le=100, description="Maximum search hits (1-100).")
+
+
+async def _check_code_tool_pack_policy(
+    session: AsyncSession | None,
+    ctx: AgentToolContext,
+    tool_name: str,
+) -> dict[str, Any] | None:
+    pack = await resolve_pack_contract_for_session(session, ctx)
+    if pack is None and session is None and not ctx.pack_id:
+        return None
+    if pack is not None and pack.allowed_tools is not None and tool_name not in pack.allowed_tools:
+        return teaching_error(
+            "PACK_FORBIDDEN",
+            f"当前行业能力包未启用代码工具「{tool_name}」。",
+        )
+    decision = PolicyEngine().decide(
+        build_policy_principal(ctx),
+        build_runtime_capabilities(ctx),
+        pack,
+        PolicyTarget(name=tool_name, risk="T0", required_pack_capability="repo_scan"),
+    )
+    if decision.kind == "deny":
+        return build_deny_response(decision)
+    return None
 
 
 def _resolve_bridge_or_error(ctx: AgentToolContext) -> tuple[Any | None, dict[str, Any] | None]:
@@ -107,6 +139,9 @@ async def code_list_tree_tool(
     ctx: AgentToolContext,
     args: CodeListTreeArgs,
 ) -> dict[str, Any]:
+    policy_err = await _check_code_tool_pack_policy(session, ctx, "code_list_tree")
+    if policy_err is not None:
+        return policy_err
     bridge, err = _resolve_bridge_or_error(ctx)
     if err is not None:
         return err
@@ -122,6 +157,9 @@ async def code_read_skeletons_tool(
     ctx: AgentToolContext,
     args: CodeReadSkeletonsArgs,
 ) -> dict[str, Any]:
+    policy_err = await _check_code_tool_pack_policy(session, ctx, "code_read_skeletons")
+    if policy_err is not None:
+        return policy_err
     bridge, err = _resolve_bridge_or_error(ctx)
     if err is not None:
         return err
@@ -137,6 +175,9 @@ async def code_read_slices_tool(
     ctx: AgentToolContext,
     args: CodeReadSlicesArgs,
 ) -> dict[str, Any]:
+    policy_err = await _check_code_tool_pack_policy(session, ctx, "code_read_slices")
+    if policy_err is not None:
+        return policy_err
     bridge, err = _resolve_bridge_or_error(ctx)
     if err is not None:
         return err
@@ -157,6 +198,9 @@ async def code_search_text_tool(
     ctx: AgentToolContext,
     args: CodeSearchTextArgs,
 ) -> dict[str, Any]:
+    policy_err = await _check_code_tool_pack_policy(session, ctx, "code_search_text")
+    if policy_err is not None:
+        return policy_err
     bridge, err = _resolve_bridge_or_error(ctx)
     if err is not None:
         return err

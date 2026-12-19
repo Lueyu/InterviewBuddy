@@ -366,6 +366,7 @@ async def edge_query_evidence_wf(session: AsyncSession, ctx: Any, params: Any) -
 EDGE_CODE_WORKFLOW_SPEC = WorkflowSpec(
     name="edge_code",
     description="云端调度本机代码深度扫描（全量/增量异步出脱敏证据卡）与问答实时本机取证（L1 文件行号 + 受控 <=50 行脱敏片段）。",
+    required_pack_capability="repo_scan",
     actions={
         "deep_scan": OpSpec(
             name="deep_scan",

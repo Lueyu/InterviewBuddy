@@ -10,6 +10,7 @@ from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai.packs import require_pack_capability
 from app.api.deps import get_workspace, require_auth
 from app.db import get_session
 from app.domains.devices.service import authenticate_device_token, is_device_token
@@ -75,6 +76,7 @@ async def import_project_card_endpoint(
     ws, device_id = target
     if ws.is_demo or ws.slug == "demo":
         raise HTTPException(status_code=403, detail="演示工作区仅支持只读浏览。")
+    require_pack_capability(ws, "repo_scan")
 
     raw_bytes = await request.body()
     try:
