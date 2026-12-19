@@ -15,6 +15,7 @@ Runs against real isolated PostgreSQL (no mocked auth/DB shortcuts):
 """
 from __future__ import annotations
 
+import asyncio
 import re
 import secrets
 from datetime import datetime, timezone
@@ -27,10 +28,13 @@ from fastapi.routing import APIRoute
 from httpx import ASGITransport
 from sqlalchemy import delete, func, select
 
+from app.api.deps import require_developer_workspace, require_local_owner
 from app.config import ApiRatePolicy, get_settings
 from app.main import app
 from app.models import (
+    ApiRateBucket,
     AuthAccount,
+    AuthThrottle,
     BackgroundTask,
     CurationDecisionTrace,
     DeveloperAccessToken,
@@ -56,8 +60,10 @@ from app.models import (
     StudyNote,
     StudyNoteJob,
     StudySession,
+    SystemDiagnostic,
     ToolInvocation,
     Trace,
+    User,
     Workspace,
 )
 
@@ -111,28 +117,49 @@ _STANDARD_ALLOWED_IN_PREFIX: frozenset[tuple[str, str]] = frozenset(
 )
 
 
-def _iter_http_routes() -> list[tuple[str, str]]:
+def _collect_dep_callables(dependant: Any) -> set[Any]:
+    out: set[Any] = set()
+    if dependant is None:
+        return out
+    stack = [dependant]
+    while stack:
+        cur = stack.pop()
+        call = getattr(cur, "call", None)
+        if call is not None:
+            out.add(call)
+        for sub in getattr(cur, "dependencies", None) or ():
+            stack.append(sub)
+    return out
+
+
+def _iter_http_route_records() -> list[tuple[str, str, set[Any]]]:
     seen: set[tuple[str, str]] = set()
-    routes: list[tuple[str, str]] = []
+    records: list[tuple[str, str, set[Any]]] = []
     for route in app.routes:
         if hasattr(route, "effective_route_contexts"):
             for ctx in route.effective_route_contexts():
+                deps = _collect_dep_callables(getattr(ctx, "dependant", None))
                 for method in sorted(ctx.methods or []):
                     if method in ("HEAD", "OPTIONS"):
                         continue
                     key = (ctx.path, method)
                     if key not in seen:
                         seen.add(key)
-                        routes.append(key)
+                        records.append((ctx.path, method, deps))
         elif isinstance(route, APIRoute):
+            deps = _collect_dep_callables(getattr(route, "dependant", None))
             for method in sorted(route.methods or []):
                 if method in ("HEAD", "OPTIONS"):
                     continue
                 key = (route.path, method)
                 if key not in seen:
                     seen.add(key)
-                    routes.append(key)
-    return routes
+                    records.append((route.path, method, deps))
+    return records
+
+
+def _iter_http_routes() -> list[tuple[str, str]]:
+    return [(path, method) for path, method, _deps in _iter_http_route_records()]
 
 
 def _fill_path_params(path: str) -> str:
@@ -238,8 +265,18 @@ async def _cleanup_tenants(
     account_ids: list[int],
     workspace_ids: list[int],
     dev_token_ids: list[int] | None = None,
+    skill_ids: list[int] | None = None,
 ) -> None:
     await db_session.rollback()
+    user_ids: list[int] = []
+    if account_ids:
+        user_ids = list(
+            (
+                await db_session.scalars(
+                    select(AuthAccount.user_id).where(AuthAccount.id.in_(account_ids))
+                )
+            ).all()
+        )
     if dev_token_ids:
         await db_session.execute(
             delete(DeveloperAccessToken).where(DeveloperAccessToken.id.in_(dev_token_ids))
@@ -249,7 +286,21 @@ async def _cleanup_tenants(
     if workspace_ids:
         await db_session.execute(delete(Exam).where(Exam.workspace_id.in_(workspace_ids)))
         await db_session.execute(delete(ImportSession).where(ImportSession.workspace_id.in_(workspace_ids)))
+        await db_session.execute(
+            delete(SystemDiagnostic).where(SystemDiagnostic.workspace_id.in_(workspace_ids))
+        )
+        await db_session.execute(
+            delete(ApiRateBucket).where(
+                ApiRateBucket.subject.in_([f"workspace:{w}" for w in workspace_ids])
+            )
+        )
         await db_session.execute(delete(Workspace).where(Workspace.id.in_(workspace_ids)))
+    if user_ids:
+        await db_session.execute(delete(User).where(User.id.in_(user_ids)))
+    if skill_ids:
+        await db_session.execute(delete(Skill).where(Skill.id.in_(skill_ids)))
+    await db_session.execute(delete(AuthThrottle))
+    await db_session.execute(delete(LocalAuthFailure))
     await db_session.commit()
 
 
@@ -264,27 +315,46 @@ async def test_all_routes_unauthenticated_fail_closed(db_session, monkeypatch) -
     stale_allowlist = PUBLIC_ALLOWLIST - route_set
     assert not stale_allowlist, f"Stale PUBLIC_ALLOWLIST entries: {sorted(stale_allowlist)}"
 
-    failures: list[str] = []
-    async with httpx.AsyncClient(
-        transport=ASGITransport(app=app, raise_app_exceptions=False),
-        base_url="http://127.0.0.1:8000",
-    ) as client:
-        for idx, (path, method) in enumerate(routes):
-            if (path, method) in PUBLIC_ALLOWLIST:
-                continue
-            if idx % 10 == 0:
-                await db_session.execute(delete(LocalAuthFailure))
-                await db_session.commit()
-            url = _fill_path_params(path)
-            kwargs: dict[str, Any] = {}
-            if method in ("POST", "PUT", "PATCH"):
-                kwargs["json"] = {}
-            resp = await client.request(method, url, **kwargs)
-            if resp.status_code not in (401, 403):
-                failures.append(f"{method:6} {path} -> HTTP {resp.status_code} ({resp.text[:140]})")
-
     await db_session.execute(delete(LocalAuthFailure))
+    await db_session.execute(delete(AuthThrottle))
     await db_session.commit()
+    diag_before_id = int(
+        await db_session.scalar(select(func.coalesce(func.max(SystemDiagnostic.id), 0))) or 0
+    )
+
+    failures: list[str] = []
+    probed = 0
+    try:
+        async with httpx.AsyncClient(
+            transport=ASGITransport(app=app, raise_app_exceptions=False),
+            base_url="http://127.0.0.1:8000",
+        ) as client:
+            for path, method in routes:
+                if (path, method) in PUBLIC_ALLOWLIST:
+                    continue
+                if probed % 5 == 0:
+                    await db_session.execute(delete(LocalAuthFailure))
+                    await db_session.commit()
+                probed += 1
+                url = _fill_path_params(path)
+                kwargs: dict[str, Any] = {}
+                if method in ("POST", "PUT", "PATCH"):
+                    kwargs["json"] = {}
+                resp = await client.request(method, url, **kwargs)
+                if resp.status_code not in (401, 403):
+                    failures.append(f"{method:6} {path} -> HTTP {resp.status_code} ({resp.text[:140]})")
+    finally:
+        from app.ai.telemetry.diagnostics import _BACKGROUND_DIAG_TASKS
+
+        loop = asyncio.get_running_loop()
+        pending = [task for task in _BACKGROUND_DIAG_TASKS if task.get_loop() is loop]
+        if pending:
+            await asyncio.gather(*pending, return_exceptions=True)
+        await db_session.rollback()
+        await db_session.execute(delete(SystemDiagnostic).where(SystemDiagnostic.id > diag_before_id))
+        await db_session.execute(delete(LocalAuthFailure))
+        await db_session.execute(delete(AuthThrottle))
+        await db_session.commit()
     assert not failures, f"Unauthenticated gate failures ({len(failures)}):\n" + "\n".join(failures)
 
 
@@ -294,7 +364,9 @@ async def test_dual_role_isolation_standard_and_developer_vs_owner(
 ) -> None:
     """Standard accounts get 403 on all privileged routes; non-owner developers get 403 on owner-only routes."""
     _lift_rate_limits(monkeypatch)
-    routes = _iter_http_routes()
+    await db_session.execute(delete(AuthThrottle))
+    await db_session.commit()
+    route_records = _iter_http_route_records()
     tag = uuid4().hex[:8]
     account_ids: list[int] = []
     workspace_ids: list[int] = []
@@ -334,18 +406,27 @@ async def test_dual_role_isolation_standard_and_developer_vs_owner(
         workspace_ids.append(dev_ws)
 
         # 1. Sweep ALL privileged routes as `standard` -> MUST be 403
+        #    Includes prefix-matched routes, shadow-review routes, and any route declaring
+        #    `require_developer_workspace` or `require_local_owner` in its dependency graph.
         std_failures: list[str] = []
         priv_checked = 0
-        for path, method in routes:
+        checked_paths: set[tuple[str, str]] = set()
+        for path, method, deps in route_records:
             if (path, method) in _STANDARD_ALLOWED_IN_PREFIX:
                 continue
             is_priv = (
                 any(path.startswith(p) or path == p for p in _PRIVILEGED_PREFIXES)
-                or path == "/api/v1/knowledge/documents/{document_id}/diagnostics"
+                or path in (
+                    "/api/v1/knowledge/documents/{document_id}/diagnostics",
+                    "/api/v1/exams/{exam_id}/shadow-review",
+                    "/api/v1/exams/{exam_id}/shadow-reviews",
+                )
+                or bool(deps & {require_developer_workspace, require_local_owner})
             )
             if not is_priv:
                 continue
             priv_checked += 1
+            checked_paths.add((path, method))
             url = _fill_path_params(path)
             kwargs: dict[str, Any] = {"headers": std_h}
             if method in ("POST", "PUT", "PATCH"):
@@ -354,7 +435,9 @@ async def test_dual_role_isolation_standard_and_developer_vs_owner(
             if resp.status_code != 403:
                 std_failures.append(f"STANDARD {method:6} {path} -> HTTP {resp.status_code} ({resp.text[:140]})")
 
-        assert priv_checked >= 60, f"Expected >= 60 privileged routes checked, got {priv_checked}"
+        assert priv_checked >= 62, f"Expected >= 62 privileged routes checked, got {priv_checked}"
+        assert ("/api/v1/exams/{exam_id}/shadow-review", "POST") in checked_paths
+        assert ("/api/v1/exams/{exam_id}/shadow-reviews", "GET") in checked_paths
         assert not std_failures, "Standard role escaped privileged gate:\n" + "\n".join(std_failures)
 
         # 2. Sweep ALL owner-only routes as non-owner `developer` -> MUST be 403
@@ -408,10 +491,13 @@ async def test_cross_workspace_idor_matrix_alice_vs_bob(
 ) -> None:
     """Bob (and non-owner developer) cannot read, spoof, or mutate ANY seeded Alice resource."""
     _lift_rate_limits(monkeypatch)
+    await db_session.execute(delete(AuthThrottle))
+    await db_session.commit()
     tag = uuid4().hex[:8]
     account_ids: list[int] = []
     workspace_ids: list[int] = []
     dev_token_ids: list[int] = []
+    created_skill_ids: list[int] = []
     clients: list[httpx.AsyncClient] = []
 
     try:
@@ -545,6 +631,7 @@ async def test_cross_workspace_idor_matrix_alice_vs_bob(
             sk = Skill(key=f"agent_{tag}", name="Agent")
             db_session.add(sk)
             await db_session.flush()
+            created_skill_ids.append(sk.id)
 
         msg = StudyMessage(
             session_id=alice_sess_id,
@@ -924,6 +1011,7 @@ async def test_cross_workspace_idor_matrix_alice_vs_bob(
             account_ids=account_ids,
             workspace_ids=workspace_ids,
             dev_token_ids=dev_token_ids,
+            skill_ids=created_skill_ids,
         )
 
 
@@ -931,6 +1019,8 @@ async def test_cross_workspace_idor_matrix_alice_vs_bob(
 async def test_career_track_isolation_management_consulting(db_session, monkeypatch) -> None:
     """management-consulting workspaces must receive 403 on all engineering-only code/repo/sandbox routes."""
     _lift_rate_limits(monkeypatch)
+    await db_session.execute(delete(AuthThrottle))
+    await db_session.commit()
     tag = uuid4().hex[:8]
     account_ids: list[int] = []
     workspace_ids: list[int] = []

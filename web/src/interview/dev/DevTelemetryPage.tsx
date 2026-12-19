@@ -495,7 +495,9 @@ export default function DevTelemetryPage() {
   // Normalized HTTP Error Total (FIX BUG-2: support `total`, backend `counts`, and legacy `by_status`)
   const httpErrorTotal = useMemo(() => {
     if (!httpErrors) return 0;
-    if (typeof httpErrors.total === "number") return httpErrors.total;
+    if (typeof httpErrors.total === "number" && Number.isFinite(httpErrors.total)) {
+      return httpErrors.total;
+    }
     const buckets =
       httpErrors.counts && typeof httpErrors.counts === "object"
         ? httpErrors.counts
@@ -504,7 +506,7 @@ export default function DevTelemetryPage() {
           : null;
     if (buckets) {
       return Object.values(buckets).reduce(
-        (acc, v) => acc + (typeof v === "number" ? v : 0),
+        (acc, v) => acc + (typeof v === "number" && Number.isFinite(v) ? v : 0),
         0,
       );
     }

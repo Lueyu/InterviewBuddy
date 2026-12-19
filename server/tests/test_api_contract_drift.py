@@ -25,18 +25,25 @@ from app.domains.project.edge_deep_scan import get_edge_scan_job_store
 from app.main import app
 from app.models import (
     AgentMetric,
+    ApiRateBucket,
     AuthAccount,
+    AuthThrottle,
+    BackgroundTask,
     Exam,
     ExamAnswer,
     ExamQuestion,
+    LocalAuthFailure,
     MemoryItem,
     Question,
     Skill,
     StudyMessage,
     StudySession,
+    SystemDiagnostic,
     TelemetryEvent,
+    User,
     Workspace,
 )
+from app.platform.runtime.failure_signals import failure_snapshot
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 WEB_SRC = REPO_ROOT / "web" / "src"
@@ -83,6 +90,62 @@ def _load_openapi_routes() -> tuple[dict[str, set[str]], list[tuple[str, set[str
 def _strip_ts_comments(src: str) -> str:
     src = re.sub(r"/\*.*?\*/", lambda m: "\n" * m.group(0).count("\n"), src, flags=re.S)
     return "\n".join(re.sub(r"(^|[\s,;{}()\[\]])//.*$", r"\1", line) for line in src.splitlines())
+
+
+def _skip_optional_ts_generic(text: str, pos: int) -> int | None:
+    """Skip optional whitespace + balanced `<...>` TS type argument list and return index of `(`."""
+    n = len(text)
+    while pos < n and text[pos].isspace():
+        pos += 1
+    if pos < n and text[pos] == "<":
+        angle = 0
+        brace = 0
+        paren = 0
+        bracket = 0
+        in_str: str | None = None
+        esc = False
+        i = pos
+        while i < n:
+            ch = text[i]
+            if in_str:
+                if esc:
+                    esc = False
+                elif ch == "\\":
+                    esc = True
+                elif ch == in_str:
+                    in_str = None
+            else:
+                if ch in ("'", '"', "`"):
+                    in_str = ch
+                elif ch == "=" and i + 1 < n and text[i + 1] == ">":
+                    # Arrow type `=>` must never close an angle bracket
+                    i += 2
+                    continue
+                elif ch == "{":
+                    brace += 1
+                elif ch == "}":
+                    brace = max(0, brace - 1)
+                elif ch == "(":
+                    paren += 1
+                elif ch == ")":
+                    paren = max(0, paren - 1)
+                elif ch == "[":
+                    bracket += 1
+                elif ch == "]":
+                    bracket = max(0, bracket - 1)
+                elif ch == "<":
+                    angle += 1
+                elif ch == ">":
+                    angle -= 1
+                    if angle == 0 and brace == 0 and paren == 0 and bracket == 0:
+                        pos = i + 1
+                        break
+            i += 1
+        else:
+            return None
+        while pos < n and text[pos].isspace():
+            pos += 1
+    return pos if pos < n and text[pos] == "(" else None
 
 
 def _extract_balanced(text: str, open_idx: int, open_ch: str = "(", close_ch: str = ")") -> str:
@@ -148,7 +211,7 @@ def _split_top_args(arg_str: str) -> list[str]:
     return args
 
 
-def _strip_template_interpolations(raw_tpl: str) -> str:
+def _strip_template_interpolations(raw_tpl: str, rel_file: str) -> str:
     out: list[str] = []
     i = 0
     n = len(raw_tpl)
@@ -178,6 +241,14 @@ def _strip_template_interpolations(raw_tpl: str) -> str:
             inner = raw_tpl[i + 2 : j - 1].strip()
             if inner.startswith("sessionPath("):
                 out.append("/study/sessions/{}")
+            elif inner == "sessionsPath":
+                out.append("/study/sessions")
+            elif rel_file == "web/src/api/podcasts.ts" and inner.startswith("episode("):
+                out.append("/podcasts/episodes/{}")
+            elif rel_file == "web/src/api/podcasts.ts" and inner.startswith("playlist("):
+                out.append("/podcasts/playlists/{}")
+            elif rel_file == "web/src/api/podcasts.ts" and inner == "root":
+                out.append("/podcasts")
             elif re.search(r"buildQuery|tail|query|qs|syncParam|params|search|\?", inner):
                 pass
             else:
@@ -189,28 +260,48 @@ def _strip_template_interpolations(raw_tpl: str) -> str:
     return "".join(out)
 
 
-def _resolve_expr_to_paths(expr: str, rel_file: str) -> list[str]:
-    e = expr.strip()
-    e = re.sub(r"\bsessionPath\s*\([^)]*\)", "'/study/sessions/{}'", e)
-    e = re.sub(r"\bsessionsPath\b", "'/study/sessions'", e)
-    if rel_file == "web/src/api/podcasts.ts":
-        e = re.sub(r"\bepisode\s*\([^)]*\)", "'/podcasts/episodes/{}'", e)
-        e = re.sub(r"\bplaylist\s*\([^)]*\)", "'/podcasts/playlists/{}'", e)
-        e = re.sub(r"\broot\b", "'/podcasts'", e)
+def _split_top_ternary(expr: str) -> tuple[str, str] | None:
+    """If expr is a top-level `cond ? branch_a : branch_b`, return `(branch_a, branch_b)`."""
+    depth = 0
+    in_str: str | None = None
+    esc = False
+    q_idx: int | None = None
+    nested_q = 0
+    for idx, ch in enumerate(expr):
+        if in_str:
+            if esc:
+                esc = False
+            elif ch == "\\":
+                esc = True
+            elif ch == in_str:
+                in_str = None
+            continue
+        if ch in ("'", '"', "`"):
+            in_str = ch
+        elif ch in "([{":
+            depth += 1
+        elif ch in ")]}":
+            depth = max(0, depth - 1)
+        elif depth == 0:
+            if ch == "?" and (idx + 1 >= len(expr) or expr[idx + 1] not in ("?", ".")):
+                if q_idx is None:
+                    q_idx = idx
+                else:
+                    nested_q += 1
+            elif ch == ":" and q_idx is not None:
+                if nested_q == 0:
+                    return expr[q_idx + 1 : idx].strip(), expr[idx + 1 :].strip()
+                nested_q -= 1
+    return None
 
-    # Expand typed finite-union path segments where the backend has literal routes
-    if rel_file == "web/src/interview/chat/useChatTurnEngine.ts" and re.search(r"\+\s*operation\b", e):
-        out: list[str] = []
-        for lit in ("interrupt", "retry"):
-            out.extend(_resolve_expr_to_paths(re.sub(r"\boperation\b", f"'{lit}'", e, count=1), rel_file))
-        return out
 
+def _split_top_plus(expr: str) -> list[str]:
     parts: list[str] = []
     cur: list[str] = []
     depth = 0
     in_str: str | None = None
     esc = False
-    for ch in e:
+    for ch in expr:
         if in_str:
             cur.append(ch)
             if esc:
@@ -236,14 +327,47 @@ def _resolve_expr_to_paths(expr: str, rel_file: str) -> list[str]:
                 cur.append(ch)
     if cur:
         parts.append("".join(cur).strip())
+    return parts
 
+
+def _normalize_non_template_part(part: str, rel_file: str) -> str:
+    p = re.sub(r"\bsessionPath\s*\([^)]*\)", "'/study/sessions/{}'", part)
+    p = re.sub(r"\bsessionsPath\b", "'/study/sessions'", p)
+    if rel_file == "web/src/api/podcasts.ts":
+        p = re.sub(r"\bepisode\s*\([^)]*\)", "'/podcasts/episodes/{}'", p)
+        p = re.sub(r"\bplaylist\s*\([^)]*\)", "'/podcasts/playlists/{}'", p)
+        p = re.sub(r"\broot\b", "'/podcasts'", p)
+    return p
+
+
+def _resolve_expr_to_paths(expr: str, rel_file: str) -> list[str]:
+    e = expr.strip()
+    if not e or e in ("null", "undefined", "''", '""'):
+        return []
+
+    # Top-level conditional path expression: e.g. `tab === "notes" ? "/study/notes?" + qs : null`
+    tern = _split_top_ternary(e)
+    if tern is not None:
+        branch_a, branch_b = tern
+        return _resolve_expr_to_paths(branch_a, rel_file) + _resolve_expr_to_paths(branch_b, rel_file)
+
+    # Expand typed finite-union path segments where the backend has literal routes
+    if rel_file == "web/src/interview/chat/useChatTurnEngine.ts" and re.search(r"\+\s*operation\b", e):
+        out: list[str] = []
+        for lit in ("interrupt", "retry"):
+            out.extend(_resolve_expr_to_paths(re.sub(r"\boperation\b", f"'{lit}'", e, count=1), rel_file))
+        return out
+
+    parts = _split_top_plus(e)
     built: list[str] = []
-    for p in parts:
-        p = p.strip()
+    for raw_part in parts:
+        p = raw_part.strip()
+        if p.startswith("`") and p.endswith("`"):
+            built.append(_strip_template_interpolations(p[1:-1], rel_file))
+            continue
+        p = _normalize_non_template_part(p, rel_file)
         if (p.startswith("'") and p.endswith("'")) or (p.startswith('"') and p.endswith('"')):
             built.append(p[1:-1])
-        elif p.startswith("`") and p.endswith("`"):
-            built.append(_strip_template_interpolations(p[1:-1]))
         elif re.match(r"^[A-Za-z0-9_.\[\]()!]+$", p):
             if any(k in p.lower() for k in ("params", "query", "qs", "search")):
                 continue
@@ -276,11 +400,14 @@ def _extract_frontend_http_calls() -> tuple[list[tuple[str, int, str, str, str]]
             continue
         txt = _strip_ts_comments(file_path.read_text(encoding="utf-8"))
 
-        # 1. api.<method>(...)
-        for m in re.finditer(r"\bapi\.(get|post|patch|put|del|upload)\s*(?:<[^>]*>)?\s*\(", txt):
+        # 1. api.<method>(...) — supports multiline `api\n  .get<...>(...)` and nested generics
+        for m in re.finditer(r"\bapi\s*\.\s*(get|post|patch|put|del|upload)\b", txt):
+            paren_idx = _skip_optional_ts_generic(txt, m.end())
+            if paren_idx is None:
+                continue
             method = _METHOD_MAP[m.group(1)]
             lineno = txt[: m.start()].count("\n") + 1
-            args = _split_top_args(_extract_balanced(txt, m.end() - 1))
+            args = _split_top_args(_extract_balanced(txt, paren_idx))
             for path in _resolve_expr_to_paths(args[0] if args else "", rel):
                 resolved.append((rel, lineno, f"api.{m.group(1)}", method, path))
                 if rel.startswith("web/src/api/"):
@@ -289,11 +416,14 @@ def _extract_frontend_http_calls() -> tuple[list[tuple[str, int, str, str, str]]
         # 2. Custom JSON wrappers in web/src/api/
         if rel in _CUSTOM_WRAPPERS:
             fn = _CUSTOM_WRAPPERS[rel]
-            for m in re.finditer(rf"\b{fn}\s*(?:<[^>]*>)?\s*\(", txt):
+            for m in re.finditer(rf"\b{fn}\b", txt):
                 if f"function {fn}" in txt[max(0, m.start() - 25) : m.end()]:
                     continue
+                paren_idx = _skip_optional_ts_generic(txt, m.end())
+                if paren_idx is None:
+                    continue
                 lineno = txt[: m.start()].count("\n") + 1
-                args = _split_top_args(_extract_balanced(txt, m.end() - 1))
+                args = _split_top_args(_extract_balanced(txt, paren_idx))
                 second = args[1] if len(args) > 1 else ""
                 mm = re.search(r"method\s*:\s*['\"]([A-Za-z]+)['\"]", second)
                 method = mm.group(1).upper() if mm else "GET"
@@ -302,11 +432,14 @@ def _extract_frontend_http_calls() -> tuple[list[tuple[str, int, str, str, str]]
                     api_files_seen.add(rel)
 
         # 3. Direct localFetch(...)
-        for m in re.finditer(r"\blocalFetch\s*\(", txt):
+        for m in re.finditer(r"\blocalFetch\b", txt):
             if "function localFetch" in txt[max(0, m.start() - 25) : m.end()]:
                 continue
+            paren_idx = _skip_optional_ts_generic(txt, m.end())
+            if paren_idx is None:
+                continue
             lineno = txt[: m.start()].count("\n") + 1
-            args = _split_top_args(_extract_balanced(txt, m.end() - 1))
+            args = _split_top_args(_extract_balanced(txt, paren_idx))
             first = args[0] if args else ""
             if first == "path":
                 continue
@@ -319,23 +452,29 @@ def _extract_frontend_http_calls() -> tuple[list[tuple[str, int, str, str, str]]
                     api_files_seen.add(rel)
 
         # 4. Stream / blob downloads
-        for m in re.finditer(r"\b(downloadNativeBlob|readMessageStream)\s*\(", txt):
+        for m in re.finditer(r"\b(downloadNativeBlob|readMessageStream)\b", txt):
             fn = m.group(1)
             if f"function {fn}" in txt[max(0, m.start() - 25) : m.end()]:
                 continue
+            paren_idx = _skip_optional_ts_generic(txt, m.end())
+            if paren_idx is None:
+                continue
             lineno = txt[: m.start()].count("\n") + 1
-            args = _split_top_args(_extract_balanced(txt, m.end() - 1))
+            args = _split_top_args(_extract_balanced(txt, paren_idx))
             for path in _resolve_expr_to_paths(args[0] if args else "", rel):
                 resolved.append((rel, lineno, fn, "GET", path))
                 if rel.startswith("web/src/api/"):
                     api_files_seen.add(rel)
 
-        # 5. useRead / resourceQuery static endpoints
-        for m in re.finditer(r"\b(useRead|resourceQuery)\s*(?:<[^>]*>)?\s*\(", txt):
+        # 5. useRead / resourceQuery endpoints (with nested generics like `useRead<Items<T>>(...)`)
+        for m in re.finditer(r"\b(useRead|resourceQuery)\b", txt):
             if f"function {m.group(1)}" in txt[max(0, m.start() - 25) : m.end()]:
                 continue
+            paren_idx = _skip_optional_ts_generic(txt, m.end())
+            if paren_idx is None:
+                continue
             lineno = txt[: m.start()].count("\n") + 1
-            args = _split_top_args(_extract_balanced(txt, m.end() - 1))
+            args = _split_top_args(_extract_balanced(txt, paren_idx))
             for path in _resolve_expr_to_paths(args[0] if args else "", rel):
                 resolved.append((rel, lineno, m.group(1), "GET", path))
 
@@ -395,40 +534,145 @@ def _parse_ts_interfaces(files: list[Path]) -> dict[str, dict[str, tuple[bool, s
     return interfaces
 
 
+def _unwrap_outer_parens(expr: str) -> str:
+    s = expr.strip()
+    while s.startswith("(") and s.endswith(")"):
+        depth = 0
+        in_str: str | None = None
+        esc = False
+        closes_at_end = True
+        for i, ch in enumerate(s):
+            if in_str:
+                if esc:
+                    esc = False
+                elif ch == "\\":
+                    esc = True
+                elif ch == in_str:
+                    in_str = None
+                continue
+            if ch in ("'", '"', "`"):
+                in_str = ch
+            elif ch == "(":
+                depth += 1
+            elif ch == ")":
+                depth -= 1
+                if depth == 0 and i < len(s) - 1:
+                    closes_at_end = False
+                    break
+        if closes_at_end and depth == 0:
+            s = s[1:-1].strip()
+        else:
+            break
+    return s
+
+
+def _split_top_union(ftype: str) -> list[str]:
+    """Split a TypeScript type expression on top-level `|` ONLY (depth 0 across {}, [], (), <>)."""
+    s = _unwrap_outer_parens(ftype)
+    branches: list[str] = []
+    cur: list[str] = []
+    brace = paren = bracket = angle = 0
+    in_str: str | None = None
+    esc = False
+    i = 0
+    n = len(s)
+    while i < n:
+        ch = s[i]
+        if in_str:
+            cur.append(ch)
+            if esc:
+                esc = False
+            elif ch == "\\":
+                esc = True
+            elif ch == in_str:
+                in_str = None
+        else:
+            if ch in ("'", '"', "`"):
+                in_str = ch
+                cur.append(ch)
+            elif ch == "=" and i + 1 < n and s[i + 1] == ">":
+                cur.append("=>")
+                i += 2
+                continue
+            elif ch == "{":
+                brace += 1
+                cur.append(ch)
+            elif ch == "}":
+                brace = max(0, brace - 1)
+                cur.append(ch)
+            elif ch == "(":
+                paren += 1
+                cur.append(ch)
+            elif ch == ")":
+                paren = max(0, paren - 1)
+                cur.append(ch)
+            elif ch == "[":
+                bracket += 1
+                cur.append(ch)
+            elif ch == "]":
+                bracket = max(0, bracket - 1)
+                cur.append(ch)
+            elif ch == "<":
+                angle += 1
+                cur.append(ch)
+            elif ch == ">":
+                angle = max(0, angle - 1)
+                cur.append(ch)
+            elif ch == "|" and brace == 0 and paren == 0 and bracket == 0 and angle == 0:
+                part = "".join(cur).strip()
+                if part:
+                    branches.append(_unwrap_outer_parens(part))
+                cur = []
+            else:
+                cur.append(ch)
+        i += 1
+    tail = "".join(cur).strip()
+    if tail:
+        branches.append(_unwrap_outer_parens(tail))
+    return branches
+
+
 def _check_primitive_compat(val: Any, ftype: str) -> str | None:
-    ft = ftype.strip()
+    branches = _split_top_union(ftype)
     if val is None:
-        if any(tok in ft for tok in ("null", "undefined", "unknown", "any")):
+        if any(b in ("null", "undefined", "unknown", "any") for b in branches):
             return None
-        return f"got null, TS expects non-null `{ft}`"
+        return f"got null, TS expects non-null `{ftype}`"
     if isinstance(val, bool):
-        if any(tok in ft for tok in ("boolean", "true", "false", "unknown", "any")):
+        if any(b in ("boolean", "true", "false", "unknown", "any") for b in branches):
             return None
-        return f"got bool ({val!r}), TS expects `{ft}`"
+        return f"got bool ({val!r}), TS expects `{ftype}`"
     if isinstance(val, (int, float)):
-        if any(tok in ft for tok in ("number", "unknown", "any")):
+        if any(b in ("number", "unknown", "any") or re.match(r"^-?\d+(?:\.\d+)?$", b) for b in branches):
             return None
-        return f"got number ({val!r}), TS expects `{ft}`"
+        return f"got number ({val!r}), TS expects `{ftype}`"
     if isinstance(val, str):
-        if (
-            any(tok in ft for tok in ("string", "'", '"', "unknown", "any"))
-            or re.match(r"^[A-Z]\w+$", ft)
+        if any(
+            b in ("string", "unknown", "any")
+            or (len(b) >= 2 and b[0] in ("'", '"') and b[-1] == b[0])
+            or re.match(r"^[A-Z]\w+$", b)
+            for b in branches
         ):
             return None
-        return f"got str ({val!r}), TS expects `{ft}`"
+        return f"got str ({val!r}), TS expects `{ftype}`"
     if isinstance(val, list):
-        if any(tok in ft for tok in ("[]", "Array<", "ReadonlyArray<", "unknown", "any")):
-            return None
-        return f"got list(len={len(val)}), TS expects `{ft}`"
-    if isinstance(val, dict):
-        if (
-            ft.startswith("{")
-            or "Record<" in ft
-            or re.match(r"^[A-Z]\w+", ft)
-            or any(tok in ft for tok in ("unknown", "any"))
+        if any(
+            b.endswith("[]")
+            or b.startswith(("Array<", "ReadonlyArray<"))
+            or b in ("unknown", "any")
+            for b in branches
         ):
             return None
-        return f"got object(keys={list(val.keys())[:6]}), TS expects `{ft}`"
+        return f"got list(len={len(val)}), TS expects `{ftype}`"
+    if isinstance(val, dict):
+        if any(
+            b.startswith(("{", "Record<", "Partial<", "Omit<", "Pick<", "NonNullable<"))
+            or re.match(r"^[A-Z]\w+", b)
+            or b in ("unknown", "any")
+            for b in branches
+        ):
+            return None
+        return f"got object(keys={list(val.keys())[:6]}), TS expects `{ftype}`"
     return None
 
 
@@ -458,12 +702,10 @@ def _validate_against_ts_fields(
         if val is None:
             continue
 
-        # Strip `| null` / `| undefined` to inspect nested object or array element schemas
-        non_null_parts = [
-            p.strip() for p in re.split(r"\s*\|\s*", ftype)
-            if p.strip() not in ("null", "undefined")
-        ]
-        core = non_null_parts[0] if len(non_null_parts) == 1 else ftype.strip()
+        non_null_branches = [b for b in _split_top_union(ftype) if b not in ("null", "undefined")]
+        if len(non_null_branches) != 1:
+            continue
+        core = _unwrap_outer_parens(non_null_branches[0])
 
         if isinstance(val, dict):
             if core.startswith("{") and core.endswith("}"):
@@ -479,9 +721,10 @@ def _validate_against_ts_fields(
         elif isinstance(val, list) and val and isinstance(val[0], dict):
             elem_type: str | None = None
             if core.endswith("[]"):
-                elem_type = core[:-2].strip()
-            elif core.startswith("Array<") and core.endswith(">"):
-                elem_type = core[6:-1].strip()
+                elem_type = _unwrap_outer_parens(core[:-2].strip())
+            elif core.startswith(("Array<", "ReadonlyArray<")) and core.endswith(">"):
+                inner_start = core.index("<") + 1
+                elem_type = _unwrap_outer_parens(core[inner_start:-1].strip())
             if elem_type:
                 if elem_type.startswith("{") and elem_type.endswith("}"):
                     sub_fields = _split_ts_object_fields(elem_type[1:-1])
@@ -505,10 +748,25 @@ def test_frontend_api_routes_resolve_in_openapi() -> None:
     backend_routes, wildcards = _load_openapi_routes()
     calls, api_files_seen = _extract_frontend_http_calls()
 
-    assert len(calls) >= 200, f"Parser sanity check failed: only {len(calls)} calls extracted"
+    assert len(calls) >= 250, f"Parser sanity check failed: only {len(calls)} calls extracted"
     assert len(api_files_seen) >= 13, (
         f"Expected to scan >= 13 modules in web/src/api/, only saw {len(api_files_seen)}: {sorted(api_files_seen)}"
     )
+
+    # Lock coverage of previously skipped nested-generic / multiline / template-helper calls
+    extracted_triples = {(rel, method, path) for rel, _line, _caller, method, path in calls}
+    required_complex_calls = {
+        ("web/src/api/devTelemetry.ts", "GET", "/api/v1/ops/traces/{}"),
+        ("web/src/interview/library/Collections.tsx", "GET", "/api/v1/projects"),
+        ("web/src/interview/library/Collections.tsx", "GET", "/api/v1/study/notes"),
+        ("web/src/interview/library/InterviewNotes.tsx", "GET", "/api/v1/bank/interview-sets"),
+        ("web/src/interview/library/InterviewNotes.tsx", "GET", "/api/v1/bank/imports/{}"),
+        ("web/src/interview/chat/ChatWorkspace.tsx", "PATCH", "/api/v1/study/sessions/{}"),
+        ("web/src/interview/chat/MessageFeedbackBar.tsx", "POST", "/api/v1/study/sessions/{}/messages/{}/feedback"),
+        ("web/src/interview/chat/MessageFeedbackBar.tsx", "DELETE", "/api/v1/study/sessions/{}/messages/{}/feedback"),
+    }
+    missing_complex = required_complex_calls - extracted_triples
+    assert not missing_complex, f"Complex TS call parser missed expected calls: {sorted(missing_complex)}"
 
     drifts: list[str] = []
     for rel, lineno, caller, method, path in calls:
@@ -542,12 +800,20 @@ async def test_critical_endpoint_payloads_match_ts_interfaces(db_session, enroll
     interfaces = _parse_ts_interfaces([p for p in ts_files if p.exists()])
     assert len(interfaces) >= 60
 
+    # Sanity-check strict depth-0 union splitting (inner `| null` must NOT make outer object nullable)
+    assert _check_primitive_compat(None, "{ inner: string | null }") is not None
+    assert _check_primitive_compat(None, "{ inner: string } | null") is None
+
+    await db_session.execute(delete(AuthThrottle))
+    await db_session.commit()
+
     suffix = uuid4().hex[:8]
     created_ws_ids: list[int] = []
     created_account_ids: list[int] = []
     created_metric_ids: list[int] = []
     created_telem_ids: list[int] = []
     created_exam_ids: list[int] = []
+    created_skill_ids: list[int] = []
 
     try:
         # 1. Register a real standard account + workspace via POST /api/v1/auth/register
@@ -570,7 +836,7 @@ async def test_critical_endpoint_payloads_match_ts_interfaces(db_session, enroll
             created_ws_ids.append(ws_id)
             created_account_ids.append(acc_id)
 
-            # Seed study session, message, note, memory, question, completed exam (for report + wrongbook)
+            # Seed study session, message, memory, question, completed exam (for report + wrongbook)
             study_session = StudySession(
                 workspace_id=ws_id,
                 title="Contract Study Session",
@@ -606,6 +872,7 @@ async def test_critical_endpoint_payloads_match_ts_interfaces(db_session, enroll
                 skill = Skill(key=f"rag_{suffix}", name="RAG")
                 db_session.add(skill)
                 await db_session.flush()
+                created_skill_ids.append(skill.id)
 
             q = Question(
                 workspace_id=ws_id,
@@ -758,6 +1025,7 @@ async def test_critical_endpoint_payloads_match_ts_interfaces(db_session, enroll
                 ):
                     for url, iface_name in check_list:
                         assert iface_name in interfaces, f"Missing TS interface `{iface_name}`"
+                        before_users_fail = (failure_snapshot().get("counts") or {}).get("ops_trend_users_read", 0)
                         resp = await client_obj.get(url, headers=headers)
                         if resp.status_code != 200:
                             failures.append(f"{url} ({iface_name}): HTTP {resp.status_code} {resp.text[:200]}")
@@ -778,8 +1046,12 @@ async def test_critical_endpoint_payloads_match_ts_interfaces(db_session, enroll
                                 failures.append("/ops/http-errors missing `counts` dict")
                         elif url == "/api/v1/ops/metrics/summary?days=14":
                             signals = body.get("failure_signals") or {}
-                            if "ops_trend_users_read" in signals:
-                                failures.append(f"/ops/metrics/summary PG GroupingError regressed: {signals}")
+                            after_users_fail = (signals.get("counts") or {}).get("ops_trend_users_read", 0)
+                            if after_users_fail != before_users_fail:
+                                failures.append(
+                                    f"/ops/metrics/summary PG GroupingError regressed: "
+                                    f"ops_trend_users_read {before_users_fail} -> {after_users_fail}"
+                                )
                             trend_users = sum(int(row.get("users") or 0) for row in (body.get("trend") or []))
                             if trend_users < 1:
                                 failures.append(f"/ops/metrics/summary trend users expected >= 1, got {trend_users}")
@@ -787,27 +1059,51 @@ async def test_critical_endpoint_payloads_match_ts_interfaces(db_session, enroll
             assert not failures, "Backend <-> TypeScript payload contract drift:\n" + "\n".join(failures)
     finally:
         await db_session.rollback()
+        user_ids: list[int] = []
+        if created_account_ids:
+            user_ids = list(
+                (
+                    await db_session.scalars(
+                        select(AuthAccount.user_id).where(AuthAccount.id.in_(created_account_ids))
+                    )
+                ).all()
+            )
+            await db_session.execute(delete(AuthAccount).where(AuthAccount.id.in_(created_account_ids)))
         if created_exam_ids:
             await db_session.execute(delete(Exam).where(Exam.id.in_(created_exam_ids)))
         if created_metric_ids:
             await db_session.execute(delete(AgentMetric).where(AgentMetric.id.in_(created_metric_ids)))
         if created_telem_ids:
             await db_session.execute(delete(TelemetryEvent).where(TelemetryEvent.id.in_(created_telem_ids)))
-        if created_account_ids:
-            await db_session.execute(delete(AuthAccount).where(AuthAccount.id.in_(created_account_ids)))
         if created_ws_ids:
+            await db_session.execute(
+                delete(SystemDiagnostic).where(SystemDiagnostic.workspace_id.in_(created_ws_ids))
+            )
+            await db_session.execute(
+                delete(ApiRateBucket).where(
+                    ApiRateBucket.subject.in_([f"workspace:{w}" for w in created_ws_ids])
+                )
+            )
             await db_session.execute(delete(Workspace).where(Workspace.id.in_(created_ws_ids)))
+        if user_ids:
+            await db_session.execute(delete(User).where(User.id.in_(user_ids)))
+        if created_skill_ids:
+            await db_session.execute(delete(Skill).where(Skill.id.in_(created_skill_ids)))
+        await db_session.execute(delete(AuthThrottle))
+        await db_session.execute(delete(LocalAuthFailure))
         await db_session.commit()
 
 
 @pytest.mark.asyncio
-async def test_contract_regression_device_plugin_validation_and_scan_task_delete(
+async def test_contract_regression_device_plugin_validation_and_task_delete(
     db_session, enrolled_default_owner, test_workspace
 ) -> None:
-    """Regression guard for HTTP 500 on invalid plugin patch & DELETE /tasks/scan_* response shape."""
+    """Regression guard for 422 plugin validation and normalized DELETE /tasks/{task_id} responses."""
     headers = {"X-API-Token": enrolled_default_owner, "X-Workspace": test_workspace.slug}
     store = get_edge_scan_job_store()
     scan_id = f"scan_contract_{uuid4().hex[:8]}"
+    bg_id = f"bg_contract_{uuid4().hex[:8]}"
+
     store.register_job(
         scan_id,
         workspace_id=test_workspace.id,
@@ -824,6 +1120,16 @@ async def test_contract_regression_device_plugin_validation_and_scan_task_delete
         status="failed",
         result={"ok": False, "error_code": "CONTRACT_TEST", "message": "done"},
     )
+    db_session.add(
+        BackgroundTask(
+            id=bg_id,
+            workspace_id=test_workspace.id,
+            kind="live_exam",
+            status="failed",
+            title="Contract BG Task",
+        )
+    )
+    await db_session.commit()
 
     try:
         async with httpx.AsyncClient(transport=ASGITransport(app=app), base_url="http://127.0.0.1") as client:
@@ -838,12 +1144,34 @@ async def test_contract_regression_device_plugin_validation_and_scan_task_delete
             assert err_body.get("code") == "VALIDATION_ERROR"
 
             # 2. DELETE /tasks/scan_* must return {deleted, id, mode} expected by web/src/api/client.ts deleteTask
-            deleted = await client.delete(f"/api/v1/tasks/{scan_id}", headers=headers)
-            assert deleted.status_code == 200, deleted.text
-            del_body = deleted.json()
-            assert del_body["deleted"] is True
-            assert del_body["id"] == scan_id
-            assert del_body["task_id"] == scan_id
-            assert del_body["mode"] == "discarded"
+            deleted_scan = await client.delete(f"/api/v1/tasks/{scan_id}", headers=headers)
+            assert deleted_scan.status_code == 200, deleted_scan.text
+            scan_body = deleted_scan.json()
+            assert scan_body["deleted"] is True
+            assert scan_body["id"] == scan_id
+            assert scan_body["task_id"] == scan_id
+            assert scan_body["mode"] == "discarded"
+
+            # 3. DELETE /tasks/<BackgroundTask> must also return normalized {deleted, id, deleted_id, mode, ok}
+            deleted_bg = await client.delete(f"/api/v1/tasks/{bg_id}", headers=headers)
+            assert deleted_bg.status_code == 200, deleted_bg.text
+            bg_body = deleted_bg.json()
+            assert bg_body["ok"] is True
+            assert bg_body["deleted"] is True
+            assert bg_body["id"] == bg_id
+            assert bg_body["deleted_id"] == bg_id
+            assert bg_body["mode"] == "deleted"
     finally:
         store.discard_job(scan_id)
+        await db_session.rollback()
+        await db_session.execute(delete(BackgroundTask).where(BackgroundTask.id == bg_id))
+        await db_session.execute(
+            delete(SystemDiagnostic).where(
+                (SystemDiagnostic.source_task_id == bg_id)
+                | (SystemDiagnostic.workspace_id == test_workspace.id)
+            )
+        )
+        await db_session.execute(
+            delete(ApiRateBucket).where(ApiRateBucket.subject == f"workspace:{test_workspace.id}")
+        )
+        await db_session.commit()
