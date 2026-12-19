@@ -1346,11 +1346,12 @@ def test_p1_2_snapshots_case_proposal_title_body_and_pii_secret_redaction() -> N
         outcome="ai_first_pass",
         target_total=1,
         bank_filled_count=0,
-        summary={"note": f"mysql://root:DbPass42@db.local/app email=bob@test.io {'x' * 5000}"},
+        summary={"note": f"mysql://root:DbPass42@db.local/app redis://:NoUserPass88@10.0.0.9:6379/0 email=bob@test.io {'x' * 5000}"},
         final_questions=[],
     )
     gen_str = json.dumps(gen_snap["summary"], ensure_ascii=False)
     assert "DbPass42" not in gen_str
+    assert "NoUserPass88" not in gen_str
     assert "bob@test.io" not in gen_str
     assert len(gen_str.encode("utf-8")) <= 1400
 

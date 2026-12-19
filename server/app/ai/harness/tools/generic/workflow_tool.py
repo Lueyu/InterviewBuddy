@@ -92,7 +92,7 @@ async def run_workflow_tool(
             session_write_mode=effective_write_mode,
             settings_values={**dict(runtime.settings_values or {}), "session.write_mode": effective_write_mode},
         )
-    pack = await resolve_pack_contract_for_session(session, ctx)
+    pack = await resolve_pack_contract_for_session(session, ctx, registry=reg)
     decision = PolicyEngine().decide(principal, runtime, pack, (wf, op), payload=dumped_params)
 
     if decision.kind == "deny":

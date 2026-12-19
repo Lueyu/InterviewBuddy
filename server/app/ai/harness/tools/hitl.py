@@ -16,9 +16,11 @@ from app.ai.harness.policy import PolicyEngine, PolicyTarget
 from app.ai.harness.policy.mode_guard import read_live_session_write_state, strictest_write_mode
 from app.ai.harness.tools.generic.errors import (
     resolve_harness_registry,
+    resolve_pack_contract_for_session,
     summarize_value,
     write_config_audit_log,
 )
+from app.ai.packs import resolve_pack_id_for_workspace
 from app.ai.harness.tools.registry import AgentToolContext, ensure_default_tools_bootstrapped
 from app.models import ToolInvocation, Workspace
 from app.platform.runtime.capabilities import resolve_runtime_capabilities
@@ -417,10 +419,16 @@ async def approve_tool_invocation(
     )
     reg = resolve_harness_registry()
     packs_reg = getattr(reg, "packs", None)
-    effective_pack_id = pack_id or getattr(ws, "pack_id", None)
+    effective_pack_id = pack_id or resolve_pack_id_for_workspace(ws, registry=packs_reg)
     pack = packs_reg.get(effective_pack_id) if (effective_pack_id and packs_reg is not None) else None
     if pack is None and effective_pack_id and _WORKSPACE_PACK_RESOLVER is not None:
         pack = _WORKSPACE_PACK_RESOLVER(workspace_id, str(effective_pack_id))
+    if pack is None:
+        pack = await resolve_pack_contract_for_session(
+            session,
+            AgentToolContext(workspace_id=workspace_id, pack_id=effective_pack_id),
+            registry=reg,
+        )
 
     sp = await session.begin_nested()
     try:
@@ -442,7 +450,7 @@ async def approve_tool_invocation(
                     principal, runtime, pack,
                     PolicyTarget(
                         name="sandbox_run", risk="T2",
-                        required_pack_capability="sandbox" if pack is not None else None,
+                        required_pack_capability="sandbox",
                         required_device_capability="docker", ui_navigate="/settings?tab=devices",
                     ),
                     payload=sbx_args,

@@ -201,7 +201,7 @@ async def _read_kind_item(session: AsyncSession, ctx: AgentToolContext, tail: st
     res_kind = reg.resources.get(kind.strip())
     if res_kind is None:
         raise ValueError(f"Unknown resource kind: {kind!r}")
-    denied = _check_read_policy(res_kind, ctx, "get")
+    denied = await _check_read_policy(session, res_kind, ctx, "get")
     if denied is not None:
         raise PermissionError(str(denied.get("message") or "Resource read denied by policy"))
     item = await res_kind.get_handler(session, ctx, raw_id.strip())

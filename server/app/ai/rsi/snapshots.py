@@ -19,7 +19,7 @@ _JWT_RE = re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{
 _EMAIL_RE = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
 _CN_PHONE_RE = re.compile(r"(?<!\d)1[3-9]\d{9}(?!\d)")
 _DSN_CRED_RE = re.compile(
-    r"\b(?:rediss?|mysql|mariadb|mongodb(?:\+srv)?|amqps?|https?)://[^/\s:@]+:[^/\s@]+@",
+    r"\b(?:rediss?|mysql|mariadb|mongodb(?:\+srv)?|amqps?|https?)://[^/\s:@]*:[^/\s@]+@",
     re.IGNORECASE,
 )
 _KV_SECRET_RE = re.compile(

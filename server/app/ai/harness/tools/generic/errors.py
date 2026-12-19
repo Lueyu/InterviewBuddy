@@ -153,11 +153,15 @@ def resolve_pack_contract(ctx: AgentToolContext) -> PackContract | None:
 async def resolve_pack_contract_for_session(
     session: AsyncSession | None,
     ctx: AgentToolContext,
+    *,
+    registry: Any = None,
 ) -> PackContract | None:
     """Resolve PackContract from ctx, falling back to DB Workspace when ctx.pack_id is unset."""
     pack = resolve_pack_contract(ctx)
     if pack is not None:
         return pack
+    if registry is not None and getattr(registry, "packs", None) is None:
+        return None
     if session is None or not ctx.workspace_id:
         return None
     try:
@@ -169,7 +173,7 @@ async def resolve_pack_contract_for_session(
     from app.ai.packs.binding import fallback_pack_contract
     from app.ai.packs.resolver import resolve_pack_id_for_workspace
 
-    reg = resolve_harness_registry()
+    reg = registry if registry is not None else resolve_harness_registry()
     packs_reg = getattr(reg, "packs", None)
     if packs_reg is not None and not packs_reg.all() and not getattr(packs_reg, "explicitly_cleared", False):
         try:

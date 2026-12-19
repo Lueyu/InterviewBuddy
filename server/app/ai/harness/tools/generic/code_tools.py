@@ -59,15 +59,16 @@ class CodeSearchTextArgs(StrictToolArgs):
     limit: int = Field(default=30, ge=1, le=100, description="Maximum search hits (1-100).")
 
 
-async def _resolve_bridge_or_error(
-    session: AsyncSession,
+async def _check_code_tool_pack_policy(
+    session: AsyncSession | None,
     ctx: AgentToolContext,
-    *,
-    tool_name: str = "code_list_tree",
-) -> tuple[Any | None, dict[str, Any] | None]:
+    tool_name: str,
+) -> dict[str, Any] | None:
     pack = await resolve_pack_contract_for_session(session, ctx)
+    if pack is None and session is None and not ctx.pack_id:
+        return None
     if pack is not None and pack.allowed_tools is not None and tool_name not in pack.allowed_tools:
-        return None, teaching_error(
+        return teaching_error(
             "PACK_FORBIDDEN",
             f"当前行业能力包未启用代码工具「{tool_name}」。",
         )
@@ -78,7 +79,11 @@ async def _resolve_bridge_or_error(
         PolicyTarget(name=tool_name, risk="T0", required_pack_capability="repo_scan"),
     )
     if decision.kind == "deny":
-        return None, build_deny_response(decision)
+        return build_deny_response(decision)
+    return None
+
+
+def _resolve_bridge_or_error(ctx: AgentToolContext) -> tuple[Any | None, dict[str, Any] | None]:
     reg = resolve_harness_registry()
     bridge = reg.get_code_bridge()
     if bridge is not None:
@@ -134,7 +139,10 @@ async def code_list_tree_tool(
     ctx: AgentToolContext,
     args: CodeListTreeArgs,
 ) -> dict[str, Any]:
-    bridge, err = await _resolve_bridge_or_error(session, ctx, tool_name="code_list_tree")
+    policy_err = await _check_code_tool_pack_policy(session, ctx, "code_list_tree")
+    if policy_err is not None:
+        return policy_err
+    bridge, err = _resolve_bridge_or_error(ctx)
     if err is not None:
         return err
     try:
@@ -149,7 +157,10 @@ async def code_read_skeletons_tool(
     ctx: AgentToolContext,
     args: CodeReadSkeletonsArgs,
 ) -> dict[str, Any]:
-    bridge, err = await _resolve_bridge_or_error(session, ctx, tool_name="code_read_skeletons")
+    policy_err = await _check_code_tool_pack_policy(session, ctx, "code_read_skeletons")
+    if policy_err is not None:
+        return policy_err
+    bridge, err = _resolve_bridge_or_error(ctx)
     if err is not None:
         return err
     try:
@@ -164,7 +175,10 @@ async def code_read_slices_tool(
     ctx: AgentToolContext,
     args: CodeReadSlicesArgs,
 ) -> dict[str, Any]:
-    bridge, err = await _resolve_bridge_or_error(session, ctx, tool_name="code_read_slices")
+    policy_err = await _check_code_tool_pack_policy(session, ctx, "code_read_slices")
+    if policy_err is not None:
+        return policy_err
+    bridge, err = _resolve_bridge_or_error(ctx)
     if err is not None:
         return err
     try:
@@ -184,7 +198,10 @@ async def code_search_text_tool(
     ctx: AgentToolContext,
     args: CodeSearchTextArgs,
 ) -> dict[str, Any]:
-    bridge, err = await _resolve_bridge_or_error(session, ctx, tool_name="code_search_text")
+    policy_err = await _check_code_tool_pack_policy(session, ctx, "code_search_text")
+    if policy_err is not None:
+        return policy_err
+    bridge, err = _resolve_bridge_or_error(ctx)
     if err is not None:
         return err
     try:
