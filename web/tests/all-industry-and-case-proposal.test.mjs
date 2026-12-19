@@ -6,7 +6,7 @@ import { act, create } from "react-test-renderer";
 import { TimedExam } from "../src/interview/exam/TimedExam.tsx";
 import { CANONICAL_FORMATS, answered, canonicalFormat } from "../src/interview/exam/examState.ts";
 import { OnboardingProvider } from "../src/interview/onboarding/OnboardingContext.tsx";
-import OnboardingWizard from "../src/interview/onboarding/OnboardingWizard.tsx";
+import { OnboardingWizard } from "../src/interview/onboarding/OnboardingWizard.tsx";
 import { answerPayload } from "../src/lib/coreLoop.ts";
 
 function createMemoryStorage(initial = {}) {

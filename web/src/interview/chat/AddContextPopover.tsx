@@ -8,7 +8,7 @@ import {
   type PackUiCapabilities,
 } from "../../api/auth";
 import { useLocale } from "../../i18n";
-import KnowledgeScopeSummaryBar from "../library/KnowledgeScopeSummaryBar";
+import { KnowledgeScopeSummaryBar } from "../library/KnowledgeScopeSummaryBar";
 import { useIsMobile } from "../mobile/useMobileViewport";
 import type { ModelOption } from "./model";
 import type { ContextAttachment } from "./model";
@@ -369,4 +369,3 @@ export function AddContextPopover({
   );
 }
 
-export default AddContextPopover;

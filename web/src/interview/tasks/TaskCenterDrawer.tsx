@@ -145,21 +145,24 @@ export function TaskCenterDrawer() {
     disabled: Boolean(errorModalError),
   });
 
+  const selectedTaskId = selectedTask?.id ?? null;
+  const selectedThinkingLogCount = selectedTask?.thinking_log.length ?? 0;
+
   useEffect(() => {
     if (!drawerOpen) {
       setCopiedLog(false);
       return;
     }
-    if (selectedTask) {
+    if (selectedTaskId != null) {
       backBtnRef.current?.focus?.();
     }
-  }, [drawerOpen, selectedTask?.id]);
+  }, [drawerOpen, selectedTaskId]);
 
   useEffect(() => {
     const el = logContainerRef.current;
-    if (!el || !selectedTask) return;
+    if (!el || selectedTaskId == null || selectedThinkingLogCount < 0) return;
     el.scrollTop = el.scrollHeight;
-  }, [selectedTask?.thinking_log.length, selectedTask?.id]);
+  }, [selectedThinkingLogCount, selectedTaskId]);
 
   if (!drawerOpen && !errorModalError) return null;
 

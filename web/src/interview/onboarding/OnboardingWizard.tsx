@@ -511,8 +511,8 @@ export function OnboardingWizard() {
         )
       : state?.llm?.source === 'edge_daemon'
         ? text(
-            `来源：本机守护进程 Keychain（${state.llm?.model || state.llm?.provider}）`,
-            `Source: Local daemon Keychain (${state.llm?.model || state.llm?.provider})`,
+            `来源：本机电脑助手钥匙串（${state.llm?.model || state.llm?.provider}）`,
+            `Source: Desktop helper keychain (${state.llm?.model || state.llm?.provider})`,
           )
         : text(
             `来源：本机模型配置（${state?.llm?.model || state?.llm?.provider || '已就绪'}）`,
@@ -1273,4 +1273,3 @@ export function OnboardingWizard() {
   );
 }
 
-export default OnboardingWizard;

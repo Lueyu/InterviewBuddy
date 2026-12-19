@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import {
   Link,
   useLocation,
@@ -263,17 +263,23 @@ function Conversation({
   const [coachFeedbackMuted, setCoachFeedbackMuted] = useState<boolean>(false);
   const [audioMessageId, setAudioMessageId] = useState<number | null>(null);
 
-  function removeQuery(...keys: string[]) {
-    if (!keys.some((key) => params.has(key))) return;
-    const next = new URLSearchParams(params);
-    keys.forEach((key) => next.delete(key));
-    setParams(next, { replace: true });
-  }
+  const removeQuery = useCallback(
+    (...keys: string[]) => {
+      if (!keys.some((key) => params.has(key))) return;
+      const next = new URLSearchParams(params);
+      keys.forEach((key) => next.delete(key));
+      setParams(next, { replace: true });
+    },
+    [params, setParams],
+  );
 
-  function put(value: string) {
-    setInput(value);
-    remember(activeDraftKey, value);
-  }
+  const put = useCallback(
+    (value: string) => {
+      setInput(value);
+      remember(activeDraftKey, value);
+    },
+    [activeDraftKey],
+  );
 
   const {
     thinkingMode,
@@ -892,6 +898,8 @@ function Conversation({
     };
   }, [report]);
 
+  const selectedModelId = selectedModel?.id;
+
   // A report may arrive before its model, session or draft. Check readiness after
   // each render and consume the signature before dispatch so re-renders cannot resend it.
   useEffect(() => {
@@ -917,7 +925,7 @@ function Conversation({
       });
     }
     void sendMessage(externalPrompt, "coach", {
-      modelId: selectedModel?.id,
+      modelId: selectedModelId,
       examReview: targetExamId
         ? {
             examId: targetExamId,
@@ -938,7 +946,26 @@ function Conversation({
         put(externalPrompt);
       }
     });
-  });
+  }, [
+    externalPrompt,
+    promptNeedsModel,
+    unavailable,
+    generating,
+    busy,
+    sessionId,
+    report,
+    externalFocusOrder,
+    externalRubricCriterion,
+    removeQuery,
+    activeReportId,
+    sendMessage,
+    selectedModelId,
+    reviewMode,
+    boundExamTitle,
+    isMockAnswerActive,
+    activeDraftKey,
+    put,
+  ]);
 
   const latestMsg = messages[messages.length - 1];
   const lastReplyText = latestMsg?.content;

@@ -27,16 +27,8 @@ import {
 import "../voice/voice.css";
 
 export type {
-  TwinCompetencyDomain,
-  TwinDueRetest,
-  TwinFactItem,
-  TwinFollowupGateSummary,
-  TwinHabitItem,
-  TwinPackMeta,
   TwinProfileData,
-  TwinSpokenNarrativeTier,
   TwinSpokenNarratives,
-  TwinSprintTimeline,
   TwinTabId,
 } from "./twinTypes";
 
@@ -653,4 +645,3 @@ export function TwinProfile({
   );
 }
 
-export default TwinProfile;

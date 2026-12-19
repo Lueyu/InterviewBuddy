@@ -253,8 +253,8 @@ export function LocalModelSetupPanel({
     }
   }, [asrDefaultOpen, ttsDefaultOpen]);
 
-  const edgeModels = remote?.edge_models ?? [];
-  const serverModels = remote?.server_models ?? [];
+  const edgeModels = useMemo(() => remote?.edge_models ?? [], [remote?.edge_models]);
+  const serverModels = useMemo(() => remote?.server_models ?? [], [remote?.server_models]);
   const cloudByokEnabled = remote?.local_byok_only === false;
   const hasCloudByok = remote?.has_cloud_byok === true;
   const syncModelToCloudAccount = useCallback(
@@ -304,8 +304,8 @@ export function LocalModelSetupPanel({
       return {
         ready: true,
         text: isEn
-          ? `Active: ${def.provider_name || def.provider} · ${def.model} (Local daemon Keychain)`
-          : `当前生效：${def.provider_name || def.provider} · ${def.model}（本机守护进程 Keychain 直连）`,
+          ? `Active: ${def.provider_name || def.provider} · ${def.model} (Desktop helper keychain)`
+          : `当前生效：${def.provider_name || def.provider} · ${def.model}（本机电脑助手直连）`,
         source: "edge_daemon" as const,
       };
     }
@@ -358,7 +358,7 @@ export function LocalModelSetupPanel({
 
   const scopeLabel = useMemo(() => {
     if (storageMode === "daemon") {
-      return isEn ? "Local Daemon Keychain" : "本机守护进程 Keychain";
+      return isEn ? "Desktop Helper (Keychain)" : "本机电脑助手（钥匙串直连）";
     }
     if (remote?.scope === "global") {
       return isEn ? "Global" : "全局";
@@ -601,20 +601,20 @@ export function LocalModelSetupPanel({
         setFeedback({
           ok: true,
           message: isEn
-            ? `Local daemon model verified (${res.latency_ms ?? 0} ms).`
-            : `本机守护进程模型测通成功（${res.latency_ms ?? 0} ms），由本机直连服务商。`,
+            ? `Desktop helper model verified (${res.latency_ms ?? 0} ms).`
+            : `本机电脑助手模型测通成功（${res.latency_ms ?? 0} ms），由本机直连服务商。`,
         });
       } else {
         setFeedback({
           ok: false,
-          message: res.error || text("本机守护进程测试失败。", "Local daemon test failed."),
+          message: res.error || text("本机电脑助手测试失败。", "Desktop helper test failed."),
           hint: res.hint,
         });
       }
     } catch (err) {
       setFeedback({
         ok: false,
-        message: err instanceof Error ? err.message : text("本机守护进程测试失败。", "Local daemon test failed."),
+        message: err instanceof Error ? err.message : text("本机电脑助手测试失败。", "Desktop helper test failed."),
       });
     } finally {
       setTesting(false);
@@ -764,7 +764,7 @@ export function LocalModelSetupPanel({
           data-testid="mode-edge-daemon"
           onClick={() => setStorageMode("daemon")}
         >
-          {text("本机守护进程 Keychain", "Local daemon")}
+          {text("本机电脑助手（钥匙串直连）", "Desktop Helper (Keychain)")}
         </button>
       </div>
 
@@ -803,8 +803,8 @@ export function LocalModelSetupPanel({
             {activePreset.region === "global" && (
               <div className="lms-overseas-tip" role="note">
                 {text(
-                  "云端连接海外接口可能超时。可改用本机守护进程，或选择国内服务商。",
-                  "If the cloud server times out, try the local daemon or a mainland provider.",
+                  "云端连接海外接口可能超时。可改用本机电脑助手直连，或选择国内服务商。",
+                  "If the cloud server times out, try the desktop helper or a mainland provider.",
                 )}
               </div>
             )}
@@ -1076,8 +1076,8 @@ export function LocalModelSetupPanel({
               </strong>
               <span>
                 {isEn
-                  ? "Keys stay in your local OS Keychain and never persist to cloud DB."
-                  : "密钥仅存于本机系统 Keychain，不写入云端数据库；测速失败不会覆盖已有配置。"}
+                  ? "Keys stay in your local OS keychain and never persist to the cloud."
+                  : "密钥仅存于本机系统钥匙串，不写入云端数据库；测速失败不会覆盖已有配置。"}
               </span>
             </div>
 
@@ -1085,9 +1085,9 @@ export function LocalModelSetupPanel({
               <span className="lms-step-title">
                 {edgeModels.length > 0
                   ? isEn
-                    ? `Local daemon discovered ${edgeModels.length} model(s)`
-                    : `本机守护进程已发现 ${edgeModels.length} 个本地密钥模型`
-                  : text("连接本机守护进程，直接调用模型", "Connect the local daemon to call models directly")}
+                    ? `Desktop helper discovered ${edgeModels.length} model(s)`
+                    : `本机电脑助手已发现 ${edgeModels.length} 个本地密钥模型`
+                  : text("连接本机电脑助手，直接调用模型", "Connect desktop helper to call models directly")}
               </span>
               <span className="lms-pill-online">
                 {edgeModels.length > 0
@@ -1131,7 +1131,7 @@ export function LocalModelSetupPanel({
               <div className="lms-guide-strip">
                 <span>1. {text("在「本地设备与配对」用 6 位配对码连接电脑", "Pair this computer in Local Devices & Pairing")}</span>
                 <span>2. {text("在终端运行下方命令", "Run the command below in your terminal")}</span>
-                <span>3. {text("启动守护进程后，此处自动显示你的本机模型", "Start the daemon and models appear automatically")}</span>
+                <span>3. {text("启动本地连接后，此处自动显示你的本机模型", "Once connected, your local models appear automatically")}</span>
               </div>
             )}
 

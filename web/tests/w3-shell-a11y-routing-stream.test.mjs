@@ -16,6 +16,12 @@ import { EdgePairingDrawer } from "../src/interview/layout/EdgeStatusCapsule.tsx
 import { MobileBottomSheet } from "../src/interview/mobile/MobileBottomSheet.tsx";
 import { TaskCenterProvider, useTaskCenter } from "../src/interview/tasks/TaskCenterContext.tsx";
 import { TaskCenterDrawer } from "../src/interview/tasks/TaskCenterDrawer.tsx";
+import {
+  ALLOWED_ROUTE_PREFIXES,
+  GUARDED_ROUTES,
+  LEGACY_REDIRECTS,
+  SIDEBAR_NAV_DESTINATIONS,
+} from "../src/interview/routes.ts";
 
 const TOKENS_CSS_PATH = new URL("../src/interview/styles/tokens-v4.css", import.meta.url);
 const LIBRARY_CSS_PATH = new URL("../src/interview/library/library.css", import.meta.url);
@@ -921,6 +927,27 @@ test("IB-37: useConversation reconciles ONCE after clean SSE terminal event with
   }
 });
 
+test("route manifest keeps sidebar destinations allowed and isolates guarded developer routes", () => {
+  for (const dest of SIDEBAR_NAV_DESTINATIONS) {
+    assert.ok(
+      ALLOWED_ROUTE_PREFIXES.some((prefix) => dest.to === prefix || dest.to.startsWith(`${prefix}/`)),
+      `Sidebar destination ${dest.to} must match ALLOWED_ROUTE_PREFIXES`,
+    );
+    assert.equal(
+      GUARDED_ROUTES.includes(dest.to),
+      false,
+      `Guarded route ${dest.to} must never appear in standard sidebar destinations`,
+    );
+  }
+  for (const target of Object.values(LEGACY_REDIRECTS)) {
+    const cleanTarget = target.split("?")[0];
+    assert.ok(
+      ALLOWED_ROUTE_PREFIXES.some((prefix) => cleanTarget === prefix || cleanTarget.startsWith(`${prefix}/`)),
+      `Legacy redirect target ${target} must resolve to an allowed route prefix`,
+    );
+  }
+});
+
 test("IB-37: useConversation uses bounded exponential backoff ONLY when stream disconnects while still generating, and stops on completion or unmount", async () => {
   const scheduled = [];
   const origSetTimeout = globalThis.setTimeout;
@@ -1046,5 +1073,26 @@ test("IB-37: useConversation uses bounded exponential backoff ONLY when stream d
     globalThis.setTimeout = origSetTimeout;
     globalThis.clearTimeout = origClearTimeout;
     env.cleanup();
+  }
+});
+
+test("route manifest keeps sidebar destinations allowed and isolates guarded developer routes", () => {
+  for (const dest of SIDEBAR_NAV_DESTINATIONS) {
+    assert.ok(
+      ALLOWED_ROUTE_PREFIXES.some((prefix) => dest.to === prefix || dest.to.startsWith(`${prefix}/`)),
+      `Sidebar destination ${dest.to} must match ALLOWED_ROUTE_PREFIXES`,
+    );
+    assert.equal(
+      GUARDED_ROUTES.includes(dest.to),
+      false,
+      `Guarded route ${dest.to} must never appear in standard sidebar destinations`,
+    );
+  }
+  for (const target of Object.values(LEGACY_REDIRECTS)) {
+    const cleanTarget = target.split("?")[0];
+    assert.ok(
+      ALLOWED_ROUTE_PREFIXES.some((prefix) => cleanTarget === prefix || cleanTarget.startsWith(`${prefix}/`)),
+      `Legacy redirect target ${target} must resolve to an allowed route prefix`,
+    );
   }
 });

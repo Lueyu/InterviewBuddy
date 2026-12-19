@@ -172,7 +172,7 @@ export interface OpsRecentCall {
   created_at: string | null;
 }
 
-export interface OpsEdgeDeviceItem {
+interface OpsEdgeDeviceItem {
   device_id: number;
   workspace_id: number;
   name?: string | null;
@@ -224,7 +224,7 @@ export interface OpsAlertsData {
   monitors: { name?: string; key?: string; observation?: string; detail?: string; [k: string]: unknown }[];
 }
 
-export interface DevAutoInsight {
+interface DevAutoInsight {
   id: string;
   severity: 'critical' | 'warning' | 'healthy';
   badge: string;
@@ -478,7 +478,7 @@ export const devTelemetryApi = {
     }>(`/ops/traces/${encodeURIComponent(String(traceRef))}`, signal),
 };
 
-export interface RsiLedgerDomainCooldown {
+interface RsiLedgerDomainCooldown {
   domain: string;
   total_runs: number;
   keep_count: number;
@@ -488,7 +488,7 @@ export interface RsiLedgerDomainCooldown {
   cooldown_until?: string | null;
 }
 
-export interface RsiLedgerEntry {
+interface RsiLedgerEntry {
   run_id?: string;
   date?: string;
   timestamp?: string;
@@ -544,7 +544,7 @@ export interface RsiCohortMetrics {
   feedback_down_rate_pct: number | null;
 }
 
-export interface RsiExperimentComparison {
+interface RsiExperimentComparison {
   control: RsiCohortMetrics;
   canary: RsiCohortMetrics;
   deltas: {
@@ -577,7 +577,7 @@ export interface RsiExperimentItem {
   comparison: RsiExperimentComparison | null;
 }
 
-export interface RsiSafetyFuse {
+interface RsiSafetyFuse {
   tripped: boolean;
   reason: string | null;
   hourly_calls: number;
@@ -591,7 +591,7 @@ export interface RsiSafetyFuse {
   daily_max_cny?: number;
 }
 
-export interface RsiLowScoreEval {
+interface RsiLowScoreEval {
   id: number;
   target_kind: string;
   target_id: string;
@@ -604,6 +604,21 @@ export interface RsiLowScoreEval {
   experiment_id: number | null;
   variant: string | null;
   created_at: string | null;
+}
+
+export interface RsiFlywheelStagePayload {
+  key?: string;
+  stage?: string;
+  id?: string;
+  title?: string;
+  label?: string;
+  status?: string;
+  health?: string;
+  metric?: string | number | null;
+  summary?: string | null;
+  detail?: string | null;
+  count?: number | null;
+  [key: string]: unknown;
 }
 
 export interface RsiOverviewData {
@@ -622,4 +637,5 @@ export interface RsiOverviewData {
   };
   experiments: RsiExperimentItem[];
   low_score_evals: RsiLowScoreEval[];
+  flywheel_stages?: RsiFlywheelStagePayload[] | Record<string, RsiFlywheelStagePayload> | null;
 }

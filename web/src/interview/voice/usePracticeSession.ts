@@ -6,7 +6,7 @@ export type Answer = { transcript: string; raw_transcript: string; corrections?:
 type Pending = { path: string; body: Answer & { expected_version: number; turn_id: string } };
 export type Check = { order_no: number; title: string; transcript: string; raw_transcript: string; assisted?: boolean };
 
-export type VoiceDimensionScore = {
+type VoiceDimensionScore = {
   key: string;
   label: string;
   score: number;
@@ -14,7 +14,7 @@ export type VoiceDimensionScore = {
   analysis: string;
 };
 
-export type VoiceSkillAssessment = {
+type VoiceSkillAssessment = {
   skill_key: string;
   skill_name: string;
   observed_level: number;
@@ -24,7 +24,7 @@ export type VoiceSkillAssessment = {
   evidence_quote?: string;
 };
 
-export type VoiceQuestionReview = {
+type VoiceQuestionReview = {
   turn_index: number;
   question: string;
   user_answer_summary?: string;
@@ -37,7 +37,7 @@ export type VoiceQuestionReview = {
   evidence_anchors?: string[];
 };
 
-export type VoiceRagReference = {
+type VoiceRagReference = {
   doc_id: number;
   title: string;
   snippet?: string;
@@ -54,7 +54,7 @@ export type VoiceCoachingPlanItem = {
   linked_doc_titles?: string[];
 };
 
-export type VoiceAgentSync = {
+type VoiceAgentSync = {
   synced: boolean;
   synced_at?: string;
   reason?: string;
@@ -104,7 +104,7 @@ export type VoiceBattleReport = {
   };
 };
 
-export type VoiceGroundingSnapshot = {
+type VoiceGroundingSnapshot = {
   target_role?: string;
   target_level?: string;
   jd_title?: string;

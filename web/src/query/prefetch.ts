@@ -22,8 +22,12 @@ import type { DevicesListResponse } from "../api/devices";
 
 // Single source of truth for lazy route chunks (shared with InterviewWorkspace.tsx)
 export const loadLibraryChunk = () => import("../interview/library/Library");
-export const loadTwinProfileChunk = () => import("../interview/settings/TwinProfile");
-export const loadPluginsChunk = () => import("../interview/settings/PluginsAndEdgeCenter");
+export const loadTwinProfileChunk = () =>
+  import("../interview/settings/TwinProfile").then((m) => ({ default: m.TwinProfile }));
+export const loadPluginsChunk = () =>
+  import("../interview/settings/PluginsAndEdgeCenter").then((m) => ({
+    default: m.PluginsAndEdgeCenter,
+  }));
 export const loadDevTelemetryChunk = () => import("../interview/dev/DevTelemetryPage");
 
 const preloadedChunks = new Set<string>();

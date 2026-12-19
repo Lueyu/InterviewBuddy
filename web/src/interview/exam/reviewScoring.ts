@@ -19,7 +19,7 @@ export function pendingScoreMessage(report: Report, copy: ReturnType<typeof useC
   return copy("正在更新报告，完成后会自动刷新。", "Updating your report. It will refresh automatically.");
 }
 
-export function submittedValue(question: ReportQuestion) {
+function submittedValue(question: ReportQuestion) {
   const ans = question.answer;
   if (!ans) return undefined;
   const fmt = canonicalFormat(question.answer_format ?? question.qtype);

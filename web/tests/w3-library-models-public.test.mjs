@@ -12,7 +12,7 @@ import { setLocale } from "../src/i18n.ts";
 import { WorkspaceSessionProviderForTest } from "../src/interview/auth/AuthGate.tsx";
 import Library from "../src/interview/library/Library.tsx";
 import { OnboardingProvider } from "../src/interview/onboarding/OnboardingContext.tsx";
-import OnboardingWizard from "../src/interview/onboarding/OnboardingWizard.tsx";
+import { OnboardingWizard } from "../src/interview/onboarding/OnboardingWizard.tsx";
 import {
   clearLocalByokVault,
   encodeLocalByokHeader,

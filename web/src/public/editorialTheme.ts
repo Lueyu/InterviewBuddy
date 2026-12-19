@@ -6,7 +6,7 @@ export type OsCommandTab = 'powershell' | 'posix';
 
 export const IB_THEME_STORAGE_KEY = 'ib-theme-v3';
 export const IB_OS_TAB_STORAGE_KEY = 'ib-os-tab-v3';
-export const IB_SESSION_HINT_KEY = 'ib-has-session-v3';
+const IB_SESSION_HINT_KEY = 'ib-has-session-v3';
 
 const themeListeners = new Set<() => void>();
 const osTabListeners = new Set<() => void>();
@@ -23,7 +23,7 @@ function notifyOsTabListeners(): void {
   }
 }
 
-export function readEditorialTheme(): EditorialThemeMode {
+function readEditorialTheme(): EditorialThemeMode {
   try {
     const v3 = globalThis.localStorage?.getItem?.(IB_THEME_STORAGE_KEY);
     if (v3 === 'day' || v3 === 'night') return v3;
@@ -95,7 +95,7 @@ export function useEditorialTheme(): [EditorialThemeMode, (next: EditorialThemeM
   return [mode, setEditorialTheme];
 }
 
-export function detectDefaultOsTab(): OsCommandTab {
+function detectDefaultOsTab(): OsCommandTab {
   try {
     const ua = globalThis.navigator?.userAgent || '';
     const platform = globalThis.navigator?.platform || '';
@@ -107,7 +107,7 @@ export function detectDefaultOsTab(): OsCommandTab {
   return 'powershell';
 }
 
-export function readPersistedOsTab(): OsCommandTab {
+function readPersistedOsTab(): OsCommandTab {
   try {
     const saved = globalThis.localStorage?.getItem?.(IB_OS_TAB_STORAGE_KEY);
     if (saved === 'powershell' || saved === 'posix') return saved;
@@ -165,18 +165,6 @@ export function hasStoredAuthSession(): boolean {
     /* storage unavailable */
   }
   return false;
-}
-
-export function markStoredAuthSession(active: boolean): void {
-  try {
-    if (active) {
-      globalThis.localStorage?.setItem?.(IB_SESSION_HINT_KEY, '1');
-    } else {
-      globalThis.localStorage?.removeItem?.(IB_SESSION_HINT_KEY);
-    }
-  } catch {
-    /* storage unavailable */
-  }
 }
 
 export function isZeroCostPublicRoute(pathname: string, search = ''): boolean {

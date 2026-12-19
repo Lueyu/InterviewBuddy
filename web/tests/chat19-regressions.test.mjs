@@ -5,7 +5,7 @@ import { createMemoryRouter, MemoryRouter, RouterProvider } from "react-router-d
 import { act, create } from "react-test-renderer";
 import { getLocale, setLocale } from "../src/i18n.ts";
 import ChatWorkspace from "../src/interview/chat/ChatWorkspace.tsx";
-import ModelPickerButton, { inferModelCapabilities } from "../src/interview/chat/ModelPickerButton.tsx";
+import { ModelPickerButton, inferModelCapabilities } from "../src/interview/chat/ModelPickerButton.tsx";
 import { SessionInterviewChecklistBar } from "../src/interview/chat/SessionInterviewChecklistBar.tsx";
 import { UnifiedProse } from "../src/interview/kit/UnifiedProse.tsx";
 

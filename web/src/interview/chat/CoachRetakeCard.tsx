@@ -20,7 +20,7 @@ import {
 } from "../kit/retestSchedule";
 import { useIsMobile } from "../mobile/useMobileViewport";
 
-export interface CoachDeliveryIssue {
+interface CoachDeliveryIssue {
   habit_id: string;
   user_quote: string;
   coach_tip: string;
@@ -28,7 +28,7 @@ export interface CoachDeliveryIssue {
   memory_id?: number;
 }
 
-export interface CoachRetakeCardData {
+interface CoachRetakeCardData {
   id?: string;
   type: "coach_retake_card";
   title?: string;
@@ -573,4 +573,3 @@ export function CoachRetakeCard({
   );
 }
 
-export default CoachRetakeCard;

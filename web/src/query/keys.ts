@@ -27,7 +27,7 @@ interface LibrarySummaryCounts {
   dream_pending?: number;
 }
 
-export interface LibrarySummarySourceItem {
+interface LibrarySummarySourceItem {
   source_id: string;
   kind: "note" | "project" | "set";
   title: string;

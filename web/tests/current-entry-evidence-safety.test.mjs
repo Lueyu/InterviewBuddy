@@ -5,7 +5,7 @@ import {act,create} from 'react-test-renderer';
 import {MemoryRouter,Routes,Route} from 'react-router-dom';
 import {api,selectWorkspace} from '../src/api/client.ts';
 import Chat from '../src/interview/chat/ChatWorkspace.tsx';
-import Twin from '../src/interview/settings/TwinProfile.tsx';
+import { TwinProfile as Twin } from '../src/interview/settings/TwinProfile.tsx';
 import { LEGACY_REDIRECTS } from '../src/interview/routes.ts';
 import Exam from '../src/interview/exam/ExamWorkspace.tsx';
 import {ExamReviewPane} from '../src/interview/exam/ExamReviewPane.tsx';

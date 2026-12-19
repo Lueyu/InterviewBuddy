@@ -82,7 +82,7 @@ const PREFERENCE_MTYPES = new Set([
   "EpisodicNote",
 ]);
 
-export function resolveMemoryTier(item: LongTermMemoryItem): "core" | "long_term" | "short_term" {
+function resolveMemoryTier(item: LongTermMemoryItem): "core" | "long_term" | "short_term" {
   if (item.tier === "core" || item.tier === "long_term" || item.tier === "short_term") {
     return item.tier;
   }
@@ -91,7 +91,7 @@ export function resolveMemoryTier(item: LongTermMemoryItem): "core" | "long_term
   return "long_term";
 }
 
-export function isDurableMemory(item: LongTermMemoryItem): boolean {
+function isDurableMemory(item: LongTermMemoryItem): boolean {
   if (!item) return false;
   const status = (item.status ?? "ACTIVE").toUpperCase();
   if (status === "DISMISSED" || status === "SUPERSEDED") return false;

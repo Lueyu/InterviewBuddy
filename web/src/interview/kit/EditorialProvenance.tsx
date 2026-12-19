@@ -1,4 +1,3 @@
-import { useState } from "react";
 import { Link, useInRouterContext } from "react-router-dom";
 import { useLocale } from "../../i18n";
 
@@ -119,7 +118,7 @@ export function humanizeInternalEnum(
   return key;
 }
 
-export function sanitizeEvidenceAnchor(
+function sanitizeEvidenceAnchor(
   raw: string | null | undefined,
   english = false,
 ): { kind: "code" | "oral" | "rubric" | "note"; label: string } {

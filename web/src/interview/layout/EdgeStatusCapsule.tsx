@@ -259,7 +259,7 @@ export function EdgePairingDrawer({
         className="ib-v5-edge-drawer ib-v5-opaque-drawer"
         role="dialog"
         aria-modal="true"
-        aria-label={label("本地电脑配对与连接状态", "Local Computer Pairing & WSS Tunnel")}
+        aria-label={label("本地电脑配对与连接状态", "Local Computer Pairing & Connection")}
         data-testid="edge-pairing-drawer"
         onClick={(ev) => ev.stopPropagation()}
       >
@@ -301,12 +301,12 @@ export function EdgePairingDrawer({
             <div className="cp-tactile-pref-row">
               <div className="cp-tactile-pref-copy">
                 <strong>
-                  {label("守护进程从本机钥匙串读取密钥", "The daemon uses the local keychain")}
+                  {label("电脑助手直接从本机系统钥匙串读取密钥", "Desktop helper reads keys from your OS keychain")}
                 </strong>
                 <p>
                   {label(
-                    "配对后可在本机终端执行 `interviewbuddy model setup` 把模型 Key 存在系统 Keychain。",
-                    "After pairing, run `interviewbuddy model setup` locally to save model keys in your OS Keychain.",
+                    "配对后可在本机终端执行 `interviewbuddy model setup` 把模型密钥存在系统钥匙串中。",
+                    "After pairing, run `interviewbuddy model setup` locally to save model keys in your OS keychain.",
                   )}
                 </p>
               </div>

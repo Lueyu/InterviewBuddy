@@ -1,6 +1,6 @@
 import { localFetch } from './localTransport';
 
-export interface PackUiCapabilities {
+interface PackUiCapabilities {
   code_ide: boolean;
   repo_scan: boolean;
   docker_sandbox: boolean;
@@ -11,7 +11,7 @@ export interface PackUiCapabilities {
   online_podcast: boolean;
 }
 
-export interface PackTrackSpec {
+interface PackTrackSpec {
   id: string;
   name_zh: string;
   name_en: string;
@@ -27,7 +27,7 @@ export interface PackTrackSpec {
   grill_tree_id?: string | null;
 }
 
-export interface PackSkillSummary {
+interface PackSkillSummary {
   name: string;
   title: string;
   description: string;
@@ -57,12 +57,6 @@ export interface PackSummary {
   settings_defaults: Record<string, unknown>;
 }
 
-export interface PackDetail extends PackSummary {
-  competencies: Array<Record<string, unknown>>;
-  rubrics: Array<Record<string, unknown>>;
-  grill_trees: Array<Record<string, unknown>>;
-  starter_question_count: number;
-}
 
 export interface PacksListResponse {
   default_pack_id: string;

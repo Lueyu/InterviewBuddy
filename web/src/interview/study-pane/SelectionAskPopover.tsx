@@ -208,7 +208,7 @@ export function SelectionAskPopover({
 
   const canReadLive = Boolean(selection.codeRef && repoScanAllowed && liveDeviceOnline && cloudSourceAllowed);
   const liveDisabledTip = !liveDeviceOnline
-    ? copy("本机守护进程离线，将基于讲义切片讲解", "Local daemon offline; using lesson excerpt")
+    ? copy("本地电脑未连接，将先基于讲义片段讲解", "Local computer offline; using lesson excerpt")
     : !cloudSourceAllowed
       ? copy("请在「设置 → 设备与隐私」开启本机源码联动", "Enable cloud source transfer in Settings → Devices")
       : "";

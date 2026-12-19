@@ -170,7 +170,7 @@ export function QueryState({
 const HTML_BLOCK_OR_FORMAT_RE =
   /<(?:p|div|h[1-6]|ul|ol|li|pre|table|thead|tbody|tr|td|th|blockquote|section|article|br|hr|strong|em|dl|dt|dd)\b[^>]*>/i;
 
-export function looksLikeHtml(value: string): boolean {
+function looksLikeHtml(value: string): boolean {
   return HTML_BLOCK_OR_FORMAT_RE.test(value);
 }
 

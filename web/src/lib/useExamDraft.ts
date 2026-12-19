@@ -1,5 +1,5 @@
 import { useT } from "../i18n";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, ExamDetail, ExamQuestionView } from "../api/client";
 import { answerPayload, draftKey, type ExamDraftValue } from "./coreLoop";
 
@@ -147,7 +147,7 @@ export function useExamDraft(exam: ExamDetail | null, enabled: boolean) {
     };
   }, []);
 
-  const publish = (next: DraftAnswer[]) => {
+  const publish = useCallback((next: DraftAnswer[]) => {
     if (!current.current) return;
     current.current.entries = next;
     try {
@@ -165,16 +165,21 @@ export function useExamDraft(exam: ExamDetail | null, enabled: boolean) {
       if (mounted.current) setSaveError({ key: "study.browserDraftSaveFailed" });
     }
     if (mounted.current) setEntries([...next]);
-  };
+  }, []);
+
+  const examRef = useRef(exam);
+  examRef.current = exam;
+  const examId = exam?.id ?? null;
 
   useEffect(() => {
-    if (!exam) {
+    const activeExam = examRef.current;
+    if (!examId || !activeExam || activeExam.id !== examId) {
       current.current = null;
       setEntries([]);
       return;
     }
-    const local = readDraft(exam.id);
-    const next = exam.questions.map((q, i) => {
+    const local = readDraft(activeExam.id);
+    const next = activeExam.questions.map((q, i) => {
       const serverValue = defaultStructured(q);
       const revision = q.answer?.revision ?? 0;
       const saved =
@@ -200,11 +205,11 @@ export function useExamDraft(exam: ExamDetail | null, enabled: boolean) {
         serverRevision: revision,
       };
     });
-    current.current = { exam, entries: next };
+    current.current = { exam: activeExam, entries: next };
     setServerExam(null);
     setSaveError(null);
     publish(next);
-  }, [exam?.id]);
+  }, [examId, publish]);
 
   const edit = (index: number, value: ExamDraftValue) => {
     const c = current.current;
@@ -216,7 +221,7 @@ export function useExamDraft(exam: ExamDetail | null, enabled: boolean) {
     publish(next);
   };
 
-  const reconcile = (fresh: ExamDetail) => {
+  const reconcile = useCallback((fresh: ExamDetail) => {
     const c = current.current;
     if (!c || c.exam.id !== fresh.id) return;
     setServerExam(fresh);
@@ -239,9 +244,9 @@ export function useExamDraft(exam: ExamDetail | null, enabled: boolean) {
         return { ...entry, conflict: true, serverValue, serverRevision };
       }),
     );
-  };
+  }, [publish]);
 
-  const flush = (): Promise<void> => {
+  const flush = useCallback((): Promise<void> => {
     const initial = current.current;
     if (!initial) return Promise.resolve();
     if (inFlight.current?.examId === initial.exam.id) return inFlight.current.promise;
@@ -301,7 +306,7 @@ export function useExamDraft(exam: ExamDetail | null, enabled: boolean) {
     });
     inFlight.current = { examId: initial.exam.id, promise };
     return promise;
-  };
+  }, [publish, reconcile, t]);
 
   useEffect(() => {
     if (!enabled || saveFailure || !entries.some((e) => e.dirty && !e.conflict)) return;
@@ -309,7 +314,7 @@ export function useExamDraft(exam: ExamDetail | null, enabled: boolean) {
       void flush().catch(() => {});
     }, 800);
     return () => clearTimeout(timer);
-  }, [entries, enabled, saveFailure]);
+  }, [entries, enabled, saveFailure, flush]);
 
   const resolveConflict = (index: number, keepLocal: boolean) => {
     const c = current.current;

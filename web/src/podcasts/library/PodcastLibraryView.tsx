@@ -165,8 +165,18 @@ export function PodcastLibraryView({
                 },
               }}
             />
+          ) : query.trim() ? (
+            <p className="podlib-note">没有找到符合条件的节目，试试换一个关键词。</p>
           ) : (
-            <p>{query.trim() ? "没有找到符合条件的节目。" : "还没有可播放的节目。"}</p>
+            <div className="podlib-empty-state" data-testid="podcast-episodes-empty">
+              <p className="podlib-note">
+                还没有可播放的节目。把题库重点题或复习笔记转为通勤语音，随时复盘。
+              </p>
+              <button type="button" className="podlib-button podlib-tint" onClick={onImport}>
+                <PodcastIcon name="plusPurple" />
+                从题库导入第一期节目
+              </button>
+            </div>
           )}
         </section>
         <aside className="podlib-panel podlib-playlists">
@@ -205,7 +215,11 @@ export function PodcastLibraryView({
               })}
             </ul>
           ) : (
-            !loading && <p className="podlib-note">还没有歌单。</p>
+            !loading && (
+              <p className="podlib-note">
+                还没有歌单。点右上角「新建」，按主题整理你的通勤播放列表。
+              </p>
+            )
           )}
           {ready.length > 0 && (
             <div className="podlib-shortcuts">
@@ -223,7 +237,7 @@ export function PodcastLibraryView({
               </button>
               {shuffleMessage && !hasUnfamiliar && (
                 <p className="podlib-desktop-shuffle podlib-note" role="status">
-                  还没有标记为不熟悉的节目。
+                  还没有标记为不熟悉的节目。收听时把薄弱题标为「不熟悉」，即可专项循环。
                 </p>
               )}
               <button

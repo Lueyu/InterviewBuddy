@@ -1,7 +1,7 @@
 import dagre from "@dagrejs/dagre";
 import type { DiagramBlock, PaletteTone } from "./teachingTypes";
 
-export interface LayoutNode {
+interface LayoutNode {
   index: number;
   x: number;
   y: number;
@@ -12,7 +12,7 @@ export interface LayoutNode {
   metric?: string;
 }
 
-export interface LayoutEdge {
+interface LayoutEdge {
   index: number;
   from: number;
   to: number;
@@ -23,7 +23,7 @@ export interface LayoutEdge {
   pillWidth: number;
 }
 
-export interface LayoutCluster {
+interface LayoutCluster {
   id: string;
   label: string;
   x: number;
@@ -57,7 +57,7 @@ function measureCharUnits(ch: string): number {
   return 1.02;
 }
 
-export function wrapLabel(label: string, maxPx: number, fontSize: number, maxLines: number): string[] {
+function wrapLabel(label: string, maxPx: number, fontSize: number, maxLines: number): string[] {
   const clean = String(label || "").trim();
   if (!clean) return [""];
   const budget = Math.max(4, maxPx / fontSize);

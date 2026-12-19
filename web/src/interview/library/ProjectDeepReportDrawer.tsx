@@ -216,4 +216,3 @@ export function ProjectDeepReportDrawer({
   );
 }
 
-export default ProjectDeepReportDrawer;

@@ -1,4 +1,4 @@
-export type DocSlug =
+type DocSlug =
   | 'quickstart'
   | 'cli-edge'
   | 'feynman-loop'
@@ -10,24 +10,24 @@ export interface LocalizedText {
   en: string;
 }
 
-export interface DocCommandSnippet {
+interface DocCommandSnippet {
   id: string;
   title: LocalizedText;
   powershell: string;
   posix: string;
 }
 
-export interface DocTableBlock {
+interface DocTableBlock {
   headers: LocalizedText[];
   rows: LocalizedText[][];
 }
 
-export interface DocStaticCodeBlock {
+interface DocStaticCodeBlock {
   label: string;
   code: string;
 }
 
-export interface DocSection {
+interface DocSection {
   id: string;
   heading: LocalizedText;
   paragraphs: LocalizedText[];

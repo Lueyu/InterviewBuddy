@@ -6,13 +6,13 @@ import { getLocale } from "../../i18n";
  */
 
 export const BYOK_NOTICE = {
-  zh: "浏览器保存的密钥会随相关请求发给应用后端。使用本机守护进程时，电脑直接连接模型服务商。服务商可能收费。",
-  en: "Browser keys are sent to the app backend for relevant requests. The local daemon connects directly to the model provider. Provider fees may apply.",
+  zh: "浏览器保存的密钥会随相关请求发给应用后端。连接本机电脑助手时，由你的电脑直连模型服务商，服务商按实际用量计费。",
+  en: "Browser keys are sent to the app backend for relevant requests. With the desktop helper connected, your computer calls the model provider directly. Provider fees may apply.",
 };
 
 export const LOCAL_BYOK_STORAGE_KEY = "ib.local_byok.v1";
 export const LOCAL_BYOK_HEADER_NAME = "X-IB-Local-Model-Config";
-export const LOCAL_BYOK_CHANGED_EVENT = "ib-local-byok-changed";
+const LOCAL_BYOK_CHANGED_EVENT = "ib-local-byok-changed";
 
 export interface LocalModelCapabilities {
   vision: boolean;

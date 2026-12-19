@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, normalizeError } from "../../api/client";
 import { useLocale } from "../../i18n";
@@ -6,7 +6,7 @@ import { useIsMobile } from "../mobile/useMobileViewport";
 import { PolicyDecisionCard } from "./PolicyDecisionCard";
 import { memoryTypeLabel, type ClientEffect, type ToolProposalBlock } from "./model";
 
-export interface DreamRetestDraft {
+interface DreamRetestDraft {
   title: string;
   target_skill?: string;
   question_stem: string;
@@ -14,14 +14,14 @@ export interface DreamRetestDraft {
   evidence_ref?: string;
 }
 
-export interface DreamPodcastDraft {
+interface DreamPodcastDraft {
   title: string;
   topic?: string;
   estimated_minutes?: number;
   script_text: string;
 }
 
-export interface DreamProposedItem {
+interface DreamProposedItem {
   kind?: string;
   action?: string;
   mtype?: string;
@@ -239,6 +239,8 @@ export function DreamReportCard({
   onMutated,
 }: DreamReportCardProps) {
   const english = useLocale() === "en";
+  const englishRef = useRef(english);
+  englishRef.current = english;
   const copy = (zh: string, en: string) => (english ? en : zh);
 
   const [fetchedReport, setFetchedReport] = useState<DreamReportPayload | null>(null);
@@ -269,7 +271,12 @@ export function DreamReportCard({
         setUndone(Boolean(r?.agent_md_undone));
       })
       .catch((err) => {
-        if (alive) setErrorMsg(normalizeError(err).message || copy("加载梦境晨报失败。", "Failed to load Dream Report."));
+        if (alive) {
+          setErrorMsg(
+            normalizeError(err).message ||
+              (englishRef.current ? "Failed to load Dream Report." : "加载梦境晨报失败。"),
+          );
+        }
       })
       .finally(() => {
         if (alive) setLoading(false);

@@ -8,7 +8,7 @@ import { knowledgeApi } from "../src/api/knowledge.ts";
 import { setLocale } from "../src/i18n.ts";
 import { AddContextPopover } from "../src/interview/chat/AddContextPopover.tsx";
 import { Materials } from "../src/interview/library/Collections.tsx";
-import KnowledgeScopeSummaryBar from "../src/interview/library/KnowledgeScopeSummaryBar.tsx";
+import { KnowledgeScopeSummaryBar } from "../src/interview/library/KnowledgeScopeSummaryBar.tsx";
 import Library from "../src/interview/library/Library.tsx";
 import LongTermMemorySection from "../src/interview/library/LongTermMemorySection.tsx";
 import Questions from "../src/interview/library/Questions.tsx";

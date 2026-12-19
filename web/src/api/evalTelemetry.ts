@@ -1,14 +1,14 @@
 import { api } from './client';
 
-export type EvalTier = 'smoke' | 'full' | 'recheck';
-export type EvalTarget = 'local' | 'ecs';
-export type EvalJudgeMode = 'antigravity' | 'api' | 'hybrid';
-export type EvalRunStatus = 'RUNNING' | 'BUDGET_ABORTED' | 'COMPLETED' | 'FAILED';
+type EvalTier = 'smoke' | 'full' | 'recheck';
+type EvalTarget = 'local' | 'ecs';
+type EvalJudgeMode = 'antigravity' | 'api' | 'hybrid';
+type EvalRunStatus = 'RUNNING' | 'BUDGET_ABORTED' | 'COMPLETED' | 'FAILED';
 
-export type EvalVerdict = 'PASS' | 'FAIL' | 'REDLINE_FAIL' | 'INFRA_ERROR' | 'ADVISORY';
+type EvalVerdict = 'PASS' | 'FAIL' | 'REDLINE_FAIL' | 'INFRA_ERROR' | 'ADVISORY';
 export type EvalJudgeVerdictLabel = 'PASS' | 'FAIL' | 'REDLINE_FAIL';
 
-export type EvalTicketSeverity = 'P0' | 'P1' | 'P2';
+type EvalTicketSeverity = 'P0' | 'P1' | 'P2';
 export type EvalTicketStatus =
   | 'OPEN'
   | 'SELECTED'
@@ -18,7 +18,7 @@ export type EvalTicketStatus =
   | 'PROMOTED'
   | 'WONT_FIX';
 
-export type EvalFailureAttribution =
+type EvalFailureAttribution =
   | 'Deterministic Bug'
   | 'Flaky'
   | 'Infra-Env'
@@ -94,7 +94,7 @@ export interface EvalDefectTicket {
   updated_at: string | null;
 }
 
-export interface EvalCaseSummary {
+interface EvalCaseSummary {
   id: number;
   run_id: string;
   ticket_id: number | null;
@@ -119,7 +119,7 @@ export interface EvalCaseSummary {
   created_at: string | null;
 }
 
-export interface EvalJudgeVerdictItem {
+interface EvalJudgeVerdictItem {
   id: number;
   eval_case_id: number;
   run_id: string;

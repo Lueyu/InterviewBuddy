@@ -27,7 +27,7 @@ export const episodeStatus = {
 
 export const PODCAST_OFFLINE_CACHE_NAME = "ib-podcast-audio-v1";
 
-export type PodcastPlaybackTier =
+type PodcastPlaybackTier =
   | "script_draft"
   | "synthesizing_audio"
   | "playable_online"
@@ -104,11 +104,7 @@ export const familiarityLabel = {
   unfamiliar: "不熟悉",
 } satisfies Record<PodcastEpisode["familiarity"], string>;
 
-export function isProducing(episode: PodcastEpisode) {
-  return episode.status === "generating" || episode.status === "synthesizing";
-}
-
-export function isEpisodeAudioExpired(episode: PodcastEpisode): boolean {
+function isEpisodeAudioExpired(episode: PodcastEpisode): boolean {
   if (episode.audio_expired) return true;
   if (!episode.audio_expires_at) return false;
   const ts = Date.parse(episode.audio_expires_at);

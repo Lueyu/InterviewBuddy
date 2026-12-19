@@ -173,5 +173,78 @@ test("RsiLabTab renders Online Judge KPIs, fuse status, Control-vs-Canary metric
   copyBtn.props.onClick();
   assert.equal(copied, true);
 
+  // 4-Stage Flywheel Status Strip renders graceful fallback when overview.flywheel_stages is omitted
+  const strip = view.root.findByProps({ "data-testid": "rsi-flywheel-strip" });
+  const stripText = textContent(strip).replace(/\s+/g, " ");
+  assert.match(stripText, /生产信号采集/);
+  assert.match(stripText, /统一分诊与冷却/);
+  assert.match(stripText, /反作弊盲测门禁/);
+  assert.match(stripText, /灰度放量与自愈/);
+  assert.match(stripText, /42 条已评/);
+  assert.match(stripText, /1 条待分诊/);
+  assert.match(stripText, /1 项放量中/);
+
+  await act(async () => view.unmount());
+});
+
+test("RsiLabTab 4-Stage Flywheel Strip reads additive overview.flywheel_stages (object and array forms)", async () => {
+  const overviewWithObject = {
+    ...SAMPLE_OVERVIEW,
+    flywheel_stages: {
+      signals: { status: "healthy", metric: "128 脱敏轨迹", summary: "采样覆盖率 100%" },
+      triage: { status: "cooldown", metric: "2 域冷却", summary: "RAG 与语音域冷却保护" },
+      holdout_gate: { status: "passed", metric: "4/4 盲测通过", summary: "反作弊门禁 0 违规" },
+      watchdog: { status: "active", metric: "CANARY 30%", summary: "近 24h 零异常回滚" },
+    },
+  };
+
+  let view;
+  await act(async () => {
+    view = create(
+      h(RsiLabTab, {
+        overview: overviewWithObject,
+        loading: false,
+        onTransition: async () => {},
+        onRefresh: () => {},
+        onCopyPullCommand: () => {},
+      }),
+    );
+  });
+
+  const objText = textContent(view.root.findByProps({ "data-testid": "rsi-flywheel-strip" })).replace(/\s+/g, " ");
+  assert.match(objText, /128 脱敏轨迹/);
+  assert.match(objText, /2 域冷却/);
+  assert.match(objText, /4\/4 盲测通过/);
+  assert.match(objText, /CANARY 30%/);
+  assert.match(objText, /冷却中/);
+
+  const overviewWithArray = {
+    ...SAMPLE_OVERVIEW,
+    flywheel_stages: [
+      { key: "signals", status: "tripped", metric: "熔断暂停", detail: "日令牌已达上限" },
+      { key: "triage", status: "idle", metric: "0 待分诊", detail: "无新增低分" },
+      { key: "holdout_gate", status: "warning", metric: "待复测", detail: "存在 1 项待确认" },
+      { key: "watchdog", status: "healthy", metric: "0 异常", detail: "灰度稳定" },
+    ],
+  };
+
+  await act(async () => {
+    view.update(
+      h(RsiLabTab, {
+        overview: overviewWithArray,
+        loading: false,
+        onTransition: async () => {},
+        onRefresh: () => {},
+        onCopyPullCommand: () => {},
+      }),
+    );
+  });
+
+  const arrText = textContent(view.root.findByProps({ "data-testid": "rsi-flywheel-strip" })).replace(/\s+/g, " ");
+  assert.match(arrText, /熔断暂停/);
+  assert.match(arrText, /已熔断/);
+  assert.match(arrText, /待复测/);
+  assert.match(arrText, /0 异常/);
+
   await act(async () => view.unmount());
 });
