@@ -43,11 +43,10 @@ JAEGER_QUERY_BASE = "http://127.0.0.1:16686"
 if str(SERVER_DIR) not in sys.path:
     sys.path.insert(0, str(SERVER_DIR))
 
-from app.ai.telemetry import BATTLE_SPAN_NAMES, push_trace_otlp_http
-from app.ai.telemetry.tracing import add_span, export_trace_otlp, finish_trace, start_trace
-from app.db import Base
-from app.domains.study.chat.otel_persistence import record_battle_spans
-from app.models import TraceSpan, Workspace
+from app.ai.telemetry import BATTLE_SPAN_NAMES, push_trace_otlp_http, record_battle_spans  # noqa: E402
+from app.ai.telemetry.tracing import add_span, export_trace_otlp, finish_trace, start_trace  # noqa: E402
+from app.db import Base  # noqa: E402
+from app.models import TraceSpan, Workspace  # noqa: E402
 
 
 def _run_cmd(args: list[str], *, timeout: int = 180) -> subprocess.CompletedProcess[str]:

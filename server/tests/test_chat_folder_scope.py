@@ -1,19 +1,18 @@
 """Admission, idempotency and revocation for transient browser folder grants."""
 import json
 
-from fastapi import BackgroundTasks, HTTPException
 import pytest
-from sqlalchemy import select
-
 from app.api.v1 import study_chat
 from app.domains.study import authorized_folder as folders
 from app.models.study_chat import StudyMessage, StudySession
+from fastapi import BackgroundTasks, HTTPException
+from sqlalchemy import select
 
 
 def test_temporary_sources_skip_raw_replay_and_prompt_debug_only():
+    from app.ai.harness.context import attach_prompt_debug
     from app.ai.harness.loop.trajectory import TrajectoryCapture, record_study_step0
     from app.ai.llm.adapter import LLMCallResult
-    from app.domains.study.chat.tool_fit import attach_prompt_debug
 
     messages = [{"role": "user", "content": "read my selected directory"}]
     result = LLMCallResult(ok=True, content="answer", finish_reason="stop")

@@ -2,12 +2,9 @@
 from __future__ import annotations
 
 from datetime import date, timedelta
-import httpx
-from fastapi import FastAPI
-import pytest
-from sqlalchemy import delete, select, text
 
-from app.ai.harness.routing import clear_route_decision_cache, parse_prompt_shared, route_hybrid_intent
+import httpx
+import pytest
 from app.ai.harness.tools import AgentToolContext, get_agent_tool_registry
 from app.ai.llm.adapter.config_store import (
     get_llm_registry,
@@ -30,6 +27,8 @@ from app.domains.study.builtin_skills import (
 from app.models import AppSetting, Project, StudySession
 from app.platform.auth.local_credentials import AuthenticatedPrincipal
 from app.platform.auth.secret_storage import open_setting
+from fastapi import FastAPI
+from sqlalchemy import delete, select, text
 
 
 def test_model_capabilities_and_legacy_registry_migration():
@@ -231,7 +230,8 @@ def test_five_core_builtin_skills_aliases_and_grill_directive():
 
 def test_honest_prompt_assembly_snapshot_matches_wire_messages_and_kv_prefix_stability():
     from types import SimpleNamespace
-    from app.domains.study.chat.tool_fit import refresh_prompt_assembly_snapshot
+
+    from app.ai.harness.context import refresh_prompt_assembly_snapshot
 
     system_text = (
         "You are InterviewBuddy coach.\n"
@@ -356,9 +356,10 @@ async def test_pressure_deterministic_routing_and_v5_coach_tools(monkeypatch, db
     await db_session.flush()
     ctx = AgentToolContext(workspace_id=test_workspace.id, session_id=study_sess.id, is_owner=True, channel="web")
 
-    from pydantic import BaseModel
     from app.ai.harness.contracts import CapabilityPlugin, OpSpec, ResourceKind, SettingSpec
-    from app.ai.harness.registry import bootstrap as reg_bootstrap, get_harness_registry
+    from app.ai.harness.registry import bootstrap as reg_bootstrap
+    from app.ai.harness.registry import get_harness_registry
+    from pydantic import BaseModel
 
     class _PlanArgs(BaseModel):
         deadline: str

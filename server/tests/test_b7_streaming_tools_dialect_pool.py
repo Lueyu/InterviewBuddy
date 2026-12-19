@@ -11,15 +11,13 @@ import json
 import time
 from dataclasses import replace
 
-import httpx
 import pytest
-from test_llm_stream_transport import CONFIG, DONE, Body, event, install
-
-from app.config import get_settings
 from app.ai.llm import stream as llm_stream
-from app.platform.security import outbound as model_outbound
 from app.ai.llm.adapter import AgentAdapter, ToolCallItem, prompt_messages
 from app.ai.llm.dialect import resolve_dialect
+from app.config import get_settings
+from app.platform.security import outbound as model_outbound
+from test_llm_stream_transport import CONFIG, DONE, Body, event, install
 
 SAMPLE_TOOLS = [
     {
@@ -353,11 +351,10 @@ async def test_study_chat_async_draft_flusher_decouples_slow_db_writes_from_sse_
     monkeypatch, db_session, test_workspace, mock_private_billing
 ):
     """20 rapid SSE chunks complete well before 20 * slow_db_delay because mid-stream saves coalesce."""
-    from fastapi import BackgroundTasks
-    from sqlalchemy.ext.asyncio import async_sessionmaker
-
     from app.api.v1 import study_chat as api
     from app.domains.study import chat as worker
+    from fastapi import BackgroundTasks
+    from sqlalchemy.ext.asyncio import async_sessionmaker
 
     factory = async_sessionmaker(db_session.bind, expire_on_commit=False)
     monkeypatch.setattr(worker, "SessionLocal", factory)
@@ -407,11 +404,14 @@ async def test_study_chat_async_draft_flusher_decouples_slow_db_writes_from_sse_
 async def test_draft_flush_recovers_after_a_transient_write_error(monkeypatch, caplog):
     from types import SimpleNamespace
 
+    from app.ai.harness.loop import run_stream_attempt
     from app.ai.llm.adapter import LLMCallResult
-    from app.domains.study.chat import streaming
+    from app.domains.study import chat as study_chat_pkg
+    from app.domains.study.chat.channels import STREAM_LIVE_PUSH_SECONDS
+    from app.domains.study.chat.ports import StudyTurnRuntimePorts
 
-    monkeypatch.setattr(streaming._pkg(), "STREAM_POLL_SECONDS", 0)
-    monkeypatch.setattr(streaming._pkg(), "_publish_live", lambda *_: None)
+    monkeypatch.setattr(study_chat_pkg, "STREAM_POLL_SECONDS", 0)
+    monkeypatch.setattr(study_chat_pkg, "_publish_live", lambda *_: None)
     writes = []
 
     async def save(stage, *, content):
@@ -427,10 +427,12 @@ async def test_draft_flush_recovers_after_a_transient_write_error(monkeypatch, c
         await asyncio.sleep(0)
         return LLMCallResult(ok=True, content="ABC", finish_reason="stop")
 
-    result, _ = await streaming.run_stream_attempt(
+    result, _ = await run_stream_attempt(
         SimpleNamespace(complete=emit), {}, "test", [], 64, {}, 3, 3,
         turn={"row": SimpleNamespace(id=1, workspace_id=1), "submitted_at": time.monotonic()},
         artifact=None, message_id=42, attempt=1, trace={"latency": {}}, save=save,
+        ports=StudyTurnRuntimePorts(study_chat_pkg),
+        live_push_interval_seconds=STREAM_LIVE_PUSH_SECONDS,
     )
     assert writes == ["A", "AB", "ABC"]
     assert result.ok

@@ -85,9 +85,9 @@ def _related_files_for_diagnostic(diag: SystemDiagnostic) -> list[str]:
             files.append("server/app/ai/llm/prompts/registry.py")
     elif cat == SystemDiagnostic.CATEGORY_STUDY_CHAT:
         files.extend([
-            "server/app/domains/study/chat/orchestrator.py",
+            "server/app/ai/harness/loop/turn_runner.py",
             "server/app/ai/harness/loop/react.py",
-            "server/app/domains/study/chat/streaming.py",
+            "server/app/ai/harness/loop/stream_runner.py",
         ])
     elif cat == SystemDiagnostic.CATEGORY_RAG_MISS:
         files.extend([
@@ -109,7 +109,7 @@ def _related_files_for_diagnostic(diag: SystemDiagnostic) -> list[str]:
     elif cat == SystemDiagnostic.CATEGORY_ONLINE_EVAL:
         files.extend([
             "server/app/ai/rsi/online_judge.py",
-            "server/app/domains/study/chat/prompt_composer.py",
+            "server/app/ai/harness/context/assembler.py",
         ])
     elif cat == SystemDiagnostic.CATEGORY_BILLING_OVERRUN or "BILLING" in code or "BUDGET" in code:
         files.append("server/app/ai/llm/billing/ledger.py")

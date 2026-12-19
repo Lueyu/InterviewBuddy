@@ -7,10 +7,9 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-
+from app.ai.harness.context import refresh_prompt_assembly_snapshot
 from app.domains.study import routing_policy
 from app.domains.study.chat.channels import _messages_tokens
-from app.domains.study.chat.tool_fit import refresh_prompt_assembly_snapshot
 
 
 def test_clustering_prompt_registry_sha256_covers_llm_prompts_registry(tmp_path: Path):
@@ -24,7 +23,7 @@ def test_clustering_prompt_registry_sha256_covers_llm_prompts_registry(tmp_path:
 
     # Construct synthetic repo layout matching the real llm/prompts/registry.py path
     reg = tmp_path / "server" / "app" / "ai" / "llm" / "prompts" / "registry.py"
-    comp = tmp_path / "server" / "app" / "domains" / "study" / "chat" / "prompt_composer.py"
+    comp = tmp_path / "server" / "app" / "ai" / "harness" / "context" / "assembler.py"
     reg.parent.mkdir(parents=True, exist_ok=True)
     comp.parent.mkdir(parents=True, exist_ok=True)
     reg.write_bytes(b"PROMPT_V1 = 'alpha'\n")

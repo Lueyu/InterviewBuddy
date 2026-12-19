@@ -11,7 +11,7 @@
 | [移动与桌面体验](https://github.com/Lueyu/InterviewBuddy/pull/315)、[桌面密度](https://github.com/Lueyu/InterviewBuddy/pull/317) | [视口与移动样式](../web/src/interview/mobile/mobile-native.css)、[桌面外壳](../web/src/interview/InterviewShell.tsx) | 沿用宣纸与松烟两套主题。浏览器全屏需要用户操作，设备不支持时提供主屏幕指引。 |
 | [设备、播客与报告](https://github.com/Lueyu/InterviewBuddy/pull/321) | [设备心跳](../server/app/domains/devices/pairing.py)、[播客任务](../server/app/domains/podcast/jobs.py) | 单独的设备心跳无法证明 WSS 在线。付费结果未知时保留失败状态，离线模板不能进入付费合成。 |
 | [评分和历史数据](https://github.com/Lueyu/InterviewBuddy/pull/322) | [本地密钥评分](../server/app/domains/assessment/local_runner.py)、[报告与重评](../server/app/api/v1/exams.py) | 浏览器凭据仅用于当前任务。兼容旧反馈格式，重新评分需区分未配置、处理中和真实判分结果。 |
-| [会话上下文 #323](https://github.com/Lueyu/InterviewBuddy/pull/323) | [会话检查点](../server/app/ai/memory/short_term/checkpoints.py)、[回合收尾](../server/app/domains/study/chat/post_turn.py) | 上游已合并。缓存效果依赖模型、对话和计量口径，旧实验的命中率不可作为新版本承诺。 |
+| [会话上下文 #323](https://github.com/Lueyu/InterviewBuddy/pull/323) | [会话检查点](../server/app/ai/memory/short_term/checkpoints.py)、[回合收尾](../server/app/ai/memory/post_turn.py) | 上游已合并。缓存效果依赖模型、对话和计量口径，旧实验的命中率不可作为新版本承诺。 |
 | [客户端恢复与布局](https://github.com/Lueyu/InterviewBuddy/pull/325) | [组卷请求](../web/src/interview/exam/examRequest.ts)、[模型选择](../web/src/interview/chat/ModelPickerButton.tsx) | 组卷重试复用请求标识。历史模型已移除时可手选替代。HTTP 兼容仅解决浏览器能力差异，远程实例仍应使用 HTTPS。 |
 
 实时出卷的[代码题示例与结构要求](../server/app/domains/assessment/exams/schemas.py)把题干示例和编辑器骨架分开。新生成的代码题缺少骨架会进入已有的修复流程。历史题目可以没有骨架，已存试卷按原快照显示。

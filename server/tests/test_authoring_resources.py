@@ -7,8 +7,6 @@ from typing import Any
 from uuid import uuid4
 
 import pytest
-from fastapi import HTTPException
-
 from app.ai.harness.contracts import PolicyPrincipal, RuntimeCapabilities
 from app.ai.harness.policy import PolicyEngine
 from app.ai.harness.registry import get_harness_registry
@@ -24,10 +22,11 @@ from app.ai.harness.tools.generic import (
     query_resources_tool,
 )
 from app.domains.config_control.audit import undo_config_audit
-from app.domains.study.chat.prompt_composer import _compact_skill_index_prompt
+from app.domains.study.chat.ports import _compact_skill_index_prompt
 from app.entrypoints.capability_plugins import bootstrap_all_plugins
 from app.models import Workspace
 from app.platform.workspace.authored_store import DbDocumentStore, LocalFileStore
+from fastapi import HTTPException
 
 _VALID_SKILL_MD = """---
 name: bytedance-agent
@@ -587,16 +586,19 @@ async def test_authoring_self_hosted_local_file_store_and_cold_reload(
 async def test_custom_authored_pack_hydrates_on_turn_load_and_http_gates_enforce_cookie_web_hitl(
     db_session, test_workspace, enrolled_default_owner
 ) -> None:
-    from datetime import datetime, timedelta, timezone
     import json as _json
-    from httpx import ASGITransport, AsyncClient
-    from sqlalchemy import select
+    from datetime import datetime, timedelta, timezone
+
+    from app.ai.harness.context import fit_candidate_with_tools, new_fit_meta
     from app.domains.authoring.plugin import clear_authoring_overlays, resolve_workspace_authored_pack_contract
-    from app.domains.study.chat import prompt_composer, tool_fit, turn_loader
+    from app.domains.study.chat import ports as chat_ports
+    from app.domains.study.chat import turn_loader
     from app.main import app
     from app.models import LocalCredential, StudyMessage, StudySession
     from app.models.auth import AuthSession
     from app.platform.auth.security import SESSION_COOKIE_PLAIN, auth_digest
+    from httpx import ASGITransport, AsyncClient
+    from sqlalchemy import select
 
     bootstrap_all_plugins(reset=True)
     ctx = AgentToolContext(workspace_id=test_workspace.id, is_owner=True, channel="web")
@@ -740,9 +742,9 @@ async def test_custom_authored_pack_hydrates_on_turn_load_and_http_gates_enforce
     turn_copy.pop("pack_contract", None)
     turn_copy["workspace_id"] = test_workspace.id
     trace_out: dict[str, Any] = {}
-    prompt_composer._compose_request(turn_copy, trace_out, "zh-CN")
+    chat_ports._compose_request(turn_copy, trace_out, "zh-CN")
     assert "CUSTOM_LAB_SYS_PROMPT_MARKER" in str(turn_copy["instruction"])
-    _, _, fitted_tools = tool_fit.fit_candidate_with_tools(
+    _, _, fitted_tools = fit_candidate_with_tools(
         SimpleNamespace(config={"provider": "deepseek", "model": "deepseek-chat"}, context=32000, output_tokens=2048),
         turn_copy["instruction"],
         2048,
@@ -755,7 +757,8 @@ async def test_custom_authored_pack_hydrates_on_turn_load_and_http_gates_enforce
         text_only_request=False,
         language="zh-CN",
         use_tools=True,
-        fit_meta=tool_fit.new_fit_meta(),
+        fit_meta=new_fit_meta(),
+        resolve_authored_pack_fn=resolve_workspace_authored_pack_contract,
     )
     fitted_names = {t["function"]["name"] for t in (fitted_tools or [])}
     assert "describe_capabilities" in fitted_names and "run_readonly_command" not in fitted_names

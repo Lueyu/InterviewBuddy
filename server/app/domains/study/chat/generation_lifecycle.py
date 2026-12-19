@@ -8,14 +8,15 @@ import time
 from contextlib import suppress
 from datetime import timedelta
 
-from sqlalchemy import func, select
-from sqlalchemy.exc import SQLAlchemyError
-
+from app.ai.harness.loop import run_turn
 from app.ai.telemetry.http_middleware import bind_correlation_context, current_correlation_id, current_trace_id
 from app.domains.study.chat.capacity import generation_event
 from app.domains.study.chat.channels import execution_slots
+from app.domains.study.chat.ports import StudyTurnRuntimePorts, build_study_turn_hooks
 from app.models.study_chat import StudyMessage
 from app.platform.i18n.core import message as localized_message
+from sqlalchemy import func, select
+from sqlalchemy.exc import SQLAlchemyError
 
 
 def _pkg():
@@ -102,3 +103,21 @@ async def generate_reply(
     finally:
         if current_task is not None:
             _pkg()._ACTIVE_GENERATIONS.discard(current_task)
+
+
+async def _generate(turn, settings, deadline, trace, save, fail, language):
+    """Delegate Study turn generation into `app.ai.harness.loop.run_turn`."""
+    await run_turn(
+        turn,
+        settings,
+        deadline,
+        trace,
+        save,
+        fail,
+        language,
+        ports=StudyTurnRuntimePorts(_pkg()),
+        hooks=build_study_turn_hooks(),
+    )
+
+
+__all__ = ["_generate", "_keep_generation_lease", "generate_reply"]

@@ -5,14 +5,10 @@ Grill intent preservation, and low-headroom tool pruning.
 from __future__ import annotations
 
 import json
+from io import BytesIO
 from types import SimpleNamespace
 
 import pytest
-from fastapi import BackgroundTasks, UploadFile
-from io import BytesIO
-from sqlalchemy import select
-from sqlalchemy.ext.asyncio import async_sessionmaker
-
 from app.ai.llm.adapter import LLMCallResult
 from app.api.v1 import study_chat as chat_api
 from app.domains.bank.import_text import extract_structured_questions
@@ -22,8 +18,10 @@ from app.domains.study.import_extract import (
     extract_questions_from_text,
     parse_llm_extracted_questions,
 )
-from app.models import ImportItem, ImportSession, StudyMessage, StudySession
-
+from app.models import StudyMessage, StudySession
+from fastapi import BackgroundTasks, UploadFile
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import async_sessionmaker
 
 REAL_CHAT18_TXT = """1.项目介绍和深挖
 2.口述算法题
@@ -295,9 +293,12 @@ async def test_orchestrator_prunes_tools_when_headroom_falls_below_1024(monkeypa
     """When native tool schemas starve output headroom below 1024 tokens (like /chat/18's 305-token crash),
     orchestrator must drop tools so the reply gets ample output tokens."""
     from types import SimpleNamespace
+
     import app.ai.harness.tools as harness_tools
+    from app.ai.harness.loop import run_turn
     from app.config import get_settings
-    from app.domains.study.chat import orchestrator as orch
+    from app.domains.study import chat as pkg
+    from app.domains.study.chat.ports import StudyTurnRuntimePorts, build_study_turn_hooks
 
     captured_calls = []
 
@@ -318,19 +319,13 @@ async def test_orchestrator_prunes_tools_when_headroom_falls_below_1024(monkeypa
     async def _fake_resolve_cfg(_pkg_mod, _turn, _deadline):
         return {"provider": "deepseek", "model": "deepseek-chat", "api_key": "sk-test"}
 
-    pkg = orch._pkg()
     monkeypatch.setattr(pkg, "resolve_turn_llm_config", _fake_resolve_cfg)
     monkeypatch.setattr(pkg, "AgentAdapter", lambda: SimpleNamespace(active=True))
-    monkeypatch.setattr(orch, "run_stream_attempt", _fake_run_stream_attempt)
     monkeypatch.setattr(
         harness_tools,
         "get_study_chat_native_tools",
         lambda **_kw: [{"type": "function", "function": {"name": "big_tool"}}],
     )
-    monkeypatch.setattr(orch, "fit_messages", lambda data, q, s, ctx, tools=None, **_kw: [{"role": "user", "content": q}])
-    # Simulate tool schemas consuming 15,600 tokens out of 16,000 context (leaving only 336 < 1024),
-    # while tool-less messages consume only 1,200 tokens (leaving 14,736 >= 1024).
-    monkeypatch.setattr(orch, "_messages_tokens", lambda msgs, tools=None, **_kw: 15600 if tools else 1200)
 
     profile = SimpleNamespace(
         tier="flash",
@@ -340,7 +335,15 @@ async def test_orchestrator_prunes_tools_when_headroom_falls_below_1024(monkeypa
         context=16000,
         output_tokens=6000,
     )
-    monkeypatch.setattr(orch, "tutoring_profiles", lambda *a, **kw: ([profile], {}))
+
+    # Simulate tool schemas consuming 15,600 tokens out of 16,000 context (leaving only 336 < 1024),
+    # while tool-less messages consume only 1,200 tokens (leaving 14,736 >= 1024).
+    hooks = build_study_turn_hooks(
+        tutoring_profiles_fn=lambda *a, **kw: ([profile], {}),
+        fit_messages_fn=lambda data, q, s, ctx, tools=None, **_kw: [{"role": "user", "content": q}],
+        messages_tokens_fn=lambda msgs, tools=None, **_kw: 15600 if tools else 1200,
+        run_stream_attempt_fn=_fake_run_stream_attempt,
+    )
 
     saved = []
 
@@ -370,7 +373,17 @@ async def test_orchestrator_prunes_tools_when_headroom_falls_below_1024(monkeypa
     }
     settings = get_settings()
     trace = {"latency": {}, "calls": [], "preferred_tier": "flash", "reason": "auto"}
-    await orch._generate(turn, settings, deadline=10**12, trace=trace, save=_save, fail=_fail, language="zh-CN")
+    await run_turn(
+        turn,
+        settings,
+        deadline=10**12,
+        trace=trace,
+        save=_save,
+        fail=_fail,
+        language="zh-CN",
+        ports=StudyTurnRuntimePorts(pkg),
+        hooks=hooks,
+    )
 
     assert len(captured_calls) == 1
     assert captured_calls[0]["tools"] is None, "Must drop tools when tool schemas starve output headroom below 1024"

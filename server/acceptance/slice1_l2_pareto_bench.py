@@ -42,7 +42,7 @@ if str(SERVER_ROOT) not in sys.path:
 from app.ai.harness.context.masking import ObservationMasker  # noqa: E402
 from app.ai.harness.context.untrusted_envelope import source_json  # noqa: E402
 from app.ai.harness.contracts.specs import RuntimeCapabilities  # noqa: E402
-from app.ai.harness.tools import ToolsetComposer  # noqa: E402
+from app.ai.harness.tools import ToolsetComposer, filter_non_visual_tools  # noqa: E402
 from app.ai.llm.adapter import LLMCallResult  # noqa: E402
 from app.ai.llm.dialect import extract_usage_metrics  # noqa: E402
 from app.ai.memory.short_term import (  # noqa: E402
@@ -53,7 +53,6 @@ from app.ai.memory.short_term import (  # noqa: E402
 )
 from app.ai.packs import resolve_pack_contract  # noqa: E402
 from app.domains.study.blocks import block_prompt  # noqa: E402
-from app.domains.study.chat.visual_dedup import filter_non_visual_tools  # noqa: E402
 from app.domains.study.teaching_strategy import teaching_prompt  # noqa: E402
 from app.platform.i18n.generation import generation_message  # noqa: E402
 
