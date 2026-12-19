@@ -124,6 +124,8 @@ _SAFE_TOKEN_METRIC_KEYS = frozenset({
     "max_tokens",
     "output_limit",
     "tokens",
+    "tokens_used",
+    "session_tokens_total",
     "token_only",
     "token_delta",
     "avg_tokens_ratio",

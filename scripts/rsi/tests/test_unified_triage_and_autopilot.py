@@ -646,12 +646,24 @@ def test_round2_security_redirect_scheme_backslash_nested_blind_and_p2_edges(
 
 
 def test_release_sha_prefix_matching_across_7_and_8_char_shas() -> None:
-    """Live ECS RELEASE_META may emit 8-char SHA while DB rows record 7-char short SHA."""
+    """Live ECS RELEASE_META may emit 8-char SHA while DB rows record 7-char short SHA (hex-only prefix matching)."""
     from scripts.rsi.classifiers import classify_error_cluster, classify_tool_call_cluster, release_sha_matches
+    from scripts.rsi.client import redact_obj
 
     assert release_sha_matches("4bc155bd", ["4bc155b"]) is True
     assert release_sha_matches("4bc155b", ["4bc155bd1234"]) is True
     assert release_sha_matches("4bc155bd", ["3938f7a"]) is False
+    # Negative boundaries: non-hex labels only match exact equality; blank/short (<7) never prefix-match
+    assert release_sha_matches("release-1", ["release-10"]) is False
+    assert release_sha_matches("release-1", ["release-1"]) is True
+    assert release_sha_matches("   ", ["4bc155bd"]) is False
+    assert release_sha_matches("4bc155", ["4bc155bd"]) is False
+
+    # Token usage counter metrics are preserved (not over-redacted as secret tokens)
+    redacted_metrics = redact_obj({"tokens_used": 48983, "session_tokens_total": 68723, "owner_token": "secret-tok-123456"})
+    assert redacted_metrics["tokens_used"] == 48983
+    assert redacted_metrics["session_tokens_total"] == 68723
+    assert redacted_metrics["owner_token"] == "[REDACTED]"
 
     err_cls = classify_error_cluster(
         {

@@ -81,16 +81,26 @@ def _safe_str_list(raw: Any) -> list[str]:
     return [str(x).strip() for x in raw if str(x).strip()]
 
 
+_HEX_CHARS = frozenset("0123456789abcdef")
+
+
+def _is_hex_sha(value: str) -> bool:
+    return 7 <= len(value) <= 40 and all(ch in _HEX_CHARS for ch in value)
+
+
 def release_sha_matches(current_release_sha: str | None, shas: Sequence[str]) -> bool:
-    """Match git release SHAs tolerating 7-char vs 8/12/40-char short-prefix variance."""
+    """Match git release SHAs tolerating 7-char vs 8/12/40-char hex short-prefix variance."""
     cur = str(current_release_sha or "").strip().lower()
     if not cur:
-        return True
+        return False
+    cur_is_hex = _is_hex_sha(cur)
     for raw in shas:
         s = str(raw or "").strip().lower()
         if not s:
             continue
-        if s == cur or (len(s) >= 7 and len(cur) >= 7 and (s.startswith(cur) or cur.startswith(s))):
+        if s == cur:
+            return True
+        if cur_is_hex and _is_hex_sha(s) and (s.startswith(cur) or cur.startswith(s)):
             return True
     return False
 
