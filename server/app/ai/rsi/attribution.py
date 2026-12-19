@@ -469,9 +469,22 @@ async def build_rsi_overview(session: AsyncSession, *, days: int = 14) -> dict[s
         comp = await compute_experiment_comparison(session, exp) if int(exp.id) in full_comp_ids else None
         exp_items.append(serialize_experiment(exp, comp))
 
+    from app.ai.rsi.flywheel_stages import build_flywheel_stages
+
+    flywheel_stages = await build_flywheel_stages(
+        session,
+        days=days,
+        tool_clusters=tool_clusters,
+        experiments=exps,
+        exp_items=exp_items,
+        safety_fuse=fuse,
+        current_release_sha=get_release_sha(),
+    )
+
     return {
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "window_days": days,
+        "flywheel_stages": flywheel_stages,
         "online_judge": {
             "total_evaluated": len(evals),
             "avg_overall_score": round(sum(scores) / len(scores), 2) if scores else None,

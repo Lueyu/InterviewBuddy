@@ -1,0 +1,181 @@
+# Daily SOTA 4-Layer RSI Self-Improvement Flywheel (ADR-0014).
+#
+# Runs daily at 19:00 UTC (03:00 Asia/Shanghai) and via workflow_dispatch:
+#   Layer 1 (Signals) -> Layer 2 (Unified Triage & Cooldown) -> Layer 3 (Blind Firewall & Budget)
+#   -> Layer 4 (Rollout & Watchdog Health) -> Daily Chinese Digest + Idempotent Triage Issue.
+#
+# Zero-crash guarantee: if RSI_OWNER_TOKEN / RSI_BASE_URL secrets are not configured yet,
+# emits a structured SKIPPED_UNCONFIGURED summary with setup instructions and exits 0.
+
+name: Daily RSI Flywheel
+
+on:
+  schedule:
+    - cron: "0 19 * * *"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "Autopilot execution mode"
+        type: choice
+        default: "daily-digest"
+        options:
+          - "daily-digest"
+          - "dry-run"
+      days:
+        description: "Telemetry lookback window in days"
+        type: string
+        default: "7"
+      fail_on_watchdog_breach:
+        description: "Fail workflow run when Watchdog reports BREACHED"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: daily-rsi-flywheel-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  daily-flywheel:
+    name: 4-Layer Daily RSI Autopilot
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      TZ: Asia/Shanghai
+      PYTHONIOENCODING: utf-8
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run 4-Layer RSI Daily Autopilot
+        id: autopilot
+        env:
+          RSI_OWNER_TOKEN: ${{ secrets.RSI_OWNER_TOKEN }}
+          RSI_BASE_URL: ${{ secrets.RSI_BASE_URL }}
+          RSI_WORKSPACE: ${{ secrets.RSI_WORKSPACE }}
+          RSI_INSECURE_IP: ${{ secrets.RSI_INSECURE_IP }}
+          INPUT_MODE: ${{ inputs.mode || 'daily-digest' }}
+          INPUT_DAYS: ${{ inputs.days || '7' }}
+          INPUT_FAIL_BREACH: ${{ inputs.fail_on_watchdog_breach || 'true' }}
+        run: |
+          set +e
+          EXTRA_FLAGS=""
+          if [ "$INPUT_MODE" = "dry-run" ]; then
+            EXTRA_FLAGS="$EXTRA_FLAGS --dry-run"
+          fi
+          if [ "$INPUT_FAIL_BREACH" = "true" ]; then
+            EXTRA_FLAGS="$EXTRA_FLAGS --fail-on-watchdog-breach"
+          fi
+          python scripts/rsi/rsi_cli.py autopilot \
+            --mode "$INPUT_MODE" \
+            --days "$INPUT_DAYS" \
+            --github-summary "$GITHUB_STEP_SUMMARY" \
+            $EXTRA_FLAGS > autopilot_output.json
+          RC=$?
+          set -e
+
+          python - <<'PY'
+          import json, os, pathlib
+          data = json.loads(pathlib.Path("autopilot_output.json").read_text(encoding="utf-8"))
+          out = pathlib.Path(os.environ["GITHUB_OUTPUT"])
+          with out.open("a", encoding="utf-8") as fh:
+              fh.write(f"status={data.get('status', 'UNKNOWN')}\n")
+              fh.write(f"date_utc8={data.get('date_utc8', '')}\n")
+              fh.write(f"actionable_count={int(data.get('actionable_count') or 0)}\n")
+              fh.write(f"track_a_count={int(data.get('track_a_count') or 0)}\n")
+              fh.write(f"track_b_count={int(data.get('track_b_count') or 0)}\n")
+              fh.write(f"digest_md={data.get('digest_markdown_path', '')}\n")
+              fh.write(f"digest_json={data.get('digest_json_path', '')}\n")
+          PY
+          echo "exit_code=$RC" >> "$GITHUB_OUTPUT"
+
+      - name: Upload Daily RSI Diagnostic Digest
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rsi-daily-digest-${{ steps.autopilot.outputs.date_utc8 || github.run_id }}
+          path: .agent-runs/rsi/daily/
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Sync Deduplicated Daily Triage Issue
+        if: >-
+          always() &&
+          steps.autopilot.outputs.status != 'SKIPPED_UNCONFIGURED' &&
+          steps.autopilot.outputs.status != 'PULL_ERROR' &&
+          (steps.autopilot.outputs.actionable_count != '0' || steps.autopilot.outputs.status == 'WATCHDOG_BREACHED') &&
+          (inputs.mode != 'dry-run')
+        uses: actions/github-script@v7
+        env:
+          DIGEST_MD_PATH: ${{ steps.autopilot.outputs.digest_md }}
+          RSI_DATE: ${{ steps.autopilot.outputs.date_utc8 }}
+          RSI_STATUS: ${{ steps.autopilot.outputs.status }}
+          TRACK_A_COUNT: ${{ steps.autopilot.outputs.track_a_count }}
+          TRACK_B_COUNT: ${{ steps.autopilot.outputs.track_b_count }}
+        with:
+          script: |
+            const fs = require("fs");
+            const marker = "<!-- interviewbuddy-rsi-daily-triage -->";
+            const mdPath = process.env.DIGEST_MD_PATH;
+            if (!mdPath || !fs.existsSync(mdPath)) {
+              core.info("No markdown digest found; skipping issue sync.");
+              return;
+            }
+            const digest = fs.readFileSync(mdPath, "utf8");
+            const dateStr = process.env.RSI_DATE || "today";
+            const status = process.env.RSI_STATUS || "ACTIONABLE_CANDIDATES_FOUND";
+            const title = `[RSI Daily] ${dateStr} · Track A=${process.env.TRACK_A_COUNT || 0} / Track B=${process.env.TRACK_B_COUNT || 0} (${status})`;
+            const body = `${marker}\n${digest}\n---\n_Workflow run: ${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}_\n`;
+
+            try {
+              await github.rest.issues.createLabel({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                name: "rsi-daily-triage",
+                color: "1D76DB",
+                description: "Automated daily RSI flywheel diagnostic digest",
+              });
+            } catch (err) {
+              if (err.status !== 422) core.info(`Label check note: ${err.message}`);
+            }
+
+            const existing = await github.rest.issues.listForRepo({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              state: "open",
+              labels: "rsi-daily-triage",
+              per_page: 20,
+            });
+            const match = existing.data.find((iss) => (iss.body || "").includes(marker));
+            if (match) {
+              await github.rest.issues.update({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: match.number,
+                title,
+                body,
+              });
+              core.info(`Updated deduplicated RSI triage issue #${match.number}`);
+            } else {
+              const created = await github.rest.issues.create({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                title,
+                body,
+                labels: ["rsi-daily-triage"],
+              });
+              core.info(`Created RSI triage issue #${created.data.number}`);
+            }
+
+      - name: Enforce Watchdog Breach / Pull Exit Code
+        if: steps.autopilot.outputs.exit_code != '0'
+        run: |
+          echo "Daily RSI Autopilot exited with status=${{ steps.autopilot.outputs.status }} (code=${{ steps.autopilot.outputs.exit_code }})"
+          exit ${{ steps.autopilot.outputs.exit_code }}
