@@ -17,6 +17,7 @@ if str(REPO_ROOT) not in sys.path:
 from scripts.rsi import (  # noqa: E402
     SignalEnvelope,
     TriageEngine,
+    compute_cooldown_domains,
     evaluate_experiment_rollout,
     evaluate_rollout_health,
     ingest_pull_bundle,
@@ -28,6 +29,7 @@ from scripts.rsi import (  # noqa: E402
     run_daily_autopilot,
     triage_all,
 )
+from scripts.rsi.autopilot import _sanitize_md_cell  # noqa: E402
 from scripts.rsi.classifiers import case_severity_weight  # noqa: E402
 from scripts.rsi.cli import main as cli_main  # noqa: E402
 from scripts.rsi.client import _http_json  # noqa: E402
@@ -529,3 +531,115 @@ def test_autopilot_live_pull_workspace_redaction_plaintext_guard_and_pull_error(
         srv.server_close()
 
     assert redact_text("token=my-secret-value-123") == "token=[REDACTED]"
+
+
+def test_round2_security_redirect_scheme_backslash_nested_blind_and_p2_edges(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # P1-2: Backslash-escape bypass neutralized (backslash escaped FIRST, truncation BEFORE escaping)
+    assert _sanitize_md_cell(r"!\[x](https://evil.test)") == r"!\\\[x\](https://evil.test)"
+    assert _sanitize_md_cell(r"a\|b") == r"a\\\|b"
+    assert _sanitize_md_cell(r"a\`b") == r"a\\\`b"
+
+    # P1-3: Nested dict/list inside snapshot cannot bypass promote_bad_cases 5-gram firewall
+    blind_dir = tmp_path / "nested_blind"
+    blind_dir.mkdir()
+    secret_q = "Explain paged attention KV-cache block allocation under multi-tenant serving."
+    (blind_dir / "cases.jsonl").write_text(
+        json.dumps({"case_key": "b-nested", "prompt": secret_q}) + "\n", encoding="utf-8"
+    )
+    (blind_dir / "manifest.sha256").write_text("0" * 64 + "  cases.jsonl\n", encoding="utf-8")
+    prom = promote_bad_cases(
+        [{"case_key": "prod:nested", "source": "online_judge", "snapshot": {"messages": [{"role": "user", "content": secret_q}]}}],
+        dev_cases_path=tmp_path / "dev" / "cases.jsonl",
+        blind_dir=blind_dir,
+    )
+    assert prom["added"] == [] and prom["skipped_blind_overlap"] == ["prod:nested"]
+
+    # P1-4: Non-http(s) scheme rejected & 302 redirect NEVER forwards Owner token to second server
+    with pytest.raises(ValueError, match="Unsupported URL scheme"):
+        _http_json("GET", "file:///etc/passwd", token="tok")
+
+    victim_headers: list[dict[str, str]] = []
+
+    class _Victim(BaseHTTPRequestHandler):
+        def do_GET(self):
+            victim_headers.append({k.lower(): v for k, v in self.headers.items()})
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b"{}")
+
+        def log_message(self, format, *args):
+            pass
+
+    victim = HTTPServer(("127.0.0.1", 0), _Victim)
+    v_port = victim.server_address[1]
+
+    class _Redirector(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(302)
+            self.send_header("Location", f"http://127.0.0.1:{v_port}/steal")
+            self.end_headers()
+
+        def log_message(self, format, *args):
+            pass
+
+    redir = HTTPServer(("127.0.0.1", 0), _Redirector)
+    r_port = redir.server_address[1]
+    t1 = threading.Thread(target=victim.serve_forever, daemon=True)
+    t2 = threading.Thread(target=redir.serve_forever, daemon=True)
+    t1.start()
+    t2.start()
+    try:
+        with pytest.raises(RuntimeError, match="HTTP 302"):
+            _http_json("GET", f"http://127.0.0.1:{r_port}/api/v1/ops/rsi/pull", token="secret-owner-tok")
+        assert victim_headers == []
+
+        # Hostname/netloc scrubbing in autopilot PULL_ERROR
+        monkeypatch.setenv("RSI_OWNER_TOKEN", "secret-owner-tok")
+        monkeypatch.setenv("RSI_BASE_URL", f"http://127.0.0.1:{r_port}")
+        err_rep = run_daily_autopilot(
+            mode="daily",
+            runs_dir=tmp_path / "redir_runs",
+            ledger_path=tmp_path / "ledger.jsonl",
+            ecs_config_path=tmp_path / "none.json",
+            date_str="2026-12-22",
+        )
+        assert err_rep["status"] == "PULL_ERROR"
+        assert "127.0.0.1" not in err_rep["error"]
+    finally:
+        redir.shutdown()
+        redir.server_close()
+        victim.shutdown()
+        victim.server_close()
+
+    # P2-5: Malformed cooldown_until stays fail-closed on ROLLED_BACK
+    cooled = compute_cooldown_domains([{"target_domain": "rag", "verdict": "ROLLED_BACK", "cooldown_until": "not-a-date"}])
+    assert cooled == {"rag": "last_run_rolled_back"}
+
+    # P2-7: Tampered blind manifest (HASH_MISMATCH) surfaces global warning + BLIND_HOLDOUT_MISMATCH status
+    clean_bundle_file = tmp_path / "clean_pull.json"
+    clean_bundle_file.write_text(json.dumps({"bad_cases": [], "error_clusters": [], "tool_call_clusters": [], "user_feedback": []}), encoding="utf-8")
+    tamper_rep = run_daily_autopilot(
+        mode="daily",
+        input_path=clean_bundle_file,
+        runs_dir=tmp_path / "tamper_runs",
+        ledger_path=tmp_path / "ledger.jsonl",
+        blind_dir=blind_dir,
+        date_str="2026-12-23",
+    )
+    assert tamper_rep["status"] == "BLIND_HOLDOUT_MISMATCH"
+    assert tamper_rep["rollout"]["watchdog_status"] == "WARNING"
+    assert "blind_holdout_unverified:HASH_MISMATCH" in tamper_rep["rollout"]["global_warnings"]
+
+    # P2-8: Non-dict tool_reliability_summary & ux_friction_counts do not crash triage_all
+    corrupt_summary_bundle = {
+        "bad_cases": [],
+        "error_clusters": [],
+        "tool_call_clusters": [],
+        "tool_reliability_summary": "corrupt-string",
+        "ux_friction_counts": ["not-a-dict"],
+    }
+    tri = triage_all(corrupt_summary_bundle)
+    assert tri["schema"] == "interviewbuddy.rsi_unified_triage.v1"

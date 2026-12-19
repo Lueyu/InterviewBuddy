@@ -63,7 +63,7 @@ jobs:
           RSI_INSECURE_IP: ${{ secrets.RSI_INSECURE_IP }}
           INPUT_MODE: ${{ inputs.mode || 'daily-digest' }}
           INPUT_DAYS: ${{ inputs.days || '7' }}
-          INPUT_FAIL_BREACH: ${{ inputs.fail_on_watchdog_breach == false && 'false' || 'true' }}
+          INPUT_FAIL_BREACH: ${{ github.event_name == 'workflow_dispatch' && format('{0}', inputs.fail_on_watchdog_breach) || 'true' }}
         run: |
           set -euo pipefail
           if ! [[ "$INPUT_DAYS" =~ ^[1-9][0-9]?$ ]]; then
@@ -139,7 +139,7 @@ jobs:
           steps.autopilot.outputs.status != 'SKIPPED_UNCONFIGURED' &&
           steps.autopilot.outputs.status != 'PULL_ERROR' &&
           steps.autopilot.outputs.status != 'INPUT_ERROR' &&
-          (steps.autopilot.outputs.actionable_count != '0' || steps.autopilot.outputs.status == 'WATCHDOG_BREACHED') &&
+          (steps.autopilot.outputs.actionable_count != '0' || steps.autopilot.outputs.status == 'WATCHDOG_BREACHED' || steps.autopilot.outputs.status == 'BLIND_HOLDOUT_MISMATCH') &&
           (inputs.mode != 'dry-run')
         uses: actions/github-script@v7
         env:

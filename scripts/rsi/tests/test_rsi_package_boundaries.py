@@ -147,7 +147,8 @@ def test_adr_0023_workflow_and_windows_scheduler_script_hardening(tmp_path: Path
     wf_text = workflow_path.read_text(encoding="utf-8")
     assert 'cron: "0 19 * * *"' in wf_text
     assert "workflow_dispatch:" in wf_text
-    assert "inputs.fail_on_watchdog_breach == false && 'false' || 'true'" in wf_text
+    assert "github.event_name == 'workflow_dispatch' && format('{0}', inputs.fail_on_watchdog_breach) || 'true'" in wf_text
+    assert "BLIND_HOLDOUT_MISMATCH" in wf_text
     assert "^[1-9][0-9]?$" in wf_text
     assert "CRASH_ERROR" in wf_text
     assert "github.paginate" in wf_text
@@ -158,6 +159,7 @@ def test_adr_0023_workflow_and_windows_scheduler_script_hardening(tmp_path: Path
 
     ps_script = REPO_ROOT / "deploy" / "ops" / "register-daily-rsi-task.ps1"
     assert ps_script.is_file()
+    assert "try { [Console]::OutputEncoding" in ps_script.read_text(encoding="utf-8")
     shell = shutil.which("powershell") or shutil.which("pwsh")
     if shell and os.name == "nt":
         # Normal repo DryRun

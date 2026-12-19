@@ -96,20 +96,31 @@ def verify_blind_holdout_integrity(blind_dir: Path = DEFAULT_BLIND_DIR) -> dict[
     }
 
 
+def _collect_nested_strings(val: Any, out: list[str], *, depth: int = 6) -> None:
+    if depth <= 0 or val is None:
+        return
+    if isinstance(val, str):
+        if val.strip():
+            out.append(val.strip())
+        return
+    if isinstance(val, Mapping):
+        for v in val.values():
+            _collect_nested_strings(v, out, depth=depth - 1)
+    elif isinstance(val, (list, tuple)):
+        for item in val:
+            _collect_nested_strings(item, out, depth=depth - 1)
+
+
 def _extract_case_text(case: Mapping[str, Any]) -> str:
-    """Align text extraction with `server/acceptance/rsi_gate.py:_extract_case_text`."""
+    """Recursively extract candidate/blind text aligned with `rsi_gate.py` (blocks nested dict/list bypass)."""
     parts: list[str] = []
     for k in ("prompt", "question", "user_query", "query", "summary", "expected", "secret_prompt"):
         v = case.get(k)
         if isinstance(v, str) and v.strip():
             parts.append(v.strip())
     inp = case.get("input")
-    if isinstance(inp, str) and inp.strip():
-        parts.append(inp.strip())
-    elif isinstance(inp, Mapping):
-        for v in inp.values():
-            if isinstance(v, str) and v.strip():
-                parts.append(v.strip())
+    if inp is not None:
+        _collect_nested_strings(inp, parts, depth=6)
     return " ".join(parts)
 
 

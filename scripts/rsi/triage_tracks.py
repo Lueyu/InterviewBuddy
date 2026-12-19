@@ -206,10 +206,11 @@ def run_tool_triage(
     needs_investigation.sort(key=lambda x: (-safe_float(x["priority_score"]), str(x.get("fingerprint") or "")))
     by_class = Counter(str(item.get("verdict_class") or "") for item in actionable)
 
+    raw_tool_sum = bundle.get("tool_reliability_summary")
     return {
         "total_clusters": len(clusters),
         "current_release_sha": current_sha,
-        "tool_reliability_summary": dict(bundle.get("tool_reliability_summary") or {}),
+        "tool_reliability_summary": dict(raw_tool_sum) if isinstance(raw_tool_sum, Mapping) else {},
         "actionable_count": len(actionable),
         "actionable_by_class": dict(by_class),
         "needs_investigation_count": len(needs_investigation),
@@ -406,7 +407,10 @@ def run_bad_case_triage(
         tag = str(ux.get("reason_tag") or "note_only")
         ux_by_tag[tag] = ux_by_tag.get(tag, 0) + 1
 
-    tool_sum = dict(bundle.get("tool_reliability_summary") or {})
+    raw_tool_sum = bundle.get("tool_reliability_summary")
+    tool_sum = dict(raw_tool_sum) if isinstance(raw_tool_sum, Mapping) else {}
+    raw_friction = bundle.get("ux_friction_counts")
+    friction_counts = dict(raw_friction) if isinstance(raw_friction, Mapping) else {}
     return {
         "total_bad_cases": len(bad_cases),
         "cooldown_domains": dict(domain_cooldowns),
@@ -453,7 +457,7 @@ def run_bad_case_triage(
         "ux_feedback_dossier": {
             "count": len(ux_items),
             "by_reason_tag": ux_by_tag,
-            "friction_counts": dict(bundle.get("ux_friction_counts") or {}),
+            "friction_counts": friction_counts,
             "positive_golden_count": len(bundle.get("positive_goldens") or []),
             "samples": [
                 {"case_key": u.get("case_key"), "reason_tag": u.get("reason_tag"), "note": redact_text(str(u.get("note") or ""), max_len=240)}

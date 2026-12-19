@@ -7,7 +7,7 @@ from collections.abc import Mapping
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlparse
 
 from scripts.rsi.client import (
     DEFAULT_BLIND_DIR,
@@ -52,11 +52,11 @@ def _sanitize_md_cell(value: Any, *, max_len: int = 120) -> str:
     """Escape untrusted telemetry/user feedback before rendering into Markdown/GitHub Issues."""
     text = redact_text(str(value if value is not None else ""), max_len=max_len * 2)
     text = re.sub(r"[\r\n\t]+", " ", text).strip()
-    text = _MENTION_RE.sub("@\u200b\\1", text)
-    for src, dst in (("|", "\\|"), ("`", "\\`"), ("<", "&lt;"), (">", "&gt;"), ("[", "\\["), ("]", "\\]")):
-        text = text.replace(src, dst)
     if len(text) > max_len:
         text = text[:max_len] + "…"
+    text = _MENTION_RE.sub("@\u200b\\1", text)
+    for src, dst in (("\\", "\\\\"), ("|", "\\|"), ("`", "\\`"), ("<", "&lt;"), (">", "&gt;"), ("[", "\\["), ("]", "\\]")):
+        text = text.replace(src, dst)
     return text
 
 
@@ -301,6 +301,10 @@ def run_daily_autopilot(
             )
         except Exception as exc:
             raw_err = f"{type(exc).__name__}: {exc}".replace(target_base, "[REDACTED_BASE_URL]")
+            parsed_target = urlparse(target_base)
+            for host_tok in (parsed_target.netloc, parsed_target.hostname):
+                if host_tok:
+                    raw_err = re.sub(re.escape(host_tok), "[REDACTED_HOST]", raw_err, flags=re.IGNORECASE)
             err_receipt = {
                 "schema": "interviewbuddy.rsi_daily_autopilot.v1",
                 "status": "PULL_ERROR",
@@ -330,11 +334,17 @@ def run_daily_autopilot(
     engine = TriageEngine(ledger_entries, daily_budget_cny=daily_budget_cny, spent_today_cny=spent_today)
     triage_result = engine.triage_all(bundle, top_k=top_k, blind_verified=bool(blind_status["verified"]))
     rollout_health = evaluate_rollout_health(bundle.get("rsi_overview"), now=now_utc)
+    if blind_status.get("status") == "HASH_MISMATCH":
+        rollout_health["global_warnings"].append("blind_holdout_unverified:HASH_MISMATCH")
+        if rollout_health["watchdog_status"] in {"IDLE", "HEALTHY"}:
+            rollout_health["watchdog_status"] = "WARNING"
 
     watchdog_breached = rollout_health["watchdog_status"] == "BREACHED"
     actionable_count = int(triage_result["track_a_total"]) + int(triage_result["track_b_total"])
     if watchdog_breached:
         status = "WATCHDOG_BREACHED"
+    elif blind_status.get("status") == "HASH_MISMATCH":
+        status = "BLIND_HOLDOUT_MISMATCH"
     elif actionable_count > 0:
         status = "ACTIONABLE_CANDIDATES_FOUND"
     else:

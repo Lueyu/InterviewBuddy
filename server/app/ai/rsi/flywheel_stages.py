@@ -98,9 +98,10 @@ def _compute_cooldown_domains(
         raw_until = last.get("cooldown_until")
         if raw_until is not None and str(raw_until).strip():
             until_dt = _parse_iso(raw_until)
-            if until_dt is not None and until_dt > now:
-                cooled[dom] = f"cooldown_until:{until_dt.isoformat()}"
-            continue
+            if until_dt is not None:
+                if until_dt > now:
+                    cooled[dom] = f"cooldown_until:{until_dt.isoformat()}"
+                continue
         verdicts = [str(r.get("verdict") or r.get("status") or "").strip().upper() for r in rows]
         if verdicts[-1] == "ROLLED_BACK":
             cooled[dom] = "last_run_rolled_back"
@@ -407,7 +408,12 @@ async def build_flywheel_stages(
             if exp.status == RsiExperiment.STATUS_FULL_100:
                 ctrl_calls = int((comp.get("control") or {}).get("calls") or 0)
                 can_err = (comp.get("canary") or {}).get("error_rate_pct")
-                if ctrl_calls == 0 and can_err is not None and float(can_err) > 5.0:
+                raw_max = (exp.guardrails or {}).get("full_100_max_abs_error_rate_pct", 5.0) if isinstance(exp.guardrails, dict) else 5.0
+                try:
+                    max_full100_abs = float(raw_max)
+                except (TypeError, ValueError):
+                    max_full100_abs = 5.0
+                if ctrl_calls == 0 and can_err is not None and float(can_err) > max_full100_abs:
                     watchdog_warnings.append(f"{exp.slug}:full_100_no_control_baseline_elevated_error:{can_err}%")
 
     if bool(safety_fuse.get("tripped")):

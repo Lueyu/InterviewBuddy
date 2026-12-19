@@ -102,9 +102,10 @@ def compute_cooldown_domains(
         raw_until = last.get("cooldown_until")
         if raw_until is not None and str(raw_until).strip():
             until_dt = parse_iso_dt(raw_until)
-            if until_dt is not None and until_dt > now_utc:
-                cooled[dom] = f"cooldown_until:{until_dt.isoformat()}"
-            continue
+            if until_dt is not None:
+                if until_dt > now_utc:
+                    cooled[dom] = f"cooldown_until:{until_dt.isoformat()}"
+                continue
         verdicts = [str(r.get("verdict") or r.get("status") or "").strip().upper() for r in rows]
         reason = _cooldown_reason_from_verdicts(verdicts)
         if reason:

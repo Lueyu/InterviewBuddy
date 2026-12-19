@@ -237,7 +237,8 @@ async def test_flywheel_stages_negative_tampered_blind_corrupt_ledger_cooldown_u
     (ledger_dir / "ledger.jsonl").write_text(
         "\ufeff{corrupt json line\n"
         + json.dumps({"run_id": "r-fut", "target_domain": "rag", "verdict": "KEEP", "cooldown_until": future_iso}) + "\n"
-        + json.dumps({"run_id": "r-past", "target_domain": "prompt", "verdict": "ROLLED_BACK", "cooldown_until": past_iso}) + "\n",
+        + json.dumps({"run_id": "r-past", "target_domain": "prompt", "verdict": "ROLLED_BACK", "cooldown_until": past_iso}) + "\n"
+        + json.dumps({"run_id": "r-bad-cd", "target_domain": "routing", "verdict": "ROLLED_BACK", "cooldown_until": "corrupt-ts"}) + "\n",
         encoding="utf-8",
     )
 
@@ -246,20 +247,31 @@ async def test_flywheel_stages_negative_tampered_blind_corrupt_ledger_cooldown_u
         lambda: SimpleNamespace(evolution_activation_enabled=True),
     )
 
+    # Active FULL_100 experiment with custom full_100_max_abs_error_rate_pct=15.0 and 10% canary error -> HEALTHY (respects custom threshold)
+    full100_exp = RsiExperiment(
+        id=999,
+        slug="exp-full100-custom",
+        tier=RsiExperiment.TIER_1,
+        target_domain="prompt",
+        hypothesis="Custom FULL_100 threshold parity test",
+        status=RsiExperiment.STATUS_FULL_100,
+        traffic_pct=100,
+        guardrails={"full_100_max_abs_error_rate_pct": 15.0},
+    )
     stages = await build_flywheel_stages(
         db_session,
         days=7,
         tool_clusters=[{"error_family": "contract_friction", "last_seen_at": None}],
-        experiments=[],
-        exp_items=[],
+        experiments=[full100_exp],
+        exp_items=[{"id": 999, "comparison": {"control": {"calls": 0}, "canary": {"calls": 5, "error_rate_pct": 10.0}, "deltas": {}}}],
         safety_fuse={"tripped": False},
         repo_root=tmp_path,
     )
     # Missing last_seen_at tool cluster counts in 7d ONLY (never blindly in 24h)
     assert stages["stage1_signals"]["window_24h"]["tool_error_clusters"] == 0
     assert stages["stage1_signals"]["window_7d"]["tool_error_clusters"] == 1
-    # cooldown_until respected: `rag` active, `prompt` expired
-    assert stages["stage2_triage"]["active_cooldown_domains"] == ["rag"]
+    # cooldown_until respected: `rag` active, `prompt` expired, malformed `routing` stays fail-closed!
+    assert stages["stage2_triage"]["active_cooldown_domains"] == ["rag", "routing"]
     # Tampered blind manifest blocks Track B eligibility
     assert stages["stage3_gates"]["blind_holdout"]["verified"] is False
     assert stages["stage3_gates"]["blind_holdout"]["status"] == "HASH_MISMATCH"
@@ -267,7 +279,9 @@ async def test_flywheel_stages_negative_tampered_blind_corrupt_ledger_cooldown_u
     assert track_b["eligible"] is False
     # Tier 3 flag honestly reflects un-fused state
     assert stages["stage3_gates"]["tier3_evolution_fused_off"] is False
-    assert stages["stage3_gates"]["total_runs"] == 2
+    assert stages["stage3_gates"]["total_runs"] == 3
+    # FULL_100 custom guardrail threshold (15.0%) prevents false warning at 10.0%
+    assert stages["stage4_rollout"]["watchdog_status"] == "HEALTHY"
 
     # 2. Missing ledger & missing runtime blind directory -> MISSING_ON_RUNTIME, zero crash
     empty_root = tmp_path / "empty_runtime"

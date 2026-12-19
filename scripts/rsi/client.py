@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlparse
-from urllib.request import HTTPSHandler, ProxyHandler, Request, build_opener, urlopen
+from urllib.request import HTTPRedirectHandler, HTTPSHandler, ProxyHandler, Request, build_opener
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_LEDGER_PATH = REPO_ROOT / "docs" / "rsi" / "ledger.jsonl"
@@ -327,6 +327,13 @@ def _safe_url_label(url: str) -> str:
     return f"{parsed.scheme or 'https'}://{host}{port}{path}"
 
 
+class _NoRedirectHandler(HTTPRedirectHandler):
+    """Block 3xx redirects so Owner tokens are never forwarded cross-host or downgraded to plaintext HTTP."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise HTTPError(req.full_url, code, f"Redirect blocked ({code})", headers, fp)
+
+
 def _http_json(
     method: str,
     url: str,
@@ -338,8 +345,11 @@ def _http_json(
     ecs_config_path: Path = DEFAULT_ECS_CONFIG_PATH,
 ) -> dict[str, Any]:
     parsed = urlparse(url)
+    scheme = parsed.scheme.lower()
+    if scheme not in {"http", "https"}:
+        raise ValueError(f"Unsupported URL scheme {scheme!r}; only http and https are allowed.")
     host = (parsed.hostname or "").lower()
-    if token and parsed.scheme.lower() == "http" and host not in _LOOPBACK_HOSTS:
+    if token and scheme == "http" and host not in _LOOPBACK_HOSTS:
         raise ValueError("Refusing to transmit owner token over plaintext http:// to a non-loopback host.")
 
     headers = {"Accept": "application/json"}
@@ -358,17 +368,13 @@ def _http_json(
     insecure_ip = _should_use_insecure_ip_tls(url, ecs_config_path=ecs_config_path)
     safe_target = _safe_url_label(url)
     try:
-        if bypass_proxy or insecure_ip:
-            handlers: list[Any] = []
-            if bypass_proxy:
-                handlers.append(ProxyHandler({}))
-            if insecure_ip:
-                handlers.append(HTTPSHandler(context=ssl._create_unverified_context()))
-            opener = build_opener(*handlers)
-            resp_ctx = opener.open(req, timeout=timeout)
-        else:
-            resp_ctx = urlopen(req, timeout=timeout)
-        with resp_ctx as resp:
+        handlers: list[Any] = [_NoRedirectHandler()]
+        if bypass_proxy:
+            handlers.append(ProxyHandler({}))
+        if insecure_ip:
+            handlers.append(HTTPSHandler(context=ssl._create_unverified_context()))
+        opener = build_opener(*handlers)
+        with opener.open(req, timeout=timeout) as resp:
             raw = resp.read().decode("utf-8", errors="replace")
             if not raw.strip():
                 return {}
