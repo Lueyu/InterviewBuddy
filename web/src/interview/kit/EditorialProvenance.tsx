@@ -233,6 +233,10 @@ export function humanizeInlineTokens(text: string, english = false): string {
     english ? "AI Engineering" : "AI 工程方向",
   );
   out = out.replace(
+    /\bTrack\s*:\s*management-consulting\b/gi,
+    english ? "Management Consulting" : "管理咨询方向",
+  );
+  out = out.replace(
     /\bpreview_sample_repo\b/gi,
     english ? "Sample Agent Repo" : "示例 Agent 仓库",
   );

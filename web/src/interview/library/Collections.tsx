@@ -659,12 +659,12 @@ export function Projects({
             label={repoScanEnabled ? "搜索项目名、技术栈或摘要" : "搜索案例名称或商业主题"}
           />
           <select
-            aria-label="项目排序"
+            aria-label={repoScanEnabled ? "项目排序" : "案例排序"}
             value={sort}
             onChange={(event) => setSort(event.target.value)}
           >
             <option value="recent">最新解析</option>
-            <option value="name">按项目名</option>
+            <option value="name">{repoScanEnabled ? "按项目名" : "按案例名"}</option>
           </select>
           <span className="ial-spacer" />
           <small className="cp-tabular">
@@ -678,8 +678,12 @@ export function Projects({
           empty={
             resource.data && !projects.length
               ? query
-                ? "没有符合条件的项目经历。"
-                : "还没有项目档案。可以先粘贴一段项目经历，或上传简历。"
+                ? repoScanEnabled
+                  ? "没有符合条件的项目经历。"
+                  : "没有符合条件的商业案例经历。"
+                : repoScanEnabled
+                  ? "还没有项目档案。可以先粘贴一段项目经历，或上传简历。"
+                  : "还没有商业案例档案。可以先粘贴一段咨询经历，或上传案例 PPTX / 简历。"
               : undefined
           }
         />
@@ -723,7 +727,7 @@ export function Projects({
                       }}
                     >
                       <label>
-                        项目摘要与本人核心贡献
+                        {repoScanEnabled ? "项目摘要与本人核心贡献" : "案例摘要与本人核心贡献"}
                         <textarea
                           aria-label={`编辑 ${project.name} 摘要`}
                           rows={3}
@@ -733,9 +737,9 @@ export function Projects({
                         />
                       </label>
                       <label>
-                        技术栈标签（逗号分隔）
+                        {repoScanEnabled ? "技术栈标签（逗号分隔）" : "商业方法与行业标签（逗号分隔）"}
                         <input
-                          aria-label={`编辑 ${project.name} 技术栈`}
+                          aria-label={repoScanEnabled ? `编辑 ${project.name} 技术栈` : `编辑 ${project.name} 行业标签`}
                           value={editStack}
                           onChange={(event) => setEditStack(event.target.value)}
                         />
@@ -778,7 +782,7 @@ export function Projects({
                       </p>
 
                       {stacks.length > 0 && (
-                        <div className="cp-pill-row" aria-label="技术栈">
+                        <div className="cp-pill-row" aria-label={repoScanEnabled ? "技术栈" : "商业标签"}>
                           {stacks.map((tag) => (
                             <span key={tag} className="cp-stack-pill">
                               {tag}
@@ -890,7 +894,9 @@ export function Projects({
         {removing && (
           <div className="ial-inset cp-proj-archive-confirm" ref={reveal}>
             <p>
-              将「{removing.name}」从经历与项目库归档？关联的项目记忆将停用，正在运行的分析将取消。
+              {repoScanEnabled
+                ? `将「${removing.name}」从经历与项目库归档？关联的项目记忆将停用，正在运行的分析将取消。`
+                : `将「${removing.name}」从商业案例库归档？关联的案例记忆将停用。`}
             </p>
             {projectSummary(removing) && <p className="cp-proj-summary">{projectSummary(removing).slice(0, 160)}</p>}
             <div className="ial-actions">

@@ -120,7 +120,7 @@ export function OnboardingWizard() {
   useMobileKeyboardOpen(mobile, { revealField: true });
   const english = useLocale() === 'en';
   const text = (zh: string, en: string) => (english ? en : zh);
-  const { state, refresh, saveProfile, markExperienceImported, completeWizard, skipWizard } =
+  const { state, loading, refresh, saveProfile, markExperienceImported, completeWizard, skipWizard } =
     useOnboarding();
 
   const rawIndustries = state?.industries?.length ? state.industries : FALLBACK_INDUSTRIES;
@@ -139,16 +139,12 @@ export function OnboardingWizard() {
   }, [step]);
 
   const [packCatalog, setPackCatalog] = useState<DomainPackItem[]>(() => [...FALLBACK_DOMAIN_PACKS]);
-  const [industryKey, setIndustryKey] = useState<string>('tech_ai');
-  const [targetRole, setTargetRole] = useState('AI Agent 应用开发工程师');
-  const [targetLevel, setTargetLevel] = useState('senior_3_5');
+  const [draftIndustryKey, setDraftIndustryKey] = useState<string | null>(null);
+  const [draftTargetRole, setDraftTargetRole] = useState<string | null>(null);
+  const [draftTargetLevel, setDraftTargetLevel] = useState<string | null>(null);
   const [customLevelLabel, setCustomLevelLabel] = useState('');
   const [jdExcerpt, setJdExcerpt] = useState('');
-  const [focusDomains, setFocusDomains] = useState<string[]>([
-    '系统架构与高并发设计',
-    '知识检索与评测调优',
-    '智能体编排与工具调用',
-  ]);
+  const [draftFocusDomains, setDraftFocusDomains] = useState<string[] | null>(null);
   const [customDirectionInput, setCustomDirectionInput] = useState('');
   const [savingStep1, setSavingStep1] = useState(false);
   const [lockConflictMsg, setLockConflictMsg] = useState<string | null>(null);
@@ -185,42 +181,62 @@ export function OnboardingWizard() {
     if (wsId !== hydratedWorkspaceIdRef.current) {
       const switched = hydratedWorkspaceIdRef.current !== null;
       hydratedWorkspaceIdRef.current = wsId;
-      if (switched) profileTouchedRef.current = false;
+      if (switched) {
+        profileTouchedRef.current = false;
+        setDraftIndustryKey(null);
+        setDraftTargetRole(null);
+        setDraftTargetLevel(null);
+        setDraftFocusDomains(null);
+      }
     }
     if (!profileTouchedRef.current) {
-      const resolved = resolvePackCapabilities({ onboarding: state });
-      const inferredInd =
-        resolved.packId === CONSULTING_PACK_ID
-          ? 'management_consulting'
-          : normalizeIndustryKey(state.workspace?.industry_key, industries);
-      setIndustryKey(inferredInd);
-      const indMeta = industries.find((i) => i.key === inferredInd) ?? industries[0];
-      if (state.workspace?.target_role) {
-        setTargetRole(state.workspace.target_role);
-      } else if (indMeta.role_suggestions[0]) {
-        setTargetRole(english ? indMeta.role_suggestions[0].en : indMeta.role_suggestions[0].zh);
-      }
-      if (state.workspace?.target_level) {
-        const lvl = state.workspace.target_level;
-        const mapped =
-          lvl === 'P5' ? 'junior_1_3'
-          : lvl === 'P6' ? 'senior_3_5'
-          : lvl === 'P7' ? 'staff_5_plus'
-          : lvl === 'P8' ? 'lead_mgmt'
-          : lvl;
-        setTargetLevel(mapped);
-      }
       if (state.onboarding.custom_level_label) setCustomLevelLabel(state.onboarding.custom_level_label);
       if (state.onboarding.jd_excerpt) setJdExcerpt(state.onboarding.jd_excerpt);
-      if (state.onboarding.focus_domains.length > 0) {
-        setFocusDomains(state.onboarding.focus_domains);
-      } else {
-        setFocusDomains(indMeta.focus_directions.slice(0, 3).map((d) => (english ? d.en : d.zh)));
-      }
     }
-  }, [state]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [state]);
 
   const serverCaps = resolvePackCapabilities({ onboarding: state });
+  const serverIndustryKey = state
+    ? serverCaps.packId === CONSULTING_PACK_ID
+      ? 'management_consulting'
+      : normalizeIndustryKey(state.workspace?.industry_key, industries)
+    : 'tech_ai';
+  const serverIndMeta = industries.find((i) => i.key === serverIndustryKey) ?? industries[0];
+  const serverTargetRole =
+    state?.workspace?.target_role?.trim() ||
+    (serverIndMeta.role_suggestions[0]
+      ? english
+        ? serverIndMeta.role_suggestions[0].en
+        : serverIndMeta.role_suggestions[0].zh
+      : 'AI Agent 应用开发工程师');
+  const rawServerLevel = state?.workspace?.target_level ?? '';
+  const serverTargetLevel =
+    rawServerLevel === 'P5'
+      ? 'junior_1_3'
+      : rawServerLevel === 'P6'
+        ? 'senior_3_5'
+        : rawServerLevel === 'P7'
+          ? 'staff_5_plus'
+          : rawServerLevel === 'P8'
+            ? 'lead_mgmt'
+            : rawServerLevel || 'senior_3_5';
+  const serverFocusDomains =
+    state?.onboarding?.focus_domains && state.onboarding.focus_domains.length > 0
+      ? state.onboarding.focus_domains
+      : serverIndMeta.focus_directions.slice(0, 3).map((d) => (english ? d.en : d.zh));
+
+  const industryKey = draftIndustryKey ?? serverIndustryKey;
+  const targetRole = draftTargetRole ?? serverTargetRole;
+  const targetLevel = draftTargetLevel ?? serverTargetLevel;
+  const focusDomains = draftFocusDomains ?? serverFocusDomains;
+  const setIndustryKey = setDraftIndustryKey;
+  const setTargetRole = setDraftTargetRole;
+  const setTargetLevel = setDraftTargetLevel;
+  const setFocusDomains = (next: string[] | ((prev: string[]) => string[])) => {
+    setDraftFocusDomains((prev) =>
+      typeof next === 'function' ? next(prev ?? serverFocusDomains) : next,
+    );
+  };
   const isPackLocked = serverCaps.isPackLocked;
   const effectiveIndustryKey = isPackLocked
     ? serverCaps.isConsulting
@@ -394,6 +410,24 @@ export function OnboardingWizard() {
   const trackDisplayName = isConsulting
     ? text('管理咨询 / 战略 BA', 'Management Consulting & Strategy BA')
     : text('互联网技术 / AI 工程', 'Tech & AI Engineering');
+
+  if (loading && !state) {
+    return (
+      <div className="cp-ob-page" data-testid="cp-onboarding-wizard-loading" role="status" aria-live="polite">
+        <header className="cp-ob-topbar">
+          <div className="cp-ob-brand">
+            <BrandEmblem size={28} />
+            <span>InterviewBuddy</span>
+          </div>
+        </header>
+        <main className="cp-ob-main">
+          <section className="cp-ob-card">
+            <p className="cp-ob-footer-hint">{text('正在加载求职方向与工作台配置…', 'Loading your career track & workspace…')}</p>
+          </section>
+        </main>
+      </div>
+    );
+  }
 
   return (
     <div className="cp-ob-page" data-testid="cp-onboarding-wizard">
@@ -848,7 +882,7 @@ export function OnboardingWizard() {
                         <span className="cp-ob-pack-fmt">{text(badge.zh, badge.en)}</span>
                         {item.skill_name && <span className="cp-ob-pack-skill">{item.skill_name}</span>}
                       </div>
-                      <p className="cp-ob-pack-title">{item.title}</p>
+                      <p className="cp-ob-pack-title">{item.title.replace(/\{\{blank_\d+\}\}/g, '____')}</p>
                     </article>
                   );
                 })}

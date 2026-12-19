@@ -15,6 +15,11 @@ import { runJourney05 } from "./journeys/05-timed-exam-code-and-report.mjs";
 import { runJourney06 } from "./journeys/06-twin-memory-and-command-palette.mjs";
 import { runJourney07 } from "./journeys/07-settings-rag-devices-export.mjs";
 import { runJourney08 } from "./journeys/08-developer-observatory-rsi-and-viewport-matrix.mjs";
+import { runJourney09 } from "./journeys/09-onboarding-dual-track-and-lock.mjs";
+import { runJourney10 } from "./journeys/10-consulting-full-lifecycle.mjs";
+import { runJourney11 } from "./journeys/11-cross-career-strict-isolation.mjs";
+import { runJourney12 } from "./journeys/12-usability-error-recovery-and-a11y.mjs";
+import { runJourney13 } from "./journeys/13-responsive-measure-ui-6-viewports.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const WEB_ROOT = path.resolve(__dirname, "..", "..");
@@ -34,6 +39,11 @@ const ALL_JOURNEYS = [
   { id: "06", name: "06-twin-memory-and-command-palette", run: runJourney06 },
   { id: "07", name: "07-settings-rag-devices-export", run: runJourney07 },
   { id: "08", name: "08-developer-observatory-rsi-and-viewport-matrix", run: runJourney08 },
+  { id: "09", name: "09-onboarding-dual-track-and-lock", run: runJourney09 },
+  { id: "10", name: "10-consulting-full-lifecycle", run: runJourney10 },
+  { id: "11", name: "11-cross-career-strict-isolation", run: runJourney11 },
+  { id: "12", name: "12-usability-error-recovery-and-a11y", run: runJourney12 },
+  { id: "13", name: "13-responsive-measure-ui-6-viewports", run: runJourney13 },
 ];
 
 function appendTail(buf, chunk, maxLen = LOG_TAIL_MAX) {

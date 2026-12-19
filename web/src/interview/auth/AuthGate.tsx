@@ -38,6 +38,7 @@ import '../mobile/mobile-auth.css';
 import '../mobile/mobile-controls.css';
 import AccountForm from './AccountForm';
 import AuthStage from './AuthStage';
+import { CONSULTING_PACK_ID } from '../packCapabilities';
 import DeveloperPatView from './DeveloperPatView';
 import PasswordResetView from './PasswordResetView';
 import RecoveryCeremony from './RecoveryCeremony';
@@ -276,6 +277,33 @@ function AuthGateCore({
 
   const navParams = useMemo(() => new URLSearchParams(nav.search), [nav.search]);
   const oauthError = navParams.get('oauth_error');
+  const initialStagePackId = useMemo<string | null>(() => {
+    if (nav.pathname !== '/register') return null;
+    const pack = navParams.get('pack')?.trim().toLowerCase();
+    if (pack === CONSULTING_PACK_ID || pack === 'management_consulting' || pack === 'consulting') {
+      return CONSULTING_PACK_ID;
+    }
+    return null;
+  }, [nav.pathname, navParams]);
+  const [stagePackOverride, setStagePackOverride] = useState<{
+    routeKey: string;
+    packId: string | null;
+  } | null>(null);
+  const routeKey = `${nav.pathname}:${nav.search}`;
+  const effectiveStagePackId =
+    stagePackOverride && stagePackOverride.routeKey === routeKey
+      ? stagePackOverride.packId
+      : initialStagePackId;
+  const handleStageTrackChange = useCallback(
+    (packId: string | null) => {
+      setStagePackOverride((prev) =>
+        prev && prev.routeKey === routeKey && prev.packId === packId
+          ? prev
+          : { routeKey, packId },
+      );
+    },
+    [routeKey],
+  );
   const isSwitchTrackRegister =
     nav.pathname === '/register' &&
     (navParams.get('switch_track') === '1' || Boolean(navParams.get('pack')));
@@ -459,7 +487,7 @@ function AuthGateCore({
 
   return (
     <InterviewAppearance>
-      <AuthStage>
+      <AuthStage selectedPackId={screen === 'account' || screen === 'recovery' ? effectiveStagePackId : null}>
         {screen === 'recovery' && pendingRecovery ? (
           <RecoveryCeremony
             username={pendingRecovery.session.account?.username || 'account'}
@@ -508,6 +536,7 @@ function AuthGateCore({
             initialMode={nav.pathname === '/register' ? 'register' : 'login'}
             initialSearch={nav.search}
             onCancelSwitchTrack={ready && isSwitchTrackRegister ? () => nav.go('/settings?tab=account', true) : undefined}
+            onTrackChange={handleStageTrackChange}
             initialError={oauthError ?? (sessionCheckFailed
               ? text('无法验证登录状态，请检查网络后刷新页面。', 'Could not verify your session. Check the connection and reload.')
               : null)}

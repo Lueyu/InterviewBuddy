@@ -130,15 +130,27 @@ export default function SpotlightTour() {
       const left = Math.max(6, box.left - pad);
       const right = Math.min(vw - 6, box.right + pad);
       const bottom = Math.min(vh - 6, box.bottom + pad);
-      setRect({
+      const nextRect: RectBox = {
         top,
         left,
         width: Math.max(0, right - left),
         height: Math.max(0, bottom - top),
-      });
+      };
+      setRect((prev) =>
+        prev
+        && Math.abs(prev.top - nextRect.top) < 1
+        && Math.abs(prev.left - nextRect.left) < 1
+        && Math.abs(prev.width - nextRect.width) < 1
+        && Math.abs(prev.height - nextRect.height) < 1
+          ? prev
+          : nextRect,
+      );
       if (popoverRef.current) {
         const ph = popoverRef.current.getBoundingClientRect().height;
-        if (ph > 80) setMeasuredPopHeight(Math.ceil(ph));
+        if (ph > 80) {
+          const nextPh = Math.ceil(ph);
+          setMeasuredPopHeight((prev) => (prev === nextPh ? prev : nextPh));
+        }
       }
     },
     [tourOpen, current, isMobileViewport],
@@ -147,21 +159,49 @@ export default function SpotlightTour() {
   useLayoutEffect(() => {
     if (!tourOpen) return;
     measure(true);
+    let rafId = 0;
+    const scheduleMeasure = () => {
+      if (rafId) return;
+      rafId = window.requestAnimationFrame(() => {
+        rafId = 0;
+        measure(false);
+      });
+    };
     const timer = window.setTimeout(() => measure(false), 120);
+    const settleTimer = window.setTimeout(() => measure(false), 360);
     const onViewport = () => measure(false);
     window.addEventListener('resize', onViewport);
     window.addEventListener('scroll', onViewport, true);
     const vv = window.visualViewport;
     vv?.addEventListener('resize', onViewport);
     vv?.addEventListener('scroll', onViewport);
+    const sel = isMobileViewport && current.mobileSelector ? current.mobileSelector : current.selector;
+    const targetEl = document.querySelector<HTMLElement>(sel) ?? document.querySelector<HTMLElement>(current.selector);
+    let ro: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(scheduleMeasure);
+      if (targetEl) ro.observe(targetEl);
+      if (targetEl?.parentElement) ro.observe(targetEl.parentElement);
+      ro.observe(document.body);
+    }
+    let mo: MutationObserver | null = null;
+    if (typeof MutationObserver !== 'undefined') {
+      const root = document.querySelector('main') ?? document.body;
+      mo = new MutationObserver(scheduleMeasure);
+      mo.observe(root, { attributes: true, childList: true, subtree: true });
+    }
     return () => {
+      if (rafId) window.cancelAnimationFrame(rafId);
       window.clearTimeout(timer);
+      window.clearTimeout(settleTimer);
       window.removeEventListener('resize', onViewport);
       window.removeEventListener('scroll', onViewport, true);
       vv?.removeEventListener('resize', onViewport);
       vv?.removeEventListener('scroll', onViewport);
+      ro?.disconnect();
+      mo?.disconnect();
     };
-  }, [tourOpen, index, measure]);
+  }, [tourOpen, index, measure, current, isMobileViewport]);
 
   const finish = useCallback(async (save: () => Promise<void>) => {
     if (pending.current) return;
