@@ -3,8 +3,8 @@
 Validates an `.env` file or process environment against InterviewBuddy's production invariants:
 1. RAG v3 & Slice 2 Memory vector alignment (`Qwen/Qwen3-Embedding-4B`, `Qwen/Qwen3-Reranker-4B`,
    `RAG_EMBEDDING_DIM=512`, `RAG_DISABLE_LOCAL_ONNX=1` in `cloud_2c2g` profile).
-2. Slice 2 calibrated memory recall threshold hygiene (`MEMORY_RECALL_MIN_SCORE=0.14`) and
-   deprecated `CAREERPILOT_*` env prefix detection.
+2. Slice 2C calibrated memory recall threshold hygiene (`MEMORY_RECALL_MIN_SCORE=0.16`,
+   secondary `MEMORY_RECALL_SECONDARY_MIN_SCORE=0.10`) and deprecated `CAREERPILOT_*` env prefix detection.
 3. G6 startup security preflight (`API_TOKEN >= 32`, `DATABASE_URL` asyncpg credential `>= 24`,
    `AUTH_SESSION_SECRET >= 32` when registration is enabled in cloud profile, `DEBUG=false`).
 
@@ -26,12 +26,14 @@ SERVER_ROOT = Path(__file__).resolve().parents[1]
 if str(SERVER_ROOT) not in sys.path:
     sys.path.insert(0, str(SERVER_ROOT))
 
+from app.ai.memory.recall_gate import (  # noqa: E402
+    MEMORY_RECALL_MIN_SCORE as CALIBRATED_RECALL_MIN_SCORE,
+)
 from app.config import require_secret  # noqa: E402
 
 TRUTHY = frozenset({"1", "true", "yes", "on"})
 FALSY = frozenset({"0", "false", "no", "off", ""})
 EXPECTED_EMBED_DIM = 512
-CALIBRATED_RECALL_MIN_SCORE = 0.14
 DEPRECATED_ENV_KEYS: tuple[str, ...] = (
     "CAREERPILOT_ENV_FILE",
     "CAREERPILOT_FASTEMBED_CACHE",

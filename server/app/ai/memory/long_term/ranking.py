@@ -21,6 +21,12 @@ from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.memory.long_term.taxonomy import PROJECT_TYPES, eligible
+from app.ai.memory.recall_gate import (
+    MEMORY_RERANK_POOL_LIMIT,
+    clean_lexical_coverage,
+    extract_clean_shortlist_tokens,
+    rrf_shortlist_indices,
+)
 from app.ai.rag.knowledge_indexer import extract_query_terms
 from app.ai.rag.providers import (
     cosine_similarity,
@@ -260,17 +266,14 @@ def rank_memories_hybrid(
         q_vec = []
         row_vecs = [[] for _ in rows]
 
-    # Pre-select up to Top-24 by dense+lexical to feed Cross-Encoder in one fast batch.
+    # Pre-select up to Top-32 via RRF(dense_rank, clean_lex_rank) to feed Cross-Encoder in one batch
+    # without unbounded stopword substring hits swamping dense cosine similarity.
     ce_probs_map: dict[int, float] = {}
     if len(rows) > 1:
-        prelim = []
-        for idx, row in enumerate(rows):
-            cos = cosine_similarity(q_vec, row_vecs[idx])
-            content_low = str(row.content or "").casefold()
-            hits = sum(1 for tok in q_tokens if tok in content_low) if q_tokens else 0
-            prelim.append((cos + 0.15 * hits, idx))
-        prelim.sort(reverse=True)
-        ce_indices = [idx for _, idx in prelim[:24]]
+        clean_toks = extract_clean_shortlist_tokens(clean_q, q_tokens=q_tokens)
+        cos_scores = [cosine_similarity(q_vec, row_vecs[idx]) for idx in range(len(rows))]
+        lex_scores = [clean_lexical_coverage(clean_q, str(row.content or ""), precomputed=clean_toks) for row in rows]
+        ce_indices = rrf_shortlist_indices(cos_scores, lex_scores, top_n=MEMORY_RERANK_POOL_LIMIT)
         if ce_indices:
             try:
                 reranker = get_rerank_provider()

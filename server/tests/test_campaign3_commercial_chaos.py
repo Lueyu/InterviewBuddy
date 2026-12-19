@@ -598,7 +598,7 @@ def test_chaos_5_prod_config_drift_auditor_catches_drift_without_secret_echo(tmp
         "RAG_EMBEDDING_MODEL": "Qwen/Qwen3-Embedding-4B",
         "RAG_RERANK_MODEL": "Qwen/Qwen3-Reranker-4B",
         "RAG_EMBEDDING_DIM": "512",
-        "MEMORY_RECALL_MIN_SCORE": "0.14",
+        "MEMORY_RECALL_MIN_SCORE": "0.16",
     }
     ok_res = audit_env_mapping(clean_env, profile="cloud_2c2g")
     assert ok_res["ok"] is True

@@ -1,10 +1,10 @@
 {
   "benchmark": "interviewbuddy_public_benchmarks_v1",
-  "generated_at": "2026-12-19T05:55:49.371252+00:00",
-  "repo_revision": "968d3e06",
+  "generated_at": "2026-12-19T08:22:22.695066+00:00",
+  "repo_revision": "16e191cc",
   "python_version": "3.12.10",
   "runtime_mode": "deterministic_live_plus_verified_receipts",
-  "duration_seconds": 4.074,
+  "duration_seconds": 3.895,
   "live_checks": {
     "d9_anti_hallucination": {
       "passed": true,
@@ -340,9 +340,9 @@
         ]
       },
       "process_rss_mb": {
-        "before_app_imports": 22.62,
-        "after_light_harness_runtime": 86.65,
-        "after_full_benchmark_imports": 125.36
+        "before_app_imports": 26.16,
+        "after_light_harness_runtime": 85.77,
+        "after_full_benchmark_imports": 187.82
       },
       "onnx_modules_loaded_by_light_harness": [],
       "docker_daemon_available": false,
@@ -381,7 +381,7 @@
         "core_default": {
           "tool_count": 11,
           "schema_bytes": 7736,
-          "schema_tokens": 3875,
+          "schema_tokens": 1876,
           "tools": [
             "describe_capabilities",
             "get_settings",
@@ -399,7 +399,7 @@
         "ai_engineering_project_no_device": {
           "tool_count": 12,
           "schema_bytes": 8806,
-          "schema_tokens": 4377,
+          "schema_tokens": 2135,
           "tools": [
             "describe_capabilities",
             "get_settings",
@@ -418,7 +418,7 @@
         "ai_engineering_with_project_and_device": {
           "tool_count": 13,
           "schema_bytes": 10474,
-          "schema_tokens": 5228,
+          "schema_tokens": 2531,
           "tools": [
             "describe_capabilities",
             "get_settings",
@@ -438,7 +438,7 @@
         "management_consulting_with_project_and_device": {
           "tool_count": 12,
           "schema_bytes": 8806,
-          "schema_tokens": 4377,
+          "schema_tokens": 2135,
           "tools": [
             "describe_capabilities",
             "get_settings",
@@ -1753,6 +1753,7 @@
         "cd server && python -m acceptance.rag_e2e_generation_eval --output ../.agent-runs/benchmarks/rag-v3-e2e-generation-eval-20261215.json",
         "cd server && python -m acceptance.slice2_memory_ablation_bench --mode blind --output ../.agent-runs/benchmarks/slice2-memory-blind-20261219.json",
         "cd server && python -m acceptance.slice2_memory_ablation_bench --mode public --output ../.agent-runs/benchmarks/slice2-memory-public-20261219.json",
+        "cd server && python -m acceptance.slice2c_multihop_eval --output ../.agent-runs/benchmarks/slice2c-multihop-eval-20261219.json",
         "cd server && python -m acceptance.edge_crosslang_a5_bench --tiers economy,flagship --resume --output ../.agent-runs/benchmarks/edge-crosslang-a5-20261219.json",
         "cd server && python -m acceptance.rsi_watchdog_live_validation --output ../.agent-runs/benchmarks/rsi-watchdog-validation-20261219.json"
       ],
@@ -1805,6 +1806,53 @@
         "longmemeval_flagship_qa_calibrated": 0.71,
         "longmemeval_flagship_ood_legacy": 0.9167,
         "longmemeval_flagship_ood_calibrated": 1.0
+      },
+      "slice2c_multihop_memory": {
+        "source_file": "docs/benchmarks/slice2c-multihop-eval-20261219.json",
+        "generated_at_utc": "2026-12-19T08:10:39.525589+00:00",
+        "production_params": {
+          "shortlist": "rrf_dense_clean_lex@32",
+          "primary_cutoff": 0.16,
+          "secondary_cutoff": 0.1,
+          "max_per_session": 2,
+          "multihop_uncertainty_ceiling": 0.2,
+          "sub_query_damping": 0.92
+        },
+        "gating_telemetry": {
+          "blind_60": {
+            "total_queries": 60,
+            "triggered_count": 12,
+            "trigger_rate": 0.2,
+            "decomposed_count": 1,
+            "decomposer_latency_p50_ms": 932.79
+          },
+          "longmemeval_s_100": {
+            "total_queries": 100,
+            "triggered_count": 15,
+            "trigger_rate": 0.15,
+            "decomposed_count": 9,
+            "decomposer_latency_p50_ms": 1065.72
+          },
+          "locomo_80": {
+            "total_queries": 80,
+            "triggered_count": 1,
+            "trigger_rate": 0.0125,
+            "decomposed_count": 1,
+            "decomposer_latency_p50_ms": 777.76
+          }
+        },
+        "blind_r5": 1.0,
+        "blind_ood_f1": 1.0,
+        "blind_flagship_qa": 1.0,
+        "longmemeval_allev5_fast": 0.9337,
+        "longmemeval_allev5_multihop": 0.9621,
+        "longmemeval_multisession_allev5": 0.9792,
+        "longmemeval_economy_qa": 0.62,
+        "longmemeval_flagship_qa": 0.81,
+        "longmemeval_flagship_ood": 1.0,
+        "longmemeval_flagship_cost_per_1k": 1.7938,
+        "locomo_multihop_hit5": 0.75,
+        "locomo_flagship_qa": 0.725
       },
       "edge_crosslang_a5": {
         "source_file": "docs/benchmarks/edge-crosslang-a5-20261219.json",
@@ -2028,6 +2076,14 @@
       "model": "Qwen3-Embedding-4B + Qwen3-Reranker-4B + deepseek-v4-flash / qwen4-max",
       "sample_size": "180 public cases (80 LoCoMo + 100 LongMemEval-S)",
       "reproduction": "cd server && python -m acceptance.slice2_memory_ablation_bench --mode public --output ../.agent-runs/benchmarks/slice2-memory-public-20261219.json"
+    },
+    {
+      "file": "docs/benchmarks/slice2c-multihop-eval-20261219.json",
+      "benchmark": "slice2c_multihop_memory_eval_v1",
+      "date": "2026-12-19T08:10:39.525589+00:00",
+      "model": "Qwen3-Embedding-4B + Qwen3-Reranker-4B + deepseek-v4-flash / qwen4-max (SCMR gated)",
+      "sample_size": "240 locked held-out cases (60 BLIND + 100 LongMemEval-S + 80 LoCoMo)",
+      "reproduction": "cd server && python -m acceptance.slice2c_multihop_eval --output ../.agent-runs/benchmarks/slice2c-multihop-eval-20261219.json"
     },
     {
       "file": "docs/benchmarks/edge-crosslang-a5-20261219.json",

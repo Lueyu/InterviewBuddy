@@ -1,5 +1,5 @@
 """跨会话长期记忆治理引擎（C5/A6/C8 + 3-Tier Autonomous Memory）：结构化提取、PG HNSW 语义 NLI 演化、三维时间衰减排序与预算上下文装配。"""
-from app.ai.memory.long_term import ranking
+from app.ai.memory.long_term import dreaming, ranking
 from app.ai.memory.long_term.budget_assembler import (
     build_layered_memory_context,
     build_memory_context,
@@ -24,12 +24,31 @@ from app.ai.memory.long_term.consolidator import (
     consolidate_turn_memories,
     rollback_memory_item,
 )
+from app.ai.memory.long_term.dreaming import (
+    DEFAULT_NIGHTLY_TOKEN_BUDGET,
+    DREAM_BATCH_TOOL_NAME,
+    DREAM_REPORT_EVENT_KIND,
+    DreamBudgetTracker,
+    DreamingHooks,
+    check_dream_eligibility,
+    ensure_dreaming_hitl_committer,
+    induce_agent_md_default,
+    run_workspace_dream,
+    shanghai_today_str,
+    workspace_dreaming_config,
+    workspace_has_byok,
+)
 from app.ai.memory.long_term.extractor import (
     MEMORY_EXTRACT_SYSTEM,
     MEMORY_EXTRACT_VERSION,
     ExtractedMemoryFact,
     MemoryExtractionBatch,
     extract_turn_memories_structured,
+)
+from app.ai.memory.long_term.multihop import (
+    MULTIHOP_DECOMPOSE_SYSTEM,
+    decompose_multihop_query,
+    rank_memories_with_multihop,
 )
 from app.ai.memory.long_term.nli_resolver import (
     MEMORY_NLI_SYSTEM,
@@ -66,20 +85,12 @@ from app.ai.memory.long_term.taxonomy import (
     normalize_tier,
     review_feedback_eligible,
 )
-from app.ai.memory.long_term import dreaming
-from app.ai.memory.long_term.dreaming import (
-    DEFAULT_NIGHTLY_TOKEN_BUDGET,
-    DREAM_BATCH_TOOL_NAME,
-    DREAM_REPORT_EVENT_KIND,
-    DreamBudgetTracker,
-    DreamingHooks,
-    check_dream_eligibility,
-    ensure_dreaming_hitl_committer,
-    induce_agent_md_default,
-    run_workspace_dream,
-    shanghai_today_str,
-    workspace_dreaming_config,
-    workspace_has_byok,
+from app.ai.memory.recall_gate import (
+    MEMORY_MAX_PER_SESSION,
+    MEMORY_MULTIHOP_UNCERTAINTY_CEILING,
+    MEMORY_RECALL_MIN_SCORE,
+    MEMORY_RECALL_SECONDARY_MIN_SCORE,
+    select_recalled_memories,
 )
 
 __all__ = [
@@ -98,8 +109,13 @@ __all__ = [
     "LEARNING_TYPES",
     "MEMORY_EXTRACT_SYSTEM",
     "MEMORY_EXTRACT_VERSION",
+    "MEMORY_MAX_PER_SESSION",
+    "MEMORY_MULTIHOP_UNCERTAINTY_CEILING",
     "MEMORY_NLI_SYSTEM",
     "MEMORY_NLI_VERSION",
+    "MEMORY_RECALL_MIN_SCORE",
+    "MEMORY_RECALL_SECONDARY_MIN_SCORE",
+    "MULTIHOP_DECOMPOSE_SYSTEM",
     "MemoryExtractionBatch",
     "MemoryNliVerdict",
     "MemoryRanker",
@@ -116,6 +132,7 @@ __all__ = [
     "build_memory_context",
     "check_dream_eligibility",
     "consolidate_turn_memories",
+    "decompose_multihop_query",
     "default_tier_for_mtype",
     "detect_conflicting_active_memory",
     "dreaming",
@@ -140,12 +157,14 @@ __all__ = [
     "persist_extracted_candidates",
     "query_workspace_memories_pgvector",
     "rank_memories_hybrid",
+    "rank_memories_with_multihop",
     "ranking",
     "register_memory_ranker",
     "resolve_memory_conflict_nli",
     "review_feedback_eligible",
     "rollback_memory_item",
     "run_workspace_dream",
+    "select_recalled_memories",
     "shanghai_today_str",
     "workspace_dreaming_config",
     "workspace_has_byok",

@@ -1,9 +1,9 @@
 """伴学回合混合意图升级、隔离只读会话、项目档案摘要与记忆召回持久化（从 turn_loader 拆出）。"""
 from __future__ import annotations
 
-from contextlib import asynccontextmanager
 import sys
 import time
+from contextlib import asynccontextmanager
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
@@ -18,7 +18,11 @@ def _pkg():
 
 async def _resolve_turn_hybrid_routing(turn, trace, settings):
     """Run live Tier-2a Flash intent classification (when gray-zone) and persist DecisionRecord in an isolated session."""
-    from app.ai.harness.routing import align_decision_with_effective_turn, record_routing_decision_isolated, route_hybrid_intent
+    from app.ai.harness.routing import (
+        align_decision_with_effective_turn,
+        record_routing_decision_isolated,
+        route_hybrid_intent,
+    )
 
     router_started = time.perf_counter()
     reply = turn["reply"]
@@ -184,8 +188,8 @@ async def _load_project_dossier_summary(
 async def _fetch_turn_memory(session, turn, *, use_parallel: bool) -> dict:
     """Recall layered workspace memories and commit any embedding backfills safely."""
     from app.ai.memory import long_term as memory_context
-    from app.ai.memory.long_term import build_layered_memory_context
     from app.ai.memory.long_term import budget_assembler as _ba
+    from app.ai.memory.long_term import build_layered_memory_context
 
     row = turn["row"]
     question = turn["question"]
@@ -219,12 +223,18 @@ async def _fetch_turn_memory(session, turn, *, use_parallel: bool) -> dict:
             skill_ids=skill_ids,
             include_project_memories=bool(turn.get("project_relevant") or turn.get("has_bound_project")),
             ambiguous_project_names=turn.get("nl_ambiguous_projects") or (),
+            enable_multihop_decompose=True,
+            is_owner=turn.get("is_owner_ws"),
+            billing_scope=BillingScope(
+                row.workspace_id,
+                f"memory_multihop:{turn.get('message_id')}:attempt:{turn.get('attempt')}",
+            ),
         )
         # ensure_memory_embeddings() flushes before returning (clearing sub.dirty),
         # so track explicit backfill count in session.info / layered metadata as well.
         sub_info = getattr(sub, "info", None)
         backfilled_count = int(sub_info.pop("memory_embeddings_backfilled", 0)) if isinstance(sub_info, dict) else 0
-        if sub.dirty or backfilled_count > 0 or bool(layered.get("embeddings_backfilled")):
+        if sub.new or sub.dirty or backfilled_count > 0 or bool(layered.get("embeddings_backfilled")):
             try:
                 await sub.commit()
                 if sub is session and getattr(getattr(sub, "sync_session", None), "expire_on_commit", False):

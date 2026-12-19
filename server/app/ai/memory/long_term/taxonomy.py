@@ -8,6 +8,13 @@ from datetime import datetime, timezone
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai.memory.recall_gate import (
+    MEMORY_MAX_PER_SESSION,
+    MEMORY_MULTIHOP_UNCERTAINTY_CEILING,
+    MEMORY_RECALL_MIN_SCORE,
+    MEMORY_RECALL_SECONDARY_MIN_SCORE,
+    MEMORY_RERANK_POOL_LIMIT,
+)
 from app.models import MemoryItem
 
 PROJECT_TYPES: tuple[str, ...] = ('ProjectUnderstanding', 'ProjectIssue')
@@ -20,8 +27,14 @@ MAX_REVIEW_EXCERPT = 1200
 DEFAULT_SHORT_TERM_TTL_DAYS = 14
 SHORT_TERM_AUTO_PROMOTE_MENTIONS = 3
 CORE_MEMORY_TOKEN_BUDGET = 500
-# Calibrated via DEV ablation (`docs/benchmarks/slice2-memory-dev-20261219.json`) after removing legacy +0.26 offset.
-MEMORY_RECALL_MIN_SCORE = 0.14
+# Re-exported single source of truth from `app.ai.memory.recall_gate` (Slice 2C calibrated defaults).
+__slice2c_thresholds__ = (
+    MEMORY_RECALL_MIN_SCORE,
+    MEMORY_RECALL_SECONDARY_MIN_SCORE,
+    MEMORY_MULTIHOP_UNCERTAINTY_CEILING,
+    MEMORY_MAX_PER_SESSION,
+    MEMORY_RERANK_POOL_LIMIT,
+)
 
 _BLANK_FEEDBACK_NOISE = frozenset(
     {"无具体题目", "无", "暂无", "none", "n/a", "null", "没有", "无反馈", "未填写"}
