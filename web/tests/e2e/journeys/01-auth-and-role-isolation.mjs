@@ -1,0 +1,176 @@
+import assert from "node:assert/strict";
+import {
+  assertH5SecurityHeaders,
+  assertNoBrokenMedia,
+  assertNoHorizontalOverflow,
+  attachPageTelemetry,
+  loginViaUi,
+  runFlow,
+  saveAuditScreenshot,
+} from "../helpers/fullstack-helpers.mjs";
+
+export async function runJourney01({ browser, env, screenshotDir }) {
+  const flows = [];
+  const context = await browser.newContext({
+    viewport: { width: 1440, height: 900 },
+    locale: "zh-CN",
+  });
+  const page = await context.newPage();
+  const telemetry = await attachPageTelemetry(page);
+
+  try {
+    await runFlow(
+      flows,
+      "J1.1 Public /welcome & /docs render cleanly on desktop + H5 CSP",
+      async () => {
+        const welcomeResp = await page.goto(`${env.baseUrl}/welcome`, { waitUntil: "networkidle" });
+        assertH5SecurityHeaders(welcomeResp, "GET /welcome");
+        await page.locator("main, h1").first().waitFor({ state: "visible", timeout: 10_000 });
+        await assertNoHorizontalOverflow(page, "/welcome desktop");
+        await assertNoBrokenMedia(page, "/welcome desktop");
+
+        const docsResp = await page.goto(`${env.baseUrl}/docs`, { waitUntil: "networkidle" });
+        assertH5SecurityHeaders(docsResp, "GET /docs");
+        await page.locator("h1, article, main").first().waitFor({ state: "visible", timeout: 10_000 });
+        await assertNoHorizontalOverflow(page, "/docs desktop");
+        await assertNoBrokenMedia(page, "/docs desktop");
+        await telemetry.assertClean("J1.1 public desktop");
+      },
+      { page, screenshotDir },
+    );
+
+    await runFlow(
+      flows,
+      "J1.2 Public /welcome & /docs render cleanly on mobile 390x844",
+      async () => {
+        await page.setViewportSize({ width: 390, height: 844 });
+        await page.goto(`${env.baseUrl}/welcome`, { waitUntil: "networkidle" });
+        await assertNoHorizontalOverflow(page, "/welcome mobile");
+        await page.goto(`${env.baseUrl}/docs`, { waitUntil: "networkidle" });
+        await assertNoHorizontalOverflow(page, "/docs mobile");
+        await telemetry.assertClean("J1.2 public mobile");
+        await page.setViewportSize({ width: 1440, height: 900 });
+      },
+      { page, screenshotDir },
+    );
+
+    await runFlow(
+      flows,
+      "J1.3 Invalid credentials show clear error without crash",
+      async () => {
+        telemetry.clear();
+        await page.goto(`${env.baseUrl}/login`, { waitUntil: "networkidle" });
+        await page.locator("#cp-auth-username").fill(env.accounts.standard.username);
+        await page.locator("#cp-auth-password").fill("WrongPassword999!");
+        await page.locator('form button[type="submit"]').first().click();
+
+        const alertEl = page.locator('[role="alert"], .cp-auth-error').first();
+        await alertEl.waitFor({ state: "visible", timeout: 10_000 });
+        const errText = ((await alertEl.textContent()) || "").trim();
+        assert.ok(errText.length > 0, "Expected non-empty invalid credential error text");
+        await telemetry.assertClean("J1.3 invalid login", {
+          allowHttp: [(e) => e.status === 401 && e.url.includes("/api/v1/auth/login")],
+          allowConsolePatterns: [/401|Unauthorized|Failed to load resource/i],
+        });
+      },
+      { page, screenshotDir },
+    );
+
+    await runFlow(
+      flows,
+      "J1.4 Standard user login + strict dual-role isolation (zero /ops or /dev/telemetry links & zero background 403s)",
+      async () => {
+        telemetry.clear();
+        await telemetry.clearCsp();
+        await loginViaUi(page, env.baseUrl, env.accounts.standard);
+        await page.waitForTimeout(800);
+
+        // Zero privileged nav links for standard user
+        const devLinkCount = await page.locator('a[href*="/dev/telemetry"], a[href*="/observatory"], a[href*="/ops"], [data-testid="owner-dev-telemetry-link"]').count();
+        assert.equal(devLinkCount, 0, `Standard user must see 0 developer/ops links, found ${devLinkCount}`);
+
+        // Zero background 403 or privileged probes on mount
+        const forbiddenProbes = telemetry.state.allResponses.filter(
+          (r) => r.url.includes("/api/v1/ops") || r.url.includes("/api/v1/observatory") || r.status === 403,
+        );
+        assert.deepEqual(
+          forbiddenProbes,
+          [],
+          `Standard user mount triggered forbidden/privileged requests: ${JSON.stringify(forbiddenProbes)}`,
+        );
+        await telemetry.assertClean("J1.4 standard login mount");
+
+        // Direct navigation to /dev/telemetry must be blocked/redirected away
+        await page.goto(`${env.baseUrl}/dev/telemetry`, { waitUntil: "networkidle" });
+        await page.waitForTimeout(500);
+        assert.ok(
+          !new URL(page.url()).pathname.startsWith("/dev/telemetry"),
+          `Standard user must be blocked from /dev/telemetry, stayed at ${page.url()}`,
+        );
+        assert.equal(
+          await page.locator('[data-testid="dev-telemetry-page"]').count(),
+          0,
+          "DevTelemetryPage must never render for standard user",
+        );
+
+        // Direct navigation to /observatory must also be cleanly blocked/redirected
+        await page.goto(`${env.baseUrl}/observatory`, { waitUntil: "networkidle" });
+        await page.waitForTimeout(400);
+        assert.ok(
+          !new URL(page.url()).pathname.startsWith("/observatory"),
+          `Standard user must be redirected away from /observatory, stayed at ${page.url()}`,
+        );
+
+        // Verify zero 403s or console errors across blocked route redirects
+        await telemetry.assertClean("J1.4 standard blocked routes");
+
+        // Persistence across reload
+        await page.reload({ waitUntil: "networkidle" });
+        await page.locator('[data-testid="hub-nav-chat"]').waitFor({ state: "visible", timeout: 10_000 });
+        await saveAuditScreenshot(page, screenshotDir, "j01_standard_isolated_chat.png");
+      },
+      { page, screenshotDir },
+    );
+
+    await runFlow(
+      flows,
+      "J1.5 Real account registration flow (2-step standard signup + recovery ceremony)",
+      async () => {
+        const regCtx = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: "zh-CN" });
+        const regPage = await regCtx.newPage();
+        const regTel = await attachPageTelemetry(regPage);
+        try {
+          const uname = `e2e_reg_${Date.now().toString(36).slice(-5)}`;
+          await regPage.goto(`${env.baseUrl}/register`, { waitUntil: "networkidle" });
+          await regPage.locator('[data-testid="cp-register-step-1"]').waitFor({ state: "visible", timeout: 10_000 });
+          await regPage.locator('input[name="username"], #cp-auth-username').first().fill(uname);
+          await regPage.locator('form button[type="submit"]').first().click();
+
+          // Step 2: password + confirm
+          const pwdInputs = regPage.locator('input[type="password"]');
+          await pwdInputs.first().waitFor({ state: "visible", timeout: 10_000 });
+          await pwdInputs.nth(0).fill("RegPass123!@#");
+          await pwdInputs.nth(1).fill("RegPass123!@#");
+          await regPage.locator('form button[type="submit"]').first().click();
+
+          // Recovery ceremony or onboarding/chat
+          await regPage.waitForFunction(
+            () => {
+              const txt = document.body.textContent || "";
+              return /恢复码|Recovery|工作区|就绪向导|伴学对话/i.test(txt);
+            },
+            { timeout: 15_000 },
+          );
+          await regTel.assertClean("J1.5 registration");
+        } finally {
+          await regCtx.close();
+        }
+      },
+      { page, screenshotDir },
+    );
+
+    return { journey: "01-auth-and-role-isolation", ok: true, flows };
+  } finally {
+    await context.close();
+  }
+}

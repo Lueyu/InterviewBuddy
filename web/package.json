@@ -10,6 +10,7 @@
     "preview": "vite preview",
     "test": "node --import ./tests/register.mjs --test tests/*.test.mjs",
     "test:e2e": "node tests/e2e/chat-streaming.e2e.mjs",
+    "test:e2e:fullstack": "node tests/e2e/run-fullstack-matrix.mjs",
     "typecheck": "tsc --noEmit",
     "lint": "eslint src",
     "lint:fix": "eslint src --fix",
