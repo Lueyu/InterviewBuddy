@@ -482,10 +482,24 @@ async def generate_voice_mock_battle_report(
         },
     }
     try:
+        from app.ai.packs import resolve_pack_id_for_workspace
         from app.ai.rsi.online_judge import enqueue_rsi_eval_job
+        from app.ai.rsi.snapshots import build_voice_report_snapshot
+
         await enqueue_rsi_eval_job(
-            target_kind="voice_report", target_id=f"voice_exam:{exam_row.id}", workspace_id=ws.id,
-            payload_snapshot={"exam_id": exam_row.id, "model": report["model_id"], "score": report["score"], "summary": report["executive_summary"][:600], "turns": len(answered_turns)},
+            target_kind="voice_report",
+            target_id=f"voice_exam:{exam_row.id}",
+            workspace_id=ws.id,
+            payload_snapshot=build_voice_report_snapshot(
+                exam_id=exam_row.id,
+                model=report["model_id"],
+                score=report["score"],
+                summary=report["executive_summary"],
+                answered_turns=answered_turns,
+                report=report,
+                rag_matches=rag_matches,
+                pack_id=resolve_pack_id_for_workspace(ws),
+            ),
             session=session,
         )
     except Exception:

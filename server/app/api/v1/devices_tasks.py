@@ -6,6 +6,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai.packs import require_pack_capability
 from app.api.deps import get_workspace, require_auth
 from app.api.v1.devices_shared import (
     AuthoredPutBody,
@@ -48,6 +49,24 @@ from app.platform.workspace.authored_store import (
 
 router = APIRouter()
 
+_REPO_SCAN_TASK_KINDS = frozenset({
+    "project.scan",
+    "project.refresh_card",
+    "project.deep_dive",
+    "project.git_digest",
+    "source.import_url",
+})
+_SANDBOX_TASK_KINDS = frozenset({
+    "sandbox.verify_code",
+    "sandbox.run_repo_tests",
+})
+_CODE_KNOWLEDGE_OPS = frozenset({
+    "list_tree",
+    "read_skeletons",
+    "read_slices",
+    "search_text",
+})
+
 
 @router.get("/devices/tasks")
 async def list_device_tasks_endpoint(
@@ -70,6 +89,14 @@ async def create_device_task_endpoint(
     session: AsyncSession = Depends(get_session),
 ) -> dict[str, Any]:
     _ensure_not_demo(ws)
+    if body.kind in _SANDBOX_TASK_KINDS:
+        require_pack_capability(ws, "sandbox")
+    elif body.kind in _REPO_SCAN_TASK_KINDS or (
+        body.kind == "knowledge.search"
+        and isinstance(body.params, dict)
+        and str(body.params.get("op") or "") in _CODE_KNOWLEDGE_OPS
+    ):
+        require_pack_capability(ws, "repo_scan")
     try:
         row = await enqueue_device_task(
             session,

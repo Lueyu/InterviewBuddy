@@ -94,6 +94,7 @@ class InterviewExamConfig(BaseModel):
     duration_minutes: int | None = Field(default=None, ge=1, le=240)
     topic: str = Field(default="", max_length=120)
     interview_set_id: str | None = Field(default=None, min_length=1, max_length=120)
+    practical_format: Literal["code", "case_proposal"] | None = None
 
     @model_validator(mode="after")
     def check_source(self):

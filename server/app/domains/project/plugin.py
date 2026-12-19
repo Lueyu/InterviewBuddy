@@ -124,6 +124,17 @@ async def import_url_op(session: AsyncSession, ctx: Any, params: Any, *, commit:
     target_url = normalize_project_url_or_repo(args.url.strip())
     parsed = classify_project_source_url(target_url)
 
+    if str(parsed.get("category") or "").startswith("code"):
+        from app.ai.packs import pack_allows_capability
+
+        if not pack_allows_capability(ws, "repo_scan"):
+            return {
+                "ok": False,
+                "status": "error",
+                "error_code": "PACK_CAPABILITY_DISABLED",
+                "message": "当前职业方向未启用代码仓库扫描与源码导入能力。",
+                "source_ready": False,
+            }
     if parsed.get("category") == "code_profile":
         return {"ok": False, "status": "error", "error_code": "REPOSITORY_URL_REQUIRED", "message": "请提供仓库根链接，再通过本地设备授权导入。", "source_ready": False}
     if parsed.get("category") == "code_repo":
@@ -331,6 +342,7 @@ PROJECT_PLUGIN = CapabilityPlugin(
         WorkflowSpec(
             name="project_deep_dive",
             description="只读多文件项目源码调用链深挖子代理（start）。",
+            required_pack_capability="repo_scan",
             actions={
                 "start": OpSpec(
                     name="start",

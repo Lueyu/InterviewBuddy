@@ -11,7 +11,9 @@ from fastapi import HTTPException
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai.packs import require_pack_capability, resolve_pack_id_for_workspace
 from app.platform.errors import StructuredHttpError
+from app.platform.runtime.product_boundary import require_new_pack
 from app import db as app_db
 from app.platform.i18n.core import request_language
 from app.models.background_task import BackgroundTask
@@ -60,6 +62,7 @@ FORMAT_LABELS_ZH: dict[str, str] = {
     "spot_bug": "代码排错",
     "open": "简答题",
     "code": "编码题",
+    "case_proposal": "案例方案",
 }
 FORMAT_LABELS_EN: dict[str, str] = {
     "single_choice": "Single choice",
@@ -68,6 +71,7 @@ FORMAT_LABELS_EN: dict[str, str] = {
     "spot_bug": "Spot bug",
     "open": "Open",
     "code": "Code",
+    "case_proposal": "Case proposal",
 }
 
 _ACTIVE_TASKS: dict[str, asyncio.Task[Any]] = {}
@@ -333,6 +337,13 @@ async def create_live_exam_task(
     """Validate prerequisites & concurrency limit (<=3), persist task row, and spawn background runner."""
     lang = request_language()
     english = lang == "en"
+    require_new_pack(resolve_pack_id_for_workspace(ws))
+    if (
+        getattr(config, "practical_format", None) == "code"
+        or "code" in config.normalized_types()
+        or (config.question_mix and int(config.question_mix.get("code") or 0) > 0)
+    ):
+        require_pack_capability(ws, "code_ide")
 
     if config.source != "ai_live":
         raise HTTPException(422, "Async task endpoint requires interview_agent.source='ai_live'.")

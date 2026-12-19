@@ -37,13 +37,13 @@ def test_explicit_and_non_consulting_history_are_not_reclassified(pack, industry
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("warm", [False, True])
-@pytest.mark.parametrize("stored_pack", ["ai-engineering", "management-consulting"])
-async def test_consulting_new_exam_is_rejected_before_creation(db_session, enrolled_default_owner, monkeypatch, warm, stored_pack):
+@pytest.mark.parametrize("stored_pack", ["custom.frozen", "custom.legacy"])
+async def test_frozen_custom_pack_new_exam_is_rejected_before_creation(db_session, enrolled_default_owner, monkeypatch, warm, stored_pack):
     reg = PackRegistry()
     if warm:
         reg.load_default_packs()
     monkeypatch.setattr(get_harness_registry(), "packs", reg)
-    ws = Workspace(slug="consult-freeze-" + uuid4().hex[:10], name="Historical consulting", industry_key="finance_consulting", pack_id=stored_pack)
+    ws = Workspace(slug="custom-freeze-" + uuid4().hex[:10], name="Frozen custom pack", industry_key="finance_consulting", pack_id=stored_pack)
     db_session.add(ws)
     await db_session.commit()
     headers = {"Authorization": f"Bearer {enrolled_default_owner}", "X-Workspace": ws.slug}
@@ -53,6 +53,45 @@ async def test_consulting_new_exam_is_rejected_before_creation(db_session, enrol
     assert response.json()["code"] == "PACK_CREATION_FROZEN"
     assert await db_session.scalar(select(func.count(Exam.id)).where(Exam.workspace_id == ws.id)) == 0
     assert ws.industry_key == "finance_consulting" and ws.pack_id == stored_pack
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("warm", [False, True])
+async def test_active_consulting_pack_allows_new_exam_creation(db_session, enrolled_default_owner, monkeypatch, warm):
+    reg = PackRegistry()
+    if warm:
+        reg.load_default_packs()
+    monkeypatch.setattr(get_harness_registry(), "packs", reg)
+    ws = Workspace(slug="consult-active-" + uuid4().hex[:10], name="Active consulting", industry_key="management_consulting", pack_id="management-consulting")
+    db_session.add(ws)
+    await db_session.flush()
+    q = Question(
+        workspace_id=ws.id,
+        short_code="MC-" + uuid4().hex[:12],
+        title="某零售品牌毛利下滑 MECE 拆解",
+        qtype="case_proposal",
+        topic="profitability",
+        rubric={
+            "points": [
+                {
+                    "title": "MECE 利润拆解",
+                    "detail": "从收入与成本两端互斥穷举拆解毛利下滑来源。",
+                }
+            ]
+        },
+        answer_html="按收入与成本拆解。",
+    )
+    db_session.add(q)
+    await db_session.commit()
+    headers = {"Authorization": f"Bearer {enrolled_default_owner}", "X-Workspace": ws.slug}
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.post(
+            "/api/v1/exams",
+            headers=headers,
+            json={"kind": "bank_exam", "question_count": 1, "question_ids": [q.id]},
+        )
+    assert response.status_code in (200, 201), response.text
+    assert response.json()["questions"][0]["short_code"] == q.short_code
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("entry", ["settings", "onboarding"])

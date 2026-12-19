@@ -4,6 +4,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, UploadFile
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai.packs import require_pack_capability
 from app.api.deps import get_workspace
 from app.api.v1.projects_schemas import (
     ProjectImportTextIn,
@@ -45,6 +46,8 @@ async def scan_ephemeral_upload(
     session: AsyncSession = Depends(get_session),
 ):
     # Server parsing and external-model processing are separate per-request grants.
+    if (file.filename or "").strip().lower().endswith(".zip"):
+        require_pack_capability(ws, "repo_scan")
     external_allowed = allow_external_model is True
     max_upload_bytes = _parent_attr("MAX_UPLOAD_BYTES", MAX_UPLOAD_BYTES)
     extract_text_fn = _parent_attr("extract_text_from_upload_bytes", extract_text_from_upload_bytes)
@@ -255,6 +258,7 @@ async def _import_repository_url(
 
     from app.domains.project.plugin import import_url_op
 
+    require_pack_capability(ws, "repo_scan")
     get_project_fn = _parent_attr("_get_project", _get_project)
     project_profile_fn = _parent_attr("project_profile", project_profile)
     project_view_fn = _parent_attr("_project_view", _project_view)

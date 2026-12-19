@@ -13,6 +13,7 @@ from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisco
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import db
+from app.ai.packs import require_pack_capability
 from app.api.deps import get_workspace, require_auth
 from app.api.v1.devices_shared import (
     CloudSourcePolicyPatchBody,
@@ -31,6 +32,17 @@ from app.platform.auth.local_credentials import AuthenticatedPrincipal
 router = APIRouter()
 logger = logging.getLogger(__name__)
 
+_REPO_SCAN_RPC_METHODS = frozenset({
+    "list_tree",
+    "read_skeletons",
+    "read_slices",
+    "search_text",
+    "repo_resolve_or_fetch",
+    "run_readonly_command",
+    "edge_deep_scan",
+    "query_evidence",
+})
+
 
 @router.get("/devices/source-policy")
 async def get_device_source_policy_endpoint(
@@ -38,6 +50,7 @@ async def get_device_source_policy_endpoint(
 ) -> dict[str, Any]:
     from app.domains.config_control.cloud_source_policy import serialize_cloud_source_policy
 
+    require_pack_capability(ws, "repo_scan")
     return serialize_cloud_source_policy(ws)
 
 
@@ -51,6 +64,7 @@ async def patch_device_source_policy_endpoint(
     from app.domains.config_control.cloud_source_policy import apply_cloud_source_transfer_setting
 
     _ensure_not_demo(ws)
+    require_pack_capability(ws, "repo_scan")
     row = await session.get(Workspace, ws.id)
     if row is None:
         raise HTTPException(status_code=404, detail="工作区不存在。")
@@ -71,6 +85,10 @@ async def dispatch_edge_rpc_endpoint(
     from app.domains.config_control.cloud_source_policy import get_cloud_source_transfer_setting
 
     _ensure_not_demo(ws)
+    if body.method == "sandbox_run":
+        require_pack_capability(ws, "sandbox")
+    elif body.method in _REPO_SCAN_RPC_METHODS:
+        require_pack_capability(ws, "repo_scan")
     hub = _parent_attr("get_edge_ws_hub", get_edge_ws_hub)()
     return await hub.dispatch_rpc(
         workspace_id=ws.id,

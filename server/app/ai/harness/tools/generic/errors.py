@@ -133,6 +133,11 @@ def resolve_pack_contract(ctx: AgentToolContext) -> PackContract | None:
         reg = resolve_harness_registry()
         packs_reg = getattr(reg, "packs", None)
         if packs_reg is not None:
+            if not packs_reg.all() and not getattr(packs_reg, "explicitly_cleared", False):
+                try:
+                    packs_reg.load_default_packs()
+                except Exception:
+                    pass
             loaded = packs_reg.get(str(ctx.pack_id))
             if loaded is not None:
                 return loaded

@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai.packs import require_pack_capability
 from app.api.deps import get_workspace
 from app.db import SessionLocal, get_session
 from app.platform.i18n.core import message as localized_message
@@ -57,6 +58,7 @@ async def list_analyses(project_id: int, ws: Workspace = Depends(get_workspace),
 
 @router.post('/projects/{project_id}/analyses')
 async def create_analysis(project_id: int, req: AnalysisIn, ws: Workspace = Depends(get_workspace), session: AsyncSession = Depends(get_session)):
+    require_pack_capability(ws, "repo_scan")
     from app.api.v1.project_autopilot import local_research_required
     from app.domains.project.runtime_cfg import DEVICE_REQUIRED_DETAIL, has_paired_device
 
@@ -106,6 +108,7 @@ async def get_analysis(project_id: int, analysis_id: int, ws: Workspace = Depend
 
 @router.post('/projects/{project_id}/analyses/{analysis_id}/run')
 async def run_analysis(project_id: int, analysis_id: int, ws: Workspace = Depends(get_workspace), session: AsyncSession = Depends(get_session)):
+    require_pack_capability(ws, "repo_scan")
     run = await owned_run(session, ws.id, project_id, analysis_id)
     if run.pipeline_version == 'legacy':
         raise HTTPException(409, localized_message("errors.start_a_full_analysis_to_replace_this_historical_run"))

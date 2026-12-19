@@ -13,7 +13,8 @@ from typing import TYPE_CHECKING
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import Exam, Question, SkillState
+from app.ai.packs import resolve_pack_default_practical_format
+from app.models import Exam, Question, SkillState, Workspace
 from app.domains.learning.evolution import get_active_candidate
 
 if TYPE_CHECKING:
@@ -57,11 +58,17 @@ async def select_questions_for_exam(
 
     from app.domains.bank.practice import visible_question_workspace_clause
 
+    ws_row = await session.get(Workspace, workspace_id)
+    allowed_qtypes = (
+        ("mcq", "open", "case_proposal")
+        if ws_row is not None and resolve_pack_default_practical_format(ws_row) == "case_proposal"
+        else ("mcq", "open")
+    )
     pool = (
         await session.execute(
             select(Question)
             .where(visible_question_workspace_clause(workspace_id))
-            .where(Question.qtype.in_(("mcq", "open")))
+            .where(Question.qtype.in_(allowed_qtypes))
             .order_by(Question.id)
         )
     ).scalars().all()

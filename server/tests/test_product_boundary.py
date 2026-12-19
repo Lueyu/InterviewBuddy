@@ -16,10 +16,12 @@ from app.api.v1.packs import get_pack
 
 def test_new_pack_boundary():
     require_new_pack('ai-engineering')
-    for pack in ('management-consulting', 'custom.test'):
+    require_new_pack('management-consulting')
+    for pack in ('custom.test', 'unknown-industry'):
         with pytest.raises(HTTPException) as exc:
             require_new_pack(pack)
         assert exc.value.status_code == 409
+        assert exc.value.detail['code'] == 'PACK_CREATION_FROZEN'
 
 
 def test_old_mcp_write_and_coach_tokens_cannot_bypass_freeze():
@@ -44,9 +46,11 @@ async def test_frozen_operations_never_reach_database_or_plugin_gateway():
 @pytest.mark.asyncio
 async def test_historical_consulting_contract_remains_readable():
     result = await get_pack('management-consulting')
-    assert result['creation_enabled'] is False
-    assert result['lifecycle'] == 'historical'
+    assert result['creation_enabled'] is True
+    assert result['lifecycle'] == 'active'
+    assert result['capability_status'] == 'active_new'
     assert result['ui_capabilities']['repo_scan'] is False
+    assert result['ui_capabilities']['case_exhibit'] is True
     assert result['competencies']
 
 
@@ -65,13 +69,17 @@ async def test_direct_creation_endpoints_reject_historical_workspace_before_data
     from app.api.v1.exams import issue_exam
     from app.api.v1.settings import _sync_workspace_pack_and_industry
     from app.api.v1.devices import CompletePairBody, pair_complete_endpoint
-    ws = SimpleNamespace(pack_id='management-consulting', industry_key='management_consulting')
+    ws = SimpleNamespace(pack_id='custom.frozen', industry_key='custom_frozen')
     for operation in (lambda: create(None, None, ws), lambda: issue_exam(None, ws, None)):
         with pytest.raises(HTTPException) as exc:
             await operation()
         assert exc.value.detail['code'] == 'PACK_CREATION_FROZEN'
     with pytest.raises(HTTPException):
-        _sync_workspace_pack_and_industry(pack_id=None, industry_key='finance_consulting')
+        _sync_workspace_pack_and_industry(pack_id='custom.frozen', industry_key=None)
+    assert _sync_workspace_pack_and_industry(pack_id=None, industry_key='finance_consulting') == (
+        'management-consulting',
+        'finance_consulting',
+    )
     with pytest.raises(HTTPException) as exc:
         await pair_complete_endpoint(None, CompletePairBody(code='123456', client_type='extension'), None)
     assert exc.value.detail['feature'] == 'mv3_installation'
@@ -116,5 +124,5 @@ async def test_profile_document_cannot_bypass_pack_freeze():
 async def test_historical_starter_generation_cannot_bypass_consulting_freeze():
     from app.api.v1.onboarding import post_generate_starter_pack
     with pytest.raises(HTTPException) as exc:
-        await post_generate_starter_pack(None, SimpleNamespace(pack_id='management-consulting', industry_key='management_consulting'), None, None)
+        await post_generate_starter_pack(None, SimpleNamespace(pack_id='custom.frozen', industry_key='custom_frozen'), None, None)
     assert exc.value.detail['code'] == 'PACK_CREATION_FROZEN'

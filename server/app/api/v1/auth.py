@@ -8,6 +8,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai.harness.registry import get_harness_registry
+from app.ai.packs import DEFAULT_PACK_ID, industry_key_for_pack
 from app.api.deps import require_auth, require_local_owner, resolve_principal_workspace_stmt
 from app.api.v1.auth_oauth import (
     _OAUTH_STATE_COOKIE_PLAIN,
@@ -50,6 +52,7 @@ from app.platform.auth.sessions import (
     login_with_password,
     login_with_pat,
 )
+from app.platform.runtime.product_boundary import require_new_pack
 from app.platform.runtime.profile import get_profile_defaults
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -69,6 +72,7 @@ class RegisterBody(BaseModel):
     account_tier: Literal["standard", "developer"] = "standard"
     developer_token: str | None = Field(default=None, max_length=256)
     invite_code: str | None = Field(default=None, max_length=64)
+    pack_id: str | None = Field(default=None, max_length=64)
 
 
 async def _read_invite_policy(session: AsyncSession) -> dict:
@@ -168,6 +172,29 @@ async def register(
             detail={"code": "INVALID_INVITE_CODE", "message": "邀请码无效或已过期。"},
         )
 
+    selected_pack_id: str | None = None
+    selected_industry_key: str | None = None
+    selected_target_role: str | None = None
+    if body.pack_id is not None and body.pack_id.strip():
+        clean_pack_id = body.pack_id.strip()
+        require_new_pack(clean_pack_id)
+        packs_reg = get_harness_registry().packs
+        if not packs_reg.all() and not packs_reg.explicitly_cleared:
+            packs_reg.load_default_packs()
+        loaded_pack = packs_reg.get_loaded(clean_pack_id)
+        if packs_reg.all() and loaded_pack is None:
+            raise HTTPException(
+                status_code=422,
+                detail={"code": "UNKNOWN_PACK_ID", "message": f"Unknown pack_id: {clean_pack_id}"},
+            )
+        selected_pack_id = clean_pack_id
+        selected_industry_key = industry_key_for_pack(clean_pack_id, registry=packs_reg)
+        if clean_pack_id != DEFAULT_PACK_ID and loaded_pack is not None:
+            if loaded_pack.manifest.role_suggestions:
+                selected_target_role = str(loaded_pack.manifest.role_suggestions[0].get("zh") or "").strip() or None
+            elif loaded_pack.manifest.tracks:
+                selected_target_role = loaded_pack.manifest.tracks[0].name_zh
+
     payload, recovery_code = await register_account(
         session,
         request,
@@ -178,7 +205,12 @@ async def register(
         remember_me=body.remember_me,
         account_tier=body.account_tier,
         developer_token=body.developer_token,
+        pack_id=selected_pack_id,
+        industry_key=selected_industry_key,
+        target_role=selected_target_role,
     )
+    resolved_pack_id = selected_pack_id or DEFAULT_PACK_ID
+    resolved_industry_key = selected_industry_key or "general"
     return {
         "authenticated": True,
         "auth_method": "password",
@@ -188,6 +220,8 @@ async def register(
             "id": payload.workspace_id,
             "slug": payload.workspace_slug,
             "name": payload.workspace_name,
+            "pack_id": resolved_pack_id,
+            "industry_key": resolved_industry_key,
             "is_demo": False,
         },
         "recovery_code": recovery_code,

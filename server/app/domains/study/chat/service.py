@@ -151,46 +151,19 @@ async def _enqueue_study_chat_online_eval(turn: dict | None, trace: dict, *, con
         return
     try:
         from app.ai.rsi.online_judge import enqueue_rsi_eval_job
+        from app.ai.rsi.snapshots import build_study_chat_snapshot
 
         row = turn.get("row")
-        calls = [c for c in (trace.get("calls") or []) if isinstance(c, dict)]
-        last_call = calls[-1] if calls else {}
-        react = trace.get("agent_react") if isinstance(trace.get("agent_react"), dict) else {}
-        steps = [s for s in (react.get("steps") or []) if isinstance(s, dict)]
-        err_steps = [s for s in steps if s.get("status") == "error"]
-        sources = turn.get("sources") or []
         await enqueue_rsi_eval_job(
             target_kind="study_chat",
             target_id=f"msg:{message_id}",
             workspace_id=getattr(row, "workspace_id", None),
-            payload_snapshot={
-                "session_id": getattr(row, "id", None),
-                "message_id": message_id,
-                "action": turn.get("action"),
-                "active_mode": getattr(row, "active_mode", None),
-                "model": last_call.get("reported_model") or last_call.get("requested_model"),
-                "question": str(turn.get("question") or "")[:1000],
-                "reply": content[:3000],
-                "source_count": len(sources),
-                "source_labels": [str(s.get("label") or s.get("kind") or "")[:80] for s in sources[:8] if isinstance(s, dict)],
-                "react": {
-                    "stop_reason": react.get("stop_reason"),
-                    "rounds_used": react.get("rounds_used"),
-                    "tool_calls_executed": react.get("tool_calls_executed"),
-                    "tool_error_count": len(err_steps),
-                    "tool_errors": [
-                        {
-                            "tool": s.get("tool"),
-                            "tool_target": s.get("tool_target") or s.get("tool"),
-                            "error_code": s.get("error_code"),
-                            "validation_fields": list(s.get("validation_fields") or ())[:4],
-                            "round": s.get("round"),
-                        }
-                        for s in err_steps[:8]
-                    ],
-                },
-                "rag_diagnostics": trace.get("rag_diagnostics"),
-            },
+            payload_snapshot=build_study_chat_snapshot(
+                turn=turn,
+                trace=trace,
+                content=content,
+                message_id=message_id,
+            ),
         )
     except Exception as exc:
         _log_study_chat_degraded("enqueue_online_eval", exc)
