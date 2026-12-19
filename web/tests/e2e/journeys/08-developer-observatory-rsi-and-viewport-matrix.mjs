@@ -9,13 +9,27 @@ import {
 } from "../helpers/fullstack-helpers.mjs";
 
 const VIEWPORT_ROUTES = [
-  { key: "chat", path: "/chat" },
-  { key: "exam", path: "/exam" },
-  { key: "twin", path: "/twin" },
-  { key: "library", path: "/library" },
-  { key: "settings", path: "/settings" },
-  { key: "dev_telemetry", path: "/dev/telemetry" },
+  { key: "chat", path: "/chat", themeTarget: "interview" },
+  { key: "exam", path: "/exam", themeTarget: "interview" },
+  { key: "twin", path: "/twin", themeTarget: "interview" },
+  { key: "library", path: "/library", themeTarget: "interview" },
+  { key: "settings", path: "/settings", themeTarget: "interview" },
+  { key: "dev_telemetry", path: "/dev/telemetry", themeTarget: "dev" },
 ];
+
+async function assertRouteTheme(page, route, expectedTheme, label) {
+  const actual = await page.evaluate((target) => {
+    if (target === "dev") {
+      return document.querySelector('[data-testid="dev-telemetry-page"]')?.getAttribute("data-dev-theme") || null;
+    }
+    return document.querySelector(".interview-app")?.getAttribute("data-interview-theme") || null;
+  }, route.themeTarget);
+  assert.equal(
+    actual,
+    expectedTheme,
+    `[${label}] Expected ${route.themeTarget === "dev" ? "data-dev-theme" : "data-interview-theme"}=${expectedTheme}, got ${actual}`,
+  );
+}
 
 export async function runJourney08({ browser, env, screenshotDir }) {
   const flows = [];
@@ -34,7 +48,6 @@ export async function runJourney08({ browser, env, screenshotDir }) {
       flows,
       "J8.1 Developer /dev/telemetry Overview, GenAI Span Tree drawer & /api/v1/observatory contract",
       async () => {
-        // Verify developer nav link is present for owner/developer account
         const devLink = page.locator('[data-testid="owner-dev-telemetry-link"]');
         await devLink.waitFor({ state: "visible", timeout: 10_000 });
         await devLink.click();
@@ -57,7 +70,7 @@ export async function runJourney08({ browser, env, screenshotDir }) {
         assert.equal(obsStatus.tracesOk, true, "Expected /api/v1/observatory/traces 200");
         assert.ok(obsStatus.tracesCount >= 1, `Expected >= 1 seeded trace, got ${obsStatus.tracesCount}`);
 
-        // Click a recent call row with trace_id inside DevTelemetryPage to open GenAISpanTree drawer!
+        // Click a recent call row with trace_id inside DevTelemetryPage to open GenAISpanTree drawer
         const recentCard = page.locator('[data-testid="dev-recent-calls-card"]');
         await recentCard.waitFor({ state: "visible", timeout: 12_000 });
         const traceRow = recentCard.locator("tbody tr.is-clickable").first();
@@ -67,6 +80,7 @@ export async function runJourney08({ browser, env, screenshotDir }) {
         const drawer = page.locator('[data-testid="dev-inline-otel-drawer"]');
         await drawer.waitFor({ state: "visible", timeout: 12_000 });
         await drawer.locator('[data-testid="genai-span-tree"]').waitFor({ state: "visible", timeout: 12_000 });
+        await drawer.scrollIntoViewIfNeeded();
         await saveAuditScreenshot(page, screenshotDir, "j08_dev_telemetry_genai_span_tree.png");
       },
       { page, screenshotDir },
@@ -74,10 +88,17 @@ export async function runJourney08({ browser, env, screenshotDir }) {
 
     await runFlow(
       flows,
-      "J8.2 Developer RSI Lab tab renders real Online Judge KPIs, experiments & ledger",
+      "J8.2 Developer RSI Lab renders 4-stage RSI Flywheel Board, Online Judge KPIs, experiments & ledger",
       async () => {
         await page.locator('[data-testid="dev-tab-rsi"]').click();
         await page.locator('[data-testid="dev-view-rsi"]').waitFor({ state: "visible", timeout: 15_000 });
+
+        // Verify newly merged Phase 3 4-stage RSI Flywheel Board renders cleanly
+        const flywheel = page.locator('[data-testid="rsi-flywheel-strip"]');
+        await flywheel.waitFor({ state: "visible", timeout: 10_000 });
+        const stageCount = await flywheel.locator('[data-testid^="rsi-flywheel-stage-"]').count();
+        assert.equal(stageCount, 4, `Expected 4 RSI flywheel stage cards, found ${stageCount}`);
+
         await page.locator('[data-testid="rsi-kpi-judge"]').waitFor({ state: "visible", timeout: 10_000 });
         await page.locator('[data-testid="rsi-experiments-section"]').waitFor({ state: "visible", timeout: 10_000 });
         await page.waitForFunction(
@@ -92,24 +113,36 @@ export async function runJourney08({ browser, env, screenshotDir }) {
 
     await runFlow(
       flows,
-      "J8.3 Viewport & Theme Matrix: Desktop 1440x900 (Light & Dark) across all core routes",
+      "J8.3 Viewport & Theme Matrix: Desktop 1440x900 (Light & Dark verified) across all core routes",
       async () => {
         await page.setViewportSize({ width: 1440, height: 900 });
         for (const theme of ["light", "dark"]) {
-          // Switch theme cleanly via real workspace UI toggle on /chat
           await page.goto(`${env.baseUrl}/chat`, { waitUntil: "networkidle" });
           const targetBtn = page.locator(
             theme === "dark" ? '[data-testid="workspace-theme-night"]' : '[data-testid="workspace-theme-day"]',
           );
-          if (await targetBtn.isVisible().catch(() => false)) {
-            await targetBtn.click();
-            await page.waitForTimeout(250);
-          }
+          await targetBtn.waitFor({ state: "visible", timeout: 10_000 });
+          await targetBtn.click();
+          await page.waitForFunction(
+            (expected) => document.querySelector(".interview-app")?.getAttribute("data-interview-theme") === expected,
+            theme,
+            { timeout: 8_000 },
+          );
 
           for (const r of VIEWPORT_ROUTES) {
             await page.goto(`${env.baseUrl}${r.path}`, { waitUntil: "networkidle" });
-            await page.waitForTimeout(350);
+            await page.waitForFunction(
+              ({ target, expected }) => {
+                if (target === "dev") {
+                  return document.querySelector('[data-testid="dev-telemetry-page"]')?.getAttribute("data-dev-theme") === expected;
+                }
+                return document.querySelector(".interview-app")?.getAttribute("data-interview-theme") === expected;
+              },
+              { target: r.themeTarget, expected: theme },
+              { timeout: 10_000 },
+            );
             const label = `desktop-1440-${theme}-${r.key}`;
+            await assertRouteTheme(page, r, theme, label);
             await assertNoHorizontalOverflow(page, label);
             await assertNoBrokenMedia(page, label);
             await saveAuditScreenshot(page, screenshotDir, `audit_${label}.png`);
@@ -122,30 +155,45 @@ export async function runJourney08({ browser, env, screenshotDir }) {
 
     await runFlow(
       flows,
-      "J8.4 Viewport & Theme Matrix: Mobile 390x844 (Light & Dark) across all core routes",
+      "J8.4 Viewport & Theme Matrix: Mobile 390x844 (Light & Dark verified) across all core routes",
       async () => {
         await page.setViewportSize({ width: 390, height: 844 });
         for (const theme of ["light", "dark"]) {
-          // Set theme via settings/appearance or localStorage theme preference on desktop/mobile toggle
           await page.goto(`${env.baseUrl}/chat`, { waitUntil: "networkidle" });
           const moreBtn = page.locator('[data-testid="mobile-topbar-more-trigger"]');
-          if (await moreBtn.isVisible().catch(() => false)) {
-            await moreBtn.click();
-            const themeBtn = page.locator(
-              theme === "dark" ? '[data-testid="mobile-more-theme-dark"]' : '[data-testid="mobile-more-theme"]',
-            );
-            if (await themeBtn.isVisible().catch(() => false)) {
-              await themeBtn.click();
-              await page.waitForTimeout(250);
-            } else {
-              await page.keyboard.press("Escape");
-            }
+          await moreBtn.waitFor({ state: "visible", timeout: 10_000 });
+          await moreBtn.click();
+
+          const themeBtn = page.locator(
+            theme === "dark" ? '[data-testid="mobile-more-theme-dark"]' : '[data-testid="mobile-more-theme"]',
+          );
+          await themeBtn.waitFor({ state: "visible", timeout: 8_000 });
+          await themeBtn.click();
+          await page.waitForFunction(
+            (expected) => document.querySelector(".interview-app")?.getAttribute("data-interview-theme") === expected,
+            theme,
+            { timeout: 8_000 },
+          );
+          const moreSheet = page.locator('[data-testid="mobile-topbar-more-sheet"]');
+          if (await moreSheet.isVisible().catch(() => false)) {
+            await page.keyboard.press("Escape");
+            await moreSheet.waitFor({ state: "hidden", timeout: 5_000 }).catch(() => {});
           }
 
           for (const r of VIEWPORT_ROUTES) {
             await page.goto(`${env.baseUrl}${r.path}`, { waitUntil: "networkidle" });
-            await page.waitForTimeout(350);
+            await page.waitForFunction(
+              ({ target, expected }) => {
+                if (target === "dev") {
+                  return document.querySelector('[data-testid="dev-telemetry-page"]')?.getAttribute("data-dev-theme") === expected;
+                }
+                return document.querySelector(".interview-app")?.getAttribute("data-interview-theme") === expected;
+              },
+              { target: r.themeTarget, expected: theme },
+              { timeout: 10_000 },
+            );
             const label = `mobile-390-${theme}-${r.key}`;
+            await assertRouteTheme(page, r, theme, label);
             await assertNoHorizontalOverflow(page, label);
             await assertNoBrokenMedia(page, label);
             await saveAuditScreenshot(page, screenshotDir, `audit_${label}.png`);

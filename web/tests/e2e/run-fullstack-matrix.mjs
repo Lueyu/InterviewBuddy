@@ -21,6 +21,9 @@ const WEB_ROOT = path.resolve(__dirname, "..", "..");
 const REPO_ROOT = path.resolve(WEB_ROOT, "..");
 const DIST_DIR = path.join(WEB_ROOT, "dist");
 const HARNESS_SCRIPT = path.join(REPO_ROOT, "server", "scripts", "e2e_fullstack_server.py");
+const LOG_TAIL_MAX = 16_384;
+const ALLOWED_DB_SCHEMES = new Set(["postgresql:", "postgresql+asyncpg:"]);
+const ALLOWED_DB_HOSTS = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
 
 const ALL_JOURNEYS = [
   { id: "01", name: "01-auth-and-role-isolation", run: runJourney01 },
@@ -33,12 +36,51 @@ const ALL_JOURNEYS = [
   { id: "08", name: "08-developer-observatory-rsi-and-viewport-matrix", run: runJourney08 },
 ];
 
+function appendTail(buf, chunk, maxLen = LOG_TAIL_MAX) {
+  const next = buf + chunk;
+  return next.length > maxLen ? next.slice(next.length - maxLen) : next;
+}
+
+function detectPythonBin() {
+  if (process.env.E2E_PYTHON_BIN) return process.env.E2E_PYTHON_BIN;
+  const venvWin = path.join(REPO_ROOT, "server", ".venv", "Scripts", "python.exe");
+  if (fs.existsSync(venvWin)) return venvWin;
+  const venvPosix = path.join(REPO_ROOT, "server", ".venv", "bin", "python");
+  if (fs.existsSync(venvPosix)) return venvPosix;
+  for (const candidate of ["python3", "python"]) {
+    const probe = spawnSync(candidate, ["--version"], { encoding: "utf8" });
+    if (probe.status === 0) return candidate;
+  }
+  return "python";
+}
+
+function validateE2eDatabaseUrl(rawUrl) {
+  let parsed;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    throw new Error(`Invalid INTERVIEWBUDDY_E2E_DATABASE_URL: ${rawUrl}`);
+  }
+  if (!ALLOWED_DB_SCHEMES.has(parsed.protocol)) {
+    throw new Error(`Refusing E2E DB with unsupported scheme ${parsed.protocol} (must be postgresql or postgresql+asyncpg)`);
+  }
+  const host = (parsed.hostname || "").toLowerCase();
+  if (!ALLOWED_DB_HOSTS.has(host)) {
+    throw new Error(`Refusing E2E DB on non-loopback host ${host} (allowed: 127.0.0.1, localhost, ::1)`);
+  }
+  const dbName = parsed.pathname.replace(/^\/+/, "");
+  if (dbName.includes("/") || dbName.length <= 5 || !dbName.endsWith("_test")) {
+    throw new Error(`Refusing E2E DB with invalid database name ${JSON.stringify(dbName)} (must end with non-empty *_test)`);
+  }
+  return parsed;
+}
+
 function parseArgs(argv) {
   const opts = {
     databaseUrl: process.env.INTERVIEWBUDDY_E2E_DATABASE_URL || "",
     screenshotDir: process.env.E2E_SCREENSHOT_DIR || "",
     journeys: null,
-    pythonBin: process.env.E2E_PYTHON_BIN || "python",
+    pythonBin: detectPythonBin(),
     failFast: false,
   };
   for (let i = 0; i < argv.length; i += 1) {
@@ -75,11 +117,11 @@ function pickFreePort() {
   });
 }
 
-function waitForPort(host, port, timeoutMs = 15_000) {
+function waitForPort(host, port, timeoutMs = 20_000) {
   const deadline = Date.now() + timeoutMs;
   return new Promise((resolve, reject) => {
     const attempt = () => {
-      const sock = net.connect({ host, port });
+      const sock = net.createConnection({ host, port });
       sock.once("connect", () => {
         sock.destroy();
         resolve();
@@ -97,15 +139,47 @@ function waitForPort(host, port, timeoutMs = 15_000) {
   });
 }
 
+async function stopEphemeralPostgres(pgProc, pgDir, tmpRoot) {
+  try {
+    spawnSync("pg_ctl", ["-D", pgDir, "-m", "fast", "stop"], { encoding: "utf8", timeout: 8_000 });
+  } catch {
+    /* fallback to SIGTERM below */
+  }
+  if (pgProc && pgProc.exitCode === null) {
+    try {
+      pgProc.kill("SIGTERM");
+    } catch {
+      /* ignore */
+    }
+    await new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        try {
+          pgProc.kill("SIGKILL");
+        } catch {
+          /* ignore */
+        }
+        resolve();
+      }, 5000);
+      pgProc.once("exit", () => {
+        clearTimeout(timer);
+        resolve();
+      });
+    });
+  }
+  fs.rmSync(tmpRoot, { recursive: true, force: true });
+}
+
 async function prepareDatabase(opts) {
   const dbName = `interviewbuddy_e2e_${Date.now()}_${crypto.randomBytes(3).toString("hex")}_test`;
   if (opts.databaseUrl) {
-    // Parse existing Postgres cluster URL and create a fresh isolated *_test database
+    validateE2eDatabaseUrl(opts.databaseUrl);
     const parsed = new URL(opts.databaseUrl.replace("postgresql+asyncpg://", "postgresql://"));
     const adminUrl = new URL(parsed.toString());
     adminUrl.pathname = "/postgres";
     const freshUrl = new URL(parsed.toString());
     freshUrl.pathname = `/${dbName}`;
+    const asyncpgUrl = freshUrl.toString().replace(/^postgresql:\/\//, "postgresql+asyncpg://");
+    validateE2eDatabaseUrl(asyncpgUrl);
 
     const createRes = spawnSync(
       opts.pythonBin,
@@ -127,7 +201,6 @@ asyncio.run(main())`,
     if (createRes.status !== 0) {
       throw new Error(`Failed to create isolated E2E DB ${dbName}: ${createRes.stderr || createRes.stdout}`);
     }
-    const asyncpgUrl = freshUrl.toString().replace(/^postgresql:\/\//, "postgresql+asyncpg://");
     return {
       databaseUrl: asyncpgUrl,
       async cleanup() {
@@ -153,7 +226,7 @@ asyncio.run(main())`,
     };
   }
 
-  // Standalone ephemeral PostgreSQL cluster (auto-init + auto-cleanup)
+  // Standalone ephemeral PostgreSQL cluster (auto-init + bounded pipe drain + auto-cleanup)
   const port = await pickFreePort();
   const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "ib-e2e-pg-"));
   const pgDir = path.join(tmpRoot, "data");
@@ -172,17 +245,26 @@ asyncio.run(main())`,
     throw new Error(`initdb failed (set INTERVIEWBUDDY_E2E_DATABASE_URL to use an existing PG18): ${initRes.stderr}`);
   }
 
+  let pgOut = "";
+  let pgErr = "";
   const pgProc = spawn("postgres", ["-D", pgDir, "-p", String(port), "-h", "127.0.0.1"], {
     stdio: ["ignore", "pipe", "pipe"],
   });
-  await waitForPort("127.0.0.1", port, 20_000);
+  pgProc.stdout.on("data", (chunk) => {
+    pgOut = appendTail(pgOut, chunk.toString("utf8"));
+  });
+  pgProc.stderr.on("data", (chunk) => {
+    pgErr = appendTail(pgErr, chunk.toString("utf8"));
+  });
 
-  const adminUrl = `postgresql://e2e_admin:${pgPass}@127.0.0.1:${port}/postgres`;
-  const createRes = spawnSync(
-    opts.pythonBin,
-    [
-      "-c",
-      `import asyncio, asyncpg, sys
+  try {
+    await waitForPort("127.0.0.1", port, 20_000);
+    const adminUrl = `postgresql://e2e_admin:${pgPass}@127.0.0.1:${port}/postgres`;
+    const createRes = spawnSync(
+      opts.pythonBin,
+      [
+        "-c",
+        `import asyncio, asyncpg, sys
 async def main():
     c = await asyncpg.connect(sys.argv[1])
     try:
@@ -190,32 +272,25 @@ async def main():
     finally:
         await c.close()
 asyncio.run(main())`,
-      adminUrl,
-      dbName,
-    ],
-    { encoding: "utf8" },
-  );
-  if (createRes.status !== 0) {
-    pgProc.kill("SIGTERM");
-    fs.rmSync(tmpRoot, { recursive: true, force: true });
-    throw new Error(`Failed creating ephemeral E2E database: ${createRes.stderr}`);
+        adminUrl,
+        dbName,
+      ],
+      { encoding: "utf8" },
+    );
+    if (createRes.status !== 0) {
+      throw new Error(`Failed creating ephemeral E2E database: ${createRes.stderr}\nPG_STDERR:\n${pgErr}`);
+    }
+  } catch (err) {
+    await stopEphemeralPostgres(pgProc, pgDir, tmpRoot);
+    throw new Error(`${err instanceof Error ? err.message : String(err)}\nPG_OUT:\n${pgOut}\nPG_ERR:\n${pgErr}`);
   }
 
+  const databaseUrl = `postgresql+asyncpg://e2e_admin:${pgPass}@127.0.0.1:${port}/${dbName}`;
+  validateE2eDatabaseUrl(databaseUrl);
   return {
-    databaseUrl: `postgresql+asyncpg://e2e_admin:${pgPass}@127.0.0.1:${port}/${dbName}`,
+    databaseUrl,
     async cleanup() {
-      pgProc.kill("SIGTERM");
-      await new Promise((resolve) => {
-        const timer = setTimeout(() => {
-          pgProc.kill("SIGKILL");
-          resolve();
-        }, 5000);
-        pgProc.once("exit", () => {
-          clearTimeout(timer);
-          resolve();
-        });
-      });
-      fs.rmSync(tmpRoot, { recursive: true, force: true });
+      await stopEphemeralPostgres(pgProc, pgDir, tmpRoot);
     },
   };
 }
@@ -244,19 +319,25 @@ function startFullstackServer(pythonBin, databaseUrl, staticDir) {
     }, 60_000);
 
     child.stderr.on("data", (chunk) => {
-      stderrBuf += chunk.toString("utf8");
+      stderrBuf = appendTail(stderrBuf, chunk.toString("utf8"));
     });
 
     child.stdout.on("data", (chunk) => {
-      stdoutBuf += chunk.toString("utf8");
+      const text = chunk.toString("utf8");
+      if (settled) {
+        stdoutBuf = appendTail(stdoutBuf, text);
+        return;
+      }
+      stdoutBuf += text;
       const markerIdx = stdoutBuf.indexOf("E2E_READY ");
-      if (!settled && markerIdx !== -1) {
+      if (markerIdx !== -1) {
         const nl = stdoutBuf.indexOf("\n", markerIdx);
         if (nl !== -1) {
           settled = true;
           clearTimeout(timer);
           try {
             const payload = JSON.parse(stdoutBuf.slice(markerIdx + 10, nl).trim());
+            stdoutBuf = appendTail("", stdoutBuf.slice(nl + 1));
             resolve({
               env: payload,
               getStderr: () => stderrBuf,
@@ -285,6 +366,8 @@ function startFullstackServer(pythonBin, databaseUrl, staticDir) {
             reject(err);
           }
         }
+      } else if (stdoutBuf.length > LOG_TAIL_MAX * 2) {
+        stdoutBuf = appendTail("", stdoutBuf);
       }
     });
 
@@ -315,7 +398,7 @@ async function main() {
     throw new Error(`No journeys matched --journey=${opts.journeys?.join(",")}`);
   }
 
-  console.log(`[E2E] Preparing isolated PostgreSQL 18 database...`);
+  console.log(`[E2E] Preparing isolated PostgreSQL 18 database (python=${opts.pythonBin})...`);
   const dbHandle = await prepareDatabase(opts);
   let srvHandle = null;
   let browser = null;

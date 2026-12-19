@@ -51,7 +51,7 @@ export async function runJourney04({ browser, env, screenshotDir }) {
 
     await runFlow(
       flows,
-      "J4.1 Navigate Library 4-pillar Bento Hub and enter Materials (docs/notes/jds tabs)",
+      "J4.1 Navigate Library 4-pillar Bento Hub, wait for hydrated counts, and enter Materials",
       async () => {
         await page.locator('[data-testid="hub-nav-library"]').click();
         await page.locator('[data-testid="library-bento-home"]').waitFor({ state: "visible", timeout: 10_000 });
@@ -59,6 +59,18 @@ export async function runJourney04({ browser, env, screenshotDir }) {
         await page.locator('[data-testid="bento-card-questions"]').waitFor({ state: "visible", timeout: 8_000 });
         await page.locator('[data-testid="bento-card-memory"]').waitFor({ state: "visible", timeout: 8_000 });
         await page.locator('[data-testid="bento-card-podcasts"]').waitFor({ state: "visible", timeout: 8_000 });
+
+        // Wait for Bento Hub summary counts to hydrate before screenshotting
+        await page.waitForFunction(
+          () => {
+            const pill = document.querySelector('[data-testid="bento-rag-ready-pill"]')?.textContent || "";
+            const qCard = document.querySelector('[data-testid="bento-card-questions"]')?.textContent || "";
+            const readyMatch = pill.match(/(\d+)\s*份/);
+            const readyCount = readyMatch ? Number(readyMatch[1]) : 0;
+            return readyCount > 0 && !pill.includes("0 份就绪") && !qCard.includes("- 题");
+          },
+          { timeout: 15_000 },
+        );
         await saveAuditScreenshot(page, screenshotDir, "j04_library_bento_hub.png");
 
         // Click into Materials via Bento card
@@ -73,29 +85,43 @@ export async function runJourney04({ browser, env, screenshotDir }) {
 
     await runFlow(
       flows,
-      "J4.2 Upload real .md study material via <input type='file'> and verify ingest & persistence",
+      "J4.2 Upload real .md study material via <input type='file'> and verify READY ingest & persistence",
       async () => {
         const fileInput = page.locator('.cp-kb-panel input[type="file"]').first();
         await fileInput.setInputFiles(mdFile);
 
-        await page.waitForFunction(
-          () => (document.querySelector(".cp-kb-panel")?.textContent || "").includes("e2e-hybrid-rag-guide"),
-          { timeout: 20_000 },
-        );
-        // Wait briefly for READY status or reload to verify DB persistence
+        // Wait strictly for real READY status or open-doc button (never accept generic category label!)
         await page.waitForFunction(
           () => {
-            const text = document.querySelector(".cp-kb-panel")?.textContent || "";
-            return text.includes("e2e-hybrid-rag-guide") && (text.includes("准备就绪") || text.includes("技术笔记"));
+            const panel = document.querySelector(".cp-kb-panel");
+            if (!panel) return false;
+            const text = panel.textContent || "";
+            const hasDoc = text.includes("e2e-hybrid-rag-guide");
+            const isReady = text.includes("准备就绪") || Boolean(panel.querySelector('[data-testid^="kb-open-doc-"]'));
+            return hasDoc && isReady;
           },
-          { timeout: 20_000 },
+          { timeout: 25_000 },
+        );
+        assert.equal(
+          await page.locator(".cp-kb-panel .is-failed").count(),
+          0,
+          "Uploaded .md document must not render .is-failed ingest status",
         );
 
         await page.reload({ waitUntil: "networkidle" });
         await page.waitForFunction(
-          () => (document.querySelector(".cp-kb-panel")?.textContent || "").includes("e2e-hybrid-rag-guide"),
+          () => {
+            const panel = document.querySelector(".cp-kb-panel");
+            if (!panel) return false;
+            const text = panel.textContent || "";
+            return (
+              text.includes("e2e-hybrid-rag-guide") &&
+              (text.includes("准备就绪") || Boolean(panel.querySelector('[data-testid^="kb-open-doc-"]')))
+            );
+          },
           { timeout: 15_000 },
         );
+        assert.equal(await page.locator(".cp-kb-panel .is-failed").count(), 0);
       },
       { page, screenshotDir },
     );
@@ -125,7 +151,7 @@ export async function runJourney04({ browser, env, screenshotDir }) {
 
     await runFlow(
       flows,
-      "J4.4 Open Wrong Book, apply filters & assert zero raw internal enums",
+      "J4.4 Open Wrong Book, verify filter transitions & assert zero raw internal enums",
       async () => {
         await page.goto(`${env.baseUrl}/library/questions`, { waitUntil: "networkidle" });
         await page.locator('[data-testid="questions-tab-wrong"]').click();
@@ -145,11 +171,25 @@ export async function runJourney04({ browser, env, screenshotDir }) {
           );
         }
 
-        // Toggle filter to resolved and back to unresolved
+        // Toggle filter to resolved and strictly assert unresolved seeded items disappear
         await wbPanel.locator('[data-testid="wrong-book-filter-resolved"]').click();
-        await page.waitForTimeout(300);
+        await page.waitForFunction(
+          () => {
+            const panel = document.querySelector('[data-testid="wrong-book-panel"]');
+            return Boolean(panel && !(panel.textContent || "").includes("Hybrid RAG"));
+          },
+          { timeout: 10_000 },
+        );
+
+        // Toggle back to unresolved and verify items return
         await wbPanel.locator('[data-testid="wrong-book-filter-unresolved"]').click();
-        await wbPanel.locator('[data-testid="wrong-book-list"]').waitFor({ state: "visible", timeout: 8_000 });
+        await page.waitForFunction(
+          () => {
+            const panel = document.querySelector('[data-testid="wrong-book-panel"]');
+            return Boolean(panel && (panel.textContent || "").includes("Hybrid RAG"));
+          },
+          { timeout: 10_000 },
+        );
         await saveAuditScreenshot(page, screenshotDir, "j04_wrong_book.png");
       },
       { page, screenshotDir },

@@ -6,6 +6,18 @@ import {
   saveAuditScreenshot,
 } from "../helpers/fullstack-helpers.mjs";
 
+async function readQuestionPosition(page) {
+  return page.evaluate(() => {
+    const activeStep = document.querySelector('[aria-current="step"]');
+    const stepLabel = activeStep?.getAttribute("aria-label") || activeStep?.textContent || "";
+    const bodyMatch = (document.body?.textContent || "").match(/第\s*(\d+)\s*\/\s*(\d+)\s*题|Q(\d+)\s*\/\s*(\d+)/);
+    return {
+      stepLabel: stepLabel.trim(),
+      counter: bodyMatch ? bodyMatch[0] : "",
+    };
+  });
+}
+
 export async function runJourney05({ browser, env, screenshotDir }) {
   const flows = [];
   const context = await browser.newContext({
@@ -29,28 +41,34 @@ export async function runJourney05({ browser, env, screenshotDir }) {
         await page.locator('[data-testid="hub-nav-exam"]').click();
         await page.locator('[data-testid="hub-exam-stage"]').waitFor({ state: "visible", timeout: 10_000 });
 
-        // Select 15m duration pill via real click
+        // Explicitly require 15m duration pill to be visible and clickable
         const pill15 = page.locator('[data-testid="exam-duration-pills"] button', { hasText: "15m" }).first();
-        if (await pill15.isVisible().catch(() => false)) {
-          await pill15.click();
-        }
+        await pill15.waitFor({ state: "visible", timeout: 8_000 });
+        await pill15.click();
 
         const startBtn = page.locator("button.ib-v32-exam-submit-btn");
         await startBtn.waitFor({ state: "visible", timeout: 10_000 });
         await startBtn.click();
 
-        // Wait for live exam generation + redirect into /exam/:attemptId (or clicking open button if inline task card appears)
+        // Wait for live exam generation + redirect into /exam/:attemptId
         const deadline = Date.now() + 45_000;
         while (Date.now() < deadline) {
           if (/\/exam\/\d+$/.test(new URL(page.url()).pathname)) break;
-          const openPaperBtn = page.locator('a[href^="/exam/"], button:has-text("进入考场"), button:has-text("开始作答")').first();
+          const openPaperBtn = page
+            .locator('a[href^="/exam/"], button:has-text("进入考场"), button:has-text("开始作答")')
+            .first();
           if (await openPaperBtn.isVisible().catch(() => false)) {
             await openPaperBtn.click();
           }
-          await page.waitForTimeout(400);
+          await page.waitForTimeout(300);
         }
         examUrl = page.url();
         assert.match(examUrl, /\/exam\/\d+$/, `Expected navigation to /exam/:id, got ${examUrl}`);
+        // Wait for question runner UI to mount
+        await page.locator('[aria-current="step"], button:has-text("下一题"), button:has-text("交卷")').first().waitFor({
+          state: "visible",
+          timeout: 15_000,
+        });
       },
       { page, screenshotDir },
     );
@@ -64,7 +82,7 @@ export async function runJourney05({ browser, env, screenshotDir }) {
 
         while (safetySteps < 15) {
           safetySteps += 1;
-          await page.waitForTimeout(250);
+          const posBefore = await readQuestionPosition(page);
 
           // 1. Code question: CodeMirror editor inside [data-testid="exam-code-mini-ide"]
           const codeIde = page.locator('[data-testid="exam-code-mini-ide"]');
@@ -73,7 +91,7 @@ export async function runJourney05({ browser, env, screenshotDir }) {
             const cmContent = codeIde.locator(".cm-content").first();
             await cmContent.waitFor({ state: "visible", timeout: 10_000 });
             await cmContent.click();
-            await page.keyboard.press("Control+End");
+            await page.keyboard.press("ControlOrMeta+End");
             await page.keyboard.type(
               "\n    for rank, doc_id in enumerate(bm25_ids, 1):\n        scores[doc_id] = scores.get(doc_id, 0.0) + 1.0 / (k + rank)\n    for rank, doc_id in enumerate(dense_ids, 1):\n        scores[doc_id] = scores.get(doc_id, 0.0) + 1.0 / (k + rank)\n    return sorted(scores, key=scores.get, reverse=True)\n",
               { delay: 2 },
@@ -104,10 +122,24 @@ export async function runJourney05({ browser, env, screenshotDir }) {
             }
           }
 
-          // Check Next vs Submit button
+          // Check Next vs Submit button; wait deterministically for question counter advance
           const nextBtn = page.locator('button:has-text("下一题")').first();
           if (await nextBtn.isVisible().catch(() => false)) {
             await nextBtn.click();
+            await page.waitForFunction(
+              (prev) => {
+                const activeStep = document.querySelector('[aria-current="step"]');
+                const stepLabel = (activeStep?.getAttribute("aria-label") || activeStep?.textContent || "").trim();
+                const m = (document.body?.textContent || "").match(/第\s*(\d+)\s*\/\s*(\d+)\s*题|Q(\d+)\s*\/\s*(\d+)/);
+                const counter = m ? m[0] : "";
+                return (
+                  (Boolean(prev.counter) && counter !== prev.counter) ||
+                  (Boolean(prev.stepLabel) && stepLabel !== prev.stepLabel)
+                );
+              },
+              posBefore,
+              { timeout: 8_000 },
+            );
             continue;
           }
           const submitBtn = page.locator('button:has-text("交卷并生成报告"), button:has-text("交卷")').first();
@@ -123,7 +155,7 @@ export async function runJourney05({ browser, env, screenshotDir }) {
         await confirmBtn.waitFor({ state: "visible", timeout: 8_000 });
         await confirmBtn.click();
 
-        // Wait for report route & real backend worker grading to complete!
+        // Wait for report route & real backend worker grading to complete
         await page.waitForURL(/\/exam\/\d+\/report/, { timeout: 25_000 });
         reportUrl = page.url();
       },
@@ -132,7 +164,7 @@ export async function runJourney05({ browser, env, screenshotDir }) {
 
     await runFlow(
       flows,
-      "J5.3 Verify real graded ExamReport, DOMPurify XSS sanitization & reload persistence",
+      "J5.3 Verify real graded ExamReport, strict CSP, DOMPurify XSS sanitization & reload persistence",
       async () => {
         // Wait until scoring reaches COMPLETED (all questions graded, score & reference available)
         await page.waitForFunction(
@@ -192,7 +224,12 @@ export async function runJourney05({ browser, env, screenshotDir }) {
         await page.locator('[data-testid^="review-question-card-"]').first().waitFor({ state: "visible", timeout: 15_000 });
         assert.equal(page.url(), reportUrl, "Report URL should persist cleanly on reload");
 
-        // Also open the seeded historical completed exam containing raw unescaped XSS probe in DB answer_html
+        // Enforce STRICT CSP (0 violations of any kind) BEFORE opening the intentional raw-HTML XSS probe
+        await telemetry.assertClean("J5.1-J5.3 live exam & report strict CSP", {
+          allowCspAttrProbe: false,
+        });
+
+        // Open seeded historical completed exam containing raw unescaped XSS probe in DB answer_html
         // to prove in-browser DOMPurify strips <script>, <img onerror>, javascript:, and .evil-injected
         await page.goto(`${env.baseUrl}/exam/${env.seeded.wrongExamId}/report`, { waitUntil: "networkidle" });
         const xssCard = page.locator('[data-testid="review-question-card-2"]');
@@ -225,7 +262,7 @@ export async function runJourney05({ browser, env, screenshotDir }) {
         assert.equal(domPurifyAudit.imgs, 0, "DOMPurify must strip <img onerror>");
         assert.equal(domPurifyAudit.jsLinks, 0, "DOMPurify must strip javascript: links");
 
-        await telemetry.assertClean("J5 timed exam, CodeEditor & ExamReport", {
+        await telemetry.assertClean("J5.3 seeded XSS DOMPurify probe", {
           allowCspAttrProbe: true,
         });
       },

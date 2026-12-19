@@ -25,12 +25,14 @@ export async function runJourney01({ browser, env, screenshotDir }) {
       async () => {
         const welcomeResp = await page.goto(`${env.baseUrl}/welcome`, { waitUntil: "networkidle" });
         assertH5SecurityHeaders(welcomeResp, "GET /welcome");
+        assert.equal(new URL(page.url()).pathname, "/welcome", `Expected /welcome route, got ${page.url()}`);
         await page.locator("main, h1").first().waitFor({ state: "visible", timeout: 10_000 });
         await assertNoHorizontalOverflow(page, "/welcome desktop");
         await assertNoBrokenMedia(page, "/welcome desktop");
 
         const docsResp = await page.goto(`${env.baseUrl}/docs`, { waitUntil: "networkidle" });
         assertH5SecurityHeaders(docsResp, "GET /docs");
+        assert.equal(new URL(page.url()).pathname, "/docs", `Expected /docs route, got ${page.url()}`);
         await page.locator("h1, article, main").first().waitFor({ state: "visible", timeout: 10_000 });
         await assertNoHorizontalOverflow(page, "/docs desktop");
         await assertNoBrokenMedia(page, "/docs desktop");
@@ -45,9 +47,14 @@ export async function runJourney01({ browser, env, screenshotDir }) {
       async () => {
         await page.setViewportSize({ width: 390, height: 844 });
         await page.goto(`${env.baseUrl}/welcome`, { waitUntil: "networkidle" });
+        assert.equal(new URL(page.url()).pathname, "/welcome", `Expected /welcome mobile route, got ${page.url()}`);
         await assertNoHorizontalOverflow(page, "/welcome mobile");
+        await assertNoBrokenMedia(page, "/welcome mobile");
+
         await page.goto(`${env.baseUrl}/docs`, { waitUntil: "networkidle" });
+        assert.equal(new URL(page.url()).pathname, "/docs", `Expected /docs mobile route, got ${page.url()}`);
         await assertNoHorizontalOverflow(page, "/docs mobile");
+        await assertNoBrokenMedia(page, "/docs mobile");
         await telemetry.assertClean("J1.2 public mobile");
         await page.setViewportSize({ width: 1440, height: 900 });
       },
@@ -83,10 +90,12 @@ export async function runJourney01({ browser, env, screenshotDir }) {
         telemetry.clear();
         await telemetry.clearCsp();
         await loginViaUi(page, env.baseUrl, env.accounts.standard);
-        await page.waitForTimeout(800);
+        await page.locator('[data-testid="hub-nav-chat"]').waitFor({ state: "visible", timeout: 10_000 });
 
         // Zero privileged nav links for standard user
-        const devLinkCount = await page.locator('a[href*="/dev/telemetry"], a[href*="/observatory"], a[href*="/ops"], [data-testid="owner-dev-telemetry-link"]').count();
+        const devLinkCount = await page
+          .locator('a[href*="/dev/telemetry"], a[href*="/observatory"], a[href*="/ops"], [data-testid="owner-dev-telemetry-link"]')
+          .count();
         assert.equal(devLinkCount, 0, `Standard user must see 0 developer/ops links, found ${devLinkCount}`);
 
         // Zero background 403 or privileged probes on mount
@@ -100,26 +109,18 @@ export async function runJourney01({ browser, env, screenshotDir }) {
         );
         await telemetry.assertClean("J1.4 standard login mount");
 
-        // Direct navigation to /dev/telemetry must be blocked/redirected away
-        await page.goto(`${env.baseUrl}/dev/telemetry`, { waitUntil: "networkidle" });
-        await page.waitForTimeout(500);
-        assert.ok(
-          !new URL(page.url()).pathname.startsWith("/dev/telemetry"),
-          `Standard user must be blocked from /dev/telemetry, stayed at ${page.url()}`,
-        );
+        // Direct navigation to /dev/telemetry must be blocked/redirected away deterministically
+        await page.goto(`${env.baseUrl}/dev/telemetry`, { waitUntil: "domcontentloaded" });
+        await page.waitForURL((u) => !u.pathname.startsWith("/dev/telemetry"), { timeout: 10_000 });
         assert.equal(
           await page.locator('[data-testid="dev-telemetry-page"]').count(),
           0,
           "DevTelemetryPage must never render for standard user",
         );
 
-        // Direct navigation to /observatory must also be cleanly blocked/redirected
-        await page.goto(`${env.baseUrl}/observatory`, { waitUntil: "networkidle" });
-        await page.waitForTimeout(400);
-        assert.ok(
-          !new URL(page.url()).pathname.startsWith("/observatory"),
-          `Standard user must be redirected away from /observatory, stayed at ${page.url()}`,
-        );
+        // Direct navigation to /observatory must also be cleanly redirected away
+        await page.goto(`${env.baseUrl}/observatory`, { waitUntil: "domcontentloaded" });
+        await page.waitForURL((u) => !u.pathname.startsWith("/observatory"), { timeout: 10_000 });
 
         // Verify zero 403s or console errors across blocked route redirects
         await telemetry.assertClean("J1.4 standard blocked routes");
@@ -132,14 +133,14 @@ export async function runJourney01({ browser, env, screenshotDir }) {
       { page, screenshotDir },
     );
 
-    await runFlow(
-      flows,
-      "J1.5 Real account registration flow (2-step standard signup + recovery ceremony)",
-      async () => {
-        const regCtx = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: "zh-CN" });
-        const regPage = await regCtx.newPage();
-        const regTel = await attachPageTelemetry(regPage);
-        try {
+    const regCtx = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: "zh-CN" });
+    const regPage = await regCtx.newPage();
+    const regTel = await attachPageTelemetry(regPage);
+    try {
+      await runFlow(
+        flows,
+        "J1.5 Real account registration flow (2-step standard signup + recovery ceremony + workspace handoff)",
+        async () => {
           const uname = `e2e_reg_${Date.now().toString(36).slice(-5)}`;
           await regPage.goto(`${env.baseUrl}/register`, { waitUntil: "networkidle" });
           await regPage.locator('[data-testid="cp-register-step-1"]').waitFor({ state: "visible", timeout: 10_000 });
@@ -153,21 +154,38 @@ export async function runJourney01({ browser, env, screenshotDir }) {
           await pwdInputs.nth(1).fill("RegPass123!@#");
           await regPage.locator('form button[type="submit"]').first().click();
 
-          // Recovery ceremony or onboarding/chat
-          await regPage.waitForFunction(
-            () => {
-              const txt = document.body.textContent || "";
-              return /恢复码|Recovery|工作区|就绪向导|伴学对话/i.test(txt);
-            },
-            { timeout: 15_000 },
-          );
+          // Explicitly wait for the post-registration RecoveryCeremony component
+          const ceremony = regPage.locator('[data-testid="cp-recovery-ceremony"]');
+          await ceremony.waitFor({ state: "visible", timeout: 15_000 });
+
+          const chunks = ceremony.locator(".cp-auth-recovery-chunk");
+          await chunks.first().waitFor({ state: "visible", timeout: 8_000 });
+          const chunkTexts = (await chunks.allTextContents()).map((s) => s.trim()).filter(Boolean);
+          assert.ok(chunkTexts.length >= 4, `Expected >= 4 recovery code chunks, got ${JSON.stringify(chunkTexts)}`);
+
+          // Primary CTA stays disabled until confirmation checkbox is checked
+          const continueBtn = ceremony.locator("button.cp-auth-primary-btn");
+          assert.equal(await continueBtn.isDisabled(), true, "Recovery continue CTA must be disabled before confirmation");
+
+          await ceremony.locator("label.cp-auth-checkbox-label").click();
+          assert.equal(await continueBtn.isDisabled(), false, "Recovery continue CTA must enable after confirmation");
+          await continueBtn.click();
+
+          // Verify transition into authenticated onboarding / workspace
+          await regPage.waitForURL((u) => !u.pathname.startsWith("/register") && !u.pathname.startsWith("/login"), {
+            timeout: 15_000,
+          });
+          await regPage
+            .locator('[data-testid="hub-nav-chat"], [data-testid="onboarding-wizard"], textarea.ia-composer-input, h1, h2')
+            .first()
+            .waitFor({ state: "visible", timeout: 15_000 });
           await regTel.assertClean("J1.5 registration");
-        } finally {
-          await regCtx.close();
-        }
-      },
-      { page, screenshotDir },
-    );
+        },
+        { page: regPage, screenshotDir },
+      );
+    } finally {
+      await regCtx.close();
+    }
 
     return { journey: "01-auth-and-role-isolation", ok: true, flows };
   } finally {

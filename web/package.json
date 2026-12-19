@@ -29,6 +29,11 @@
       "src/**/*.{ts,tsx}",
       "scripts/**/*.mjs",
       "tests/**/*.mjs"
+    ],
+    "ignoreBinaries": [
+      "initdb",
+      "postgres",
+      "pg_ctl"
     ]
   },
   "dependencies": {

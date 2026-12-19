@@ -117,6 +117,23 @@ export async function runJourney07({ browser, env, screenshotDir }) {
         const raw = fs.readFileSync(filePath, "utf8");
         const parsed = JSON.parse(raw);
         assert.ok(parsed && typeof parsed === "object", "Exported workspace backup is not valid JSON object");
+        assert.equal(
+          parsed.workspace?.slug,
+          "personal",
+          `Expected exported workspace.slug === "personal", got ${JSON.stringify(parsed.workspace)}`,
+        );
+        assert.ok(
+          typeof parsed.exported_at === "string" && parsed.exported_at.length > 0,
+          "Expected non-empty exported_at timestamp",
+        );
+        assert.ok(
+          Array.isArray(parsed.memory) && parsed.memory.length >= 2,
+          `Expected exported memory array with >= 2 items, got ${Array.isArray(parsed.memory) ? parsed.memory.length : typeof parsed.memory}`,
+        );
+        assert.ok(
+          Array.isArray(parsed.exams) && parsed.exams.length >= 1,
+          `Expected exported exams array with >= 1 item, got ${Array.isArray(parsed.exams) ? parsed.exams.length : typeof parsed.exams}`,
+        );
 
         await telemetry.assertClean("J7 settings, RAG focus, cloud policy & JSON export");
       },

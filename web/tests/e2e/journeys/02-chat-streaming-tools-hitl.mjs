@@ -26,10 +26,10 @@ export async function runJourney02({ browser, env, screenshotDir }) {
       flows,
       "J2.1 Create new chat session + real SSE progressive streaming + real ReAct tool call + XSS safety",
       async () => {
-        // Click into fresh /chat (new chat button or nav)
-        const newChatBtn = page.locator('button:has-text("新对话"), a[href="/chat"]:has-text("新对话"), [data-testid="hub-nav-chat"]').first();
+        const newChatBtn = page
+          .locator('button:has-text("新对话"), a[href="/chat"]:has-text("新对话"), [data-testid="hub-nav-chat"]')
+          .first();
         await newChatBtn.click();
-        await page.waitForTimeout(300);
 
         const composer = page.locator("textarea.ia-composer-input");
         await composer.waitFor({ state: "visible", timeout: 15_000 });
@@ -52,8 +52,7 @@ export async function runJourney02({ browser, env, screenshotDir }) {
         });
 
         await composer.fill(prompt);
-        const sendBtn = page.locator('button.ia-chat-send[type="submit"]');
-        await sendBtn.click();
+        await page.locator('button.ia-chat-send[type="submit"]').click();
 
         // Wait for progressive first marker before or during completion
         await page.waitForFunction(
@@ -116,7 +115,7 @@ export async function runJourney02({ browser, env, screenshotDir }) {
 
     await runFlow(
       flows,
-      "J2.2 Reload persistence + real feedback thumbs-down & comment submission",
+      "J2.2 Reload persistence + real feedback thumbs-down, reason chip & comment DB persistence",
       async () => {
         await page.reload({ waitUntil: "networkidle" });
         await page.locator(".ia-chat-user").last().waitFor({ state: "visible", timeout: 10_000 });
@@ -126,7 +125,7 @@ export async function runJourney02({ browser, env, screenshotDir }) {
         const assistText = (await page.locator(".ia-chat-assistant .ia-chat-prose").last().textContent()) || "";
         assert.ok(assistText.includes(env.markers.final), "Persisted assistant reply missing final chunk");
 
-        // Submit thumbs-down feedback + reason + comment
+        // Submit thumbs-down feedback + mandatory reason chip + mandatory comment textarea
         const fbBar = page.locator('[data-testid^="msg-feedback-"]').filter({ has: page.locator("button") }).first();
         await fbBar.waitFor({ state: "visible", timeout: 10_000 });
         const downBtn = fbBar
@@ -136,59 +135,124 @@ export async function runJourney02({ browser, env, screenshotDir }) {
 
         const drawer = page.locator('[data-testid^="msg-feedback-drawer-"]').first();
         await drawer.waitFor({ state: "visible", timeout: 8_000 });
-        // Pick a negative reason chip if present
         const reasonBtn = drawer.locator('button:has-text("不准确"), button:has-text("格式问题")').first();
-        if (await reasonBtn.isVisible().catch(() => false)) {
-          await reasonBtn.click();
-        }
+        await reasonBtn.waitFor({ state: "visible", timeout: 5_000 });
+        await reasonBtn.click();
+
         const noteInput = drawer.locator("textarea, input[type='text']").first();
-        if (await noteInput.isVisible().catch(() => false)) {
-          await noteInput.fill("E2E 反馈回归测试：补充 RRF k 值灵敏度分析。");
-        }
+        await noteInput.waitFor({ state: "visible", timeout: 5_000 });
+        await noteInput.fill("E2E 反馈回归测试：补充 RRF k 值灵敏度分析。");
+
         const confirmBtn = drawer.locator('button:has-text("确认提交"), button:has-text("提交"), button[type="submit"]').first();
+        await confirmBtn.waitFor({ state: "visible", timeout: 5_000 });
         await confirmBtn.click();
 
-        await page.locator('[data-testid^="msg-feedback-receipt-"]').first().waitFor({ state: "visible", timeout: 10_000 });
+        const receipt = page.locator('[data-testid^="msg-feedback-receipt-"]').first();
+        await receipt.waitFor({ state: "visible", timeout: 10_000 });
+        const liveReceiptText = (await receipt.textContent()) || "";
+        assert.match(liveReceiptText, /已记录|待改进/, `Unexpected feedback receipt text: ${liveReceiptText}`);
 
-        // Reload and verify feedback persisted in DB
+        // Reload and strictly verify the feedback receipt persisted from PostgreSQL
         await page.reload({ waitUntil: "networkidle" });
-        await page.locator('[data-testid^="msg-feedback-receipt-"], [data-testid^="msg-feedback-"]').first().waitFor({
-          state: "visible",
-          timeout: 10_000,
-        });
+        const reloadedReceipt = page.locator('[data-testid^="msg-feedback-receipt-"]').first();
+        await reloadedReceipt.waitFor({ state: "visible", timeout: 12_000 });
+        const persistedReceiptText = (await reloadedReceipt.textContent()) || "";
+        assert.match(
+          persistedReceiptText,
+          /已记录|待改进/,
+          `Persisted feedback receipt missing expected confirmation: ${persistedReceiptText}`,
+        );
       },
       { page, screenshotDir },
     );
 
     await runFlow(
       flows,
-      "J2.3 Session switch, rename (if UI supports) & delete/archive persistence",
+      "J2.3 Real HITL PolicyDecisionCard T2 approve & reject flows with PostgreSQL reload persistence",
       async () => {
-        // Switch to seeded session in sidebar rail
+        const composer = page.locator("textarea.ia-composer-input");
+        const sendBtn = page.locator('button.ia-chat-send[type="submit"]');
+
+        // 1) Approve flow: real propose_resource_change(kind='note', op='propose') -> T2 PolicyDecisionCard
+        await composer.fill("请把今天总结的 RRF 审批经验整理并提案写入学习笔记 [HITL_APPROVE_NOTE]");
+        await sendBtn.click();
+
+        const approveCard = page
+          .locator('.cp-pdc-card[data-risk-tier="T2"]')
+          .filter({ hasText: env.markers.hitlNoteTitle })
+          .last();
+        await approveCard.waitFor({ state: "visible", timeout: 25_000 });
+        const approveBtn = approveCard.locator("button.cp-hitl-btn--approve");
+        await approveBtn.waitFor({ state: "visible", timeout: 10_000 });
+        await approveBtn.click();
+
+        const approvedResult = approveCard.locator(".cp-pdc-result");
+        await approvedResult.waitFor({ state: "visible", timeout: 12_000 });
+        const approvedText = (await approvedResult.textContent()) || "";
+        assert.match(approvedText, /已保存|已批准执行/, `Expected approved receipt text, got: ${approvedText}`);
+
+        // 2) Reject flow: real propose_resource_change(kind='plan_task', op='create') -> T2 PolicyDecisionCard
+        await composer.fill("请创建一个练习任务用于验证审批驳回流程 [HITL_REJECT_TASK]");
+        await sendBtn.click();
+
+        const rejectCard = page
+          .locator('.cp-pdc-card[data-risk-tier="T2"]')
+          .filter({ hasText: env.markers.hitlTaskTitle })
+          .last();
+        await rejectCard.waitFor({ state: "visible", timeout: 25_000 });
+        const rejectBtn = rejectCard.locator("button.cp-hitl-btn--reject");
+        await rejectBtn.waitFor({ state: "visible", timeout: 10_000 });
+        await rejectBtn.click();
+
+        const rejectedResult = rejectCard.locator(".cp-pdc-result--rejected");
+        await rejectedResult.waitFor({ state: "visible", timeout: 12_000 });
+        assert.match((await rejectedResult.textContent()) || "", /已驳回/);
+
+        await saveAuditScreenshot(page, screenshotDir, "j02_hitl_approve_and_reject.png");
+
+        // 3) Reload and verify both HITL states persisted from DB (no stale PENDING buttons)
+        await page.reload({ waitUntil: "networkidle" });
+        const reloadedApproveCard = page
+          .locator('.cp-pdc-card[data-risk-tier="T2"]')
+          .filter({ hasText: env.markers.hitlNoteTitle })
+          .last();
+        await reloadedApproveCard.locator(".cp-pdc-result").waitFor({ state: "visible", timeout: 12_000 });
+        assert.match((await reloadedApproveCard.locator(".cp-pdc-result").textContent()) || "", /已保存|已批准执行/);
+        assert.equal(await reloadedApproveCard.locator("button.cp-hitl-btn--approve").count(), 0);
+
+        const reloadedRejectCard = page
+          .locator('.cp-pdc-card[data-risk-tier="T2"]')
+          .filter({ hasText: env.markers.hitlTaskTitle })
+          .last();
+        await reloadedRejectCard.locator(".cp-pdc-result--rejected").waitFor({ state: "visible", timeout: 12_000 });
+        assert.match((await reloadedRejectCard.locator(".cp-pdc-result--rejected").textContent()) || "", /已驳回/);
+        assert.equal(await reloadedRejectCard.locator("button.cp-hitl-btn--reject").count(), 0);
+      },
+      { page, screenshotDir },
+    );
+
+    await runFlow(
+      flows,
+      "J2.4 Sidebar session switching & reload persistence",
+      async () => {
         const seededLink = page.locator('aside a[href^="/chat/"]', { hasText: "Hybrid RAG 检索与 RRF 预习" }).first();
         await seededLink.waitFor({ state: "visible", timeout: 10_000 });
         await seededLink.click();
         await page.waitForURL(new RegExp(`/chat/${env.seeded.chatSessionId}$`), { timeout: 10_000 });
         await page.locator(".ia-chat-assistant").first().waitFor({ state: "visible", timeout: 10_000 });
+        const seededAssist = (await page.locator(".ia-chat-assistant").first().textContent()) || "";
+        assert.ok(seededAssist.includes("倒数秩平滑融合"), `Seeded session reply mismatch: ${seededAssist}`);
 
-        // Switch back to our newly created session
-        await page.goto(createdSessionUrl, { waitUntil: "networkidle" });
+        // Switch back via sidebar link to our created session and reload to verify persistence
         const createdId = createdSessionUrl.match(/\/chat\/(\d+)$/)?.[1];
-        assert.ok(createdId, "Missing created session id");
-
-        // Locate sidebar row for created session and look for rename/delete controls
-        const sessionRow = page.locator(`aside a[href="/chat/${createdId}"]`).first().locator("..");
-        await sessionRow.hover();
-        const menuOrDelete = sessionRow.locator('button[aria-label*="删除"], button[aria-label*="归档"], button[aria-label*="更多"], button[title*="删除"]').first();
-        if (await menuOrDelete.isVisible().catch(() => false)) {
-          await menuOrDelete.click();
-          const confirmDel = page.locator('button:has-text("确认删除"), button:has-text("删除"), button:has-text("确认")').last();
-          if (await confirmDel.isVisible().catch(() => false)) {
-            await confirmDel.click();
-            await page.waitForTimeout(500);
-          }
-        }
-        await telemetry.assertClean("J2 chat streaming/tools/feedback/sessions");
+        assert.ok(createdId, `Missing created session id in ${createdSessionUrl}`);
+        const createdLink = page.locator(`aside a[href="/chat/${createdId}"]`).first();
+        await createdLink.waitFor({ state: "visible", timeout: 10_000 });
+        await createdLink.click();
+        await page.waitForURL(new RegExp(`/chat/${createdId}$`), { timeout: 10_000 });
+        await page.reload({ waitUntil: "networkidle" });
+        await page.locator(".ia-chat-assistant .ia-chat-prose").first().waitFor({ state: "visible", timeout: 10_000 });
+        await telemetry.assertClean("J2 chat streaming, tools, feedback, HITL & session switching");
       },
       { page, screenshotDir },
     );

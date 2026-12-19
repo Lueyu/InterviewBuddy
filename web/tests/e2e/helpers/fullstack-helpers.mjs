@@ -198,13 +198,35 @@ export async function assertNoBrokenMedia(page, label) {
     }
     const brokenSvgs = [];
     for (const svg of document.querySelectorAll("svg")) {
-      const style = window.getComputedStyle(svg);
-      if (style.display === "none" || style.visibility === "hidden") continue;
-      if (svg.getAttribute("aria-hidden") === "true" && svg.children.length === 0) continue;
+      const hasGraphics = Array.from(svg.children).some(
+        (el) => !["defs", "title", "desc", "metadata", "style", "symbol"].includes(el.tagName.toLowerCase()),
+      );
+      if (!hasGraphics) continue;
+      const isVisible =
+        typeof svg.checkVisibility === "function"
+          ? svg.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })
+          : (() => {
+              let cur = svg;
+              while (cur && cur.nodeType === 1) {
+                const st = window.getComputedStyle(cur);
+                if (st.display === "none" || st.visibility === "hidden" || st.opacity === "0") {
+                  return false;
+                }
+                cur = cur.parentElement;
+              }
+              return true;
+            })();
+      if (!isVisible) continue;
+      const parentRect = svg.parentElement?.getBoundingClientRect();
+      if (parentRect && parentRect.width === 0 && parentRect.height === 0) continue;
       const rect = svg.getBoundingClientRect();
-      // Only flag explicitly visible SVGs that have children yet collapsed completely inside visible containers
-      if (rect.width === 0 && rect.height === 0 && svg.offsetParent !== null) {
-        brokenSvgs.push({ className: svg.getAttribute("class") || "", viewBox: svg.getAttribute("viewBox") || "" });
+      if (rect.width === 0 || rect.height === 0) {
+        brokenSvgs.push({
+          className: svg.getAttribute("class") || "",
+          viewBox: svg.getAttribute("viewBox") || "",
+          width: rect.width,
+          height: rect.height,
+        });
       }
     }
     return { brokenImgs, brokenSvgs };
@@ -213,6 +235,11 @@ export async function assertNoBrokenMedia(page, label) {
     issues.brokenImgs,
     [],
     `[${label}] Broken <img> elements found: ${JSON.stringify(issues.brokenImgs)}`,
+  );
+  assert.deepEqual(
+    issues.brokenSvgs,
+    [],
+    `[${label}] Collapsed/broken visible <svg> elements found: ${JSON.stringify(issues.brokenSvgs)}`,
   );
 }
 

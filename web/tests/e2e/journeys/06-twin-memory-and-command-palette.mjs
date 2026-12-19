@@ -113,7 +113,7 @@ export async function runJourney06({ browser, env, screenshotDir }) {
       "J6.3 Open CommandPalette (Ctrl+K), search & jump to Library -> Settings -> Chat",
       async () => {
         const jumpViaPalette = async (queryText, expectedUrlRe) => {
-          await page.keyboard.press("Control+KeyK");
+          await page.keyboard.press("ControlOrMeta+KeyK");
           const dialog = page.locator('[role="dialog"][aria-modal="true"]').first();
           await dialog.waitFor({ state: "visible", timeout: 8_000 });
           const input = dialog.locator("input").first();

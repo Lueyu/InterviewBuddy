@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import {
+  assertNoBrokenMedia,
   assertNoHorizontalOverflow,
   attachPageTelemetry,
   loginViaUi,
@@ -79,7 +80,7 @@ export async function runJourney03({ browser, env, screenshotDir }) {
 
     await runFlow(
       flows,
-      "J3.2 Open split pane via real UI button, switch lessons, inspect Mermaid & annotated code & self-check",
+      "J3.2 Open split pane, switch lessons, verify real Mermaid SVG, annotated code & self-check reveal",
       async () => {
         await page.goto(`${env.baseUrl}/chat/${env.seeded.chatSessionId}`, { waitUntil: "networkidle" });
         const studyBtn = page.locator('[data-testid="header-study-pane-btn"]');
@@ -95,16 +96,39 @@ export async function runJourney03({ browser, env, screenshotDir }) {
         await menu.waitFor({ state: "visible", timeout: 8_000 });
         await menu.locator("button", { hasText: "01 · Hybrid RAG 检索与精排架构" }).click();
 
-        // Inspect reader visual blocks: Mermaid canvas, annotated code block, self-check card
         await splitPane.locator('[data-testid="study-curriculum-reader"]').waitFor({ state: "visible", timeout: 10_000 });
-        await splitPane.locator('[data-testid="mermaid-canvas"], [data-testid="mermaid-fallback"]').first().waitFor({
-          state: "visible",
-          timeout: 10_000,
-        });
+        await page.waitForFunction(
+          () => (document.querySelector('[data-testid="study-split-pane"]')?.textContent || "").includes("检索融合架构总览"),
+          { timeout: 10_000 },
+        );
+
+        // Strictly verify real Mermaid SVG rendered with non-zero bounding box and 0 fallbacks
+        const mermaidSvg = splitPane.locator('[data-testid="mermaid-canvas"] svg').first();
+        await mermaidSvg.waitFor({ state: "visible", timeout: 15_000 });
+        const mermaidBox = await mermaidSvg.boundingBox();
+        assert.ok(
+          mermaidBox && mermaidBox.width > 20 && mermaidBox.height > 20,
+          `Expected non-zero Mermaid SVG bounding box, got ${JSON.stringify(mermaidBox)}`,
+        );
+        assert.equal(
+          await splitPane.locator('[data-testid="mermaid-fallback"]').count(),
+          0,
+          "Mermaid rendered fallback instead of real SVG diagram",
+        );
+
         await splitPane.locator('[data-testid="annotated-code-block"]').first().waitFor({ state: "visible", timeout: 10_000 });
+
+        // Click self-check reveal toggle and strictly verify revealed answer box + answer text
         const selfCheck = splitPane.locator('[data-testid="self-check-card"]').first();
         await selfCheck.waitFor({ state: "visible", timeout: 10_000 });
         await selfCheck.locator('[data-testid="self-check-toggle-btn"]').click();
+        const revealedAnswer = selfCheck.locator(".cp-sc-answer-box.is-revealed");
+        await revealedAnswer.waitFor({ state: "visible", timeout: 8_000 });
+        const answerText = (await revealedAnswer.textContent()) || "";
+        assert.ok(
+          answerText.includes("余弦相似度") || answerText.includes("归一化"),
+          `Revealed self-check answer missing expected text: ${answerText}`,
+        );
 
         // Verify lesson switching to newly UI-imported Lesson 3 works
         await splitPane.locator('[data-testid="study-lesson-switcher-btn"]').click();
@@ -114,9 +138,14 @@ export async function runJourney03({ browser, env, screenshotDir }) {
           { timeout: 10_000 },
         );
 
-        // Switch back to Lesson 1 for personal notes + SRS
+        // Switch back to Lesson 1 and WAIT for Lesson 1 content to hydrate before screenshotting & J3.3
         await splitPane.locator('[data-testid="study-lesson-switcher-btn"]').click();
         await splitPane.locator('[data-testid="study-lesson-menu"] button', { hasText: "01 · Hybrid RAG 检索与精排架构" }).click();
+        await page.waitForFunction(
+          () => (document.querySelector('[data-testid="study-split-pane"]')?.textContent || "").includes("检索融合架构总览"),
+          { timeout: 10_000 },
+        );
+        await assertNoBrokenMedia(page, "J3.2 curriculum split pane");
         await saveAuditScreenshot(page, screenshotDir, "j03_curriculum_split_pane_desktop.png");
       },
       { page, screenshotDir },
@@ -183,12 +212,31 @@ export async function runJourney03({ browser, env, screenshotDir }) {
 
     await runFlow(
       flows,
-      "J3.5 Mobile 390x844 split-pane 2-tab switcher & zero horizontal overflow",
+      "J3.5 Mobile 390x844 split-pane 2-tab switcher interactive toggle & zero horizontal overflow",
       async () => {
         await page.setViewportSize({ width: 390, height: 844 });
-        await page.waitForTimeout(400);
-        // Verify mobile switcher (教材 / 对话 or study pane) renders cleanly with zero horizontal overflow
-        await assertNoHorizontalOverflow(page, "J3.5 mobile study pane");
+
+        const chatTabBtn = page.locator('[data-testid="mobile-study-tab-chat"]');
+        const readerTabBtn = page.locator('[data-testid="mobile-study-tab-reader"]');
+        await chatTabBtn.waitFor({ state: "visible", timeout: 10_000 });
+        await readerTabBtn.waitFor({ state: "visible", timeout: 10_000 });
+
+        // Switch to chat tab and assert data-mobile-study-tab === "chat"
+        await chatTabBtn.click();
+        await page.waitForFunction(
+          () => document.querySelector("[data-mobile-study-tab]")?.getAttribute("data-mobile-study-tab") === "chat",
+          { timeout: 8_000 },
+        );
+        await assertNoHorizontalOverflow(page, "J3.5 mobile study tab=chat");
+
+        // Switch back to reader tab and assert data-mobile-study-tab === "study"
+        await readerTabBtn.click();
+        await page.waitForFunction(
+          () => document.querySelector("[data-mobile-study-tab]")?.getAttribute("data-mobile-study-tab") === "study",
+          { timeout: 8_000 },
+        );
+        await assertNoHorizontalOverflow(page, "J3.5 mobile study tab=study");
+        await assertNoBrokenMedia(page, "J3.5 mobile study tab=study");
         await saveAuditScreenshot(page, screenshotDir, "j03_mobile_study_switcher.png");
         await telemetry.assertClean("J3 curriculum split pane & mastery");
       },
