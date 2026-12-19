@@ -768,3 +768,47 @@ async def test_exec_tools_and_hitl_fail_closed_hardening(db_session, test_worksp
         await approve_tool_invocation(db_session, test_workspace.id, sbx_inv_id, channel="web")
     assert no_docker_exc.value.status_code == 403
     assert no_docker_exc.value.detail["code"] == "DEVICE_CAPABILITY_REQUIRED"
+
+    # 5. sandbox_run(queue_if_offline=True) with offline paired docker device MUST NOT bypass SESSION_READONLY
+    from datetime import datetime, timedelta, timezone
+    from uuid import uuid4
+
+    from app.models.device import Device
+
+    offline_dev = Device(
+        workspace_id=test_workspace.id,
+        name="offline-docker-dev",
+        token_prefix=f"ib_dev_{uuid4().hex[:8]}",
+        token_hash=uuid4().hex * 2,
+        scopes_json=["tasks:poll"],
+        capabilities_json=["docker", "readonly_exec"],
+        repos_json=[],
+        last_seen_at=datetime.now(timezone.utc) - timedelta(hours=2),
+    )
+    db_session.add(offline_dev)
+    await db_session.flush()
+    sbx_q_prop = await sandbox_run_tool(
+        db_session,
+        AgentToolContext(
+            workspace_id=test_workspace.id,
+            session_id=sess.id,
+            channel="web",
+            paired_devices=(str(offline_dev.id),),
+            online_devices=(str(offline_dev.id),),
+            device_capabilities=frozenset({"docker"}),
+        ),
+        SandboxRunArgs(code="print(2)", queue_if_offline=True),
+    )
+    assert sbx_q_prop["ok"] is True
+    sbx_q_inv_id = sbx_q_prop["_ui_proposal_block"]["invocation_id"]
+    await db_session.commit()
+    with pytest.raises(HTTPException) as offline_ro_exc:
+        await approve_tool_invocation(
+            db_session,
+            test_workspace.id,
+            sbx_q_inv_id,
+            channel="web",
+            session_write_mode="readonly",
+        )
+    assert offline_ro_exc.value.status_code == 403
+    assert offline_ro_exc.value.detail["code"] == "SESSION_READONLY"

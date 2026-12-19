@@ -427,6 +427,15 @@ async def approve_tool_invocation(
         if inv.tool_name in _GENERIC_PROPOSAL_TOOLS:
             committed_result = await _commit_generic_invocation(session, inv, principal=principal, runtime=runtime, pack=pack, confirm_text=confirm_text)
         else:
+            if principal.is_demo:
+                raise HTTPException(403, detail={"code": "DEMO_READ_ONLY", "message": "Demo mode is read-only."})
+            if runtime.session_write_mode == "readonly":
+                raise HTTPException(403, detail={"code": "SESSION_READONLY", "message": "Session is read-only."})
+            if summary.get("required_role") == "owner" and not effective_owner:
+                raise HTTPException(403, detail="该配置变更仅限系统管理员（Owner）批准执行。")
+            confirm_phrase = str(summary.get("confirm_phrase") or "").strip()
+            if confirm_phrase and (confirm_text or "").strip() != confirm_phrase:
+                raise HTTPException(422, detail=f"高危操作需精确输入确认口令「{confirm_phrase}」后才可执行。")
             if inv.tool_name == "sandbox_run":
                 sbx_args = dict(inv.arguments_json or {})
                 sbx_decision = PolicyEngine().decide(
@@ -445,16 +454,6 @@ async def approve_tool_invocation(
                 )
                 if not allow_transient_offline:
                     _enforce_approval_decision(sbx_decision, confirm_text, summary)
-            else:
-                if principal.is_demo:
-                    raise HTTPException(403, detail={"code": "DEMO_READ_ONLY", "message": "Demo mode is read-only."})
-                if runtime.session_write_mode == "readonly":
-                    raise HTTPException(403, detail={"code": "SESSION_READONLY", "message": "Session is read-only."})
-                if summary.get("required_role") == "owner" and not effective_owner:
-                    raise HTTPException(403, detail="该配置变更仅限系统管理员（Owner）批准执行。")
-                confirm_phrase = str(summary.get("confirm_phrase") or "").strip()
-                if confirm_phrase and (confirm_text or "").strip() != confirm_phrase:
-                    raise HTTPException(422, detail=f"高危操作需精确输入确认口令「{confirm_phrase}」后才可执行。")
             committer = _HITL_COMMITTERS.get(inv.tool_name)
             if committer is None:
                 raise HTTPException(400, detail=f"Unsupported proposal tool: {inv.tool_name}")
