@@ -1,9 +1,9 @@
 """跨领域长期记忆分类常量、3-Tier 分层规则、资格门控（eligibility）、来源归因与审核偏好读取。"""
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
 from datetime import datetime, timezone
-import re
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -20,7 +20,8 @@ MAX_REVIEW_EXCERPT = 1200
 DEFAULT_SHORT_TERM_TTL_DAYS = 14
 SHORT_TERM_AUTO_PROMOTE_MENTIONS = 3
 CORE_MEMORY_TOKEN_BUDGET = 500
-MEMORY_RECALL_MIN_SCORE = 0.35
+# Calibrated via DEV ablation (`docs/benchmarks/slice2-memory-dev-20261219.json`) after removing legacy +0.26 offset.
+MEMORY_RECALL_MIN_SCORE = 0.14
 
 _BLANK_FEEDBACK_NOISE = frozenset(
     {"无具体题目", "无", "暂无", "none", "n/a", "null", "没有", "无反馈", "未填写"}

@@ -6,14 +6,14 @@ from uuid import uuid4
 
 import pytest
 
-from app.models import ImportItem, ImportSession, MemoryItem, Project, Skill
-from app.models.learning_feedback import LearningGoal
-from app.domains.bank.review_memory import load_review_feedback, record_review_feedback
-from app.domains.learning.memory import attach_learning_context
 from app.ai.memory.long_term import build_memory_context, get_user_memory
 from app.ai.memory.long_term.ranking import memory_importance, memory_time_decay, rank_memories_hybrid
 from app.ai.rag.providers import reset_default_rag_providers
+from app.domains.bank.review_memory import load_review_feedback, record_review_feedback
+from app.domains.learning.memory import attach_learning_context
 from app.domains.study.context_snapshot import project_sources
+from app.models import ImportItem, ImportSession, MemoryItem, Project, Skill
+from app.models.learning_feedback import LearningGoal
 
 
 @pytest.fixture(autouse=True)
@@ -67,19 +67,28 @@ def test_six_month_old_core_goal_and_relevant_memory_beat_recent_trivial_noise()
         for i in range(8)
     ]
 
-    # Identity anchor (`CareerGoal`) decays slowly (>= 0.85 at 180d) vs tactical `Feedback`
+    # Identity/durable anchor (`CareerGoal`) decays slowly (>= 0.85 at 180d) and retains higher
+    # durability weight than 1-day tactical `Feedback` noise.
     assert memory_time_decay(old_goal, now=now) >= 0.85
     assert memory_importance(old_goal) > memory_importance(recent_noise[0])
+    assert (
+        memory_importance(old_goal) * memory_time_decay(old_goal, now=now)
+        > memory_importance(recent_noise[0]) * memory_time_decay(recent_noise[0], now=now)
+    )
 
-    # Colloquial query about crash replay puts `old_relevant_gap` #1 and `old_goal` #2 ahead of 8 recent trivial items
+    # Colloquial query about crash replay puts `old_relevant_gap` #1 above recall cutoff while all 8
+    # recent trivial feedback items stay strictly below `MEMORY_RECALL_MIN_SCORE`.
+    from app.ai.memory.long_term.taxonomy import MEMORY_RECALL_MIN_SCORE
+
     ranked = rank_memories_hybrid(
         [old_goal, old_relevant_gap, *recent_noise],
         "怎么避免后台进程被强杀后重复花钱调接口",
         now=now,
     )
-    top_two_ids = [row.id for row, _ in ranked[:2]]
-    assert top_two_ids[0] == old_relevant_gap.id
-    assert old_goal.id in [row.id for row, _ in ranked[:3]]
+    assert ranked[0][0].id == old_relevant_gap.id
+    assert ranked[0][1] >= MEMORY_RECALL_MIN_SCORE
+    noise_ids = {n.id for n in recent_noise}
+    assert all(score < MEMORY_RECALL_MIN_SCORE for row, score in ranked if row.id in noise_ids)
 
 
 def test_equal_relevance_prefers_fresher_observation_via_time_decay():
@@ -266,7 +275,7 @@ def test_single_memory_item_skips_cross_encoder_rerank(monkeypatch):
 
 
 def test_off_topic_technical_query_does_not_bleed_career_goal_or_schedule_while_preserving_anchors():
-    """Fix C1: Off-topic pure technical queries must not lift unrelated CareerGoal/schedule above 0.35 cutoff."""
+    """Fix C1: Off-topic pure technical queries must not lift unrelated CareerGoal/schedule above recall cutoff."""
     from app.ai.memory.long_term.taxonomy import MEMORY_RECALL_MIN_SCORE
 
     now = datetime(2026, 12, 10, 0, 0, tzinfo=timezone.utc)
