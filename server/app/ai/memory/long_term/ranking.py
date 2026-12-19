@@ -1,9 +1,14 @@
-"""Neural Relevance × Importance × Exponential Time-Decay Memory Ranking (KNOWN_ISSUES A6 v2).
+"""DEV-Calibrated Neural Relevance × Durability Time-Decay Memory Ranking (Slice 2B).
 
-Upgrades A6 from in-Python 256-d hashed vectors + manual `_CONCEPT_AXES` to:
-1. Persistent 512-d neural embeddings (`BAAI/bge-small-zh-v1.5` or configured HTTP provider) stored on `memory_items` (`embedding_512` HNSW + `embedding_json`),
-2. PostgreSQL `pgvector` HNSW candidate recall (`query_workspace_memories_pgvector`) with `iterative_scan = 'relaxed_order'`,
-3. True Cross-Encoder semantic scoring (`BAAI/bge-reranker-base`) combined with calibrated dense cosine, lexical overlap, durability `Importance`, and half-life `TimeDecay`.
+Pruned by isolated DEV grid ablation (`docs/benchmarks/slice2-memory-dev-20261219.json`):
+- Removed 14-entry `_TYPE_IMPORTANCE` magic table, `tier_boost`/`user_boost`/`conf_factor` stack,
+  discontinuous `+0.26` offset / `rel_gate` jumps, and multi-item `_PROJECT_QUERY_RE` score floor hack.
+- Replaced hardcoded `_BGE_ISOTROPIC_FLOOR = 0.36` with model-aware floor (`0.36` only for legacy
+  anisotropic `bge-*` embedders, `0.0` for `Qwen3-Embedding-4B` and isotropic models).
+- Collapsed 14-entry `_DECAY_PROFILE` into 3 durability tiers (Anchor / Durable / Tactical).
+- Retained `sqrt(ce_prob)` cross-encoder calibration (+4.7% Recall@5 on DEV) with weights
+  `0.80 * sqrt(ce) + 0.15 * cal_dense + 0.05 * tok_cov`, falling back cleanly when reranker or
+  embedder is unavailable.
 """
 from __future__ import annotations
 
@@ -24,47 +29,19 @@ from app.ai.rag.providers import (
 )
 from app.models import MemoryItem
 
-_TYPE_IMPORTANCE: dict[str, float] = {
-    "Identity": 1.28,
-    "StandingRule": 1.22,
-    "CareerGoal": 1.12,
-    "ProjectDecision": 1.04,
-    "WorkingFocus": 1.02,
-    "LearningObservation": 0.98,
-    "Preference": 0.96,
-    "LearningPreference": 0.96,
-    "KnowledgeGapSignal": 0.95,
-    "ProjectIssue": 0.92,
-    "BankReviewFeedback": 0.90,
-    "ProjectUnderstanding": 0.88,
-    "EpisodicNote": 0.88,
-    "Feedback": 0.85,
-}
-
-# (half_life_days, asymptotic_floor)
-_DECAY_PROFILE: dict[str, tuple[float, float]] = {
-    "Identity": (365.0, 0.92),
-    "StandingRule": (365.0, 0.88),
-    "CareerGoal": (180.0, 0.72),
-    "Preference": (180.0, 0.72),
-    "LearningPreference": (180.0, 0.72),
-    "ProjectDecision": (150.0, 0.68),
-    "ProjectUnderstanding": (90.0, 0.55),
-    "EpisodicNote": (90.0, 0.55),
-    "ProjectIssue": (60.0, 0.50),
-    "LearningObservation": (45.0, 0.45),
-    "KnowledgeGapSignal": (45.0, 0.45),
-    "BankReviewFeedback": (60.0, 0.50),
-    "Feedback": (45.0, 0.45),
-    "WorkingFocus": (14.0, 0.35),
-}
-
 _IDENTITY_ANCHOR_TYPES: frozenset[str] = frozenset({"Identity", "StandingRule"})
-_PROFILE_PREFERENCE_TYPES: frozenset[str] = frozenset(
-    {"CareerGoal", "Preference", "LearningPreference"}
+_DURABLE_MEMORY_TYPES: frozenset[str] = frozenset(
+    {"CareerGoal", "Preference", "LearningPreference", "ProjectDecision"}
 )
 
-_BGE_ISOTROPIC_FLOOR = 0.36
+# 3-tier durability decay `(half_life_days, asymptotic_floor)` validated on DEV ablation.
+_DECAY_ANCHOR: tuple[float, float] = (365.0, 0.90)
+_DECAY_DURABLE: tuple[float, float] = (180.0, 0.72)
+_DECAY_TACTICAL: tuple[float, float] = (45.0, 0.50)
+
+_ANCHOR_RELEVANCE_FLOOR = 0.36
+_LEGACY_BGE_ISOTROPIC_FLOOR = 0.36
+
 _PROJECT_QUERY_RE = re.compile(
     r"项目|经历|经验|简历|深挖|拷打|架构|系统设计|源码|仓库|模块|负责|主导|"
     r"\b(?:star|project|experience|resume|architecture|repo(?:sitory)?|dossier)\b",
@@ -72,23 +49,34 @@ _PROJECT_QUERY_RE = re.compile(
 )
 
 
+def _dense_isotropic_floor(model_id: str | None) -> float:
+    """Apply legacy 0.36 anisotropic floor only to BGE embedders; isotropic models (Qwen3) use 0.0."""
+    low = (model_id or "").strip().lower()
+    return _LEGACY_BGE_ISOTROPIC_FLOOR if "bge-" in low else 0.0
+
+
 def memory_importance(row: MemoryItem) -> float:
-    base = _TYPE_IMPORTANCE.get(row.mtype, 0.85)
-    explicit_imp = getattr(row, "importance", None)
-    if isinstance(explicit_imp, (int, float)) and math.isfinite(explicit_imp) and explicit_imp > 0:
-        # Respect user/consolidator importance override while preserving type baseline ordering
-        imp_factor = 0.85 + 0.30 * max(0.1, min(1.0, float(explicit_imp)))
+    """Pruned 2-tier durability importance (14-type magic dict & tier/user/conf multipliers removed via DEV ablation)."""
+    if row.mtype in _IDENTITY_ANCHOR_TYPES or row.mtype in _DURABLE_MEMORY_TYPES:
+        base = 1.12
     else:
-        imp_factor = 1.0
-    tier_boost = 1.12 if getattr(row, "tier", None) == MemoryItem.TIER_CORE else 1.0
-    user_boost = 1.05 if row.source == "USER" else 1.0
-    raw_conf = float(row.extract_confidence) if row.extract_confidence is not None else 0.9
-    conf = raw_conf if math.isfinite(raw_conf) else 0.9
-    conf_factor = 0.92 + 0.08 * max(0.0, min(1.0, conf))
-    return round(base * imp_factor * tier_boost * user_boost * conf_factor, 6)
+        base = 0.90
+    explicit_imp = getattr(row, "importance", None)
+    if (
+        isinstance(explicit_imp, (int, float))
+        and not isinstance(explicit_imp, bool)
+        and math.isfinite(explicit_imp)
+        and explicit_imp > 0
+    ):
+        # Gentle ±0.03 tie-break for explicit importance without distorting neural relevance
+        mod = 0.97 + 0.06 * max(0.0, min(1.0, float(explicit_imp)))
+    else:
+        mod = 1.0
+    return round(base * mod, 6)
 
 
 def memory_time_decay(row: MemoryItem, *, now: datetime | None = None) -> float:
+    """3-tier exponential half-life decay (Anchor / Durable / Tactical)."""
     ref_now = now or datetime.now(timezone.utc)
     if ref_now.tzinfo is None:
         ref_now = ref_now.replace(tzinfo=timezone.utc)
@@ -98,7 +86,12 @@ def memory_time_decay(row: MemoryItem, *, now: datetime | None = None) -> float:
     if anchor_ts.tzinfo is None:
         anchor_ts = anchor_ts.replace(tzinfo=timezone.utc)
     age_days = max(0.0, (ref_now - anchor_ts).total_seconds() / 86400.0)
-    half_life, floor = _DECAY_PROFILE.get(row.mtype, (60.0, 0.50))
+    if row.mtype in _IDENTITY_ANCHOR_TYPES:
+        half_life, floor = _DECAY_ANCHOR
+    elif row.mtype in _DURABLE_MEMORY_TYPES:
+        half_life, floor = _DECAY_DURABLE
+    else:
+        half_life, floor = _DECAY_TACTICAL
     decay = floor + (1.0 - floor) * math.pow(2.0, -age_days / half_life)
     return round(decay, 6)
 
@@ -111,12 +104,13 @@ def memory_relevance(
     q_tokens: Sequence[str] | None = None,
     row_vec: Sequence[float] | None = None,
     ce_prob: float | None = None,
+    embed_model_id: str | None = None,
 ) -> float:
     clean_q = (query or "").strip()
     if not clean_q:
         if row.mtype in _IDENTITY_ANCHOR_TYPES:
             return 0.70
-        if row.mtype in _PROFILE_PREFERENCE_TYPES:
+        if row.mtype in _DURABLE_MEMORY_TYPES:
             return 0.62
         return 0.55
 
@@ -124,41 +118,52 @@ def memory_relevance(
     content = str(row.content or "")
     content_low = content.casefold()
     cal_dense = 0.0
+    has_dense = False
+    model_id = embed_model_id or ""
     try:
-        embedder = get_embedding_provider()
-        vec_q = list(q_vec) if q_vec is not None else embedder.embed_query_sync(clean_q)
-        if row_vec is not None:
-            vec_m = row_vec
-        elif (
-            row.embedding_model == embedder.model_id
-            and isinstance(row.embedding_json, list)
-            and len(row.embedding_json) == embedder.dim
-        ):
-            vec_m = row.embedding_json
+        if q_vec is not None and row_vec is not None:
+            vec_q, vec_m = q_vec, row_vec
+            has_dense = bool(vec_q and vec_m)
         else:
-            vec_m = embedder.embed_documents_sync([content])[0]
-            row.embedding_json = vec_m
-            row.embedding_model = embedder.model_id
-        raw_cos = cosine_similarity(vec_q, vec_m)
-        cal_dense = max(0.0, (raw_cos - _BGE_ISOTROPIC_FLOOR) / (1.0 - _BGE_ISOTROPIC_FLOOR))
+            embedder = get_embedding_provider()
+            model_id = model_id or embedder.model_id
+            vec_q = list(q_vec) if q_vec is not None else embedder.embed_query_sync(clean_q)
+            if row_vec is not None:
+                vec_m = row_vec
+            elif (
+                row.embedding_model == embedder.model_id
+                and isinstance(row.embedding_json, list)
+                and len(row.embedding_json) == embedder.dim
+            ):
+                vec_m = row.embedding_json
+            else:
+                vec_m = embedder.embed_documents_sync([content])[0]
+                row.embedding_json = vec_m
+                row.embedding_model = embedder.model_id
+            has_dense = bool(vec_q and vec_m)
+        if has_dense:
+            raw_cos = cosine_similarity(vec_q, vec_m)
+            dense_floor = _dense_isotropic_floor(model_id or row.embedding_model)
+            cal_dense = max(0.0, (raw_cos - dense_floor) / max(1e-6, 1.0 - dense_floor))
     except Exception:
         cal_dense = 0.0
+        has_dense = False
 
     tok_cov = 0.0
     if toks_q:
         hits = sum(1 for tok in toks_q if tok in content_low)
         tok_cov = min(1.0, hits / max(1, min(len(toks_q), 4)))
 
-    ce_signal = math.sqrt(max(0.0, float(ce_prob))) if ce_prob is not None else 0.0
-    raw_rel = 0.80 * ce_signal + 0.35 * cal_dense + 0.30 * tok_cov
-    if row.mtype in ("ProjectUnderstanding", "ProjectDecision") and _PROJECT_QUERY_RE.search(clean_q):
-        raw_rel = max(raw_rel, 0.22)
+    if ce_prob is not None:
+        ce_signal = math.sqrt(max(0.0, float(ce_prob)))
+        raw_rel = 0.80 * ce_signal + 0.15 * cal_dense + 0.05 * tok_cov
+    elif has_dense:
+        raw_rel = 0.75 * cal_dense + 0.25 * tok_cov
+    else:
+        raw_rel = 0.60 * tok_cov
 
-    floor = 0.26 if row.mtype in _IDENTITY_ANCHOR_TYPES else 0.05
-    rel_gate = 0.14 if row.mtype in _PROFILE_PREFERENCE_TYPES else 0.08
-    if raw_rel > rel_gate:
-        return round(min(1.0, max(floor, 0.26 + raw_rel)), 6)
-    return round(floor, 6)
+    floor = _ANCHOR_RELEVANCE_FLOOR if row.mtype in _IDENTITY_ANCHOR_TYPES else 0.0
+    return round(min(1.0, max(floor, raw_rel)), 6)
 
 
 def score_memory_item(
@@ -170,6 +175,7 @@ def score_memory_item(
     q_tokens: Sequence[str] | None = None,
     row_vec: Sequence[float] | None = None,
     ce_prob: float | None = None,
+    embed_model_id: str | None = None,
 ) -> float:
     rel = memory_relevance(
         row,
@@ -178,6 +184,7 @@ def score_memory_item(
         q_tokens=q_tokens,
         row_vec=row_vec,
         ce_prob=ce_prob,
+        embed_model_id=embed_model_id,
     )
     imp = memory_importance(row)
     dec = memory_time_decay(row, now=now)
@@ -200,7 +207,7 @@ def rank_memories_hybrid(
         scored_empty.sort(key=lambda pair: (pair[1], pair[0].id or 0), reverse=True)
         return scored_empty
 
-    # Single-item fast-path: 1 active memory has only 1 permutation; avoid ~0.3–1.1s ONNX pre-LLM latency.
+    # Single-item fast-path: 1 active memory has only 1 permutation; avoid ~0.3–1.1s reranker latency.
     if len(rows) == 1:
         only = rows[0]
         q_tokens = extract_query_terms(clean_q)
@@ -210,10 +217,10 @@ def rank_memories_hybrid(
             if q_tokens
             else 0.0
         )
-        floor = 0.26 if only.mtype in _IDENTITY_ANCHOR_TYPES else 0.05
+        floor = _ANCHOR_RELEVANCE_FLOOR if only.mtype in _IDENTITY_ANCHOR_TYPES else 0.0
         is_proj_item = only.mtype in (*PROJECT_TYPES, "ProjectDecision")
         if tok_cov > 0.0:
-            rel = round(min(1.0, max(floor, 0.26 + 0.30 * tok_cov)), 6)
+            rel = round(min(1.0, max(floor, 0.60 * tok_cov)), 6)
         elif only.mtype in _IDENTITY_ANCHOR_TYPES:
             rel = round(max(floor, 0.55), 6)
         elif is_proj_item and _PROJECT_QUERY_RE.search(clean_q):
@@ -226,8 +233,10 @@ def rank_memories_hybrid(
     q_tokens = extract_query_terms(clean_q)
     q_vec: list[float] = []
     row_vecs: list[list[float]] = [[] for _ in rows]
+    embed_model_id = ""
     try:
         embedder = get_embedding_provider()
+        embed_model_id = embedder.model_id
         q_vec = embedder.embed_query_sync(clean_q)
         missing_indices: list[int] = []
         missing_texts: list[str] = []
@@ -283,6 +292,7 @@ def rank_memories_hybrid(
                 q_tokens=q_tokens,
                 row_vec=row_vecs[idx],
                 ce_prob=ce_probs_map.get(idx),
+                embed_model_id=embed_model_id,
             ),
         )
         for idx, row in enumerate(rows)

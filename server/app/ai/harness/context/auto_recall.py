@@ -13,7 +13,7 @@ from app.ai.harness.contracts.ports import AutoRecallStorePort
 _LATIN_RE = re.compile(r"[A-Za-z][A-Za-z0-9_.-]{1,32}")
 _CJK_RE = re.compile(r"[\u4e00-\u9fff]{2,8}")
 _TIER_CORE = "core"
-_SEMANTIC_RECALL_CUTOFF = 0.35
+_SEMANTIC_RECALL_CUTOFF = 0.14
 
 
 def _as_utc(value: datetime) -> datetime:

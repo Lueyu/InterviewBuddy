@@ -1,0 +1,463 @@
+{
+  "mode": "blind",
+  "generated_at": "2026-12-19T03:38:44.175282+00:00",
+  "blind_sha256": "17d28da57a9aeb0321c24a0fd09742b9796f23e797f330b5758e073753618de0",
+  "production_recall_cutoff": 0.14,
+  "retrieval": {
+    "arm0_lexical_floor": {
+      "cutoff": 0.35,
+      "recall_at_1": 0.7812,
+      "recall_at_3": 0.8333,
+      "recall_at_5": 0.8438,
+      "mrr": 0.8715,
+      "ndcg_at_5": 0.8389,
+      "fresh_over_stale_rate": 0.7778,
+      "ood_precision": 0.9231,
+      "ood_recall": 1.0,
+      "ood_f1": 0.96,
+      "false_rejection_rate": 0.0208,
+      "composite_objective": 0.8608,
+      "by_archetype": {
+        "fact_update_supersede": {
+          "recall_at_5": 0.7778,
+          "mrr": 0.7778,
+          "n": 9
+        },
+        "ood_abstention_trap": {
+          "ood_abstention_acc": 1.0,
+          "n": 12
+        },
+        "preference_and_rule_recall": {
+          "recall_at_5": 0.8333,
+          "mrr": 0.8667,
+          "n": 15
+        },
+        "project_decision_multihop": {
+          "recall_at_5": 0.75,
+          "mrr": 0.8889,
+          "n": 6
+        },
+        "semantic_paraphrase": {
+          "recall_at_5": 0.9167,
+          "mrr": 0.9167,
+          "n": 18
+        }
+      }
+    },
+    "arm2_legacy_prod": {
+      "cutoff": 0.35,
+      "recall_at_1": 0.6771,
+      "recall_at_3": 0.9688,
+      "recall_at_5": 1.0,
+      "mrr": 0.8576,
+      "ndcg_at_5": 0.8891,
+      "fresh_over_stale_rate": 1.0,
+      "ood_precision": 1.0,
+      "ood_recall": 0.8333,
+      "ood_f1": 0.9091,
+      "false_rejection_rate": 0.0,
+      "composite_objective": 0.9462,
+      "by_archetype": {
+        "fact_update_supersede": {
+          "recall_at_5": 1.0,
+          "mrr": 0.9444,
+          "n": 9
+        },
+        "ood_abstention_trap": {
+          "ood_abstention_acc": 0.8333,
+          "n": 12
+        },
+        "preference_and_rule_recall": {
+          "recall_at_5": 1.0,
+          "mrr": 0.9,
+          "n": 15
+        },
+        "project_decision_multihop": {
+          "recall_at_5": 1.0,
+          "mrr": 0.8333,
+          "n": 6
+        },
+        "semantic_paraphrase": {
+          "recall_at_5": 1.0,
+          "mrr": 0.787,
+          "n": 18
+        }
+      }
+    },
+    "arm3_calibrated_prod": {
+      "cutoff": 0.14,
+      "recall_at_1": 0.8021,
+      "recall_at_3": 0.9792,
+      "recall_at_5": 1.0,
+      "mrr": 0.934,
+      "ndcg_at_5": 0.944,
+      "fresh_over_stale_rate": 0.8333,
+      "ood_precision": 1.0,
+      "ood_recall": 1.0,
+      "ood_f1": 1.0,
+      "false_rejection_rate": 0.0,
+      "composite_objective": 0.9502,
+      "by_archetype": {
+        "fact_update_supersede": {
+          "recall_at_5": 1.0,
+          "mrr": 0.9444,
+          "n": 9
+        },
+        "ood_abstention_trap": {
+          "ood_abstention_acc": 1.0,
+          "n": 12
+        },
+        "preference_and_rule_recall": {
+          "recall_at_5": 1.0,
+          "mrr": 0.9222,
+          "n": 15
+        },
+        "project_decision_multihop": {
+          "recall_at_5": 1.0,
+          "mrr": 0.9167,
+          "n": 6
+        },
+        "semantic_paraphrase": {
+          "recall_at_5": 1.0,
+          "mrr": 0.9444,
+          "n": 18
+        }
+      }
+    },
+    "arm4_calibrated_plus_nli": {
+      "cutoff": 0.14,
+      "recall_at_1": 0.8646,
+      "recall_at_3": 0.9792,
+      "recall_at_5": 0.9896,
+      "mrr": 0.9653,
+      "ndcg_at_5": 0.9649,
+      "fresh_over_stale_rate": 1.0,
+      "ood_precision": 1.0,
+      "ood_recall": 1.0,
+      "ood_f1": 1.0,
+      "false_rejection_rate": 0.0,
+      "composite_objective": 0.9877,
+      "by_archetype": {
+        "fact_update_supersede": {
+          "recall_at_5": 1.0,
+          "mrr": 1.0,
+          "n": 9
+        },
+        "ood_abstention_trap": {
+          "ood_abstention_acc": 1.0,
+          "n": 12
+        },
+        "preference_and_rule_recall": {
+          "recall_at_5": 1.0,
+          "mrr": 0.9222,
+          "n": 15
+        },
+        "project_decision_multihop": {
+          "recall_at_5": 1.0,
+          "mrr": 1.0,
+          "n": 6
+        },
+        "semantic_paraphrase": {
+          "recall_at_5": 0.9722,
+          "mrr": 0.9722,
+          "n": 18
+        }
+      }
+    }
+  },
+  "nli_live_eval": {
+    "nli_model": "deepseek-v4-flash",
+    "count": 8,
+    "exact_match_rate": 1.0,
+    "decision_accuracy": 1.0,
+    "items": [
+      {
+        "id": "blind_nli_01",
+        "expected_decision": "SUPERSEDE",
+        "expected_target_id": 507,
+        "pred_decision": "SUPERSEDE",
+        "pred_target_id": 507,
+        "exact_match": true,
+        "decision_match": true,
+        "latency_ms": 1430.17,
+        "cost_cny": 0.001161
+      },
+      {
+        "id": "blind_nli_02",
+        "expected_decision": "NOOP",
+        "expected_target_id": 504,
+        "pred_decision": "NOOP",
+        "pred_target_id": 504,
+        "exact_match": true,
+        "decision_match": true,
+        "latency_ms": 1322.83,
+        "cost_cny": 0.001135
+      },
+      {
+        "id": "blind_nli_03",
+        "expected_decision": "SUPERSEDE",
+        "expected_target_id": 604,
+        "pred_decision": "SUPERSEDE",
+        "pred_target_id": 604,
+        "exact_match": true,
+        "decision_match": true,
+        "latency_ms": 3883.33,
+        "cost_cny": 0.000867
+      },
+      {
+        "id": "blind_nli_04",
+        "expected_decision": "SUPERSEDE",
+        "expected_target_id": 705,
+        "pred_decision": "SUPERSEDE",
+        "pred_target_id": 705,
+        "exact_match": true,
+        "decision_match": true,
+        "latency_ms": 1842.78,
+        "cost_cny": 0.001203
+      },
+      {
+        "id": "blind_nli_05",
+        "expected_decision": "NOOP",
+        "expected_target_id": 808,
+        "pred_decision": "NOOP",
+        "pred_target_id": 808,
+        "exact_match": true,
+        "decision_match": true,
+        "latency_ms": 2492.66,
+        "cost_cny": 0.000786
+      },
+      {
+        "id": "blind_nli_06",
+        "expected_decision": "SUPERSEDE",
+        "expected_target_id": 905,
+        "pred_decision": "SUPERSEDE",
+        "pred_target_id": 905,
+        "exact_match": true,
+        "decision_match": true,
+        "latency_ms": 1496.58,
+        "cost_cny": 0.001238
+      },
+      {
+        "id": "blind_nli_07",
+        "expected_decision": "ADD",
+        "expected_target_id": null,
+        "pred_decision": "ADD",
+        "pred_target_id": null,
+        "exact_match": true,
+        "decision_match": true,
+        "latency_ms": 1253.88,
+        "cost_cny": 0.001129
+      },
+      {
+        "id": "blind_nli_08",
+        "expected_decision": "ADD",
+        "expected_target_id": null,
+        "pred_decision": "ADD",
+        "pred_target_id": null,
+        "exact_match": true,
+        "decision_match": true,
+        "latency_ms": 1705.19,
+        "cost_cny": 0.00122
+      }
+    ]
+  },
+  "end_to_end_qa": {
+    "arm2_legacy_prod__economy_deepseek_flash": {
+      "arm": "arm2_legacy_prod",
+      "gen_model": "deepseek-v4-flash",
+      "judge_model": "qwen4-max",
+      "judge_heterogeneous": true,
+      "n": 60,
+      "degraded_cases": 0,
+      "overall_accuracy": 0.9833,
+      "answerable_accuracy": 0.9792,
+      "ood_abstention_accuracy": 1.0,
+      "latency_p50_ms": 1162.57,
+      "latency_p95_ms": 2567.41,
+      "gen_cost_per_1k_queries_cny": 0.5048,
+      "total_gen_tokens": 22036,
+      "error_attribution": {
+        "retrieval_miss": 0,
+        "stale_memory": 0,
+        "conflict_unresolved": 0,
+        "generation_hallucination": 1
+      },
+      "by_category": {
+        "fact_update_supersede": {
+          "n": 9,
+          "accuracy": 1.0,
+          "errors": {}
+        },
+        "ood_abstention_trap": {
+          "n": 12,
+          "accuracy": 1.0,
+          "errors": {}
+        },
+        "preference_and_rule_recall": {
+          "n": 15,
+          "accuracy": 1.0,
+          "errors": {}
+        },
+        "project_decision_multihop": {
+          "n": 6,
+          "accuracy": 1.0,
+          "errors": {}
+        },
+        "semantic_paraphrase": {
+          "n": 18,
+          "accuracy": 0.9444,
+          "errors": {
+            "generation_hallucination": 1
+          }
+        }
+      }
+    },
+    "arm2_legacy_prod__flagship_qwen4_max": {
+      "arm": "arm2_legacy_prod",
+      "gen_model": "qwen4-max",
+      "judge_model": "deepseek-v4-pro",
+      "judge_heterogeneous": true,
+      "n": 60,
+      "degraded_cases": 0,
+      "overall_accuracy": 0.9833,
+      "answerable_accuracy": 1.0,
+      "ood_abstention_accuracy": 0.9167,
+      "latency_p50_ms": 1644.12,
+      "latency_p95_ms": 2970.43,
+      "gen_cost_per_1k_queries_cny": 1.6128,
+      "total_gen_tokens": 25698,
+      "error_attribution": {
+        "retrieval_miss": 0,
+        "stale_memory": 0,
+        "conflict_unresolved": 0,
+        "generation_hallucination": 1
+      },
+      "by_category": {
+        "fact_update_supersede": {
+          "n": 9,
+          "accuracy": 1.0,
+          "errors": {}
+        },
+        "ood_abstention_trap": {
+          "n": 12,
+          "accuracy": 0.9167,
+          "errors": {
+            "generation_hallucination": 1
+          }
+        },
+        "preference_and_rule_recall": {
+          "n": 15,
+          "accuracy": 1.0,
+          "errors": {}
+        },
+        "project_decision_multihop": {
+          "n": 6,
+          "accuracy": 1.0,
+          "errors": {}
+        },
+        "semantic_paraphrase": {
+          "n": 18,
+          "accuracy": 1.0,
+          "errors": {}
+        }
+      }
+    },
+    "arm3_calibrated_prod__economy_deepseek_flash": {
+      "arm": "arm3_calibrated_prod",
+      "gen_model": "deepseek-v4-flash",
+      "judge_model": "qwen4-max",
+      "judge_heterogeneous": true,
+      "n": 60,
+      "degraded_cases": 0,
+      "overall_accuracy": 1.0,
+      "answerable_accuracy": 1.0,
+      "ood_abstention_accuracy": 1.0,
+      "latency_p50_ms": 1219.22,
+      "latency_p95_ms": 2053.25,
+      "gen_cost_per_1k_queries_cny": 0.4884,
+      "total_gen_tokens": 21146,
+      "error_attribution": {
+        "retrieval_miss": 0,
+        "stale_memory": 0,
+        "conflict_unresolved": 0,
+        "generation_hallucination": 0
+      },
+      "by_category": {
+        "fact_update_supersede": {
+          "n": 9,
+          "accuracy": 1.0,
+          "errors": {}
+        },
+        "ood_abstention_trap": {
+          "n": 12,
+          "accuracy": 1.0,
+          "errors": {}
+        },
+        "preference_and_rule_recall": {
+          "n": 15,
+          "accuracy": 1.0,
+          "errors": {}
+        },
+        "project_decision_multihop": {
+          "n": 6,
+          "accuracy": 1.0,
+          "errors": {}
+        },
+        "semantic_paraphrase": {
+          "n": 18,
+          "accuracy": 1.0,
+          "errors": {}
+        }
+      }
+    },
+    "arm3_calibrated_prod__flagship_qwen4_max": {
+      "arm": "arm3_calibrated_prod",
+      "gen_model": "qwen4-max",
+      "judge_model": "deepseek-v4-pro",
+      "judge_heterogeneous": true,
+      "n": 60,
+      "degraded_cases": 0,
+      "overall_accuracy": 1.0,
+      "answerable_accuracy": 1.0,
+      "ood_abstention_accuracy": 1.0,
+      "latency_p50_ms": 1563.04,
+      "latency_p95_ms": 2899.39,
+      "gen_cost_per_1k_queries_cny": 1.4783,
+      "total_gen_tokens": 24513,
+      "error_attribution": {
+        "retrieval_miss": 0,
+        "stale_memory": 0,
+        "conflict_unresolved": 0,
+        "generation_hallucination": 0
+      },
+      "by_category": {
+        "fact_update_supersede": {
+          "n": 9,
+          "accuracy": 1.0,
+          "errors": {}
+        },
+        "ood_abstention_trap": {
+          "n": 12,
+          "accuracy": 1.0,
+          "errors": {}
+        },
+        "preference_and_rule_recall": {
+          "n": 15,
+          "accuracy": 1.0,
+          "errors": {}
+        },
+        "project_decision_multihop": {
+          "n": 6,
+          "accuracy": 1.0,
+          "errors": {}
+        },
+        "semantic_paraphrase": {
+          "n": 18,
+          "accuracy": 1.0,
+          "errors": {}
+        }
+      }
+    }
+  },
+  "cumulative_byok_spend_cny": 3.3895
+}

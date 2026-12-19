@@ -1,0 +1,785 @@
+{
+  "mode": "dev_grid",
+  "generated_at": "2026-12-19T03:50:41.553496+00:00",
+  "dev_sha256": "6c39d4dbf3aa19a88864d72a9ffbb2c9a7d2811bf7e67ba5afbc8fede873ae3a",
+  "hygiene": {
+    "dev_persona_count": 4,
+    "blind_persona_count": 6,
+    "dev_query_count": 40,
+    "blind_query_count": 60,
+    "dev_nli_count": 8,
+    "blind_nli_count": 8,
+    "persona_overlap": [],
+    "max_cross_split_4gram_jaccard": 0.1538,
+    "worst_cross_split_pair": [
+      "dev_p1_02",
+      "blind_p5_02"
+    ]
+  },
+  "grid_configs_evaluated": 3888,
+  "arms": {
+    "arm0_lexical_floor": {
+      "cutoff": 0.35,
+      "recall_at_1": 0.4062,
+      "recall_at_3": 0.5312,
+      "recall_at_5": 0.5312,
+      "mrr": 0.5156,
+      "ndcg_at_5": 0.5037,
+      "fresh_over_stale_rate": 0.3077,
+      "ood_precision": 0.4211,
+      "ood_recall": 1.0,
+      "ood_f1": 0.5926,
+      "false_rejection_rate": 0.3438,
+      "composite_objective": 0.4949,
+      "by_archetype": {
+        "fact_update_supersede": {
+          "recall_at_5": 0.5714,
+          "mrr": 0.4286,
+          "n": 7
+        },
+        "ood_abstention_trap": {
+          "ood_abstention_acc": 1.0,
+          "n": 8
+        },
+        "preference_and_rule_recall": {
+          "recall_at_5": 0.6111,
+          "mrr": 0.6667,
+          "n": 9
+        },
+        "project_decision_multihop": {
+          "recall_at_5": 0.625,
+          "mrr": 0.75,
+          "n": 4
+        },
+        "semantic_paraphrase": {
+          "recall_at_5": 0.4167,
+          "mrr": 0.375,
+          "n": 12
+        }
+      }
+    },
+    "arm1_minimal_neural": {
+      "params": {
+        "w_ce": 0.75,
+        "w_dense": 0.25,
+        "w_lex": 0.0,
+        "ce_transform": "linear",
+        "dense_floor": 0.0,
+        "decay_mode": "none",
+        "importance_mode": "flat",
+        "cutoff": 0.25
+      },
+      "cutoff": 0.25,
+      "recall_at_1": 0.7344,
+      "recall_at_3": 0.9531,
+      "recall_at_5": 0.9531,
+      "mrr": 0.8906,
+      "ndcg_at_5": 0.899,
+      "fresh_over_stale_rate": 0.5385,
+      "ood_precision": 1.0,
+      "ood_recall": 1.0,
+      "ood_f1": 1.0,
+      "false_rejection_rate": 0.0,
+      "composite_objective": 0.8639,
+      "by_archetype": {
+        "fact_update_supersede": {
+          "recall_at_5": 1.0,
+          "mrr": 0.7143,
+          "n": 7
+        },
+        "ood_abstention_trap": {
+          "ood_abstention_acc": 1.0,
+          "n": 8
+        },
+        "preference_and_rule_recall": {
+          "recall_at_5": 0.9444,
+          "mrr": 1.0,
+          "n": 9
+        },
+        "project_decision_multihop": {
+          "recall_at_5": 1.0,
+          "mrr": 1.0,
+          "n": 4
+        },
+        "semantic_paraphrase": {
+          "recall_at_5": 0.9167,
+          "mrr": 0.875,
+          "n": 12
+        }
+      }
+    },
+    "arm2_legacy_prod": {
+      "cutoff": 0.35,
+      "recall_at_1": 0.7656,
+      "recall_at_3": 0.9375,
+      "recall_at_5": 0.9688,
+      "mrr": 0.9062,
+      "ndcg_at_5": 0.9149,
+      "fresh_over_stale_rate": 0.9231,
+      "ood_precision": 1.0,
+      "ood_recall": 0.875,
+      "ood_f1": 0.9333,
+      "false_rejection_rate": 0.0,
+      "composite_objective": 0.9369,
+      "by_archetype": {
+        "fact_update_supersede": {
+          "recall_at_5": 1.0,
+          "mrr": 1.0,
+          "n": 7
+        },
+        "ood_abstention_trap": {
+          "ood_abstention_acc": 0.875,
+          "n": 8
+        },
+        "preference_and_rule_recall": {
+          "recall_at_5": 1.0,
+          "mrr": 0.8889,
+          "n": 9
+        },
+        "project_decision_multihop": {
+          "recall_at_5": 1.0,
+          "mrr": 1.0,
+          "n": 4
+        },
+        "semantic_paraphrase": {
+          "recall_at_5": 0.9167,
+          "mrr": 0.8333,
+          "n": 12
+        }
+      }
+    },
+    "arm3_dev_calibrated": {
+      "params": {
+        "w_ce": 0.8,
+        "w_dense": 0.15,
+        "w_lex": 0.05,
+        "ce_transform": "sqrt",
+        "dense_floor": 0.0,
+        "decay_mode": "simple_3tier",
+        "importance_mode": "flat",
+        "cutoff": 0.1
+      },
+      "cutoff": 0.1,
+      "recall_at_1": 0.8594,
+      "recall_at_3": 1.0,
+      "recall_at_5": 1.0,
+      "mrr": 0.9688,
+      "ndcg_at_5": 0.9769,
+      "fresh_over_stale_rate": 0.9231,
+      "ood_precision": 1.0,
+      "ood_recall": 1.0,
+      "ood_f1": 1.0,
+      "false_rejection_rate": 0.0,
+      "composite_objective": 0.9768,
+      "by_archetype": {
+        "fact_update_supersede": {
+          "recall_at_5": 1.0,
+          "mrr": 1.0,
+          "n": 7
+        },
+        "ood_abstention_trap": {
+          "ood_abstention_acc": 1.0,
+          "n": 8
+        },
+        "preference_and_rule_recall": {
+          "recall_at_5": 1.0,
+          "mrr": 1.0,
+          "n": 9
+        },
+        "project_decision_multihop": {
+          "recall_at_5": 1.0,
+          "mrr": 1.0,
+          "n": 4
+        },
+        "semantic_paraphrase": {
+          "recall_at_5": 1.0,
+          "mrr": 0.9167,
+          "n": 12
+        }
+      }
+    },
+    "pruned_production_ranking": {
+      "cutoff": 0.14,
+      "recall_at_1": 0.8281,
+      "recall_at_3": 0.9531,
+      "recall_at_5": 0.9844,
+      "mrr": 0.9453,
+      "ndcg_at_5": 0.9445,
+      "fresh_over_stale_rate": 0.9231,
+      "ood_precision": 1.0,
+      "ood_recall": 1.0,
+      "ood_f1": 1.0,
+      "false_rejection_rate": 0.0,
+      "composite_objective": 0.9655,
+      "by_archetype": {
+        "fact_update_supersede": {
+          "recall_at_5": 1.0,
+          "mrr": 1.0,
+          "n": 7
+        },
+        "ood_abstention_trap": {
+          "ood_abstention_acc": 1.0,
+          "n": 8
+        },
+        "preference_and_rule_recall": {
+          "recall_at_5": 0.9444,
+          "mrr": 0.9444,
+          "n": 9
+        },
+        "project_decision_multihop": {
+          "recall_at_5": 1.0,
+          "mrr": 1.0,
+          "n": 4
+        },
+        "semantic_paraphrase": {
+          "recall_at_5": 1.0,
+          "mrr": 0.8958,
+          "n": 12
+        }
+      },
+      "max_ood_score": 0.0973,
+      "min_gold_score": 0.1198
+    },
+    "arm4_calibrated_plus_nli": {
+      "nli_live_eval": {
+        "nli_model": "deepseek-v4-flash",
+        "count": 8,
+        "exact_match_rate": 1.0,
+        "decision_accuracy": 1.0,
+        "items": [
+          {
+            "id": "dev_nli_01",
+            "expected_decision": "SUPERSEDE",
+            "expected_target_id": 104,
+            "pred_decision": "SUPERSEDE",
+            "pred_target_id": 104,
+            "exact_match": true,
+            "decision_match": true,
+            "latency_ms": 1551.5,
+            "cost_cny": 0.001169
+          },
+          {
+            "id": "dev_nli_02",
+            "expected_decision": "NOOP",
+            "expected_target_id": 104,
+            "pred_decision": "NOOP",
+            "pred_target_id": 104,
+            "exact_match": true,
+            "decision_match": true,
+            "latency_ms": 1460.89,
+            "cost_cny": 0.001147
+          },
+          {
+            "id": "dev_nli_03",
+            "expected_decision": "ADD",
+            "expected_target_id": null,
+            "pred_decision": "ADD",
+            "pred_target_id": null,
+            "exact_match": true,
+            "decision_match": true,
+            "latency_ms": 1639.51,
+            "cost_cny": 0.00111
+          },
+          {
+            "id": "dev_nli_04",
+            "expected_decision": "SUPERSEDE",
+            "expected_target_id": 204,
+            "pred_decision": "SUPERSEDE",
+            "pred_target_id": 204,
+            "exact_match": true,
+            "decision_match": true,
+            "latency_ms": 1561.11,
+            "cost_cny": 0.001257
+          },
+          {
+            "id": "dev_nli_05",
+            "expected_decision": "NOOP",
+            "expected_target_id": 207,
+            "pred_decision": "NOOP",
+            "pred_target_id": 207,
+            "exact_match": true,
+            "decision_match": true,
+            "latency_ms": 1603.69,
+            "cost_cny": 0.001046
+          },
+          {
+            "id": "dev_nli_06",
+            "expected_decision": "SUPERSEDE",
+            "expected_target_id": 305,
+            "pred_decision": "SUPERSEDE",
+            "pred_target_id": 305,
+            "exact_match": true,
+            "decision_match": true,
+            "latency_ms": 1678.35,
+            "cost_cny": 0.000875
+          },
+          {
+            "id": "dev_nli_07",
+            "expected_decision": "SUPERSEDE",
+            "expected_target_id": 405,
+            "pred_decision": "SUPERSEDE",
+            "pred_target_id": 405,
+            "exact_match": true,
+            "decision_match": true,
+            "latency_ms": 1579.41,
+            "cost_cny": 0.00116
+          },
+          {
+            "id": "dev_nli_08",
+            "expected_decision": "ADD",
+            "expected_target_id": null,
+            "pred_decision": "ADD",
+            "pred_target_id": null,
+            "exact_match": true,
+            "decision_match": true,
+            "latency_ms": 1307.92,
+            "cost_cny": 0.001172
+          }
+        ]
+      },
+      "post_nli_retrieval": {
+        "cutoff": 0.1,
+        "recall_at_1": 0.8906,
+        "recall_at_3": 1.0,
+        "recall_at_5": 1.0,
+        "mrr": 0.9844,
+        "ndcg_at_5": 0.9885,
+        "fresh_over_stale_rate": 1.0,
+        "ood_precision": 1.0,
+        "ood_recall": 1.0,
+        "ood_f1": 1.0,
+        "false_rejection_rate": 0.0,
+        "composite_objective": 0.9961,
+        "by_archetype": {
+          "fact_update_supersede": {
+            "recall_at_5": 1.0,
+            "mrr": 1.0,
+            "n": 7
+          },
+          "ood_abstention_trap": {
+            "ood_abstention_acc": 1.0,
+            "n": 8
+          },
+          "preference_and_rule_recall": {
+            "recall_at_5": 1.0,
+            "mrr": 1.0,
+            "n": 9
+          },
+          "project_decision_multihop": {
+            "recall_at_5": 1.0,
+            "mrr": 1.0,
+            "n": 4
+          },
+          "semantic_paraphrase": {
+            "recall_at_5": 1.0,
+            "mrr": 0.9583,
+            "n": 12
+          }
+        }
+      }
+    }
+  },
+  "factor_ablation": {
+    "winner": {
+      "cutoff": 0.1,
+      "recall_at_1": 0.8594,
+      "recall_at_3": 1.0,
+      "recall_at_5": 1.0,
+      "mrr": 0.9688,
+      "ndcg_at_5": 0.9769,
+      "fresh_over_stale_rate": 0.9231,
+      "ood_precision": 1.0,
+      "ood_recall": 1.0,
+      "ood_f1": 1.0,
+      "false_rejection_rate": 0.0,
+      "composite_objective": 0.9768,
+      "by_archetype": {
+        "fact_update_supersede": {
+          "recall_at_5": 1.0,
+          "mrr": 1.0,
+          "n": 7
+        },
+        "ood_abstention_trap": {
+          "ood_abstention_acc": 1.0,
+          "n": 8
+        },
+        "preference_and_rule_recall": {
+          "recall_at_5": 1.0,
+          "mrr": 1.0,
+          "n": 9
+        },
+        "project_decision_multihop": {
+          "recall_at_5": 1.0,
+          "mrr": 1.0,
+          "n": 4
+        },
+        "semantic_paraphrase": {
+          "recall_at_5": 1.0,
+          "mrr": 0.9167,
+          "n": 12
+        }
+      }
+    },
+    "toggle_ce_sqrt": {
+      "cutoff": 0.1,
+      "recall_at_1": 0.8594,
+      "recall_at_3": 0.9531,
+      "recall_at_5": 0.9531,
+      "mrr": 0.9531,
+      "ndcg_at_5": 0.9451,
+      "fresh_over_stale_rate": 0.9231,
+      "ood_precision": 1.0,
+      "ood_recall": 1.0,
+      "ood_f1": 1.0,
+      "false_rejection_rate": 0.0,
+      "composite_objective": 0.9565,
+      "by_archetype": {
+        "fact_update_supersede": {
+          "recall_at_5": 1.0,
+          "mrr": 1.0,
+          "n": 7
+        },
+        "ood_abstention_trap": {
+          "ood_abstention_acc": 1.0,
+          "n": 8
+        },
+        "preference_and_rule_recall": {
+          "recall_at_5": 0.9444,
+          "mrr": 1.0,
+          "n": 9
+        },
+        "project_decision_multihop": {
+          "recall_at_5": 1.0,
+          "mrr": 1.0,
+          "n": 4
+        },
+        "semantic_paraphrase": {
+          "recall_at_5": 0.9167,
+          "mrr": 0.875,
+          "n": 12
+        }
+      }
+    },
+    "bge_floor_036": {
+      "cutoff": 0.1,
+      "recall_at_1": 0.8594,
+      "recall_at_3": 0.9531,
+      "recall_at_5": 0.9531,
+      "mrr": 0.9531,
+      "ndcg_at_5": 0.9451,
+      "fresh_over_stale_rate": 0.9231,
+      "ood_precision": 1.0,
+      "ood_recall": 1.0,
+      "ood_f1": 1.0,
+      "false_rejection_rate": 0.0,
+      "composite_objective": 0.9565,
+      "by_archetype": {
+        "fact_update_supersede": {
+          "recall_at_5": 1.0,
+          "mrr": 1.0,
+          "n": 7
+        },
+        "ood_abstention_trap": {
+          "ood_abstention_acc": 1.0,
+          "n": 8
+        },
+        "preference_and_rule_recall": {
+          "recall_at_5": 0.9444,
+          "mrr": 1.0,
+          "n": 9
+        },
+        "project_decision_multihop": {
+          "recall_at_5": 1.0,
+          "mrr": 1.0,
+          "n": 4
+        },
+        "semantic_paraphrase": {
+          "recall_at_5": 0.9167,
+          "mrr": 0.875,
+          "n": 12
+        }
+      }
+    },
+    "dense_floor_000": {
+      "cutoff": 0.1,
+      "recall_at_1": 0.8594,
+      "recall_at_3": 1.0,
+      "recall_at_5": 1.0,
+      "mrr": 0.9688,
+      "ndcg_at_5": 0.9769,
+      "fresh_over_stale_rate": 0.9231,
+      "ood_precision": 1.0,
+      "ood_recall": 1.0,
+      "ood_f1": 1.0,
+      "false_rejection_rate": 0.0,
+      "composite_objective": 0.9768,
+      "by_archetype": {
+        "fact_update_supersede": {
+          "recall_at_5": 1.0,
+          "mrr": 1.0,
+          "n": 7
+        },
+        "ood_abstention_trap": {
+          "ood_abstention_acc": 1.0,
+          "n": 8
+        },
+        "preference_and_rule_recall": {
+          "recall_at_5": 1.0,
+          "mrr": 1.0,
+          "n": 9
+        },
+        "project_decision_multihop": {
+          "recall_at_5": 1.0,
+          "mrr": 1.0,
+          "n": 4
+        },
+        "semantic_paraphrase": {
+          "recall_at_5": 1.0,
+          "mrr": 0.9167,
+          "n": 12
+        }
+      }
+    },
+    "decay_none": {
+      "cutoff": 0.1,
+      "recall_at_1": 0.7344,
+      "recall_at_3": 1.0,
+      "recall_at_5": 1.0,
+      "mrr": 0.9062,
+      "ndcg_at_5": 0.9308,
+      "fresh_over_stale_rate": 0.5385,
+      "ood_precision": 1.0,
+      "ood_recall": 1.0,
+      "ood_f1": 1.0,
+      "false_rejection_rate": 0.0,
+      "composite_objective": 0.8842,
+      "by_archetype": {
+        "fact_update_supersede": {
+          "recall_at_5": 1.0,
+          "mrr": 0.7143,
+          "n": 7
+        },
+        "ood_abstention_trap": {
+          "ood_abstention_acc": 1.0,
+          "n": 8
+        },
+        "preference_and_rule_recall": {
+          "recall_at_5": 1.0,
+          "mrr": 1.0,
+          "n": 9
+        },
+        "project_decision_multihop": {
+          "recall_at_5": 1.0,
+          "mrr": 1.0,
+          "n": 4
+        },
+        "semantic_paraphrase": {
+          "recall_at_5": 1.0,
+          "mrr": 0.9167,
+          "n": 12
+        }
+      }
+    },
+    "decay_simple_3tier": {
+      "cutoff": 0.1,
+      "recall_at_1": 0.8594,
+      "recall_at_3": 1.0,
+      "recall_at_5": 1.0,
+      "mrr": 0.9688,
+      "ndcg_at_5": 0.9769,
+      "fresh_over_stale_rate": 0.9231,
+      "ood_precision": 1.0,
+      "ood_recall": 1.0,
+      "ood_f1": 1.0,
+      "false_rejection_rate": 0.0,
+      "composite_objective": 0.9768,
+      "by_archetype": {
+        "fact_update_supersede": {
+          "recall_at_5": 1.0,
+          "mrr": 1.0,
+          "n": 7
+        },
+        "ood_abstention_trap": {
+          "ood_abstention_acc": 1.0,
+          "n": 8
+        },
+        "preference_and_rule_recall": {
+          "recall_at_5": 1.0,
+          "mrr": 1.0,
+          "n": 9
+        },
+        "project_decision_multihop": {
+          "recall_at_5": 1.0,
+          "mrr": 1.0,
+          "n": 4
+        },
+        "semantic_paraphrase": {
+          "recall_at_5": 1.0,
+          "mrr": 0.9167,
+          "n": 12
+        }
+      }
+    },
+    "decay_legacy_14tier": {
+      "cutoff": 0.1,
+      "recall_at_1": 0.8594,
+      "recall_at_3": 0.9688,
+      "recall_at_5": 1.0,
+      "mrr": 0.9609,
+      "ndcg_at_5": 0.9707,
+      "fresh_over_stale_rate": 0.9231,
+      "ood_precision": 1.0,
+      "ood_recall": 1.0,
+      "ood_f1": 1.0,
+      "false_rejection_rate": 0.0,
+      "composite_objective": 0.9748,
+      "by_archetype": {
+        "fact_update_supersede": {
+          "recall_at_5": 1.0,
+          "mrr": 1.0,
+          "n": 7
+        },
+        "ood_abstention_trap": {
+          "ood_abstention_acc": 1.0,
+          "n": 8
+        },
+        "preference_and_rule_recall": {
+          "recall_at_5": 1.0,
+          "mrr": 1.0,
+          "n": 9
+        },
+        "project_decision_multihop": {
+          "recall_at_5": 1.0,
+          "mrr": 1.0,
+          "n": 4
+        },
+        "semantic_paraphrase": {
+          "recall_at_5": 1.0,
+          "mrr": 0.8958,
+          "n": 12
+        }
+      }
+    },
+    "importance_flat": {
+      "cutoff": 0.1,
+      "recall_at_1": 0.8594,
+      "recall_at_3": 1.0,
+      "recall_at_5": 1.0,
+      "mrr": 0.9688,
+      "ndcg_at_5": 0.9769,
+      "fresh_over_stale_rate": 0.9231,
+      "ood_precision": 1.0,
+      "ood_recall": 1.0,
+      "ood_f1": 1.0,
+      "false_rejection_rate": 0.0,
+      "composite_objective": 0.9768,
+      "by_archetype": {
+        "fact_update_supersede": {
+          "recall_at_5": 1.0,
+          "mrr": 1.0,
+          "n": 7
+        },
+        "ood_abstention_trap": {
+          "ood_abstention_acc": 1.0,
+          "n": 8
+        },
+        "preference_and_rule_recall": {
+          "recall_at_5": 1.0,
+          "mrr": 1.0,
+          "n": 9
+        },
+        "project_decision_multihop": {
+          "recall_at_5": 1.0,
+          "mrr": 1.0,
+          "n": 4
+        },
+        "semantic_paraphrase": {
+          "recall_at_5": 1.0,
+          "mrr": 0.9167,
+          "n": 12
+        }
+      }
+    },
+    "importance_simple": {
+      "cutoff": 0.1,
+      "recall_at_1": 0.8594,
+      "recall_at_3": 1.0,
+      "recall_at_5": 1.0,
+      "mrr": 0.9635,
+      "ndcg_at_5": 0.9728,
+      "fresh_over_stale_rate": 0.9231,
+      "ood_precision": 1.0,
+      "ood_recall": 1.0,
+      "ood_f1": 1.0,
+      "false_rejection_rate": 0.0,
+      "composite_objective": 0.9755,
+      "by_archetype": {
+        "fact_update_supersede": {
+          "recall_at_5": 1.0,
+          "mrr": 1.0,
+          "n": 7
+        },
+        "ood_abstention_trap": {
+          "ood_abstention_acc": 1.0,
+          "n": 8
+        },
+        "preference_and_rule_recall": {
+          "recall_at_5": 1.0,
+          "mrr": 1.0,
+          "n": 9
+        },
+        "project_decision_multihop": {
+          "recall_at_5": 1.0,
+          "mrr": 1.0,
+          "n": 4
+        },
+        "semantic_paraphrase": {
+          "recall_at_5": 1.0,
+          "mrr": 0.9028,
+          "n": 12
+        }
+      }
+    },
+    "importance_legacy_boosts": {
+      "cutoff": 0.1,
+      "recall_at_1": 0.8594,
+      "recall_at_3": 0.9531,
+      "recall_at_5": 1.0,
+      "mrr": 0.9609,
+      "ndcg_at_5": 0.9643,
+      "fresh_over_stale_rate": 0.9231,
+      "ood_precision": 1.0,
+      "ood_recall": 1.0,
+      "ood_f1": 1.0,
+      "false_rejection_rate": 0.0,
+      "composite_objective": 0.9748,
+      "by_archetype": {
+        "fact_update_supersede": {
+          "recall_at_5": 1.0,
+          "mrr": 1.0,
+          "n": 7
+        },
+        "ood_abstention_trap": {
+          "ood_abstention_acc": 1.0,
+          "n": 8
+        },
+        "preference_and_rule_recall": {
+          "recall_at_5": 1.0,
+          "mrr": 1.0,
+          "n": 9
+        },
+        "project_decision_multihop": {
+          "recall_at_5": 1.0,
+          "mrr": 1.0,
+          "n": 4
+        },
+        "semantic_paraphrase": {
+          "recall_at_5": 1.0,
+          "mrr": 0.8958,
+          "n": 12
+        }
+      }
+    }
+  },
+  "cumulative_byok_spend_cny": 3.3995
+}
