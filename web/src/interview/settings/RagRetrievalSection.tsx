@@ -123,7 +123,13 @@ export function RagRetrievalSection({ focused = false }: { focused?: boolean } =
       didAutoFocusRef.current = false;
       return;
     }
-    if (!data || isMobile || didAutoFocusRef.current) return;
+    if (didAutoFocusRef.current) return;
+    if (isMobile) {
+      didAutoFocusRef.current = true;
+      sectionRef.current?.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
+      return;
+    }
+    if (!data) return;
     didAutoFocusRef.current = true;
     sectionRef.current?.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
     if (data.editable) {
@@ -176,9 +182,36 @@ export function RagRetrievalSection({ focused = false }: { focused?: boolean } =
     return () => window.clearInterval(timer);
   }, [isMobile, isReindexing, fetchSettings]);
 
-  // Mobile uses cloud service exclusively — never render local RAG setup UI on mobile
+  // Mobile uses cloud service exclusively — show concise notice when deep-linked (?focus=rag)
   if (isMobile) {
-    return null;
+    if (!focused) return null;
+    return (
+      <section
+        ref={sectionRef}
+        id="rag"
+        className="rag-section"
+        data-testid="rag-mobile-cloud-notice"
+        data-focused="true"
+      >
+        <div className="lms-status-strip is-ready rag-cloud-strip">
+          <div className="lms-status-left">
+            <span className="lms-dot" aria-hidden="true" />
+            <span className="lms-status-text">
+              {text(
+                "手机端已自动启用云端混合检索",
+                "Cloud hybrid retrieval is enabled automatically on mobile",
+              )}
+            </span>
+          </div>
+          <span className="rag-strip-meta">
+            {text(
+              "自动查证你的私有资料 · 本地向量与索引重建请在电脑端操作",
+              "Private materials are grounded automatically · Configure local ONNX or reindexing on desktop",
+            )}
+          </span>
+        </div>
+      </section>
+    );
   }
 
   if (loading && !data) {

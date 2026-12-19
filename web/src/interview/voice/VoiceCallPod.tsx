@@ -423,7 +423,11 @@ export function VoiceCallPod({ sessionId, defaultDurationMinutes = 30, pressure,
         )}
 
         {room && state && (
-          <section ref={question} className="vp-question" aria-live="polite">
+          <section
+            ref={question}
+            className={`vp-question${room.status === "COMPLETED" ? " vp-question--report" : ""}`}
+            aria-live="polite"
+          >
             {room.status === "SUBMITTED" ? (
               <section className="vp-confirm-stage" data-testid="voice-pod-confirm-panel">
                 <h2>{label("核对作答记录", "Review your answers")}</h2>

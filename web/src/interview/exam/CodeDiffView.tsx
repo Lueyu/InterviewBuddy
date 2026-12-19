@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { useIsMobile } from "../mobile/useMobileViewport";
 import { useCopy } from "./examState";
 
 interface DiffLine {
@@ -84,8 +85,10 @@ export function CodeDiffView({
   language?: string | null;
 }) {
   const copy = useCopy();
+  const isMobile = useIsMobile();
   const [mode, setMode] = useState<"diff" | "side">("diff");
   const [onlyChanges, setOnlyChanges] = useState(false);
+  const effectiveMode = isMobile ? "diff" : mode;
 
   const cleanRef = useMemo(
     () => (referenceCode ? stripHtmlTags(referenceCode) : ""),
@@ -129,7 +132,7 @@ export function CodeDiffView({
               <span className="is-del">-{stats.removed}</span>{" "}
               <span className="is-add">+{stats.added}</span>
             </span>
-            {mode === "diff" && (
+            {effectiveMode === "diff" && (
               <button
                 type="button"
                 className={`cp-code-diff-tab${onlyChanges ? " is-active" : ""}`}
@@ -142,20 +145,22 @@ export function CodeDiffView({
             )}
             <button
               type="button"
-              className={`cp-code-diff-tab${mode === "diff" ? " is-active" : ""}`}
-              aria-pressed={mode === "diff"}
+              className={`cp-code-diff-tab${effectiveMode === "diff" ? " is-active" : ""}`}
+              aria-pressed={effectiveMode === "diff"}
               onClick={() => setMode("diff")}
             >
               {copy("行级 Diff", "Unified diff")}
             </button>
-            <button
-              type="button"
-              className={`cp-code-diff-tab${mode === "side" ? " is-active" : ""}`}
-              aria-pressed={mode === "side"}
-              onClick={() => setMode("side")}
-            >
-              {copy("双栏对照", "Side-by-side")}
-            </button>
+            {!isMobile && (
+              <button
+                type="button"
+                className={`cp-code-diff-tab${effectiveMode === "side" ? " is-active" : ""}`}
+                aria-pressed={effectiveMode === "side"}
+                onClick={() => setMode("side")}
+              >
+                {copy("双栏对照", "Side-by-side")}
+              </button>
+            )}
           </div>
         )}
       </div>
@@ -164,7 +169,7 @@ export function CodeDiffView({
         <pre className="cp-code-diff-single">
           <code>{myCode || copy("（本题未提交代码）", "(No code submitted)")}</code>
         </pre>
-      ) : !stats.aligned || mode === "side" ? (
+      ) : !stats.aligned || effectiveMode === "side" ? (
         <div className="cp-code-diff-split">
           <div className="cp-code-diff-pane">
             <div className="cp-code-diff-pane-title">{copy("我的提交", "My submission")}</div>
@@ -181,24 +186,26 @@ export function CodeDiffView({
         </div>
       ) : (
         <div className="cp-code-diff-unified" role="region" aria-label={copy("代码差异视图", "Code diff view")}>
-          {visibleDiffLines.length === 0 ? (
-            <div className="cp-diff-row is-same">
-              <code className="cp-diff-code">
-                {copy("与参考实现无行级差异。", "No line differences from reference.")}
-              </code>
-            </div>
-          ) : (
-            visibleDiffLines.map((line, idx) => (
-              <div key={idx} className={`cp-diff-row is-${line.kind}`}>
-                <span className="cp-diff-ln cp-tabular">{line.leftNo ?? ""}</span>
-                <span className="cp-diff-ln cp-tabular">{line.rightNo ?? ""}</span>
-                <span className="cp-diff-sig" aria-hidden="true">
-                  {line.kind === "add" ? "+" : line.kind === "del" ? "-" : " "}
-                </span>
-                <code className="cp-diff-code">{line.text || " "}</code>
+          <div className="cp-diff-lines">
+            {visibleDiffLines.length === 0 ? (
+              <div className="cp-diff-row is-same">
+                <code className="cp-diff-code">
+                  {copy("与参考实现无行级差异。", "No line differences from reference.")}
+                </code>
               </div>
-            ))
-          )}
+            ) : (
+              visibleDiffLines.map((line, idx) => (
+                <div key={idx} className={`cp-diff-row is-${line.kind}`}>
+                  <span className="cp-diff-ln cp-tabular">{line.leftNo ?? ""}</span>
+                  <span className="cp-diff-ln cp-tabular">{line.rightNo ?? ""}</span>
+                  <span className="cp-diff-sig" aria-hidden="true">
+                    {line.kind === "add" ? "+" : line.kind === "del" ? "-" : " "}
+                  </span>
+                  <code className="cp-diff-code">{line.text || " "}</code>
+                </div>
+              ))
+            )}
+          </div>
         </div>
       )}
     </div>

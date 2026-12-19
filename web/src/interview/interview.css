@@ -1603,10 +1603,30 @@
 .cp-sec-dev-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 120px auto;
+  align-items: end;
   gap: 10px;
 }
 
+.cp-sec-days-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.cp-sec-days-field > input {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.cp-sec-days-label {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--cp-text-muted);
+}
+
 .cp-sec-dev-grid > input,
+.cp-sec-dev-grid > .cp-sec-days-field,
 .cp-sec-mint-banner > div,
 .cp-sec-token-meta {
   min-width: 0;
@@ -1671,7 +1691,7 @@
 
   .ia-settings-tablist {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(6.5rem, 1fr));
   }
 
   .interview-app button.ia-settings-nav-btn {
@@ -1808,7 +1828,12 @@
 
   .cp-sec-token-row .cp-auth-secondary-btn {
     width: 100%;
-    min-height: 38px;
+    min-height: 44px;
+  }
+
+  .ia-diag-otel-slot {
+    flex-wrap: wrap;
+    gap: 10px;
   }
 }
 

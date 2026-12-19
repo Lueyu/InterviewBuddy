@@ -9,6 +9,7 @@ import {
 } from "../../api/auth";
 import { useLocale } from "../../i18n";
 import KnowledgeScopeSummaryBar from "../library/KnowledgeScopeSummaryBar";
+import { useIsMobile } from "../mobile/useMobileViewport";
 import type { ModelOption } from "./model";
 import type { ContextAttachment } from "./model";
 import { api } from "../../api/client";
@@ -48,6 +49,7 @@ export function AddContextPopover({
 }: AddContextPopoverProps) {
   const english = useLocale() === "en";
   const label = (zh: string, en: string) => (english ? en : zh);
+  const isMobile = useIsMobile();
   const [resolvedCaps, setResolvedCaps] = useState<PackUiCapabilities | null>(null);
   const [projects, setProjects] = useState<Array<{ id: number; name: string }>>([]);
   const [projectQuery, setProjectQuery] = useState("");
@@ -107,6 +109,12 @@ export function AddContextPopover({
 
   if (!open) return null;
 
+  const isTouchMobileNoFs =
+    isMobile &&
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(pointer: coarse)").matches &&
+    !("showDirectoryPicker" in window);
   const effectiveRepoScan = repoScanEnabled ?? resolvedCaps?.repo_scan ?? true;
   const effectivePptxRedaction = pptxRedactionEnabled ?? resolvedCaps?.pptx_redaction ?? false;
   const effectiveCaseExhibit = caseExhibitEnabled ?? resolvedCaps?.case_exhibit ?? false;
@@ -289,7 +297,7 @@ export function AddContextPopover({
               </span>
             </button>
 
-            {effectiveRepoScan && (
+            {effectiveRepoScan && !isTouchMobileNoFs && (
               <button
                 type="button"
                 className="cp-ctx-upload-btn"
