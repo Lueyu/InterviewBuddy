@@ -138,7 +138,7 @@ def default_rpc_timeout_ms(method: str) -> int:
     if method in ("repo_resolve_or_fetch", "repo_resolve_or_fetch_v2"):
         return 150_000
     if method == "query_local_code_evidence":
-        return 85_000
+        return 135_000
     if method in ("sandbox_run", "local_diagnose"):
         return 30_000
     return 15_000

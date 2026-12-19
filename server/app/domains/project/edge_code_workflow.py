@@ -323,7 +323,7 @@ async def edge_query_evidence_wf(session: AsyncSession, ctx: Any, params: Any) -
             "allow_excerpts": args.allow_excerpts,
             "llm_config": byok,
         },
-        timeout_ms=85_000,
+        timeout_ms=135_000,
     )
     if not rpc.get("ok"):
         return rpc

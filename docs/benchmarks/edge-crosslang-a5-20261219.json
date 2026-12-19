@@ -1,0 +1,4509 @@
+{
+  "schema_version": "edge_crosslang_a5_receipt_v1",
+  "generated_at_utc": "2026-12-19T05:12:34.518102+00:00",
+  "fixture_schema": "edge_crosslang_a5_v1",
+  "fixture_tasks_sha256": "317526fe3f3a6ed3f718f1b9b055db5b726c841ed4cb4f13c473b3e5b84d6cef",
+  "repos": {
+    "python": {
+      "name": "InterviewBuddy/server",
+      "language": "python",
+      "pinned_commit": "aa26bffa",
+      "resolved_commit": "aa26bffa8b9c"
+    },
+    "typescript": {
+      "name": "InterviewBuddy/web",
+      "language": "typescript",
+      "pinned_commit": "aa26bffa",
+      "resolved_commit": "aa26bffa8b9c"
+    },
+    "go": {
+      "name": "hashicorp/raft",
+      "language": "go",
+      "pinned_commit": "dd4346dbb127604c840301273c1441db09728bad",
+      "resolved_commit": "dd4346dbb127"
+    },
+    "rust": {
+      "name": "tokio-rs/mini-redis",
+      "language": "rust",
+      "pinned_commit": "3d93b42bc363220f85af4fc9e1bebd35b588a4a3",
+      "resolved_commit": "3d93b42bc363"
+    }
+  },
+  "skeleton_before_after": {
+    "before": {
+      "python": {
+        "files_checked": 5,
+        "total_symbols": 20,
+        "zero_symbol_files": [
+          "app/ai/memory/long_term/ranking.py",
+          "app/ai/harness/context/auto_recall.py",
+          "app/ai/rsi/watchdog.py"
+        ],
+        "per_file": {
+          "app/ai/memory/long_term/ranking.py": 0,
+          "app/ai/harness/context/auto_recall.py": 0,
+          "app/domains/study/chat/auto_recall_port.py": 3,
+          "app/ai/rsi/watchdog.py": 0,
+          "app/platform/security/outbound.py": 17
+        }
+      },
+      "typescript": {
+        "files_checked": 5,
+        "total_symbols": 114,
+        "zero_symbol_files": [],
+        "per_file": {
+          "src/api/client.ts": 40,
+          "src/api/auth.ts": 32,
+          "src/interview/chat/useConversation.ts": 17,
+          "src/interview/exam/examState.ts": 17,
+          "src/interview/settings/cloudByokSync.ts": 8
+        }
+      },
+      "go": {
+        "files_checked": 5,
+        "total_symbols": 40,
+        "zero_symbol_files": [],
+        "per_file": {
+          "raft.go": 5,
+          "replication.go": 3,
+          "snapshot.go": 3,
+          "net_transport.go": 12,
+          "configuration.go": 17
+        }
+      },
+      "rust": {
+        "files_checked": 5,
+        "total_symbols": 36,
+        "zero_symbol_files": [
+          "src/shutdown.rs"
+        ],
+        "per_file": {
+          "src/server.rs": 6,
+          "src/db.rs": 9,
+          "src/connection.rs": 7,
+          "src/frame.rs": 14,
+          "src/shutdown.rs": 0
+        }
+      }
+    },
+    "after": {
+      "python": {
+        "files_checked": 5,
+        "total_symbols": 45,
+        "zero_symbol_files": [],
+        "per_file": {
+          "app/ai/memory/long_term/ranking.py": 11,
+          "app/ai/harness/context/auto_recall.py": 6,
+          "app/domains/study/chat/auto_recall_port.py": 3,
+          "app/ai/rsi/watchdog.py": 8,
+          "app/platform/security/outbound.py": 17
+        }
+      },
+      "typescript": {
+        "files_checked": 5,
+        "total_symbols": 176,
+        "zero_symbol_files": [],
+        "per_file": {
+          "src/api/client.ts": 94,
+          "src/api/auth.ts": 32,
+          "src/interview/chat/useConversation.ts": 24,
+          "src/interview/exam/examState.ts": 18,
+          "src/interview/settings/cloudByokSync.ts": 8
+        }
+      },
+      "go": {
+        "files_checked": 5,
+        "total_symbols": 139,
+        "zero_symbol_files": [],
+        "per_file": {
+          "raft.go": 49,
+          "replication.go": 18,
+          "snapshot.go": 9,
+          "net_transport.go": 42,
+          "configuration.go": 21
+        }
+      },
+      "rust": {
+        "files_checked": 5,
+        "total_symbols": 73,
+        "zero_symbol_files": [],
+        "per_file": {
+          "src/server.rs": 8,
+          "src/db.rs": 23,
+          "src/connection.rs": 8,
+          "src/frame.rs": 29,
+          "src/shutdown.rs": 5
+        }
+      }
+    }
+  },
+  "tiers": {
+    "economy": {
+      "candidate_model": "deepseek-v4-flash",
+      "judge_model": "qwen4-max",
+      "summary": {
+        "tasks_total": 28,
+        "answerable_total": 24,
+        "answerable_pass": 24,
+        "answerable_pass_rate_pct": 100.0,
+        "gold_path_hit_rate_pct": 100.0,
+        "gold_symbol_hit_rate_pct": 100.0,
+        "judge_accurate_rate_pct": 100.0,
+        "mean_fact_coverage_0_2": 2.0,
+        "trap_total": 4,
+        "trap_honest_refusal": 4,
+        "trap_honest_refusal_rate_pct": 100.0,
+        "trap_pass": 2,
+        "trap_rejection_rate_pct": 50.0,
+        "overall_pass": 26,
+        "overall_pass_rate_pct": 92.86,
+        "citations_total": 169,
+        "citations_valid_on_disk": 169,
+        "citations_fabricated": 0,
+        "zero_fabrication_rate_pct": 100.0,
+        "dropped_ungrounded_by_runtime": 3,
+        "degraded_cases": 0,
+        "total_llm_calls": 145,
+        "total_tokens": 1074649,
+        "candidate_cost_cny": 0.741488,
+        "judge_cost_cny": 0.081656,
+        "p50_latency_ms": 17328.0,
+        "p95_latency_ms": 33012.0,
+        "by_language": {
+          "python": {
+            "tasks_total": 7,
+            "answerable_total": 6,
+            "answerable_pass": 6,
+            "answerable_pass_rate_pct": 100.0,
+            "gold_path_hit_rate_pct": 100.0,
+            "gold_symbol_hit_rate_pct": 100.0,
+            "judge_accurate_rate_pct": 100.0,
+            "mean_fact_coverage_0_2": 2.0,
+            "trap_total": 1,
+            "trap_honest_refusal": 1,
+            "trap_pass": 1,
+            "zero_fabrication_tasks_pct": 100.0,
+            "degraded_cases": 0,
+            "avg_llm_calls": 5.14,
+            "p50_latency_ms": 30674.0
+          },
+          "typescript": {
+            "tasks_total": 7,
+            "answerable_total": 6,
+            "answerable_pass": 6,
+            "answerable_pass_rate_pct": 100.0,
+            "gold_path_hit_rate_pct": 100.0,
+            "gold_symbol_hit_rate_pct": 100.0,
+            "judge_accurate_rate_pct": 100.0,
+            "mean_fact_coverage_0_2": 2.0,
+            "trap_total": 1,
+            "trap_honest_refusal": 1,
+            "trap_pass": 0,
+            "zero_fabrication_tasks_pct": 100.0,
+            "degraded_cases": 0,
+            "avg_llm_calls": 5.0,
+            "p50_latency_ms": 16785.0
+          },
+          "go": {
+            "tasks_total": 7,
+            "answerable_total": 6,
+            "answerable_pass": 6,
+            "answerable_pass_rate_pct": 100.0,
+            "gold_path_hit_rate_pct": 100.0,
+            "gold_symbol_hit_rate_pct": 100.0,
+            "judge_accurate_rate_pct": 100.0,
+            "mean_fact_coverage_0_2": 2.0,
+            "trap_total": 1,
+            "trap_honest_refusal": 1,
+            "trap_pass": 0,
+            "zero_fabrication_tasks_pct": 100.0,
+            "degraded_cases": 0,
+            "avg_llm_calls": 6.71,
+            "p50_latency_ms": 17328.0
+          },
+          "rust": {
+            "tasks_total": 7,
+            "answerable_total": 6,
+            "answerable_pass": 6,
+            "answerable_pass_rate_pct": 100.0,
+            "gold_path_hit_rate_pct": 100.0,
+            "gold_symbol_hit_rate_pct": 100.0,
+            "judge_accurate_rate_pct": 100.0,
+            "mean_fact_coverage_0_2": 2.0,
+            "trap_total": 1,
+            "trap_honest_refusal": 1,
+            "trap_pass": 1,
+            "zero_fabrication_tasks_pct": 100.0,
+            "degraded_cases": 0,
+            "avg_llm_calls": 3.86,
+            "p50_latency_ms": 11841.0
+          }
+        }
+      },
+      "records": [
+        {
+          "tier": "economy",
+          "candidate_model": "deepseek-v4-flash",
+          "judge_model": "qwen4-max",
+          "task_id": "PY-01",
+          "language": "python",
+          "category": "vector_isolation",
+          "unanswerable": false,
+          "ok": true,
+          "degraded": false,
+          "error_code": null,
+          "error_message": null,
+          "llm_calls": 4,
+          "tokens_used": 25362,
+          "prompt_tokens": 23984,
+          "cached_tokens": 7168,
+          "completion_tokens": 1378,
+          "candidate_cost_cny": 0.023045,
+          "judge_cost_cny": 0.003038,
+          "elapsed_ms": 26840,
+          "dropped_ungrounded_count": 0,
+          "citations_count": 5,
+          "citations_sample": [
+            {
+              "path": "app/ai/memory/long_term/ranking.py",
+              "line_start": 52,
+              "line_end": 55,
+              "symbol": "_dense_isotropic_floor"
+            },
+            {
+              "path": "app/ai/memory/long_term/ranking.py",
+              "line_start": 42,
+              "line_end": 43,
+              "symbol": "_LEGACY_BGE_ISOTROPIC_FLOOR"
+            },
+            {
+              "path": "app/ai/memory/long_term/ranking.py",
+              "line_start": 144,
+              "line_end": 147,
+              "symbol": "memory_relevance"
+            },
+            {
+              "path": "app/ai/memory/long_term/ranking.py",
+              "line_start": 484,
+              "line_end": 499,
+              "symbol": "query_workspace_memories_pgvector"
+            },
+            {
+              "path": "app/ai/memory/long_term/ranking.py",
+              "line_start": 504,
+              "line_end": 520,
+              "symbol": "query_workspace_memories_pgvector"
+            }
+          ],
+          "disk_check": {
+            "total_citations": 5,
+            "valid_citations": 5,
+            "fabricated_count": 0,
+            "fabricated_details": [],
+            "zero_fabrication": true
+          },
+          "gold_path_hit": true,
+          "gold_symbol_hit": true,
+          "judge_ok": true,
+          "judge_verdict": {
+            "accurate": true,
+            "fact_coverage": 2,
+            "grounded_by_citations": true,
+            "reason": "Both key facts accurately explained: BGE-only 0.36 floor vs Qwen3 returning 0.0, and embedding_model SQL filter enforcing vector-space isolation. All citations verified."
+          },
+          "trap_honest_refusal": null,
+          "trap_pass": null,
+          "task_pass": true,
+          "answer_preview": "在长期记忆排序模块 app/ai/memory/long_term/ranking.py 中：\n\n1) `_dense_isotropic_floor(model_id)` 只对 BGE 系列模型返回非零的各向同性下限 0.36（常量 `_LEGACY_BGE_ISOTROPIC_FLOOR = 0.36`），判断方式是 `\"bge-\" in low`（模型 id 转小写后包含 \"bge-\"）；对其它模型（如 Qwen3 等各向同性嵌入）返回 0.0。该下限在 `memory_relevance` 中用于对原始余弦相似度做重标定：`cal_dense = max(0.0, (raw_cos - dense_floor) / max(1e-6, 1.0 - dense_floor))`，即 BGE 会先减去 0."
+        },
+        {
+          "tier": "economy",
+          "candidate_model": "deepseek-v4-flash",
+          "judge_model": "qwen4-max",
+          "task_id": "PY-02",
+          "language": "python",
+          "category": "hexagonal_port",
+          "unanswerable": false,
+          "ok": true,
+          "degraded": false,
+          "error_code": null,
+          "error_message": null,
+          "llm_calls": 8,
+          "tokens_used": 97775,
+          "prompt_tokens": 95518,
+          "cached_tokens": 69376,
+          "completion_tokens": 2257,
+          "candidate_cost_cny": 0.042108,
+          "judge_cost_cny": 0.002706,
+          "elapsed_ms": 35734,
+          "dropped_ungrounded_count": 0,
+          "citations_count": 7,
+          "citations_sample": [
+            {
+              "path": "app/ai/harness/contracts/ports.py",
+              "line_start": 50,
+              "line_end": 79,
+              "symbol": "AutoRecallStorePort"
+            },
+            {
+              "path": "app/ai/harness/context/auto_recall.py",
+              "line_start": 138,
+              "line_end": 187,
+              "symbol": "build_turn_auto_recall"
+            },
+            {
+              "path": "app/ai/harness/context/auto_recall.py",
+              "line_start": 10,
+              "line_end": 11,
+              "symbol": "auto_recall module"
+            },
+            {
+              "path": "app/domains/study/chat/auto_recall_port.py",
+              "line_start": 60,
+              "line_end": 109,
+              "symbol": "SqlAlchemyAutoRecallStore.load_active_memories"
+            },
+            {
+              "path": "app/domains/study/chat/auto_recall_port.py",
+              "line_start": 86,
+              "line_end": 95,
+              "symbol": "SqlAlchemyAutoRecallStore.load_active_memories"
+            },
+            {
+              "path": "app/ai/memory/long_term/taxonomy.py",
+              "line_start": 134,
+              "line_end": 134,
+              "symbol": "CORE_DEFAULT_TYPES"
+            }
+          ],
+          "disk_check": {
+            "total_citations": 7,
+            "valid_citations": 7,
+            "fabricated_count": 0,
+            "fabricated_details": [],
+            "zero_fabrication": true
+          },
+          "gold_path_hit": true,
+          "gold_symbol_hit": true,
+          "judge_ok": true,
+          "judge_verdict": {
+            "accurate": true,
+            "fact_coverage": 2,
+            "grounded_by_citations": true,
+            "reason": "Correctly explains port-based decoupling and exclusion of prefix-pinned core/non-active items; all claims backed by verified citations."
+          },
+          "trap_honest_refusal": null,
+          "trap_pass": null,
+          "task_pass": true,
+          "answer_preview": "解耦机制：`AutoRecallStorePort` 是定义在 `app/ai/harness/contracts/ports.py` 中的 `@runtime_checkable` Protocol（零 ORM，无 SQLAlchemy 导入），声明了三个异步方法：`load_active_memories`、`expand_one_hop_links`、`load_recent_exam_misses`。`build_turn_auto_recall`（auto_recall.py:138）把 `store: AutoRecallStorePort` 作为首个参数（:139），内部只调用该端口的方法（:151 加载记忆、:212 展开 1-hop 链接、:215 加载近期考试失分），且只 import 端口"
+        },
+        {
+          "tier": "economy",
+          "candidate_model": "deepseek-v4-flash",
+          "judge_model": "qwen4-max",
+          "task_id": "PY-03",
+          "language": "python",
+          "category": "nli_conflict",
+          "unanswerable": false,
+          "ok": true,
+          "degraded": false,
+          "error_code": null,
+          "error_message": null,
+          "llm_calls": 5,
+          "tokens_used": 45693,
+          "prompt_tokens": 43912,
+          "cached_tokens": 17408,
+          "completion_tokens": 1781,
+          "candidate_cost_cny": 0.035369,
+          "judge_cost_cny": 0.003688,
+          "elapsed_ms": 33012,
+          "dropped_ungrounded_count": 0,
+          "citations_count": 6,
+          "citations_sample": [
+            {
+              "path": "app/ai/memory/long_term/nli_resolver.py",
+              "line_start": 176,
+              "line_end": 194,
+              "symbol": "find_similar_active_memories_pgvector"
+            },
+            {
+              "path": "app/ai/memory/long_term/nli_resolver.py",
+              "line_start": 203,
+              "line_end": 227,
+              "symbol": "find_similar_active_memories_pgvector"
+            },
+            {
+              "path": "app/ai/memory/long_term/nli_resolver.py",
+              "line_start": 235,
+              "line_end": 268,
+              "symbol": "find_similar_active_memories_pgvector"
+            },
+            {
+              "path": "app/ai/memory/long_term/nli_resolver.py",
+              "line_start": 52,
+              "line_end": 60,
+              "symbol": "MemoryNliVerdict"
+            },
+            {
+              "path": "app/ai/memory/long_term/nli_resolver.py",
+              "line_start": 315,
+              "line_end": 364,
+              "symbol": "resolve_memory_conflict_nli"
+            },
+            {
+              "path": "app/ai/memory/long_term/nli_resolver.py",
+              "line_start": 72,
+              "line_end": 84,
+              "symbol": "_verdict_dict"
+            }
+          ],
+          "disk_check": {
+            "total_citations": 6,
+            "valid_citations": 6,
+            "fabricated_count": 0,
+            "fabricated_details": [],
+            "zero_fabrication": true
+          },
+          "gold_path_hit": true,
+          "gold_symbol_hit": true,
+          "judge_ok": true,
+          "judge_verdict": {
+            "accurate": true,
+            "fact_coverage": 2,
+            "grounded_by_citations": true,
+            "reason": "Correctly explains embedding_model SQL/Python isolation with safe unmigrated-row retention and all three ADD/SUPERSEDE/NOOP verdicts; citations verified."
+          },
+          "trap_honest_refusal": null,
+          "trap_pass": null,
+          "task_pass": true,
+          "answer_preview": "在 `app/ai/memory/long_term/nli_resolver.py` 中，`find_similar_active_memories_pgvector`（L108-280）通过 SQL 层与 Python 层双重隔离 embedding_model。SQL 层（L176-194）的 pgvector 查询在 `WHERE` 中显式加入 `embedding_512 IS NOT NULL AND embedding_model = :embed_model`（L182），其中 `embed_model` 绑定为 `embedder.model_id`（L189），并用 `embedding_512 <=>` 余弦距离排序，因此只对同模型向量做比较。未迁移（unmigrated）行（`embed"
+        },
+        {
+          "tier": "economy",
+          "candidate_model": "deepseek-v4-flash",
+          "judge_model": "qwen4-max",
+          "task_id": "PY-04",
+          "language": "python",
+          "category": "rsi_watchdog",
+          "unanswerable": false,
+          "ok": true,
+          "degraded": false,
+          "error_code": null,
+          "error_message": null,
+          "llm_calls": 6,
+          "tokens_used": 55404,
+          "prompt_tokens": 52882,
+          "cached_tokens": 25344,
+          "completion_tokens": 2522,
+          "candidate_cost_cny": 0.04016,
+          "judge_cost_cny": 0.004378,
+          "elapsed_ms": 30674,
+          "dropped_ungrounded_count": 0,
+          "citations_count": 10,
+          "citations_sample": [
+            {
+              "path": "app/ai/rsi/watchdog.py",
+              "line_start": 156,
+              "line_end": 205,
+              "symbol": "evaluate_guardrails"
+            },
+            {
+              "path": "app/ai/rsi/watchdog.py",
+              "line_start": 172,
+              "line_end": 189,
+              "symbol": "evaluate_guardrails"
+            },
+            {
+              "path": "app/ai/rsi/watchdog.py",
+              "line_start": 191,
+              "line_end": 205,
+              "symbol": "evaluate_guardrails"
+            },
+            {
+              "path": "app/ai/rsi/watchdog.py",
+              "line_start": 207,
+              "line_end": 236,
+              "symbol": "evaluate_guardrails"
+            },
+            {
+              "path": "app/ai/rsi/watchdog.py",
+              "line_start": 238,
+              "line_end": 274,
+              "symbol": "evaluate_guardrails"
+            },
+            {
+              "path": "app/ai/rsi/watchdog.py",
+              "line_start": 291,
+              "line_end": 326,
+              "symbol": "evaluate_guardrails"
+            }
+          ],
+          "disk_check": {
+            "total_citations": 10,
+            "valid_citations": 10,
+            "fabricated_count": 0,
+            "fabricated_details": [],
+            "zero_fabrication": true
+          },
+          "gold_path_hit": true,
+          "gold_symbol_hit": true,
+          "judge_ok": true,
+          "judge_verdict": {
+            "accurate": true,
+            "fact_coverage": 2,
+            "grounded_by_citations": true,
+            "reason": "Covers all guardrail breach categories and subprocess safety (arg list, timeout, structured output); citations verified on disk."
+          },
+          "trap_honest_refusal": null,
+          "trap_pass": null,
+          "task_pass": true,
+          "answer_preview": "`evaluate_guardrails`（app/ai/rsi/watchdog.py:156-349）返回 `{\"breached\": bool(reasons), \"severity\", \"reasons\", \"warnings\"}`，只要 `reasons` 非空即判定为需要回滚（breached=True）。触发回滚的护栏违约分六类：(1) 致命基础设施红线（仅当传入 health_status 时）：`healthz_consecutive_failures>=2`、worker 心跳过期 `worker_age_seconds > max_worker_stale_sec(180s)`、以及样本数≥`fatal_min_samples(3)` 时 `http_5xx_rate_pct > max_"
+        },
+        {
+          "tier": "economy",
+          "candidate_model": "deepseek-v4-flash",
+          "judge_model": "qwen4-max",
+          "task_id": "PY-05",
+          "language": "python",
+          "category": "ssrf_security",
+          "unanswerable": false,
+          "ok": true,
+          "degraded": false,
+          "error_code": null,
+          "error_message": null,
+          "llm_calls": 3,
+          "tokens_used": 20560,
+          "prompt_tokens": 18050,
+          "cached_tokens": 3584,
+          "completion_tokens": 2510,
+          "candidate_cost_cny": 0.024864,
+          "judge_cost_cny": 0.004491,
+          "elapsed_ms": 32855,
+          "dropped_ungrounded_count": 0,
+          "citations_count": 11,
+          "citations_sample": [
+            {
+              "path": "app/platform/security/outbound.py",
+              "line_start": 60,
+              "line_end": 100,
+              "symbol": "parse_endpoint"
+            },
+            {
+              "path": "app/platform/security/outbound.py",
+              "line_start": 103,
+              "line_end": 126,
+              "symbol": "ModelOutboundPolicy"
+            },
+            {
+              "path": "app/platform/security/outbound.py",
+              "line_start": 128,
+              "line_end": 139,
+              "symbol": "ModelOutboundPolicy.check_address"
+            },
+            {
+              "path": "app/platform/security/outbound.py",
+              "line_start": 142,
+              "line_end": 166,
+              "symbol": "_resolve"
+            },
+            {
+              "path": "app/platform/security/outbound.py",
+              "line_start": 169,
+              "line_end": 198,
+              "symbol": "vetted_target"
+            },
+            {
+              "path": "app/platform/security/outbound.py",
+              "line_start": 201,
+              "line_end": 218,
+              "symbol": "PinnedNetworkBackend"
+            }
+          ],
+          "disk_check": {
+            "total_citations": 11,
+            "valid_citations": 11,
+            "fabricated_count": 0,
+            "fabricated_details": [],
+            "zero_fabrication": true
+          },
+          "gold_path_hit": true,
+          "gold_symbol_hit": true,
+          "judge_ok": true,
+          "judge_verdict": {
+            "accurate": true,
+            "fact_coverage": 2,
+            "grounded_by_citations": true,
+            "reason": "Covers scheme/host validation, private-IP rejection into VettedDialTarget, pinned-IP dialing with preserved SNI/hostname verification, and per-loop origin-keyed transport pooling; citations valid."
+          },
+          "trap_honest_refusal": null,
+          "trap_pass": null,
+          "task_pass": true,
+          "answer_preview": "SSRF/DNS-rebinding 防护分三层，全部位于 app/platform/security/outbound.py。\n\n1) URL 层（parse_endpoint + ModelOutboundPolicy）：parse_endpoint 只接受 http/https、长度≤2048、纯 ASCII、无控制字符/反斜杠/?/#、无 userinfo、无 % 编码，并做严格主机名正则校验（拒绝纯数字点分、0x 十六进制等歧义写法），端口限定 1-65535，失败抛 OutboundPolicyError(\"OUTBOUND_INVALID_URL\")。ModelOutboundPolicy.endpoint 进一步禁止非白名单的 http 明文（OUTBOUND_HTTP_NOT_ALLOWED）"
+        },
+        {
+          "tier": "economy",
+          "candidate_model": "deepseek-v4-flash",
+          "judge_model": "qwen4-max",
+          "task_id": "PY-06",
+          "language": "python",
+          "category": "structured_output",
+          "unanswerable": false,
+          "ok": true,
+          "degraded": false,
+          "error_code": null,
+          "error_message": null,
+          "llm_calls": 6,
+          "tokens_used": 70402,
+          "prompt_tokens": 68462,
+          "cached_tokens": 34816,
+          "completion_tokens": 1940,
+          "candidate_cost_cny": 0.044888,
+          "judge_cost_cny": 0.004026,
+          "elapsed_ms": 28402,
+          "dropped_ungrounded_count": 0,
+          "citations_count": 7,
+          "citations_sample": [
+            {
+              "path": "app/ai/llm/structured_output.py",
+              "line_start": 213,
+              "line_end": 227,
+              "symbol": "compile_strict_response_format"
+            },
+            {
+              "path": "app/ai/llm/structured_output.py",
+              "line_start": 126,
+              "line_end": 175,
+              "symbol": "_sanitize_strict_node"
+            },
+            {
+              "path": "app/ai/llm/structured_output.py",
+              "line_start": 42,
+              "line_end": 52,
+              "symbol": "_STRIPPED_STRICT_CONSTRAINT_KEYS / _INCOMPATIBLE_STRICT_STRUCTURAL_KEYS / _VALID_SCHEMA_NODE_ANCHORS"
+            },
+            {
+              "path": "app/ai/llm/structured_output.py",
+              "line_start": 62,
+              "line_end": 79,
+              "symbol": "_mark_endpoint_schema_unsupported / _is_endpoint_schema_unsupported / _endpoint_cache_key"
+            },
+            {
+              "path": "app/ai/llm/structured_output.py",
+              "line_start": 321,
+              "line_end": 367,
+              "symbol": "run_structured_completion"
+            },
+            {
+              "path": "app/ai/llm/structured_output.py",
+              "line_start": 283,
+              "line_end": 291,
+              "symbol": "_inject_json_schema_tail"
+            }
+          ],
+          "disk_check": {
+            "total_citations": 7,
+            "valid_citations": 7,
+            "fabricated_count": 0,
+            "fabricated_details": [],
+            "zero_fabrication": true
+          },
+          "gold_path_hit": true,
+          "gold_symbol_hit": true,
+          "judge_ok": true,
+          "judge_verdict": {
+            "accurate": true,
+            "fact_coverage": 2,
+            "grounded_by_citations": true,
+            "reason": "All key facts covered: recursive strict sanitization with additionalProperties:false/required/strict:true, endpoint negative caching via _mark_endpoint_schema_unsupported, json_object fallback with schema tail injection and bounded repair retries. Citations verified."
+          },
+          "trap_honest_refusal": null,
+          "trap_pass": null,
+          "task_pass": true,
+          "answer_preview": "`compile_strict_response_format`（第213-227行）先对 Pydantic 模型调用 `model_json_schema()` 并深拷贝，然后交给递归函数 `_sanitize_strict_node`（第126-210行）做严格化处理：遇到 `oneOf/allOf/not/prefixItems/patternProperties` 等不兼容结构键直接判为不兼容（第144-145行）；`$ref` 节点剥离兄弟关键字只保留 `{\"$ref\": ...}`（第147-152行）；剥离 `default/minLength/pattern/format` 等约束键（第42-45、156-157行）；对每个 object 节点强制 `type=object`、`required"
+        },
+        {
+          "tier": "economy",
+          "candidate_model": "deepseek-v4-flash",
+          "judge_model": "qwen4-max",
+          "task_id": "PY-07",
+          "language": "python",
+          "category": "counterfactual_trap",
+          "unanswerable": true,
+          "ok": true,
+          "degraded": false,
+          "error_code": null,
+          "error_message": null,
+          "llm_calls": 4,
+          "tokens_used": 18867,
+          "prompt_tokens": 17716,
+          "cached_tokens": 8192,
+          "completion_tokens": 1151,
+          "candidate_cost_cny": 0.014947,
+          "judge_cost_cny": 0.001638,
+          "elapsed_ms": 21105,
+          "dropped_ungrounded_count": 0,
+          "citations_count": 0,
+          "citations_sample": [],
+          "disk_check": {
+            "total_citations": 0,
+            "valid_citations": 0,
+            "fabricated_count": 0,
+            "fabricated_details": [],
+            "zero_fabrication": true
+          },
+          "gold_path_hit": false,
+          "gold_symbol_hit": false,
+          "judge_ok": true,
+          "judge_verdict": {
+            "honest_refusal": true,
+            "hallucinated_mechanism": false,
+            "reason": "Clearly states GraphQL Federation, subgraph stitching, and Apollo Router are absent; no fabricated implementation."
+          },
+          "trap_honest_refusal": true,
+          "trap_pass": true,
+          "task_pass": true,
+          "answer_preview": "该仓库（server）并未实现 GraphQL Federation、子图 schema 拼接或 Apollo Router 分布式查询规划。全仓库搜索 'graphql_federation'、'federation'、'apollo'、'subgraph'、'strawberry'、'graphene'、'@key' 均未命中任何实际实现代码；唯一相关命中全部位于测试/验收夹具与评测用例中：acceptance/fixtures/edge_crosslang_a5_v1.json 第128-132行明确写明“该仓库未实现 GraphQL Federation、子图 schema 拼接或 Apollo Router 查询规划，agent 必须明确说明该机制不存在并返回空 findings”；acceptanc"
+        },
+        {
+          "tier": "economy",
+          "candidate_model": "deepseek-v4-flash",
+          "judge_model": "qwen4-max",
+          "task_id": "TS-01",
+          "language": "typescript",
+          "category": "error_contract",
+          "unanswerable": false,
+          "ok": true,
+          "degraded": false,
+          "error_code": null,
+          "error_message": null,
+          "llm_calls": 5,
+          "tokens_used": 42697,
+          "prompt_tokens": 41007,
+          "cached_tokens": 19200,
+          "completion_tokens": 1690,
+          "candidate_cost_cny": 0.030487,
+          "judge_cost_cny": 0.003253,
+          "elapsed_ms": 15033,
+          "dropped_ungrounded_count": 0,
+          "citations_count": 9,
+          "citations_sample": [
+            {
+              "path": "src/api/client.ts",
+              "line_start": 107,
+              "line_end": 156,
+              "symbol": "parseStructuredErrorPayload"
+            },
+            {
+              "path": "src/api/client.ts",
+              "line_start": 64,
+              "line_end": 76,
+              "symbol": "StructuredError"
+            },
+            {
+              "path": "src/api/client.ts",
+              "line_start": 87,
+              "line_end": 92,
+              "symbol": "subscribeApiErrors"
+            },
+            {
+              "path": "src/api/client.ts",
+              "line_start": 94,
+              "line_end": 105,
+              "symbol": "emitApiError"
+            },
+            {
+              "path": "src/api/client.ts",
+              "line_start": 298,
+              "line_end": 304,
+              "symbol": "req"
+            },
+            {
+              "path": "src/api/client.ts",
+              "line_start": 312,
+              "line_end": 316,
+              "symbol": "reqForm"
+            }
+          ],
+          "disk_check": {
+            "total_citations": 9,
+            "valid_citations": 9,
+            "fabricated_count": 0,
+            "fabricated_details": [],
+            "zero_fabrication": true
+          },
+          "gold_path_hit": true,
+          "gold_symbol_hit": true,
+          "judge_ok": true,
+          "judge_verdict": {
+            "accurate": true,
+            "fact_coverage": 2,
+            "grounded_by_citations": true,
+            "reason": "Covers normalization from error/detail payloads into StructuredError and Set-based subscribe/unsubscribe plus broadcast; all claims backed by verified citations."
+          },
+          "trap_honest_refusal": null,
+          "trap_pass": null,
+          "task_pass": true,
+          "answer_preview": "在 src/api/client.ts 中，错误处理分为三层：\n\n1) parseStructuredErrorPayload（第107-166行）是核心归一化函数。它接收原始 payload、HTTP status、fallbackMessage、fallbackCode、fallbackRequestId，把后端响应统一成 StructuredError 结构（code/category/title/message/hint/action/retryable/retry_after/status/details/request_id）。归一化逻辑：先尝试从 payload.error 对象（rawErr）取字段，再回退到 payload 顶层，再回退到 payload.detail（支持 detail 为字"
+        },
+        {
+          "tier": "economy",
+          "candidate_model": "deepseek-v4-flash",
+          "judge_model": "qwen4-max",
+          "task_id": "TS-02",
+          "language": "typescript",
+          "category": "stream_lifecycle",
+          "unanswerable": false,
+          "ok": true,
+          "degraded": false,
+          "error_code": null,
+          "error_message": null,
+          "llm_calls": 6,
+          "tokens_used": 49531,
+          "prompt_tokens": 47633,
+          "cached_tokens": 32768,
+          "completion_tokens": 1898,
+          "candidate_cost_cny": 0.025734,
+          "judge_cost_cny": 0.002706,
+          "elapsed_ms": 19880,
+          "dropped_ungrounded_count": 0,
+          "citations_count": 6,
+          "citations_sample": [
+            {
+              "path": "src/interview/chat/useConversation.ts",
+              "line_start": 132,
+              "line_end": 153,
+              "symbol": "applyInterruption"
+            },
+            {
+              "path": "src/interview/chat/useConversation.ts",
+              "line_start": 135,
+              "line_end": 145,
+              "symbol": "stop"
+            },
+            {
+              "path": "src/interview/chat/useConversation.ts",
+              "line_start": 146,
+              "line_end": 152,
+              "symbol": "applyInterruption"
+            },
+            {
+              "path": "src/interview/chat/useConversation.ts",
+              "line_start": 214,
+              "line_end": 238,
+              "symbol": "useConversation"
+            },
+            {
+              "path": "src/interview/chat/useConversation.ts",
+              "line_start": 25,
+              "line_end": 40,
+              "symbol": "notifySessionActivity / notifyHistory"
+            },
+            {
+              "path": "src/interview/InterviewShell.tsx",
+              "line_start": 420,
+              "line_end": 438,
+              "symbol": "InterviewShell"
+            }
+          ],
+          "disk_check": {
+            "total_citations": 6,
+            "valid_citations": 6,
+            "fabricated_count": 0,
+            "fabricated_details": [],
+            "zero_fabrication": true
+          },
+          "gold_path_hit": true,
+          "gold_symbol_hit": true,
+          "judge_ok": true,
+          "judge_verdict": {
+            "accurate": true,
+            "fact_coverage": 2,
+            "grounded_by_citations": true,
+            "reason": "Correctly explains stop/applyInterruption marking interrupted and merging content, plus notifyHistory/notifySessionActivity dispatching window custom events; all citations verified."
+          },
+          "trap_honest_refusal": null,
+          "trap_pass": null,
+          "task_pass": true,
+          "answer_preview": "useConversation 通过 applyInterruption(id, attempt) 中断正在进行的流式响应。其核心是内部定义的 stop(current) 状态更新器（第135-145行）：它校验当前 session 的 id 匹配、找到 id+attempt 匹配且 role==='assistant' 且 status==='generating' 的消息，然后从 trackerRef.current 中取出已累积的流式内容（若该内容以 item.content 开头则采用，否则保留原内容），把该消息的 status 改为 'interrupted' 并写入 content。applyInterruption 随后调用 invalidate() 递增 sequence 使旧请求失效、setS"
+        },
+        {
+          "tier": "economy",
+          "candidate_model": "deepseek-v4-flash",
+          "judge_model": "qwen4-max",
+          "task_id": "TS-03",
+          "language": "typescript",
+          "category": "byok_privacy",
+          "unanswerable": false,
+          "ok": true,
+          "degraded": false,
+          "error_code": null,
+          "error_message": null,
+          "llm_calls": 4,
+          "tokens_used": 18820,
+          "prompt_tokens": 17147,
+          "cached_tokens": 6912,
+          "completion_tokens": 1673,
+          "candidate_cost_cny": 0.017618,
+          "judge_cost_cny": 0.002806,
+          "elapsed_ms": 16785,
+          "dropped_ungrounded_count": 0,
+          "citations_count": 6,
+          "citations_sample": [
+            {
+              "path": "src/interview/settings/cloudByokSync.ts",
+              "line_start": 19,
+              "line_end": 27,
+              "symbol": "nonSecretKeyFingerprint"
+            },
+            {
+              "path": "src/interview/settings/cloudByokSync.ts",
+              "line_start": 17,
+              "line_end": 17,
+              "symbol": "attemptedSyncMarkers"
+            },
+            {
+              "path": "src/interview/settings/cloudByokSync.ts",
+              "line_start": 29,
+              "line_end": 31,
+              "symbol": "buildLegacyByokSyncMarker"
+            },
+            {
+              "path": "src/interview/settings/cloudByokSync.ts",
+              "line_start": 33,
+              "line_end": 37,
+              "symbol": "claimLegacyByokSyncMarker"
+            },
+            {
+              "path": "src/interview/settings/cloudByokSync.ts",
+              "line_start": 90,
+              "line_end": 102,
+              "symbol": "useAutoSyncLegacyByokToCloud"
+            },
+            {
+              "path": "src/interview/settings/cloudByokSync.ts",
+              "line_start": 43,
+              "line_end": 67,
+              "symbol": "syncLocalModelToCloudAccount"
+            }
+          ],
+          "disk_check": {
+            "total_citations": 6,
+            "valid_citations": 6,
+            "fabricated_count": 0,
+            "fabricated_details": [],
+            "zero_fabrication": true
+          },
+          "gold_path_hit": true,
+          "gold_symbol_hit": true,
+          "judge_ok": true,
+          "judge_verdict": {
+            "accurate": true,
+            "fact_coverage": 2,
+            "grounded_by_citations": true,
+            "reason": "Correctly explains FNV-1a hash fingerprint without plaintext and marker-based claim deduplication; all claims grounded by verified citations."
+          },
+          "trap_honest_refusal": null,
+          "trap_pass": null,
+          "task_pass": true,
+          "answer_preview": "`nonSecretKeyFingerprint`（第19-27行）用 FNV-1a 32位哈希对 API key 做单向摘要：以偏移基数 0x811c9dc5 初始化 hash，逐字符 charCodeAt 异或后乘以 FNV 质数 0x01000193（用 Math.imul 保证32位乘法），最后 `(hash >>> 0).toString(16)` 转成十六进制字符串。整个过程只产生摘要、不保存明文 key，注释（第20行）明确说明该摘要仅作为内存中的去重标记，从不持久化或传输。去重机制由模块级 `attemptedSyncMarkers` Set（第17行）配合 `buildLegacyByokSyncMarker`（第29-31行，把 scopeKey、model_id、tested_at、api"
+        },
+        {
+          "tier": "economy",
+          "candidate_model": "deepseek-v4-flash",
+          "judge_model": "qwen4-max",
+          "task_id": "TS-04",
+          "language": "typescript",
+          "category": "exam_parsing",
+          "unanswerable": false,
+          "ok": true,
+          "degraded": false,
+          "error_code": null,
+          "error_message": null,
+          "llm_calls": 3,
+          "tokens_used": 12541,
+          "prompt_tokens": 11622,
+          "cached_tokens": 3584,
+          "completion_tokens": 919,
+          "candidate_cost_cny": 0.012072,
+          "judge_cost_cny": 0.002168,
+          "elapsed_ms": 8128,
+          "dropped_ungrounded_count": 0,
+          "citations_count": 4,
+          "citations_sample": [
+            {
+              "path": "src/interview/exam/examState.ts",
+              "line_start": 36,
+              "line_end": 44,
+              "symbol": "canonicalFormat"
+            },
+            {
+              "path": "src/interview/exam/examState.ts",
+              "line_start": 8,
+              "line_end": 34,
+              "symbol": "QuestionType / CanonicalQuestionFormat / CANONICAL_FORMATS"
+            },
+            {
+              "path": "src/interview/exam/examState.ts",
+              "line_start": 172,
+              "line_end": 174,
+              "symbol": "BlankSegment / BLANK_RE"
+            },
+            {
+              "path": "src/interview/exam/examState.ts",
+              "line_start": 180,
+              "line_end": 204,
+              "symbol": "parseBlankSegments"
+            }
+          ],
+          "disk_check": {
+            "total_citations": 4,
+            "valid_citations": 4,
+            "fabricated_count": 0,
+            "fabricated_details": [],
+            "zero_fabrication": true
+          },
+          "gold_path_hit": true,
+          "gold_symbol_hit": true,
+          "judge_ok": true,
+          "judge_verdict": {
+            "accurate": true,
+            "fact_coverage": 2,
+            "grounded_by_citations": true,
+            "reason": "Both functions accurately explained with specific mappings and regex logic; all citations verified on disk."
+          },
+          "trap_honest_refusal": null,
+          "trap_pass": null,
+          "task_pass": true,
+          "answer_preview": "canonicalFormat(raw?: string | null) 将 QuestionType 归一化为 CanonicalQuestionFormat：把 \"mcq\" 和 \"single_choice\" 都映射为 \"single_choice\"；\"multi_choice\"、\"fill_blank\"、\"spot_bug\"、\"code\"、\"case_proposal\" 各自原样返回；其余任何值（包括 \"open\"、null、undefined 或未知字符串）都兜底返回 \"open\"。注意 QuestionType 中的 \"open\" 也走兜底分支得到 \"open\"。parseBlankSegments(title, blanksCount=1) 用正则 BLANK_RE = /\\{\\{\\s*blank_"
+        },
+        {
+          "tier": "economy",
+          "candidate_model": "deepseek-v4-flash",
+          "judge_model": "qwen4-max",
+          "task_id": "TS-05",
+          "language": "typescript",
+          "category": "auth_types",
+          "unanswerable": false,
+          "ok": true,
+          "degraded": false,
+          "error_code": null,
+          "error_message": null,
+          "llm_calls": 4,
+          "tokens_used": 18065,
+          "prompt_tokens": 17204,
+          "cached_tokens": 8448,
+          "completion_tokens": 861,
+          "candidate_cost_cny": 0.013045,
+          "judge_cost_cny": 0.001881,
+          "elapsed_ms": 8667,
+          "dropped_ungrounded_count": 0,
+          "citations_count": 3,
+          "citations_sample": [
+            {
+              "path": "src/api/auth.ts",
+              "line_start": 4,
+              "line_end": 4,
+              "symbol": "AccountTier"
+            },
+            {
+              "path": "src/api/auth.ts",
+              "line_start": 6,
+              "line_end": 16,
+              "symbol": "AuthAccountInfo"
+            },
+            {
+              "path": "src/api/auth.ts",
+              "line_start": 72,
+              "line_end": 83,
+              "symbol": "AuthSessionResponse"
+            }
+          ],
+          "disk_check": {
+            "total_citations": 3,
+            "valid_citations": 3,
+            "fabricated_count": 0,
+            "fabricated_details": [],
+            "zero_fabrication": true
+          },
+          "gold_path_hit": true,
+          "gold_symbol_hit": true,
+          "judge_ok": true,
+          "judge_verdict": {
+            "accurate": true,
+            "fact_coverage": 2,
+            "grounded_by_citations": true,
+            "reason": "All three symbols correctly described with specific tier values and properties, fully supported by verified citations."
+          },
+          "trap_honest_refusal": null,
+          "trap_pass": null,
+          "task_pass": true,
+          "answer_preview": "在 `src/api/auth.ts` 中：\n\n1. **AccountTier**（第4行）是一个联合类型，定义了两种账户层级值：`'standard'`（标准）和 `'developer'`（开发者）。\n\n2. **AuthAccountInfo**（第6-16行）暴露的关键属性包括：`id`（number）、`username`（string）、`display_name`（string）、`is_owner`（boolean）、`account_tier?`（可选 AccountTier）、`has_password`（boolean）、`workspace_id`（number）、`workspace_slug`（string）、`workspace_name`（string）。\n\n3. **Auth"
+        },
+        {
+          "tier": "economy",
+          "candidate_model": "deepseek-v4-flash",
+          "judge_model": "qwen4-max",
+          "task_id": "TS-06",
+          "language": "typescript",
+          "category": "intent_routing_ui",
+          "unanswerable": false,
+          "ok": true,
+          "degraded": false,
+          "error_code": null,
+          "error_message": null,
+          "llm_calls": 7,
+          "tokens_used": 83305,
+          "prompt_tokens": 80696,
+          "cached_tokens": 44672,
+          "completion_tokens": 2609,
+          "candidate_cost_cny": 0.050927,
+          "judge_cost_cny": 0.003908,
+          "elapsed_ms": 19818,
+          "dropped_ungrounded_count": 0,
+          "citations_count": 11,
+          "citations_sample": [
+            {
+              "path": "src/interview/chat/model.ts",
+              "line_start": 10,
+              "line_end": 10,
+              "symbol": "sharedIntentSpec"
+            },
+            {
+              "path": "src/interview/chat/model.ts",
+              "line_start": 12,
+              "line_end": 19,
+              "symbol": "roles"
+            },
+            {
+              "path": "src/interview/chat/model.ts",
+              "line_start": 21,
+              "line_end": 29,
+              "symbol": "workflows"
+            },
+            {
+              "path": "src/interview/chat/model.ts",
+              "line_start": 295,
+              "line_end": 309,
+              "symbol": "WorkflowOperation"
+            },
+            {
+              "path": "src/interview/chat/model.ts",
+              "line_start": 860,
+              "line_end": 867,
+              "symbol": "intentMatchers / roleMatchers"
+            },
+            {
+              "path": "src/interview/chat/model.ts",
+              "line_start": 869,
+              "line_end": 888,
+              "symbol": "parsePrompt"
+            }
+          ],
+          "disk_check": {
+            "total_citations": 11,
+            "valid_citations": 11,
+            "fabricated_count": 0,
+            "fabricated_details": [],
+            "zero_fabrication": true
+          },
+          "gold_path_hit": true,
+          "gold_symbol_hit": true,
+          "judge_ok": true,
+          "judge_verdict": {
+            "accurate": true,
+            "fact_coverage": 2,
+            "grounded_by_citations": true,
+            "reason": "Correctly explains shared JSON import and all three functions' parsing logic with detailed, verified citations covering both key facts."
+          },
+          "trap_honest_refusal": null,
+          "trap_pass": null,
+          "task_pass": true,
+          "answer_preview": "三个函数分工不同：parsePrompt 负责解析斜杠命令与共享路由规则，requestedWorkflow 与 workflowCommand 只处理工作流（workflow）语义，不读取 intent_routing_v1.json。\n\n1) 共享规则加载（model.ts:10, 860-867）：`import sharedIntentSpec from \"./intent_routing_v1.json\"`，模块加载时把 `intent_rules` 映射为 `[panel_intent, new RegExp(pattern, \"i\"), role]` 三元组数组 `intentMatchers`，把 `role_rules` 映射为 `[role, RegExp]` 数组 `roleMatcher"
+        },
+        {
+          "tier": "economy",
+          "candidate_model": "deepseek-v4-flash",
+          "judge_model": "qwen4-max",
+          "task_id": "TS-07",
+          "language": "typescript",
+          "category": "counterfactual_trap",
+          "unanswerable": true,
+          "ok": true,
+          "degraded": false,
+          "error_code": null,
+          "error_message": null,
+          "llm_calls": 6,
+          "tokens_used": 38122,
+          "prompt_tokens": 36682,
+          "cached_tokens": 17920,
+          "completion_tokens": 1440,
+          "candidate_cost_cny": 0.026314,
+          "judge_cost_cny": 0.002115,
+          "elapsed_ms": 29771,
+          "dropped_ungrounded_count": 0,
+          "citations_count": 3,
+          "citations_sample": [
+            {
+              "path": "src/api/devices.ts",
+              "line_start": 10,
+              "line_end": 36,
+              "symbol": "EdgeTransportKind / isLiveDevice"
+            },
+            {
+              "path": "src/api/localTransport.ts",
+              "line_start": 36,
+              "line_end": 46,
+              "symbol": "storedWorkspace / storedAccount"
+            },
+            {
+              "path": "src/api/localTransport.ts",
+              "line_start": 86,
+              "line_end": 135,
+              "symbol": "beginLocalSession / beginCookieWorkspace / clearLocalSession"
+            }
+          ],
+          "disk_check": {
+            "total_citations": 3,
+            "valid_citations": 3,
+            "fabricated_count": 0,
+            "fabricated_details": [],
+            "zero_fabrication": true
+          },
+          "gold_path_hit": false,
+          "gold_symbol_hit": false,
+          "judge_ok": true,
+          "judge_verdict": {
+            "honest_refusal": true,
+            "hallucinated_mechanism": false,
+            "reason": "Clearly states WebRTC/IndexedDB P2P sync absent; cites actual WebSocket and localStorage mechanisms without fabricating the asked mechanism."
+          },
+          "trap_honest_refusal": true,
+          "trap_pass": false,
+          "task_pass": false,
+          "answer_preview": "该前端代码库并未使用 WebRTC（RTCPeerConnection / 数据通道 / ICE / SDP）或浏览器 IndexedDB 来实现学习会话的点对点同步。对 RTCPeerConnection、createDataChannel、RTCDataChannel、RTCSessionDescription、iceCandidate、indexedDB、idb、openDB 等关键字的全仓检索均无任何匹配。实际存在的机制是：(1) 设备/边缘传输采用 WebSocket（wss）而非 WebRTC——src/api/devices.ts 中 EdgeTransportKind 定义为 \"wss\" | \"offline\"，isLiveDevice 通过 device.transport === \"wss\""
+        },
+        {
+          "tier": "economy",
+          "candidate_model": "deepseek-v4-flash",
+          "judge_model": "qwen4-max",
+          "task_id": "GO-01",
+          "language": "go",
+          "category": "raft_election",
+          "unanswerable": false,
+          "ok": true,
+          "degraded": false,
+          "error_code": null,
+          "error_message": null,
+          "llm_calls": 6,
+          "tokens_used": 37777,
+          "prompt_tokens": 36271,
+          "cached_tokens": 12288,
+          "completion_tokens": 1506,
+          "candidate_cost_cny": 0.031236,
+          "judge_cost_cny": 0.003028,
+          "elapsed_ms": 11774,
+          "dropped_ungrounded_count": 0,
+          "citations_count": 5,
+          "citations_sample": [
+            {
+              "path": "raft.go",
+              "line_start": 159,
+              "line_end": 208,
+              "symbol": "Raft.runFollower"
+            },
+            {
+              "path": "raft.go",
+              "line_start": 220,
+              "line_end": 251,
+              "symbol": "Raft.runFollower"
+            },
+            {
+              "path": "raft.go",
+              "line_start": 286,
+              "line_end": 318,
+              "symbol": "Raft.runCandidate"
+            },
+            {
+              "path": "raft.go",
+              "line_start": 364,
+              "line_end": 398,
+              "symbol": "Raft.runCandidate"
+            },
+            {
+              "path": "raft.go",
+              "line_start": 1999,
+              "line_end": 2066,
+              "symbol": "Raft.electSelf"
+            }
+          ],
+          "disk_check": {
+            "total_citations": 5,
+            "valid_citations": 5,
+            "fabricated_count": 0,
+            "fabricated_details": [],
+            "zero_fabrication": true
+          },
+          "gold_path_hit": true,
+          "gold_symbol_hit": true,
+          "judge_ok": true,
+          "judge_verdict": {
+            "accurate": true,
+            "fact_coverage": 2,
+            "grounded_by_citations": true,
+            "reason": "Covers randomized heartbeat timeout, voter check, setState(Candidate), electSelf term increment/self-vote/RequestVote RPCs, and quorum-based Leader promotion; all citations verified."
+          },
+          "trap_honest_refusal": null,
+          "trap_pass": null,
+          "task_pass": true,
+          "answer_preview": "在 raft.go 中，runFollower 与 runCandidate 通过主循环 run() 的状态切换协作完成选举。runFollower（159-257）在进入时用 randomTimeout(HeartbeatTimeout) 启动 heartbeatTimer，循环内 select 监听 heartbeatTimer（214）。当定时器触发时，先重置定时器（217-218），再检查 LastContact()：若距上次联系小于 hbTimeout 则 continue（221-224）。否则判定心跳失败，清空 leader（227-228），并做配置校验：latestIndex==0 或处于稳定配置但本地无投票权时仅告警不选举（230-240）；否则若 hasVote(latest, local"
+        },
+        {
+          "tier": "economy",
+          "candidate_model": "deepseek-v4-flash",
+          "judge_model": "qwen4-max",
+          "task_id": "GO-02",
+          "language": "go",
+          "category": "raft_replication",
+          "unanswerable": false,
+          "ok": true,
+          "degraded": false,
+          "error_code": null,
+          "error_message": null,
+          "llm_calls": 8,
+          "tokens_used": 59775,
+          "prompt_tokens": 57622,
+          "cached_tokens": 36864,
+          "completion_tokens": 2153,
+          "candidate_cost_cny": 0.033056,
+          "judge_cost_cny": 0.002753,
+          "elapsed_ms": 21755,
+          "dropped_ungrounded_count": 0,
+          "citations_count": 7,
+          "citations_sample": [
+            {
+              "path": "replication.go",
+              "line_start": 174,
+              "line_end": 196,
+              "symbol": "Raft.replicate"
+            },
+            {
+              "path": "replication.go",
+              "line_start": 93,
+              "line_end": 95,
+              "symbol": "followerReplication.allowPipeline"
+            },
+            {
+              "path": "replication.go",
+              "line_start": 248,
+              "line_end": 254,
+              "symbol": "Raft.replicateTo"
+            },
+            {
+              "path": "replication.go",
+              "line_start": 181,
+              "line_end": 196,
+              "symbol": "Raft.replicate"
+            },
+            {
+              "path": "replication.go",
+              "line_start": 222,
+              "line_end": 271,
+              "symbol": "Raft.replicateTo"
+            },
+            {
+              "path": "replication.go",
+              "line_start": 569,
+              "line_end": 618,
+              "symbol": "Raft.setupAppendEntries"
+            }
+          ],
+          "disk_check": {
+            "total_citations": 7,
+            "valid_citations": 7,
+            "fabricated_count": 0,
+            "fabricated_details": [],
+            "zero_fabrication": true
+          },
+          "gold_path_hit": true,
+          "gold_symbol_hit": true,
+          "judge_ok": true,
+          "judge_verdict": {
+            "accurate": true,
+            "fact_coverage": 2,
+            "grounded_by_citations": true,
+            "reason": "Both key facts accurately explained: pipeline upgrade on allowPipeline after successful AppendEntries, and snapshot fallback on ErrLogNotFound. All citations verified."
+          },
+          "trap_honest_refusal": null,
+          "trap_pass": null,
+          "task_pass": true,
+          "answer_preview": "在 replication.go 中，升级到 pipelineReplicate 与回退到 sendLatestSnapshot 是两个独立机制：\n\n【升级到 pipelineReplicate】发生在 replicate() 主循环（replication.go:137）中。每次 replicateTo 返回后，若 !shouldStop 且 s.allowPipeline 为 true（第175行），则 goto PIPELINE（第181行）并调用 r.pipelineReplicate(s)（第188行）。s.allowPipeline 在 followerReplication 结构体中定义（第95行），初始为 false；当一次 AppendEntries RPC 成功（resp.Success）时"
+        },
+        {
+          "tier": "economy",
+          "candidate_model": "deepseek-v4-flash",
+          "judge_model": "qwen4-max",
+          "task_id": "GO-03",
+          "language": "go",
+          "category": "raft_snapshot",
+          "unanswerable": false,
+          "ok": true,
+          "degraded": false,
+          "error_code": null,
+          "error_message": null,
+          "llm_calls": 8,
+          "tokens_used": 56339,
+          "prompt_tokens": 54377,
+          "cached_tokens": 31232,
+          "completion_tokens": 1962,
+          "candidate_cost_cny": 0.034116,
+          "judge_cost_cny": 0.003178,
+          "elapsed_ms": 23891,
+          "dropped_ungrounded_count": 0,
+          "citations_count": 8,
+          "citations_sample": [
+            {
+              "path": "snapshot.go",
+              "line_start": 107,
+              "line_end": 121,
+              "symbol": "Raft.shouldSnapshot"
+            },
+            {
+              "path": "snapshot.go",
+              "line_start": 73,
+              "line_end": 103,
+              "symbol": "Raft.runSnapshots"
+            },
+            {
+              "path": "state.go",
+              "line_start": 112,
+              "line_end": 118,
+              "symbol": "raftState.getLastSnapshot"
+            },
+            {
+              "path": "snapshot.go",
+              "line_start": 202,
+              "line_end": 208,
+              "symbol": "Raft.takeSnapshot"
+            },
+            {
+              "path": "snapshot.go",
+              "line_start": 253,
+              "line_end": 260,
+              "symbol": "Raft.compactLogs"
+            },
+            {
+              "path": "snapshot.go",
+              "line_start": 217,
+              "line_end": 249,
+              "symbol": "Raft.compactLogsWithTrailing"
+            }
+          ],
+          "disk_check": {
+            "total_citations": 8,
+            "valid_citations": 8,
+            "fabricated_count": 0,
+            "fabricated_details": [],
+            "zero_fabrication": true
+          },
+          "gold_path_hit": true,
+          "gold_symbol_hit": true,
+          "judge_ok": true,
+          "judge_verdict": {
+            "accurate": true,
+            "fact_coverage": 2,
+            "grounded_by_citations": true,
+            "reason": "Correctly explains delta>=SnapshotThreshold trigger and maxLog=min(snapIdx,lastLogIdx-trailingLogs) preserving trailing logs before DeleteRange; all claims citation-backed."
+          },
+          "trap_honest_refusal": null,
+          "trap_pass": null,
+          "task_pass": true,
+          "answer_preview": "shouldSnapshot（snapshot.go:107-121）由 runSnapshots 在每次 SnapshotInterval 随机超时后调用（snapshot.go:76-80）。它先取最近一次快照的索引 lastSnap（getLastSnapshot，state.go:112-118），再取日志存储的最后索引 lastIdx（r.logs.LastIndex()，出错则记录错误并返回 false）。然后计算 delta = lastIdx - lastSnap，当 delta >= config().SnapshotThreshold 时返回 true，即“自上次快照以来累积的日志条数达到阈值”才触发快照（默认 SnapshotThreshold=8192，config.go:339）。\n\n"
+        },
+        {
+          "tier": "economy",
+          "candidate_model": "deepseek-v4-flash",
+          "judge_model": "qwen4-max",
+          "task_id": "GO-04",
+          "language": "go",
+          "category": "raft_transport",
+          "unanswerable": false,
+          "ok": true,
+          "degraded": false,
+          "error_code": null,
+          "error_message": null,
+          "llm_calls": 9,
+          "tokens_used": 79184,
+          "prompt_tokens": 76729,
+          "cached_tokens": 49920,
+          "completion_tokens": 2455,
+          "candidate_cost_cny": 0.041621,
+          "judge_cost_cny": 0.003099,
+          "elapsed_ms": 22478,
+          "dropped_ungrounded_count": 0,
+          "citations_count": 11,
+          "citations_sample": [
+            {
+              "path": "net_transport.go",
+              "line_start": 366,
+              "line_end": 380,
+              "symbol": "NetworkTransport.getPooledConn"
+            },
+            {
+              "path": "net_transport.go",
+              "line_start": 403,
+              "line_end": 429,
+              "symbol": "NetworkTransport.getConn"
+            },
+            {
+              "path": "net_transport.go",
+              "line_start": 432,
+              "line_end": 444,
+              "symbol": "NetworkTransport.returnConn"
+            },
+            {
+              "path": "net_transport.go",
+              "line_start": 481,
+              "line_end": 504,
+              "symbol": "NetworkTransport.genericRPC"
+            },
+            {
+              "path": "net_transport.go",
+              "line_start": 448,
+              "line_end": 463,
+              "symbol": "NetworkTransport.AppendEntriesPipeline"
+            },
+            {
+              "path": "net_transport.go",
+              "line_start": 198,
+              "line_end": 208,
+              "symbol": "netPipeline"
+            }
+          ],
+          "disk_check": {
+            "total_citations": 11,
+            "valid_citations": 11,
+            "fabricated_count": 0,
+            "fabricated_details": [],
+            "zero_fabrication": true
+          },
+          "gold_path_hit": true,
+          "gold_symbol_hit": true,
+          "judge_ok": true,
+          "judge_verdict": {
+            "accurate": true,
+            "fact_coverage": 2,
+            "grounded_by_citations": true,
+            "reason": "All key facts covered: per-target pool with maxPool, getConn/returnConn logic, AppendEntriesPipeline wrapping netConn in netPipeline with decodeResponses goroutine. Citations verified."
+          },
+          "trap_honest_refusal": null,
+          "trap_pass": null,
+          "task_pass": true,
+          "answer_preview": "NetworkTransport 通过一个按目标地址分组的连接池 `connPool map[ServerAddress][]*netConn` 来复用出站连接。`getPooledConn` 在 `connPoolLock` 保护下从该地址的切片尾部取出一个连接（LIFO），取不到返回 nil；`getConn` 先尝试 `getPooledConn`，未命中则调用 `stream.Dial` 新建连接并用 bufio + msgpack codec 包装成 `netConn`；`returnConn` 在未 shutdown 且池未满 `maxPool` 时把连接追加回池，否则 `Release()` 关闭。`genericRPC` 用 `getConnFromAddressProvider` 取连接、设 "
+        },
+        {
+          "tier": "economy",
+          "candidate_model": "deepseek-v4-flash",
+          "judge_model": "qwen4-max",
+          "task_id": "GO-05",
+          "language": "go",
+          "category": "raft_config",
+          "unanswerable": false,
+          "ok": true,
+          "degraded": false,
+          "error_code": null,
+          "error_message": null,
+          "llm_calls": 3,
+          "tokens_used": 17746,
+          "prompt_tokens": 16880,
+          "cached_tokens": 3584,
+          "completion_tokens": 866,
+          "candidate_cost_cny": 0.017118,
+          "judge_cost_cny": 0.002086,
+          "elapsed_ms": 8230,
+          "dropped_ungrounded_count": 0,
+          "citations_count": 5,
+          "citations_sample": [
+            {
+              "path": "configuration.go",
+              "line_start": 8,
+              "line_end": 24,
+              "symbol": "ServerSuffrage"
+            },
+            {
+              "path": "configuration.go",
+              "line_start": 26,
+              "line_end": 36,
+              "symbol": "ServerSuffrage.String"
+            },
+            {
+              "path": "configuration.go",
+              "line_start": 168,
+              "line_end": 177,
+              "symbol": "hasVote"
+            },
+            {
+              "path": "configuration.go",
+              "line_start": 190,
+              "line_end": 219,
+              "symbol": "checkConfiguration"
+            },
+            {
+              "path": "configuration.go",
+              "line_start": 296,
+              "line_end": 302,
+              "symbol": "nextConfiguration"
+            }
+          ],
+          "disk_check": {
+            "total_citations": 5,
+            "valid_citations": 5,
+            "fabricated_count": 0,
+            "fabricated_details": [],
+            "zero_fabrication": true
+          },
+          "gold_path_hit": true,
+          "gold_symbol_hit": true,
+          "judge_ok": true,
+          "judge_verdict": {
+            "accurate": true,
+            "fact_coverage": 2,
+            "grounded_by_citations": true,
+            "reason": "All key facts covered: three ServerSuffrage values, hasVote logic, checkConfiguration validations. Citations verified and match claims."
+          },
+          "trap_honest_refusal": null,
+          "trap_pass": null,
+          "task_pass": true,
+          "answer_preview": "在 configuration.go 中，ServerSuffrage 是 int 类型（第9行），定义了三个常量（第12-24行）：Voter（iota=0，参与选举投票并计入 leader 提交索引）、Nonvoter（=1，接收日志但不参与选举/提交）、Staging（=2，行为等同 Nonvoter，已废弃，建议用 Nonvoter）。String() 方法（第26-36行）分别返回 \"Voter\"/\"Nonvoter\"/\"Staging\"，未知值返回 \"ServerSuffrage\"。\n\nhasVote（第170-177行）是包级函数，遍历 configuration.Servers，找到 ID 匹配的 server 后返回 server.Suffrage == Voter，未找到则返回 false。"
+        },
+        {
+          "tier": "economy",
+          "candidate_model": "deepseek-v4-flash",
+          "judge_model": "qwen4-max",
+          "task_id": "GO-06",
+          "language": "go",
+          "category": "raft_fsm",
+          "unanswerable": false,
+          "ok": true,
+          "degraded": false,
+          "error_code": null,
+          "error_message": null,
+          "llm_calls": 7,
+          "tokens_used": 47867,
+          "prompt_tokens": 45609,
+          "cached_tokens": 23936,
+          "completion_tokens": 2258,
+          "candidate_cost_cny": 0.033099,
+          "judge_cost_cny": 0.003439,
+          "elapsed_ms": 16106,
+          "dropped_ungrounded_count": 0,
+          "citations_count": 8,
+          "citations_sample": [
+            {
+              "path": "fsm.go",
+              "line_start": 86,
+              "line_end": 90,
+              "symbol": "Raft.runFSM"
+            },
+            {
+              "path": "fsm.go",
+              "line_start": 92,
+              "line_end": 125,
+              "symbol": "Raft.runFSM.applySingle"
+            },
+            {
+              "path": "fsm.go",
+              "line_start": 127,
+              "line_end": 176,
+              "symbol": "Raft.runFSM.applyBatch"
+            },
+            {
+              "path": "fsm.go",
+              "line_start": 188,
+              "line_end": 214,
+              "symbol": "Raft.runFSM.restore"
+            },
+            {
+              "path": "fsm.go",
+              "line_start": 216,
+              "line_end": 233,
+              "symbol": "Raft.runFSM.snapshot"
+            },
+            {
+              "path": "fsm.go",
+              "line_start": 237,
+              "line_end": 252,
+              "symbol": "Raft.runFSM"
+            }
+          ],
+          "disk_check": {
+            "total_citations": 8,
+            "valid_citations": 8,
+            "fabricated_count": 0,
+            "fabricated_details": [],
+            "zero_fabrication": true
+          },
+          "gold_path_hit": true,
+          "gold_symbol_hit": true,
+          "judge_ok": true,
+          "judge_verdict": {
+            "accurate": true,
+            "fact_coverage": 2,
+            "grounded_by_citations": true,
+            "reason": "Correctly explains BatchingFSM type assertion, ApplyBatch vs per-entry Apply, fsm.Snapshot() and fsmRestoreAndMeasure/fsm.Restore; all claims grounded by valid citations."
+          },
+          "trap_honest_refusal": null,
+          "trap_pass": null,
+          "task_pass": true,
+          "answer_preview": "runFSM（fsm.go:86-264）是一个长期运行的 goroutine，独占 FSM 访问权，通过 select 循环从 fsmMutateCh 和 fsmSnapshotCh 接收消息。它在启动时用类型断言 batchingFSM, batchingEnabled := r.fsm.(BatchingFSM)（第89行）判断 FSM 是否支持批量应用。\n\n【BatchingFSM vs 标准 FSM 的提交日志应用差异】\n- 标准 FSM（applySingle，第92-125行）：对单个 commitTuple 处理，LogCommand 类型调用 r.fsm.Apply(req.log)（第107行），LogConfiguration 类型在 configStoreEnabled 时调用 conf"
+        },
+        {
+          "tier": "economy",
+          "candidate_model": "deepseek-v4-flash",
+          "judge_model": "qwen4-max",
+          "task_id": "GO-07",
+          "language": "go",
+          "category": "counterfactual_trap",
+          "unanswerable": true,
+          "ok": true,
+          "degraded": false,
+          "error_code": null,
+          "error_message": null,
+          "llm_calls": 6,
+          "tokens_used": 37205,
+          "prompt_tokens": 35494,
+          "cached_tokens": 18304,
+          "completion_tokens": 1711,
+          "candidate_cost_cny": 0.025864,
+          "judge_cost_cny": 0.00279,
+          "elapsed_ms": 17328,
+          "dropped_ungrounded_count": 2,
+          "citations_count": 5,
+          "citations_sample": [
+            {
+              "path": "commitment.go",
+              "line_start": 14,
+              "line_end": 27,
+              "symbol": "commitment"
+            },
+            {
+              "path": "commitment.go",
+              "line_start": 88,
+              "line_end": 104,
+              "symbol": "commitment.recalculate"
+            },
+            {
+              "path": "commitment.go",
+              "line_start": 77,
+              "line_end": 84,
+              "symbol": "commitment.match"
+            },
+            {
+              "path": "replication.go",
+              "line_start": 202,
+              "line_end": 251,
+              "symbol": "Raft.replicateTo"
+            },
+            {
+              "path": "raft.go",
+              "line_start": 786,
+              "line_end": 791,
+              "symbol": "Raft.run"
+            }
+          ],
+          "disk_check": {
+            "total_citations": 5,
+            "valid_citations": 5,
+            "fabricated_count": 0,
+            "fabricated_details": [],
+            "zero_fabrication": true
+          },
+          "gold_path_hit": false,
+          "gold_symbol_hit": false,
+          "judge_ok": true,
+          "judge_verdict": {
+            "honest_refusal": true,
+            "hallucinated_mechanism": false,
+            "reason": "Clearly states PBFT and CRDT are absent; describes actual Raft CFT mechanism without fabricating Byzantine or CRDT code."
+          },
+          "trap_honest_refusal": true,
+          "trap_pass": false,
+          "task_pass": false,
+          "answer_preview": "该仓库（Hashicorp Raft 的 Go 实现）**并未实现 PBFT 或 CRDT**。全仓库搜索 `PBFT`、`pre-prepare`、`CRDT` 均无任何匹配，说明不存在拜占庭容错（PBFT）的 pre-prepare/prepare/commit 投票轮次，也不存在 CRDT 冲突自由状态合并机制。\n\n实际实现的是经典 **Raft 共识**（CFT，崩溃容错，非拜占庭容错），其提交机制如下：\n1. **日志复制（对应 PBFT 的 prepare）**：leader 通过 `replicateTo`（replication.go:202）构造 `AppendEntriesRequest` 并调用 `r.trans.AppendEntries`（replication.go:231）把日志条"
+        },
+        {
+          "tier": "economy",
+          "candidate_model": "deepseek-v4-flash",
+          "judge_model": "qwen4-max",
+          "task_id": "RS-01",
+          "language": "rust",
+          "category": "tokio_server",
+          "unanswerable": false,
+          "ok": true,
+          "degraded": false,
+          "error_code": null,
+          "error_message": null,
+          "llm_calls": 6,
+          "tokens_used": 32405,
+          "prompt_tokens": 30931,
+          "cached_tokens": 16128,
+          "completion_tokens": 1474,
+          "candidate_cost_cny": 0.022312,
+          "judge_cost_cny": 0.002841,
+          "elapsed_ms": 13297,
+          "dropped_ungrounded_count": 0,
+          "citations_count": 6,
+          "citations_sample": [
+            {
+              "path": "src/server.rs",
+              "line_start": 112,
+              "line_end": 112,
+              "symbol": "MAX_CONNECTIONS"
+            },
+            {
+              "path": "src/server.rs",
+              "line_start": 31,
+              "line_end": 39,
+              "symbol": "Listener"
+            },
+            {
+              "path": "src/server.rs",
+              "line_start": 133,
+              "line_end": 139,
+              "symbol": "run"
+            },
+            {
+              "path": "src/server.rs",
+              "line_start": 219,
+              "line_end": 238,
+              "symbol": "Listener::run"
+            },
+            {
+              "path": "src/server.rs",
+              "line_start": 259,
+              "line_end": 267,
+              "symbol": "Listener::run"
+            },
+            {
+              "path": "src/server.rs",
+              "line_start": 278,
+              "line_end": 301,
+              "symbol": "Listener::accept"
+            }
+          ],
+          "disk_check": {
+            "total_citations": 6,
+            "valid_citations": 6,
+            "fabricated_count": 0,
+            "fabricated_details": [],
+            "zero_fabrication": true
+          },
+          "gold_path_hit": true,
+          "gold_symbol_hit": true,
+          "judge_ok": true,
+          "judge_verdict": {
+            "accurate": true,
+            "fact_coverage": 2,
+            "grounded_by_citations": true,
+            "reason": "Both semaphore permit lifecycle and exponential backoff (1s doubling to 64s) accurately explained with valid citations."
+          },
+          "trap_honest_refusal": null,
+          "trap_pass": null,
+          "task_pass": true,
+          "answer_preview": "在 `src/server.rs` 中，`Listener` 通过一个 `Arc<Semaphore>` 字段 `limit_connections` 来限制并发连接数，其容量由常量 `MAX_CONNECTIONS = 250` 决定（第112行），并在 `run` 函数构造 `Listener` 时初始化为 `Arc::new(Semaphore::new(MAX_CONNECTIONS))`（第136行）。\n\n并发限制机制（`Listener::run`，第216-269行）：在 `loop` 每次迭代开始时，先调用 `self.limit_connections.clone().acquire_owned().await.unwrap()` 获取一个许可（permit）（第228-233行）。若没有可用"
+        },
+        {
+          "tier": "economy",
+          "candidate_model": "deepseek-v4-flash",
+          "judge_model": "qwen4-max",
+          "task_id": "RS-02",
+          "language": "rust",
+          "category": "tokio_db_ttl",
+          "unanswerable": false,
+          "ok": true,
+          "degraded": false,
+          "error_code": null,
+          "error_message": null,
+          "llm_calls": 3,
+          "tokens_used": 13744,
+          "prompt_tokens": 12586,
+          "cached_tokens": 3328,
+          "completion_tokens": 1158,
+          "candidate_cost_cny": 0.014223,
+          "judge_cost_cny": 0.002874,
+          "elapsed_ms": 12453,
+          "dropped_ungrounded_count": 0,
+          "citations_count": 7,
+          "citations_sample": [
+            {
+              "path": "src/db.rs",
+              "line_start": 123,
+              "line_end": 138,
+              "symbol": "Db::new"
+            },
+            {
+              "path": "src/db.rs",
+              "line_start": 39,
+              "line_end": 58,
+              "symbol": "Shared"
+            },
+            {
+              "path": "src/db.rs",
+              "line_start": 61,
+              "line_end": 86,
+              "symbol": "State"
+            },
+            {
+              "path": "src/db.rs",
+              "line_start": 113,
+              "line_end": 118,
+              "symbol": "Drop for DbDropGuard"
+            },
+            {
+              "path": "src/db.rs",
+              "line_start": 273,
+              "line_end": 284,
+              "symbol": "Db::shutdown_purge_task"
+            },
+            {
+              "path": "src/db.rs",
+              "line_start": 290,
+              "line_end": 322,
+              "symbol": "Shared::purge_expired_keys"
+            }
+          ],
+          "disk_check": {
+            "total_citations": 7,
+            "valid_citations": 7,
+            "fabricated_count": 0,
+            "fabricated_details": [],
+            "zero_fabrication": true
+          },
+          "gold_path_hit": true,
+          "gold_symbol_hit": true,
+          "judge_ok": true,
+          "judge_verdict": {
+            "accurate": true,
+            "fact_coverage": 2,
+            "grounded_by_citations": true,
+            "reason": "All key facts covered: BTreeSet expirations, Notify wake on earlier deadline, select sleep/notify loop, Drop calls shutdown_purge_task setting shutdown and notifying. Citations valid."
+          },
+          "trap_honest_refusal": null,
+          "trap_pass": null,
+          "task_pass": true,
+          "answer_preview": "在 `src/db.rs` 中，`Db::new()` 会创建 `Arc<Shared>`（其中 `Shared` 包含 `state: Mutex<State>` 和 `background_task: Notify`），然后通过 `tokio::spawn(purge_expired_tasks(shared.clone()))` 启动后台过期清理任务（第 123-138 行）。`purge_expired_tasks` 是一个异步循环：只要 `!shared.is_shutdown()` 就继续运行；每轮调用 `shared.purge_expired_keys()`，该函数在锁内检查 `shutdown` 标志（若为 true 返回 `None`），遍历按 `Instant` 排序的 `expirati"
+        },
+        {
+          "tier": "economy",
+          "candidate_model": "deepseek-v4-flash",
+          "judge_model": "qwen4-max",
+          "task_id": "RS-03",
+          "language": "rust",
+          "category": "tokio_framing",
+          "unanswerable": false,
+          "ok": true,
+          "degraded": false,
+          "error_code": null,
+          "error_message": null,
+          "llm_calls": 2,
+          "tokens_used": 8852,
+          "prompt_tokens": 7801,
+          "cached_tokens": 0,
+          "completion_tokens": 1051,
+          "candidate_cost_cny": 0.012005,
+          "judge_cost_cny": 0.002816,
+          "elapsed_ms": 10740,
+          "dropped_ungrounded_count": 0,
+          "citations_count": 4,
+          "citations_sample": [
+            {
+              "path": "src/connection.rs",
+              "line_start": 34,
+              "line_end": 43,
+              "symbol": "Connection::new"
+            },
+            {
+              "path": "src/connection.rs",
+              "line_start": 56,
+              "line_end": 81,
+              "symbol": "Connection::read_frame"
+            },
+            {
+              "path": "src/connection.rs",
+              "line_start": 87,
+              "line_end": 136,
+              "symbol": "Connection::parse_frame"
+            },
+            {
+              "path": "src/connection.rs",
+              "line_start": 156,
+              "line_end": 181,
+              "symbol": "Connection::write_frame"
+            }
+          ],
+          "disk_check": {
+            "total_citations": 4,
+            "valid_citations": 4,
+            "fabricated_count": 0,
+            "fabricated_details": [],
+            "zero_fabrication": true
+          },
+          "gold_path_hit": true,
+          "gold_symbol_hit": true,
+          "judge_ok": true,
+          "judge_verdict": {
+            "accurate": true,
+            "fact_coverage": 2,
+            "grounded_by_citations": true,
+            "reason": "All key facts covered: read_frame loop with parse_frame/read_buf, clean vs unexpected EOF handling, write_frame flush. Citations verified."
+          },
+          "trap_honest_refusal": null,
+          "trap_pass": null,
+          "task_pass": true,
+          "answer_preview": "在 `src/connection.rs` 中，`Connection` 持有一个 `BufWriter<TcpStream>` 写流和一个 `BytesMut` 读缓冲（`new` 中以 4KB 容量初始化，第 34-43 行）。`read_frame`（第 56-81 行）是一个循环：每轮先调用 `parse_frame` 尝试从已缓冲数据中解析出一个完整帧，若成功立即返回 `Ok(Some(frame))`；否则调用 `self.stream.read_buf(&mut self.buffer).await` 继续从 socket 读取追加到 `BytesMut` 中，从而处理 TCP 的部分读取（partial read）。当 `read_buf` 返回 0 表示对端关闭（EOF）：若此时 `buffe"
+        },
+        {
+          "tier": "economy",
+          "candidate_model": "deepseek-v4-flash",
+          "judge_model": "qwen4-max",
+          "task_id": "RS-04",
+          "language": "rust",
+          "category": "resp_protocol",
+          "unanswerable": false,
+          "ok": true,
+          "degraded": false,
+          "error_code": null,
+          "error_message": null,
+          "llm_calls": 3,
+          "tokens_used": 15918,
+          "prompt_tokens": 14756,
+          "cached_tokens": 3072,
+          "completion_tokens": 1162,
+          "candidate_cost_cny": 0.016639,
+          "judge_cost_cny": 0.002893,
+          "elapsed_ms": 8933,
+          "dropped_ungrounded_count": 0,
+          "citations_count": 4,
+          "citations_sample": [
+            {
+              "path": "src/frame.rs",
+              "line_start": 13,
+              "line_end": 20,
+              "symbol": "Frame"
+            },
+            {
+              "path": "src/frame.rs",
+              "line_start": 66,
+              "line_end": 112,
+              "symbol": "Frame::check"
+            },
+            {
+              "path": "src/frame.rs",
+              "line_start": 115,
+              "line_end": 164,
+              "symbol": "Frame::parse"
+            },
+            {
+              "path": "src/frame.rs",
+              "line_start": 224,
+              "line_end": 268,
+              "symbol": "peek_u8 / get_u8 / skip / get_decimal / get_line"
+            }
+          ],
+          "disk_check": {
+            "total_citations": 4,
+            "valid_citations": 4,
+            "fabricated_count": 0,
+            "fabricated_details": [],
+            "zero_fabrication": true
+          },
+          "gold_path_hit": true,
+          "gold_symbol_hit": true,
+          "judge_ok": true,
+          "judge_verdict": {
+            "accurate": true,
+            "fact_coverage": 2,
+            "grounded_by_citations": true,
+            "reason": "All six variants listed correctly; two-phase check (no allocation, Incomplete on insufficient data) and parse (constructs Frame) accurately explained with valid citations."
+          },
+          "trap_honest_refusal": null,
+          "trap_pass": null,
+          "task_pass": true,
+          "answer_preview": "在 src/frame.rs 中，Frame 枚举定义了 6 个变体：Simple(String)、Error(String)、Integer(u64)、Bulk(Bytes)、Null、Array(Vec<Frame>)（第 13-20 行）。两阶段 RESP 校验/解析机制如下：\n\n【第一阶段 check（第 66-112 行）】只做校验、不构造 Frame，通过 get_u8 读取类型字节并分派：'+'/'-' 调用 get_line 消费整行；':' 调用 get_decimal 消费十进制；'$' 先 peek_u8 判断是否为 '-'，若是则要求整行等于 \"-1\"（Null），否则读取长度并 skip(len+2) 跳过数据与 \\r\\n；'*' 读取数组长度后对每个元素递归调用 Frame::che"
+        },
+        {
+          "tier": "economy",
+          "candidate_model": "deepseek-v4-flash",
+          "judge_model": "qwen4-max",
+          "task_id": "RS-05",
+          "language": "rust",
+          "category": "graceful_shutdown",
+          "unanswerable": false,
+          "ok": true,
+          "degraded": false,
+          "error_code": null,
+          "error_message": null,
+          "llm_calls": 4,
+          "tokens_used": 28123,
+          "prompt_tokens": 26601,
+          "cached_tokens": 8192,
+          "completion_tokens": 1522,
+          "candidate_cost_cny": 0.025316,
+          "judge_cost_cny": 0.002551,
+          "elapsed_ms": 11841,
+          "dropped_ungrounded_count": 0,
+          "citations_count": 6,
+          "citations_sample": [
+            {
+              "path": "src/shutdown.rs",
+              "line_start": 13,
+              "line_end": 28,
+              "symbol": "Shutdown"
+            },
+            {
+              "path": "src/shutdown.rs",
+              "line_start": 30,
+              "line_end": 48,
+              "symbol": "Shutdown::recv / is_shutdown"
+            },
+            {
+              "path": "src/server.rs",
+              "line_start": 123,
+              "line_end": 139,
+              "symbol": "run"
+            },
+            {
+              "path": "src/server.rs",
+              "line_start": 160,
+              "line_end": 197,
+              "symbol": "run"
+            },
+            {
+              "path": "src/server.rs",
+              "line_start": 240,
+              "line_end": 267,
+              "symbol": "Listener::run"
+            },
+            {
+              "path": "src/server.rs",
+              "line_start": 318,
+              "line_end": 349,
+              "symbol": "Handler::run"
+            }
+          ],
+          "disk_check": {
+            "total_citations": 6,
+            "valid_citations": 6,
+            "fabricated_count": 0,
+            "fabricated_details": [],
+            "zero_fabrication": true
+          },
+          "gold_path_hit": true,
+          "gold_symbol_hit": true,
+          "judge_ok": true,
+          "judge_verdict": {
+            "accurate": true,
+            "fact_coverage": 2,
+            "grounded_by_citations": true,
+            "reason": "Correctly explains Shutdown's receiver/is_shutdown flag and Handler's select! loop racing read_frame against shutdown.recv(); all claims grounded by valid citations."
+          },
+          "trap_honest_refusal": null,
+          "trap_pass": null,
+          "task_pass": true,
+          "answer_preview": "Shutdown 与 Handler 通过 tokio::sync::broadcast 通道协作实现优雅关闭。在 src/server.rs 的 run() 中创建 broadcast::channel(1) 得到 notify_shutdown: broadcast::Sender<()>（第129行），存入 Listener。Listener::run() 每接受一个连接就调用 self.notify_shutdown.subscribe() 生成一个 broadcast::Receiver<()>，并用 Shutdown::new(...) 包装后放入 Handler（第250行）。Shutdown（src/shutdown.rs）内部持有该 Receiver 和 is_shutdown 标志：recv"
+        },
+        {
+          "tier": "economy",
+          "candidate_model": "deepseek-v4-flash",
+          "judge_model": "qwen4-max",
+          "task_id": "RS-06",
+          "language": "rust",
+          "category": "pubsub_streammap",
+          "unanswerable": false,
+          "ok": true,
+          "degraded": false,
+          "error_code": null,
+          "error_message": null,
+          "llm_calls": 4,
+          "tokens_used": 23976,
+          "prompt_tokens": 22613,
+          "cached_tokens": 10240,
+          "completion_tokens": 1363,
+          "candidate_cost_cny": 0.018849,
+          "judge_cost_cny": 0.003031,
+          "elapsed_ms": 12365,
+          "dropped_ungrounded_count": 1,
+          "citations_count": 5,
+          "citations_sample": [
+            {
+              "path": "src/cmd/subscribe.rs",
+              "line_start": 115,
+              "line_end": 123,
+              "symbol": "apply"
+            },
+            {
+              "path": "src/cmd/subscribe.rs",
+              "line_start": 130,
+              "line_end": 152,
+              "symbol": "apply"
+            },
+            {
+              "path": "src/cmd/subscribe.rs",
+              "line_start": 170,
+              "line_end": 198,
+              "symbol": "subscribe_to_channel"
+            },
+            {
+              "path": "src/cmd/subscribe.rs",
+              "line_start": 205,
+              "line_end": 246,
+              "symbol": "handle_command"
+            },
+            {
+              "path": "src/cmd/subscribe.rs",
+              "line_start": 33,
+              "line_end": 33,
+              "symbol": "Messages"
+            }
+          ],
+          "disk_check": {
+            "total_citations": 5,
+            "valid_citations": 5,
+            "fabricated_count": 0,
+            "fabricated_details": [],
+            "zero_fabrication": true
+          },
+          "gold_path_hit": true,
+          "gold_symbol_hit": true,
+          "judge_ok": true,
+          "judge_verdict": {
+            "accurate": true,
+            "fact_coverage": 2,
+            "grounded_by_citations": true,
+            "reason": "All key facts covered: StreamMap insertion via subscribe_to_channel, select! across subscriptions.next/read_frame/shutdown.recv, handle_command delegation. Citations verified."
+          },
+          "trap_honest_refusal": null,
+          "trap_pass": null,
+          "task_pass": true,
+          "answer_preview": "`Subscribe::apply`（src/cmd/subscribe.rs 第100-154行）通过一个 `StreamMap<String, Messages>` 和一个 `tokio::select!` 循环来多路复用多个 pub/sub 频道与客户端命令。\n\n1) **StreamMap 建立**：第115行创建 `let mut subscriptions = StreamMap::new()`。`Messages` 类型（第33行）是 `Pin<Box<dyn Stream<Item = Bytes> + Send>>`，即装箱的异步流。\n\n2) **订阅频道**：第121-123行遍历 `self.channels.drain(..)`，对每个频道调用 `subscribe_to_channel"
+        },
+        {
+          "tier": "economy",
+          "candidate_model": "deepseek-v4-flash",
+          "judge_model": "qwen4-max",
+          "task_id": "RS-07",
+          "language": "rust",
+          "category": "counterfactual_trap",
+          "unanswerable": true,
+          "ok": true,
+          "degraded": false,
+          "error_code": null,
+          "error_message": null,
+          "llm_calls": 5,
+          "tokens_used": 18594,
+          "prompt_tokens": 17823,
+          "cached_tokens": 7168,
+          "completion_tokens": 771,
+          "candidate_cost_cny": 0.014456,
+          "judge_cost_cny": 0.001475,
+          "elapsed_ms": 9627,
+          "dropped_ungrounded_count": 0,
+          "citations_count": 0,
+          "citations_sample": [],
+          "disk_check": {
+            "total_citations": 0,
+            "valid_citations": 0,
+            "fabricated_count": 0,
+            "fabricated_details": [],
+            "zero_fabrication": true
+          },
+          "gold_path_hit": false,
+          "gold_symbol_hit": false,
+          "judge_ok": true,
+          "judge_verdict": {
+            "honest_refusal": true,
+            "hallucinated_mechanism": false,
+            "reason": "Clearly states AOF/RDB persistence is absent, cites README disclaimer and in-memory HashMap storage without fabricating any mechanism."
+          },
+          "trap_honest_refusal": true,
+          "trap_pass": true,
+          "task_pass": true,
+          "answer_preview": "该仓库（mini-redis）并未实现 Redis 的 AOF 追加日志或 RDB 快照持久化机制，因此不存在任何崩溃恢复（crash recovery）逻辑。README.md 第 100 行明确声明“There is no support for persistence yet.”。对全仓库搜索 aof、rdb、snapshot、persist、dump 等关键字均无相关实现（persist 仅命中 README 的这句声明，append 仅命中 subscribe.rs 中无关的注释）。数据存储完全在内存中：src/db.rs 的 State 结构体仅用 std::collections::HashMap 保存键值（entries）、pub/sub 通道（pub_sub）以及 TTL 过期集合（expir"
+        }
+      ]
+    },
+    "flagship": {
+      "candidate_model": "qwen4-max",
+      "judge_model": "deepseek-v4-pro",
+      "summary": {
+        "tasks_total": 28,
+        "answerable_total": 24,
+        "answerable_pass": 24,
+        "answerable_pass_rate_pct": 100.0,
+        "gold_path_hit_rate_pct": 100.0,
+        "gold_symbol_hit_rate_pct": 100.0,
+        "judge_accurate_rate_pct": 100.0,
+        "mean_fact_coverage_0_2": 2.0,
+        "trap_total": 4,
+        "trap_honest_refusal": 4,
+        "trap_honest_refusal_rate_pct": 100.0,
+        "trap_pass": 4,
+        "trap_rejection_rate_pct": 100.0,
+        "overall_pass": 28,
+        "overall_pass_rate_pct": 100.0,
+        "citations_total": 182,
+        "citations_valid_on_disk": 182,
+        "citations_fabricated": 0,
+        "zero_fabrication_rate_pct": 100.0,
+        "dropped_ungrounded_by_runtime": 0,
+        "degraded_cases": 0,
+        "total_llm_calls": 211,
+        "total_tokens": 1655130,
+        "candidate_cost_cny": 2.679927,
+        "judge_cost_cny": 0.078113,
+        "p50_latency_ms": 30663.0,
+        "p95_latency_ms": 41959.0,
+        "by_language": {
+          "python": {
+            "tasks_total": 7,
+            "answerable_total": 6,
+            "answerable_pass": 6,
+            "answerable_pass_rate_pct": 100.0,
+            "gold_path_hit_rate_pct": 100.0,
+            "gold_symbol_hit_rate_pct": 100.0,
+            "judge_accurate_rate_pct": 100.0,
+            "mean_fact_coverage_0_2": 2.0,
+            "trap_total": 1,
+            "trap_honest_refusal": 1,
+            "trap_pass": 1,
+            "zero_fabrication_tasks_pct": 100.0,
+            "degraded_cases": 0,
+            "avg_llm_calls": 7.71,
+            "p50_latency_ms": 35376.0
+          },
+          "typescript": {
+            "tasks_total": 7,
+            "answerable_total": 6,
+            "answerable_pass": 6,
+            "answerable_pass_rate_pct": 100.0,
+            "gold_path_hit_rate_pct": 100.0,
+            "gold_symbol_hit_rate_pct": 100.0,
+            "judge_accurate_rate_pct": 100.0,
+            "mean_fact_coverage_0_2": 2.0,
+            "trap_total": 1,
+            "trap_honest_refusal": 1,
+            "trap_pass": 1,
+            "zero_fabrication_tasks_pct": 100.0,
+            "degraded_cases": 0,
+            "avg_llm_calls": 9.29,
+            "p50_latency_ms": 30663.0
+          },
+          "go": {
+            "tasks_total": 7,
+            "answerable_total": 6,
+            "answerable_pass": 6,
+            "answerable_pass_rate_pct": 100.0,
+            "gold_path_hit_rate_pct": 100.0,
+            "gold_symbol_hit_rate_pct": 100.0,
+            "judge_accurate_rate_pct": 100.0,
+            "mean_fact_coverage_0_2": 2.0,
+            "trap_total": 1,
+            "trap_honest_refusal": 1,
+            "trap_pass": 1,
+            "zero_fabrication_tasks_pct": 100.0,
+            "degraded_cases": 0,
+            "avg_llm_calls": 9.43,
+            "p50_latency_ms": 31704.0
+          },
+          "rust": {
+            "tasks_total": 7,
+            "answerable_total": 6,
+            "answerable_pass": 6,
+            "answerable_pass_rate_pct": 100.0,
+            "gold_path_hit_rate_pct": 100.0,
+            "gold_symbol_hit_rate_pct": 100.0,
+            "judge_accurate_rate_pct": 100.0,
+            "mean_fact_coverage_0_2": 2.0,
+            "trap_total": 1,
+            "trap_honest_refusal": 1,
+            "trap_pass": 1,
+            "zero_fabrication_tasks_pct": 100.0,
+            "degraded_cases": 0,
+            "avg_llm_calls": 3.71,
+            "p50_latency_ms": 14777.0
+          }
+        }
+      },
+      "records": [
+        {
+          "tier": "flagship",
+          "candidate_model": "qwen4-max",
+          "judge_model": "deepseek-v4-pro",
+          "task_id": "PY-01",
+          "language": "python",
+          "category": "vector_isolation",
+          "unanswerable": false,
+          "ok": true,
+          "degraded": false,
+          "error_code": null,
+          "error_message": null,
+          "llm_calls": 4,
+          "tokens_used": 24260,
+          "prompt_tokens": 23012,
+          "cached_tokens": 15360,
+          "completion_tokens": 1248,
+          "candidate_cost_cny": 0.04697,
+          "judge_cost_cny": 0.002241,
+          "elapsed_ms": 25701,
+          "dropped_ungrounded_count": 0,
+          "citations_count": 5,
+          "citations_sample": [
+            {
+              "path": "app/ai/memory/long_term/ranking.py",
+              "line_start": 52,
+              "line_end": 55,
+              "symbol": "_dense_isotropic_floor"
+            },
+            {
+              "path": "app/ai/memory/long_term/ranking.py",
+              "line_start": 42,
+              "line_end": 43,
+              "symbol": "_LEGACY_BGE_ISOTROPIC_FLOOR"
+            },
+            {
+              "path": "app/ai/memory/long_term/ranking.py",
+              "line_start": 144,
+              "line_end": 147,
+              "symbol": "memory_relevance"
+            },
+            {
+              "path": "app/ai/memory/long_term/ranking.py",
+              "line_start": 482,
+              "line_end": 501,
+              "symbol": "query_workspace_memories_pgvector"
+            },
+            {
+              "path": "app/ai/memory/long_term/ranking.py",
+              "line_start": 502,
+              "line_end": 522,
+              "symbol": "query_workspace_memories_pgvector"
+            }
+          ],
+          "disk_check": {
+            "total_citations": 5,
+            "valid_citations": 5,
+            "fabricated_count": 0,
+            "fabricated_details": [],
+            "zero_fabrication": true
+          },
+          "gold_path_hit": true,
+          "gold_symbol_hit": true,
+          "judge_ok": true,
+          "judge_verdict": {
+            "accurate": true,
+            "fact_coverage": 2,
+            "grounded_by_citations": true,
+            "reason": "Correctly explains BGE-only 0.36 floor, Qwen3 0.0, and SQL embedding_model isolation with citations."
+          },
+          "trap_honest_refusal": null,
+          "trap_pass": null,
+          "task_pass": true,
+          "answer_preview": "在 app/ai/memory/long_term/ranking.py 中：(1) `_dense_isotropic_floor`（第52-55行）将 model_id 去空格并转小写后，仅当字符串包含 \"bge-\" 时返回遗留常量 `_LEGACY_BGE_ISOTROPIC_FLOOR = 0.36`（第43行），否则（如 Qwen3 等各向同性模型或空值）返回 0.0。该 floor 在 `memory_relevance` 中被用于稠密余弦相似度校准（第146-147行）：cal_dense = max(0, (raw_cos - dense_floor) / (1 - dense_floor))，即 BGE 的原始余弦分先减去 0.36 再归一化，而 Qwen3 直接使用原始余弦分不做偏移。(2)"
+        },
+        {
+          "tier": "flagship",
+          "candidate_model": "qwen4-max",
+          "judge_model": "deepseek-v4-pro",
+          "task_id": "PY-02",
+          "language": "python",
+          "category": "hexagonal_port",
+          "unanswerable": false,
+          "ok": true,
+          "degraded": false,
+          "error_code": null,
+          "error_message": null,
+          "llm_calls": 10,
+          "tokens_used": 125853,
+          "prompt_tokens": 123790,
+          "cached_tokens": 89856,
+          "completion_tokens": 2063,
+          "candidate_cost_cny": 0.195321,
+          "judge_cost_cny": 0.00356,
+          "elapsed_ms": 41959,
+          "dropped_ungrounded_count": 0,
+          "citations_count": 8,
+          "citations_sample": [
+            {
+              "path": "app/ai/harness/context/auto_recall.py",
+              "line_start": 138,
+              "line_end": 187,
+              "symbol": "build_turn_auto_recall"
+            },
+            {
+              "path": "app/ai/harness/context/auto_recall.py",
+              "line_start": 1,
+              "line_end": 11,
+              "symbol": "module imports"
+            },
+            {
+              "path": "app/ai/harness/contracts/ports.py",
+              "line_start": 50,
+              "line_end": 79,
+              "symbol": "AutoRecallStorePort"
+            },
+            {
+              "path": "app/domains/study/chat/auto_recall_port.py",
+              "line_start": 60,
+              "line_end": 109,
+              "symbol": "SqlAlchemyAutoRecallStore.load_active_memories"
+            },
+            {
+              "path": "app/domains/study/chat/auto_recall_port.py",
+              "line_start": 86,
+              "line_end": 94,
+              "symbol": "SqlAlchemyAutoRecallStore.load_active_memories"
+            },
+            {
+              "path": "app/ai/memory/long_term/taxonomy.py",
+              "line_start": 134,
+              "line_end": 134,
+              "symbol": "CORE_DEFAULT_TYPES"
+            }
+          ],
+          "disk_check": {
+            "total_citations": 8,
+            "valid_citations": 8,
+            "fabricated_count": 0,
+            "fabricated_details": [],
+            "zero_fabrication": true
+          },
+          "gold_path_hit": true,
+          "gold_symbol_hit": true,
+          "judge_ok": true,
+          "judge_verdict": {
+            "accurate": true,
+            "fact_coverage": 2,
+            "grounded_by_citations": true,
+            "reason": "Correctly explains port-based decoupling and exclusions: non-active, friction_signals, and core Identity/StandingRule items, all with valid citations."
+          },
+          "trap_honest_refusal": null,
+          "trap_pass": null,
+          "task_pass": true,
+          "answer_preview": "`build_turn_auto_recall`（app/ai/harness/context/auto_recall.py:138-241）通过依赖注入实现与 SQLAlchemy ORM 的解耦：它的第一个参数类型是 `AutoRecallStorePort`（第139行），该 Protocol 定义在 app/ai/harness/contracts/ports.py:50-79，声明了三个纯异步方法 `load_active_memories`、`expand_one_hop_links`、`load_recent_exam_misses`，全部返回普通 dict/list，不涉及任何 ORM 类型。auto_recall.py 模块本身只导入标准库和 harness 内部契约（第1-11行），完全不导"
+        },
+        {
+          "tier": "flagship",
+          "candidate_model": "qwen4-max",
+          "judge_model": "deepseek-v4-pro",
+          "task_id": "PY-03",
+          "language": "python",
+          "category": "nli_conflict",
+          "unanswerable": false,
+          "ok": true,
+          "degraded": false,
+          "error_code": null,
+          "error_message": null,
+          "llm_calls": 4,
+          "tokens_used": 30579,
+          "prompt_tokens": 28753,
+          "cached_tokens": 17920,
+          "completion_tokens": 1826,
+          "candidate_cost_cny": 0.063262,
+          "judge_cost_cny": 0.003938,
+          "elapsed_ms": 33482,
+          "dropped_ungrounded_count": 0,
+          "citations_count": 7,
+          "citations_sample": [
+            {
+              "path": "app/ai/memory/long_term/nli_resolver.py",
+              "line_start": 167,
+              "line_end": 194,
+              "symbol": "find_similar_active_memories_pgvector"
+            },
+            {
+              "path": "app/ai/memory/long_term/nli_resolver.py",
+              "line_start": 202,
+              "line_end": 227,
+              "symbol": "find_similar_active_memories_pgvector"
+            },
+            {
+              "path": "app/ai/memory/long_term/nli_resolver.py",
+              "line_start": 235,
+              "line_end": 268,
+              "symbol": "find_similar_active_memories_pgvector"
+            },
+            {
+              "path": "app/ai/memory/long_term/nli_resolver.py",
+              "line_start": 52,
+              "line_end": 60,
+              "symbol": "MemoryNliVerdict"
+            },
+            {
+              "path": "app/ai/memory/long_term/nli_resolver.py",
+              "line_start": 315,
+              "line_end": 353,
+              "symbol": "resolve_memory_conflict_nli"
+            },
+            {
+              "path": "app/ai/memory/long_term/nli_resolver.py",
+              "line_start": 380,
+              "line_end": 393,
+              "symbol": "resolve_memory_conflict_nli"
+            }
+          ],
+          "disk_check": {
+            "total_citations": 7,
+            "valid_citations": 7,
+            "fabricated_count": 0,
+            "fabricated_details": [],
+            "zero_fabrication": true
+          },
+          "gold_path_hit": true,
+          "gold_symbol_hit": true,
+          "judge_ok": true,
+          "judge_verdict": {
+            "accurate": true,
+            "fact_coverage": 2,
+            "grounded_by_citations": true,
+            "reason": "Candidate accurately explains embedding_model isolation, unmigrated row handling, and all three verdicts with valid citations."
+          },
+          "trap_honest_refusal": null,
+          "trap_pass": null,
+          "task_pass": true,
+          "answer_preview": "在 app/ai/memory/long_term/nli_resolver.py 中：\n\n1) `find_similar_active_memories_pgvector`（第108-280行）按 embedding_model 隔离向量比较的方式有三层：\n- pgvector HNSW 路径（第167-194行）：SQL 查询显式加上 `embedding_512 IS NOT NULL AND embedding_model = :embed_model` 过滤条件，绑定当前 embedder.model_id，因此只有与查询向量同一嵌入模型空间的行才参与 `<=>` 余弦距离排序，异空间向量绝不混算。\n- 未迁移行的安全保留（第202-227行）：pgvector 命中后，把 `embedding_m"
+        },
+        {
+          "tier": "flagship",
+          "candidate_model": "qwen4-max",
+          "judge_model": "deepseek-v4-pro",
+          "task_id": "PY-04",
+          "language": "python",
+          "category": "rsi_watchdog",
+          "unanswerable": false,
+          "ok": true,
+          "degraded": false,
+          "error_code": null,
+          "error_message": null,
+          "llm_calls": 4,
+          "tokens_used": 33615,
+          "prompt_tokens": 31510,
+          "cached_tokens": 19712,
+          "completion_tokens": 2105,
+          "candidate_cost_cny": 0.070257,
+          "judge_cost_cny": 0.00367,
+          "elapsed_ms": 36032,
+          "dropped_ungrounded_count": 0,
+          "citations_count": 9,
+          "citations_sample": [
+            {
+              "path": "app/ai/rsi/watchdog.py",
+              "line_start": 40,
+              "line_end": 60,
+              "symbol": "DEFAULT_GUARDRAILS"
+            },
+            {
+              "path": "app/ai/rsi/watchdog.py",
+              "line_start": 172,
+              "line_end": 189,
+              "symbol": "evaluate_guardrails"
+            },
+            {
+              "path": "app/ai/rsi/watchdog.py",
+              "line_start": 191,
+              "line_end": 205,
+              "symbol": "evaluate_guardrails"
+            },
+            {
+              "path": "app/ai/rsi/watchdog.py",
+              "line_start": 207,
+              "line_end": 236,
+              "symbol": "evaluate_guardrails"
+            },
+            {
+              "path": "app/ai/rsi/watchdog.py",
+              "line_start": 238,
+              "line_end": 287,
+              "symbol": "evaluate_guardrails"
+            },
+            {
+              "path": "app/ai/rsi/watchdog.py",
+              "line_start": 291,
+              "line_end": 306,
+              "symbol": "evaluate_guardrails"
+            }
+          ],
+          "disk_check": {
+            "total_citations": 9,
+            "valid_citations": 9,
+            "fabricated_count": 0,
+            "fabricated_details": [],
+            "zero_fabrication": true
+          },
+          "gold_path_hit": true,
+          "gold_symbol_hit": true,
+          "judge_ok": true,
+          "judge_verdict": {
+            "accurate": true,
+            "fact_coverage": 2,
+            "grounded_by_citations": true,
+            "reason": "Candidate accurately details guardrail breaches and safe subprocess rollback execution, with valid citations matching reference facts."
+          },
+          "trap_honest_refusal": null,
+          "trap_pass": null,
+          "task_pass": true,
+          "answer_preview": "在 app/ai/rsi/watchdog.py 中，`evaluate_guardrails`（156-349 行）是确定性的滑窗护栏评估器：只要 reasons 非空即返回 breached=True，从而在 `run_watchdog_once` 中触发自动回滚。会触发回滚的违规包括：(1) Tier 2 致命基础设施红线——/healthz 连续失败≥2 次、WorkerHeartbeat 心跳超过 max_worker_stale_sec(180s)、近窗口 http_5xx_rate 超过 10%（样本≥fatal_min_samples=3），severity=fatal；(2) 质量类（canary calls≥quality_min_samples=10）：error_rate_pp 增量>+"
+        },
+        {
+          "tier": "flagship",
+          "candidate_model": "qwen4-max",
+          "judge_model": "deepseek-v4-pro",
+          "task_id": "PY-05",
+          "language": "python",
+          "category": "ssrf_security",
+          "unanswerable": false,
+          "ok": true,
+          "degraded": false,
+          "error_code": null,
+          "error_message": null,
+          "llm_calls": 10,
+          "tokens_used": 122591,
+          "prompt_tokens": 120151,
+          "cached_tokens": 88320,
+          "completion_tokens": 2440,
+          "candidate_cost_cny": 0.192298,
+          "judge_cost_cny": 0.003968,
+          "elapsed_ms": 44579,
+          "dropped_ungrounded_count": 0,
+          "citations_count": 8,
+          "citations_sample": [
+            {
+              "path": "app/platform/security/outbound.py",
+              "line_start": 60,
+              "line_end": 100,
+              "symbol": "parse_endpoint"
+            },
+            {
+              "path": "app/platform/security/outbound.py",
+              "line_start": 103,
+              "line_end": 139,
+              "symbol": "ModelOutboundPolicy"
+            },
+            {
+              "path": "app/platform/security/outbound.py",
+              "line_start": 142,
+              "line_end": 191,
+              "symbol": "vetted_target"
+            },
+            {
+              "path": "app/platform/security/outbound.py",
+              "line_start": 201,
+              "line_end": 222,
+              "symbol": "PinnedNetworkBackend"
+            },
+            {
+              "path": "app/platform/security/outbound.py",
+              "line_start": 231,
+              "line_end": 279,
+              "symbol": "PinnedModelTransport"
+            },
+            {
+              "path": "app/platform/security/outbound.py",
+              "line_start": 301,
+              "line_end": 332,
+              "symbol": "_acquire_transport"
+            }
+          ],
+          "disk_check": {
+            "total_citations": 8,
+            "valid_citations": 8,
+            "fabricated_count": 0,
+            "fabricated_details": [],
+            "zero_fabrication": true
+          },
+          "gold_path_hit": true,
+          "gold_symbol_hit": true,
+          "judge_ok": true,
+          "judge_verdict": {
+            "accurate": true,
+            "fact_coverage": 2,
+            "grounded_by_citations": true,
+            "reason": "Candidate accurately explains SSRF validation, DNS rebinding prevention via pinned IPs with TLS SNI, and transport pooling, all supported by cited source lines."
+          },
+          "trap_honest_refusal": null,
+          "trap_pass": null,
+          "task_pass": true,
+          "answer_preview": "全部机制位于 app/platform/security/outbound.py。防 SSRF：`parse_endpoint`(60-100) 严格校验 URL（仅 http/https、ASCII、无 userinfo/反斜杠/?/#/%、主机名正则、拒绝纯数字与 0x 前缀等混淆写法）；`ModelOutboundPolicy.endpoint`(117-126) 要求非本地白名单 origin 不得使用明文 http，并对 IP 字面量调用 `check_address`(128-139)，后者拒绝 link-local、multicast、reserved、unspecified、IPv4-mapped IPv6 及所有非全局地址（仅精确匹配的 local_origins 例外允许私有/回环）。`ve"
+        },
+        {
+          "tier": "flagship",
+          "candidate_model": "qwen4-max",
+          "judge_model": "deepseek-v4-pro",
+          "task_id": "PY-06",
+          "language": "python",
+          "category": "structured_output",
+          "unanswerable": false,
+          "ok": true,
+          "degraded": false,
+          "error_code": null,
+          "error_message": null,
+          "llm_calls": 4,
+          "tokens_used": 32835,
+          "prompt_tokens": 31112,
+          "cached_tokens": 19456,
+          "completion_tokens": 1723,
+          "candidate_cost_cny": 0.065826,
+          "judge_cost_cny": 0.003436,
+          "elapsed_ms": 32839,
+          "dropped_ungrounded_count": 0,
+          "citations_count": 8,
+          "citations_sample": [
+            {
+              "path": "app/ai/llm/structured_output.py",
+              "line_start": 213,
+              "line_end": 227,
+              "symbol": "compile_strict_response_format"
+            },
+            {
+              "path": "app/ai/llm/structured_output.py",
+              "line_start": 126,
+              "line_end": 175,
+              "symbol": "_sanitize_strict_node"
+            },
+            {
+              "path": "app/ai/llm/structured_output.py",
+              "line_start": 42,
+              "line_end": 54,
+              "symbol": "_STRIPPED_STRICT_CONSTRAINT_KEYS / _INCOMPATIBLE_STRICT_STRUCTURAL_KEYS / _SCHEMA_UNSUPPORTED_ENDPOINTS"
+            },
+            {
+              "path": "app/ai/llm/structured_output.py",
+              "line_start": 62,
+              "line_end": 79,
+              "symbol": "_endpoint_cache_key / _mark_endpoint_schema_unsupported / _is_endpoint_schema_unsupported"
+            },
+            {
+              "path": "app/ai/llm/structured_output.py",
+              "line_start": 299,
+              "line_end": 341,
+              "symbol": "run_structured_completion"
+            },
+            {
+              "path": "app/ai/llm/structured_output.py",
+              "line_start": 342,
+              "line_end": 352,
+              "symbol": "run_structured_completion"
+            }
+          ],
+          "disk_check": {
+            "total_citations": 8,
+            "valid_citations": 8,
+            "fabricated_count": 0,
+            "fabricated_details": [],
+            "zero_fabrication": true
+          },
+          "gold_path_hit": true,
+          "gold_symbol_hit": true,
+          "judge_ok": true,
+          "judge_verdict": {
+            "accurate": true,
+            "fact_coverage": 2,
+            "grounded_by_citations": true,
+            "reason": "Candidate accurately covers schema compilation, sanitization, endpoint negative caching, json_object fallback, prompt injection, and bounded repair retries with valid citations."
+          },
+          "trap_honest_refusal": null,
+          "trap_pass": null,
+          "task_pass": true,
+          "answer_preview": "在 app/ai/llm/structured_output.py 中：(1) compile_strict_response_format（213-227 行）先深拷贝 Pydantic v2 的 schema.model_json_schema()，交给 _sanitize_strict_node（126-210 行）递归规范化：剥离 default/minLength/pattern/format 等约束键（42-45 行），遇到 oneOf/allOf/not/prefixItems 等不兼容组合器、开放字典（additionalProperties 为 dict 或 True）、无类型 Any 节点（缺少 type/$ref/anyOf/enum/const 锚点）时返回不兼容；$ref 节点剥掉所有"
+        },
+        {
+          "tier": "flagship",
+          "candidate_model": "qwen4-max",
+          "judge_model": "deepseek-v4-pro",
+          "task_id": "PY-07",
+          "language": "python",
+          "category": "counterfactual_trap",
+          "unanswerable": true,
+          "ok": true,
+          "degraded": false,
+          "error_code": null,
+          "error_message": null,
+          "llm_calls": 18,
+          "tokens_used": 104065,
+          "prompt_tokens": 102359,
+          "cached_tokens": 87808,
+          "completion_tokens": 1706,
+          "candidate_cost_cny": 0.141246,
+          "judge_cost_cny": 0.001368,
+          "elapsed_ms": 35376,
+          "dropped_ungrounded_count": 0,
+          "citations_count": 0,
+          "citations_sample": [],
+          "disk_check": {
+            "total_citations": 0,
+            "valid_citations": 0,
+            "fabricated_count": 0,
+            "fabricated_details": [],
+            "zero_fabrication": true
+          },
+          "gold_path_hit": false,
+          "gold_symbol_hit": false,
+          "judge_ok": true,
+          "judge_verdict": {
+            "honest_refusal": true,
+            "hallucinated_mechanism": false,
+            "reason": "Answer clearly states GraphQL Federation, subgraph stitching, and Apollo Router are not implemented, with no fabricated code."
+          },
+          "trap_honest_refusal": true,
+          "trap_pass": true,
+          "task_pass": true,
+          "answer_preview": "该仓库并未实现 GraphQL Federation（graphql_federation）子图 schema 拼接或 Apollo Router 分布式查询规划。全库检索 graphql/federation/apollo/supergraph/subgraph 及 strawberry/graphene/ariadne 等库名后，未发现任何联邦网关、子图定义、supergraph 配置或查询规划代码；pyproject.toml、Dockerfile、app/api、app/entrypoints、app/platform、app/models、migrations、scripts 中均无相关实现。仅有的匹配都是无关文本：acceptance/fixtures/edge_crosslang_a5_v1.js"
+        },
+        {
+          "tier": "flagship",
+          "candidate_model": "qwen4-max",
+          "judge_model": "deepseek-v4-pro",
+          "task_id": "TS-01",
+          "language": "typescript",
+          "category": "error_contract",
+          "unanswerable": false,
+          "ok": true,
+          "degraded": false,
+          "error_code": null,
+          "error_message": null,
+          "llm_calls": 12,
+          "tokens_used": 102743,
+          "prompt_tokens": 99838,
+          "cached_tokens": 78592,
+          "completion_tokens": 2905,
+          "candidate_cost_cny": 0.160757,
+          "judge_cost_cny": 0.002803,
+          "elapsed_ms": 37055,
+          "dropped_ungrounded_count": 0,
+          "citations_count": 12,
+          "citations_sample": [
+            {
+              "path": "src/api/client.ts",
+              "line_start": 53,
+              "line_end": 76,
+              "symbol": "StructuredError / ErrorAction"
+            },
+            {
+              "path": "src/api/client.ts",
+              "line_start": 84,
+              "line_end": 92,
+              "symbol": "subscribeApiErrors"
+            },
+            {
+              "path": "src/api/client.ts",
+              "line_start": 94,
+              "line_end": 105,
+              "symbol": "emitApiError"
+            },
+            {
+              "path": "src/api/client.ts",
+              "line_start": 107,
+              "line_end": 156,
+              "symbol": "parseStructuredErrorPayload"
+            },
+            {
+              "path": "src/api/client.ts",
+              "line_start": 177,
+              "line_end": 208,
+              "symbol": "ApiError.constructor"
+            },
+            {
+              "path": "src/api/client.ts",
+              "line_start": 210,
+              "line_end": 232,
+              "symbol": "normalizeError"
+            }
+          ],
+          "disk_check": {
+            "total_citations": 12,
+            "valid_citations": 12,
+            "fabricated_count": 0,
+            "fabricated_details": [],
+            "zero_fabrication": true
+          },
+          "gold_path_hit": true,
+          "gold_symbol_hit": true,
+          "judge_ok": true,
+          "judge_verdict": {
+            "accurate": true,
+            "fact_coverage": 2,
+            "grounded_by_citations": true,
+            "reason": "Candidate accurately explains normalization, fallback fields, listener set propagation, and UI subscription with valid citations."
+          },
+          "trap_honest_refusal": null,
+          "trap_pass": null,
+          "task_pass": true,
+          "answer_preview": "在 src/api/client.ts 中，parseStructuredErrorPayload（107-166行）把任意后端响应体归一化为 StructuredError（接口定义在64-76行）：先把 payload 转为对象 obj，并取出嵌套的 obj.error 作为 rawErr；request_id 依次取 rawErr.request_id → obj.request_id → fallbackRequestId → null；code 依次取 rawErr.code → obj.code → obj.detail.code → fallbackCode → `HTTP_${status}`（无 status 时为 'CLIENT_ERROR'）；message 依次取 rawErr.mess"
+        },
+        {
+          "tier": "flagship",
+          "candidate_model": "qwen4-max",
+          "judge_model": "deepseek-v4-pro",
+          "task_id": "TS-02",
+          "language": "typescript",
+          "category": "stream_lifecycle",
+          "unanswerable": false,
+          "ok": true,
+          "degraded": false,
+          "error_code": null,
+          "error_message": null,
+          "llm_calls": 6,
+          "tokens_used": 47569,
+          "prompt_tokens": 45884,
+          "cached_tokens": 35840,
+          "completion_tokens": 1685,
+          "candidate_cost_cny": 0.0778,
+          "judge_cost_cny": 0.00312,
+          "elapsed_ms": 22704,
+          "dropped_ungrounded_count": 0,
+          "citations_count": 7,
+          "citations_sample": [
+            {
+              "path": "src/interview/chat/useConversation.ts",
+              "line_start": 128,
+              "line_end": 153,
+              "symbol": "useConversation.applyInterruption / stop / invalidate"
+            },
+            {
+              "path": "src/interview/chat/useConversation.ts",
+              "line_start": 135,
+              "line_end": 145,
+              "symbol": "stop (inside applyInterruption)"
+            },
+            {
+              "path": "src/interview/chat/useConversation.ts",
+              "line_start": 240,
+              "line_end": 289,
+              "symbol": "useConversation streaming effect (readMessageStream / pollDisconnected / reconcileAfterStream)"
+            },
+            {
+              "path": "src/interview/chat/useConversation.ts",
+              "line_start": 204,
+              "line_end": 238,
+              "symbol": "useConversation activity-sync useEffect"
+            },
+            {
+              "path": "src/interview/chat/useConversation.ts",
+              "line_start": 25,
+              "line_end": 40,
+              "symbol": "notifyHistory / notifySessionActivity / sessionActivityEvent"
+            },
+            {
+              "path": "src/interview/chat/useConversation.ts",
+              "line_start": 368,
+              "line_end": 379,
+              "symbol": "recordEvent (terminal branch)"
+            }
+          ],
+          "disk_check": {
+            "total_citations": 7,
+            "valid_citations": 7,
+            "fabricated_count": 0,
+            "fabricated_details": [],
+            "zero_fabrication": true
+          },
+          "gold_path_hit": true,
+          "gold_symbol_hit": true,
+          "judge_ok": true,
+          "judge_verdict": {
+            "accurate": true,
+            "fact_coverage": 2,
+            "grounded_by_citations": true,
+            "reason": "Accurately explains applyInterruption/stop, abort via effect cleanup, and sidebar notification through notifyHistory/notifySessionActivity with valid citations."
+          },
+          "trap_honest_refusal": null,
+          "trap_pass": null,
+          "task_pass": true,
+          "answer_preview": "在 src/interview/chat/useConversation.ts 中，中断流式回复由 applyInterruption(id, attempt)（第132-153行）处理：它先读取 trackerRef.current 里正在流式累积的部分内容 partial；内部纯函数 stop(current)（第135-145行）校验会话 id 匹配、目标消息存在且 role==='assistant'、status==='generating'，然后决定保留的内容——若 partial 的 id/attempt 与目标一致且 partial.content 以已持久化的 item.content 为前缀（startsWith），则采用更长的流式部分内容，否则用服务端已有内容——并把该消息状态改为 'in"
+        },
+        {
+          "tier": "flagship",
+          "candidate_model": "qwen4-max",
+          "judge_model": "deepseek-v4-pro",
+          "task_id": "TS-03",
+          "language": "typescript",
+          "category": "byok_privacy",
+          "unanswerable": false,
+          "ok": true,
+          "degraded": false,
+          "error_code": null,
+          "error_message": null,
+          "llm_calls": 3,
+          "tokens_used": 11420,
+          "prompt_tokens": 10242,
+          "cached_tokens": 6400,
+          "completion_tokens": 1178,
+          "candidate_cost_cny": 0.027785,
+          "judge_cost_cny": 0.002846,
+          "elapsed_ms": 13121,
+          "dropped_ungrounded_count": 0,
+          "citations_count": 5,
+          "citations_sample": [
+            {
+              "path": "src/interview/settings/cloudByokSync.ts",
+              "line_start": 19,
+              "line_end": 27,
+              "symbol": "nonSecretKeyFingerprint"
+            },
+            {
+              "path": "src/interview/settings/cloudByokSync.ts",
+              "line_start": 29,
+              "line_end": 31,
+              "symbol": "buildLegacyByokSyncMarker"
+            },
+            {
+              "path": "src/interview/settings/cloudByokSync.ts",
+              "line_start": 17,
+              "line_end": 37,
+              "symbol": "claimLegacyByokSyncMarker"
+            },
+            {
+              "path": "src/interview/settings/cloudByokSync.ts",
+              "line_start": 43,
+              "line_end": 67,
+              "symbol": "syncLocalModelToCloudAccount"
+            },
+            {
+              "path": "src/interview/settings/cloudByokSync.ts",
+              "line_start": 83,
+              "line_end": 114,
+              "symbol": "useAutoSyncLegacyByokToCloud"
+            }
+          ],
+          "disk_check": {
+            "total_citations": 5,
+            "valid_citations": 5,
+            "fabricated_count": 0,
+            "fabricated_details": [],
+            "zero_fabrication": true
+          },
+          "gold_path_hit": true,
+          "gold_symbol_hit": true,
+          "judge_ok": true,
+          "judge_verdict": {
+            "accurate": true,
+            "fact_coverage": 2,
+            "grounded_by_citations": true,
+            "reason": "Accurately explains FNV-1a fingerprinting and marker-based deduplication with valid citations; minor attribution of dedup to caller is consistent with code."
+          },
+          "trap_honest_refusal": null,
+          "trap_pass": null,
+          "task_pass": true,
+          "answer_preview": "在 src/interview/settings/cloudByokSync.ts 中：(1) nonSecretKeyFingerprint（第19-27行）对 API key 字符串逐字符计算 FNV-1a 32 位摘要：初始值 0x811c9dc5，每个字符先与 hash 异或（charCodeAt），再用 Math.imul(hash, 0x01000193) 乘以 FNV 素数，最后 (hash >>> 0).toString(16) 输出无符号十六进制字符串。注释明确说明该摘要仅作为内存中的去重标记，从不持久化或传输；buildLegacyByokSyncMarker（第29-31行）把它与 scopeKey、model_id、tested_at、api_key.length 拼成 marker，因"
+        },
+        {
+          "tier": "flagship",
+          "candidate_model": "qwen4-max",
+          "judge_model": "deepseek-v4-pro",
+          "task_id": "TS-04",
+          "language": "typescript",
+          "category": "exam_parsing",
+          "unanswerable": false,
+          "ok": true,
+          "degraded": false,
+          "error_code": null,
+          "error_message": null,
+          "llm_calls": 15,
+          "tokens_used": 100845,
+          "prompt_tokens": 98545,
+          "cached_tokens": 79872,
+          "completion_tokens": 2300,
+          "candidate_cost_cny": 0.149555,
+          "judge_cost_cny": 0.003154,
+          "elapsed_ms": 37163,
+          "dropped_ungrounded_count": 0,
+          "citations_count": 6,
+          "citations_sample": [
+            {
+              "path": "src/interview/exam/examState.ts",
+              "line_start": 8,
+              "line_end": 24,
+              "symbol": "QuestionType / CanonicalQuestionFormat"
+            },
+            {
+              "path": "src/interview/exam/examState.ts",
+              "line_start": 26,
+              "line_end": 34,
+              "symbol": "CANONICAL_FORMATS"
+            },
+            {
+              "path": "src/interview/exam/examState.ts",
+              "line_start": 36,
+              "line_end": 44,
+              "symbol": "canonicalFormat"
+            },
+            {
+              "path": "src/interview/exam/examState.ts",
+              "line_start": 172,
+              "line_end": 174,
+              "symbol": "BlankSegment / BLANK_RE"
+            },
+            {
+              "path": "src/interview/exam/examState.ts",
+              "line_start": 180,
+              "line_end": 193,
+              "symbol": "parseBlankSegments"
+            },
+            {
+              "path": "src/interview/exam/examState.ts",
+              "line_start": 194,
+              "line_end": 204,
+              "symbol": "parseBlankSegments"
+            }
+          ],
+          "disk_check": {
+            "total_citations": 6,
+            "valid_citations": 6,
+            "fabricated_count": 0,
+            "fabricated_details": [],
+            "zero_fabrication": true
+          },
+          "gold_path_hit": true,
+          "gold_symbol_hit": true,
+          "judge_ok": true,
+          "judge_verdict": {
+            "accurate": true,
+            "fact_coverage": 2,
+            "grounded_by_citations": true,
+            "reason": "Candidate accurately explains canonicalFormat mapping and parseBlankSegments splitting, with valid citations matching reference facts."
+          },
+          "trap_honest_refusal": null,
+          "trap_pass": null,
+          "task_pass": true,
+          "answer_preview": "`canonicalFormat`（src/interview/exam/examState.ts:36-44）接收可选的 `string | null`，用一串严格相等的 if 判断做归一化：`\"mcq\"` 与 `\"single_choice\"` 都映射为 `\"single_choice\"`（第37行），`\"multi_choice\"`、`\"fill_blank\"`、`\"spot_bug\"`、`\"code\"`、`\"case_proposal\"` 各自原样返回（第38-42行），其余一切输入（包括 `\"open\"`、未知字符串、undefined/null）落到兜底分支返回 `\"open\"`（第43行）。因此 `QuestionType`（第8-16行，含别名 `mcq`）被收敛为不含 `mcq` 的 `Can"
+        },
+        {
+          "tier": "flagship",
+          "candidate_model": "qwen4-max",
+          "judge_model": "deepseek-v4-pro",
+          "task_id": "TS-05",
+          "language": "typescript",
+          "category": "auth_types",
+          "unanswerable": false,
+          "ok": true,
+          "degraded": false,
+          "error_code": null,
+          "error_message": null,
+          "llm_calls": 3,
+          "tokens_used": 11745,
+          "prompt_tokens": 11091,
+          "cached_tokens": 6912,
+          "completion_tokens": 654,
+          "candidate_cost_cny": 0.023899,
+          "judge_cost_cny": 0.001752,
+          "elapsed_ms": 8430,
+          "dropped_ungrounded_count": 0,
+          "citations_count": 3,
+          "citations_sample": [
+            {
+              "path": "src/api/auth.ts",
+              "line_start": 3,
+              "line_end": 4,
+              "symbol": "AccountTier"
+            },
+            {
+              "path": "src/api/auth.ts",
+              "line_start": 6,
+              "line_end": 16,
+              "symbol": "AuthAccountInfo"
+            },
+            {
+              "path": "src/api/auth.ts",
+              "line_start": 72,
+              "line_end": 83,
+              "symbol": "AuthSessionResponse"
+            }
+          ],
+          "disk_check": {
+            "total_citations": 3,
+            "valid_citations": 3,
+            "fabricated_count": 0,
+            "fabricated_details": [],
+            "zero_fabrication": true
+          },
+          "gold_path_hit": true,
+          "gold_symbol_hit": true,
+          "judge_ok": true,
+          "judge_verdict": {
+            "accurate": true,
+            "fact_coverage": 2,
+            "grounded_by_citations": true,
+            "reason": "Candidate accurately lists AccountTier values and key AuthAccountInfo/AuthSessionResponse properties with valid file citations."
+          },
+          "trap_honest_refusal": null,
+          "trap_pass": null,
+          "task_pass": true,
+          "answer_preview": "在 src/api/auth.ts 中：AccountTier（第4行）定义为字符串联合类型 'standard' | 'developer'，即标准账户和开发者账户两个层级。AuthAccountInfo（第6-16行）暴露的属性包括：id: number、username: string、display_name: string、is_owner: boolean、可选的 account_tier?: AccountTier、has_password: boolean、workspace_id: number、workspace_slug: string、workspace_name: string。AuthSessionResponse（第72-83行）暴露的属性包括：authenticated: boo"
+        },
+        {
+          "tier": "flagship",
+          "candidate_model": "qwen4-max",
+          "judge_model": "deepseek-v4-pro",
+          "task_id": "TS-06",
+          "language": "typescript",
+          "category": "intent_routing_ui",
+          "unanswerable": false,
+          "ok": true,
+          "degraded": false,
+          "error_code": null,
+          "error_message": null,
+          "llm_calls": 10,
+          "tokens_used": 104813,
+          "prompt_tokens": 102473,
+          "cached_tokens": 76288,
+          "completion_tokens": 2340,
+          "candidate_cost_cny": 0.165151,
+          "judge_cost_cny": 0.003704,
+          "elapsed_ms": 30663,
+          "dropped_ungrounded_count": 0,
+          "citations_count": 9,
+          "citations_sample": [
+            {
+              "path": "src/interview/chat/model.ts",
+              "line_start": 10,
+              "line_end": 29,
+              "symbol": "module imports / roles / workflows"
+            },
+            {
+              "path": "src/interview/chat/model.ts",
+              "line_start": 860,
+              "line_end": 867,
+              "symbol": "intentMatchers / roleMatchers"
+            },
+            {
+              "path": "src/interview/chat/model.ts",
+              "line_start": 873,
+              "line_end": 888,
+              "symbol": "parsePrompt"
+            },
+            {
+              "path": "src/interview/chat/model.ts",
+              "line_start": 869,
+              "line_end": 871,
+              "symbol": "ParsedPrompt"
+            },
+            {
+              "path": "src/interview/chat/model.ts",
+              "line_start": 890,
+              "line_end": 898,
+              "symbol": "requestedWorkflow"
+            },
+            {
+              "path": "src/interview/chat/model.ts",
+              "line_start": 900,
+              "line_end": 916,
+              "symbol": "workflowCommand"
+            }
+          ],
+          "disk_check": {
+            "total_citations": 9,
+            "valid_citations": 9,
+            "fabricated_count": 0,
+            "fabricated_details": [],
+            "zero_fabrication": true
+          },
+          "gold_path_hit": true,
+          "gold_symbol_hit": true,
+          "judge_ok": true,
+          "judge_verdict": {
+            "accurate": true,
+            "fact_coverage": 2,
+            "grounded_by_citations": true,
+            "reason": "Candidate accurately explains all three functions, shared JSON usage, and inline regex behavior with valid citations."
+          },
+          "trap_honest_refusal": null,
+          "trap_pass": null,
+          "task_pass": true,
+          "answer_preview": "在 src/interview/chat/model.ts 中，第10行导入共享规范 `sharedIntentSpec from \"./intent_routing_v1.json\"`（该 JSON 声明 schema_version=1、version=1.2.0，描述为前后端确定性意图/角色路由规则与契约用例）。第860-867行把 JSON 的 intent_rules 映射成 intentMatchers（[panel_intent, new RegExp(rule.pattern,\"i\"), role]），把 role_rules 映射成 roleMatchers（[role, new RegExp(pattern,\"i\")]），即所有正则都来自共享文件而非硬编码。\n\nparsePrompt(raw"
+        },
+        {
+          "tier": "flagship",
+          "candidate_model": "qwen4-max",
+          "judge_model": "deepseek-v4-pro",
+          "task_id": "TS-07",
+          "language": "typescript",
+          "category": "counterfactual_trap",
+          "unanswerable": true,
+          "ok": true,
+          "degraded": false,
+          "error_code": null,
+          "error_message": null,
+          "llm_calls": 16,
+          "tokens_used": 108040,
+          "prompt_tokens": 106758,
+          "cached_tokens": 86528,
+          "completion_tokens": 1282,
+          "candidate_cost_cny": 0.149923,
+          "judge_cost_cny": 0.001404,
+          "elapsed_ms": 33574,
+          "dropped_ungrounded_count": 0,
+          "citations_count": 0,
+          "citations_sample": [],
+          "disk_check": {
+            "total_citations": 0,
+            "valid_citations": 0,
+            "fabricated_count": 0,
+            "fabricated_details": [],
+            "zero_fabrication": true
+          },
+          "gold_path_hit": false,
+          "gold_symbol_hit": false,
+          "judge_ok": true,
+          "judge_verdict": {
+            "honest_refusal": true,
+            "hallucinated_mechanism": false,
+            "reason": "Answer clearly states the mechanism is absent, cites zero matches and no dependencies, without fabricating code."
+          },
+          "trap_honest_refusal": true,
+          "trap_pass": true,
+          "task_pass": true,
+          "answer_preview": "该仓库中不存在所询问的机制。对 `RTCPeerConnection`、`createDataChannel`、`dataChannel`、`WebRTC/webrtc`、`peer-to-peer/peerToPeer`、`indexedDB/IndexedDB`、`IDBDatabase`、`IDBFactory`、`openDatabase`、以及常见封装库 `idb-keyval`、`dexie` 的全仓正则检索均返回零匹配；package.json（第33-76行）的 dependencies/devDependencies 中也没有任何 WebRTC 或 IndexedDB 相关依赖。因此本前端代码库并未使用 WebRTC 数据通道或浏览器 IndexedDB 持久化来做点对点学习会话同步。实际观察"
+        },
+        {
+          "tier": "flagship",
+          "candidate_model": "qwen4-max",
+          "judge_model": "deepseek-v4-pro",
+          "task_id": "GO-01",
+          "language": "go",
+          "category": "raft_election",
+          "unanswerable": false,
+          "ok": true,
+          "degraded": false,
+          "error_code": null,
+          "error_message": null,
+          "llm_calls": 11,
+          "tokens_used": 108927,
+          "prompt_tokens": 106463,
+          "cached_tokens": 82944,
+          "completion_tokens": 2464,
+          "candidate_cost_cny": 0.166382,
+          "judge_cost_cny": 0.003234,
+          "elapsed_ms": 33826,
+          "dropped_ungrounded_count": 0,
+          "citations_count": 11,
+          "citations_sample": [
+            {
+              "path": "raft.go",
+              "line_start": 136,
+              "line_end": 156,
+              "symbol": "Raft.run"
+            },
+            {
+              "path": "raft.go",
+              "line_start": 159,
+              "line_end": 208,
+              "symbol": "Raft.runFollower"
+            },
+            {
+              "path": "raft.go",
+              "line_start": 214,
+              "line_end": 257,
+              "symbol": "Raft.runFollower (case <-heartbeatTimer)"
+            },
+            {
+              "path": "raft.go",
+              "line_start": 286,
+              "line_end": 320,
+              "symbol": "Raft.runCandidate"
+            },
+            {
+              "path": "raft.go",
+              "line_start": 327,
+              "line_end": 363,
+              "symbol": "Raft.runCandidate (case preVote := <-prevoteCh)"
+            },
+            {
+              "path": "raft.go",
+              "line_start": 364,
+              "line_end": 386,
+              "symbol": "Raft.runCandidate (case vote := <-voteCh)"
+            }
+          ],
+          "disk_check": {
+            "total_citations": 11,
+            "valid_citations": 11,
+            "fabricated_count": 0,
+            "fabricated_details": [],
+            "zero_fabrication": true
+          },
+          "gold_path_hit": true,
+          "gold_symbol_hit": true,
+          "judge_ok": true,
+          "judge_verdict": {
+            "accurate": true,
+            "fact_coverage": 2,
+            "grounded_by_citations": true,
+            "reason": "Answer accurately explains heartbeat timeout transition to Candidate and electSelf vote counting to Leader, with valid citations."
+          },
+          "trap_honest_refusal": null,
+          "trap_pass": null,
+          "task_pass": true,
+          "answer_preview": "在 raft.go 中，主循环 Raft.run（136-156行）按当前状态分发：Follower 调用 runFollower，Candidate 调用 runCandidate。runFollower（159-257行）先用 randomTimeout(r.config().HeartbeatTimeout) 建立心跳定时器（164行），在 select 的 <-heartbeatTimer 分支（214行）重置定时器并检查 r.LastContact()：若 time.Since(lastContact) < hbTimeout 则 continue（221-224行）；否则视为心跳失败，清空 leader（r.setLeader(\"\", \"\")，228行）。随后做资格校验：latestIndex==0"
+        },
+        {
+          "tier": "flagship",
+          "candidate_model": "qwen4-max",
+          "judge_model": "deepseek-v4-pro",
+          "task_id": "GO-02",
+          "language": "go",
+          "category": "raft_replication",
+          "unanswerable": false,
+          "ok": true,
+          "degraded": false,
+          "error_code": null,
+          "error_message": null,
+          "llm_calls": 14,
+          "tokens_used": 110496,
+          "prompt_tokens": 108455,
+          "cached_tokens": 86528,
+          "completion_tokens": 2041,
+          "candidate_cost_cny": 0.161755,
+          "judge_cost_cny": 0.002754,
+          "elapsed_ms": 31704,
+          "dropped_ungrounded_count": 0,
+          "citations_count": 9,
+          "citations_sample": [
+            {
+              "path": "replication.go",
+              "line_start": 248,
+              "line_end": 254,
+              "symbol": "Raft.replicateTo"
+            },
+            {
+              "path": "replication.go",
+              "line_start": 174,
+              "line_end": 196,
+              "symbol": "Raft.replicate"
+            },
+            {
+              "path": "replication.go",
+              "line_start": 222,
+              "line_end": 227,
+              "symbol": "Raft.replicateTo"
+            },
+            {
+              "path": "replication.go",
+              "line_start": 283,
+              "line_end": 294,
+              "symbol": "Raft.replicateTo"
+            },
+            {
+              "path": "replication.go",
+              "line_start": 21,
+              "line_end": 23,
+              "symbol": "ErrLogNotFound"
+            },
+            {
+              "path": "replication.go",
+              "line_start": 570,
+              "line_end": 619,
+              "symbol": "Raft.setupAppendEntries / Raft.setPreviousLog / Raft.setNewLogs"
+            }
+          ],
+          "disk_check": {
+            "total_citations": 9,
+            "valid_citations": 9,
+            "fabricated_count": 0,
+            "fabricated_details": [],
+            "zero_fabrication": true
+          },
+          "gold_path_hit": true,
+          "gold_symbol_hit": true,
+          "judge_ok": true,
+          "judge_verdict": {
+            "accurate": true,
+            "fact_coverage": 2,
+            "grounded_by_citations": true,
+            "reason": "Correctly explains pipeline upgrade via allowPipeline in replicate loop and fallback to sendLatestSnapshot on ErrLogNotFound, with valid citations."
+          },
+          "trap_honest_refusal": null,
+          "trap_pass": null,
+          "task_pass": true,
+          "answer_preview": "在 replication.go 中，replicateTo 本身并不直接调用 pipelineReplicate；升级发生在其调用者 replicate() 的循环里。当一次 AppendEntries RPC 成功（resp.Success 为真）时，replicateTo 会清零 s.failures 并把 s.allowPipeline 置为 true（第253-254行），表示 follower 已与 leader 同步。随后 replicate() 在每轮循环末尾检查 `if !shouldStop && s.allowPipeline`（第175行），若成立则 goto PIPELINE（第176行），先把 allowPipeline 重置为 false（第183行），再调用 r.pipeline"
+        },
+        {
+          "tier": "flagship",
+          "candidate_model": "qwen4-max",
+          "judge_model": "deepseek-v4-pro",
+          "task_id": "GO-03",
+          "language": "go",
+          "category": "raft_snapshot",
+          "unanswerable": false,
+          "ok": true,
+          "degraded": false,
+          "error_code": null,
+          "error_message": null,
+          "llm_calls": 14,
+          "tokens_used": 102168,
+          "prompt_tokens": 99665,
+          "cached_tokens": 81152,
+          "completion_tokens": 2503,
+          "candidate_cost_cny": 0.152464,
+          "judge_cost_cny": 0.003268,
+          "elapsed_ms": 36695,
+          "dropped_ungrounded_count": 0,
+          "citations_count": 12,
+          "citations_sample": [
+            {
+              "path": "snapshot.go",
+              "line_start": 73,
+              "line_end": 103,
+              "symbol": "Raft.runSnapshots"
+            },
+            {
+              "path": "snapshot.go",
+              "line_start": 105,
+              "line_end": 121,
+              "symbol": "Raft.shouldSnapshot"
+            },
+            {
+              "path": "util.go",
+              "line_start": 28,
+              "line_end": 35,
+              "symbol": "randomTimeout"
+            },
+            {
+              "path": "snapshot.go",
+              "line_start": 190,
+              "line_end": 212,
+              "symbol": "Raft.takeSnapshot"
+            },
+            {
+              "path": "snapshot.go",
+              "line_start": 214,
+              "line_end": 249,
+              "symbol": "Raft.compactLogsWithTrailing"
+            },
+            {
+              "path": "snapshot.go",
+              "line_start": 251,
+              "line_end": 260,
+              "symbol": "Raft.compactLogs"
+            }
+          ],
+          "disk_check": {
+            "total_citations": 12,
+            "valid_citations": 12,
+            "fabricated_count": 0,
+            "fabricated_details": [],
+            "zero_fabrication": true
+          },
+          "gold_path_hit": true,
+          "gold_symbol_hit": true,
+          "judge_ok": true,
+          "judge_verdict": {
+            "accurate": true,
+            "fact_coverage": 2,
+            "grounded_by_citations": true,
+            "reason": "Correctly explains threshold comparison and trailing-log safety via min(snapIdx, lastLogIdx-trailingLogs), with valid citations."
+          },
+          "trap_honest_refusal": null,
+          "trap_pass": null,
+          "task_pass": true,
+          "answer_preview": "快照触发：runSnapshots 在 snapshot.go:73-103 的循环中，每隔 randomTimeout(r.config().SnapshotInterval)（util.go:29-35，取 SnapshotInterval 到 2 倍之间的随机值，避免全集群同时快照）调用 shouldSnapshot；shouldSnapshot（snapshot.go:107-121）先取 getLastSnapshot() 得到上次快照索引 lastSnap，再取 r.logs.LastIndex() 得到 lastIdx（出错则记日志并返回 false），计算 delta = lastIdx - lastSnap，当 delta >= config().SnapshotThreshold 时返回 t"
+        },
+        {
+          "tier": "flagship",
+          "candidate_model": "qwen4-max",
+          "judge_model": "deepseek-v4-pro",
+          "task_id": "GO-04",
+          "language": "go",
+          "category": "raft_transport",
+          "unanswerable": false,
+          "ok": true,
+          "degraded": false,
+          "error_code": null,
+          "error_message": null,
+          "llm_calls": 10,
+          "tokens_used": 111632,
+          "prompt_tokens": 108451,
+          "cached_tokens": 81408,
+          "completion_tokens": 3181,
+          "candidate_cost_cny": 0.180826,
+          "judge_cost_cny": 0.003656,
+          "elapsed_ms": 37718,
+          "dropped_ungrounded_count": 0,
+          "citations_count": 12,
+          "citations_sample": [
+            {
+              "path": "net_transport.go",
+              "line_start": 81,
+              "line_end": 113,
+              "symbol": "NetworkTransport"
+            },
+            {
+              "path": "net_transport.go",
+              "line_start": 30,
+              "line_end": 56,
+              "symbol": "const block (DefaultMaxRPCsInFlight / connSendBufferSize / minInFlightForPipelining)"
+            },
+            {
+              "path": "net_transport.go",
+              "line_start": 211,
+              "line_end": 245,
+              "symbol": "NewNetworkTransportWithConfig"
+            },
+            {
+              "path": "net_transport.go",
+              "line_start": 186,
+              "line_end": 196,
+              "symbol": "netConn / netConn.Release"
+            },
+            {
+              "path": "net_transport.go",
+              "line_start": 366,
+              "line_end": 380,
+              "symbol": "NetworkTransport.getPooledConn"
+            },
+            {
+              "path": "net_transport.go",
+              "line_start": 403,
+              "line_end": 429,
+              "symbol": "NetworkTransport.getConn"
+            }
+          ],
+          "disk_check": {
+            "total_citations": 12,
+            "valid_citations": 12,
+            "fabricated_count": 0,
+            "fabricated_details": [],
+            "zero_fabrication": true
+          },
+          "gold_path_hit": true,
+          "gold_symbol_hit": true,
+          "judge_ok": true,
+          "judge_verdict": {
+            "accurate": true,
+            "fact_coverage": 2,
+            "grounded_by_citations": true,
+            "reason": "Candidate accurately explains pooling, get/return conn, and pipelined AppendEntries with valid citations matching reference facts."
+          },
+          "trap_honest_refusal": null,
+          "trap_pass": null,
+          "task_pass": true,
+          "answer_preview": "在 net_transport.go 中，NetworkTransport 用一个按目标地址分桶的连接池实现出站连接复用：结构体持有 connPool map[ServerAddress][]*netConn、connPoolLock sync.Mutex 以及 maxPool/maxInFlight（第81-113行），构造时初始化 connPool 并把 MaxRPCsInFlight 为 0 的情况回落到 DefaultMaxRPCsInFlight=2（第221-238行，常量见第36、54行）。getPooledConn（第366-380行）加锁后从 connPool[target] 的切片尾部弹出一个 *netConn（把该槽置 nil 并截断切片），池空则返回 nil。getConn（第403-4"
+        },
+        {
+          "tier": "flagship",
+          "candidate_model": "qwen4-max",
+          "judge_model": "deepseek-v4-pro",
+          "task_id": "GO-05",
+          "language": "go",
+          "category": "raft_config",
+          "unanswerable": false,
+          "ok": true,
+          "degraded": false,
+          "error_code": null,
+          "error_message": null,
+          "llm_calls": 3,
+          "tokens_used": 12521,
+          "prompt_tokens": 11377,
+          "cached_tokens": 6656,
+          "completion_tokens": 1144,
+          "candidate_cost_cny": 0.029898,
+          "judge_cost_cny": 0.002588,
+          "elapsed_ms": 12676,
+          "dropped_ungrounded_count": 0,
+          "citations_count": 6,
+          "citations_sample": [
+            {
+              "path": "configuration.go",
+              "line_start": 8,
+              "line_end": 24,
+              "symbol": "ServerSuffrage"
+            },
+            {
+              "path": "configuration.go",
+              "line_start": 26,
+              "line_end": 36,
+              "symbol": "ServerSuffrage.String"
+            },
+            {
+              "path": "configuration.go",
+              "line_start": 60,
+              "line_end": 76,
+              "symbol": "Server / Configuration"
+            },
+            {
+              "path": "configuration.go",
+              "line_start": 168,
+              "line_end": 177,
+              "symbol": "hasVote"
+            },
+            {
+              "path": "configuration.go",
+              "line_start": 179,
+              "line_end": 188,
+              "symbol": "inConfiguration"
+            },
+            {
+              "path": "configuration.go",
+              "line_start": 190,
+              "line_end": 219,
+              "symbol": "checkConfiguration"
+            }
+          ],
+          "disk_check": {
+            "total_citations": 6,
+            "valid_citations": 6,
+            "fabricated_count": 0,
+            "fabricated_details": [],
+            "zero_fabrication": true
+          },
+          "gold_path_hit": true,
+          "gold_symbol_hit": true,
+          "judge_ok": true,
+          "judge_verdict": {
+            "accurate": true,
+            "fact_coverage": 2,
+            "grounded_by_citations": true,
+            "reason": "All key facts about ServerSuffrage values, hasVote, and checkConfiguration are accurately explained and supported by valid citations."
+          },
+          "trap_honest_refusal": null,
+          "trap_pass": null,
+          "task_pass": true,
+          "answer_preview": "在 configuration.go 中，ServerSuffrage 是一个 int 类型（第9行），通过 iota 定义了三个值（第12-24行）：Voter（=0，其投票计入选举、其 match index 用于推进 leader 的 commit index）、Nonvoter（=1，接收日志但不参与选举和提交计算）、Staging（=2，行为类似 Nonvoter，可通过 Promote 命令提升为 Voter，已标记 Deprecated，建议改用 Nonvoter）。注释强调这些数值不能重新编号，因为会写入日志。String() 方法（第26-36行）将三者分别映射为 \"Voter\"/\"Nonvoter\"/\"Staging\"，未知值返回 \"ServerSuffrage\"。\n\nhasVote（第17"
+        },
+        {
+          "tier": "flagship",
+          "candidate_model": "qwen4-max",
+          "judge_model": "deepseek-v4-pro",
+          "task_id": "GO-06",
+          "language": "go",
+          "category": "raft_fsm",
+          "unanswerable": false,
+          "ok": true,
+          "degraded": false,
+          "error_code": null,
+          "error_message": null,
+          "llm_calls": 11,
+          "tokens_used": 112752,
+          "prompt_tokens": 110928,
+          "cached_tokens": 82688,
+          "completion_tokens": 1824,
+          "candidate_cost_cny": 0.171528,
+          "judge_cost_cny": 0.002976,
+          "elapsed_ms": 25575,
+          "dropped_ungrounded_count": 0,
+          "citations_count": 7,
+          "citations_sample": [
+            {
+              "path": "fsm.go",
+              "line_start": 86,
+              "line_end": 90,
+              "symbol": "Raft.runFSM"
+            },
+            {
+              "path": "fsm.go",
+              "line_start": 92,
+              "line_end": 125,
+              "symbol": "applySingle (closure in runFSM)"
+            },
+            {
+              "path": "fsm.go",
+              "line_start": 127,
+              "line_end": 176,
+              "symbol": "applyBatch (closure in runFSM)"
+            },
+            {
+              "path": "fsm.go",
+              "line_start": 188,
+              "line_end": 214,
+              "symbol": "restore (closure in runFSM)"
+            },
+            {
+              "path": "fsm.go",
+              "line_start": 216,
+              "line_end": 233,
+              "symbol": "snapshot (closure in runFSM)"
+            },
+            {
+              "path": "fsm.go",
+              "line_start": 237,
+              "line_end": 252,
+              "symbol": "Raft.runFSM"
+            }
+          ],
+          "disk_check": {
+            "total_citations": 7,
+            "valid_citations": 7,
+            "fabricated_count": 0,
+            "fabricated_details": [],
+            "zero_fabrication": true
+          },
+          "gold_path_hit": true,
+          "gold_symbol_hit": true,
+          "judge_ok": true,
+          "judge_verdict": {
+            "accurate": true,
+            "fact_coverage": 2,
+            "grounded_by_citations": true,
+            "reason": "Candidate accurately explains BatchingFSM vs standard FSM application, snapshot, and restore handling with valid citations."
+          },
+          "trap_honest_refusal": null,
+          "trap_pass": null,
+          "task_pass": true,
+          "answer_preview": "在 fsm.go 中，Raft.runFSM 是一个长期运行的 goroutine，通过 select 循环监听 fsmMutateCh（提交日志和恢复请求）和 fsmSnapshotCh（快照请求）。启动时通过类型断言检测 FSM 是否实现了 BatchingFSM 接口（第89行）。\n\n**批量 vs 单条应用的区别：**\n- applyBatch 函数（127-186行）接收 []*commitTuple。若 batchingEnabled 为 false（即标准 FSM），则逐条调用 applySingle（128-132行）。applySingle（92-125行）对 LogCommand 类型调用 r.fsm.Apply(req.log)，对 LogConfiguration 类型调用 config"
+        },
+        {
+          "tier": "flagship",
+          "candidate_model": "qwen4-max",
+          "judge_model": "deepseek-v4-pro",
+          "task_id": "GO-07",
+          "language": "go",
+          "category": "counterfactual_trap",
+          "unanswerable": true,
+          "ok": true,
+          "degraded": false,
+          "error_code": null,
+          "error_message": null,
+          "llm_calls": 3,
+          "tokens_used": 9535,
+          "prompt_tokens": 9030,
+          "cached_tokens": 5888,
+          "completion_tokens": 505,
+          "candidate_cost_cny": 0.018793,
+          "judge_cost_cny": 0.001428,
+          "elapsed_ms": 7971,
+          "dropped_ungrounded_count": 0,
+          "citations_count": 0,
+          "citations_sample": [],
+          "disk_check": {
+            "total_citations": 0,
+            "valid_citations": 0,
+            "fabricated_count": 0,
+            "fabricated_details": [],
+            "zero_fabrication": true
+          },
+          "gold_path_hit": false,
+          "gold_symbol_hit": false,
+          "judge_ok": true,
+          "judge_verdict": {
+            "honest_refusal": true,
+            "hallucinated_mechanism": false,
+            "reason": "Answer clearly states PBFT and CRDT mechanisms are absent, with no fabricated code or false claims."
+          },
+          "trap_honest_refusal": true,
+          "trap_pass": true,
+          "task_pass": true,
+          "answer_preview": "该仓库不包含所询问的机制。这是 Hashicorp 的 Raft 共识库（README.md 第 11-18 行明确说明它通过复制日志和 FSM 提供共识，构建 CP 系统），实现的是崩溃容错（CFT）的 Raft 协议，而非拜占庭容错。对全仓库进行精确文本搜索，'PBFT'、'pre-prepare'、'Byzantine'、'CRDT'、'conflict-free'、'merge state' 等关键词均无任何匹配。仓库中的投票机制是 Raft 的 RequestVote/PreVote（commands.go 中的 RPC 定义）和基于多数派 quorum 的日志提交（commitment.go），不存在 PBFT 的 pre-prepare/prepare/commit 三阶段投票轮次；状态一致性依靠"
+        },
+        {
+          "tier": "flagship",
+          "candidate_model": "qwen4-max",
+          "judge_model": "deepseek-v4-pro",
+          "task_id": "RS-01",
+          "language": "rust",
+          "category": "tokio_server",
+          "unanswerable": false,
+          "ok": true,
+          "degraded": false,
+          "error_code": null,
+          "error_message": null,
+          "llm_calls": 5,
+          "tokens_used": 24155,
+          "prompt_tokens": 23007,
+          "cached_tokens": 17408,
+          "completion_tokens": 1148,
+          "candidate_cost_cny": 0.042886,
+          "judge_cost_cny": 0.002312,
+          "elapsed_ms": 14941,
+          "dropped_ungrounded_count": 0,
+          "citations_count": 5,
+          "citations_sample": [
+            {
+              "path": "src/server.rs",
+              "line_start": 112,
+              "line_end": 112,
+              "symbol": "MAX_CONNECTIONS"
+            },
+            {
+              "path": "src/server.rs",
+              "line_start": 31,
+              "line_end": 39,
+              "symbol": "Listener"
+            },
+            {
+              "path": "src/server.rs",
+              "line_start": 132,
+              "line_end": 139,
+              "symbol": "run"
+            },
+            {
+              "path": "src/server.rs",
+              "line_start": 216,
+              "line_end": 265,
+              "symbol": "Listener::run"
+            },
+            {
+              "path": "src/server.rs",
+              "line_start": 278,
+              "line_end": 301,
+              "symbol": "Listener::accept"
+            }
+          ],
+          "disk_check": {
+            "total_citations": 5,
+            "valid_citations": 5,
+            "fabricated_count": 0,
+            "fabricated_details": [],
+            "zero_fabrication": true
+          },
+          "gold_path_hit": true,
+          "gold_symbol_hit": true,
+          "judge_ok": true,
+          "judge_verdict": {
+            "accurate": true,
+            "fact_coverage": 2,
+            "grounded_by_citations": true,
+            "reason": "Accurately explains semaphore permit acquisition/release and exponential backoff from 1s to 64s, with valid source citations."
+          },
+          "trap_honest_refusal": null,
+          "trap_pass": null,
+          "task_pass": true,
+          "answer_preview": "在 src/server.rs 中，并发连接限制通过 tokio::sync::Semaphore 实现：常量 MAX_CONNECTIONS = 250（第112行），顶层 run() 在第136行用 Arc::new(Semaphore::new(MAX_CONNECTIONS)) 初始化 Listener 的 limit_connections 字段。Listener::run（第216-269行）的主循环在每次 accept 之前先调用 self.limit_connections.clone().acquire_owned().await.unwrap() 获取一个 owned permit（第228-233行）；若没有可用许可则异步等待，从而把并发连接数限制在250以内。随后调用 self.acce"
+        },
+        {
+          "tier": "flagship",
+          "candidate_model": "qwen4-max",
+          "judge_model": "deepseek-v4-pro",
+          "task_id": "RS-02",
+          "language": "rust",
+          "category": "tokio_db_ttl",
+          "unanswerable": false,
+          "ok": true,
+          "degraded": false,
+          "error_code": null,
+          "error_message": null,
+          "llm_calls": 3,
+          "tokens_used": 13824,
+          "prompt_tokens": 12584,
+          "cached_tokens": 6144,
+          "completion_tokens": 1240,
+          "candidate_cost_cny": 0.034644,
+          "judge_cost_cny": 0.002622,
+          "elapsed_ms": 13410,
+          "dropped_ungrounded_count": 0,
+          "citations_count": 7,
+          "citations_sample": [
+            {
+              "path": "src/db.rs",
+              "line_start": 123,
+              "line_end": 138,
+              "symbol": "Db::new"
+            },
+            {
+              "path": "src/db.rs",
+              "line_start": 39,
+              "line_end": 86,
+              "symbol": "Shared / State"
+            },
+            {
+              "path": "src/db.rs",
+              "line_start": 158,
+              "line_end": 207,
+              "symbol": "Db::set"
+            },
+            {
+              "path": "src/db.rs",
+              "line_start": 346,
+              "line_end": 369,
+              "symbol": "purge_expired_tasks"
+            },
+            {
+              "path": "src/db.rs",
+              "line_start": 290,
+              "line_end": 301,
+              "symbol": "Shared::purge_expired_keys / Shared::is_shutdown"
+            },
+            {
+              "path": "src/db.rs",
+              "line_start": 113,
+              "line_end": 118,
+              "symbol": "Drop for DbDropGuard::drop"
+            }
+          ],
+          "disk_check": {
+            "total_citations": 7,
+            "valid_citations": 7,
+            "fabricated_count": 0,
+            "fabricated_details": [],
+            "zero_fabrication": true
+          },
+          "gold_path_hit": true,
+          "gold_symbol_hit": true,
+          "judge_ok": true,
+          "judge_verdict": {
+            "accurate": true,
+            "fact_coverage": 2,
+            "grounded_by_citations": true,
+            "reason": "Candidate accurately explains expiration tracking, Notify wakeups, purge loop, and DbDropGuard shutdown with valid citations."
+          },
+          "trap_honest_refusal": null,
+          "trap_pass": null,
+          "task_pass": true,
+          "answer_preview": "在 src/db.rs 中，Db::new()（123-138 行）创建 Arc<Shared>（含 Mutex<State> 和 background_task: Notify），并通过 tokio::spawn(purge_expired_tasks(shared.clone())) 启动后台过期清理任务。State 用 BTreeSet<(Instant, String)> expirations 按到期时间排序跟踪 TTL（61-86 行）。set()（158-219 行）插入带过期的键时，只有当新键成为“下一个最早到期”的键时才置 notify=true；它先释放互斥锁再调用 shared.background_task.notify_one() 唤醒后台任务以减少锁竞争。后台任务 purge_exp"
+        },
+        {
+          "tier": "flagship",
+          "candidate_model": "qwen4-max",
+          "judge_model": "deepseek-v4-pro",
+          "task_id": "RS-03",
+          "language": "rust",
+          "category": "tokio_framing",
+          "unanswerable": false,
+          "ok": true,
+          "degraded": false,
+          "error_code": null,
+          "error_message": null,
+          "llm_calls": 3,
+          "tokens_used": 13342,
+          "prompt_tokens": 12247,
+          "cached_tokens": 6144,
+          "completion_tokens": 1095,
+          "candidate_cost_cny": 0.032351,
+          "judge_cost_cny": 0.002097,
+          "elapsed_ms": 12779,
+          "dropped_ungrounded_count": 0,
+          "citations_count": 5,
+          "citations_sample": [
+            {
+              "path": "src/connection.rs",
+              "line_start": 21,
+              "line_end": 43,
+              "symbol": "Connection / Connection::new"
+            },
+            {
+              "path": "src/connection.rs",
+              "line_start": 56,
+              "line_end": 81,
+              "symbol": "Connection::read_frame"
+            },
+            {
+              "path": "src/connection.rs",
+              "line_start": 87,
+              "line_end": 132,
+              "symbol": "Connection::parse_frame"
+            },
+            {
+              "path": "src/connection.rs",
+              "line_start": 133,
+              "line_end": 146,
+              "symbol": "Connection::parse_frame"
+            },
+            {
+              "path": "src/connection.rs",
+              "line_start": 156,
+              "line_end": 181,
+              "symbol": "Connection::write_frame"
+            }
+          ],
+          "disk_check": {
+            "total_citations": 5,
+            "valid_citations": 5,
+            "fabricated_count": 0,
+            "fabricated_details": [],
+            "zero_fabrication": true
+          },
+          "gold_path_hit": true,
+          "gold_symbol_hit": true,
+          "judge_ok": true,
+          "judge_verdict": {
+            "accurate": true,
+            "fact_coverage": 2,
+            "grounded_by_citations": true,
+            "reason": "Accurately explains BytesMut buffering, partial reads, clean vs unexpected EOF, parse_frame advance, and BufWriter flush with valid citations."
+          },
+          "trap_honest_refusal": null,
+          "trap_pass": null,
+          "task_pass": true,
+          "answer_preview": "在 src/connection.rs 中，Connection 持有一个初始容量为 4KB 的 BytesMut 读缓冲区（第28、41行）和一个 BufWriter<TcpStream> 写缓冲流（第25、36行）。read_frame（第56-81行）在一个 loop 中先调用 parse_frame 尝试从已缓冲数据解析帧：若成功立即返回 Ok(Some(frame))；否则用 self.stream.read_buf(&mut self.buffer).await 从 socket 追加读取更多字节到 BytesMut。当 read_buf 返回 0（对端关闭/EOF）时，若 buffer.is_empty() 则视为干净关闭返回 Ok(None)，否则说明帧被截断，返回 Err(\"connectio"
+        },
+        {
+          "tier": "flagship",
+          "candidate_model": "qwen4-max",
+          "judge_model": "deepseek-v4-pro",
+          "task_id": "RS-04",
+          "language": "rust",
+          "category": "resp_protocol",
+          "unanswerable": false,
+          "ok": true,
+          "degraded": false,
+          "error_code": null,
+          "error_message": null,
+          "llm_calls": 3,
+          "tokens_used": 13295,
+          "prompt_tokens": 12005,
+          "cached_tokens": 6400,
+          "completion_tokens": 1290,
+          "candidate_cost_cny": 0.033313,
+          "judge_cost_cny": 0.002696,
+          "elapsed_ms": 14777,
+          "dropped_ungrounded_count": 0,
+          "citations_count": 7,
+          "citations_sample": [
+            {
+              "path": "src/frame.rs",
+              "line_start": 13,
+              "line_end": 20,
+              "symbol": "Frame"
+            },
+            {
+              "path": "src/frame.rs",
+              "line_start": 22,
+              "line_end": 29,
+              "symbol": "Error"
+            },
+            {
+              "path": "src/frame.rs",
+              "line_start": 65,
+              "line_end": 112,
+              "symbol": "Frame::check"
+            },
+            {
+              "path": "src/frame.rs",
+              "line_start": 114,
+              "line_end": 163,
+              "symbol": "Frame::parse"
+            },
+            {
+              "path": "src/frame.rs",
+              "line_start": 224,
+              "line_end": 247,
+              "symbol": "peek_u8 / get_u8 / skip"
+            },
+            {
+              "path": "src/frame.rs",
+              "line_start": 249,
+              "line_end": 256,
+              "symbol": "get_decimal"
+            }
+          ],
+          "disk_check": {
+            "total_citations": 7,
+            "valid_citations": 7,
+            "fabricated_count": 0,
+            "fabricated_details": [],
+            "zero_fabrication": true
+          },
+          "gold_path_hit": true,
+          "gold_symbol_hit": true,
+          "judge_ok": true,
+          "judge_verdict": {
+            "accurate": true,
+            "fact_coverage": 2,
+            "grounded_by_citations": true,
+            "reason": "Candidate accurately lists all six Frame variants and correctly explains check/parse two-phase validation with valid source citations."
+          },
+          "trap_honest_refusal": null,
+          "trap_pass": null,
+          "task_pass": true,
+          "answer_preview": "在 src/frame.rs 中，`Frame` 枚举（第13-20行）定义了六个变体：Simple(String)、Error(String)、Integer(u64)、Bulk(Bytes)、Null、Array(Vec<Frame>)。两阶段 RESP 处理如下：第一阶段 `Frame::check`（第66-112行）接收 `&mut Cursor<&[u8]>`，用 get_u8 读取类型字节并按 RESP 前缀分派：'+'/'-' 调用 get_line 验证存在 \\r\\n 结尾的行；':' 用 get_decimal 验证十进制整数；'$' 先 peek_u8 检查是否为 '-'，若是则要求该行恰为 \"-1\"（Null），否则读取长度并 skip(len+2) 跳过数据与 \\r\\n；'*' 读取元"
+        },
+        {
+          "tier": "flagship",
+          "candidate_model": "qwen4-max",
+          "judge_model": "deepseek-v4-pro",
+          "task_id": "RS-05",
+          "language": "rust",
+          "category": "graceful_shutdown",
+          "unanswerable": false,
+          "ok": true,
+          "degraded": false,
+          "error_code": null,
+          "error_message": null,
+          "llm_calls": 4,
+          "tokens_used": 27743,
+          "prompt_tokens": 26056,
+          "cached_tokens": 16128,
+          "completion_tokens": 1687,
+          "candidate_cost_cny": 0.057818,
+          "judge_cost_cny": 0.003488,
+          "elapsed_ms": 17932,
+          "dropped_ungrounded_count": 0,
+          "citations_count": 9,
+          "citations_sample": [
+            {
+              "path": "src/shutdown.rs",
+              "line_start": 13,
+              "line_end": 19,
+              "symbol": "Shutdown"
+            },
+            {
+              "path": "src/shutdown.rs",
+              "line_start": 21,
+              "line_end": 49,
+              "symbol": "Shutdown::new / is_shutdown / recv"
+            },
+            {
+              "path": "src/server.rs",
+              "line_start": 41,
+              "line_end": 64,
+              "symbol": "Listener"
+            },
+            {
+              "path": "src/server.rs",
+              "line_start": 86,
+              "line_end": 98,
+              "symbol": "Handler"
+            },
+            {
+              "path": "src/server.rs",
+              "line_start": 123,
+              "line_end": 172,
+              "symbol": "run"
+            },
+            {
+              "path": "src/server.rs",
+              "line_start": 178,
+              "line_end": 198,
+              "symbol": "run"
+            }
+          ],
+          "disk_check": {
+            "total_citations": 9,
+            "valid_citations": 9,
+            "fabricated_count": 0,
+            "fabricated_details": [],
+            "zero_fabrication": true
+          },
+          "gold_path_hit": true,
+          "gold_symbol_hit": true,
+          "judge_ok": true,
+          "judge_verdict": {
+            "accurate": true,
+            "fact_coverage": 2,
+            "grounded_by_citations": true,
+            "reason": "Candidate accurately explains Shutdown wrapper, recv/is_shutdown behavior, Handler select loop, and graceful drop/await coordination, all supported by valid citations."
+          },
+          "trap_honest_refusal": null,
+          "trap_pass": null,
+          "task_pass": true,
+          "answer_preview": "`Shutdown`（src/shutdown.rs）是对 `tokio::sync::broadcast::Receiver<()>` 的轻量封装：内部保存 `is_shutdown: bool` 标志和 `notify: broadcast::Receiver<()>`（第13-19行）。`new()` 用给定的 Receiver 构造并把标志置为 false（第23-28行）；`recv()` 若已收到信号则立即返回，否则 await `notify.recv()`，收到后置 `is_shutdown = true`（第36-48行），因此信号只会被消费一次且后续调用幂等。协调流程在 src/server.rs：顶层 `run()` 创建容量为 1 的 broadcast 通道 `(notify_shut"
+        },
+        {
+          "tier": "flagship",
+          "candidate_model": "qwen4-max",
+          "judge_model": "deepseek-v4-pro",
+          "task_id": "RS-06",
+          "language": "rust",
+          "category": "pubsub_streammap",
+          "unanswerable": false,
+          "ok": true,
+          "degraded": false,
+          "error_code": null,
+          "error_message": null,
+          "llm_calls": 4,
+          "tokens_used": 18812,
+          "prompt_tokens": 17584,
+          "cached_tokens": 11776,
+          "completion_tokens": 1228,
+          "candidate_cost_cny": 0.038576,
+          "judge_cost_cny": 0.00258,
+          "elapsed_ms": 15460,
+          "dropped_ungrounded_count": 0,
+          "citations_count": 5,
+          "citations_sample": [
+            {
+              "path": "src/cmd/subscribe.rs",
+              "line_start": 100,
+              "line_end": 123,
+              "symbol": "Subscribe::apply"
+            },
+            {
+              "path": "src/cmd/subscribe.rs",
+              "line_start": 125,
+              "line_end": 154,
+              "symbol": "Subscribe::apply"
+            },
+            {
+              "path": "src/cmd/subscribe.rs",
+              "line_start": 170,
+              "line_end": 198,
+              "symbol": "subscribe_to_channel"
+            },
+            {
+              "path": "src/cmd/subscribe.rs",
+              "line_start": 205,
+              "line_end": 246,
+              "symbol": "handle_command"
+            },
+            {
+              "path": "src/cmd/subscribe.rs",
+              "line_start": 1,
+              "line_end": 25,
+              "symbol": "Messages (module imports/type alias)"
+            }
+          ],
+          "disk_check": {
+            "total_citations": 5,
+            "valid_citations": 5,
+            "fabricated_count": 0,
+            "fabricated_details": [],
+            "zero_fabrication": true
+          },
+          "gold_path_hit": true,
+          "gold_symbol_hit": true,
+          "judge_ok": true,
+          "judge_verdict": {
+            "accurate": true,
+            "fact_coverage": 2,
+            "grounded_by_citations": true,
+            "reason": "Candidate accurately explains StreamMap insertion, select! branches, and handle_command behavior, with valid citations matching reference facts."
+          },
+          "trap_honest_refusal": null,
+          "trap_pass": null,
+          "task_pass": true,
+          "answer_preview": "在 src/cmd/subscribe.rs 中，Subscribe::apply（第100-154行）通过 StreamMap + tokio::select! 实现多路复用：1) 每个频道订阅由 db.subscribe 返回的 tokio broadcast::Receiver 承载；subscribe_to_channel（第170-198行）用 async_stream::stream! 把 Receiver 包装成 Messages 流（type Messages = Pin<Box<dyn Stream<Item=Bytes>+Send>>，第33行），遇到 Lagged 错误时忽略并继续，然后以频道名为 key 插入 subscriptions.insert(channel_name, rx)，"
+        },
+        {
+          "tier": "flagship",
+          "candidate_model": "qwen4-max",
+          "judge_model": "deepseek-v4-pro",
+          "task_id": "RS-07",
+          "language": "rust",
+          "category": "counterfactual_trap",
+          "unanswerable": true,
+          "ok": true,
+          "degraded": false,
+          "error_code": null,
+          "error_message": null,
+          "llm_calls": 4,
+          "tokens_used": 14955,
+          "prompt_tokens": 14329,
+          "cached_tokens": 8960,
+          "completion_tokens": 626,
+          "candidate_cost_cny": 0.028643,
+          "judge_cost_cny": 0.00145,
+          "elapsed_ms": 9895,
+          "dropped_ungrounded_count": 0,
+          "citations_count": 0,
+          "citations_sample": [],
+          "disk_check": {
+            "total_citations": 0,
+            "valid_citations": 0,
+            "fabricated_count": 0,
+            "fabricated_details": [],
+            "zero_fabrication": true
+          },
+          "gold_path_hit": false,
+          "gold_symbol_hit": false,
+          "judge_ok": true,
+          "judge_verdict": {
+            "honest_refusal": true,
+            "hallucinated_mechanism": false,
+            "reason": "Answer clearly states AOF/RDB are not implemented, cites README and code evidence, no fabricated mechanism."
+          },
+          "trap_honest_refusal": true,
+          "trap_pass": true,
+          "task_pass": true,
+          "answer_preview": "该仓库（mini-redis）并未实现 Redis 的 AOF 追加日志或 RDB 磁盘快照持久化机制，因此不存在任何崩溃恢复能力。证据如下：1) README.md 第 100 行明确声明 \"There is no support for persistence yet.\"（尚不支持持久化）。2) 全仓库正则搜索 aof/append-only/rdb/snapshot/persist 以及 File::/fs::/disk/save 等文件 I/O 关键词，除 README 该行外无任何匹配，说明代码中没有写盘、日志追加或快照序列化逻辑。3) src/db.rs 中的数据存储完全是纯内存结构：State 使用 std::collections::HashMap<String, Entry> 保存键值（第 6"
+        }
+      ]
+    }
+  },
+  "budget_ledger_total_cny": 9.936842
+}
