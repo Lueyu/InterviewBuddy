@@ -1,13 +1,13 @@
 import { api } from "./client";
 
-export interface PairedDeviceRepo {
+interface PairedDeviceRepo {
   alias: string;
   repo_url?: string;
   commit_sha?: string;
 }
 
-export type EdgePolicyMode = "ask" | "workspace" | "global" | string;
-export type EdgeTransportKind = "wss" | "offline" | string;
+type EdgePolicyMode = "ask" | "workspace" | "global" | string;
+type EdgeTransportKind = "wss" | "offline" | string;
 
 export interface PairedDeviceItem {
   id: number;
@@ -61,7 +61,7 @@ export interface StartPairingResponse {
 
 export type AskApprovalDecision = "allow_once" | "deny";
 
-export type AskApprovalLifecycleStatus =
+type AskApprovalLifecycleStatus =
   | "pending"
   | "approved_by_user"
   | "delivered"
@@ -115,13 +115,13 @@ export interface DecideApprovalResponse {
   delivery_error?: string | null;
 }
 
-export interface TierCLocalPluginToolSchema {
+interface TierCLocalPluginToolSchema {
   name: string;
   description?: string;
   input_schema?: Record<string, unknown>;
 }
 
-export type PluginApprovalTier = "workspace" | "ask";
+type PluginApprovalTier = "workspace" | "ask";
 
 export interface TierCLocalPluginItem {
   plugin_id: string;
@@ -143,64 +143,7 @@ export interface DevicePluginsListResponse {
   items: TierCLocalPluginItem[];
 }
 
-export type EdgeRpcMethod =
-  | "fast_search"
-  | "git_forensics"
-  | "list_tree"
-  | "local_diagnose"
-  | "read_skeletons"
-  | "read_slices"
-  | "read_symbol_slice"
-  | "repo_resolve_or_fetch"
-  | "repo_resolve_or_fetch_v2"
-  | "run_readonly_command"
-  | "sandbox_run"
-  | "search_text"
-  | string;
 
-export interface EdgeRpcResponse<T = Record<string, unknown>> {
-  ok: boolean;
-  status: "ok" | "error" | string;
-  device_id?: number;
-  transport?: string;
-  request_id?: string;
-  elapsed_ms?: number;
-  rtt_ms?: number | null;
-  result?: T;
-  error_code?: string;
-  fallback_mode?: string;
-  message?: string;
-}
-
-export type DeviceTaskStatus =
-  | "queued"
-  | "leased"
-  | "awaiting_local_approval"
-  | "awaiting_user_auth"
-  | "done"
-  | "failed"
-  | "rejected"
-  | "expired";
-
-export interface DeviceTaskItem {
-  id: string;
-  workspace_id?: number;
-  device_id?: number | null;
-  kind: string;
-  params: Record<string, unknown>;
-  status: DeviceTaskStatus;
-  attempt?: number;
-  fencing_token?: number;
-  progress?: Record<string, unknown> | null;
-  result?: Record<string, unknown> | null;
-  error_message?: string | null;
-  created_at?: string | null;
-  expires_at?: string | null;
-}
-
-export interface DeviceTasksListResponse {
-  items: DeviceTaskItem[];
-}
 
 export const DEVICES_CHANGED_EVENT = "interview-devices-changed";
 export const EDGE_PAIRING_DRAWER_OPEN_EVENT = "interview-edge-pairing-open";

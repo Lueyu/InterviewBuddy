@@ -4024,6 +4024,10 @@
   }
 }
 
+.ia-settings-devices-notice {
+  margin-bottom: 12px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .ia-recent-working-spinner {
     animation: none;

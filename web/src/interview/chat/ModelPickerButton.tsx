@@ -451,4 +451,3 @@ export function ModelPickerButton({
   );
 }
 
-export default ModelPickerButton;

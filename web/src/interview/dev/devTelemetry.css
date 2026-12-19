@@ -591,6 +591,18 @@
   border: 1px solid var(--dev-border);
 }
 
+.cp-dev-pill-row .cp-dev-tag-chip {
+  flex-wrap: wrap;
+  max-width: 100%;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.cp-dev-pill-row .cp-dev-tag-chip strong {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
 /* ---------- Health & Fleet Strip ---------- */
 .cp-dev-health-strip {
   display: flex;
@@ -647,6 +659,32 @@
 
 .cp-dev-table tbody tr.is-clickable {
   cursor: pointer;
+}
+
+.cp-dev-trace-row-btn {
+  appearance: none;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  text-decoration: underline;
+  text-decoration-color: transparent;
+  text-underline-offset: 2px;
+}
+
+.cp-dev-table tbody tr.is-clickable:hover .cp-dev-trace-row-btn,
+.cp-dev-trace-row-btn:focus-visible {
+  color: var(--dev-accent);
+  text-decoration-color: currentColor;
+}
+
+.cp-dev-trace-row-btn:focus-visible {
+  outline: 2px solid var(--dev-accent);
+  outline-offset: 2px;
+  border-radius: 3px;
 }
 
 .cp-dev-table tbody tr.is-selected {
@@ -888,6 +926,82 @@
 }
 
 /* ---------- RSI Lab & Dual-Ledger ---------- */
+.cp-dev-rsi-flywheel-grid {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.cp-dev-rsi-stage {
+  position: relative;
+  padding: 12px 14px;
+  border-radius: 9px;
+  border: 1px solid var(--dev-border);
+  background: var(--dev-canvas);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cp-dev-rsi-stage.is-err {
+  border-color: var(--dev-err);
+}
+
+.cp-dev-rsi-stage.is-warn {
+  border-color: var(--dev-warn);
+}
+
+.cp-dev-rsi-stage-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cp-dev-rsi-stage-index {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--dev-ink-muted);
+  letter-spacing: 0.04em;
+}
+
+.cp-dev-rsi-stage-title {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.cp-dev-rsi-stage-title strong {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--dev-ink);
+}
+
+.cp-dev-rsi-stage-sub {
+  font-size: 11px;
+  color: var(--dev-ink-muted);
+  font-style: italic;
+}
+
+.cp-dev-rsi-stage-metric {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--dev-ink);
+  line-height: 1.25;
+}
+
+.cp-dev-rsi-stage-detail {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--dev-ink-secondary);
+  line-height: 1.45;
+}
+
 .cp-dev-rsi-dim-strip {
   display: flex;
   flex-wrap: wrap;
@@ -1496,7 +1610,8 @@
   }
 
   .cp-dev-eval-kpi-grid,
-  .cp-dev-rsi-kpi-grid {
+  .cp-dev-rsi-kpi-grid,
+  .cp-dev-rsi-flywheel-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
@@ -1609,6 +1724,11 @@
 
   .cp-dev-rsi-cohort-metrics {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .cp-dev-rsi-flywheel-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
   }
 }
 

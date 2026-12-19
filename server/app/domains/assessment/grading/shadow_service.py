@@ -210,7 +210,7 @@ async def run_shadow_exam_review(
             detail={
                 "order_no": eq.order_no,
                 "qtype": q_meta.qtype,
-                "span_kind": "LLM" if q_meta.qtype in ("open", "code") else "INTERNAL",
+                "span_kind": "LLM" if q_meta.qtype in ("open", "code", "case_proposal") else "INTERNAL",
                 "shadow_points": res.get("points"),
                 "max_points": res.get("max_points"),
                 "verdict": res.get("verdict"),

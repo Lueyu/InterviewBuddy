@@ -18,7 +18,7 @@ from app.platform.documents.markdown import (
     parse_knowledge_bytes_in_process,
     strip_internal_locators,
 )
-from app.platform.documents.policy import KNOWLEDGE_POLICY, PERSONAL_POLICY, PUBLIC_POLICY, ErrorKind
+from app.platform.documents.policy import KNOWLEDGE_POLICY, PERSONAL_POLICY, PUBLIC_POLICY, ErrorKind, ParseRejected
 from app.platform.documents.runner import parse_document
 
 
@@ -151,7 +151,6 @@ def test_pdf_heading_hierarchy_and_page_locators():
 
 
 def test_scanned_pdf_returns_vision_llm_ocr_hint():
-    from app.platform.documents.policy import ErrorKind
     from app.platform.documents import worker
 
     raw = _make_scanned_pdf_bytes()
@@ -252,7 +251,7 @@ def test_legacy_binary_ppt_without_soffice_returns_guidance_and_policies_stay_is
     import shutil
 
     monkeypatch.setattr(shutil, "which", lambda *_: None)
-    with pytest.raises(Exception):
+    with pytest.raises(ParseRejected):
         parse_knowledge_bytes_in_process(".ppt", b"\xd0\xcf\x11\xe0legacy", KNOWLEDGE_POLICY)
 
     # PERSONAL_POLICY and PUBLIC_POLICY remain untouched in limits & allowed suffixes

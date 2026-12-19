@@ -1,21 +1,19 @@
 """TDD tests for Wave 3 Track W3-C: 9-kind Device Task Mailbox, pairing, BYOK sync, fencing, and offline degradation."""
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
 import json
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from uuid import uuid4
 
-from httpx import ASGITransport, AsyncClient
 import pytest
 import pytest_asyncio
-from sqlalchemy import delete, select
-
-from app.ai.harness.contracts import PackContract, PolicyPrincipal, RuntimeCapabilities
+from app.ai.harness.contracts import PolicyPrincipal, RuntimeCapabilities
 from app.ai.harness.policy import PolicyEngine
 from app.config import get_settings
-from app.models import Exam, ExamQuestion, Project, ProjectCard, Question, StudyMessage, StudySession, Workspace
-from app.models.question import SOURCE_PRIVATE
+from app.models import ProjectCard, StudyMessage, StudySession
+from httpx import ASGITransport, AsyncClient
+from sqlalchemy import select
 
 
 def _auth_headers(ws_slug: str) -> dict[str, str]:
@@ -46,9 +44,8 @@ async def _isolated_db_and_hook(monkeypatch):
 
 
 def test_nine_task_kinds_and_strict_param_validation() -> None:
-    from pydantic import ValidationError
-
     from app.domains.devices.task_kinds import DEVICE_TASK_KINDS, DeviceTaskKind, validate_task_params
+    from pydantic import ValidationError
 
     assert len(DEVICE_TASK_KINDS) == 9
     expected = {
@@ -94,7 +91,6 @@ async def test_pairing_scopes_card_import_revocation_and_byok_handoff(
 ) -> None:
     from app.ai.llm.model_registry import save_llm_registry
     from app.main import app
-    from app.models.device import Device
 
     # Seed workspace BYOK key (Plan C source)
     await save_llm_registry(
@@ -227,7 +223,7 @@ async def test_mailbox_lease_fencing_ttl_expiry_secret_scrub_and_multi_device_ro
     monkeypatch.setenv('DEPLOYMENT_PROFILE', 'self_hosted')
     from app.domains.devices.service import expire_stale_tasks
     from app.main import app
-    from app.models.device import Device, DeviceTask
+    from app.models.device import DeviceTask
 
     async with AsyncClient(
         transport=ASGITransport(app=app),
@@ -363,14 +359,21 @@ async def test_devices_plugin_policy_engine_and_authored_sync(
     assert d_demo.kind == "deny" and d_demo.reason_code == "DEMO_READ_ONLY"
 
     # sandbox.run_repo_tests / profile.pull are T2 -> HITL on web, non-approvable on non-web
-    d_t2_cli = engine.decide(cli_p, rt, None, (res_kind, res_kind.ops["create"]), {"kind": "sandbox.run_repo_tests", "params": {"repo": "a", "command_key": "unit"}})
+    if not reg.packs.all():
+        reg.packs.load_default_packs()
+    ai_pack = reg.packs.get("ai-engineering")
+    mc_pack = reg.packs.get("management-consulting")
+    assert ai_pack is not None and mc_pack is not None
+    d_t2_cli = engine.decide(cli_p, rt, ai_pack, (res_kind, res_kind.ops["create"]), {"kind": "sandbox.run_repo_tests", "params": {"repo": "a", "command_key": "unit"}})
     assert d_t2_cli.kind == "hitl" and d_t2_cli.risk_tier == "T2" and d_t2_cli.can_approve is False
+    d_t2_mc = engine.decide(web_p, rt, mc_pack, (res_kind, res_kind.ops["create"]), {"kind": "sandbox.run_repo_tests", "params": {"repo": "a", "command_key": "unit"}})
+    assert d_t2_mc.kind == "deny" and d_t2_mc.reason_code == "PACK_FORBIDDEN"
     d_t2_web = engine.decide(web_p, rt, None, (res_kind, res_kind.ops["create"]), {"kind": "profile.pull", "params": {}})
     assert d_t2_web.kind == "hitl" and d_t2_web.can_approve is True
 
     # Authored sync API (/api/v1/authored) w/ profile:write device token -> PolicyEngine T2 pending_approval + Web cookie HITL
     from datetime import datetime, timedelta, timezone
-    from app.models import LocalCredential
+
     from app.models.auth import AuthSession
     from app.platform.auth.security import SESSION_COOKIE_PLAIN, auth_digest
 
@@ -448,7 +451,8 @@ async def test_offline_degradation_across_turn_loader_code_bridge_and_sandbox(
 ) -> None:
     monkeypatch.setenv('DEPLOYMENT_PROFILE', 'self_hosted')
     from app.domains.project.code_bridge import ProjectCodeSourceBridge
-    from app.domains.study.chat import prompt_composer, turn_loader
+    from app.domains.study.chat import ports as chat_ports
+    from app.domains.study.chat import turn_loader
     from app.main import app
     from app.models.device import Device, DeviceTask
 
@@ -582,7 +586,7 @@ async def test_offline_degradation_across_turn_loader_code_bridge_and_sandbox(
         assert len(turn_off["paired_devices"]) >= 1
         assert turn_off["online_devices"] == ()
         assert turn_off["queued_device_tasks_count"] >= 1
-        prompt_composer._compose_request(turn_off, trace_off, "zh-CN")
+        chat_ports._compose_request(turn_off, trace_off, "zh-CN")
         prefix_off = turn_off["instruction"]
         tail_off = turn_off["request_data"]
         assert tail_off["device_status"]["online"] is False
@@ -624,7 +628,7 @@ async def test_offline_degradation_across_turn_loader_code_bridge_and_sandbox(
             hub.unregister_connection(dev_row.id, conn.conn_token)
         assert (await lookup_workspace_devices(db_session, test_workspace.id, None))["online_devices"] == ()
         assert turn_on is not None and len(turn_on["online_devices"]) >= 1
-        prompt_composer._compose_request(turn_on, trace_on, "zh-CN")
+        chat_ports._compose_request(turn_on, trace_on, "zh-CN")
         assert turn_on["instruction"] == prefix_off
         assert turn_on["request_data"]["device_status"]["online"] is True
 
@@ -647,6 +651,7 @@ async def test_offline_degradation_across_turn_loader_code_bridge_and_sandbox(
 @pytest.mark.asyncio
 async def test_replaced_connection_cannot_steal_newer_slot_or_complete_cancelled_call():
     import asyncio
+
     from app.domains.devices.ws_hub import EdgeWsHub
 
     hub = EdgeWsHub()

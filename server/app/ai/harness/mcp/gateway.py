@@ -15,7 +15,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.harness.contracts.specs import CODE_TOOL_ORDER, EXEC_TOOL_ORDER, WEB_TOOL_NAME
 from app.ai.harness.mcp.auth import (
-    ALL_MCP_SCOPES,
     MCP_SCOPE_COACH,
     MCP_SCOPE_PROPOSE,
     MCP_SCOPE_READ,

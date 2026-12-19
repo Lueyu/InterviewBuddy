@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import {
   Link,
   useLocation,
@@ -8,6 +8,7 @@ import {
   useSearchParams,
 } from "react-router-dom";
 import { api, getWorkspace, normalizeError, workspaceStorageKey } from "../../api/client";
+import type { OnboardingStatePayload } from "../../api/auth";
 import { curriculumApi } from "../../api/curriculum";
 import { isLiveDevice } from "../../api/devices";
 import type { PackSummary } from "../../api/packs";
@@ -30,6 +31,7 @@ import { ErrorNotice, type ErrorLike } from "../kit/ErrorNotice";
 import { Icon as KitIcon } from "../kit/Icon";
 import { useDialogFocusTrap } from "../kit/useDialogFocusTrap";
 import { useIsMobile } from "../mobile/useMobileViewport";
+import { usePackCapabilities } from "../packCapabilities";
 import { SplitResizeHandle } from "../study-pane/SplitResizeHandle";
 import { StudySplitPane } from "../study-pane/StudySplitPane";
 import { InlineExamTaskCard } from "../tasks/InlineExamTaskCard";
@@ -263,17 +265,23 @@ function Conversation({
   const [coachFeedbackMuted, setCoachFeedbackMuted] = useState<boolean>(false);
   const [audioMessageId, setAudioMessageId] = useState<number | null>(null);
 
-  function removeQuery(...keys: string[]) {
-    if (!keys.some((key) => params.has(key))) return;
-    const next = new URLSearchParams(params);
-    keys.forEach((key) => next.delete(key));
-    setParams(next, { replace: true });
-  }
+  const removeQuery = useCallback(
+    (...keys: string[]) => {
+      if (!keys.some((key) => params.has(key))) return;
+      const next = new URLSearchParams(params);
+      keys.forEach((key) => next.delete(key));
+      setParams(next, { replace: true });
+    },
+    [params, setParams],
+  );
 
-  function put(value: string) {
-    setInput(value);
-    remember(activeDraftKey, value);
-  }
+  const put = useCallback(
+    (value: string) => {
+      setInput(value);
+      remember(activeDraftKey, value);
+    },
+    [activeDraftKey],
+  );
 
   const {
     thinkingMode,
@@ -344,11 +352,7 @@ function Conversation({
   const packsQuery = useAppQuery(packsListQuery());
   const chatOnboardQuery = useAppQuery({
     queryKey: queryKeys.onboardingState(),
-    queryFn: ({ signal }) =>
-      api.get<{ workspace?: { pack_id?: string | null; industry_key?: string | null } }>(
-        "/onboarding/state",
-        signal,
-      ),
+    queryFn: ({ signal }) => api.get<OnboardingStatePayload>("/onboarding/state", signal),
     staleTime: STALE_TIMES.meta,
   });
   const heroQuery = useAppQuery({
@@ -402,12 +406,20 @@ function Conversation({
   );
 
   const activeMasteryGate = session?.context?.study_mastery ?? null;
-  const devicesQuery = useAppQuery(devicesListQuery());
+  const caps = usePackCapabilities({
+    onboarding: chatOnboardQuery.data,
+    packId: sessionPackId ?? workspacePackHint.packId,
+    industryKey: workspacePackHint.industryKey,
+  });
+  const repoScanAllowed = caps.canRepoScan;
+  const devicesQuery = useAppQuery({
+    ...devicesListQuery(),
+    enabled: caps.hydrated && repoScanAllowed,
+  });
   const liveDeviceOnline = useMemo(
-    () => (devicesQuery.data?.items ?? []).some(isLiveDevice),
-    [devicesQuery.data?.items],
+    () => (repoScanAllowed ? (devicesQuery.data?.items ?? []).some(isLiveDevice) : false),
+    [devicesQuery.data?.items, repoScanAllowed],
   );
-  const repoScanAllowed = activePack?.ui_capabilities?.repo_scan !== false;
 
   const chatTts = useSentenceTts({ speed: pressure === "stress" ? 1.12 : 1.0 });
   const speakingMessageId = chatTts.state.active ? audioMessageId : null;
@@ -538,6 +550,7 @@ function Conversation({
     isMobileViewport,
     isSplitExamOpen,
     isMinimalEmpty,
+    canRepoScan: caps.hydrated && caps.canRepoScan,
     inspectorOpen,
     setInspectorOpen,
     composerTextareaRef,
@@ -892,6 +905,8 @@ function Conversation({
     };
   }, [report]);
 
+  const selectedModelId = selectedModel?.id;
+
   // A report may arrive before its model, session or draft. Check readiness after
   // each render and consume the signature before dispatch so re-renders cannot resend it.
   useEffect(() => {
@@ -917,7 +932,7 @@ function Conversation({
       });
     }
     void sendMessage(externalPrompt, "coach", {
-      modelId: selectedModel?.id,
+      modelId: selectedModelId,
       examReview: targetExamId
         ? {
             examId: targetExamId,
@@ -938,7 +953,26 @@ function Conversation({
         put(externalPrompt);
       }
     });
-  });
+  }, [
+    externalPrompt,
+    promptNeedsModel,
+    unavailable,
+    generating,
+    busy,
+    sessionId,
+    report,
+    externalFocusOrder,
+    externalRubricCriterion,
+    removeQuery,
+    activeReportId,
+    sendMessage,
+    selectedModelId,
+    reviewMode,
+    boundExamTitle,
+    isMockAnswerActive,
+    activeDraftKey,
+    put,
+  ]);
 
   const latestMsg = messages[messages.length - 1];
   const lastReplyText = latestMsg?.content;
@@ -1645,48 +1679,119 @@ function Conversation({
                         <span className="ib-v32-greeting-wrap">
                           {!isMobileViewport && <WarmBrushHighlight />}
                           <span>
-                            {label(
-                              isMobileViewport
-                                ? "今天想练哪一段项目？"
-                                : "今天想练哪一段项目或追问？",
-                              isMobileViewport
-                                ? "Which project shall we drill aloud?"
-                                : "What project or follow-up shall we practice today?",
-                            )}
+                            {caps.isConsulting
+                              ? label(
+                                  isMobileViewport
+                                    ? "今天想练哪一道 Case？"
+                                    : "今天想练哪一道商业案例或 PEI 追问？",
+                                  isMobileViewport
+                                    ? "Which case shall we drill aloud?"
+                                    : "Which business case or PEI story shall we practice today?",
+                                )
+                              : label(
+                                  isMobileViewport
+                                    ? "今天想练哪一段项目？"
+                                    : "今天想练哪一段项目或追问？",
+                                  isMobileViewport
+                                    ? "Which project shall we drill aloud?"
+                                    : "What project or follow-up shall we practice today?",
+                                )}
                           </span>
                         </span>
                       </h1>
                       {isMobileViewport && (
                         <>
                           <p className="ib-v33-mob-empty-sub">
-                            {label(
-                              "说说项目里最难的一次取舍，为什么这样选？",
-                              "Talk through a tough decision and why you made it.",
-                            )}
+                            {caps.isConsulting
+                              ? label(
+                                  "选一个商业问题，按假设先行与 MECE 拆解口述思路。",
+                                  "Pick a business problem and structure your answer hypothesis-first.",
+                                )
+                              : label(
+                                  "说说项目里最难的一次取舍，为什么这样选？",
+                                  "Talk through a tough decision and why you made it.",
+                                )}
                           </p>
-                          <div className="ib-v33-mob-hero-pills" data-testid="empty-hero-core-skills">
-                            <button
-                              type="button"
-                              data-testid="hero-skill-grill"
-                              disabled={!mobileGrillSkill}
-                              onClick={() => mobileGrillSkill && handleSelectSkill(mobileGrillSkill)}
-                            >
-                              <span>{label("项目追问", "Project")}</span>
-                            </button>
-                            <button
-                              type="button"
-                              data-testid="hero-voice-call-pod-btn"
-                              onClick={openVoicePractice}
-                            >
-                              <span>{label("语音模考", "Voice mock")}</span>
-                            </button>
-                            <button
-                              type="button"
-                              data-testid="hero-skill-exam"
-                              onClick={() => navigate("/exam")}
-                            >
-                              <span>{label("随身速测", "Quick test")}</span>
-                            </button>
+                          <div
+                            className="ib-v33-mob-hero-pills"
+                            data-testid={caps.isConsulting ? "consulting-starter-cards" : "empty-hero-core-skills"}
+                          >
+                            {caps.isConsulting ? (
+                              <>
+                                <button
+                                  type="button"
+                                  data-testid="consulting-starter-mece"
+                                  onClick={() => {
+                                    const caseSk = availableSkills.find((sk) => sk.id === "case");
+                                    const prompt = label(
+                                      "请作为咨询面试官，带我演练一道 MECE 盈利能力案例模拟题。",
+                                      "Act as a consulting interviewer and run a MECE profitability case with me.",
+                                    );
+                                    if (caseSk) handleSelectSkill(caseSk, prompt);
+                                    else put(prompt);
+                                    composerTextareaRef.current?.focus();
+                                  }}
+                                >
+                                  <span>{label("MECE 盈利案例", "MECE Case")}</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  data-testid="consulting-starter-sizing"
+                                  onClick={() => {
+                                    put(
+                                      label(
+                                        "请给我出一道 Market Sizing 市场规模估算题，并逐层追问我的假设口径与心算核对。",
+                                        "Give me a Market Sizing estimation case and challenge my assumptions and math.",
+                                      ),
+                                    );
+                                    composerTextareaRef.current?.focus();
+                                  }}
+                                >
+                                  <span>{label("Market Sizing", "Market Sizing")}</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  data-testid="consulting-starter-pei"
+                                  onClick={() => {
+                                    const peiSk = availableSkills.find((sk) => sk.id === "pei");
+                                    const prompt = label(
+                                      "请作为 MBB 面试官，围绕我的团队领导力经历进行 PEI 深度追问。",
+                                      "Run a deep PEI leadership probe on one of my team impact stories.",
+                                    );
+                                    if (peiSk) handleSelectSkill(peiSk, prompt);
+                                    else put(prompt);
+                                    composerTextareaRef.current?.focus();
+                                  }}
+                                >
+                                  <span>{label("PEI 领导力", "PEI Probe")}</span>
+                                </button>
+                              </>
+                            ) : (
+                              <>
+                                <button
+                                  type="button"
+                                  data-testid="hero-skill-grill"
+                                  disabled={!mobileGrillSkill}
+                                  onClick={() => mobileGrillSkill && handleSelectSkill(mobileGrillSkill)}
+                                >
+                                  <span>{label("项目追问", "Project")}</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  data-testid="hero-voice-call-pod-btn"
+                                  onClick={openVoicePractice}
+                                >
+                                  <span>{label("语音模考", "Voice mock")}</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  data-testid="hero-skill-exam"
+                                  onClick={() => navigate("/exam")}
+                                >
+                                  <span>{label("随身速测", "Quick test")}</span>
+                                </button>
+                              </>
+                            )}
                           </div>
                         </>
                       )}
@@ -1702,12 +1807,17 @@ function Conversation({
                             }
                           }}
                         >
-                          <SkillIcon icon="folder-git" size={14} />
+                          <SkillIcon icon={caps.isConsulting ? "book-open" : "folder-git"} size={14} />
                           <span>
-                            {label(
-                              "粘贴简历或选一个目标岗位，30 秒建档 →",
-                              "Paste a resume or pick a role to build your profile →",
-                            )}
+                            {caps.isConsulting
+                              ? label(
+                                  "粘贴简历或商业案例，30 秒建档 →",
+                                  "Paste a resume or case highlight to build your dossier →",
+                                )
+                              : label(
+                                  "粘贴简历或选一个目标岗位，30 秒建档 →",
+                                  "Paste a resume or pick a role to build your profile →",
+                                )}
                           </span>
                         </button>
                       ) : (
@@ -2157,6 +2267,9 @@ function Conversation({
                 topSlot={pendingStudyQuoteChip}
                 showPaperSwallow={isMinimalEmpty}
                 textareaRef={composerTextareaRef}
+                canRepoScan={caps.canRepoScan}
+                canCaseExhibit={caps.canCaseExhibit}
+                canPptxRedaction={caps.canPptxRedaction}
               />
             );
           })()}
@@ -2167,7 +2280,65 @@ function Conversation({
                 heroProgress={heroProgress}
                 english={english}
               />
-              {(() => {
+              {caps.isConsulting ? (
+                <div
+                  className="ib-v32-empty-pills ib-v32-below-composer-pills"
+                  data-testid="consulting-starter-cards"
+                >
+                  {[
+                    {
+                      id: "mece",
+                      skillId: "case",
+                      zh: "MECE 盈利能力案例模拟",
+                      en: "MECE Profitability Case",
+                      promptZh: "请作为管理咨询面试官，带我演练一道 MECE 盈利能力案例模拟题：一家连锁零售品牌近两季度利润率下滑 4%，请引导我结构化拆解。",
+                      promptEn: "Act as a consulting interviewer and lead a MECE profitability case on a retail chain whose margin dropped 4%.",
+                    },
+                    {
+                      id: "sizing",
+                      skillId: "case",
+                      zh: "Market Sizing 市场规模估算",
+                      en: "Market Sizing Estimation",
+                      promptZh: "请给我出一道贴近咨询面试难度的 Market Sizing 市场规模估算题，重点考察我的假设树拆解与心算核对。",
+                      promptEn: "Give me a realistic Market Sizing case and challenge my top-down assumptions and math.",
+                    },
+                    {
+                      id: "pei",
+                      skillId: "pei",
+                      zh: "PEI 领导力深度追问",
+                      en: "PEI Leadership Deep Dive",
+                      promptZh: "请作为 MBB 面试官，围绕我推动跨团队项目落地的经历开展 PEI 领导力深度追问，层层核查个人贡献。",
+                      promptEn: "Conduct a deep PEI behavioral probe on my cross-functional leadership story.",
+                    },
+                    {
+                      id: "pyramid",
+                      skillId: null,
+                      zh: "商业复盘与金字塔表达",
+                      en: "Business Debrief & Pyramid",
+                      promptZh: "请给我一个商业决策场景，训练我的高管汇报与金字塔表达（结论先行 + 3 点论据 + 风险退路）。",
+                      promptEn: "Give me an executive synthesis scenario to practice Pyramid Principle delivery (conclusion first, 3 pillars, risks).",
+                    },
+                  ].map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      className="ib-v32-quick-pill"
+                      data-testid={`consulting-starter-${item.id}`}
+                      onClick={() => {
+                        const matchedSkill = item.skillId
+                          ? availableSkills.find((sk) => sk.id === item.skillId)
+                          : undefined;
+                        const prompt = label(item.promptZh, item.promptEn);
+                        if (matchedSkill) handleSelectSkill(matchedSkill, prompt);
+                        else put(prompt);
+                        composerTextareaRef.current?.focus();
+                      }}
+                    >
+                      <span>{label(item.zh, item.en)}</span>
+                    </button>
+                  ))}
+                </div>
+              ) : (() => {
                   const grillSkill =
                     availableSkills.find((sk) => sk.id === "grill") ??
                     FEATURED_EMPTY_SKILLS.find((sk) => sk.id === "grill");

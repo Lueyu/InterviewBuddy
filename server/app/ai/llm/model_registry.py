@@ -12,7 +12,6 @@ from app.ai.llm.endpoint_config import resolve_llm_config
 from app.ai.llm.presets import (
     PROVIDER_PRESETS,
     detect_preset_id,
-    find_preset_price,
     model_capabilities_for,
     normalize_base_url,
     serialize_presets,

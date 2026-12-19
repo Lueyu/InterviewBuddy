@@ -1,14 +1,10 @@
 """Locale preferences belong to a request or an admitted turn, never to shared process state."""
-import asyncio
 import json
-import secrets
 from pathlib import Path
-from uuid import uuid4
 
-import httpx
 import pytest
 
-from app.platform.i18n.core import message, negotiated_language, request_language, using_language
+from app.platform.i18n.core import negotiated_language
 from app.domains.study.chat import teaching_action
 from app.domains.study.notes import Citation, NoteOutput, NotePoint, render_note
 

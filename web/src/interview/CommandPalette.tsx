@@ -12,6 +12,7 @@ import { api } from "../api/client";
 import { setLocale, useLocale } from "../i18n";
 import { Icon, type IconName } from "./kit/Icon";
 import { Keycap } from "./kit/TactileControls";
+import { usePackCapabilities, type ResolvedPackCapabilities } from "./packCapabilities";
 
 interface CommandPaletteProps {
   open: boolean;
@@ -21,6 +22,7 @@ interface CommandPaletteProps {
   onReplayWizard?: () => void;
   onReplayTour?: () => void;
   dark: boolean;
+  caps?: ResolvedPackCapabilities;
 }
 
 const FOCUSABLE_SELECTOR =
@@ -89,7 +91,10 @@ export default function CommandPalette({
   onReplayWizard,
   onReplayTour,
   dark,
+  caps: capsProp,
 }: CommandPaletteProps) {
+  const hookCaps = usePackCapabilities();
+  const caps = capsProp ?? hookCaps;
   const locale = useLocale();
   const english = locale === "en";
   const navigate = useNavigate();
@@ -251,7 +256,7 @@ export default function CommandPalette({
         icon: "plus",
         title: english ? "New chat" : "新建对话",
         meta: english ? "Chat workspace" : "聊天工作台",
-        keywords: "新建对话 new chat conversation start 聊天 对话",
+        keywords: "新建对话 伴学对话 new chat conversation start 聊天 对话",
         run: () => navigate("/chat?new=1"),
       },
       {
@@ -270,12 +275,46 @@ export default function CommandPalette({
         keywords: "打开记忆审核 open memory review 记忆 审核",
         run: () => onOpenMemory(),
       },
+      ...(caps.isConsulting
+        ? [
+            {
+              id: "cmd-consulting-case",
+              icon: "sparkles" as IconName,
+              title: english ? "Case study practice" : "Case 案例演练",
+              meta: english ? "MECE & Sizing" : "MECE 拆解",
+              keywords: "case 案例演练 mece 盈利能力 市场估算 market sizing consulting",
+              run: () => navigate("/chat?skill=case"),
+            },
+            {
+              id: "cmd-consulting-pei",
+              icon: "user" as IconName,
+              title: english ? "PEI behavioral interview" : "PEI 行为面",
+              meta: english ? "Leadership probe" : "领导力追问",
+              keywords: "pei 行为面 领导力 个人贡献 behavioral consulting",
+              run: () => navigate("/chat?skill=pei"),
+            },
+          ]
+        : []),
+      {
+        id: "cmd-hub-library",
+        icon: "book",
+        title: caps.canRepoScan
+          ? english ? "Open Library & Question Bank" : "资料库与题库"
+          : english ? "Open Library & Case Bank" : "资料库与案例库",
+        meta: english ? "Library" : "资料库",
+        keywords: "资料库与案例库 资料库与题库 题库与资料 资料库 案例库 题库 错题本 笔记 播客 library bank materials wrongbook notes podcasts",
+        ...destination("/library"),
+      },
       {
         id: "cmd-hub-exam",
         icon: "target",
-        title: english ? "Open Exam & WASM Assessment" : "进入严肃测评（语音模拟面 / WASM 定级考）",
+        title: caps.canCodeIde
+          ? english ? "Open Exam & WASM Assessment" : "进入严肃测评（语音模拟面 / WASM 定级考）"
+          : english ? "Open Case Assessment (Voice & Timed Case)" : "进入案例测评（语音模拟面 / 限时案例推演）",
         meta: english ? "Exam" : "严肃测评",
-        keywords: "严肃测评 严肃考核场 exam wasm pyodide 闭卷 定级 能力雷达",
+        keywords: caps.canCodeIde
+          ? "严肃测评 严肃考核场 exam wasm pyodide 闭卷 定级 能力雷达"
+          : "严肃测评 案例测评 exam case 闭卷 定级 能力雷达",
         ...destination("/exam"),
       },
       {
@@ -283,25 +322,29 @@ export default function CommandPalette({
         icon: "user",
         title: english ? "Open Prep Dossier & JD Battleground" : "打开备战档案与 JD 战场（1/3/10m 讲述稿）",
         meta: english ? "Prep Dossier" : "备战档案",
-        keywords: "备战档案 数字分身 twin jd 讲述稿 30问 简历脱敏",
+        keywords: "备战档案 数字分身 twin jd 讲述稿 30问",
         ...destination("/twin"),
       },
-      {
-        id: "cmd-hub-devices",
-        icon: "terminal",
-        title: english ? "Open Local Devices & Pairing" : "打开本地设备与配对",
-        meta: english ? "Settings" : "设置与设备",
-        keywords: "本地设备 配对 daemon pair device settings devices",
-        ...destination("/settings?tab=devices"),
-      },
-      {
-        id: "cmd-hub-plugins",
-        icon: "settings",
-        title: english ? "Open Plugins & Local Edge" : "打开能力包与本地插件",
-        meta: english ? "Plugins" : "本地插件",
-        keywords: "插件 plugins mcp edge 本地电脑 配对",
-        ...destination("/plugins"),
-      },
+      ...(caps.canRepoScan
+        ? [
+            {
+              id: "cmd-hub-devices",
+              icon: "terminal" as IconName,
+              title: english ? "Open Local Devices & Pairing" : "打开本地设备与配对",
+              meta: english ? "Settings" : "设置与设备",
+              keywords: "本地设备 配对 daemon pair device settings devices",
+              ...destination("/settings?tab=devices"),
+            },
+            {
+              id: "cmd-hub-plugins",
+              icon: "settings" as IconName,
+              title: english ? "Open Plugins & Local Edge" : "打开能力包与本地插件",
+              meta: english ? "Plugins" : "本地插件",
+              keywords: "插件 plugins mcp edge 本地电脑 配对",
+              ...destination("/plugins"),
+            },
+          ]
+        : []),
       {
         id: "cmd-llm-test",
         icon: "model",
@@ -452,6 +495,9 @@ export default function CommandPalette({
     onToggleTheme,
     onReplayWizard,
     onReplayTour,
+    caps.canRepoScan,
+    caps.canCodeIde,
+    caps.isConsulting,
   ]);
 
   const flatItems = useMemo(() => groups.flatMap((group) => group.items), [groups]);

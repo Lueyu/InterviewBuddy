@@ -7,14 +7,13 @@ from pathlib import Path
 from types import SimpleNamespace
 import time
 
-import httpx
 import pytest
 from cryptography.fernet import Fernet
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import delete, select
 
 import personal_credentials
-from app.ai.harness.tools import AgentToolContext, get_agent_tool_registry, get_study_chat_native_tools
+from app.ai.harness.tools import get_agent_tool_registry
 from app.ai.llm.adapter import LLMCallResult
 from app.config import get_settings
 from app.db import get_session
@@ -26,7 +25,6 @@ from app.domains.study.authorized_folder import (
     list_authorized_folder_files,
     read_authorized_folder_lines,
     save_authorized_folder,
-    search_authorized_folder_files,
     sweep_expired_authorized_folders,
 )
 from app.domains.study.builtin_skills import (
@@ -43,7 +41,7 @@ from app.domains.study.chat.nl_context_resolver import (
     resolve_turn_skills,
 )
 from app.main import app
-from app.models import AppSetting, Project, ProjectAnalysis
+from app.models import AppSetting, Project
 from app.platform import asr as asr_mod
 from migrate_secrets import migrate_legacy
 from app.platform.auth.secret_storage import SecretStorageError, credential_setting, open_setting, seal_setting

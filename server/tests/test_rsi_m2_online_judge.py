@@ -23,7 +23,6 @@ from app.ai.rsi.online_judge import (
     resolve_judge_llm_config,
 )
 from app.config import get_settings
-from app.db import SessionLocal
 from app.models.rsi import RsiEvalJob, RsiOnlineEval
 from app.models.system_diagnostic import SystemDiagnostic
 

@@ -46,7 +46,7 @@ class CommutePodcastListArgs(BaseModel):
 def _ws_id(ctx: Any) -> int:
     if isinstance(ctx, dict):
         return int(ctx["workspace_id"])
-    return int(getattr(ctx, "workspace_id"))
+    return int(ctx.workspace_id)
 
 
 async def _collect_workspace_evidence(

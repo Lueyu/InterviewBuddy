@@ -162,9 +162,14 @@ export function EdgePairingDrawer({
             <div className="ib-v33-mob-edge-desc" data-testid="mobile-edge-local-guidance">
               <strong>{label("本机发起项目更新指引", "Run on your local computer")}</strong>
               <p>
-                {label(
-                  "在已配对的电脑终端运行 `interviewbuddy research <项目目录> --deep --push` 更新项目摘要；如需保持在线隧道，运行 `interviewbuddy daemon start`。",
-                  "Run `interviewbuddy research <repo-path> --deep --push` in your local terminal to update project summaries, or `interviewbuddy daemon start` to keep the tunnel online.",
+                {english ? (
+                  <>
+                    Run <code>interviewbuddy research &lt;repo-path&gt; --deep --push</code> in your local terminal to update project summaries, or <code>interviewbuddy daemon start</code> to keep your computer connected.
+                  </>
+                ) : (
+                  <>
+                    在已配对的电脑终端运行 <code>interviewbuddy research &lt;项目目录&gt; --deep --push</code> 更新项目摘要；如需保持本机实时连接，运行 <code>interviewbuddy daemon start</code>。
+                  </>
                 )}
               </p>
             </div>
@@ -259,7 +264,7 @@ export function EdgePairingDrawer({
         className="ib-v5-edge-drawer ib-v5-opaque-drawer"
         role="dialog"
         aria-modal="true"
-        aria-label={label("本地电脑配对与连接状态", "Local Computer Pairing & WSS Tunnel")}
+        aria-label={label("本地电脑配对与连接状态", "Local Computer Pairing & Connection")}
         data-testid="edge-pairing-drawer"
         onClick={(ev) => ev.stopPropagation()}
       >
@@ -301,12 +306,17 @@ export function EdgePairingDrawer({
             <div className="cp-tactile-pref-row">
               <div className="cp-tactile-pref-copy">
                 <strong>
-                  {label("守护进程从本机钥匙串读取密钥", "The daemon uses the local keychain")}
+                  {label("电脑助手直接从本机系统钥匙串读取密钥", "Desktop helper reads keys from your OS keychain")}
                 </strong>
                 <p>
-                  {label(
-                    "配对后可在本机终端执行 `interviewbuddy model setup` 把模型 Key 存在系统 Keychain。",
-                    "After pairing, run `interviewbuddy model setup` locally to save model keys in your OS Keychain.",
+                  {english ? (
+                    <>
+                      After pairing, run <code>interviewbuddy model setup</code> locally to save model keys in your OS keychain.
+                    </>
+                  ) : (
+                    <>
+                      配对后可在本机终端执行 <code>interviewbuddy model setup</code>，把模型密钥保存在系统钥匙串中。
+                    </>
                   )}
                 </p>
               </div>

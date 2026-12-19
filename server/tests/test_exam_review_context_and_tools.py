@@ -4,19 +4,18 @@ from __future__ import annotations
 from uuid import uuid4
 
 import pytest
-from httpx import ASGITransport, AsyncClient
-from sqlalchemy import select
-
 from app.ai.harness.tools.registry import AgentToolContext, get_agent_tool_registry
 from app.db import get_session
 from app.domains.assessment.exams.schemas import InterviewExamConfig, LiveExamQuestionSchema
 from app.domains.assessment.exams.validator import validate_and_build_live_question_detailed
 from app.domains.assessment.versions import question_snapshot
-from app.domains.study.chat.prompt_composer import _compose_request
+from app.domains.study.chat.ports import _compose_request
 from app.domains.study.chat.turn_loader import _gather_sources, _load_turn
 from app.domains.study.exam_context import load_exam_review_sources
 from app.main import app
-from app.models import Exam, ExamAnswer, ExamQuestion, Question, Skill, StudyMessage, StudySession, Workspace
+from app.models import Exam, ExamAnswer, ExamQuestion, Question, Skill, Workspace
+from httpx import ASGITransport, AsyncClient
+from sqlalchemy import select
 
 
 async def _seed_graded_exam(db_session, workspace: Workspace) -> tuple[Exam, ExamQuestion]:

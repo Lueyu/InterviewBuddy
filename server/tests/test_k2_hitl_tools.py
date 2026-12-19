@@ -14,8 +14,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.api.v1 import study_chat as chat_api
 from app.api.v1 import tool_invocations as hitl_api
-from app.models import MemoryItem, Question, StudySession, ToolInvocation, Workspace
-from app.models.study_chat import StudyMessage
+from app.models import MemoryItem, Question, StudySession, Workspace
 from app.models.study_notes import StudyNote, StudyNoteVersion
 from app.domains.study import chat as worker
 from app.ai.harness.contracts import CapabilityPlugin, OpSpec, ResourceKind

@@ -8,8 +8,6 @@ from app.domains.learning.feedback.activity import (
     assert_goal_sources,
     create_activity,
     _format_context_notes,
-    _format_context_notes,
-    _format_context_notes,
     ensure_goal,
     prepare_path,
 )

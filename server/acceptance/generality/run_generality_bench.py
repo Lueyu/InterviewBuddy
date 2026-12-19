@@ -1715,7 +1715,7 @@ def create_test_harness_app():
     Only permitted against isolated `*_test` databases when the host `.env` PG role uses a
     short local dev credential (`< 24` chars) that `app.entrypoints.personal_startup` rejects.
     """
-    from contextlib import asynccontextmanager, suppress
+    from contextlib import asynccontextmanager
     from fastapi import FastAPI
     from fastapi.middleware.cors import CORSMiddleware
     from app.ai.harness.registry import ensure_plugins_bootstrapped
@@ -1741,7 +1741,6 @@ def create_test_harness_app():
         debrief,
         devices,
         dreaming,
-        evolution,
         exams,
         feedback,
         feedback_snapshot,
@@ -2093,7 +2092,7 @@ async def run_benchmark(
                     owner_token=owner_token,
                     generation=generation,
                 )
-                for c in unit:
+                for _c in unit:
                     s_tok = ws_info.get("cookie_token")
                     if s_tok:
                         secret_values.append(str(s_tok))

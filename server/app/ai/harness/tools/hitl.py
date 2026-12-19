@@ -12,14 +12,17 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.harness.contracts.specs import PackContract, PolicyPrincipal, RuntimeCapabilities
-from app.ai.harness.policy import PolicyEngine
+from app.ai.harness.policy import PolicyEngine, PolicyTarget
+from app.ai.harness.policy.mode_guard import read_live_session_write_state, strictest_write_mode
 from app.ai.harness.tools.generic.errors import (
     resolve_harness_registry,
+    resolve_pack_contract_for_session,
     summarize_value,
     write_config_audit_log,
 )
+from app.ai.packs import resolve_pack_id_for_workspace
 from app.ai.harness.tools.registry import AgentToolContext, ensure_default_tools_bootstrapped
-from app.models import StudySession, ToolInvocation, Workspace
+from app.models import ToolInvocation, Workspace
 from app.platform.runtime.capabilities import resolve_runtime_capabilities
 
 HitlCommitter = Callable[[AsyncSession, ToolInvocation, datetime], Awaitable[dict[str, Any]]]
@@ -35,7 +38,7 @@ _STATUS_FAILED = "FAILED"
 
 def _is_commit_failure(res: Any) -> bool:
     st = str(res.get("status") or "").strip().lower() if isinstance(res, Mapping) else ""
-    return isinstance(res, Mapping) and (st == "error" or (res.get("ok") is False and st not in _NON_ERR_FALSE_OK))
+    return isinstance(res, Mapping) and (st in ("error", "failed", "evaluation_failed") or (res.get("ok") is False and st not in _NON_ERR_FALSE_OK))
 
 
 def register_hitl_committer(tool_name: str, committer: HitlCommitter) -> None:
@@ -211,34 +214,31 @@ async def _commit_generic_invocation(
             raise HTTPException(status_code=422, detail=f"Invalid setting value for {path}: {exc}") from exc
         decision = engine.decide(principal, runtime, pack, spec, payload={"value": coerced})
         _enforce_approval_decision(decision, confirm_text, summary)
+        if spec.setter is None:
+            raise HTTPException(status_code=403, detail={"code": "READONLY_FIELD", "message": f"Setting {path} is read-only."})
         before_val = await spec.getter(session, tool_ctx) if spec.getter else None
-        res = await spec.setter(session, tool_ctx, coerced)
+        try:
+            res = await spec.setter(session, tool_ctx, coerced)
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        if _is_commit_failure(res):
+            return dict(res) if isinstance(res, Mapping) else {"ok": False, "status": "error"}
         if isinstance(res, Mapping) and "before" in res:
             before_val = res["before"]
         after_val = res.get("after", res.get("value", coerced)) if isinstance(res, Mapping) else coerced
         effects = _collect_effects(res, spec.client_effect)
         audit = await write_config_audit_log(
-            session,
-            ctx=tool_ctx,
-            domain=spec.scope or "settings",
-            action=f"setting.set:{spec.path}",
-            summary=str(
-                res.get("summary") if isinstance(res, Mapping) and res.get("summary") else f"{spec.path} -> {summarize_value(after_val)}"
-            ),
-            risk_tier=decision.risk_tier,
-            target_ref=spec.path,
+            session, ctx=tool_ctx, domain=spec.scope or "settings", action=f"setting.set:{spec.path}",
+            summary=str(res.get("summary") if isinstance(res, Mapping) and res.get("summary") else f"{spec.path} -> {summarize_value(after_val)}"),
+            risk_tier=decision.risk_tier, target_ref=spec.path,
             before={"_undo_kind": "setting", "_setting_path": spec.path, "path": spec.path, "value": before_val},
-            after={"path": spec.path, "value": after_val},
-            setting_result=res,
-            undo_supported=True,
+            after={"path": spec.path, "value": after_val}, setting_result=res, undo_supported=True,
         )
         return {
-            "ok": True,
-            "audit_id": audit.id,
-            "undo_supported": True,
-            "setting_path": spec.path,
-            "before_summary": summarize_value(before_val),
-            "after_summary": summarize_value(after_val),
+            "ok": True, "audit_id": audit.id, "undo_supported": True, "setting_path": spec.path,
+            "before_summary": summarize_value(before_val), "after_summary": summarize_value(after_val),
             "client_effects": effects,
         }
 
@@ -271,24 +271,11 @@ async def _commit_generic_invocation(
             after_snap = dict(res.get("after") or {}) if isinstance(res, Mapping) else {}
             target_ref = str(res.get("target_ref") or f"{res_kind.kind}:{op_spec.name}") if isinstance(res, Mapping) else res_kind.kind
             audit = await write_config_audit_log(
-                session,
-                ctx=tool_ctx,
-                domain=res_kind.kind,
-                action=f"resource.{res_kind.kind}.{op_spec.name}",
-                summary=str(
-                    res.get("summary") if isinstance(res, Mapping) and res.get("summary") else f"{res_kind.kind}.{op_spec.name}"
-                ),
-                risk_tier=decision.risk_tier,
-                target_ref=target_ref,
-                before={
-                    "_undo_kind": "resource_op",
-                    "_resource_kind": res_kind.kind,
-                    "_undo_op": op_spec.name,
-                    "op": op_spec.name,
-                    "before": before_snap,
-                },
-                after={"op": op_spec.name, "after": after_snap},
-                undo_supported=can_undo,
+                session, ctx=tool_ctx, domain=res_kind.kind, action=f"resource.{res_kind.kind}.{op_spec.name}",
+                summary=str(res.get("summary") if isinstance(res, Mapping) and res.get("summary") else f"{res_kind.kind}.{op_spec.name}"),
+                risk_tier=decision.risk_tier, target_ref=target_ref,
+                before={"_undo_kind": "resource_op", "_resource_kind": res_kind.kind, "_undo_op": op_spec.name, "op": op_spec.name, "before": before_snap},
+                after={"op": op_spec.name, "after": after_snap}, undo_supported=can_undo,
             )
             audit_id = audit.id
         out = dict(res) if isinstance(res, Mapping) else {"ok": True, "result": res}
@@ -324,16 +311,12 @@ async def _commit_generic_invocation(
         before_snap = dict(res.get("before") or {}) if isinstance(res, Mapping) else {}
         after_snap = dict(res.get("after") or {}) if isinstance(res, Mapping) else {}
         audit = await write_config_audit_log(
-            session,
-            ctx=tool_ctx,
-            domain=wf_spec.name,
-            action=f"{wf_spec.name}.{op_spec.name}",
+            session, ctx=tool_ctx, domain=wf_spec.name, action=f"{wf_spec.name}.{op_spec.name}",
             summary=str(res.get("summary") if isinstance(res, Mapping) and res.get("summary") else f"{wf_spec.name}.{op_spec.name}"),
             risk_tier=decision.risk_tier,
             target_ref=str(res.get("target_ref") or f"{wf_spec.name}:{op_spec.name}") if isinstance(res, Mapping) else f"{wf_spec.name}:{op_spec.name}",
             before={"_undo_kind": "workflow_op", "_workflow": wf_spec.name, "_action": op_spec.name, "before": before_snap},
-            after=after_snap,
-            undo_supported=True,
+            after=after_snap, undo_supported=True,
         )
         audit_id = audit.id
     out = dict(res) if isinstance(res, Mapping) else {"ok": True, "result": res}
@@ -346,30 +329,12 @@ async def _commit_generic_invocation(
 
 def _enforce_approval_decision(decision: Any, confirm_text: str | None, summary: dict[str, Any]) -> None:
     if decision.kind == "deny":
-        raise HTTPException(
-            status_code=403,
-            detail={
-                "code": decision.reason_code or "POLICY_DENIED",
-                "message": decision.message,
-                "ui_navigate": decision.ui_navigate,
-            },
-        )
+        raise HTTPException(403, detail={"code": decision.reason_code or "POLICY_DENIED", "message": decision.message, "ui_navigate": decision.ui_navigate})
     if decision.kind == "secret_form":
-        raise HTTPException(
-            status_code=403,
-            detail={
-                "code": "SECRET_FORM_REQUIRED",
-                "message": decision.message,
-                "ui_navigate": decision.ui_navigate,
-            },
-        )
+        raise HTTPException(403, detail={"code": "SECRET_FORM_REQUIRED", "message": decision.message, "ui_navigate": decision.ui_navigate})
     phrase = str(decision.confirm_phrase or summary.get("confirm_phrase") or "").strip()
-    if decision.kind == "confirm_phrase" or phrase:
-        if phrase and (confirm_text or "").strip() != phrase:
-            raise HTTPException(
-                status_code=422,
-                detail=f"高危操作需精确输入确认口令「{phrase}」后才可执行。",
-            )
+    if (decision.kind == "confirm_phrase" or phrase) and phrase and (confirm_text or "").strip() != phrase:
+        raise HTTPException(422, detail=f"高危操作需精确输入确认口令「{phrase}」后才可执行。")
 
 
 async def approve_tool_invocation(
@@ -421,12 +386,8 @@ async def approve_tool_invocation(
         raise HTTPException(status_code=409, detail="Proposal revision conflict; refresh and retry.")
 
     summary = dict(inv.summary_json or {})
-    effective_write_mode = session_write_mode
-    if effective_write_mode == "normal" and inv.session_id is not None:
-        sess = await session.get(StudySession, inv.session_id)
-        if sess is not None and isinstance(sess.context, Mapping):
-            if sess.context.get("write_mode") == "readonly" or sess.context.get("session_write_mode") == "readonly":
-                effective_write_mode = "readonly"
+    live_mode, _ = await read_live_session_write_state(session, workspace_id, inv.session_id)
+    effective_write_mode = strictest_write_mode(session_write_mode, live_mode)
 
     mem_approval = "required"
     if isinstance(ws.preferences, Mapping):
@@ -434,7 +395,7 @@ async def approve_tool_invocation(
         if isinstance(mem_pref, Mapping) and mem_pref.get("edit_approval"):
             mem_approval = str(mem_pref["edit_approval"]).strip().lower()
 
-    effective_owner = True if is_owner is None else bool(is_owner)
+    effective_owner = bool(is_owner)
     principal = PolicyPrincipal(
         account_id=account_id,
         workspace_id=workspace_id,
@@ -446,40 +407,64 @@ async def approve_tool_invocation(
     )
     live_rt = await resolve_runtime_capabilities(
         session, workspace_id=workspace_id, account_id=account_id, is_demo=principal.is_demo,
-        session_write_mode="readonly" if effective_write_mode == "readonly" else "normal",
+        session_write_mode=effective_write_mode,
     )
     runtime = RuntimeCapabilities(
         paired_devices=live_rt.paired_devices, online_devices=live_rt.online_devices,
         device_capabilities=live_rt.device_capabilities,
-        session_write_mode="readonly" if effective_write_mode == "readonly" else "normal",
+        session_write_mode=effective_write_mode,
         spend_fuse_tripped=bool(spend_fuse_tripped or live_rt.spend_fuse_tripped),
         web_search_enabled=live_rt.web_search_enabled,
-        settings_values={"memory.edit_approval": mem_approval, "session.write_mode": "readonly" if effective_write_mode == "readonly" else "normal"},
+        settings_values={"memory.edit_approval": mem_approval, "session.write_mode": effective_write_mode},
     )
     reg = resolve_harness_registry()
     packs_reg = getattr(reg, "packs", None)
-    effective_pack_id = pack_id or getattr(ws, "pack_id", None)
+    effective_pack_id = pack_id or resolve_pack_id_for_workspace(ws, registry=packs_reg)
     pack = packs_reg.get(effective_pack_id) if (effective_pack_id and packs_reg is not None) else None
     if pack is None and effective_pack_id and _WORKSPACE_PACK_RESOLVER is not None:
         pack = _WORKSPACE_PACK_RESOLVER(workspace_id, str(effective_pack_id))
+    if pack is None:
+        pack = await resolve_pack_contract_for_session(
+            session,
+            AgentToolContext(workspace_id=workspace_id, pack_id=effective_pack_id),
+            registry=reg,
+        )
 
     sp = await session.begin_nested()
     try:
         if inv.tool_name in _GENERIC_PROPOSAL_TOOLS:
             committed_result = await _commit_generic_invocation(session, inv, principal=principal, runtime=runtime, pack=pack, confirm_text=confirm_text)
         else:
-            if is_demo:
-                raise HTTPException(status_code=403, detail={"code": "DEMO_READ_ONLY", "message": "Demo mode is read-only."})
+            if principal.is_demo:
+                raise HTTPException(403, detail={"code": "DEMO_READ_ONLY", "message": "Demo mode is read-only."})
             if runtime.session_write_mode == "readonly":
-                raise HTTPException(status_code=403, detail={"code": "SESSION_READONLY", "message": "Session is read-only."})
+                raise HTTPException(403, detail={"code": "SESSION_READONLY", "message": "Session is read-only."})
             if summary.get("required_role") == "owner" and not effective_owner:
-                raise HTTPException(status_code=403, detail="该配置变更仅限系统管理员（Owner）批准执行。")
+                raise HTTPException(403, detail="该配置变更仅限系统管理员（Owner）批准执行。")
             confirm_phrase = str(summary.get("confirm_phrase") or "").strip()
             if confirm_phrase and (confirm_text or "").strip() != confirm_phrase:
-                raise HTTPException(status_code=422, detail=f"高危操作需精确输入确认口令「{confirm_phrase}」后才可执行。")
+                raise HTTPException(422, detail=f"高危操作需精确输入确认口令「{confirm_phrase}」后才可执行。")
+            if inv.tool_name == "sandbox_run":
+                sbx_args = dict(inv.arguments_json or {})
+                sbx_decision = PolicyEngine().decide(
+                    principal, runtime, pack,
+                    PolicyTarget(
+                        name="sandbox_run", risk="T2",
+                        required_pack_capability="sandbox",
+                        required_device_capability="docker", ui_navigate="/settings?tab=devices",
+                    ),
+                    payload=sbx_args,
+                )
+                allow_transient_offline = (
+                    sbx_decision.kind == "deny"
+                    and sbx_decision.reason_code == "DEVICE_OFFLINE"
+                    and "docker" in runtime.device_capabilities
+                )
+                if not allow_transient_offline:
+                    _enforce_approval_decision(sbx_decision, confirm_text, summary)
             committer = _HITL_COMMITTERS.get(inv.tool_name)
             if committer is None:
-                raise HTTPException(status_code=400, detail=f"Unsupported proposal tool: {inv.tool_name}")
+                raise HTTPException(400, detail=f"Unsupported proposal tool: {inv.tool_name}")
             committed_result = await committer(session, inv, datetime.now(timezone.utc))
     except BaseException:
         if sp.is_active:
@@ -512,38 +497,23 @@ async def approve_tool_invocation(
 
 
 async def reject_tool_invocation(
-    session: AsyncSession,
-    workspace_id: int,
-    invocation_id: int,
-    *,
-    reason: str | None = None,
-    expected_revision: int | None = None,
+    session: AsyncSession, workspace_id: int, invocation_id: int, *,
+    reason: str | None = None, expected_revision: int | None = None,
 ) -> dict[str, Any]:
     """Atomically reject a pending Tier-1/T2/T3 `ToolInvocation`."""
     await session.execute(select(Workspace.id).where(Workspace.id == workspace_id).with_for_update())
     inv = await session.scalar(
-        select(ToolInvocation)
-        .where(
-            ToolInvocation.id == invocation_id,
-            ToolInvocation.workspace_id == workspace_id,
-        )
-        .with_for_update()
+        select(ToolInvocation).where(ToolInvocation.id == invocation_id, ToolInvocation.workspace_id == workspace_id).with_for_update()
     )
     if inv is None:
         raise HTTPException(404, "Tool invocation not found")
-
     if inv.status == ToolInvocation.STATUS_REJECTED:
         return {**serialize_invocation(inv), "already_rejected": True}
-
     if inv.status in (ToolInvocation.STATUS_EXECUTED, _STATUS_FAILED):
         raise HTTPException(409, "Completed or failed tool proposal cannot be rejected")
-
     if expected_revision is not None and inv.revision != expected_revision:
         raise HTTPException(409, f"Revision conflict: expected {expected_revision}, got {inv.revision}")
-
-    now = datetime.now(timezone.utc)
-    inv.status = ToolInvocation.STATUS_REJECTED
-    inv.rejected_at = now
+    inv.status, inv.rejected_at = ToolInvocation.STATUS_REJECTED, datetime.now(timezone.utc)
     inv.reject_reason = (reason or "").strip()[:300] or None
     inv.revision = int(inv.revision or 1) + 1
     await session.commit()

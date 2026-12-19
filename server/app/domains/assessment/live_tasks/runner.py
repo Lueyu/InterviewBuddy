@@ -1,5 +1,6 @@
 """AI Live 组卷后台主协程：多批次生成、局部失败自愈补题与题库无缝补齐编排。"""
 from __future__ import annotations
+
 import asyncio
 import time
 from typing import Any
@@ -10,17 +11,16 @@ from app.ai.telemetry.diagnostics import record_diagnostic
 from app.domains.assessment.exams import (
     InterviewExamConfig,
     QuestionFormat,
-    _resolve_live_skill,
     resolve_live_exam_llm_config,
     validate_and_build_live_question_detailed,
 )
-from app.domains.assessment.live_tasks.batch_stream import _stream_single_batch
+from app.domains.assessment.live_tasks.batch_stream import _stream_single_batch, resolve_live_exam_grounding
 from app.domains.assessment.live_tasks.persistence import finalize_or_fail_live_exam_run
 from app.domains.assessment.live_tasks.state import (
+    _HARD_NO_BANK_FALLBACK_CODES,
     BATCH_SIZE,
     MAX_AUTO_RECOVERY_ROUNDS,
     MAX_THINKING_ENTRIES,
-    _HARD_NO_BANK_FALLBACK_CODES,
     _checkpoint,
     _default_stages,
     _mark_stage,
@@ -29,15 +29,13 @@ from app.domains.assessment.live_tasks.state import (
     dynamic_timeout_seconds,
     plan_batches,
 )
-from sqlalchemy import select
-
 from app.models.background_task import BackgroundTask
-from app.models.workspace_skill import WorkspaceSkill
 from app.models.question import Question
 from app.models.system_diagnostic import SystemDiagnostic
 from app.platform.errors import build_error_object, classify_llm_error
 from app.platform.i18n.core import Locale, using_language
 from app.platform.security.outbound import OutboundPolicyError
+
 
 async def _run_live_exam_task(
     task_id: str,
@@ -113,13 +111,10 @@ async def _run_live_exam_task(
 
         model_name = str(cfg.get("model") or "")
         async with app_db.SessionLocal() as db:
-            skills = list((await db.scalars(
-                select(WorkspaceSkill).where(WorkspaceSkill.workspace_id == workspace_id)
-            )).all())
-            skill = _resolve_live_skill(skills, interview_cfg.topic)
-            skill_id = skill.id if skill else None
-            skill_key = skill.key if skill else "ai-engineering"
-            skill_name = skill.name if skill else "AI Agent & LLM Engineering"
+            grounding = await resolve_live_exam_grounding(db, workspace_id, interview_cfg.topic)
+            skill_id = grounding["skill_id"]
+            skill_key = grounding["skill_key"]
+            skill_name = grounding["skill_name"]
 
         prep_ms = int((time.monotonic() - t_stage) * 1000)
         stages = _mark_stage(stages, "preparing", "done", detail=model_name, duration_ms=prep_ms)
@@ -299,6 +294,7 @@ async def _run_live_exam_task(
                         batch_idx=b_idx,
                         remaining_deadline_sec=remaining_time,
                         on_question_seen=on_question_seen,
+                        grounding=grounding,
                     )
                 except OutboundPolicyError as exc:
                     fatal_error_obj = build_error_object(

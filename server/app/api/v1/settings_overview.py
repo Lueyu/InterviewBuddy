@@ -11,37 +11,33 @@ from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai.packs import (
+    build_pack_binding_state,
+    require_pack_switch_allowed,
+    resolve_workspace_ui_capabilities,
+)
 from app.api.deps import get_workspace, require_auth
+from app.api.v1.settings_export import _row as _row, build_workspace_export_payload
 from app.api.v1.settings_workspaces import (
     WorkspaceDelete,
     WorkspaceUpdate,
     _delete_account_or_owner_workspace,
     _sync_workspace_pack_and_industry,
+    _workspace_activity_counts,
     _workspace_view,
 )
 from app.config import get_settings
 from app.db import get_session
 from app.models import (
     ContentPublication,
-    ContentPublicationRule,
-    ContentReleaseAudit,
-    DecisionRecord,
-    Event,
     Evidence,
     Exam,
-    ExamAnswer,
-    ExamQuestion,
-    ImportItem,
     ImportSession,
     LearningTask,
     MemoryItem,
     PublicContentDraft,
-    PublicContentSource,
     Question,
-    Skill,
-    SkillState,
-    Trace,
-    TraceSpan,
+    StudySession,
     User,
     Workspace,
     WorkspaceMember,
@@ -103,6 +99,9 @@ async def settings_overview(
         "drafts": await count(select(func.count(PublicContentDraft.id)).where(PublicContentDraft.workspace_id == ws.id)),
         "publications": await count(select(func.count(ContentPublication.id)).where(ContentPublication.workspace_id == ws.id)),
     }
+    session_count = await count(select(func.count(StudySession.id)).where(StudySession.workspace_id == ws.id))
+    pack_binding = build_pack_binding_state(ws, session_count=session_count, exam_count=counts["exams"])
+    ui_capabilities = resolve_workspace_ui_capabilities(ws)
 
     try:
         eff = await get_workspace_llm_config(ws.id, is_owner=scope.is_owner)
@@ -133,6 +132,8 @@ async def settings_overview(
             "email": owner["email"] if owner else None,
         },
         "workspace": _parent_attr("_workspace_view", _workspace_view)(ws),
+        "pack_binding": pack_binding,
+        "ui_capabilities": ui_capabilities,
         "members": members,
         "counts": counts,
         "connections": connections,
@@ -157,6 +158,8 @@ async def update_workspace(
             industry_key=data.get("industry_key"),
             fallback_industry=getattr(ws, "industry_key", None) or "general",
         )
+        session_count, exam_count = await _workspace_activity_counts(session, ws.id)
+        require_pack_switch_allowed(ws, new_pack, session_count=session_count, exam_count=exam_count)
         data["pack_id"] = new_pack
         data["industry_key"] = new_ind
     for k, v in data.items():
@@ -168,162 +171,15 @@ async def update_workspace(
 # --------------------------------------------------------------------------
 # 数据导出: 当前工作空间全部业务数据 JSON
 # --------------------------------------------------------------------------
-def _row(obj, fields: list[str]) -> dict:
-    out = {}
-    for f in fields:
-        v = getattr(obj, f, None)
-        if isinstance(v, datetime):
-            v = v.isoformat()
-        out[f] = v
-    return out
-
-
 @router.get("/settings/export")
 async def export_workspace(
     ws: Workspace = Depends(get_workspace),
     scope: AuthenticatedPrincipal = Depends(require_auth),
     session: AsyncSession = Depends(get_session),
 ):
-    wid = ws.id
     effective_scope = scope if isinstance(scope, AuthenticatedPrincipal) else getattr(ws, "_auth_principal", None)
-    can_view_dev = bool(effective_scope and effective_scope.can_view_developer_diagnostics(wid))
-
-    async def rows(model, fields: list[str], *conds) -> list[dict]:
-        stmt = select(model).where(*conds) if conds else select(model)
-        res = (await session.execute(stmt)).scalars().all()
-        return [_row(r, fields) for r in res]
-
-    W = lambda model: model.workspace_id == wid  # noqa: E731
-
-    skills = (await session.execute(select(Skill))).scalars().all()
-    payload = {
-        "exported_at": datetime.now(timezone.utc).isoformat(),
-        "workspace": _row(ws, ["id", "slug", "name", "target_role", "target_level", "is_demo", "created_at"]),
-        "members": [
-            {"display_name": u.display_name, "email": u.email, "role": m.role}
-            for m, u in (
-                await session.execute(
-                    select(WorkspaceMember, User)
-                    .join(User, User.id == WorkspaceMember.user_id)
-                    .where(WorkspaceMember.workspace_id == wid)
-                )
-            ).all()
-        ],
-        "skills": [_row(s, ["id", "key", "name", "description", "dimensions"]) for s in skills],
-        "skill_states": await rows(
-            SkillState,
-            ["skill_id", "estimated_level", "confidence", "evidence_coverage", "status", "dimension_scores", "last_assessed_at"],
-            W(SkillState),
-        ),
-        "evidence": await rows(
-            Evidence,
-            ["short_code", "kind", "title", "detail", "grade", "support", "source_ref", "meta", "occurred_at", "created_at"],
-            W(Evidence),
-        ),
-        "memory": await rows(
-            MemoryItem,
-            ["mtype", "content", "source", "source_ref", "status", "meta", "created_at", "confirmed_at"],
-            W(MemoryItem),
-        ),
-        "learning_tasks": await rows(
-            LearningTask,
-            ["title", "kind", "status", "acceptance", "est_minutes", "content", "created_at", "completed_at"],
-            W(LearningTask),
-        ),
-        "exams": await rows(
-            Exam,
-            ["title", "kind", "status", "score", "gained_points", "total_points", "summary", "created_at", "completed_at"],
-            W(Exam),
-        ),
-    }
-
-    # 考试题/答卷: 经 Exam 关联到工作空间(ExamQuestion/ExamAnswer 无 workspace_id)
-    eq_rows = (
-        await session.execute(
-            select(ExamQuestion).join(Exam, Exam.id == ExamQuestion.exam_id).where(Exam.workspace_id == wid)
-        )
-    ).scalars().all()
-    payload["exam_questions"] = [_row(q, ["id", "exam_id", "order_no", "question_id", "frozen_snapshot"]) for q in eq_rows]
-    eq_ids = [q.id for q in eq_rows]
-    if eq_ids:
-        ea_rows = (await session.execute(select(ExamAnswer).where(ExamAnswer.exam_question_id.in_(eq_ids)))).scalars().all()
-        payload["exam_answers"] = [
-            _row(a, ["id", "exam_question_id", "choice_index", "text_answer", "transcript", "points", "max_points", "verdict", "feedback", "evidence_refs"])
-            for a in ea_rows
-        ]
-    else:
-        payload["exam_answers"] = []
-    # 导入明细: 经 ImportSession 关联到工作空间(ImportItem 无 workspace_id)
-    is_rows = (
-        await session.execute(select(ImportSession).where(ImportSession.workspace_id == wid))
-    ).scalars().all()
-    is_ids = [s.id for s in is_rows]
-    ii_rows = (
-        (await session.execute(select(ImportItem).where(ImportItem.session_id.in_(is_ids)))).scalars().all()
-        if is_ids else []
-    )
-    payload["import_items"] = [
-        _row(i, ["id", "session_id", "title", "status", "extract_confidence", "is_duplicate_of"]) for i in ii_rows
-    ]
-    payload.update({
-        "questions": await rows(
-            Question,
-            ["short_code", "title", "qtype", "topic", "difficulty", "company", "role", "level", "occurred_on", "source_type", "tags", "keywords", "created_at"],
-            W(Question),
-        ),
-        "import_sessions": await rows(ImportSession, ["short_code", "filename", "status", "meta", "created_at"], W(ImportSession)),
-        "public_content": {
-            "sources": await rows(
-                PublicContentSource,
-                ["kind", "title", "url", "license_status", "license_note", "privacy_scan", "fact_check", "meta", "created_at"],
-                W(PublicContentSource),
-            ),
-            "drafts": await rows(
-                PublicContentDraft,
-                ["short_code", "title", "slug", "status", "target_repo", "target_path", "privacy_scan_status", "fact_check_status", "license_status", "created_at", "updated_at"],
-                W(PublicContentDraft),
-            ),
-            "publications": await rows(
-                ContentPublication,
-                ["short_code", "draft_id", "status", "dry_run", "target_repo", "branch", "pr_number", "pr_url", "commit_sha", "build_status", "created_at", "published_at"],
-                W(ContentPublication),
-            ),
-            "rules": await rows(ContentPublicationRule, ["key", "value", "is_enabled"], W(ContentPublicationRule)),
-            "audit": await rows(ContentReleaseAudit, ["action", "draft_id", "publication_id", "detail", "created_at"], W(ContentReleaseAudit)),
-        },
-    })
-
-    if can_view_dev:
-        payload["traces"] = await rows(
-            Trace,
-            ["short_code", "otel_trace_id", "kind", "title", "status", "duration_ms", "cost_cny", "fail_reason", "started_at", "finished_at"],
-            W(Trace),
-        )
-        payload["decisions"] = await rows(
-            DecisionRecord,
-            ["short_code", "trace_id", "question", "chosen", "alternatives", "evidence_refs", "rationale", "created_at"],
-            W(DecisionRecord),
-        )
-        # span: 经 Trace 关联到工作空间(TraceSpan 无 workspace_id)
-        tr_rows = (
-            await session.execute(select(Trace).where(Trace.workspace_id == wid))
-        ).scalars().all()
-        tr_ids = [t.id for t in tr_rows]
-        ts_rows = (
-            (await session.execute(select(TraceSpan).where(TraceSpan.trace_id.in_(tr_ids)))).scalars().all()
-            if tr_ids else []
-        )
-        payload["trace_spans"] = [
-            _row(s, ["id", "trace_id", "otel_trace_id", "otel_span_id", "parent_span_id", "span_kind", "name", "status", "duration_ms", "cost_cny", "started_at", "ended_at", "attributes", "detail"])
-            for s in ts_rows
-        ]
-
-    # 事件(append-only, 最近 1000 条)
-    ev_rows = (
-        await session.execute(select(Event).where(Event.workspace_id == wid).order_by(Event.id.desc()).limit(1000))
-    ).scalars().all()
-    payload["events"] = [_row(e, ["kind", "payload", "ref_type", "ref_id", "created_at"]) for e in reversed(ev_rows)]
-
+    can_view_dev = bool(effective_scope and effective_scope.can_view_developer_diagnostics(ws.id))
+    payload = await build_workspace_export_payload(session, ws, can_view_dev=can_view_dev)
     content = json.dumps(payload, ensure_ascii=False, default=str)
     filename = f"interviewbuddy-export-{ws.slug}-{datetime.now(timezone.utc).strftime('%Y%m%d')}.json"
     return Response(

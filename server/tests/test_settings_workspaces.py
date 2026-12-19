@@ -4,13 +4,13 @@ from uuid import uuid4
 import httpx
 import pytest
 from credential_fixtures import enroll_token
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.config import get_settings
 from app.db import get_session
 from app.main import app
-from app.models import Question, User, Workspace, WorkspaceMember
+from app.models import Workspace
 
 
 @pytest.mark.asyncio

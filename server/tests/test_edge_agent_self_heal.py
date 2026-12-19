@@ -1,14 +1,11 @@
 """Server-side tests for Layer 1 transparent WSS self-upgrade & Layer 2 `edge_agent` workflow."""
 from __future__ import annotations
 
-import asyncio
-import json
 import sys
 from pathlib import Path
 from typing import Any
 
 import pytest
-from httpx import ASGITransport, AsyncClient
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 for pkg_rel in ("packages/cli", "packages/codekit"):

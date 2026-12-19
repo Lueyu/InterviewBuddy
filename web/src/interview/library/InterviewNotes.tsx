@@ -80,7 +80,7 @@ export type InterviewSet = {
   questions?: { id?: number; item_id: number; title: string }[];
 };
 
-export type PendingBatchItem = {
+type PendingBatchItem = {
   id: number;
   title: string;
   status?: string;

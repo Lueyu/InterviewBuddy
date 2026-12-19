@@ -102,6 +102,10 @@ async def _create_account_record(
     password_hash: str | None,
     recovery_hash: str | None,
     email: str | None = None,
+    pack_id: str | None = None,
+    industry_key: str | None = None,
+    target_role: str | None = None,
+    target_level: str | None = None,
 ) -> tuple[AuthAccount, Workspace]:
     """Always isolate new public/OAuth registrations into a fresh `u-<username>` workspace."""
     await session.execute(text(f"SELECT pg_advisory_xact_lock({_OWNER_CLAIM_LOCK_KEY})"))
@@ -111,15 +115,18 @@ async def _create_account_record(
         raise HTTPException(status_code=409, detail="该用户名已被使用，请换一个用户名。")
 
     slug = await _allocate_unique_slug(session, username)
-    workspace = Workspace(
-        slug=slug,
-        name=f"{display_name} 的工作区",
-        target_role="AI Agent 应用开发工程师",
-        target_level="P6",
-        industry_key="general",
-        is_demo=False,
-        preferences={"onboarding": _default_onboarding_prefs(force_wizard=True)},
-    )
+    workspace_kwargs: dict = {
+        "slug": slug,
+        "name": f"{display_name} 的工作区",
+        "target_role": (target_role or "AI Agent 应用开发工程师").strip()[:160],
+        "target_level": (target_level or "P6").strip()[:16],
+        "industry_key": (industry_key or "general").strip()[:48],
+        "is_demo": False,
+        "preferences": {"onboarding": _default_onboarding_prefs(force_wizard=True)},
+    }
+    if pack_id:
+        workspace_kwargs["pack_id"] = pack_id.strip()[:64]
+    workspace = Workspace(**workspace_kwargs)
     session.add(workspace)
     await session.flush()
 
@@ -159,6 +166,10 @@ async def register_account(
     remember_me: bool = False,
     account_tier: str = "standard",
     developer_token: str | None = None,
+    pack_id: str | None = None,
+    industry_key: str | None = None,
+    target_role: str | None = None,
+    target_level: str | None = None,
 ) -> tuple[AccountPayload, str]:
     if not get_settings().auth_allow_registration:
         raise HTTPException(status_code=403, detail="当前实例已关闭公开注册，请联系管理员。")
@@ -182,6 +193,10 @@ async def register_account(
         display_name=shown_name,
         password_hash=pw_hash,
         recovery_hash=rec_hash,
+        pack_id=pack_id,
+        industry_key=industry_key,
+        target_role=target_role,
+        target_level=target_level,
     )
     dev_token_id: int | None = None
     if tier == "developer":

@@ -39,7 +39,7 @@ function getCtor(): SpeechRecognitionCtor | null {
   return (w.SpeechRecognition || w.webkitSpeechRecognition || null) as SpeechRecognitionCtor | null;
 }
 
-export function isSpeechSupported(): boolean {
+function isSpeechSupported(): boolean {
   return getCtor() !== null;
 }
 

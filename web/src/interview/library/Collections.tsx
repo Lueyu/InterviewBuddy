@@ -25,8 +25,9 @@ interface ProjectRecord {
 }
 import { requireProjectReceipt, uploadProjectMaterial } from "../kit/safeMaterialUpload";
 import { UnifiedProse } from "../kit/UnifiedProse";
+import { usePackCapabilities } from "../packCapabilities";
 import KnowledgeBaseWorkspace from "./KnowledgeBaseWorkspace";
-import KnowledgeScopeSummaryBar from "./KnowledgeScopeSummaryBar";
+import { KnowledgeScopeSummaryBar } from "./KnowledgeScopeSummaryBar";
 import Podcasts from "./Podcasts";
 import ShortlistedJdsPanel from "./ShortlistedJdsPanel";
 import {
@@ -200,10 +201,11 @@ export function Projects({
   packCapabilities?: Partial<PackUiCapabilities>;
   embedded?: boolean;
 } = {}) {
+  const ctxCaps = usePackCapabilities();
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState("recent");
   const [ingestTab, setIngestTab] = useState<"url" | "paste">(() =>
-    packCapabilities?.repo_scan === false ? "paste" : "url",
+    (packCapabilities?.repo_scan ?? ctxCaps.canRepoScan) === false ? "paste" : "url",
   );
   const [resolvedPackCaps, setResolvedPackCaps] = useState<PackUiCapabilities | null>(null);
   const [scanUrl, setScanUrl] = useState("");
@@ -275,11 +277,11 @@ export function Projects({
   }, []);
 
   const repoScanEnabled =
-    packCapabilities?.repo_scan ?? resolvedPackCaps?.repo_scan ?? true;
+    packCapabilities?.repo_scan ?? resolvedPackCaps?.repo_scan ?? ctxCaps.canRepoScan;
   const pptxRedactionEnabled =
-    packCapabilities?.pptx_redaction ?? resolvedPackCaps?.pptx_redaction ?? false;
+    packCapabilities?.pptx_redaction ?? resolvedPackCaps?.pptx_redaction ?? ctxCaps.rawCapabilities.pptx_redaction;
   const caseExhibitEnabled =
-    packCapabilities?.case_exhibit ?? resolvedPackCaps?.case_exhibit ?? false;
+    packCapabilities?.case_exhibit ?? resolvedPackCaps?.case_exhibit ?? ctxCaps.canCaseExhibit;
 
   const projects = (resource.data?.items ?? []).filter((item) =>
     matches(
@@ -553,7 +555,7 @@ export function Projects({
                     disabled={scanAction.busy}
                     onChange={(event) => setPasteSplitMulti(event.target.checked)}
                   />
-                  <span>自动拆分项目</span>
+                  <span>{repoScanEnabled ? "自动拆分项目" : "自动拆分案例"}</span>
                 </label>
                 <button
                   type="button"
@@ -562,7 +564,11 @@ export function Projects({
                   disabled={scanAction.busy || pasteText.trim().length < 20}
                   onClick={handlePasteImport}
                 >
-                  {scanAction.busy ? "解析中…" : "解析并导入项目"}
+                  {scanAction.busy
+                    ? "解析中…"
+                    : repoScanEnabled
+                      ? "解析并导入项目"
+                      : "解析并导入案例"}
                 </button>
               </div>
             </div>
@@ -597,8 +603,12 @@ export function Projects({
               type="file"
               hidden
               data-testid="project-ephemeral-file"
-              aria-label="选择本地简历或项目压缩包"
-              accept=".pptx,.pdf,.docx,.html,.htm,.md,.markdown,.txt,.json,.zip"
+              aria-label={repoScanEnabled ? "选择本地简历或项目压缩包" : "选择本地简历或商业案例文档"}
+              accept={
+                repoScanEnabled
+                  ? ".pptx,.pdf,.docx,.html,.htm,.md,.markdown,.txt,.json,.zip"
+                  : ".pptx,.pdf,.docx,.html,.htm,.md,.markdown,.txt"
+              }
               onChange={(event) => handleEphemeralUpload(event.target.files)}
             />
             <div className="cp-proj-drop-title">
@@ -642,14 +652,19 @@ export function Projects({
 
       <section className="ial-panel">
         <div className="ial-toolbar">
-          <Search value={query} onChange={setQuery} placeholder="搜项目或技术栈" label="搜索项目名、技术栈或摘要" />
+          <Search
+            value={query}
+            onChange={setQuery}
+            placeholder={repoScanEnabled ? "搜项目或技术栈" : "搜案例或商业主题"}
+            label={repoScanEnabled ? "搜索项目名、技术栈或摘要" : "搜索案例名称或商业主题"}
+          />
           <select
-            aria-label="项目排序"
+            aria-label={repoScanEnabled ? "项目排序" : "案例排序"}
             value={sort}
             onChange={(event) => setSort(event.target.value)}
           >
             <option value="recent">最新解析</option>
-            <option value="name">按项目名</option>
+            <option value="name">{repoScanEnabled ? "按项目名" : "按案例名"}</option>
           </select>
           <span className="ial-spacer" />
           <small className="cp-tabular">
@@ -663,8 +678,12 @@ export function Projects({
           empty={
             resource.data && !projects.length
               ? query
-                ? "没有符合条件的项目经历。"
-                : "还没有项目档案。可以先粘贴一段项目经历，或上传简历。"
+                ? repoScanEnabled
+                  ? "没有符合条件的项目经历。"
+                  : "没有符合条件的商业案例经历。"
+                : repoScanEnabled
+                  ? "还没有项目档案。可以先粘贴一段项目经历，或上传简历。"
+                  : "还没有商业案例档案。可以先粘贴一段咨询经历，或上传案例 PPTX / 简历。"
               : undefined
           }
         />
@@ -708,7 +727,7 @@ export function Projects({
                       }}
                     >
                       <label>
-                        项目摘要与本人核心贡献
+                        {repoScanEnabled ? "项目摘要与本人核心贡献" : "案例摘要与本人核心贡献"}
                         <textarea
                           aria-label={`编辑 ${project.name} 摘要`}
                           rows={3}
@@ -718,9 +737,9 @@ export function Projects({
                         />
                       </label>
                       <label>
-                        技术栈标签（逗号分隔）
+                        {repoScanEnabled ? "技术栈标签（逗号分隔）" : "商业方法与行业标签（逗号分隔）"}
                         <input
-                          aria-label={`编辑 ${project.name} 技术栈`}
+                          aria-label={repoScanEnabled ? `编辑 ${project.name} 技术栈` : `编辑 ${project.name} 行业标签`}
                           value={editStack}
                           onChange={(event) => setEditStack(event.target.value)}
                         />
@@ -763,7 +782,7 @@ export function Projects({
                       </p>
 
                       {stacks.length > 0 && (
-                        <div className="cp-pill-row" aria-label="技术栈">
+                        <div className="cp-pill-row" aria-label={repoScanEnabled ? "技术栈" : "商业标签"}>
                           {stacks.map((tag) => (
                             <span key={tag} className="cp-stack-pill">
                               {tag}
@@ -875,7 +894,9 @@ export function Projects({
         {removing && (
           <div className="ial-inset cp-proj-archive-confirm" ref={reveal}>
             <p>
-              将「{removing.name}」从经历与项目库归档？关联的项目记忆将停用，正在运行的分析将取消。
+              {repoScanEnabled
+                ? `将「${removing.name}」从经历与项目库归档？关联的项目记忆将停用，正在运行的分析将取消。`
+                : `将「${removing.name}」从商业案例库归档？关联的案例记忆将停用。`}
             </p>
             {projectSummary(removing) && <p className="cp-proj-summary">{projectSummary(removing).slice(0, 160)}</p>}
             <div className="ial-actions">
@@ -1346,12 +1367,14 @@ export function Materials({ initialTab = "notes" }: { initialTab?: MaterialsTab 
           : tab === "notes"
             ? "notes"
             : undefined;
+  const materialCaps = usePackCapabilities();
+  const consultingMaterials = materialCaps.isConsulting;
 
   return (
     <>
       <div className="cp-subhub-head" data-testid="materials-hub-header">
         <div className="cp-subhub-head-left">
-          <h1>资料库</h1>
+          <h1>{consultingMaterials ? "商业资料" : "资料库"}</h1>
           <div className="cp-materials-tabs" role="tablist" aria-label="资料库视图切换">
             <button
               type="button"
@@ -1361,7 +1384,7 @@ export function Materials({ initialTab = "notes" }: { initialTab?: MaterialsTab 
               className={`cp-segment-tab${tab === "docs" ? " is-active" : ""}`}
               onClick={() => selectTab("docs")}
             >
-              参考文档
+              {consultingMaterials ? "商业文档" : "参考文档"}
             </button>
             <button
               type="button"
@@ -1371,7 +1394,7 @@ export function Materials({ initialTab = "notes" }: { initialTab?: MaterialsTab 
               className={`cp-segment-tab${tab === "projects" ? " is-active" : ""}`}
               onClick={() => selectTab("projects")}
             >
-              项目档案
+              {consultingMaterials ? "商业案例与项目" : "项目档案"}
             </button>
             <button
               type="button"
@@ -1381,7 +1404,7 @@ export function Materials({ initialTab = "notes" }: { initialTab?: MaterialsTab 
               className={`cp-segment-tab${tab === "jds" ? " is-active" : ""}`}
               onClick={() => selectTab("jds")}
             >
-              收藏 JD
+              {consultingMaterials ? "岗位 JD" : "收藏 JD"}
             </button>
             <button
               type="button"
@@ -1391,7 +1414,7 @@ export function Materials({ initialTab = "notes" }: { initialTab?: MaterialsTab 
               className={`cp-segment-tab${tab === "notes" ? " is-active" : ""}`}
               onClick={() => selectTab("notes")}
             >
-              复习笔记
+              {consultingMaterials ? "复盘笔记" : "复习笔记"}
             </button>
           </div>
         </div>

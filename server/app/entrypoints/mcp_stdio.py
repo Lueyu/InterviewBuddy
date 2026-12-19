@@ -19,7 +19,6 @@ from app.ai.harness.mcp import (
 )
 from app.ai.harness.registry import ensure_plugins_bootstrapped
 from app.ai.harness.tools.registry import AgentToolContext
-from app.domains.study.mcp_coach import ensure_mcp_coach_registered
 from app.entrypoints.runtime_assembly import assemble_mcp_runtime, register_runtime_hooks
 from app.models import Device, Workspace
 from app.platform.runtime.spend_fuse import get_spend_fuse_status
@@ -83,7 +82,9 @@ async def _build_context_in_session(
             caps.update(str(k) for k, v in dev.capabilities_json.items() if v)
 
     fuse = await get_spend_fuse_status(session)
-    pack_id = ws.pack_id if ws is not None else "ai-engineering"
+    from app.ai.packs import resolve_pack_id_for_workspace
+
+    pack_id = resolve_pack_id_for_workspace(ws, registry=reg.packs) if ws is not None else "ai-engineering"
     pack = reg.packs.get(pack_id)
     return AgentToolContext(
         workspace_id=ws_id,

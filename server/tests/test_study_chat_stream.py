@@ -86,8 +86,8 @@ async def test_message_stream_emits_snapshot_then_terminates(worker_session, db_
             coach={"trace": {"stage": "completed", "calls": []}}))
         await db.commit()
         frames = []
-        async for frame in worker.message_stream(rid):
-            frames.append(frame)
+        async for sse_frame in worker.message_stream(rid):
+            frames.append(sse_frame)
         assert frames and '"status": "completed"' in frames[0] and "完成内容" in frames[0]
     finally:
         api.mark_help = saved

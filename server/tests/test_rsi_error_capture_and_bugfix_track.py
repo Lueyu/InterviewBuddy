@@ -10,13 +10,12 @@ from uuid import uuid4
 import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app import db as app_db
 from app.ai.rsi.bad_cases import build_rsi_pull_bundle
 from app.ai.telemetry.diagnostics import (
-    compute_error_fingerprint,
     normalize_error_path,
     record_diagnostic,
 )
@@ -30,8 +29,6 @@ from app.models import (
     BackgroundTask,
     PodcastEpisode,
     PodcastSource,
-    Project,
-    ProjectAnalysis,
     Question,
     Skill,
     SystemDiagnostic,

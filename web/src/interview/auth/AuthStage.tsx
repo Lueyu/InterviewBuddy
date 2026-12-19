@@ -14,6 +14,7 @@ import { useInterviewAppearance } from '../appearance';
 import { EvidenceGauge, type GaugeDomain } from '../kit/EvidenceGauge';
 import { Icon } from '../kit/Icon';
 import { useSpotlightHover } from '../kit/tactileFeedback';
+import { CONSULTING_PACK_ID } from '../packCapabilities';
 
 const PREVIEW_DOMAINS: ReadonlyArray<GaugeDomain> = [
   { key: 'core', name: '岗位专业力', current: 4.1, target: 4.0, status: 'PASS' },
@@ -89,9 +90,16 @@ function SafeAuthLink({
   );
 }
 
-export default function AuthStage({ children }: { children: ReactNode }) {
+export default function AuthStage({
+  children,
+  selectedPackId,
+}: {
+  children: ReactNode;
+  selectedPackId?: string | null;
+}) {
   const locale = useLocale();
   const english = locale === 'en';
+  const isConsulting = selectedPackId === CONSULTING_PACK_ID;
   const { dark, setPreference } = useInterviewAppearance();
   const spotlight = useSpotlightHover();
   const text = (zh: string, en: string) => (english ? en : zh);
@@ -153,13 +161,23 @@ export default function AuthStage({ children }: { children: ReactNode }) {
                   {text('个性化面试官。', 'who knows your background.')}
                 </h1>
                 <p className="cp-auth-hero-tagline">
-                  {text(
-                    '通勤语音费曼伴学 · 本地电脑源码核对 · 隔天变体防伪复测',
-                    'Anywhere voice study · Local computer code proof · Spaced blind retests',
-                  )}
+                  {isConsulting
+                    ? text(
+                        '商业案例拆解 · PEI 深度追问 · 隔天变体防伪复测',
+                        'Structured case drills · PEI probing · Next-day variant verification',
+                      )
+                    : text(
+                        '通勤语音费曼伴学 · 本地电脑源码核对 · 隔天变体防伪复测',
+                        'Anywhere voice study · Local computer code proof · Spaced blind retests',
+                      )}
                 </p>
               </div>
-              <CarvedCinnabarSeal english={english} size={50} />
+              <CarvedCinnabarSeal
+                english={english}
+                size={50}
+                topText={isConsulting ? (english ? 'CASE' : '案例') : undefined}
+                bottomText={isConsulting ? (english ? 'PROOF' : '实证') : undefined}
+              />
             </div>
 
             <div className="cp-auth-instrument-card cp-spotlight-card" {...spotlight}>
@@ -206,7 +224,15 @@ export default function AuthStage({ children }: { children: ReactNode }) {
                     <div className="cp-auth-loop-copy">
                       <strong>{text('按失分项精学', 'Targeted Gap Study')}</strong>
                       <span>
-                        {text('费曼口述 × 本地电脑源码核对 · 本人代码微教学', 'Feynman voice × local computer code audit · Micro-lesson')}
+                        {isConsulting
+                          ? text(
+                              '费曼口述 × 商业案例推演 · 结构化表达微教学',
+                              'Feynman voice × business case drills · Structured micro-lessons',
+                            )
+                          : text(
+                              '费曼口述 × 本地电脑源码核对 · 本人代码微教学',
+                              'Feynman voice × local computer code audit · Micro-lesson',
+                            )}
                       </span>
                     </div>
                     <span className="cp-auth-loop-tag is-partial">{text('靶向补齐', 'Focused')}</span>
@@ -225,26 +251,48 @@ export default function AuthStage({ children }: { children: ReactNode }) {
               </div>
             </div>
 
-            {/* Figma 06B Desktop Edge Pairing Preview Card */}
-            <div className="cp-auth-edge-pairing-card" data-testid="cp-auth-edge-pairing">
-              <div className="cp-auth-edge-pairing-head">
-                <span className="cp-auth-edge-pairing-title">
+            {/* Desktop Readiness Card: Consulting Browser-Ready vs AI Edge Pairing */}
+            {isConsulting ? (
+              <div className="cp-auth-edge-pairing-card" data-testid="cp-auth-consulting-ready">
+                <div className="cp-auth-edge-pairing-head">
+                  <span className="cp-auth-edge-pairing-title">
+                    {text(
+                      '网页即开即练 · 无需安装本地终端',
+                      'Ready in your browser · No local setup required',
+                    )}
+                  </span>
+                  <span className="cp-auth-edge-seal-pill">
+                    {text('浏览器直接演练', 'Browser-ready')}
+                  </span>
+                </div>
+                <p className="cp-auth-edge-note">
                   {text(
-                    '安装电脑端，登录后获取配对码',
-                    'Install the CLI, then sign in for a pairing code',
+                    '商业案例推演、Market Sizing、PEI 深度追问与案例资料库均在网页端直接完成，注册后即可开练。',
+                    'Business case drills, Market Sizing, PEI probing, and your case library all run directly in the browser right after sign-up.',
                   )}
-                </span>
-                <span className="cp-auth-edge-seal-pill">
-                  {text('配对后另行授权', 'Separate permission required')}
-                </span>
+                </p>
               </div>
+            ) : (
+              <div className="cp-auth-edge-pairing-card" data-testid="cp-auth-edge-pairing">
+                <div className="cp-auth-edge-pairing-head">
+                  <span className="cp-auth-edge-pairing-title">
+                    {text(
+                      '安装电脑端，登录后获取配对码',
+                      'Install the CLI, then sign in for a pairing code',
+                    )}
+                  </span>
+                  <span className="cp-auth-edge-seal-pill">
+                    {text('配对后另行授权', 'Separate permission required')}
+                  </span>
+                </div>
 
-              <OsCommandTerminal
-                testIdPrefix="cp-auth-os-cmd"
-                powershell={`irm {ORIGIN}/install.ps1 | iex`}
-                posix={`curl -fsSL {ORIGIN}/install.sh | sh`}
-              />
-            </div>
+                <OsCommandTerminal
+                  testIdPrefix="cp-auth-os-cmd"
+                  powershell={`irm {ORIGIN}/install.ps1 | iex`}
+                  posix={`curl -fsSL {ORIGIN}/install.sh | sh`}
+                />
+              </div>
+            )}
           </div>
         </section>
 

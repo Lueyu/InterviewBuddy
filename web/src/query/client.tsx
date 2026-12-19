@@ -32,6 +32,7 @@ const IS_NODE_RUNTIME =
 export function createAppQueryClient(options?: {
   staleTime?: number;
   gcTime?: number;
+  scopeKey?: string;
 }): QueryClient {
   return new QueryClient({
     defaultOptions: {
@@ -160,7 +161,7 @@ export function AppQueryProvider({
   children: ReactNode;
 }) {
   const client = useMemo(
-    () => providedClient ?? createAppQueryClient(),
+    () => providedClient ?? createAppQueryClient({ scopeKey }),
     [providedClient, scopeKey],
   );
 

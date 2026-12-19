@@ -22,6 +22,27 @@
   padding-block: 24px;
 }
 
+@media (max-height: 500px) and (min-width: 560px) {
+  .interview-app .ia-exam-page {
+    padding-block: 10px 16px;
+  }
+  .interview-app .ia-exam-page > h1 {
+    font-size: 19px;
+    margin-bottom: 10px;
+  }
+  .interview-app .ia-exam-card {
+    padding: 14px 16px;
+  }
+  .interview-app .cp-exam-pod-head {
+    padding-bottom: 10px;
+    gap: 10px;
+  }
+  .interview-app .cp-exam-pod-body {
+    margin-top: 12px;
+    gap: 12px;
+  }
+}
+
 .interview-app .ia-exam-page > h1 {
   font-size: clamp(22px, 2.8vw, 28px);
   margin: 0 0 16px;
@@ -2368,23 +2389,15 @@
   font-family: var(--cp-font-mono);
   font-size: 12px;
   line-height: 1.55;
-  overflow-x: auto;
-  max-height: 340px;
-}
-
-.cp-code-diff-pane:last-child pre {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+  overflow-x: auto;
+  max-height: 340px;
 }
 
 @media (pointer: coarse), (max-width: 768px) {
   .cp-code-diff-controls button.cp-code-diff-tab {
     min-height: 44px;
-  }
-  .cp-code-diff-pane pre,
-  .cp-code-diff-single {
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
   }
 }
 

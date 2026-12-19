@@ -1,7 +1,7 @@
 """Unit and ReAct integration tests for web_search anti-abuse guardrails (Plan A)."""
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 import json
 import types
 

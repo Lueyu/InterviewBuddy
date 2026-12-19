@@ -1,7 +1,6 @@
 """HTTP contracts for project card/autopilot API, DEVICE_REQUIRED 403 guard, reports & review."""
 import importlib.util
 from copy import deepcopy
-from datetime import timedelta
 from uuid import uuid4
 
 import pytest
@@ -12,7 +11,7 @@ from sqlalchemy import delete, func, select
 from app.api.deps import get_workspace
 from app.db import get_session
 from app.domains.project.jobs import utcnow
-from app.domains.project.runtime_cfg import CONSENT_VERSION, DEFAULT_BUDGET
+from app.domains.project.runtime_cfg import CONSENT_VERSION
 from app.models import AnalysisStep, AppSetting, MemoryItem, Project, ProjectAnalysis, Workspace
 from app.platform.i18n.core import LanguageMiddleware
 

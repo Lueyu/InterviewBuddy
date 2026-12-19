@@ -40,7 +40,7 @@ _WS_PACK_FILES: dict[tuple[int, str], dict[str, str]] = {}
 
 
 def _ws_id(ctx: Any) -> int:
-    return int(getattr(ctx, "workspace_id"))
+    return int(ctx.workspace_id)
 
 
 def clear_authoring_overlays() -> None:

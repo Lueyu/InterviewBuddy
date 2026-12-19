@@ -1,17 +1,13 @@
 """W1 Core Loop (IB-01..07, IB-13), Dynamic Pack Twin Profile & /mianjing Grounding Tests (Real Isolated PG)."""
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta, timezone
 import json
+from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
 
-from fastapi import BackgroundTasks, FastAPI
-from httpx import ASGITransport, AsyncClient
 import pytest
-from sqlalchemy import func, select
-from sqlalchemy.ext.asyncio import async_sessionmaker
-
+from app.ai.harness.context import resolve_turn_tool_gating
 from app.ai.harness.contracts.specs import PolicyPrincipal
 from app.ai.llm.adapter import LLMCallResult, ToolCallItem
 from app.api.deps import get_session, get_workspace, get_workspace_principal
@@ -24,8 +20,7 @@ from app.domains.assessment.versions import question_snapshot
 from app.domains.learning.loop import complete_retest_for_exam
 from app.domains.learning.profile_card import build_profile_card
 from app.domains.study import chat as study_worker
-from app.domains.study.chat.prompt_composer import resolve_turn_tool_gating
-from app.domains.study.chat.visual_dedup import assemble_study_blocks_and_prose
+from app.domains.study.chat.ports import assemble_study_blocks_and_prose
 from app.domains.study.coach_contract import validate_coach_retake_card, validate_coach_retake_visual_call
 from app.models import (
     Event,
@@ -40,6 +35,10 @@ from app.models import (
     StudySession,
     Workspace,
 )
+from fastapi import BackgroundTasks, FastAPI
+from httpx import ASGITransport, AsyncClient
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import async_sessionmaker
 
 
 def _build_w1_app(db_session, ws) -> FastAPI:

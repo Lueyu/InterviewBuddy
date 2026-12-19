@@ -34,7 +34,7 @@ export interface SessionActivityDetail {
   stage?: string | null;
 }
 
-export function notifySessionActivity(detail: SessionActivityDetail) {
+function notifySessionActivity(detail: SessionActivityDetail) {
   if (typeof window === "undefined" || typeof window.dispatchEvent !== "function") return;
   window.dispatchEvent(new CustomEvent<SessionActivityDetail>(sessionActivityEvent, { detail }));
 }
@@ -210,13 +210,15 @@ export function useConversation(sessionId?: number) {
     stage: null,
   });
 
+  const activeSessionId = activeSession?.id ?? null;
+
   // Clean up active stream tracking & sync sidebar working indicator only when the loaded session matches sessionId
   useEffect(() => {
     if (!messageId) {
       trackerRef.current = undefined;
       setStream(undefined);
     }
-    if (!sessionId || !activeSession) return;
+    if (!sessionId || !activeSessionId) return;
     const nextGenerating = Boolean(messageId);
     const nextStage = generating?.trace?.stage ?? null;
     const prev = lastReportedActivityRef.current;
@@ -235,7 +237,7 @@ export function useConversation(sessionId?: number) {
         notifyHistory();
       }
     }
-  }, [sessionId, activeSession?.id, messageId, generating?.trace?.stage]);
+  }, [sessionId, activeSessionId, messageId, generating?.trace?.stage]);
 
   useEffect(() => {
     if (!sessionId || !messageId) return;

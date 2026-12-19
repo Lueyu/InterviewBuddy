@@ -4,7 +4,6 @@ from __future__ import annotations
 import json
 from types import SimpleNamespace
 
-import pytest
 
 from app.api.v1.study_chat import message_item
 from app.ai.harness.context.debug_snapshot import (

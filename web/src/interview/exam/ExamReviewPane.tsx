@@ -29,8 +29,7 @@ import {
   type Report,
 } from "./examState";
 
-export type { ReportQuestion } from "./reviewScoring";
-export type VerdictFilter = "ALL" | "WRONG" | "PARTIAL" | "CORRECT" | "UNKNOWN";
+type VerdictFilter = "ALL" | "WRONG" | "PARTIAL" | "CORRECT" | "UNKNOWN";
 
 export interface ExamReviewAskPayload {
   examId: number;

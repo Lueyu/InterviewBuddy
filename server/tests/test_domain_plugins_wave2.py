@@ -2,18 +2,14 @@
 from __future__ import annotations
 
 import hashlib
-import json
 from types import SimpleNamespace
-from typing import Any
 from uuid import uuid4
 
 import pytest
-from pydantic import BaseModel
 from sqlalchemy import delete, select
 
 from app.ai.harness.contracts import (
     CodeSourceBridge,
-    PackContract,
     PolicyPrincipal,
     RuntimeCapabilities,
 )
@@ -34,7 +30,6 @@ from app.models import (
     StudyNote,
     StudySession,
     User,
-    Workspace,
     WorkspaceMember,
 )
 from app.models.question import SOURCE_PRIVATE
@@ -384,7 +379,7 @@ async def test_learning_bank_assessment_and_project_plugins(db_session, test_wor
     u_out = await mem_res.ops["update"].handler(
         db_session, ctx, mem_res.ops["update"].args_model(memory_id=mid, content="Prefer concise Python & SQL examples")
     )
-    new_mid = u_out["after"]["id"]
+    assert u_out["after"]["id"]
     await mem_res.ops["update"].undo(db_session, ctx, u_out["before"])
     old_row = await db_session.get(MemoryItem, mid)
     assert old_row is not None and old_row.status == MemoryItem.STATUS_ACTIVE

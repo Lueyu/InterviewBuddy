@@ -5,7 +5,7 @@ from collections.abc import Mapping, Sequence
 import re
 from typing import Any
 
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.rag.chunking import _LIBRARY_WRAPPER_NOISE_RE, _clean_library_query_focus
@@ -13,14 +13,12 @@ from app.ai.rag.indexer import _ensure_unindexed_fixtures_mirrored_if_needed
 from app.ai.rag.knowledge_indexer import extract_query_terms
 from app.ai.rag.knowledge_v2 import retrieve_knowledge_v2
 from app.models import (
-    ImportSession,
     KnowledgeDocument,
     KnowledgeLink,
     MemoryItem,
     Project,
     ProjectCard,
     Question,
-    SearchChunk,
     Skill,
     StudyNote,
     StudyNoteVersion,

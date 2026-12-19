@@ -1,5 +1,7 @@
 """One read-only shadow judgement on the isolated acceptance run. No score publication."""
-import asyncio,json,sys
+import asyncio
+import json
+import sys
 from pathlib import Path
 from sqlalchemy import select
 from app.models import Workspace, ScoringRun, ScoringStep

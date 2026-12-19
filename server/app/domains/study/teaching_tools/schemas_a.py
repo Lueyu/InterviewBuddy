@@ -1,14 +1,12 @@
 """视觉教学工具参数契约前半部：类比卡、架构图、对比表、步骤卡与交互实验室（W4）。"""
 from __future__ import annotations
 
-import json
 import math
 import re
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from app.platform.i18n.core import Locale
 
 
 TOOL_SCHEMAS_VERSION = "interviewbuddy-visual-tools-v5"

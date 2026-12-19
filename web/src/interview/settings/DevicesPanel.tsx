@@ -20,13 +20,18 @@ import { humanizeInternalEnum } from "../kit/EditorialProvenance";
 import { ErrorNotice, type ErrorLike } from "../kit/ErrorNotice";
 import { Icon } from "../kit/Icon";
 import { TactileButton } from "../kit/TactileControls";
+import { usePackCapabilities } from "../packCapabilities";
 
 export function DevicesPanel() {
   const english = useLocale() === "en";
   const label = (zh: string, en: string) => (english ? en : zh);
+  const caps = usePackCapabilities();
 
   const queryClient = useOptionalQueryClient();
-  const devicesQuery = useAppQuery(devicesListQuery());
+  const devicesQuery = useAppQuery({
+    ...devicesListQuery(),
+    enabled: caps.hydrated && caps.canRepoScan,
+  });
   const devices: PairedDeviceItem[] = devicesQuery.data?.items ?? [];
   const loading = devicesQuery.isPending && !devicesQuery.data;
   const [busy, setBusy] = useState(false);
@@ -39,6 +44,7 @@ export function DevicesPanel() {
   const setError = setActionError;
 
   useEffect(() => {
+    if (!caps.hydrated || !caps.canRepoScan) return;
     let cancelled = false;
     curriculumApi
       .getCloudSourcePolicy()
@@ -51,7 +57,7 @@ export function DevicesPanel() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [caps.hydrated, caps.canRepoScan]);
 
   async function handleToggleCloudSource(nextVal: boolean) {
     if (policyBusy || sourcePolicy?.is_demo) return;
@@ -109,6 +115,24 @@ export function DevicesPanel() {
   const origin = resolveServerOrigin();
   const cmdPair = pairing ? buildVerifiedPairingCommands(pairing, origin) : null;
 
+  if (!caps.canRepoScan) {
+    return (
+      <section className="ia-settings-card" data-testid="devices-disabled-notice">
+        <header className="ia-settings-card-head">
+          <div className="ia-settings-card-title">
+            <h2>{label("当前方向无需配对本地设备", "Local Device Pairing Not Needed")}</h2>
+            <p>
+              {label(
+                "管理咨询与商业分析方向无需连接本地代码仓库，你可以直接在网页和手机端完成全部案例与语音练习。",
+                "Management Consulting & Strategy BA practice runs fully in your browser without pairing a local code device.",
+              )}
+            </p>
+          </div>
+        </header>
+      </section>
+    );
+  }
+
   return (
     <div className="ia-settings-panel-stack cp-device-panel" data-testid="devices-panel">
       <section className="ia-settings-card" data-section="devices">
@@ -149,7 +173,7 @@ export function DevicesPanel() {
             <p>
               {label(
                 "配对后，在终端运行 interviewbuddy model setup。密钥保存在系统钥匙串，电脑直接连接模型服务商或 Ollama。",
-                "After pairing, run interviewbuddy model setup in a terminal. The daemon uses your OS keychain and connects to the provider or Ollama directly.",
+                "After pairing, run interviewbuddy model setup in a terminal. The desktop helper uses your OS keychain and connects to the provider or Ollama directly.",
               )}
             </p>
           </div>
@@ -197,8 +221,8 @@ export function DevicesPanel() {
             </div>
             <p>
               {label(
-                "开启后，精读与对话中的 AI 教练可通过本机守护进程按需读取你已授权目录中的源码切片（≤150 行），原样呈现变量与业务逻辑，无需语义脱敏。",
-                "When enabled alongside local CLI scope grant, the AI tutor can read bounded (<=150-line) source slices verbatim via your local daemon.",
+                "开启后，精读与对话中的 AI 教练可通过本机电脑助手按需读取你已授权目录中的源码切片（≤150 行），原样呈现变量与业务逻辑，无需语义脱敏。",
+                "When enabled alongside local CLI scope grant, the AI tutor can read bounded (<=150-line) source slices verbatim via your desktop helper.",
               )}
             </p>
           </div>
@@ -254,7 +278,7 @@ export function DevicesPanel() {
         <div className="cp-device-code-box">
           <div className="cp-device-code-header">
             <span className="cp-device-code-label">
-              {label("本机 CLI 仓库授权与启动守护进程命令", "Local CLI grant & daemon start commands")}
+              {label("本机仓库授权与启动连接命令", "Local repository grant & connect commands")}
             </span>
           </div>
           <OsCommandTerminal

@@ -247,8 +247,11 @@ async def test_card_import_emits_evidences_and_about_project_links(db_session, t
             )
         )
     ).all()
-    assert any(l.relation == "about_project" and l.dst_kind == "project" and l.dst_id == project_id for l in links)
-    assert any(l.relation == "evidences" and l.dst_kind == "memory" for l in links)
+    assert any(
+        link.relation == "about_project" and link.dst_kind == "project" and link.dst_id == project_id
+        for link in links
+    )
+    assert any(link.relation == "evidences" and link.dst_kind == "memory" for link in links)
 
     # Idempotent re-import must not duplicate edges.
     await import_project_card(db_session, test_workspace, card_payload)

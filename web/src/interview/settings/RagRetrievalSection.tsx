@@ -679,4 +679,3 @@ export function RagRetrievalSection({ focused = false }: { focused?: boolean } =
   );
 }
 
-export default RagRetrievalSection;

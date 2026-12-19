@@ -2,11 +2,9 @@
 import asyncio
 import json
 import os
-import runpy
 import secrets
 import sys
 from datetime import UTC, datetime, timedelta
-from types import SimpleNamespace
 from uuid import uuid4
 
 import httpx
@@ -23,7 +21,7 @@ from app.api import rate_limits as gate
 from app.config import ApiRatePolicy, Settings, get_settings
 from app.db import get_session
 from app.main import app
-from app.models import ApiRateBucket, User
+from app.models import ApiRateBucket
 from app.platform.runtime import rate_limits as service
 
 

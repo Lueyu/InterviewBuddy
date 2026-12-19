@@ -1,7 +1,7 @@
 """Shared schemas, deterministic check engine, cost accounting, and anti-fake guards for Skill Eval."""
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 import hashlib
 import json

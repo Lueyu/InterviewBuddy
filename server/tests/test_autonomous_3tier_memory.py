@@ -19,7 +19,6 @@ from app.ai.harness.tools import AgentToolContext, get_agent_tool_registry
 from app.ai.memory.long_term import (
     apply_autonomous_memory_write,
     build_layered_memory_context,
-    consolidate_turn_memories,
     eligible,
     extract_turn_candidates_deterministic,
     rollback_memory_item,

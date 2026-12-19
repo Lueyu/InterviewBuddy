@@ -1,9 +1,5 @@
 import { triggerTactile } from "../kit/tactileFeedback";
 
-export interface MobileStepperPreset<T> {
-  label: string;
-  value: T;
-}
 
 export interface MobileStepperProps {
   title: string;

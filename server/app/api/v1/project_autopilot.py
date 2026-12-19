@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai.packs import require_pack_capability
 from app.api.deps import get_workspace
 from app.db import get_session
 from app.platform.runtime.profile import get_profile_defaults
@@ -64,9 +65,32 @@ async def owned_project(session, workspace_id, project_id, allow_archived=False)
     return row
 
 
+async def owned_run_with_steps(session, workspace_id, run_id):
+    """Fetch `ProjectAnalysis` and its `AnalysisStep` rows in one atomic MVCC snapshot (G9)."""
+    stmt = (
+        select(ProjectAnalysis, AnalysisStep)
+        .outerjoin(
+            AnalysisStep,
+            (AnalysisStep.run_id == ProjectAnalysis.id)
+            & (AnalysisStep.workspace_id == ProjectAnalysis.workspace_id),
+        )
+        .where(ProjectAnalysis.id == run_id, ProjectAnalysis.workspace_id == workspace_id)
+        .order_by(AnalysisStep.id)
+        .execution_options(populate_existing=True)
+    )
+    rows = (await session.execute(stmt)).all()
+    if not rows:
+        raise HTTPException(404, localized_message("errors.analysis_job_not_found"))
+    return rows[0][0], [step for _, step in rows if step is not None]
+
+
 async def owned_run(session, workspace_id, run_id):
-    row = await session.scalar(select(ProjectAnalysis).where(ProjectAnalysis.id == run_id,
-        ProjectAnalysis.workspace_id == workspace_id).execution_options(populate_existing=True))
+    row = await session.scalar(
+        select(ProjectAnalysis).where(
+            ProjectAnalysis.id == run_id,
+            ProjectAnalysis.workspace_id == workspace_id,
+        )
+    )
     if row is None:
         raise HTTPException(404, localized_message("errors.analysis_job_not_found"))
     return row
@@ -96,9 +120,10 @@ def run_actions(status):
     return ["cancel"] if status in project_jobs.OPEN else []
 
 
-async def run_view(session, row, include_steps=False):
-    steps = (await session.scalars(select(AnalysisStep).where(AnalysisStep.run_id == row.id,
-        AnalysisStep.workspace_id == row.workspace_id).order_by(AnalysisStep.id))).all()
+async def run_view(session, row, include_steps=False, *, steps=None):
+    if steps is None:
+        steps = (await session.scalars(select(AnalysisStep).where(AnalysisStep.run_id == row.id,
+            AnalysisStep.workspace_id == row.workspace_id).order_by(AnalysisStep.id))).all()
     current_steps = [s for s in steps if s.status != 'SUPERSEDED']
     failed = next((s for s in current_steps if s.error_category and s.status != 'SUCCEEDED'), None)
     current = next((s for s in current_steps if s.status == 'RUNNING'), None) or failed or next((s for s in current_steps if s.status != 'SUCCEEDED'), None)
@@ -130,9 +155,35 @@ async def run_view(session, row, include_steps=False):
     return view
 
 
+async def latest_run_with_steps(session, project):
+    """Fetch the latest `ProjectAnalysis` for `project` and its steps in a single atomic statement (G9)."""
+    latest_id_sq = (
+        select(ProjectAnalysis.id)
+        .where(ProjectAnalysis.project_id == project.id, ProjectAnalysis.workspace_id == project.workspace_id)
+        .order_by(ProjectAnalysis.id.desc())
+        .limit(1)
+        .scalar_subquery()
+    )
+    stmt = (
+        select(ProjectAnalysis, AnalysisStep)
+        .outerjoin(
+            AnalysisStep,
+            (AnalysisStep.run_id == ProjectAnalysis.id)
+            & (AnalysisStep.workspace_id == ProjectAnalysis.workspace_id),
+        )
+        .where(ProjectAnalysis.id == latest_id_sq, ProjectAnalysis.workspace_id == project.workspace_id)
+        .order_by(AnalysisStep.id)
+        .execution_options(populate_existing=True)
+    )
+    rows = (await session.execute(stmt)).all()
+    if not rows:
+        return None, []
+    return rows[0][0], [step for _, step in rows if step is not None]
+
+
 async def latest_run(session, project):
-    return await session.scalar(select(ProjectAnalysis).where(ProjectAnalysis.project_id == project.id,
-        ProjectAnalysis.workspace_id == project.workspace_id).order_by(ProjectAnalysis.id.desc()).limit(1))
+    row, _steps = await latest_run_with_steps(session, project)
+    return row
 
 
 async def valid_report(session, project):
@@ -157,9 +208,9 @@ def report_summary(project, row):
         'coverage_status': row.coverage_status, 'freshness': freshness(project, row)}
 
 
-async def autopilot_view(session, project):
-    run = await latest_run(session, project)
-    task = await run_view(session, run) if run else None
+async def autopilot_view(session, project, *, latest_pair=None):
+    run, run_steps = latest_pair if latest_pair is not None else await latest_run_with_steps(session, project)
+    task = await run_view(session, run, steps=run_steps) if run else None
     report = await valid_report(session, project)
     pending = await session.scalar(select(func.count()).select_from(MemoryItem).where(
         MemoryItem.workspace_id == project.workspace_id, MemoryItem.mtype.in_(PROJECT_TYPES),
@@ -186,11 +237,13 @@ async def settings_view(session, workspace_id):
 
 @router.get('/project-autopilot/settings')
 async def get_settings(ws: Workspace = Depends(get_workspace), session: AsyncSession = Depends(get_session)):
+    require_pack_capability(ws, "repo_scan")
     return await settings_view(session, ws.id)
 
 
 @router.put('/project-autopilot/settings')
 async def put_settings(req: SettingsIn, ws: Workspace = Depends(get_workspace), session: AsyncSession = Depends(get_session)):
+    require_pack_capability(ws, "repo_scan")
     require_source_analysis()
     if req.enabled and not req.acknowledge_source_transfer:
         raise HTTPException(400, localized_message("errors.confirm_which_source_files_may_be_transferred_before_enabling"))
@@ -206,7 +259,8 @@ async def put_settings(req: SettingsIn, ws: Workspace = Depends(get_workspace), 
 
 @router.get('/analysis-runs/{run_id}')
 async def get_run(run_id: int, ws: Workspace = Depends(get_workspace), session: AsyncSession = Depends(get_session)):
-    return await run_view(session, await owned_run(session, ws.id, run_id), include_steps=True)
+    run, steps = await owned_run_with_steps(session, ws.id, run_id)
+    return await run_view(session, run, include_steps=True, steps=steps)
 
 
 @router.post('/analysis-runs/{run_id}/{action}')
@@ -223,13 +277,15 @@ async def control_run(run_id: int, action: Literal['pause','resume','cancel'], w
         run = await project_jobs.control_run(session, run_id, ws.id, action)
     except (LookupError, ValueError) as exc:
         raise HTTPException(409, str(exc)) from exc
-    return await run_view(session, run)
+    snap_run, snap_steps = await owned_run_with_steps(session, ws.id, run.id)
+    return await run_view(session, snap_run, steps=snap_steps)
 
 
 @router.post('/projects/{project_id}/ai-scan')
 @router.post('/projects/{project_id}/reanalyze')
 @router.post('/projects/{project_id}/check-updates')
 async def reanalyze(project_id: int, req: ReanalyzeIn | None = None, ws: Workspace = Depends(get_workspace), session: AsyncSession = Depends(get_session)):
+    require_pack_capability(ws, "repo_scan")
     project = await owned_project(session, ws.id, project_id)
     if project_kind(project) == 'manual':
         raise HTTPException(409, localized_message("errors.this_manual_project_has_no_repository_to_analyze_you"))
@@ -259,11 +315,24 @@ def normalized_report(report):
 @router.get('/projects/{project_id}/report')
 async def get_report(project_id: int, analysis_id: int | None = None, ws: Workspace = Depends(get_workspace), session: AsyncSession = Depends(get_session)):
     project = await owned_project(session, ws.id, project_id, allow_archived=True)
-    current = await latest_run(session, project)
-    row = await owned_run(session, ws.id, analysis_id) if analysis_id else await valid_report(session, project)
+    current, current_steps = await latest_run_with_steps(session, project)
+    if analysis_id is not None:
+        row = current if (current is not None and analysis_id == current.id) else await owned_run(session, ws.id, analysis_id)
+    else:
+        row = (
+            current
+            if (
+                current is not None
+                and project.latest_valid_analysis_id == current.id
+                and current.report_status == 'VALID'
+                and current.coverage_status == 'COMPLETE'
+                and current.report
+            )
+            else await valid_report(session, project)
+        )
     if row and row.project_id != project_id:
         raise HTTPException(404, localized_message("errors.this_analysis_belongs_to_a_different_project"))
-    summary = await autopilot_view(session, project)
+    summary = await autopilot_view(session, project, latest_pair=(current, current_steps))
     report = None
     if row and row.report:
         from app.api.v1.project_analysis import get_analysis
@@ -313,15 +382,17 @@ async def get_report(project_id: int, analysis_id: int | None = None, ws: Worksp
             }
     partial = None
     if current and current.coverage_status != 'COMPLETE':
-        modules = (await session.scalars(select(AnalysisStep).where(AnalysisStep.run_id == current.id,
-            AnalysisStep.workspace_id == ws.id, AnalysisStep.stage.in_(('module','reuse_module')), AnalysisStep.status == 'SUCCEEDED'))).all()
+        modules = [
+            s for s in current_steps
+            if s.stage in ('module', 'reuse_module') and s.status == 'SUCCEEDED'
+        ]
         if modules:
             language = saved_language((current.result_meta or {}).get('generation_language'))
             partial = {'summary': report_message('coverage.partial_preview', language),
                 'modules':[{'name':s.module_key, 'summary':'\n'.join(c.get('text','') for c in (s.output_json or {}).get('claims',[]))} for s in modules]}
     identity = {'id':project.id, 'name':project.name, 'owner':project.owner, 'repo':project.repo,
         'kind':project_kind(project), 'archived_at':project.archived_at.isoformat() if project.archived_at else None}
-    return {'project_id':project.id, 'project':identity, 'latest_run':await run_view(session,current) if current else None,
+    return {'project_id':project.id, 'project':identity, 'latest_run':summary['latest_run'],
         'report':report, 'partial_preview':partial, 'worker':summary['worker'], 'allowed_actions':summary['allowed_actions']}
 
 

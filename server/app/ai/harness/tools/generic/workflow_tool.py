@@ -18,7 +18,7 @@ from app.ai.harness.tools.generic.errors import (
     contains_raw_secret,
     persist_policy_proposal,
     resolve_harness_registry,
-    resolve_pack_contract,
+    resolve_pack_contract_for_session,
     summarize_value,
     teaching_error,
     write_config_audit_log,
@@ -92,7 +92,7 @@ async def run_workflow_tool(
             session_write_mode=effective_write_mode,
             settings_values={**dict(runtime.settings_values or {}), "session.write_mode": effective_write_mode},
         )
-    pack = resolve_pack_contract(ctx)
+    pack = await resolve_pack_contract_for_session(session, ctx, registry=reg)
     decision = PolicyEngine().decide(principal, runtime, pack, (wf, op), payload=dumped_params)
 
     if decision.kind == "deny":
@@ -149,7 +149,9 @@ async def run_workflow_tool(
     _non_err_false_ok = frozenset({"pending_approval", "queued", "deferred", "degraded_no_llm"})
     raw_ok = bool(res_dict.get("ok", True))
     raw_status = str(res_dict.get("status") or "").strip()
-    is_error = raw_status.lower() == "error" or (not raw_ok and raw_status.lower() not in _non_err_false_ok)
+    is_error = raw_status.lower() in ("error", "failed", "evaluation_failed") or (
+        not raw_ok and raw_status.lower() not in _non_err_false_ok
+    )
 
     audit_id: int | None = None
     if op.undo is not None and raw_ok and not is_error:

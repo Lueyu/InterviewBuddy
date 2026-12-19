@@ -52,7 +52,7 @@ class ExamStatusArgs(BaseModel):
 
 
 def _ws_id(ctx: Any) -> int:
-    return int(getattr(ctx, "workspace_id"))
+    return int(ctx.workspace_id)
 
 
 async def list_exams_res(session: AsyncSession, ctx: Any, filters: dict[str, Any] | None = None, **_kw: Any) -> list[dict[str, Any]]:

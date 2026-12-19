@@ -2,14 +2,11 @@
 from __future__ import annotations
 
 from app.platform.errors.types import (
-    _ACTION_BILLING,
     _ACTION_MODEL_SETTINGS,
     _ACTION_RETRY,
     _L,
     _PUBLIC_CONTACT_HINT,
-    ErrorActionSpec,
     ErrorSpec,
-    LocalizedText,
 )
 
 ERROR_CATALOG_B: dict[str, ErrorSpec] = {

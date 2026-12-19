@@ -12,7 +12,7 @@ import { setLocale } from "../src/i18n.ts";
 import { WorkspaceSessionProviderForTest } from "../src/interview/auth/AuthGate.tsx";
 import Library from "../src/interview/library/Library.tsx";
 import { OnboardingProvider } from "../src/interview/onboarding/OnboardingContext.tsx";
-import OnboardingWizard from "../src/interview/onboarding/OnboardingWizard.tsx";
+import { OnboardingWizard } from "../src/interview/onboarding/OnboardingWizard.tsx";
 import {
   clearLocalByokVault,
   encodeLocalByokHeader,
@@ -950,7 +950,7 @@ test("IB-23: README, README.en, getting-started, and docsContent align with capa
   }
 });
 
-test("IB-23: OnboardingWizard shows legacy consulting boundary notice and lets legacy workspaces switch to AI Engineering", async (t) => {
+test("IB-23: OnboardingWizard renders locked career badge and new-account link instead of removed legacy switch hack", async (t) => {
   setupBrowserEnv(t);
   globalThis.fetch = async (url) => {
     const p = String(url);
@@ -963,10 +963,31 @@ test("IB-23: OnboardingWizard shows legacy consulting boundary notice and lets l
           should_show_tour: false,
           show_checklist: true,
         },
+        pack_binding: {
+          pack_id: "management-consulting",
+          pack_name_zh: "管理咨询",
+          pack_name_en: "Management Consulting",
+          locked: true,
+          locked_at: "2026-12-19T10:00:00Z",
+          can_switch: false,
+          recommended_action: "register_new_account",
+          message_zh: "当前账号已绑定「管理咨询」方向；如需切换方向，建议新建账号。",
+          message_en: "This account is bound to Management Consulting. Create a new account to switch tracks.",
+        },
+        ui_capabilities: {
+          code_ide: false,
+          repo_scan: false,
+          docker_sandbox: false,
+          sandbox: false,
+          case_exhibit: true,
+          pptx_redaction: true,
+          voice_asr: true,
+          online_podcast: true,
+        },
         workspace: {
           id: 99,
-          slug: "legacy-mc",
-          name: "Legacy Consulting",
+          slug: "bound-mc",
+          name: "Consulting Workspace",
           pack_id: "management-consulting",
           industry_key: "management_consulting",
           target_role: "管理咨询顾问",
@@ -974,8 +995,8 @@ test("IB-23: OnboardingWizard shows legacy consulting boundary notice and lets l
           is_demo: false,
           has_existing_profile: true,
         },
-        llm: { configured: false, source: "none", preset_id: "deepseek", presets: [] },
-        checklist: { role_configured: true, model_ready: false, first_practice_done: false, material_or_competency_checked: false, completed_count: 1, total_count: 4 },
+        llm: { configured: true, source: "shared", preset_id: "deepseek", presets: [] },
+        checklist: { role_configured: true, model_ready: true, first_practice_done: false, material_or_competency_checked: false, completed_count: 2, total_count: 4 },
       });
     }
     return Response.json({});
@@ -990,16 +1011,11 @@ test("IB-23: OnboardingWizard shows legacy consulting boundary notice and lets l
   await flush();
   trackView(t, view);
 
-  // Step 1 -> Step 2
-  const cta1 = view.root.findAllByType("button").find((b) => String(b.props.className || "").includes("cp-ob-cta-btn"));
-  await act(async () => cta1.props.onClick());
-
-  assert.ok(view.root.findByProps({ "data-testid": "legacy-consulting-boundary-notice" }));
-  const switchBtn = view.root.findByProps({ "data-testid": "switch-legacy-to-ai-engineering-btn" });
-  await act(async () => switchBtn.props.onClick());
-
-  assert.equal(view.root.findByProps({ "data-testid": "cp-industry-tech_ai" }).props["aria-checked"], true);
   assert.equal(view.root.findAllByProps({ "data-testid": "legacy-consulting-boundary-notice" }).length, 0);
+  assert.equal(view.root.findAllByProps({ "data-testid": "switch-legacy-to-ai-engineering-btn" }).length, 0);
+  assert.ok(view.root.findByProps({ "data-testid": "cp-ob-pack-locked-badge" }));
+  const switchLink = view.root.findByProps({ "data-testid": "cp-ob-switch-account-link" });
+  assert.equal(switchLink.props.to, "/register?switch_track=1&pack=ai-engineering");
 });
 
 // ============================================================================

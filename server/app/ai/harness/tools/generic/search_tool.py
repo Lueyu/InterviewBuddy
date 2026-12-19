@@ -1,9 +1,11 @@
 """Generic hybrid knowledge search (`search_knowledge`) & SSRF-guarded external search (`web_search`)."""
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import os
+import time
 from typing import Any, Literal
 from urllib.parse import quote, urlsplit
 
@@ -205,16 +207,18 @@ def _configured_search_keys() -> dict[str, str]:
     return out
 
 
-async def _vet_origin(url: str, *, timeout: float = 4.0) -> str | None:
+async def _vet_origin(url: str, *, timeout: float = 4.0) -> tuple[str | None, str]:
     try:
         parts = urlsplit(url)
         origin_url = f"{parts.scheme}://{parts.netloc}"
         policy = ModelOutboundPolicy.deployment()
         endpoint = policy.endpoint(origin_url)
         await vetted_target(endpoint, policy, timeout=timeout)
-        return origin_url
-    except Exception:
-        return None
+        return origin_url, ""
+    except Exception as exc:
+        reason = getattr(exc, "reason_code", None)
+        detail = str(reason) if reason else sanitize_provider_error(f"{type(exc).__name__}: {exc}")
+        return None, detail or "outbound_policy_blocked"
 
 
 def _read_web_search_limits() -> tuple[int, int, int]:
@@ -246,21 +250,25 @@ async def _http_request_json(
             return True, resp.status_code, parsed, ""
         return False, resp.status_code, {}, extract_http_error_detail(resp)
 
-    if transport is not None:
-        try:
-            async with httpx.AsyncClient(transport=transport, timeout=timeout, follow_redirects=False) as client:
+    attempt_timeout = max(0.1, float(timeout))
+
+    async def _run_request() -> tuple[bool, int, dict[str, Any], str]:
+        if transport is not None:
+            async with httpx.AsyncClient(transport=transport, timeout=attempt_timeout, follow_redirects=False) as client:
                 resp = await (client.post(url, json=json_body, headers=headers) if method == "POST" else client.get(url, headers=headers))
                 return _parse_resp(resp)
-        except Exception as exc:
-            return False, 0, {}, sanitize_provider_error(f"{type(exc).__name__}: {exc}")
 
-    origin_url = await _vet_origin(url, timeout=min(4.0, timeout))
-    if origin_url is None:
-        return False, 0, {}, "outbound_policy_blocked"
-    try:
-        async with model_client(origin_url, timeout=timeout) as client:
+        origin_url, vet_err = await _vet_origin(url, timeout=min(4.0, attempt_timeout))
+        if origin_url is None:
+            return False, 0, {}, vet_err or "outbound_policy_blocked"
+        async with model_client(origin_url, timeout=attempt_timeout, allow_query=(method == "GET")) as client:
             resp = await (client.post(url, json=json_body, headers=headers) if method == "POST" else client.get(url, headers=headers))
             return _parse_resp(resp)
+
+    try:
+        return await asyncio.wait_for(_run_request(), timeout=attempt_timeout)
+    except asyncio.TimeoutError:
+        return False, 0, {}, "TimeoutError: provider_timeout"
     except Exception as exc:
         return False, 0, {}, sanitize_provider_error(f"{type(exc).__name__}: {exc}")
 
@@ -269,6 +277,7 @@ async def _search_github_repos(
     query: str,
     max_results: int,
     *,
+    timeout: float = 8.0,
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> tuple[bool, int, list[dict[str, Any]], str]:
     headers = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"}
@@ -276,7 +285,7 @@ async def _search_github_repos(
     if env_tok:
         headers["Authorization"] = f"Bearer {env_tok}"
     url = f"https://api.github.com/search/repositories?q={quote(query)}&per_page={max_results}"
-    ok, status, data, detail = await _http_request_json("GET", url, headers=headers, transport=transport)
+    ok, status, data, detail = await _http_request_json("GET", url, headers=headers, timeout=timeout, transport=transport)
     if not ok:
         return False, status, [], detail
     items = data.get("items") or []
@@ -375,12 +384,18 @@ async def web_search_tool(
         )
 
     failures: list[dict[str, Any]] = []
-    if "bocha" in keys:
+    wall_deadline = time.monotonic() + 34.0
+
+    def _next_timeout() -> float:
+        return max(0.0, min(8.0, wall_deadline - time.monotonic()))
+
+    if "bocha" in keys and _next_timeout() >= 0.5:
         ok, status, data, detail = await _http_request_json(
             "POST",
             "https://api.bochaai.com/v1/web-search",
             json_body={"query": args.query, "count": args.max_results, "summary": True},
             headers={"Authorization": f"Bearer {keys['bocha']}", "Content-Type": "application/json"},
+            timeout=_next_timeout(),
             transport=transport,
         )
         if ok and data.get("code") not in (None, 200, "200", 0, "0"):
@@ -401,12 +416,13 @@ async def web_search_tool(
         logger.warning("web_search_provider_failed provider=bocha status=%s detail=%s", status, detail)
         failures.append({"provider": "bocha", "http_status": status, "detail": detail})
 
-    if "tavily" in keys:
+    if "tavily" in keys and _next_timeout() >= 0.5:
         ok, status, data, detail = await _http_request_json(
             "POST",
             "https://api.tavily.com/search",
             json_body={"api_key": keys["tavily"], "query": args.query, "max_results": args.max_results, "search_depth": "basic"},
             headers={"Content-Type": "application/json"},
+            timeout=_next_timeout(),
             transport=transport,
         )
         if ok:
@@ -419,11 +435,12 @@ async def web_search_tool(
         logger.warning("web_search_provider_failed provider=tavily status=%s detail=%s", status, detail)
         failures.append({"provider": "tavily", "http_status": status, "detail": detail})
 
-    if "brave" in keys:
+    if "brave" in keys and _next_timeout() >= 0.5:
         ok, status, data, detail = await _http_request_json(
             "GET",
             f"https://api.search.brave.com/res/v1/web/search?q={quote(args.query)}&count={args.max_results}",
             headers={"Accept": "application/json", "X-Subscription-Token": keys["brave"]},
+            timeout=_next_timeout(),
             transport=transport,
         )
         if ok:
@@ -436,11 +453,12 @@ async def web_search_tool(
         logger.warning("web_search_provider_failed provider=brave status=%s detail=%s", status, detail)
         failures.append({"provider": "brave", "http_status": status, "detail": detail})
 
-    if "searxng" in keys:
+    if "searxng" in keys and _next_timeout() >= 0.5:
         ok, status, data, detail = await _http_request_json(
             "GET",
             f"{keys['searxng']}/search?q={quote(args.query)}&format=json",
             headers={"Accept": "application/json"},
+            timeout=_next_timeout(),
             transport=transport,
         )
         if ok:
@@ -514,4 +532,5 @@ WEB_SEARCH_SPEC = AgentToolSpec(
     args_model=WebSearchArgs,
     side_effect_level="READ_ONLY",
     handler=web_search_tool,
+    timeout_seconds=40.0,
 )

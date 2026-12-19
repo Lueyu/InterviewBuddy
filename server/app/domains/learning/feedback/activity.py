@@ -19,7 +19,6 @@ from app.models.learning_feedback import LearningActivity, LearningGoal, Learnin
 from app.platform.i18n.core import message as localized_message
 from app.domains.assessment.versions import digest, question_snapshot
 
-from app.ai.telemetry.tracing import emit_event
 
 POLICY_VERSION = 'learning-feedback-v1'
 VERIFICATION = {'understanding':'UNVERIFIED', 'practice':'NOT_SUBMITTED',

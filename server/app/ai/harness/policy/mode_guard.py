@@ -187,10 +187,10 @@ async def read_live_session_write_state(
     )
     if row is None or not isinstance(row.context, Mapping):
         return "normal", 0
-    raw_mode = row.context.get("write_mode") or row.context.get("session_write_mode") or "normal"
+    eff_mode = strictest_write_mode(row.context.get("write_mode"), row.context.get("session_write_mode"))
     raw_ver = row.context.get(SESSION_WRITE_MODE_VERSION_KEY)
     version = int(raw_ver) if isinstance(raw_ver, int) and not isinstance(raw_ver, bool) and raw_ver >= 0 else 0
-    return normalize_write_mode(raw_mode), version
+    return eff_mode, version
 
 
 async def verify_and_consume_write_mode_relaxation(
@@ -203,7 +203,7 @@ async def verify_and_consume_write_mode_relaxation(
     now: datetime | None = None,
 ) -> tuple[int, str, list[str]]:
     """Verify a pending, bound, unexpired, unused HITL ToolInvocation before relaxing readonly mode."""
-    ws_id = int(getattr(ctx, "workspace_id"))
+    ws_id = int(ctx.workspace_id)
     sid = getattr(ctx, "session_id", None)
     sid_int = int(sid) if sid is not None else None
     channel = str(getattr(ctx, "channel", "") or "")
@@ -290,7 +290,7 @@ async def apply_guarded_session_write_mode(
     now: datetime | None = None,
 ) -> dict[str, Any]:
     """Commit immediate tightening to readonly or verified single-use HITL relaxation to normal."""
-    ws_id = int(getattr(ctx, "workspace_id"))
+    ws_id = int(ctx.workspace_id)
     sid = getattr(ctx, "session_id", None)
     if sid is None:
         raise ValueError("当前操作需要绑定会话（session_id）。")
@@ -302,7 +302,8 @@ async def apply_guarded_session_write_mode(
     if srow is None:
         raise ValueError(f"会话 #{sid} 不存在或不属于当前工作区。")
     sess_ctx = dict(srow.context or {}) if isinstance(srow.context, Mapping) else {}
-    prev = normalize_write_mode(sess_ctx.get("write_mode") or sess_ctx.get("session_write_mode") or "normal")
+    prev = strictest_write_mode(sess_ctx.get("write_mode"), sess_ctx.get("session_write_mode"))
+    sess_ctx.pop("session_write_mode", None)
     norm = "normal" if value is None else str(value).strip().lower()
     if norm not in ("normal", "readonly"):
         raise ValueError("session.write_mode 仅支持 'normal' 或 'readonly'。")

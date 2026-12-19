@@ -461,7 +461,12 @@ async def test_code_bridge_empty_file_tree_sample_never_short_circuits_and_route
 
         ro_v1 = await run_readonly_command_tool(
             db_session,
-            AgentToolContext(workspace_id=test_workspace.id, paired_devices=("602",), online_devices=("602",)),
+            AgentToolContext(
+                workspace_id=test_workspace.id,
+                paired_devices=("602",),
+                online_devices=("602",),
+                device_capabilities=frozenset({"readonly_exec"}),
+            ),
             RunReadonlyCommandArgs(repo="empty-shell-alias", argv=["git", "log", "-n", "1"]),
         )
         assert ro_v1["ok"] is False and ro_v1["error_code"] == "DAEMON_UPGRADE_REQUIRED"

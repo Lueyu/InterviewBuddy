@@ -2,20 +2,15 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime, timedelta, timezone
 import json
 import time
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from typing import Any
 from uuid import uuid4
 
-from fastapi import FastAPI, HTTPException
 import httpx
-from mcp.shared.memory import create_connected_server_and_client_session
 import pytest
-from sqlalchemy import select
-from sqlalchemy.ext.asyncio import async_sessionmaker
-
 from app.ai.harness.contracts.specs import PackContract, PolicyPrincipal, RuntimeCapabilities
 from app.ai.harness.loop import BoundedReActBudget, ReActStepRecord, run_bounded_react_loop
 from app.ai.harness.mcp import ALL_MCP_SCOPES, create_harness_mcp_server
@@ -46,7 +41,7 @@ from app.api.v1 import mcp_http
 from app.api.v1.voice_mock import router as voice_mock_router
 from app.db import get_session
 from app.domains.study import voice_mock_workflow as vmw
-from app.domains.study.chat.visual_dedup import assemble_study_blocks_and_prose
+from app.domains.study.chat.ports import assemble_study_blocks_and_prose
 from app.domains.study.coach_contract import (
     MAX_AUTO_RETAKE_CARDS_PER_SESSION,
     load_twin_session_pins,
@@ -57,6 +52,10 @@ from app.domains.study.coach_contract import (
 from app.domains.study.plugin import run_guarded_voice_mock_action
 from app.models import AuthAccount, Exam, Project, StudyMessage, StudySession, ToolInvocation, User, Workspace
 from app.platform.runtime import profile as profile_mod
+from fastapi import FastAPI, HTTPException
+from mcp.shared.memory import create_connected_server_and_client_session
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import async_sessionmaker
 
 
 def _uid(prefix: str) -> str:
@@ -471,7 +470,10 @@ async def test_ib14_tool1_consumes_deadline_tool2_never_starts_and_in_flight_mar
 async def test_ib14_mid_batch_cancellation_stops_tool2_and_stream_attempt_respects_deadline(
     db_session, test_workspace
 ) -> None:
-    from app.domains.study.chat.streaming import run_stream_attempt
+    from app.ai.harness.loop import run_stream_attempt
+    from app.domains.study import chat as study_chat_pkg
+    from app.domains.study.chat.channels import STREAM_LIVE_PUSH_SECONDS
+    from app.domains.study.chat.ports import StudyTurnRuntimePorts
 
     factory = async_sessionmaker(db_session.bind, expire_on_commit=False, autoflush=False)
     ctx = AgentToolContext(workspace_id=test_workspace.id, channel="web")
@@ -531,6 +533,8 @@ async def test_ib14_mid_batch_cancellation_stops_tool2_and_stream_attempt_respec
         [{"role": "user", "content": "hi"}], 256, {}, 10.0, 5.0,
         turn={"row": SimpleNamespace(workspace_id=test_workspace.id, id=1, context={}), "submitted_at": time.monotonic()},
         artifact=None, message_id=1, attempt=1, trace={"latency": {}}, save=_noop_save,
+        ports=StudyTurnRuntimePorts(study_chat_pkg),
+        live_push_interval_seconds=STREAM_LIVE_PUSH_SECONDS,
         outer_deadline=time.monotonic() - 0.5,
     )
     assert res.ok is False and (res.error or {}).get("kind") == "timeout"
@@ -845,8 +849,10 @@ async def test_ib27_mcp_default_context_fails_closed_no_typeerror_and_scopes_nar
     # Legacy propose-only token (without mcp:read) narrows to empty scope -> denied on list_resources
     ctx_propose_only = AgentToolContext(workspace_id=ws1.id, channel="mcp", mcp_scopes=frozenset({"mcp:propose"}))
     harness_narrow = create_harness_mcp_server(context=ctx_propose_only, session=db_session)
+    from mcp.shared.exceptions import McpError
+
     async with create_connected_server_and_client_session(harness_narrow) as c_narrow:
-        with pytest.raises(Exception):
+        with pytest.raises(McpError):
             await c_narrow.list_resources()
 
     # Evidence server denies cross-workspace project_id
@@ -1021,8 +1027,9 @@ async def test_ib28_auto_card_count_only_after_persistence_and_idempotent_on_rep
 async def test_ib28_orchestrator_skips_count_when_completed_save_fails(
     db_session, test_workspace, monkeypatch
 ) -> None:
+    from app.ai.harness.loop import run_turn
     from app.domains.study import chat as study_chat_pkg
-    from app.domains.study.chat import orchestrator as orch_mod
+    from app.domains.study.chat.ports import StudyTurnRuntimePorts, build_study_turn_hooks
     from app.domains.study.routing_policy import TutoringProfile, tutoring_intent
 
     sess = StudySession(workspace_id=test_workspace.id, title="IB28 Orch Fail", context={"coach_feedback": "on"})
@@ -1059,8 +1066,6 @@ async def test_ib28_orchestrator_skips_count_when_completed_save_fails(
         return {"effective_max_output_tokens": 1024, "override_active": False}
 
     monkeypatch.setattr(study_chat_pkg, "resolve_turn_llm_config", _fake_resolve_cfg)
-    monkeypatch.setattr(orch_mod, "tutoring_profiles", lambda *_a, **_kw: ([fake_profile], {}))
-    monkeypatch.setattr(orch_mod, "resolve_turn_tool_gating", lambda *_a, **_kw: (False, False, False))
 
     retake_block = {
         "id": "b1",
@@ -1104,8 +1109,12 @@ async def test_ib28_orchestrator_skips_count_when_completed_save_fails(
         )
         return dummy_outcome, [dict(retake_block)], [], [], "这里可以压缩表述。"
 
-    monkeypatch.setattr(orch_mod, "run_stream_attempt", _fake_stream_attempt)
-    monkeypatch.setattr(orch_mod, "execute_study_react_turn", _fake_react_turn)
+    hooks = build_study_turn_hooks(
+        tutoring_profiles_fn=lambda *_a, **_kw: ([fake_profile], {}),
+        resolve_turn_tool_gating_fn=lambda *_a, **_kw: (False, False, False),
+        run_stream_attempt_fn=_fake_stream_attempt,
+        execute_react_turn_fn=_fake_react_turn,
+    )
     monkeypatch.setattr(
         "app.domains.study.chat.turn_model_config.resolve_turn_runtime_prefs",
         _fake_rt_prefs,
@@ -1158,7 +1167,17 @@ async def test_ib28_orchestrator_skips_count_when_completed_save_fails(
         return None
 
     with pytest.raises(RuntimeError, match="simulated DB commit failure"):
-        await orch_mod._generate(turn, settings, time.monotonic() + 30.0, trace, _failing_save, _noop_fail, "zh-CN")
+        await run_turn(
+            turn,
+            settings,
+            time.monotonic() + 30.0,
+            trace,
+            _failing_save,
+            _noop_fail,
+            "zh-CN",
+            ports=StudyTurnRuntimePorts(study_chat_pkg),
+            hooks=hooks,
+        )
 
     # Persistence failed -> auto_retake_cards_count MUST stay 0 and no stale *_next counter set!
     assert "auto_retake_cards_count_next" not in turn
@@ -1175,7 +1194,17 @@ async def test_ib28_orchestrator_skips_count_when_completed_save_fails(
                 m_row.content = str(values.get("content") or "")
                 await s_commit.commit()
 
-    await orch_mod._generate(turn, settings, time.monotonic() + 30.0, trace, _succeeding_save, _noop_fail, "zh-CN")
+    await run_turn(
+        turn,
+        settings,
+        time.monotonic() + 30.0,
+        trace,
+        _succeeding_save,
+        _noop_fail,
+        "zh-CN",
+        ports=StudyTurnRuntimePorts(study_chat_pkg),
+        hooks=hooks,
+    )
     await db_session.refresh(sess)
     assert int((sess.context or {}).get("auto_retake_cards_count") or 0) == 1
     assert turn["auto_retake_cards_count"] == 1

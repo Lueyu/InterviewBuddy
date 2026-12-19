@@ -206,8 +206,8 @@ def evaluate_mock_turn_signals(
     needs_star_depth = step_index == 4 and (not depth_ok or not tradeoff_ok)
     has_unmet_gap = is_stuck or is_clarifying or needs_depth or needs_star_depth
 
-    # Branch 3: Targeted follow-up probe within bounded budget
-    if (needs_depth or needs_star_depth) and followup_count < max_followups:
+    # Branch 3: Targeted follow-up probe within bounded budget (never trap exhausted clarify/stuck turns)
+    if not is_stuck and not is_clarifying and (needs_depth or needs_star_depth) and followup_count < max_followups:
         next_fu = followup_count + 1
         hint_angle = (sem.missing_angle_hint or "").strip()
         missing_desc_zh = hint_angle or ("核心方法与关键执行机制" if not depth_ok else "关键取舍、成本代价与边界风险")

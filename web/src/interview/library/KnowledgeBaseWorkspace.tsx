@@ -10,6 +10,7 @@ import {
 import { useWorkspaceSession } from '../../components/WorkspaceLogin';
 import { ConfirmDialog } from '../kit/MotionFeedback';
 import { UnifiedProse } from '../kit/UnifiedProse';
+import { usePackCapabilities } from '../packCapabilities';
 import DeveloperRagDrawer from './DeveloperRagDrawer';
 import { ButtonLink, chatLink, reveal } from './ui';
 import './knowledge.css';
@@ -40,6 +41,8 @@ function friendlyStatus(doc: KnowledgeDocumentItem): { label: string; cls: strin
 
 export default function KnowledgeBaseWorkspace() {
   const { isDeveloper } = useWorkspaceSession();
+  const caps = usePackCapabilities();
+  const canRepoScan = caps.canRepoScan;
   const [searchParams, setSearchParams] = useSearchParams();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -86,11 +89,15 @@ export default function KnowledgeBaseWorkspace() {
     }
   }, [query]);
 
+  const invalidateList = useCallback(() => {
+    listVersion.current += 1;
+  }, []);
+
   useEffect(() => {
     currentQuery.current = query;
     void loadList();
-    return () => { listVersion.current++; };
-  }, [loadList, query]);
+    return invalidateList;
+  }, [loadList, query, invalidateList]);
 
   // Auto-poll while any document is actively parsing or indexing
   const hasInFlight = docs.some((d) =>
@@ -203,9 +210,11 @@ export default function KnowledgeBaseWorkspace() {
       />
       <div className="cp-kb-head-row">
         <div>
-          <h2 className="cp-kb-heading">多格式参考资料库</h2>
+          <h2 className="cp-kb-heading">{canRepoScan ? '多格式参考资料库' : '商业参考资料库'}</h2>
           <p className="cp-kb-subtitle">
-            上传可分享的学习资料，处理完成后可在对话中查证原文。请勿上传私有源码或密钥。
+            {canRepoScan
+              ? '上传可分享的学习资料，处理完成后可在对话中查证原文。请勿上传私有源码或密钥。'
+              : '上传行业报告、PPT、财务表格或公开案例，处理完成后可在对话与案例模拟中引用。请勿上传涉密客户信息。'}
           </p>
         </div>
         <input
@@ -246,7 +255,11 @@ export default function KnowledgeBaseWorkspace() {
           type="file"
           multiple
           hidden
-          accept=".pdf,.pptx,.docx,.xlsx,.xls,.csv,.tsv,.md,.markdown,.txt,.html,.htm,.epub,.ipynb,.py,.ts,.tsx,.js,.go,.java,.rs,.sql,.json,.yaml,.yml,.png,.jpg,.jpeg,.webp,.zip"
+          accept={
+            canRepoScan
+              ? '.pdf,.pptx,.docx,.xlsx,.xls,.csv,.tsv,.md,.markdown,.txt,.html,.htm,.epub,.ipynb,.py,.ts,.tsx,.js,.go,.java,.rs,.sql,.json,.yaml,.yml,.png,.jpg,.jpeg,.webp,.zip'
+              : '.pdf,.pptx,.docx,.xlsx,.xls,.csv,.tsv,.md,.markdown,.txt,.html,.htm,.png,.jpg,.jpeg,.webp'
+          }
           onChange={(e) => void handleFiles(e.target.files)}
         />
         <span className="cp-kb-dropzone-icon" aria-hidden="true">
@@ -257,7 +270,10 @@ export default function KnowledgeBaseWorkspace() {
         </p>
         <p className="cp-kb-dropzone-sub">自动保留章节标题、跨页数据表格与幻灯片演讲者备注</p>
         <div className="cp-kb-format-pills" aria-hidden="true">
-          {['PDF', 'PPTX', 'DOCX', 'XLSX / CSV', 'Markdown / HTML', 'EPUB / Notebook', '源码文件', '图片扫描件', 'ZIP'].map((fmt) => (
+          {(canRepoScan
+            ? ['PDF', 'PPTX', 'DOCX', 'XLSX / CSV', 'Markdown / HTML', 'EPUB / Notebook', '源码文件', '图片扫描件', 'ZIP']
+            : ['PDF', 'PPTX', 'DOCX', 'XLSX / CSV', 'Markdown / HTML', '图片扫描件']
+          ).map((fmt) => (
             <span key={fmt} className="cp-kb-format-pill">
               {fmt}
             </span>

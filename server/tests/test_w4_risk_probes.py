@@ -1,8 +1,7 @@
 """Executable R01/R03/R04/R06/R07 production risk probes against real isolated PostgreSQL."""
 from __future__ import annotations
 
-import asyncio
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
@@ -14,7 +13,6 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 import asyncpg
-from cryptography.fernet import Fernet
 from httpx import ASGITransport, AsyncClient
 import pytest
 from sqlalchemy import delete, select, text
@@ -27,7 +25,6 @@ from app.ai.harness.context.untrusted_envelope import (
     source_json,
     source_review,
 )
-from app.ai.llm import adapter as llm_mod
 from app.ai.llm import billing as billing_mod
 from app.ai.llm.billing import BillingScope, BudgetPolicyError, cost_with_cache, money
 from app.ai.rag.providers.registry import (
@@ -358,7 +355,6 @@ async def test_r04_pg_dump_restore_recovery_quarantine_and_fail_closed(
         dump_res = runner("pg_dump", ["-Fc", "-d", source_db])
         if dump_res.returncode != 0:
             pytest.skip(f"Matching pg_dump unavailable for test instance: {dump_res.stderr.decode(errors='replace')}")
-        t_dump = time.perf_counter()
 
         await admin_conn.execute(f'CREATE DATABASE "{restored_db}" TEMPLATE template0')
         rest_res = runner("pg_restore", ["--no-owner", "--no-privileges", "-d", restored_db], stdin_bytes=dump_res.stdout)

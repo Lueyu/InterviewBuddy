@@ -1,21 +1,30 @@
 """Pure local-first checkpointable project stage DAG engine for codekit."""
 from __future__ import annotations
 
-from codekit.autopilot import chunking, claim_registry, i18n, prompts, sources, stage_splits
-from codekit.autopilot.model_client import (
+from codekit.autopilot import (
+    chunking,
+    claim_registry,
+    i18n,
+    prompts,
+    sources,
+    stage_splits,
+)
+from codekit.autopilot.adapter import (
     AgentAdapter,
     BillingScope,
     BudgetPolicyError,
     LLMCallResult,
     OutboundPolicyError,
+    prompt_messages,
+)
+from codekit.autopilot.artifact_reuse import (
     _apply_claim_reviews,
-    _ask,
     _impact_input,
     _reusable_module,
     _split_source,
     _validate_refs,
-    prompt_messages,
 )
+from codekit.autopilot.model_client import _ask
 from codekit.autopilot.prompts import PROMPT_BUNDLE_VERSION, system_prompt
 from codekit.autopilot.runner import _module_fingerprint, execute_stage
 from codekit.autopilot.schemas import (
@@ -58,6 +67,12 @@ def plan_steps(context: dict, artifacts: dict[str, dict]) -> list[dict]:
 
 
 __all__ = [
+    "MODEL_STAGES",
+    "PIPELINE_VERSION",
+    "PROMPT_BUNDLE_VERSION",
+    "SAFETY_POLICY_VERSION",
+    "SCHEMA_VERSION",
+    "SECTIONS",
     "AgentAdapter",
     "BillingScope",
     "BudgetPolicyError",
@@ -70,19 +85,13 @@ __all__ = [
     "ImpactResponse",
     "Issue",
     "LLMCallResult",
-    "MODEL_STAGES",
     "ModulePlan",
     "ModuleResponse",
     "OutboundPolicyError",
-    "PIPELINE_VERSION",
-    "PROMPT_BUNDLE_VERSION",
     "PathReason",
     "PlanResponse",
     "Ref",
     "RuntimeContext",
-    "SAFETY_POLICY_VERSION",
-    "SCHEMA_VERSION",
-    "SECTIONS",
     "SectionResponse",
     "StageError",
     "Strict",

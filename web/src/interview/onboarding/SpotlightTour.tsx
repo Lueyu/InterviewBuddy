@@ -4,6 +4,7 @@ import { useIsMobile } from '../mobile/useMobileViewport';
 import { useDialogFocusTrap } from '../kit/useDialogFocusTrap';
 import { Keycap } from '../kit/TactileControls';
 import { useOnboarding } from './OnboardingContext';
+import { usePackCapabilities } from '../packCapabilities';
 
 interface TourStepDef {
   id: string;
@@ -77,6 +78,7 @@ interface RectBox {
 export default function SpotlightTour() {
   const isMobileViewport = useIsMobile();
   const english = useLocale() === 'en';
+  const caps = usePackCapabilities();
   const text = (zh: string, en: string) => (english ? en : zh);
   const { tourOpen, completeTour, skipTour, closeTourForVisit } = useOnboarding();
   const [index, setIndex] = useState(0);
@@ -128,15 +130,27 @@ export default function SpotlightTour() {
       const left = Math.max(6, box.left - pad);
       const right = Math.min(vw - 6, box.right + pad);
       const bottom = Math.min(vh - 6, box.bottom + pad);
-      setRect({
+      const nextRect: RectBox = {
         top,
         left,
         width: Math.max(0, right - left),
         height: Math.max(0, bottom - top),
-      });
+      };
+      setRect((prev) =>
+        prev
+        && Math.abs(prev.top - nextRect.top) < 1
+        && Math.abs(prev.left - nextRect.left) < 1
+        && Math.abs(prev.width - nextRect.width) < 1
+        && Math.abs(prev.height - nextRect.height) < 1
+          ? prev
+          : nextRect,
+      );
       if (popoverRef.current) {
         const ph = popoverRef.current.getBoundingClientRect().height;
-        if (ph > 80) setMeasuredPopHeight(Math.ceil(ph));
+        if (ph > 80) {
+          const nextPh = Math.ceil(ph);
+          setMeasuredPopHeight((prev) => (prev === nextPh ? prev : nextPh));
+        }
       }
     },
     [tourOpen, current, isMobileViewport],
@@ -145,21 +159,49 @@ export default function SpotlightTour() {
   useLayoutEffect(() => {
     if (!tourOpen) return;
     measure(true);
+    let rafId = 0;
+    const scheduleMeasure = () => {
+      if (rafId) return;
+      rafId = window.requestAnimationFrame(() => {
+        rafId = 0;
+        measure(false);
+      });
+    };
     const timer = window.setTimeout(() => measure(false), 120);
+    const settleTimer = window.setTimeout(() => measure(false), 360);
     const onViewport = () => measure(false);
     window.addEventListener('resize', onViewport);
     window.addEventListener('scroll', onViewport, true);
     const vv = window.visualViewport;
     vv?.addEventListener('resize', onViewport);
     vv?.addEventListener('scroll', onViewport);
+    const sel = isMobileViewport && current.mobileSelector ? current.mobileSelector : current.selector;
+    const targetEl = document.querySelector<HTMLElement>(sel) ?? document.querySelector<HTMLElement>(current.selector);
+    let ro: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(scheduleMeasure);
+      if (targetEl) ro.observe(targetEl);
+      if (targetEl?.parentElement) ro.observe(targetEl.parentElement);
+      ro.observe(document.body);
+    }
+    let mo: MutationObserver | null = null;
+    if (typeof MutationObserver !== 'undefined') {
+      const root = document.querySelector('main') ?? document.body;
+      mo = new MutationObserver(scheduleMeasure);
+      mo.observe(root, { attributes: true, childList: true, subtree: true });
+    }
     return () => {
+      if (rafId) window.cancelAnimationFrame(rafId);
       window.clearTimeout(timer);
+      window.clearTimeout(settleTimer);
       window.removeEventListener('resize', onViewport);
       window.removeEventListener('scroll', onViewport, true);
       vv?.removeEventListener('resize', onViewport);
       vv?.removeEventListener('scroll', onViewport);
+      ro?.disconnect();
+      mo?.disconnect();
     };
-  }, [tourOpen, index, measure]);
+  }, [tourOpen, index, measure, current, isMobileViewport]);
 
   const finish = useCallback(async (save: () => Promise<void>) => {
     if (pending.current) return;
@@ -294,7 +336,14 @@ export default function SpotlightTour() {
         </div>
 
         <h3 id="cp-tour-title">{text(current.titleZh, current.titleEn)}</h3>
-        <p>{text(current.bodyZh, current.bodyEn)}</p>
+        <p>
+          {current.id === 'composer' && caps.isConsulting
+            ? text(
+                '在输入框里写下商业案例题目或粘贴简历/背景材料。输入 / 可以选择练习方式。',
+                'Write a business case prompt or paste your resume/background notes. Type / for practice options.',
+              )
+            : text(current.bodyZh, current.bodyEn)}
+        </p>
 
         {saving && <span role="status">{text('正在保存导览进度…', 'Saving tour progress…')}</span>}
         {saveFailed && (

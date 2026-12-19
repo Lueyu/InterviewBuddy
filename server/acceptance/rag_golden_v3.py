@@ -25,7 +25,6 @@ import time
 from typing import Any
 from uuid import uuid4
 
-import numpy as np
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
@@ -493,19 +492,15 @@ async def run_golden_v3_matrix(
         print(f"[golden-v3] tier={tier['tier_id']} reembedded in {reembed_s}s", flush=True)
 
         # Verify embedding_model vector-space isolation: querying with wrong model_id returns 0 dense hits
-        wrong_embedder = OpenAICompatibleEmbeddingProvider(
-            base_url=SILICONFLOW_BASE_URL,
-            api_key=api_key,
-            model_id="wrong-space-probe-model",
-            dim=tier["embed_dim"],
-        )
         # Monkey-free check using a deterministic unit vector directly via retrieve_knowledge_v2
+        _tier_dim = int(tier["embed_dim"])
+
         class _WrongModelProbe:
             model_id = "wrong-space-probe-model"
-            dim = tier["embed_dim"]
+            dim = _tier_dim
 
-            async def embed_query(self, _text: str):
-                return [1.0] + [0.0] * (tier["embed_dim"] - 1)
+            async def embed_query(self, _text: str, *, dim: int = _tier_dim):
+                return [1.0] + [0.0] * (dim - 1)
 
         with using_rag_providers(embedder=_WrongModelProbe(), reranker=_UnavailableProvider()):
             iso_out = await retrieve_knowledge_v2(

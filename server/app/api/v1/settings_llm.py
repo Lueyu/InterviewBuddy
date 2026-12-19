@@ -10,7 +10,15 @@ from pydantic import BaseModel
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.ai.llm.adapter import adapter, get_llm_config, set_llm_config_cache
+from app.ai.llm.adapter import (
+    LLM_CONNECTIVITY_SETTING_KEY,
+    adapter,
+    clear_llm_connectivity_cache,
+    get_llm_config,
+    llm_config_fingerprint,
+    record_llm_connectivity_result,
+    set_llm_config_cache,
+)
 from app.ai.llm.billing import BILLING_SETTING_KEY, BillingOverride, BillingScope, money
 from app.ai.llm.endpoint_config import endpoint, resolve_llm_config
 from app.ai.llm.presets import detect_preset_id, normalize_base_url, serialize_presets
@@ -319,8 +327,11 @@ async def update_llm(
 @router.delete("/settings/llm", dependencies=[Depends(require_local_owner)])
 async def reset_llm(session: AsyncSession = Depends(get_session)):
     """清除 DB 覆盖（含计费自定义覆盖）, 回落到 env 默认配置。"""
-    await session.execute(delete(AppSetting).where(AppSetting.key.in_(["llm", BILLING_SETTING_KEY])))
+    await session.execute(
+        delete(AppSetting).where(AppSetting.key.in_(["llm", BILLING_SETTING_KEY, LLM_CONNECTIVITY_SETTING_KEY]))
+    )
     await session.commit()
+    clear_llm_connectivity_cache()
     _parent_attr("set_llm_config_cache", set_llm_config_cache)(None)
     return {"reset": True}
 
@@ -386,6 +397,10 @@ async def test_llm(
         **complete_kwargs,
     )
     latency_ms = int((time.monotonic() - t0) * 1000)
+    matches_saved_global = bool(
+        llm_config_fingerprint(cfgv, scope="global")
+        and llm_config_fingerprint(cfgv, scope="global") == llm_config_fingerprint(current, scope="global")
+    )
     if not result.ok:
         err_code, err_ctx, err_retry = classify_llm_error(
             result.error,
@@ -400,6 +415,16 @@ async def test_llm(
             retry_after=err_retry,
             request_id=req_id,
         )
+        if matches_saved_global:
+            await record_llm_connectivity_result(
+                cfgv,
+                ok=False,
+                scope="global",
+                persist_db=True,
+                latency_ms=latency_ms,
+                error_code=err_code,
+                session=session if isinstance(session, AsyncSession) else None,
+            )
         return {
             "ok": False,
             "saved": False,
@@ -424,6 +449,16 @@ async def test_llm(
                 await persist_fn(own_session, conn_data=save_fields, billing_in=None)
         saved = True
         config_payload = await _parent_attr("_llm_payload", _llm_payload)()
+
+    if saved or matches_saved_global:
+        await record_llm_connectivity_result(
+            cfgv,
+            ok=True,
+            scope="global",
+            persist_db=True,
+            latency_ms=latency_ms,
+            session=session if isinstance(session, AsyncSession) else None,
+        )
 
     response_data: dict = {
         "ok": True,

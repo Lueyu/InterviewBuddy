@@ -12,7 +12,9 @@ from sqlalchemy import Text, cast, func, or_, select
 
 from app.ai.llm.adapter import prompt_messages
 from app.ai.llm.billing import BillingScope
+from app.ai.packs import industry_key_for_pack, pack_allows_capability, resolve_pack_id_for_workspace
 from app.domains.assessment.exams.schemas import (
+    CODE_IDE_ONLY_FORMATS,
     InterviewExamConfig,
     LiveExamPaperSchema,
     QuestionFormat,
@@ -29,7 +31,7 @@ from app.domains.assessment.versions import question_snapshot
 from app.domains.bank.experienced_pack import owned_question_clause
 from app.domains.bank.practice import bank_list_question_clause, is_private_library_question
 from app.domains.learning.exposure import exposed_families
-from app.models import Exam, ExamQuestion, ImportSession, Question, Skill
+from app.models import Exam, ExamQuestion, ImportSession, Question, Skill, Workspace
 from app.platform.i18n.generation import with_output_language
 
 
@@ -84,6 +86,9 @@ async def fill_missing_live_questions_from_bank(
         )
         excluded_ids.update(prior)
 
+    ws_row = await session.get(Workspace, workspace_id)
+    allow_code_ide = True if ws_row is None else pack_allows_capability(ws_row, "code_ide")
+
     used_titles = set(exclude_titles_norm or set())
     used_families: set[int] = set()
     chosen: list[Question] = []
@@ -100,7 +105,9 @@ async def fill_missing_live_questions_from_bank(
             if total_needed <= 0:
                 break
             fmt = canonical_format(answer_format(q))
-            if fmt == "code" and not q.rubric:
+            if not allow_code_ide and fmt in CODE_IDE_ONLY_FORMATS:
+                continue
+            if fmt in ("code", "case_proposal") and not q.rubric:
                 continue
             if match_exact_format and needed.get(fmt, 0) <= 0:
                 continue
@@ -203,7 +210,6 @@ async def generate_ai_live_paper(
         )
 
     from app.domains.bank.taxonomy import ensure_workspace_skills, get_industry_meta, seniority_label
-    from app.models import Workspace
 
     mix = config.target_mix(count)
     total = sum(mix.values())
@@ -211,7 +217,8 @@ async def generate_ai_live_paper(
     ws_skills = await ensure_workspace_skills(session, ws) if ws is not None else []
     skill = _resolve_live_skill(ws_skills, config.topic)
 
-    ind_meta = get_industry_meta(ws.industry_key if ws else None)
+    active_pack_id = resolve_pack_id_for_workspace(ws) if ws is not None else None
+    ind_meta = get_industry_meta(industry_key_for_pack(active_pack_id) if active_pack_id else None)
     role_name = ((ws.target_role or "").strip() if ws else "") or ind_meta["role_suggestions"][0]["zh"]
     lvl_name = seniority_label(ws.target_level if ws else None)
     focus_list = [r.name for r in ws_skills] if ws_skills else None
@@ -390,7 +397,11 @@ async def select_interview_paper(
                 & ((Question.workspace_id == workspace_id) | public_curated_exam_clause)
             )
 
+    ws_row = await session.get(Workspace, workspace_id)
+    allow_code_ide = True if ws_row is None else pack_allows_capability(ws_row, "code_ide")
     allowed_formats = config.normalized_types()
+    if not allow_code_ide:
+        allowed_formats = [f for f in allowed_formats if f not in CODE_IDE_ONLY_FORMATS]
     stored_types = _stored_qtypes_for_formats(allowed_formats)
     query = select(Question).where(source, Question.qtype.in_(stored_types))
     if config.difficulty is not None:
@@ -434,6 +445,8 @@ async def select_interview_paper(
 
     for question in await session.scalars(query.order_by(Question.id)):
         fmt = canonical_format(answer_format(question))
+        if not allow_code_ide and fmt in CODE_IDE_ONLY_FORMATS:
+            continue
         if fmt not in allowed_formats or (fmt in ("code", "case_proposal") and not question.rubric):
             continue
         if mix_budget is not None and by_format_count.get(fmt, 0) >= mix_budget.get(fmt, 0):

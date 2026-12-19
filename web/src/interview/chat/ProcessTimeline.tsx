@@ -116,7 +116,7 @@ interface LegacyReactStep {
   error_code?: string | null;
 }
 
-export function resolveTimelineData(message: Message): {
+function resolveTimelineData(message: Message): {
   items: ProcessTimelineItem[];
   meta: ProcessMeta;
 } {

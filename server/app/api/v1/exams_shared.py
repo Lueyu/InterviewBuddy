@@ -41,6 +41,7 @@ class CreateExamReq(BaseModel):
     question_ids: list[int] = Field(default_factory=list, max_length=20)
     project_generation_id: int | None = None
     experienced_bank: bool = False
+    practical_format: Literal["code", "case_proposal"] | None = None
     interview_agent: InterviewExamConfig | None = None
 
 

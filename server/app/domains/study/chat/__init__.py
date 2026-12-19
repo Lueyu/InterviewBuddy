@@ -12,10 +12,10 @@ from app.domains.study.chat.channels import (
     STREAM_HEARTBEAT_SECONDS,
     STREAM_LIVE_PUSH_SECONDS,
     STREAM_POLL_SECONDS,
-    _StreamChannel,
     _messages_tokens,
     _publish_live,
     _release_channel,
+    _StreamChannel,
     branch_history,
     execution_slots,
     expire_generations,
@@ -29,9 +29,8 @@ from app.domains.study.chat.channels import (
     shutdown_active_generations,
     teaching_action,
 )
-from app.domains.study.chat.orchestrator import _generate, _keep_generation_lease, generate_reply
-from app.domains.study.chat.otel_persistence import _persist_study_chat_otel_trace
-from app.domains.study.chat.prompt_composer import _compose_request, attempt_deadline, resolve_turn_llm_config
+from app.domains.study.chat.generation_lifecycle import _generate, _keep_generation_lease, generate_reply
+from app.domains.study.chat.ports import _compose_request, _persist_study_chat_otel_trace
 from app.domains.study.chat.service import (
     _execute_reply,
     expire_message_if_stale,
@@ -45,6 +44,7 @@ from app.domains.study.chat.turn_loader import (
     _readonly_gather_session,
     _resolve_turn_hybrid_routing,
 )
+from app.domains.study.chat.turn_model_config import attempt_deadline, resolve_turn_llm_config
 
 _STREAMS: dict[int, _StreamChannel] = {}
 _EXECUTION_SLOTS: asyncio.Semaphore | None = None

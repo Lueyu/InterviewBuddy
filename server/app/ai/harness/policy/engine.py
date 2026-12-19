@@ -31,7 +31,7 @@ class PolicyTarget:
     readonly: bool = False
     secret: bool = False
     required_role: RequiredRole = "any"
-    required_pack_capability: str | None = None
+    required_pack_capability: str | Callable[[Mapping[str, Any]], str | None] | None = None
     required_device_capability: str | None = None
     quota_gated: bool = False
     ui_navigate: str | None = None
@@ -167,18 +167,35 @@ def _normalize_target(
     raise TypeError(f"Unsupported policy target: {type(target)!r}")
 
 
-def _pack_allows_target(pack: PackContract | None, norm: PolicyTarget) -> bool:
-    if norm.required_pack_capability is not None:
-        if pack is None or not pack.allows_capability(norm.required_pack_capability):
+def _resolve_required_pack_capability(
+    cap_spec: str | Callable[[Mapping[str, Any]], str | None] | None,
+    payload: Mapping[str, Any],
+) -> str | None:
+    if callable(cap_spec):
+        resolved = cap_spec(payload)
+        return str(resolved).strip() if resolved else None
+    return cap_spec
+
+
+def _pack_allows_target(
+    pack: PackContract | None,
+    norm: PolicyTarget,
+    resolved_pack_capability: str | None = None,
+) -> bool:
+    eff_cap = resolved_pack_capability if resolved_pack_capability is not None else (
+        norm.required_pack_capability if isinstance(norm.required_pack_capability, str) else None
+    )
+    if eff_cap is not None:
+        if pack is None or not pack.allows_capability(eff_cap):
             return False
     if pack is None:
         return True
     if norm.target_kind == "setting" and pack.allowed_settings is not None:
         return norm.name in pack.allowed_settings
-    if norm.target_kind == "resource_op" and pack.allowed_resources is not None and norm.parent_name is not None:
-        return norm.parent_name in pack.allowed_resources
-    if norm.target_kind == "workflow" and pack.allowed_workflows is not None and norm.parent_name is not None:
-        return norm.parent_name in pack.allowed_workflows
+    if norm.target_kind == "resource_op" and pack.allowed_resources is not None:
+        return norm.parent_name is not None and norm.parent_name in pack.allowed_resources
+    if norm.target_kind == "workflow" and pack.allowed_workflows is not None:
+        return norm.parent_name is not None and norm.parent_name in pack.allowed_workflows
     return True
 
 
@@ -236,8 +253,8 @@ class PolicyEngine:
                 ui_navigate=norm.ui_navigate,
             )
 
-        # 2. Readonly field/resource invariant
-        if norm.readonly:
+        # 2. Readonly field/resource invariant (allow read-only T0 workflow/resource query ops)
+        if norm.readonly and (norm.target_kind == "setting" or resolved_risk != "T0"):
             return PolicyDecision(
                 kind="deny",
                 reason_code="READONLY_FIELD",
@@ -249,11 +266,12 @@ class PolicyEngine:
             )
 
         # 3. Domain Pack capability gate
-        if not _pack_allows_target(pack, norm):
+        resolved_pack_cap = _resolve_required_pack_capability(norm.required_pack_capability, effective_payload)
+        if not _pack_allows_target(pack, norm, resolved_pack_cap):
             return PolicyDecision(
                 kind="deny",
                 reason_code="PACK_FORBIDDEN",
-                message=f"当前行业能力包未启用「{norm.required_pack_capability or norm.name}」。",
+                message=f"当前行业能力包未启用「{resolved_pack_cap or norm.name}」。",
                 risk_tier=resolved_risk,
                 can_approve=False,
                 approval_channel="web",

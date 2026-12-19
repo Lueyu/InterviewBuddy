@@ -20,6 +20,7 @@ import { PluginsKeySocketDoodle } from "../kit/ConsoleArtwork";
 import { ErrorNotice, type ErrorLike } from "../kit/ErrorNotice";
 import { HardwareToggle, TactileButton } from "../kit/TactileControls";
 import { useIsMobile } from "../mobile/useMobileViewport";
+import { usePackCapabilities } from "../packCapabilities";
 import { DevicesPanel } from "./DevicesPanel";
 import { BYOK_NOTICE } from "./localByokVault";
 
@@ -92,6 +93,7 @@ export function PluginsAndEdgeCenter({
   const english = useLocale() === "en";
   const label = (zh: string, en: string) => (english ? en : zh);
   const isMobile = useIsMobile();
+  const caps = usePackCapabilities();
   const [mobileCopyStatus, setMobileCopyStatus] = useState<"idle" | "copied" | "failed">("idle");
   const isDemo = false;
 
@@ -101,7 +103,7 @@ export function PluginsAndEdgeCenter({
 
   // Tier C: Paired Edge Devices & Local Zero-Cloud Plugins
   const queryClient = useOptionalQueryClient();
-  const useRemoteDevices = !isDemo && initialDevices === undefined && initialPlugins === undefined;
+  const useRemoteDevices = caps.hydrated && caps.canRepoScan && !isDemo && initialDevices === undefined && initialPlugins === undefined;
   const devicesQuery = useAppQuery({
     ...devicesListQuery(),
     enabled: useRemoteDevices,
@@ -194,6 +196,36 @@ export function PluginsAndEdgeCenter({
   const nlPreview = buildNlSkillDiffPreview(nlPrompt, english);
 
   const [diffOpen, setDiffOpen] = useState(false);
+
+  if (!caps.hydrated && initialDevices === undefined && initialPlugins === undefined) {
+    return <div className="ib-v5-hub-page" role="status" aria-label={label("正在读取账号能力…", "Loading capabilities…")} />;
+  }
+
+  if (!caps.canRepoScan) {
+    return (
+      <div className="ib-v5-hub-page ib-v32-console-canvas" data-testid="plugins-consulting-unavailable">
+        <section className="ib-v5-card">
+          <h1 className="ib-v32-hub-title">
+            {label("本地代码插件仅用于技术工程方向", "Local Code Plugins Are for Engineering Track")}
+          </h1>
+          <p className="ia-diag-muted">
+            {label(
+              "当前账号绑定「管理咨询」，所有 Case 案例拆解、Market Sizing、PEI 追问与资料库检索均可直接在网页使用，无需配置本地插件或 CLI 设备。",
+              "Your account is bound to Management Consulting. Case drills, Market Sizing, PEI coaching, and document search all work directly in your browser without local plugins.",
+            )}
+          </p>
+          <div className="ib-v5-pill-strip">
+            <Link to="/chat" className="ib-v5-tab-pill is-active">
+              {label("返回案例演练 →", "Back to Case Practice →")}
+            </Link>
+            <Link to="/settings?tab=models" className="ib-v5-tab-pill">
+              {label("前往模型设置", "Model Settings")}
+            </Link>
+          </div>
+        </section>
+      </div>
+    );
+  }
 
   if (isMobile && !embeddedInSettings) {
     const onlineDevice = devices.find(isLiveDevice) ?? null;
@@ -668,4 +700,3 @@ export function PluginsAndEdgeCenter({
   );
 }
 
-export default PluginsAndEdgeCenter;

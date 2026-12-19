@@ -60,7 +60,7 @@ def _extract_jd_requirements(jd: JdSource) -> list[tuple[str, str]]:
                 reqs.append((txt, ""))
     if not reqs and jd.raw_text:
         for line in str(jd.raw_text).splitlines()[:8]:
-            clean = line.strip("- *•\t ")
+            clean = line.strip("-*•\t ")
             if clean:
                 reqs.append((clean[:180], ""))
     return reqs[:12]

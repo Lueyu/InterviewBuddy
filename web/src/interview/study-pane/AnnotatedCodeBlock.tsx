@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState } from "react";
 import { triggerTactile } from "../kit/tactileFeedback";
+import { normalizeWalkthroughAnnotations } from "./sections";
 
 export interface WalkthroughCodeRef {
   repo?: string;
@@ -31,12 +32,16 @@ export interface LiveSourceAskPayload {
   action: "ask_excerpt" | "explain_with_live_source";
 }
 
-function parseLineRange(spec: string): [number, number] | null {
-  const m = spec.trim().match(/^L?(\d+)(?:\s*[-–~]\s*L?(\d+))?$/i);
+function parseLineRange(spec: unknown): [number, number] | null {
+  if (typeof spec !== "string" && typeof spec !== "number") return null;
+  const text = String(spec).trim();
+  if (!text) return null;
+  const m = text.match(/^L?(\d+)(?:\s*[-–~]\s*L?(\d+))?$/i);
   if (!m) return null;
   const start = Number(m[1]);
   const end = m[2] ? Number(m[2]) : start;
-  return Number.isFinite(start) && Number.isFinite(end) ? [Math.min(start, end), Math.max(start, end)] : null;
+  if (!Number.isFinite(start) || !Number.isFinite(end) || start < 1 || end < 1) return null;
+  return [Math.min(start, end), Math.max(start, end)];
 }
 
 const TOKEN_RE =
@@ -95,7 +100,7 @@ export function AnnotatedCodeBlock({
   const copy = (zh: string, en: string) => (english ? en : zh);
   const startLine = spec.start_line ?? spec.code_ref?.start_line ?? 1;
   const codeLines = useMemo(() => spec.code.replace(/\r\n/g, "\n").split("\n"), [spec.code]);
-  const annotations = useMemo(() => spec.annotations ?? [], [spec.annotations]);
+  const annotations = useMemo(() => normalizeWalkthroughAnnotations(spec.annotations), [spec.annotations]);
   const [activeAnnIdx, setActiveAnnIdx] = useState<number>(annotations.length > 0 ? 0 : -1);
   const [copied, setCopied] = useState(false);
   const lineRefs = useRef<Map<number, HTMLDivElement>>(new Map());
@@ -108,7 +113,7 @@ export function AnnotatedCodeBlock({
 
   const canReadLiveSource = Boolean(spec.code_ref && repoScanAllowed && liveDeviceOnline && cloudSourceAllowed);
   const liveDisabledReason = !liveDeviceOnline
-    ? copy("本机守护进程离线，请先运行 interviewbuddy daemon start（将基于讲义切片讲解）", "Local daemon offline; explain uses lesson excerpt.")
+    ? copy("本地电脑未连接，将先基于讲义片段讲解（如需读取本地源码请运行 interviewbuddy daemon start）", "Local computer offline; explaining from lesson excerpt.")
     : !cloudSourceAllowed
       ? copy("请在「设置 → 设备与隐私」开启本机源码联动授权", "Enable local source transfer in Settings → Devices.")
       : "";
@@ -258,6 +263,7 @@ export function AnnotatedCodeBlock({
           <aside className="cp-ac-notes" aria-label={copy("逐段机制批注", "Line annotations")}>
             {annotations.map((ann, idx) => {
               const active = idx === activeAnnIdx;
+              const lineBadge = ann.lines ? `L${ann.lines.replace(/^L/i, "")}` : "";
               return (
                 <button
                   key={`${ann.lines}-${idx}`}
@@ -267,10 +273,10 @@ export function AnnotatedCodeBlock({
                   onClick={() => selectAnnotation(idx)}
                 >
                   <div className="cp-ac-note-head">
-                    <span className="cp-ac-note-range cp-tabular">L{ann.lines.replace(/^L/i, "")}</span>
+                    {lineBadge ? <span className="cp-ac-note-range cp-tabular">{lineBadge}</span> : null}
                     <strong>{ann.title}</strong>
                   </div>
-                  <p>{ann.body}</p>
+                  {ann.body ? <p>{ann.body}</p> : null}
                 </button>
               );
             })}

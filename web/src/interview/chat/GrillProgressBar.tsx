@@ -110,4 +110,3 @@ export function GrillProgressBar({ grillState, disabled = false, onExitGrill }: 
   );
 }
 
-export default GrillProgressBar;

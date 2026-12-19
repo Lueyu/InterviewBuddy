@@ -261,7 +261,6 @@ async def sync_voice_mock_to_agent(
         quote = str(sa.get("evidence_quote") or "").strip()
         skills_evaluated += 1
 
-        ev_id: int | None = None
         if sk is not None:
             ev = await _upsert_voice_evidence(
                 session,
@@ -277,7 +276,6 @@ async def sync_voice_mock_to_agent(
                 strengths=strengths,
                 evidence_quote=quote,
             )
-            ev_id = ev.id
             evidence_by_skill_key[sk.key] = ev.id
 
         is_gap = verdict in ("WEAK", "PARTIAL") or bool(gaps)

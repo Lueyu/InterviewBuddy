@@ -1,4 +1,4 @@
-export type DocSlug =
+type DocSlug =
   | 'quickstart'
   | 'cli-edge'
   | 'feynman-loop'
@@ -10,24 +10,24 @@ export interface LocalizedText {
   en: string;
 }
 
-export interface DocCommandSnippet {
+interface DocCommandSnippet {
   id: string;
   title: LocalizedText;
   powershell: string;
   posix: string;
 }
 
-export interface DocTableBlock {
+interface DocTableBlock {
   headers: LocalizedText[];
   rows: LocalizedText[][];
 }
 
-export interface DocStaticCodeBlock {
+interface DocStaticCodeBlock {
   label: string;
   code: string;
 }
 
-export interface DocSection {
+interface DocSection {
   id: string;
   heading: LocalizedText;
   paragraphs: LocalizedText[];
@@ -408,24 +408,24 @@ export const DOC_GUIDES: ReadonlyArray<DocGuide> = [
       en: 'Features and plugins',
     },
     title: {
-      zh: '当前可用的能力',
-      en: 'Available features',
+      zh: '双求职方向与能力边界',
+      en: 'Dual career tracks and capabilities',
     },
     lead: {
-      zh: 'AI 工程是当前练习方向。旧配置和历史记录的保留方式取决于各项能力的状态。',
-      en: 'AI engineering is the active track. The table explains what you can create, read or export.',
+      zh: 'AI 工程与管理咨询均为当前正式开放的求职方向。每个账号专注绑定一个方向，保证题库、能力画像与长期记忆互不串味。',
+      en: 'Both AI Engineering and Management Consulting are active flagship tracks. Each account binds to one track so question banks, capability profiles, and long-term memory stay clean.',
     },
     sections: [
       {
         id: 'three-tiers',
         heading: {
-          zh: '新建和历史记录',
-          en: 'New and existing work',
+          zh: '双旗舰方向与历史配置',
+          en: 'Flagship tracks and legacy settings',
         },
         paragraphs: [
           {
-            zh: '先查看练习方向，再决定是否切换。历史工作区的入口只用于查看和导出已有内容。',
-            en: 'Check the active track before switching. Legacy workspaces support reading and exporting existing content.',
+            zh: '注册或首次引导时任选一个方向后即自动锁定；如需同时备战另一方向，建议新建独立账号。',
+            en: 'Choose a track during sign-up or first-run onboarding to bind your account. To prepare for the other track as well, create a separate account.',
           },
         ],
         table: {
@@ -436,14 +436,19 @@ export const DOC_GUIDES: ReadonlyArray<DocGuide> = [
           ],
           rows: [
             [
-              { zh: 'AI 工程', en: 'AI engineering' },
+              { zh: '互联网技术 / AI 工程', en: 'AI Engineering' },
               statusLabels.active_new,
-              { zh: '练习、测评和维护备战档案。', en: 'Practise, take exams and update your profile.' },
+              { zh: '系统设计、代码实现、本机仓库分析、测评与备战档案。', en: 'System design, coding IDE, local repository analysis, exams, and profile.' },
             ],
             [
-              { zh: '历史管理咨询', en: 'Legacy consulting' },
+              { zh: '管理咨询 / 战略 BA', en: 'Management Consulting' },
+              statusLabels.active_new,
+              { zh: 'Case 案例模拟、Market Sizing、PEI 行为深挖、商业方案测评与文档脱敏。', en: 'Case drills, market sizing, PEI leadership probes, case exams, and PPTX redaction.' },
+            ],
+            [
+              { zh: '历史只读归档', en: 'Historical archives' },
               statusLabels.historical_readonly,
-              { zh: '查看和导出历史记录，或切换到 AI 工程。', en: 'Read and export history or switch to AI engineering.' },
+              { zh: '查看和导出旧版工作区记录，不影响当前绑定方向。', en: 'Read and export historical records without affecting your active track.' },
             ],
             [
               { zh: '记忆纠错', en: 'Memory corrections' },
@@ -459,16 +464,16 @@ export const DOC_GUIDES: ReadonlyArray<DocGuide> = [
         },
         bullets: [
           {
-            zh: '练习和测评以当前方向及你提交的资料为准。',
-            en: 'Exercises and exams depend on your active track and submitted material.',
+            zh: '管理咨询方向默认隐藏本地代码仓、终端命令与编程 IDE，全程零技术门槛。',
+            en: 'Management Consulting hides local repository connectors, CLI commands, and coding IDE controls by default.',
+          },
+          {
+            zh: '每个账号绑定单一求职方向；在「设置」中可一键跳转注册新账号体验另一方向。',
+            en: 'Each account binds to one career track; Settings provides a one-click link to register a new account for another track.',
           },
           {
             zh: '规则预览可帮助理解模板变化。导出的 JSON 文件不会改变当前练习规则。',
             en: 'Preview a rule to inspect a template change. Exporting JSON does not update active exercises.',
-          },
-          {
-            zh: '浏览器扩展和夜间自动整理功能也已冻结。',
-            en: 'Browser extensions and automatic nightly organisation are also frozen.',
           },
         ],
         keywords: ['ai-engineering', 'management-consulting', 'active_new', 'historical_readonly', 'manual_only', 'frozen', 'CLOUD_PLUGIN_CODE_UPLOAD_FORBIDDEN'],

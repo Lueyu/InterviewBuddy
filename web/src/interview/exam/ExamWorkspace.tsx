@@ -294,10 +294,14 @@ function AttemptPage({ id, reportRoute, session }: { id: number; reportRoute: bo
     }
   }, [id]);
 
+  const invalidateRequest = useCallback(() => {
+    request.current += 1;
+  }, []);
+
   useEffect(() => {
     void refresh();
-    return () => { request.current++; };
-  }, [refresh, reportRoute]);
+    return invalidateRequest;
+  }, [refresh, reportRoute, invalidateRequest]);
 
   if (load.kind === 'loading') return <main className="ia-exam-page"><p role="status">{copy('正在读取答卷…', 'Loading paper…')}</p></main>;
   if (load.kind === 'error') return <main className="ia-exam-page"><section className="ia-exam-card">

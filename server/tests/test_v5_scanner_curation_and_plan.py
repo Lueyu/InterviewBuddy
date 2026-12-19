@@ -4,7 +4,6 @@ from __future__ import annotations
 import io
 import tempfile
 import zipfile
-from datetime import date, timedelta
 from pathlib import Path
 
 import httpx
@@ -132,7 +131,7 @@ async def test_ephemeral_zip_and_markdown_upload_zero_disk_persistence_and_url_s
         from test_project_context import install_approved_repository_edge
         from app.domains.project import repository_import
         from types import SimpleNamespace
-        hub=install_approved_repository_edge(monkeypatch)
+        install_approved_repository_edge(monkeypatch)
         ok_url=await client.post('/projects/scan-url',json={'url':'https://github.com/example-org/agent-router','role_hint':'AI Backend Engineer'})
         assert ok_url.status_code==200,ok_url.text
         udata=ok_url.json()

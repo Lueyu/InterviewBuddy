@@ -5,39 +5,26 @@ from app.domains.assessment.worker.outbox import _DEFAULT_OUTBOX_ROOT, log, outb
 import sys
 import asyncio
 from contextvars import ContextVar
-import json
-import logging
-import os
 import time
 from copy import deepcopy
 from datetime import datetime, timedelta
-from pathlib import Path
-from types import SimpleNamespace
 from uuid import uuid4
 
-from sqlalchemy import delete, select
-from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy import select
 
-from app.platform.i18n.generation import generation_message, saved_language
 from app.platform.i18n.core import message as localized_message
-from app.models import AssessmentStepOutbox, CompetencySnapshot, Exam, ScoringRun, ScoringStep, SkillState, Trace, Workspace
+from app.models import CompetencySnapshot, Exam, ScoringRun, ScoringStep, SkillState, Trace, Workspace
 from app.ai.telemetry.http_middleware import bind_correlation_context, current_correlation_id, current_trace_id, get_logger
 from app.domains.assessment import jobs
-from app.ai.eval.rubric_contract import JUDGE_VERSION, AssessmentJudgeError, Judgement, validate_judgement
-from app.domains.assessment.versions import digest
+from app.ai.eval.rubric_contract import JUDGE_VERSION, AssessmentJudgeError
 from app.domains.bank.practice import is_bank_practice_snapshot
 from app.platform.runtime.failure_signals import FailureCode, record_failure
 from app.platform.runtime.lease_execution import ConfirmedLease, LostLease, run_with_lease
-from app.ai.llm.adapter import AgentAdapter
-from app.ai.eval.rubric_judge import judge_frozen_answer
-from app.ai.llm.billing import BillingScope
 from app.domains.project.runtime_cfg import model_fingerprint
 
-from app.domains.assessment.worker.evaluator import cached_result
 from app.domains.assessment.worker.outbox import (
     outbox_path,
     recoverable_outbox,
-    recoverable_pg_outbox,
     save_outbox,
     save_pg_outbox,
 )
@@ -417,6 +404,7 @@ async def _publish(factory,run_id,token):
         await session.commit()
         try:
             from app.ai.rsi.online_judge import enqueue_rsi_eval_job
+            from app.ai.rsi.snapshots import build_exam_scoring_snapshot
 
             async with factory.begin() as eval_session:
                 await enqueue_rsi_eval_job(
@@ -424,23 +412,15 @@ async def _publish(factory,run_id,token):
                     target_id=f"scoring_run:{run.id}",
                     workspace_id=ws.id,
                     session=eval_session,
-                    payload_snapshot={
-                        "run_id": str(run.id),
-                        "exam_id": exam.id,
-                        "mode": run.mode,
-                        "score": exam.score,
-                        "gained_points": exam.gained_points,
-                        "total_points": exam.total_points,
-                        "step_results": [
-                            {
-                                "order_no": s.order_no,
-                                "points": (s.result_json or {}).get("points"),
-                                "max_points": (s.result_json or {}).get("max_points"),
-                                "verdict": (s.result_json or {}).get("verdict"),
-                            }
-                            for s in rows[:12]
-                        ],
-                    },
+                    payload_snapshot=build_exam_scoring_snapshot(
+                        run_id=run.id,
+                        exam_id=exam.id,
+                        mode=run.mode,
+                        score=exam.score,
+                        gained_points=exam.gained_points,
+                        total_points=exam.total_points,
+                        steps=rows,
+                    ),
                 )
         except Exception as exc:
             get_logger('interviewbuddy.assessment_worker').warning(

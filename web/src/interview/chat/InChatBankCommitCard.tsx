@@ -22,7 +22,7 @@ const SKILL_KEY_LABELS: Record<string, [string, string]> = {
   system_design: ["系统设计", "System Design"],
 };
 
-export function formatSuggestedSkillLabel(raw: string | null | undefined, english: boolean): string {
+function formatSuggestedSkillLabel(raw: string | null | undefined, english: boolean): string {
   const clean = (raw || "").trim();
   if (!clean) return "";
   const hit = SKILL_KEY_LABELS[clean.toLowerCase()];

@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import json
-import sys
 
 from app.ai.rag.providers import (
     get_optional_embedding_provider,

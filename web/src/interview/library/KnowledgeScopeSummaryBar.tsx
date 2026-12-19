@@ -7,9 +7,10 @@ import {
   type KnowledgeSummaryCounts,
 } from "../../api/knowledge";
 import { useLocale } from "../../i18n";
+import { usePackCapabilities } from "../packCapabilities";
 import "./knowledge.css";
 
-export type KnowledgeScopeAssetKey = "docs" | "notes" | "projects" | "jds" | "questions";
+type KnowledgeScopeAssetKey = "docs" | "notes" | "projects" | "jds" | "questions";
 
 export interface KnowledgeScopeSummaryBarProps {
   variant?: "library" | "popover";
@@ -23,6 +24,8 @@ interface ScopeAssetMeta {
   kindKey: keyof KnowledgeSummaryCounts;
   labelZh: string;
   labelEn: string;
+  consultingZh: string;
+  consultingEn: string;
   unitZh: string;
   unitEn: string;
   to: string;
@@ -36,6 +39,8 @@ const SCOPE_ASSETS: ScopeAssetMeta[] = [
     kindKey: "uploaded_file",
     labelZh: "参考文档",
     labelEn: "Reference Docs",
+    consultingZh: "商业文档",
+    consultingEn: "Business Docs",
     unitZh: "篇",
     unitEn: "docs",
     to: "/library/materials?tab=docs",
@@ -47,6 +52,8 @@ const SCOPE_ASSETS: ScopeAssetMeta[] = [
     kindKey: "library_note",
     labelZh: "复习笔记",
     labelEn: "Study Notes",
+    consultingZh: "复盘笔记",
+    consultingEn: "Review Notes",
     unitZh: "篇",
     unitEn: "notes",
     to: "/library/materials?tab=notes",
@@ -58,6 +65,8 @@ const SCOPE_ASSETS: ScopeAssetMeta[] = [
     kindKey: "project_dossier",
     labelZh: "项目档案",
     labelEn: "Projects",
+    consultingZh: "商业案例",
+    consultingEn: "Business Cases",
     unitZh: "项",
     unitEn: "items",
     to: "/library/projects",
@@ -69,6 +78,8 @@ const SCOPE_ASSETS: ScopeAssetMeta[] = [
     kindKey: "jd_source",
     labelZh: "收藏 JD",
     labelEn: "Shortlisted JDs",
+    consultingZh: "岗位 JD",
+    consultingEn: "Target JDs",
     unitZh: "份",
     unitEn: "JDs",
     to: "/library/materials?tab=jds",
@@ -80,6 +91,8 @@ const SCOPE_ASSETS: ScopeAssetMeta[] = [
     kindKey: "library_question",
     labelZh: "私题库",
     labelEn: "Question Bank",
+    consultingZh: "案例题库",
+    consultingEn: "Case Bank",
     unitZh: "题",
     unitEn: "items",
     to: "/library/questions",
@@ -108,6 +121,8 @@ export function KnowledgeScopeSummaryBar({
 }: KnowledgeScopeSummaryBarProps) {
   const english = useLocale() === "en";
   const text = (zh: string, en: string) => (english ? en : zh);
+  const caps = usePackCapabilities();
+  const consulting = caps.isConsulting;
   const scopeGridId = useId();
 
   const [counts, setCounts] = useState<KnowledgeSummaryCounts | null>(null);
@@ -187,7 +202,7 @@ export function KnowledgeScopeSummaryBar({
         </div>
 
         <div className="cp-kb-scope-pop-grid">
-          {SCOPE_ASSETS.map(({ key, kindKey, labelZh, labelEn, to, Icon }) => {
+          {SCOPE_ASSETS.map(({ key, kindKey, labelZh, labelEn, consultingZh, consultingEn, to, Icon }) => {
             const countVal = counts ? counts[kindKey] : null;
             return (
               <Link
@@ -199,7 +214,7 @@ export function KnowledgeScopeSummaryBar({
               >
                 <span className="cp-kb-scope-pop-chip-left">
                   <Icon size={13} aria-hidden="true" />
-                  <span>{text(labelZh, labelEn)}</span>
+                  <span>{consulting ? text(consultingZh, consultingEn) : text(labelZh, labelEn)}</span>
                 </span>
                 <span className="cp-kb-scope-pop-chip-count cp-tabular">
                   {countVal !== null ? countVal : "—"}
@@ -284,7 +299,7 @@ export function KnowledgeScopeSummaryBar({
       </div>
 
       <div id={scopeGridId} className="cp-kb-scope-grid">
-        {SCOPE_ASSETS.map(({ key, kindKey, labelZh, labelEn, unitZh, unitEn, to, toneClass, Icon }) => {
+        {SCOPE_ASSETS.map(({ key, kindKey, labelZh, labelEn, consultingZh, consultingEn, unitZh, unitEn, to, toneClass, Icon }) => {
           const isActive = activeAsset === key;
           const countVal = counts ? counts[kindKey] : null;
           const countDisplay =
@@ -302,7 +317,9 @@ export function KnowledgeScopeSummaryBar({
                 <Icon size={15} />
               </span>
               <span className="cp-kb-scope-tile-meta">
-                <span className="cp-kb-scope-tile-label">{text(labelZh, labelEn)}</span>
+                <span className="cp-kb-scope-tile-label">
+                  {consulting ? text(consultingZh, consultingEn) : text(labelZh, labelEn)}
+                </span>
                 <strong className="cp-kb-scope-tile-count cp-tabular">{countDisplay}</strong>
               </span>
             </>
@@ -341,4 +358,3 @@ export function KnowledgeScopeSummaryBar({
   );
 }
 
-export default KnowledgeScopeSummaryBar;

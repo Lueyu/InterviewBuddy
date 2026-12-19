@@ -1,7 +1,6 @@
 """Tests for constant web_search schema, generic web_search_tool, and project URL resolution."""
 from __future__ import annotations
 
-import base64
 
 import httpx
 import pytest

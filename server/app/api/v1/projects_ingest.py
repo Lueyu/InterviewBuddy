@@ -4,6 +4,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, UploadFile
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai.packs import require_pack_capability
 from app.api.deps import get_workspace
 from app.api.v1.projects_schemas import (
     ProjectImportTextIn,
@@ -45,6 +46,9 @@ async def scan_ephemeral_upload(
     session: AsyncSession = Depends(get_session),
 ):
     # Server parsing and external-model processing are separate per-request grants.
+    raw_name = (file.filename or "").strip().lower()
+    if raw_name.endswith((".zip", ".tar", ".gz", ".tgz", ".7z", ".rar")):
+        require_pack_capability(ws, "repo_scan")
     external_allowed = allow_external_model is True
     max_upload_bytes = _parent_attr("MAX_UPLOAD_BYTES", MAX_UPLOAD_BYTES)
     extract_text_fn = _parent_attr("extract_text_from_upload_bytes", extract_text_from_upload_bytes)
@@ -76,10 +80,18 @@ async def scan_ephemeral_upload(
                     },
                 )
             raw_buf.extend(chunk)
+        if not raw_name.endswith((".pptx", ".docx", ".xlsx")) and bytes(raw_buf[:4]) in (
+            b"PK\x03\x04",
+            b"PK\x05\x06",
+            b"PK\x07\x08",
+        ):
+            require_pack_capability(ws, "repo_scan")
         raw_extracted_text, _tree, file_kind = extract_text_fn(
             file.filename or "upload.txt",
             bytes(raw_buf),
         )
+        if file_kind == "zip":
+            require_pack_capability(ws, "repo_scan")
         dossier = scan_upload_fn(
             file.filename or "upload.txt",
             bytes(raw_buf),
@@ -255,6 +267,7 @@ async def _import_repository_url(
 
     from app.domains.project.plugin import import_url_op
 
+    require_pack_capability(ws, "repo_scan")
     get_project_fn = _parent_attr("_get_project", _get_project)
     project_profile_fn = _parent_attr("project_profile", project_profile)
     project_view_fn = _parent_attr("_project_view", _project_view)

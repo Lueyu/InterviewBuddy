@@ -3,10 +3,9 @@ from __future__ import annotations
 
 from app.ai.memory.short_term.pinned_facts import extract_pinned_facts_from_turns
 from collections.abc import Callable, Mapping, Sequence
-import json
 from typing import Any
 
-from app.ai.memory.short_term.pinned_facts import RECENT_TURN_WINDOW, load_pinned_facts
+from app.ai.memory.short_term.pinned_facts import load_pinned_facts
 from app.ai.memory.short_term.rolling_summary import load_rolling_summary, summarize_turns_deterministic
 from app.ai.harness.context.untrusted_envelope import source_json
 

@@ -21,6 +21,7 @@ import { triggerTactile } from "../kit/tactileFeedback";
 import { HoldToTalkButton } from "../voice/HoldToTalkButton";
 import { MobileBottomSheet } from "../mobile/MobileBottomSheet";
 import { useIsMobile, useMobileKeyboardOpen } from "../mobile/useMobileViewport";
+import { usePackCapabilities } from "../packCapabilities";
 import { trackCodeIdeSession } from "../uxTelemetry";
 import {
   appendCodeNote,
@@ -143,6 +144,7 @@ export function TimedExam({
   // The focused exam route runs outside InterviewShell.
   useMobileKeyboardOpen(isMobile, { revealField: true, stickyHeader: ".cp-exam-topbar" });
   const english = useLocale() === "en";
+  const caps = usePackCapabilities();
   const navigate = useNavigate();
   const storageKey = workspaceStorageKey("ia-exam-position:" + attempt.id);
   const [position, setPosition] = useState(() => readPosition(storageKey));
@@ -186,7 +188,7 @@ export function TimedExam({
   const question = questions[index];
   const fmt: CanonicalQuestionFormat = canonicalFormat(question?.answer_format ?? question?.qtype);
   const rawQuestionFormat = String(question?.answer_format ?? question?.qtype ?? "").toLowerCase();
-  const isCodingQuestion = fmt === "code" || rawQuestionFormat === "coding";
+  const isCodingQuestion = caps.hydrated && caps.canCodeIde && (fmt === "code" || rawQuestionFormat === "coding");
   const entry = draft.entries[index];
   const complete = draft.entries.filter((item, i) => answered(item.value, questions[i])).length;
   const hasConflict = draft.entries.some((item) => item.conflict);
@@ -238,13 +240,17 @@ export function TimedExam({
     setMobileCodeTab("stem");
   }, [attempt.id, order]);
 
+  const questionOrderNo = question?.order_no;
+  const activeCodeLangRef = useRef(activeCodeLang);
+  activeCodeLangRef.current = activeCodeLang;
+
   // Emit zero-PII UX-RSI Mini-IDE telemetry when leaving a code question
   useEffect(() => {
-    if (fmt !== "code" || !question) return;
-    const orderNo = question.order_no;
+    if (fmt !== "code" || questionOrderNo === undefined) return;
+    const orderNo = questionOrderNo;
     ideStatsRef.current = {
       orderNo,
-      language: activeCodeLang,
+      language: activeCodeLangRef.current,
       usedTab: false,
       resetCount: 0,
       fullscreenUsed: false,
@@ -263,7 +269,7 @@ export function TimedExam({
       }
       ideStatsRef.current = null;
     };
-  }, [attempt.id, fmt, question?.order_no]);
+  }, [attempt.id, fmt, questionOrderNo]);
 
   const select = (newOrder: number) => {
     triggerTactile("tick");
@@ -1485,10 +1491,17 @@ export function TimedExam({
                     className="cp-exam-textarea"
                     spellCheck={true}
                     aria-label={copy("我的答案", "My answer")}
-                    placeholder={copy(
-                      "在此清晰阐述你的架构思路、取舍与边界处理…",
-                      "Write your structured technical answer here…",
-                    )}
+                    placeholder={
+                      caps.canCodeIde
+                        ? copy(
+                            "在此清晰阐述你的架构思路、取舍与边界处理…",
+                            "Write your structured technical answer here…",
+                          )
+                        : copy(
+                            "请按「结论先行 → MECE 拆解 → 定量测算 → 风险与落地」结构化作答…",
+                            "Structure your answer: Recommendation → MECE breakdown → Sizing → Risks & Next steps…",
+                          )
+                    }
                     value={typeof entry?.value === "string" ? entry.value : ""}
                     onChange={(event) => draft.edit(index, event.target.value)}
                   />

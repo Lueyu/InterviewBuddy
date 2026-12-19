@@ -22,8 +22,12 @@ import type { DevicesListResponse } from "../api/devices";
 
 // Single source of truth for lazy route chunks (shared with InterviewWorkspace.tsx)
 export const loadLibraryChunk = () => import("../interview/library/Library");
-export const loadTwinProfileChunk = () => import("../interview/settings/TwinProfile");
-export const loadPluginsChunk = () => import("../interview/settings/PluginsAndEdgeCenter");
+export const loadTwinProfileChunk = () =>
+  import("../interview/settings/TwinProfile").then((m) => ({ default: m.TwinProfile }));
+export const loadPluginsChunk = () =>
+  import("../interview/settings/PluginsAndEdgeCenter").then((m) => ({
+    default: m.PluginsAndEdgeCenter,
+  }));
 export const loadDevTelemetryChunk = () => import("../interview/dev/DevTelemetryPage");
 
 const preloadedChunks = new Set<string>();
@@ -46,6 +50,7 @@ function safePrefetch<TQueryFnData, TError, TData, TQueryKey extends QueryKey>(
 export interface PrefetchRouteOptions {
   client?: QueryClient | null;
   isOwner?: boolean;
+  canRepoScan?: boolean;
 }
 
 /**
@@ -106,11 +111,13 @@ export function prefetchRoute(to: string, options?: PrefetchRouteOptions): void 
 
   if (clean === "/plugins" || clean.startsWith("/plugins/")) {
     preloadOnce("plugins", loadPluginsChunk);
-    safePrefetch(client, devicesListQuery());
-    const cachedDevices = client.getQueryData<DevicesListResponse>(queryKeys.devicesList());
-    const firstDeviceId = cachedDevices?.items?.[0]?.id;
-    if (typeof firstDeviceId === "number" && firstDeviceId > 0) {
-      safePrefetch(client, devicePluginsQuery(firstDeviceId));
+    if (options?.canRepoScan !== false) {
+      safePrefetch(client, devicesListQuery());
+      const cachedDevices = client.getQueryData<DevicesListResponse>(queryKeys.devicesList());
+      const firstDeviceId = cachedDevices?.items?.[0]?.id;
+      if (typeof firstDeviceId === "number" && firstDeviceId > 0) {
+        safePrefetch(client, devicePluginsQuery(firstDeviceId));
+      }
     }
     return;
   }

@@ -42,7 +42,7 @@ class WorkspaceDeleteArgs(BaseModel):
 
 
 def _ws_id(ctx: Any) -> int:
-    return int(getattr(ctx, "workspace_id"))
+    return int(ctx.workspace_id)
 
 
 async def _require_ws(session: AsyncSession, ctx: Any) -> Workspace:
@@ -423,6 +423,7 @@ CONFIG_CONTROL_PLUGIN = CapabilityPlugin(
             setter=None,
             secret=True,
             secret_field="github_pat",
+            required_pack_capability="repo_scan",
             ui_navigate="/settings?tab=account",
             synonyms=("GitHub令牌", "GitHub Token", "仓库授权"),
         ),
@@ -495,6 +496,7 @@ CONFIG_CONTROL_PLUGIN = CapabilityPlugin(
             risk="T2",
             getter=get_cloud_source_transfer_setting_op,
             setter=set_cloud_source_transfer_setting_op,
+            required_pack_capability="repo_scan",
             ui_navigate="/settings?tab=devices",
             synonyms=("源码上云", "本机源码联动", "允许云端读本地源码", "cloud source transfer"),
         ),

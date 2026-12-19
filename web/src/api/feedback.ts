@@ -1,10 +1,10 @@
 import { t as translate } from '../i18n';
 import { api } from './client';
 
-export type FeedbackSubmission = { submission_id: string; message: string };
+type FeedbackSubmission = { submission_id: string; message: string };
 export type SendFeedback = (submission: FeedbackSubmission, signal: AbortSignal) => Promise<unknown>;
 
-export type FeedbackSnapshotSourceKind =
+type FeedbackSnapshotSourceKind =
   | 'chat_dislike'
   | 'chat_like'
   | 'global_feedback'

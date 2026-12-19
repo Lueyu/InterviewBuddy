@@ -3,37 +3,17 @@ from __future__ import annotations
 
 from app.domains.assessment.worker.outbox import log
 import sys
-import asyncio
-from contextvars import ContextVar
 import json
-import logging
-import os
-import time
 from copy import deepcopy
-from datetime import datetime, timedelta
-from pathlib import Path
 from types import SimpleNamespace
-from uuid import uuid4
 
-from sqlalchemy import delete, select
-from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from app.platform.i18n.generation import generation_message, saved_language
-from app.platform.i18n.core import message as localized_message
-from app.models import AssessmentStepOutbox, CompetencySnapshot, ScoringRun, ScoringStep, SkillState, Trace, Workspace
-from app.ai.telemetry.http_middleware import bind_correlation_context, current_correlation_id, current_trace_id, get_logger
-from app.domains.assessment import jobs
-from app.ai.eval.rubric_contract import JUDGE_VERSION, AssessmentJudgeError, Judgement, validate_judgement
+from app.ai.eval.rubric_contract import AssessmentJudgeError, Judgement, validate_judgement
 from app.domains.assessment.versions import digest
-from app.domains.bank.practice import is_bank_practice_snapshot
-from app.platform.runtime.failure_signals import FailureCode, record_failure
-from app.platform.runtime.lease_execution import ConfirmedLease, LostLease, run_with_lease
 from app.ai.llm.adapter import AgentAdapter
-from app.ai.eval.rubric_judge import judge_frozen_answer
 from app.ai.llm.billing import BillingScope
-from app.domains.project.runtime_cfg import model_fingerprint
 
-from app.domains.assessment.worker.outbox import save_outbox
 
 def _pkg():
     return sys.modules[__package__]
@@ -68,7 +48,7 @@ def _format_rule_result(
 
     default_reason = (
         generation_message('grade.blank_answer', language)
-        if qtype in ('open', 'code')
+        if qtype in ('open', 'code', 'case_proposal')
         else generation_message('grade.multiple_choice', language)
     )
     formatted = {
@@ -128,7 +108,16 @@ def rule_result(payload, *, semantic_matches: set[int] | None = None, semantic_u
         eff_choice = choice if choice is not None else (structured.get('choice_index') if isinstance(structured, dict) else None)
         if eff_choice is not None and (not options or type(eff_choice) is not int or not 0 <= eff_choice < len(options)):
             raise AssessmentJudgeError('INVALID_INPUT', '排错题冻结选项不合法，不能生成有效成绩')
-    if qtype in ('open', 'code') and (submitted.get('text_answer') or '').strip():
+    has_case_sections = (
+        qtype == 'case_proposal'
+        and isinstance(structured, dict)
+        and isinstance(structured.get('sections'), list)
+        and any(
+            isinstance(sec, dict) and str(sec.get('body') or sec.get('content') or '').strip()
+            for sec in structured.get('sections') or []
+        )
+    )
+    if qtype in ('open', 'code', 'case_proposal') and ((submitted.get('text_answer') or '').strip() or has_case_sections):
         raise AssessmentJudgeError('INVALID_INPUT', '非空开放题不得规则降级评分')
 
     if qtype == 'fill_blank':

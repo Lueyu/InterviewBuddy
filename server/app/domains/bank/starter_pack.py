@@ -15,17 +15,27 @@ from pydantic import Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.ai.packs import industry_key_for_pack, resolve_pack_id_for_workspace
-from app.platform.i18n.generation import with_output_language
-from app.platform.i18n.core import request_language
-from app.models import Question, Workspace
-from app.domains.bank.taxonomy import ensure_workspace_skills, get_industry_meta, seniority_label
-from app.domains.assessment.exams import (
-    InterviewExamConfig, LiveExamPaperSchema, LiveExamQuestionSchema, QuestionFormat,
-    answer_format, build_live_exam_system_prompt, validate_and_build_live_question,
-)
 from app.ai.llm.adapter import AgentAdapter, prompt_messages
 from app.ai.llm.billing import BillingScope
+from app.ai.packs import (
+    industry_key_for_pack,
+    pack_allows_capability,
+    resolve_pack_default_practical_format,
+    resolve_pack_id_for_workspace,
+)
+from app.domains.assessment.exams import (
+    InterviewExamConfig,
+    LiveExamPaperSchema,
+    LiveExamQuestionSchema,
+    QuestionFormat,
+    answer_format,
+    build_live_exam_system_prompt,
+    validate_and_build_live_question,
+)
+from app.domains.bank.taxonomy import ensure_workspace_skills, get_industry_meta, seniority_label
+from app.models import Question, Workspace
+from app.platform.i18n.core import request_language
+from app.platform.i18n.generation import with_output_language
 
 
 class _StarterQuestion(LiveExamQuestionSchema):
@@ -44,7 +54,12 @@ def _profile(ws: Workspace) -> tuple:
     )
 
 
-def _default_starter_mix(total: int, practical_fmt: QuestionFormat) -> dict[QuestionFormat, int]:
+def _default_starter_mix(
+    total: int,
+    practical_fmt: QuestionFormat,
+    *,
+    allow_code_ide: bool = True,
+) -> dict[QuestionFormat, int]:
     total = max(4, min(int(total), 10))
     if total == 4:
         return {
@@ -61,15 +76,24 @@ def _default_starter_mix(total: int, practical_fmt: QuestionFormat) -> dict[Ques
             "open": 1,
             practical_fmt: 1,
         }
-    # 6..10 questions: cover all 6 active formats for this industry!
-    base: dict[QuestionFormat, int] = {
-        "single_choice": 1,
-        "multi_choice": 1,
-        "fill_blank": 1,
-        "spot_bug": 1,
-        "open": 1,
-        practical_fmt: 1,
-    }
+    # 6..10 questions: cover all active formats permitted by this pack's capabilities.
+    if allow_code_ide:
+        base: dict[QuestionFormat, int] = {
+            "single_choice": 1,
+            "multi_choice": 1,
+            "fill_blank": 1,
+            "spot_bug": 1,
+            "open": 1,
+            practical_fmt: 1,
+        }
+    else:
+        base = {
+            "single_choice": 1,
+            "multi_choice": 1,
+            "fill_blank": 1,
+            "open": 2,
+            practical_fmt: 1,
+        }
     rem = total - 6
     cycle: tuple[QuestionFormat, ...] = ("single_choice", "open", practical_fmt, "multi_choice")
     for idx in range(rem):
@@ -149,11 +173,12 @@ async def generate_tailored_starter_pack(
 
     ws_skills = await ensure_workspace_skills(session, ws)
     active_pack_id = resolve_pack_id_for_workspace(ws)
-    meta = get_industry_meta(ws.industry_key or industry_key_for_pack(active_pack_id))
+    meta = get_industry_meta(industry_key_for_pack(active_pack_id))
+    allow_code_ide = pack_allows_capability(ws, "code_ide")
     practical_fmt: QuestionFormat = (
-        "code" if meta["default_practical_format"] == "code" else "case_proposal"
+        "code" if allow_code_ide and resolve_pack_default_practical_format(ws) == "code" else "case_proposal"
     )
-    mix = _default_starter_mix(count, practical_fmt)
+    mix = _default_starter_mix(count, practical_fmt, allow_code_ide=allow_code_ide)
     total = sum(mix.values())
 
     ob = (ws.preferences or {}).get("onboarding") if isinstance(ws.preferences, dict) else {}

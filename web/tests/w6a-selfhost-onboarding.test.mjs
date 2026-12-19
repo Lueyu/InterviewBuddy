@@ -131,13 +131,13 @@ function buildWizardRouter() {
   );
 }
 
-test("OnboardingWizard auto-skips Step 5 when device_paired is true and navigates directly to /exam", async (t) => {
+test("OnboardingWizard keeps a clean 3-step flow when device_paired is true and navigates directly to /exam", async (t) => {
   setupBrowserEnv(t, "/onboarding");
 
   const patchActions = [];
   let onboardingState = {
     version: 5,
-    total_steps: 5,
+    total_steps: 3,
     wizard_completed_at: null,
     wizard_skipped_at: null,
     tour_completed_at: null,
@@ -164,9 +164,9 @@ test("OnboardingWizard auto-skips Step 5 when device_paired is true and navigate
       target_level: "senior_3_5",
     },
     llm: {
-      configured: false,
-      ready: false,
-      source: "none",
+      configured: true,
+      ready: true,
+      source: "shared",
       provider: "deepseek",
       base_url: "https://api.deepseek.com/v1",
       model: "deepseek-chat",
@@ -207,16 +207,16 @@ test("OnboardingWizard auto-skips Step 5 when device_paired is true and navigate
     await flushMicrotasks();
   });
 
-  // Step 1 shows 4 steps total and omits Step 5 Connect PC pill
-  assert.match(textContent(renderer.toJSON()), /1 \/ 4/);
+  // Always 3 frictionless steps and omits device pairing step
+  assert.match(textContent(renderer.toJSON()), /1 \/ 3/);
   assert.equal(
     renderer.root.findAllByType("button").some((b) => textContent(b.props.children).includes("连接电脑")),
     false,
-    "Step 5 Connect PC pill must be hidden when device_paired === true",
+    "Device pairing step must not block onboarding",
   );
 
-  // Step 1 -> 2 -> 3 -> 4
-  for (let i = 0; i < 3; i += 1) {
+  // Step 1 -> 2 -> 3
+  for (let i = 0; i < 2; i += 1) {
     const cta = renderer.root.findAllByProps({ className: "cp-ob-cta-btn" })[0];
     await act(async () => {
       await cta.props.onClick();
@@ -224,14 +224,13 @@ test("OnboardingWizard auto-skips Step 5 when device_paired is true and navigate
     });
   }
 
-  const step4Text = textContent(renderer.toJSON());
-  assert.match(step4Text, /4 \/ 4/);
-  assert.match(step4Text, /完成并开启首次诊断/);
-  assert.doesNotMatch(step4Text, /下一步：可选连接电脑/);
+  const step3Text = textContent(renderer.toJSON());
+  assert.match(step3Text, /3 \/ 3/);
+  assert.match(step3Text, /进入专属工作台/);
 
-  const cta4 = renderer.root.findAllByProps({ className: "cp-ob-cta-btn" })[0];
+  const examBtn = renderer.root.findByProps({ "data-testid": "cp-ob-start-exam-btn" });
   await act(async () => {
-    await cta4.props.onClick();
+    await examBtn.props.onClick();
     await flushMicrotasks();
   });
 
@@ -242,13 +241,13 @@ test("OnboardingWizard auto-skips Step 5 when device_paired is true and navigate
   await act(async () => renderer.unmount());
 });
 
-test("OnboardingWizard preserves 5 steps when device_paired is false", async (t) => {
+test("OnboardingWizard keeps a zero-jargon 3-step flow even when device_paired is false", async (t) => {
   setupBrowserEnv(t, "/onboarding");
 
   const patchActions = [];
   let onboardingState = {
     version: 5,
-    total_steps: 5,
+    total_steps: 3,
     wizard_completed_at: null,
     wizard_skipped_at: null,
     tour_completed_at: null,
@@ -290,9 +289,6 @@ test("OnboardingWizard preserves 5 steps when device_paired is false", async (t)
     if (raw.includes("/onboarding/state") && method === "PATCH") {
       const body = JSON.parse(String(init.body || "{}"));
       patchActions.push(body.action);
-      if (body.action === "init_device_pair") {
-        onboardingState = { ...onboardingState, pairing_code: "123456" };
-      }
       return Response.json(makePayload());
     }
     return Response.json({});
@@ -305,21 +301,26 @@ test("OnboardingWizard preserves 5 steps when device_paired is false", async (t)
     await flushMicrotasks();
   });
 
-  assert.match(textContent(renderer.toJSON()), /1 \/ 5/);
+  assert.match(textContent(renderer.toJSON()), /1 \/ 3/);
   assert.equal(
     renderer.root.findAllByType("button").some((b) => textContent(b.props.children).includes("连接电脑")),
-    true,
+    false,
   );
 
-  for (let i = 0; i < 4; i += 1) {
-    const cta = renderer.root.findAllByProps({ className: "cp-ob-cta-btn" })[0];
-    await act(async () => {
-      await cta.props.onClick();
-      await flushMicrotasks();
-    });
-  }
+  // Step 1 -> Step 2 (shows optional model setup prompt when llm_ready === false + 1-click skip)
+  await act(async () => {
+    await renderer.root.findAllByProps({ className: "cp-ob-cta-btn" })[0].props.onClick();
+    await flushMicrotasks();
+  });
+  assert.ok(renderer.root.findByProps({ "data-testid": "cp-ob-model-prompt" }));
 
-  assert.match(textContent(renderer.toJSON()), /5 \/ 5/);
-  assert.ok(patchActions.includes("init_device_pair"));
+  // Skip straight to Step 3 with 1 click
+  await act(async () => {
+    await renderer.root.findByProps({ "data-testid": "cp-ob-skip-sample-btn" }).props.onClick();
+    await flushMicrotasks();
+  });
+
+  assert.match(textContent(renderer.toJSON()), /3 \/ 3/);
+  assert.equal(patchActions.includes("init_device_pair"), false);
   await act(async () => renderer.unmount());
 });

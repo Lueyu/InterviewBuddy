@@ -238,4 +238,3 @@ export function SkillLauncherPopover({
   );
 }
 
-export default SkillLauncherPopover;

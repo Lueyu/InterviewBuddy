@@ -5,7 +5,7 @@ import { isStarterCode, type CodeTemplate, type ExamDraftValue } from "../../lib
 
 export type ExamMode = "test" | "practice";
 export type ExamSource = "ai_live" | "bank" | "catalog" | "library" | "interview_set";
-export type QuestionType =
+type QuestionType =
   | "single_choice"
   | "mcq"
   | "multi_choice"
@@ -59,7 +59,7 @@ export function formatLabel(
     case "code":
       return copy("代码设计", "Code");
     case "case_proposal":
-      return copy("案例推演 / 方案", "Case & Proposal");
+      return copy("商业案例推演", "Case Proposal");
     default:
       return copy("自由问答", "Open response");
   }

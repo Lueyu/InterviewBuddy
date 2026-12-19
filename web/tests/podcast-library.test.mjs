@@ -6,6 +6,7 @@ import { api } from "../src/api/client";
 import { podcastApi } from "../src/api/podcasts";
 import { EpisodeList } from "../src/podcasts/library/EpisodeList";
 import { PodcastImport } from "../src/podcasts/library/PodcastImport";
+import { PodcastLibraryView } from "../src/podcasts/library/PodcastLibraryView";
 import { PodcastProduction } from "../src/podcasts/library/PodcastProduction";
 import {
   importedEpisodes,
@@ -266,4 +267,25 @@ test("a missing voice provider keeps the script readable and never offers a brok
   assert.ok(actions.includes("预览讲稿") && actions.includes("重试这集讲稿"));
   assert.ok(!actions.includes("只重试这一集"));
   assert.ok(!JSON.stringify(root.findByType("ul").findAllByType("small").map(n => n.children)).includes("SP-PRIVATE"));
+});
+
+test("PodcastLibraryView empty state gives plain guidance and a one-click import CTA", (t) => {
+  let importClicks = 0;
+  const root = render(t, h(PodcastLibraryView, {
+    library: { episodes: [], playlists: [] },
+    loading: false,
+    onImport: () => { importClicks += 1; },
+    onProduction: () => {},
+    onNew: () => {},
+    onPlaylist: () => {},
+    onTopic: () => {},
+    onPlay: () => {},
+    onOpenPlayer: () => {},
+    onAdd: () => {},
+    onDelete: () => {},
+  }));
+  const emptyBox = root.findByProps({ "data-testid": "podcast-episodes-empty" });
+  const cta = emptyBox.findByType("button");
+  act(() => cta.props.onClick());
+  assert.equal(importClicks, 1);
 });

@@ -41,8 +41,8 @@ sequenceDiagram
 | 1. 点击发送 | [ChatWorkspace](web/src/interview/chat/ChatWorkspace.tsx)、[请求与事件流](web/src/api/client.ts)、[会话隔离](web/src/App.tsx) | 请求标识、当前账号、工作区、会话和页面上的回复是否对应。切换账号要切换缓存和草稿作用域。 |
 | 2. 接受请求 | [send、interrupt、retry、stream](server/app/api/v1/study_chat.py)、[分段事务](server/app/api/v1/study_chat_accept.py) | 按 `accept_turn_short_tx → prepare_turn_materials → finalize_turn_materials_tx` 读。耗时准备移出短事务，写回前检查版本。重复请求可能直接获得原回执。 |
 | 3. 准备证据 | [_execute_reply](server/app/domains/study/chat/service.py)、[_load_turn 与 _gather_sources](server/app/domains/study/chat/turn_loader.py)、[记忆与路由](server/app/domains/study/chat/turn_memory.py) | 谁能访问资料，哪几路取证完成，哪几路超时。查看当前分支历史，避免串入另一个项目的回答。 |
-| 4. 决定下一步 | [提示组装](server/app/domains/study/chat/prompt_composer.py)、[生成编排](server/app/domains/study/chat/orchestrator.py)、[有界工具循环](server/app/ai/harness/loop/react.py) | 模型建议调用工具，程序校验执行条件。对外动作需先通过策略。回合受时间、步数和上下文约束。 |
-| 5. 观察与恢复 | [流式尝试](server/app/domains/study/chat/streaming.py)、[发布与租约](server/app/domains/study/chat/channels.py)、[适配器](server/app/ai/llm/adapter/client.py) | SSE 观察当前生成。首段保存，后续草稿合并写入。终态按消息、attempt、状态和租约写回，过期尝试不能覆盖重试。中断后核对用量是否有回执。 |
+| 4. 决定下一步 | [提示组装](server/app/ai/harness/context/assembler.py)、[生成编排](server/app/ai/harness/loop/turn_runner.py)、[有界工具循环](server/app/ai/harness/loop/react.py) | 模型建议调用工具，程序校验执行条件。对外动作需先通过策略。回合受时间、步数和上下文约束。 |
+| 5. 观察与恢复 | [流式尝试](server/app/ai/harness/loop/stream_runner.py)、[发布与租约](server/app/domains/study/chat/channels.py)、[适配器](server/app/ai/llm/adapter/client.py) | SSE 观察当前生成。首段保存，后续草稿合并写入。终态按消息、attempt、状态和租约写回，过期尝试不能覆盖重试。中断后核对用量是否有回执。 |
 
 ## 2. 边界和装配
 

@@ -8,13 +8,10 @@ from typing import Any
 import httpx
 import pytest
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select
-from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.ai.harness.contracts import (
     CapabilityPlugin,
     OpSpec,
-    PackContract,
     ResourceKind,
     SettingSpec,
     VisualKindSpec,
@@ -24,7 +21,6 @@ from app.ai.harness.registry import bootstrap as reg_bootstrap, get_harness_regi
 from app.ai.harness.tools import AgentToolContext
 from app.domains.config_control.audit import undo_config_audit
 from app.ai.rag.knowledge_indexer import ingest_knowledge_document_bytes
-from app.models import ConfigAuditLog, ToolInvocation
 
 
 class _TaskCreateArgs(BaseModel):

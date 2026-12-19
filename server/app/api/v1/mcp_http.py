@@ -18,7 +18,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.types import Receive, Scope, Send
 
 from app.ai.harness.mcp import (
-    ALL_MCP_SCOPES,
     MCP_SCOPE_READ,
     McpAuthenticatedPrincipal,
     authenticate_mcp_bearer,
@@ -194,7 +193,13 @@ async def _resolve_http_mcp_context(server: Server, session: AsyncSession) -> Ag
             caps.update(str(k) for k, v in dev.capabilities_json.items() if v)
 
     fuse = await get_spend_fuse_status(session)
-    pack_id = ws.pack_id if ws is not None else (principal.pack_id or "ai-engineering")
+    from app.ai.packs import resolve_pack_id_for_workspace
+
+    pack_id = (
+        resolve_pack_id_for_workspace(ws, registry=reg.packs)
+        if ws is not None
+        else (principal.pack_id or "ai-engineering")
+    )
     pack = reg.packs.get(pack_id)
     return AgentToolContext(
         workspace_id=principal.workspace_id,

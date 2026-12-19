@@ -65,12 +65,12 @@ async def workspace_allows_source_transfer(session: AsyncSession | None, workspa
 
 
 async def get_cloud_source_transfer_setting_op(session: AsyncSession, ctx: Any) -> bool:
-    ws = await session.get(Workspace, int(getattr(ctx, "workspace_id")))
+    ws = await session.get(Workspace, int(ctx.workspace_id))
     return get_cloud_source_transfer_setting(ws)
 
 
 async def set_cloud_source_transfer_setting_op(session: AsyncSession, ctx: Any, value: Any) -> dict[str, Any]:
-    ws = await session.get(Workspace, int(getattr(ctx, "workspace_id")))
+    ws = await session.get(Workspace, int(ctx.workspace_id))
     if ws is None:
         raise ValueError("工作区不存在。")
     before = get_cloud_source_transfer_setting(ws)

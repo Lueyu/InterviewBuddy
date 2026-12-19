@@ -1,4 +1,3 @@
-import { useState } from "react";
 import { Link, useInRouterContext } from "react-router-dom";
 import { useLocale } from "../../i18n";
 
@@ -19,7 +18,7 @@ const ENUM_MAP_ZH: Record<string, string> = {
   open: "结构化深答题",
   code: "核心代码实现",
   coding: "核心代码实现",
-  case_proposal: "架构方案推演",
+  case_proposal: "商业案例推演",
   repository_observation: "代码实证",
   code_ast: "代码实证",
   user_statement: "本人口述",
@@ -67,7 +66,7 @@ const ENUM_MAP_EN: Record<string, string> = {
   open: "Structured Deep Q&A",
   code: "Code Implementation",
   coding: "Code Implementation",
-  case_proposal: "Architecture Proposal",
+  case_proposal: "Case Proposal",
   repository_observation: "Code Proof",
   code_ast: "Code Proof",
   user_statement: "Spoken Statement",
@@ -119,7 +118,7 @@ export function humanizeInternalEnum(
   return key;
 }
 
-export function sanitizeEvidenceAnchor(
+function sanitizeEvidenceAnchor(
   raw: string | null | undefined,
   english = false,
 ): { kind: "code" | "oral" | "rubric" | "note"; label: string } {
@@ -232,6 +231,10 @@ export function humanizeInlineTokens(text: string, english = false): string {
   out = out.replace(
     /\bTrack\s*:\s*ai-engineering\b/gi,
     english ? "AI Engineering" : "AI 工程方向",
+  );
+  out = out.replace(
+    /\bTrack\s*:\s*management-consulting\b/gi,
+    english ? "Management Consulting" : "管理咨询方向",
   );
   out = out.replace(
     /\bpreview_sample_repo\b/gi,

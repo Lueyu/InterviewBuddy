@@ -15,7 +15,7 @@ import GettingStartedChecklist from "../src/interview/onboarding/GettingStartedC
 import { OnboardingProvider, useOnboarding } from "../src/interview/onboarding/OnboardingContext.tsx";
 import { AppQueryProvider, createAppQueryClient } from "../src/query/client.tsx";
 import { queryKeys } from "../src/query/keys.ts";
-import OnboardingWizard from "../src/interview/onboarding/OnboardingWizard.tsx";
+import { OnboardingWizard } from "../src/interview/onboarding/OnboardingWizard.tsx";
 import { LocalModelSetupPanel } from "../src/interview/settings/ModelsRegistryPanel.tsx";
 import SpotlightTour from "../src/interview/onboarding/SpotlightTour.tsx";
 
@@ -480,65 +480,50 @@ test("OnboardingWizard steps through 1->2->3 with shared-LLM green-light and per
       });
       await flush();
 
-      // Step 1 highlights honest UNKNOWN boundary
-      assert.match(collectText(tree.toJSON()), /待评估|Unassessed/i);
-      assert.doesNotMatch(collectText(tree.toJSON()), /完全独立的题库|切换行业|学完自动安排|strictly isolated questions|switch industries/i);
-      assert.doesNotMatch(collectText(tree.toJSON()), /\bUNKNOWN\b/);
+      // Step 1 shows dual-track choice + 1-account-1-career notice, with zero scary UNKNOWN/BYOK jargon
+      const step1Text = collectText(tree.toJSON());
+      assert.match(step1Text, /选择你的求职方向|Choose your career track/i);
+      assert.match(step1Text, /每个账号专注绑定一个求职方向|binds to one career track/i);
+      assert.doesNotMatch(step1Text, /\bUNKNOWN\b|\bBYOK\b|\bWSS\b|\bDaemon\b/);
 
       const steps = () => tree.root.findAllByType("button")
         .filter((b) => b.props.className?.startsWith("cp-ob-step-pill"));
+      assert.equal(steps().length, 3);
       assert.equal(steps()[0].props["aria-current"], "step");
       assert.ok(steps().every((b) => b.props.disabled), "only completed steps are clickable");
       assert.equal(tree.root.findByType("main").props.tabIndex, -1);
 
-      // Advance Step 1 -> Step 2
+      // Save Step 1 -> Step 2 (persists profile via PATCH /onboarding/state)
       const next1 = tree.root
         .findAllByType("button")
         .find((b) => String(b.props.className || "").includes("cp-ob-cta-btn"));
-      act(() => next1.props.onClick());
-      assert.match(collectText(tree.toJSON()), /目标岗位|Target role/);
-
+      await act(async () => {
+        await next1.props.onClick();
+      });
+      assert.ok(actions.includes("save_profile"), "Step 1 must persist profile via PATCH /onboarding/state");
       assert.equal(steps()[1].props["aria-current"], "step");
       assert.equal(steps()[0].props.disabled, false);
-      assert.ok(steps().slice(1).every(b => b.props.disabled));
+      assert.ok(steps().slice(1).every((b) => b.props.disabled));
 
-      // Save Step 2 -> Step 3
+      // Step 2 shows calm AI-ready reassurance when llm_ready === true (zero BYOK/API Key setup noise)
+      const step2Text = collectText(tree.toJSON());
+      assert.match(step2Text, /AI 面试官已就绪，无需额外配置|AI interviewer is ready/i);
+      assert.ok(tree.root.findByProps({ "data-testid": "cp-ob-llm-ready-note" }));
+      assert.equal(tree.root.findAllByProps({ "data-testid": "cp-ob-model-prompt" }).length, 0);
+
+      // Advance Step 2 -> Step 3 (triggers background starter pack preview)
       const next2 = tree.root
         .findAllByType("button")
         .find((b) => String(b.props.className || "").includes("cp-ob-cta-btn"));
       await act(async () => {
         await next2.props.onClick();
       });
-      assert.ok(actions.includes("save_profile"), "Step 2 must persist profile via PATCH /onboarding/state");
-
-      // Step 3 shows green-light model status -> advance to Step 4 Starter Pack
-      const step3Text = collectText(tree.toJSON());
-      assert.match(step3Text, /deepseek-chat/);
-      assert.match(step3Text, /服务端默认模型|Server default|本机/);
-
-      const next3 = tree.root
-        .findAllByType("button")
-        .find((b) => String(b.props.className || "").includes("cp-ob-cta-btn"));
-      await act(async () => {
-        next3.props.onClick();
-      });
       await flush();
-      assert.ok(actions.includes("generate_starter_pack"), "Step 4 must trigger live starter pack generation");
+      assert.ok(actions.includes("generate_starter_pack"), "Step 3 must trigger live starter pack generation");
       assert.match(collectText(tree.toJSON()), /Sample starter question 1/);
 
-      // Advance Step 4 -> Step 5 (optional device connect)
-      const next4 = tree.root
-        .findAllByType("button")
-        .find((b) => String(b.props.className || "").includes("cp-ob-cta-btn"));
-      await act(async () => {
-        await next4.props.onClick();
-      });
-      await flush();
-
-      // Complete wizard on Step 5
-      const finishBtn = tree.root
-        .findAllByType("button")
-        .find((b) => String(b.props.className || "").includes("cp-ob-cta-btn"));
+      // Complete wizard on Step 3
+      const finishBtn = tree.root.findByProps({ "data-testid": "cp-ob-enter-workspace-btn" });
       await act(async () => {
         await finishBtn.props.onClick();
       });
@@ -572,26 +557,26 @@ test("a skipped setup can recover on Back without regenerating an existing start
         h(OnboardingProvider, null, h(OnboardingWizard))));
     });
     const next = () => tree.root.findByProps({ className: "cp-ob-cta-btn" });
-    const back = () => tree.root.findAllByProps({ className: "cp-ob-step-pill is-done" })[2];
+    const backToStep2 = () => tree.root.findAllByProps({ className: "cp-ob-step-pill is-done" })[1];
     const press = async (button) => {
       await act(async () => { await button.props.onClick(); });
       await flush();
     };
     try {
       await flush();
+      // Step 1 -> Step 2
       await press(next());
-      await press(next());
-      await press(tree.root.findAllByType("button").find(button =>
-        /跳过模型设置|Skip model setup/.test(button.children.join(""))));
+      // Step 2 without configured model -> click "先用示例直接开练 →" to reach Step 3 with 0 generations
+      await press(tree.root.findByProps({ "data-testid": "cp-ob-skip-sample-btn" }));
       assert.equal(generations, 0);
-      assert.doesNotMatch(collectText(tree.toJSON()), /准备生成|Preparing starter|空题库|bank stays clean/i);
-      await press(back());
+      // Go back to Step 2, configure model, advance to Step 3 -> generates once and caches
+      await press(backToStep2());
       await act(async () => tree.root.findByType(LocalModelSetupPanel).props.onModelReady(true));
       await press(next());
       assert.equal(generations, 1);
       assert.match(collectText(tree.toJSON()), /Existing question/);
-      assert.match(collectText(tree.toJSON()), /题库已有|already in your bank/i);
-      await press(back());
+      // Returning to Step 2 and advancing again must NOT regenerate cached starter pack
+      await press(backToStep2());
       await press(next());
       assert.equal(generations, 1);
     } finally {

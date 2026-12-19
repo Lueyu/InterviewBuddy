@@ -13,7 +13,6 @@ import threading
 from typing import Any
 
 from app.ai.llm.prompts.fingerprint import (
-    LOCALES,
     MANIFEST_SCHEMA_VERSION,
     canonical_sha256,
     messages_system_sha256,

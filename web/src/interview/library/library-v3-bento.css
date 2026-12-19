@@ -1373,3 +1373,9 @@
     text-overflow: ellipsis;
   }
 }
+
+@media (max-width: 360px) {
+  .interview-app .cp-bento-asset-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

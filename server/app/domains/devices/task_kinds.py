@@ -424,6 +424,51 @@ def validate_and_scrub_task_result(
     return (scrubbed if isinstance(scrubbed, dict) else {}), tuple(sorted(detected))
 
 
+_REPO_SCAN_TASK_KINDS = frozenset({
+    DeviceTaskKind.PROJECT_SCAN.value,
+    DeviceTaskKind.PROJECT_REFRESH_CARD.value,
+    DeviceTaskKind.PROJECT_DEEP_DIVE.value,
+    DeviceTaskKind.PROJECT_GIT_DIGEST.value,
+    DeviceTaskKind.SOURCE_IMPORT_URL.value,
+})
+_SANDBOX_TASK_KINDS = frozenset({
+    DeviceTaskKind.SANDBOX_VERIFY_CODE.value,
+    DeviceTaskKind.SANDBOX_RUN_REPO_TESTS.value,
+})
+_CODE_KNOWLEDGE_OPS = frozenset({
+    "list_tree",
+    "read_skeletons",
+    "read_slices",
+    "search_text",
+})
+
+
+def required_capability_for_device_task(
+    kind: str | DeviceTaskKind,
+    params: Mapping[str, Any] | None = None,
+) -> str | None:
+    """Return the declarative Pack capability required for a DeviceTask kind+params, or None if pack-agnostic."""
+    clean_kind = kind.value if isinstance(kind, DeviceTaskKind) else str(kind or "").strip()
+    if clean_kind in _SANDBOX_TASK_KINDS:
+        return "sandbox"
+    if clean_kind in _REPO_SCAN_TASK_KINDS:
+        return "repo_scan"
+    if clean_kind == DeviceTaskKind.KNOWLEDGE_SEARCH.value:
+        op = str((params or {}).get("op") or "").strip() if isinstance(params, Mapping) else ""
+        if op in _CODE_KNOWLEDGE_OPS:
+            return "repo_scan"
+    return None
+
+
+def required_capability_for_device_task_payload(payload: Mapping[str, Any]) -> str | None:
+    """PolicyEngine hook mapping `device_task.create` args payload to its required Pack capability."""
+    raw_params = payload.get("params")
+    return required_capability_for_device_task(
+        str(payload.get("kind") or ""),
+        raw_params if isinstance(raw_params, Mapping) else None,
+    )
+
+
 __all__ = [
     "ACTIVE_TASK_STATUSES",
     "DEVICE_TASK_KINDS",
@@ -439,6 +484,8 @@ __all__ = [
     "SandboxVerifyCodeParams",
     "SourceImportUrlParams",
     "parse_task_kind",
+    "required_capability_for_device_task",
+    "required_capability_for_device_task_payload",
     "scrub_payload_secrets",
     "validate_and_scrub_task_result",
     "validate_task_params",

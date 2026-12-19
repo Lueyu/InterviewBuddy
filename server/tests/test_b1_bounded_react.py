@@ -1,7 +1,6 @@
 """Wave 3 B1 Tests: Bounded ReAct Loop, 5 Read-Only Tools, Error Self-Healing & Triple Budgets."""
 from __future__ import annotations
 
-import asyncio
 import hashlib
 import json
 import os

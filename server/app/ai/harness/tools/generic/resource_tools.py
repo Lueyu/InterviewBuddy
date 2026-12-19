@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
+from dataclasses import replace
 import inspect
 from typing import Any
 
@@ -10,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.harness.contracts.specs import PackContract, ResourceKind
 from app.ai.harness.policy import PolicyEngine, PolicyTarget
+from app.ai.harness.policy.mode_guard import read_live_session_write_state, strictest_write_mode
 from app.ai.harness.registry.settings import describe_type_schema
 from app.ai.harness.tools.generic.errors import (
     build_deny_response,
@@ -20,6 +22,7 @@ from app.ai.harness.tools.generic.errors import (
     persist_policy_proposal,
     resolve_harness_registry,
     resolve_pack_contract,
+    resolve_pack_contract_for_session,
     summarize_value,
     teaching_error,
     write_config_audit_log,
@@ -58,6 +61,16 @@ def _resolve_effective_pack(ctx: AgentToolContext) -> PackContract | None:
     return resolve_pack_contract(ctx)
 
 
+async def _resolve_effective_pack_for_session(
+    session: AsyncSession | None,
+    ctx: AgentToolContext,
+) -> PackContract | None:
+    pack = _resolve_effective_pack(ctx)
+    if pack is not None:
+        return pack
+    return await resolve_pack_contract_for_session(session, ctx)
+
+
 class QueryResourcesArgs(StrictToolArgs):
     kind: str = Field(min_length=1, max_length=64, description="Registered ResourceKind name (e.g. memory, study_note, exam, plan_task).")
     filters: dict[str, Any] | None = Field(default=None, description="Optional key-value filter dict.")
@@ -86,10 +99,15 @@ async def _call_list_handler(res_kind: ResourceKind, session: AsyncSession, ctx:
     return list(await res_kind.list_handler(session, ctx, **kwargs))
 
 
-def _check_read_policy(res_kind: ResourceKind, ctx: AgentToolContext, action_suffix: str) -> dict[str, Any] | None:
+async def _check_read_policy(
+    session: AsyncSession | None,
+    res_kind: ResourceKind,
+    ctx: AgentToolContext,
+    action_suffix: str,
+) -> dict[str, Any] | None:
     principal = build_policy_principal(ctx)
     runtime = build_runtime_capabilities(ctx)
-    pack = _resolve_effective_pack(ctx)
+    pack = await _resolve_effective_pack_for_session(session, ctx)
     target = PolicyTarget(
         name=f"{res_kind.kind}.{action_suffix}",
         risk="T0",
@@ -118,7 +136,7 @@ async def query_resources_tool(
             expected_schema={"kind": list(reg.resources.kinds()), "filters": "object|null", "limit": "integer(1..100)"},
             suggestions=list(reg.resources.kinds()),
         )
-    deny_resp = _check_read_policy(res_kind, ctx, "query")
+    deny_resp = await _check_read_policy(session, res_kind, ctx, "query")
     if deny_resp is not None:
         return deny_resp
     items = await _call_list_handler(res_kind, session, ctx, dict(args.filters or {}), args.limit)
@@ -148,7 +166,7 @@ async def get_resource_tool(
             expected_schema={"kind": list(reg.resources.kinds()), "id": "int|str"},
             suggestions=list(reg.resources.kinds()),
         )
-    deny_resp = _check_read_policy(res_kind, ctx, "get")
+    deny_resp = await _check_read_policy(session, res_kind, ctx, "get")
     if deny_resp is not None:
         return deny_resp
     item = await res_kind.get_handler(session, ctx, args.id)
@@ -186,7 +204,11 @@ async def propose_resource_change_tool(
 
     principal = build_policy_principal(ctx)
     runtime = build_runtime_capabilities(ctx)
-    pack = _resolve_effective_pack(ctx)
+    live_mode, _ = await read_live_session_write_state(session, ctx.workspace_id, ctx.session_id)
+    eff_mode = strictest_write_mode(runtime.session_write_mode, live_mode)
+    if eff_mode != runtime.session_write_mode:
+        runtime = replace(runtime, session_write_mode=eff_mode)
+    pack = await _resolve_effective_pack_for_session(session, ctx)
     engine = PolicyEngine()
 
     if res_kind.readonly:

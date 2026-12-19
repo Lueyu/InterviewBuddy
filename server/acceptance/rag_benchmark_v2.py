@@ -52,7 +52,6 @@ from acceptance.library_quality import (  # noqa: E402
 from app.ai import rag as rag_mod  # noqa: E402
 from app.ai.rag import retrieve_knowledge_v2  # noqa: E402
 from app.ai.rag.knowledge_indexer import (  # noqa: E402
-    build_small_to_big_chunks,
     ingest_knowledge_document_bytes,
     reindex_knowledge_document,
 )

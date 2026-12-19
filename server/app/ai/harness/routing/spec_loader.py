@@ -163,7 +163,7 @@ def parse_prompt_shared(raw: str, selected_role: str | None = None) -> dict[str,
     cmd_match = re.match(r"^/([a-z]+)(?:\s+|$)", trimmed, re.I)
     valid_roles = {"interviewer", "exam", "coach", "analyst", "resume", "collect"}
     manual = cmd_match.group(1).lower() if cmd_match and cmd_match.group(1).lower() in valid_roles else None
-    content = (trimmed[len(cmd_match.group(0)) :] if (manual and cmd_match) else raw).strip()
+    content = (trimmed[len(cmd_match.group(0)) :] if (manual and cmd_match) else trimmed).strip()
     if not content and manual:
         return {"kind": "select", "role": manual, "intent": "exam" if manual == "exam" else None, "manual_role": manual}
 

@@ -25,13 +25,13 @@ export type BuiltinSkillIconKey =
   | "briefcase"
   | "book-open";
 
-export interface SkillParamOption {
+interface SkillParamOption {
   value: string;
   labelZh: string;
   labelEn: string;
 }
 
-export interface SkillParamSpec {
+interface SkillParamSpec {
   key: string;
   labelZh: string;
   labelEn: string;
@@ -74,7 +74,7 @@ export interface PressureIntentMatch {
   requested_mode?: InterviewerPressure;
 }
 
-export interface LegacySkillAliasEntry {
+interface LegacySkillAliasEntry {
   target: string;
   fallback?: string;
   params?: Readonly<Record<string, string>>;
@@ -140,9 +140,9 @@ export const BUILTIN_SKILLS: readonly BuiltinSkillSpec[] = [
     icon: "flame",
     titleZh: "极限追问拷打 (Grill & Mock)",
     titleEn: "Grill Me · Mock Interview",
-    descriptionZh: "按当前行业 Pack 决策树逐层追问项目、方案或面经，支持 /mock 模拟面试挡位与卡壳可视化复测。",
+    descriptionZh: "按当前求职方向决策树逐层追问项目、方案或面经，支持 /mock 模拟面试挡位与卡壳可视化复测。",
     descriptionEn:
-      "Pack-driven decision-tree deep probing, /mock interview pressure controls, visual rescue, and memory logging.",
+      "Track-driven decision-tree deep probing, /mock interview pressure controls, visual rescue, and memory logging.",
     defaultRole: "interviewer",
     defaultAction: "interview",
     panelIntent: null,
@@ -169,7 +169,7 @@ export const BUILTIN_SKILLS: readonly BuiltinSkillSpec[] = [
         options: [
           { value: "project", labelZh: "核心项目深挖", labelEn: "Core Project" },
           { value: "interview_exp", labelZh: "面经逐题拷打", labelEn: "Interview Exp" },
-          { value: "design", labelZh: "技术方案设计", labelEn: "System Design" },
+          { value: "design", labelZh: "方案 / 案例推演", labelEn: "Design / Case" },
           { value: "answer", labelZh: "面试作答草稿", labelEn: "Draft Answer" },
         ],
       },
@@ -313,7 +313,7 @@ const ROLE_PRIORITY: Readonly<Record<string, number>> = sharedSkillSpec.role_pri
 const INCOMPATIBLE_SKILLS: Readonly<Record<string, readonly string[]>> =
   sharedSkillSpec.incompatible_skills;
 
-export const LEGACY_SKILL_ALIASES: Readonly<Record<string, LegacySkillAliasEntry>> =
+const LEGACY_SKILL_ALIASES: Readonly<Record<string, LegacySkillAliasEntry>> =
   (sharedSkillSpec.legacy_skill_aliases as Record<string, LegacySkillAliasEntry> | undefined) ?? {};
 
 function inferPackSkillIcon(name: string): BuiltinSkillIconKey {

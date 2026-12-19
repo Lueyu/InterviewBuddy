@@ -24,6 +24,7 @@ import AccountSecuritySection, {
 import { DevicesPanel } from "./settings/DevicesPanel";
 import ModelsRegistryPanel from "./settings/ModelsRegistryPanel";
 import { StorageQuotaCard } from "./settings/StorageQuotaCard";
+import { oppositeTrackRegisterPath, usePackCapabilities } from "./packCapabilities";
 import { ALLOWED_SETTINGS_FOCUS, ALLOWED_SETTINGS_TABS, type SettingsFocusId, type SettingsTabId } from "./routes";
 
 export type { SettingsTabId } from "./routes";
@@ -505,10 +506,16 @@ export default function InterviewSettings() {
   const [searchParams, setSearchParams] = useSearchParams();
 
   const canInspectDiagnostics = canOpenWorkspaceDiagnostics(useWorkspaceSession());
+  const overviewQuery = useAppQuery(settingsOverviewQuery());
+  const caps = usePackCapabilities({ overview: overviewQuery.data });
+  const boundTrackName = english ? caps.packNameEn : caps.packNameZh;
 
   const rawTab = resolveActiveTab(searchParams);
+  const devicesRequestedWhileDisabled = rawTab === "devices" && !caps.canRepoScan;
   const activeTab: SettingsTabId =
-    rawTab === "diagnostics" && !canInspectDiagnostics ? "models" : rawTab;
+    (rawTab === "diagnostics" && !canInspectDiagnostics) || devicesRequestedWhileDisabled
+      ? "models"
+      : rawTab;
   const rawFocus = (searchParams.get("focus") ?? "").trim().toLowerCase();
   const focusSection: SettingsFocusId | null = (ALLOWED_SETTINGS_FOCUS as readonly string[]).includes(rawFocus)
     ? (rawFocus as SettingsFocusId)
@@ -539,7 +546,9 @@ export default function InterviewSettings() {
     enMobile: string;
   }> = [
     { id: "models", icon: "model", zh: "模型与多模态", en: "Models & Multimodal", zhMobile: "模型", enMobile: "Models" },
-    { id: "devices", icon: "terminal", zh: "本地设备与配对", en: "Local Devices & Pairing", zhMobile: "设备", enMobile: "Devices" },
+    ...(caps.canRepoScan
+      ? [{ id: "devices" as const, icon: "terminal" as const, zh: "本地设备与配对", en: "Local Devices & Pairing", zhMobile: "设备", enMobile: "Devices" }]
+      : []),
     { id: "appearance", icon: "settings", zh: "界面与偏好", en: "Appearance & Preferences", zhMobile: "外观", enMobile: "Look" },
     { id: "account", icon: "user", zh: "账号与资料", en: "Account & Profile", zhMobile: "账号", enMobile: "Account" },
     ...(canInspectDiagnostics
@@ -569,18 +578,27 @@ export default function InterviewSettings() {
       <header className="ia-settings-heading">
         <h1>{label("设置", "Settings")}</h1>
         <p>
-          {label(
-            "管理模型、设备、外观和账号安全。",
-            "Models, devices, appearance and account security.",
-          )}
+          {caps.canRepoScan
+            ? label("管理模型、设备、外观和账号安全。", "Models, devices, appearance and account security.")
+            : label("管理模型、外观、求职方向和账号安全。", "Models, appearance, career track and account security.")}
         </p>
         <div className="ib-v5-pill-strip">
-          {!isMobile && (
-            <Link to="/plugins" className="ia-secondary" data-testid="settings-plugins-link">
+          <span className="ib-v5-prov-badge is-rubric" data-testid="settings-career-binding-pill">
+            {label(`当前方向：${boundTrackName}`, `Track: ${boundTrackName}`)}
+          </span>
+          <Link
+            to={oppositeTrackRegisterPath(caps.packId)}
+            className="ib-v5-tab-pill"
+            data-testid="settings-header-switch-account-link"
+          >
+            {label("换方向？新建账号", "Switch track? New account")}
+          </Link>
+          {!isMobile && caps.canRepoScan && (
+            <Link to="/plugins" className="ib-v5-tab-pill" data-testid="settings-plugins-link">
               {label("能力包与设备 →", "Packs & devices →")}
             </Link>
           )}
-          <Link to="/twin" className="ia-secondary" data-testid="settings-twin-link">
+          <Link to="/twin" className="ib-v5-tab-pill" data-testid="settings-twin-link">
             {label("备战档案与 JD →", "Profile & job fit →")}
           </Link>
         </div>
@@ -624,6 +642,19 @@ export default function InterviewSettings() {
           data-active-tab={activeTab}
           data-testid={`settings-panel-${activeTab}`}
         >
+          {devicesRequestedWhileDisabled && (
+            <p
+              role="status"
+              className="ia-diag-notice ia-settings-devices-notice"
+              data-testid="settings-devices-disabled-notice"
+            >
+              {label(
+                `当前「${boundTrackName}」方向无需配对本地代码设备，已为你切回模型设置。`,
+                `Local code device pairing is not required for ${boundTrackName}. Showing model settings instead.`,
+              )}
+            </p>
+          )}
+
           {activeTab === "models" && (
             <ModelsRegistryPanel
               highlightTest={highlightLlmTest}
@@ -633,7 +664,7 @@ export default function InterviewSettings() {
             />
           )}
 
-          {activeTab === "devices" && (
+          {activeTab === "devices" && caps.hydrated && caps.canRepoScan && (
             <div className="ia-settings-panel-stack" data-testid="settings-devices-panel-stack">
               <DevicesPanel />
               <SettingsCard
@@ -711,6 +742,35 @@ export default function InterviewSettings() {
 
           {activeTab === "account" && (
             <div className="ia-settings-panel-stack">
+              <SettingsCard
+                title={label("当前账号求职方向", "Account Career Track")}
+                detail={label(caps.packBinding.message_zh, caps.packBinding.message_en)}
+                icon="target"
+                sectionId="career-binding"
+                badge={
+                  <span className="ib-v5-prov-badge is-rubric" data-testid="settings-career-binding-badge">
+                    {caps.isPackLocked
+                      ? label(`已绑定 · ${boundTrackName}`, `Bound · ${boundTrackName}`)
+                      : boundTrackName}
+                  </span>
+                }
+                actions={
+                  <Link
+                    to={oppositeTrackRegisterPath(caps.packId)}
+                    className="ia-secondary"
+                    data-testid="settings-switch-track-btn"
+                  >
+                    {label("换方向？新建账号 →", "Switch track? New account →")}
+                  </Link>
+                }
+              >
+                <div data-testid="settings-career-binding-card" className="ia-diag-muted">
+                  {label(
+                    "单账号专注单一方向，确保题库、能力评估与长期记忆互不干扰。",
+                    "One account focuses on one career track so your question bank, skill evidence, and memory stay clean.",
+                  )}
+                </div>
+              </SettingsCard>
               <StorageQuotaCard />
               <AccountSecuritySection showOnboarding={false} showSignOut={false} />
               <AccountForm label={label} />

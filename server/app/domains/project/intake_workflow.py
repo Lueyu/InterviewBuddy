@@ -134,7 +134,7 @@ def _extract_jd_requirements(jd: JdSource | None) -> list[str]:
         if txt:
             reqs.append(txt[:180])
     if not reqs and jd.raw_text:
-        reqs = [ln.strip("- *•\t ")[:180] for ln in str(jd.raw_text).splitlines()[:6] if ln.strip("- *•\t ")]
+        reqs = [ln.strip("-*•\t ")[:180] for ln in str(jd.raw_text).splitlines()[:6] if ln.strip("-*•\t ")]
     return reqs
 
 

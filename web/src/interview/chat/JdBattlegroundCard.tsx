@@ -7,7 +7,7 @@ import {
   ProvenanceBadge,
 } from "../kit/EditorialProvenance";
 
-export interface JdBattlegroundItem {
+interface JdBattlegroundItem {
   requirement: string;
   evidence?: string;
   reason?: string;
@@ -177,4 +177,3 @@ export function JdBattlegroundCard({ block, language, onStartMock }: JdBattlegro
   );
 }
 
-export default JdBattlegroundCard;

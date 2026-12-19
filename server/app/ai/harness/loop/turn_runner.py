@@ -410,9 +410,15 @@ async def run_turn(
                         turn=turn, allowance=allowance, fit_meta=fit_meta, tools_fallback_used=tools_fallback_used,
                         react_outcome=react_outcome,
                     )
+                    eff_result = react_outcome.final_result if react_outcome is not None else result
+                    eff_meta = (
+                        eff_result.meta
+                        if isinstance(getattr(eff_result, "meta", None), dict) and eff_result.meta
+                        else meta
+                    )
                     stop_reason = classify_attempt_outcome(
-                        result=result, has_proposals=bool(proposal_blocks),
-                        react_stop_reason=getattr(react_outcome, "stop_reason", None), react_failed=False, meta=meta,
+                        result=eff_result, has_proposals=bool(proposal_blocks),
+                        react_stop_reason=getattr(react_outcome, "stop_reason", None), react_failed=False, meta=eff_meta,
                     )
                     tl_items = timeline.snapshot()
                     if tl_items:
@@ -427,11 +433,15 @@ async def run_turn(
                     return stop_reason
 
             can_retry = index == 0 and max_calls == 2 and budget >= 256 and deadline - time.monotonic() >= 5
-            error = result.error or {"kind": "invalid_response"}
-            call["error"] = error["kind"]
-            if "status" in error:
-                call["http_status"] = error["status"]
-            if error["kind"] == "configuration" or (error["kind"] == "http" and 400 <= error["status"] < 500 and error["status"] != 408):
+            error = result.error if isinstance(result.error, dict) and result.error else {"kind": "invalid_response"}
+            err_kind = str(error.get("kind") or "invalid_response")
+            err_status = error.get("status")
+            call["error"] = err_kind
+            if err_status is not None:
+                call["http_status"] = err_status
+            if err_kind == "configuration" or (
+                err_kind == "http" and isinstance(err_status, int) and 400 <= err_status < 500 and err_status != 408
+            ):
                 call["outcome"] = "failed"
             streamed_answer = "first_visible_body_ms" in call
             if streamed_answer:

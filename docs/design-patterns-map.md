@@ -14,7 +14,7 @@
 
 ## 2. 策略路由（轻/重分级 + 预算分配）
 
-- 位置：`server/app/domains/study/routing_policy.py` 的 `POLICY_VERSION`、`tutoring_intent()`、`tutoring_profiles()`、`profile()`；`server/app/domains/study/chat/orchestrator.py` 的 `_generate()` / `fit()`（额度取 `min(remaining_budget, available, candidate.output_tokens)`）；换档护栏为 `allowance >= 256` 且「正文已发布就不切换」
+- 位置：`server/app/domains/study/routing_policy.py` 的 `POLICY_VERSION`、`tutoring_intent()`、`tutoring_profiles()`、`profile()`；`server/app/ai/harness/loop/turn_runner.py` 的 `run_turn()` / `fit()`（由 `server/app/domains/study/chat/generation_lifecycle.py` 的 `_generate()` 注入 `ports.py` 适配端口，额度取 `min(remaining_budget, available, candidate.output_tokens)`）；换档护栏为 `allowance >= 256` 且「正文已发布就不切换」
 - 用法：按动作复杂度分配模型档位与输出预算，重动作（project/improve/diagram…）走 strong，轻动作走 flash；`study_output_budget=16000`，档位上限 `study_flash_output_tokens=6000` / `study_strong_output_tokens=12000`（`server/app/config.py`）
 - 为什么：成本与时延预算按需分配，轻问题不值得烧重模型
 - 结论修正（2026-11-27 实测）：旧记录把 `invalid_response` 归因于「`interview_question` 走 flash 档、2300 上限被 reasoning 吃满导致输出截断」。对本地 `agent_metrics` 29 行的只读诊断推翻了这一假设：7 次 `invalid_response` 全部是 `kind=podcast_script`、`model=deepseek-v4-pro`、`finish_reason='stop'`，没有一次是 `length`；2 次约 150 秒的超时同样落在播客讲稿路径。因此没有证据支持「调高输出预算」或「盲切快档」，这两个方向已撤回；`ai/llm/stream.py` 中 `output_truncated` 的判定仍在，但本批样本不构成它的证据。
@@ -28,7 +28,7 @@
 
 ## 4. 超时预算与降级（多段调用共享总时限）
 
-- 位置：`server/app/domains/study/chat/` 的 `deadline = time.monotonic() + timeout`（外层总时限，仍只算一次）、`attempt_deadline()`（`prompt_composer.py` 单次尝试子截止）、`_generate()` 内 `remaining = attempt_deadline(...)`；`server/app/config.py` 的 `study_timeout_seconds`（默认/上限 1800s）、`study_attempt_timeout_seconds`（默认 150s）、`study_first_content_timeout_seconds`（默认 60s）
+- 位置：`server/app/domains/study/chat/service.py` 的 `deadline = time.monotonic() + timeout`（外层总时限，仍只算一次）、`attempt_deadline()`（`server/app/domains/study/chat/turn_model_config.py` 单次尝试子截止）、`server/app/ai/harness/loop/turn_runner.py` `run_turn()` 内 `remaining = hooks.attempt_deadline_fn(...)`；`server/app/config.py` 的 `study_timeout_seconds`（默认/上限 1800s）、`study_attempt_timeout_seconds`（默认 150s）、`study_first_content_timeout_seconds`（默认 60s）
 - 用法：多次重试/升级共享一个总 deadline 与 token 预算；每次尝试另有独立子截止，额度按剩余量收缩
 - 已修（2026-11-27）：旧记录说「deadline 只算一次，升级调用继承剩余窗口，首档卡死后几乎没有余量」。现由 `attempt_deadline()` 给每次尝试独立子截止（两次机会时首次不超过剩余时间的一半），并在流式调用上加了首个可见正文超时。总 deadline、「正文已发布不切换」与 token 预算三条边界保持不变。
 

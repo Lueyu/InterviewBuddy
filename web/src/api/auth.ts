@@ -29,7 +29,7 @@ export interface DeveloperTokenItem {
   revoked_at?: string | null;
 }
 
-export interface AuthWorkspaceInfo {
+interface AuthWorkspaceInfo {
   id?: number;
   slug: string;
   name?: string;
@@ -90,14 +90,14 @@ export interface OAuthStartPayload {
   flow: 'redirect' | 'qr';
 }
 
-export interface LlmPresetModel {
+interface LlmPresetModel {
   id: string;
   label?: string;
   input_cny_per_million?: number;
   output_cny_per_million?: number;
 }
 
-export interface LlmPresetItem {
+interface LlmPresetItem {
   id: string;
   name?: string;
   name_en?: string;
@@ -111,7 +111,7 @@ export interface LlmPresetItem {
   custom?: boolean;
 }
 
-export interface IndustryRoleSuggestion {
+interface IndustryRoleSuggestion {
   zh: string;
   en: string;
 }
@@ -135,7 +135,7 @@ export interface SeniorityLevelItem {
   target_level: number;
 }
 
-export interface WorkspaceSkillItem {
+interface WorkspaceSkillItem {
   id: number;
   skill_id: number;
   key: string;
@@ -147,7 +147,7 @@ export interface WorkspaceSkillItem {
   is_custom: boolean;
 }
 
-export interface StarterPackQuestionItem {
+interface StarterPackQuestionItem {
   id: number;
   short_code: string;
   title: string;
@@ -164,6 +164,18 @@ export interface StarterPackPayload {
   generated_count: number;
   items: StarterPackQuestionItem[];
   message?: string;
+}
+
+export interface PackBindingState {
+  pack_id: string;
+  pack_name_zh: string;
+  pack_name_en: string;
+  locked: boolean;
+  locked_at: string | null;
+  can_switch: boolean;
+  recommended_action: 'register_new_account' | string | null;
+  message_zh: string;
+  message_en: string;
 }
 
 export interface OnboardingStatePayload {
@@ -198,12 +210,18 @@ export interface OnboardingStatePayload {
     industry_key?: string;
     default_practical_format?: 'code' | 'case_proposal';
     show_repo_connector?: boolean;
+    ui_capabilities?: Partial<PackUiCapabilities> | null;
+    pack_binding?: PackBindingState | null;
     target_role: string;
     target_level: string;
     custom_level_label?: string | null;
     is_demo: boolean;
     has_existing_profile: boolean;
   };
+  pack_binding?: PackBindingState | null;
+  ui_capabilities?: Partial<PackUiCapabilities> | null;
+  available_packs?: DomainPackItem[];
+  packs?: DomainPackItem[];
   workspace_skills?: WorkspaceSkillItem[];
   industries?: IndustryCategoryItem[];
   seniority_levels?: SeniorityLevelItem[];
@@ -225,29 +243,6 @@ export interface OnboardingStatePayload {
     completed_count: number;
     total_count: number;
   };
-}
-
-export interface WorkspaceLlmConfigPayload {
-  active: boolean;
-  source: 'byok' | 'owner_default' | 'shared' | 'none' | string;
-  has_byok: boolean;
-  provider: string | null;
-  base_url: string | null;
-  model: string | null;
-  api_key_set: boolean;
-  preset_id: string;
-  presets: LlmPresetItem[];
-  sharing_enabled: boolean;
-  daily_limit_cny: string;
-}
-
-export interface WorkspaceLlmTestResponse {
-  ok: boolean;
-  saved: boolean;
-  latency_ms: number;
-  model?: string | null;
-  error?: string;
-  config?: WorkspaceLlmConfigPayload;
 }
 
 export interface LlmSharingPayload {
@@ -334,6 +329,7 @@ export const authApi = {
     account_tier?: AccountTier;
     developer_token?: string;
     invite_code?: string;
+    pack_id?: string;
   }) => authJson<AuthSessionResponse>('/auth/register', { method: 'POST', body: JSON.stringify(body) }),
   login: (body: { username: string; password: string; remember_me?: boolean; developer_token?: string }) =>
     authJson<AuthSessionResponse>('/auth/login', { method: 'POST', body: JSON.stringify(body) }),
@@ -424,7 +420,7 @@ export interface PackUiCapabilities {
   online_podcast: boolean;
 }
 
-export interface PackTrackItem {
+interface PackTrackItem {
   id: string;
   name: string;
   zh_name?: string;
@@ -438,6 +434,9 @@ export interface PackTrackItem {
 
 export interface DomainPackItem {
   id: string;
+  creation_enabled?: boolean;
+  lifecycle?: string;
+  capability_status?: string;
   name: string;
   zh_name?: string;
   en_name?: string;

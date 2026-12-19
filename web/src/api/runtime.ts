@@ -1,4 +1,4 @@
-import { api, ApiError } from './client';
+import { api } from './client';
 
 export interface RuntimeCapabilitiesPayload {
   topology: 'cloud' | 'self_hosted';
@@ -19,7 +19,7 @@ export interface RuntimeCapabilitiesPayload {
   device_execution_available: boolean;
 }
 
-export interface StorageQuotaBreakdown {
+interface StorageQuotaBreakdown {
   knowledge_documents: number;
   search_chunks: number;
   study_messages: number;
@@ -29,7 +29,7 @@ export interface StorageQuotaBreakdown {
   [key: string]: number;
 }
 
-export interface StorageQuotaGuidanceItem {
+interface StorageQuotaGuidanceItem {
   action: string;
   title: string;
   description: string;
@@ -54,10 +54,6 @@ export interface ArchiveSessionsPayload {
   preserved_memories_count: number;
   preserved_summaries_count: number;
   quota?: StorageQuotaPayload;
-}
-
-export function isQuotaExceededError(err: unknown): boolean {
-  return err instanceof ApiError && err.code === 'STORAGE_QUOTA_EXCEEDED';
 }
 
 export const runtimeApi = {

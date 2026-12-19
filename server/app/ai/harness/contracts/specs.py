@@ -152,7 +152,7 @@ class OpSpec:
     undo: Callable[..., Awaitable[Any]] | None = None
     confirm_phrase: Callable[[Mapping[str, Any]], str] | None = None
     required_role: RequiredRole = "any"
-    required_pack_capability: str | None = None
+    required_pack_capability: str | Callable[[Mapping[str, Any]], str | None] | None = None
     required_device_capability: str | None = None
     quota_gated: bool = False
     ui_navigate: str | None = None

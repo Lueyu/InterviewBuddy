@@ -1,32 +1,25 @@
-import { sourceLabel, statusLabel } from "./consoleLabels";
-import { useState, type FormEvent } from "react";
+import { useState } from "react";
 import type {
-  RsiCohortMetrics,
-  RsiExperimentItem,
   RsiExperimentStatus,
   RsiLedgerData,
   RsiOverviewData,
 } from "../../api/devTelemetry";
+import { judgeDimensionLabel, sourceLabel, statusLabel } from "./consoleLabels";
+import { RsiExperimentCard } from "./RsiExperimentCard";
+import { RsiExperimentCreateForm } from "./RsiExperimentCreateForm";
+import { RsiFlywheelOverview } from "./RsiFlywheelOverview";
+import {
+  ACTIVE_STATUSES,
+  domainLabel,
+  fmtPct,
+  fmtScore,
+  fmtShortTime,
+  fmtTokens,
+  statusPillClass,
+  type RsiCreatePayload,
+} from "./rsiHelpers";
 
-export type RsiTargetDomain =
-  | "prompt"
-  | "react"
-  | "rag"
-  | "routing"
-  | "workflow"
-  | "scoring"
-  | "voice"
-  | "edge"
-  | "bugfix"
-  | "feedback";
-
-export interface RsiCreatePayload {
-  slug: string;
-  tier: "tier1_config" | "tier2_release";
-  target_domain: RsiTargetDomain;
-  hypothesis: string;
-  override_payload?: Record<string, unknown>;
-}
+export type { RsiCreatePayload };
 
 interface RsiLabTabProps {
   overview: RsiOverviewData | null;
@@ -42,136 +35,6 @@ interface RsiLabTabProps {
   onCopyPullCommand: () => void;
 }
 
-const ACTIVE_STATUSES = new Set<RsiExperimentStatus>([
-  "DEV_ONLY",
-  "CANARY_10",
-  "CANARY_30",
-  "FULL_100",
-  "SOAK",
-]);
-
-const DOMAIN_OPTIONS: { value: RsiTargetDomain; label: string }[] = [
-  { value: "prompt", label: "提示词" },
-  { value: "rag", label: "检索重排" },
-  { value: "react", label: "工具编排" },
-  { value: "routing", label: "意图路由" },
-  { value: "scoring", label: "考核判分" },
-  { value: "voice", label: "语音模拟面" },
-  { value: "edge", label: "本地边缘通道" },
-  { value: "workflow", label: "业务流" },
-  { value: "feedback", label: "用户反馈" },
-  { value: "bugfix", label: "缺陷修复" },
-];
-
-function domainLabel(domain: string) {
-  return DOMAIN_OPTIONS.find((option) => option.value === domain)?.label ?? "其他";
-}
-
-function nextPromoteStage(exp: RsiExperimentItem): {
-  status: RsiExperimentStatus;
-  label: string;
-} | null {
-  if (exp.tier === "tier2_release") {
-    if (exp.status === "DRAFT") return { status: "SOAK", label: "开始 24h 观察期" };
-    if (exp.status === "SOAK") return { status: "COMPLETED", label: "确认通过并结束" };
-    return null;
-  }
-  switch (exp.status) {
-    case "DRAFT":
-      return { status: "DEV_ONLY", label: "开启开发者内测" };
-    case "DEV_ONLY":
-      return { status: "CANARY_10", label: "放量至 10% 灰度" };
-    case "CANARY_10":
-      return { status: "CANARY_30", label: "放量至 30% 灰度" };
-    case "CANARY_30":
-      return { status: "FULL_100", label: "全量 100% 发布" };
-    case "FULL_100":
-      return { status: "COMPLETED", label: "标记实验完成" };
-    default:
-      return null;
-  }
-}
-
-function statusPillClass(status: string): string {
-  const s = status.toUpperCase();
-  if (s === "COMPLETED" || s === "FULL_100" || s === "KEEP") return "is-ok";
-  if (s === "ROLLED_BACK" || s === "FAILED") return "is-err";
-  if (s === "DRAFT" || s === "DISCARDED") return "";
-  return "is-warn";
-}
-
-function fmtScore(val: number | null | undefined): string {
-  if (val === null || val === undefined || !Number.isFinite(val)) return "--";
-  return val.toFixed(2);
-}
-
-function fmtPct(val: number | null | undefined): string {
-  if (val === null || val === undefined || !Number.isFinite(val)) return "--";
-  return `${val.toFixed(1)}%`;
-}
-
-function fmtMs(val: number | null | undefined): string {
-  if (val === null || val === undefined || !Number.isFinite(val)) return "--";
-  if (val >= 1000) return `${(val / 1000).toFixed(2)}s`;
-  return `${Math.round(val)}ms`;
-}
-
-function fmtTokens(val: number | null | undefined): string {
-  if (val === null || val === undefined || !Number.isFinite(val)) return "--";
-  if (val >= 1_000_000) return `${(val / 1_000_000).toFixed(2)}M`;
-  if (val >= 1000) return `${(val / 1000).toFixed(1)}k`;
-  return String(Math.round(val));
-}
-
-function fmtShortTime(iso: string | null | undefined): string {
-  if (!iso) return "--";
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso.slice(0, 16);
-  const mm = String(d.getMonth() + 1).padStart(2, "0");
-  const dd = String(d.getDate()).padStart(2, "0");
-  const hh = String(d.getHours()).padStart(2, "0");
-  const mi = String(d.getMinutes()).padStart(2, "0");
-  return `${mm}-${dd} ${hh}:${mi}`;
-}
-
-function CohortCell({ cohort, label }: { cohort: RsiCohortMetrics; label: string }) {
-  return (
-    <div className="cp-dev-rsi-cohort">
-      <div className="cp-dev-rsi-cohort-head">
-        <strong>{label}</strong>
-        <span className="cp-dev-card-sub cp-dev-tabular">
-          {cohort.calls} calls
-          {typeof cohort.distinct_sessions === "number" && cohort.distinct_sessions > 0
-            ? ` · ${cohort.distinct_sessions} 会话`
-            : ""}
-        </span>
-      </div>
-      <div className="cp-dev-rsi-cohort-metrics cp-dev-tabular">
-        <div>
-          <span>错误率</span>
-          <strong>{fmtPct(cohort.error_rate_pct)}</strong>
-        </div>
-        <div>
-          <span>P95 TTFT</span>
-          <strong>{fmtMs(cohort.p95_ttft_ms)}</strong>
-        </div>
-        <div>
-          <span>Judge 均分</span>
-          <strong>{fmtScore(cohort.judge_avg_score)}</strong>
-        </div>
-        <div>
-          <span>单次 Token</span>
-          <strong>{fmtTokens(cohort.avg_total_tokens)}</strong>
-        </div>
-        <div>
-          <span>点踩率</span>
-          <strong>{fmtPct(cohort.feedback_down_rate_pct)}</strong>
-        </div>
-      </div>
-    </div>
-  );
-}
-
 export function RsiLabTab({
   overview,
   ledger,
@@ -183,16 +46,7 @@ export function RsiLabTab({
 }: RsiLabTabProps) {
   const [busyExpId, setBusyExpId] = useState<number | null>(null);
   const [confirmRollbackId, setConfirmRollbackId] = useState<number | null>(null);
-
-  // Create Tier 1 / Tier 2 Experiment Drawer state
   const [createOpen, setCreateOpen] = useState(false);
-  const [slug, setSlug] = useState("");
-  const [tier, setTier] = useState<"tier1_config" | "tier2_release">("tier1_config");
-  const [targetDomain, setTargetDomain] = useState<RsiTargetDomain>("rag");
-  const [hypothesis, setHypothesis] = useState("");
-  const [overrideText, setOverrideText] = useState("{}");
-  const [createError, setCreateError] = useState<string | null>(null);
-  const [creating, setCreating] = useState(false);
 
   const judge = overview?.online_judge;
   const fuse = judge?.safety_fuse;
@@ -205,8 +59,7 @@ export function RsiLabTab({
     (queue.QUEUED ?? queue.pending ?? 0) + (queue.RUNNING ?? queue.running ?? 0);
   const completedCount = queue.COMPLETED ?? queue.done ?? 0;
   const skippedFuseCount = queue.SKIPPED_FUSE ?? queue.skipped_fuse ?? 0;
-  const skippedNoKeyCount =
-    queue.SKIPPED_NO_KEY ?? fuse?.skipped_no_key_jobs ?? 0;
+  const skippedNoKeyCount = queue.SKIPPED_NO_KEY ?? fuse?.skipped_no_key_jobs ?? 0;
   const failedCount = queue.FAILED ?? queue.failed ?? 0;
 
   const judgeConfigured = fuse?.judge_configured !== false;
@@ -231,55 +84,11 @@ export function RsiLabTab({
     }
   }
 
-  async function handleCreateSubmit(e: FormEvent) {
-    e.preventDefault();
-    if (!onCreateExperiment) return;
-    setCreateError(null);
-    const cleanSlug = slug.trim().toLowerCase().replace(/[^a-z0-9._-]+/g, "-");
-    if (cleanSlug.length < 3) {
-      setCreateError("实验标识 Slug 至少需要 3 个字母或数字字符。");
-      return;
-    }
-    if (hypothesis.trim().length < 5) {
-      setCreateError("请填写至少 5 个字的实验假设与预期改善指标。");
-      return;
-    }
-    let parsedOverride: Record<string, unknown> = {};
-    if (overrideText.trim()) {
-      try {
-        const obj = JSON.parse(overrideText);
-        if (!obj || typeof obj !== "object" || Array.isArray(obj)) {
-          setCreateError("Override Payload 必须是 JSON 对象。");
-          return;
-        }
-        parsedOverride = obj as Record<string, unknown>;
-      } catch {
-        setCreateError("Override Payload 不是合法的 JSON 格式。");
-        return;
-      }
-    }
-    setCreating(true);
-    try {
-      await onCreateExperiment({
-        slug: cleanSlug,
-        tier,
-        target_domain: targetDomain,
-        hypothesis: hypothesis.trim(),
-        override_payload: parsedOverride,
-      });
-      setSlug("");
-      setHypothesis("");
-      setOverrideText("{}");
-      setCreateOpen(false);
-    } catch (err) {
-      setCreateError(err instanceof Error ? err.message : "创建实验失败");
-    } finally {
-      setCreating(false);
-    }
-  }
-
   return (
     <div className="cp-dev-main-col cp-dev-rsi-root" data-testid="dev-view-rsi">
+      {/* 4-Stage SOTA RSI Flywheel Status Strip */}
+      <RsiFlywheelOverview overview={overview} ledger={ledger} />
+
       {/* Top 4 KPI strip */}
       <div className="cp-dev-kpi-grid cp-dev-rsi-kpi-grid">
         <article className="cp-dev-kpi-card" data-testid="rsi-kpi-judge">
@@ -318,9 +127,7 @@ export function RsiLabTab({
 
         <article className="cp-dev-kpi-card" data-testid="rsi-kpi-queue">
           <span className="cp-dev-kpi-label">异步评测队列</span>
-          <strong className="cp-dev-kpi-value cp-dev-tabular">
-            {pendingCount} 待处理
-          </strong>
+          <strong className="cp-dev-kpi-value cp-dev-tabular">{pendingCount} 待处理</strong>
           <span className="cp-dev-kpi-sub cp-dev-tabular">
             完成 {completedCount} · 熔断 {skippedFuseCount} · 无Key跳过 {skippedNoKeyCount} · 失败{" "}
             {failedCount}
@@ -369,97 +176,10 @@ export function RsiLabTab({
         </div>
 
         {createOpen && onCreateExperiment && (
-          <form
-            className="cp-dev-rsi-create-form"
-            data-testid="rsi-create-form"
-            onSubmit={(e) => void handleCreateSubmit(e)}
-          >
-            <div className="cp-dev-rsi-form-grid">
-              <label className="cp-dev-traj-field">
-                <span>实验标识 (Slug)</span>
-                <input
-                  type="text"
-                  className="cp-dev-input"
-                  data-testid="rsi-create-slug"
-                  placeholder="exp-voice-rubric-v2"
-                  value={slug}
-                  onChange={(e) => setSlug(e.target.value)}
-                  required
-                />
-              </label>
-              <label className="cp-dev-traj-field">
-                <span>实验层级</span>
-                <select
-                  className="cp-dev-select"
-                  data-testid="rsi-create-tier"
-                  value={tier}
-                  onChange={(e) => setTier(e.target.value as "tier1_config" | "tier2_release")}
-                >
-                  <option value="tier1_config">Tier 1 参数灰度（毫秒热回滚）</option>
-                  <option value="tier2_release">Tier 2 架构发布（24h Soak Watchdog）</option>
-                </select>
-              </label>
-              <label className="cp-dev-traj-field">
-                <span>目标进化域</span>
-                <select
-                  className="cp-dev-select"
-                  data-testid="rsi-create-domain"
-                  value={targetDomain}
-                  onChange={(e) => setTargetDomain(e.target.value as RsiTargetDomain)}
-                >
-                  {DOMAIN_OPTIONS.map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </div>
-
-            <label className="cp-dev-traj-field">
-              <span>实验假设与验证指标</span>
-              <input
-                type="text"
-                className="cp-dev-input"
-                data-testid="rsi-create-hypothesis"
-                placeholder="例如：微调 RAG 阈值以降低无依据幻觉并保持 P95 TTFT <= 1.2x"
-                value={hypothesis}
-                onChange={(e) => setHypothesis(e.target.value)}
-                required
-              />
-            </label>
-
-            <label className="cp-dev-traj-field">
-              <span>Override Payload (JSON)</span>
-              <textarea
-                rows={2}
-                className="cp-dev-traj-textarea cp-dev-mono"
-                data-testid="rsi-create-override"
-                value={overrideText}
-                onChange={(e) => setOverrideText(e.target.value)}
-              />
-            </label>
-
-            {createError && <div className="cp-dev-error-banner">{createError}</div>}
-
-            <div className="cp-dev-action-row">
-              <button
-                type="submit"
-                className="cp-dev-btn is-primary"
-                disabled={creating}
-                data-testid="rsi-create-submit"
-              >
-                {creating ? "创建中…" : "创建实验草稿 (DRAFT)"}
-              </button>
-              <button
-                type="button"
-                className="cp-dev-btn"
-                onClick={() => setCreateOpen(false)}
-              >
-                取消
-              </button>
-            </div>
-          </form>
+          <RsiExperimentCreateForm
+            onSubmit={onCreateExperiment}
+            onCancel={() => setCreateOpen(false)}
+          />
         )}
 
         <div className="cp-dev-rsi-dim-strip">
@@ -467,8 +187,8 @@ export function RsiLabTab({
             <span className="cp-dev-card-sub">暂无维度评分数据</span>
           ) : (
             Object.entries(judge?.dimension_averages ?? {}).map(([dim, score]) => (
-              <div key={dim} className="cp-dev-rsi-dim-chip cp-dev-tabular">
-                <span className="cp-dev-rsi-dim-name">{dim}</span>
+              <div key={dim} className="cp-dev-rsi-dim-chip cp-dev-tabular" title={dim}>
+                <span className="cp-dev-rsi-dim-name">{judgeDimensionLabel(dim)}</span>
                 <strong>{score.toFixed(2)}</strong>
               </div>
             ))
@@ -503,145 +223,16 @@ export function RsiLabTab({
           </p>
         ) : (
           <div className="cp-dev-rsi-exp-list">
-            {experiments.map((exp) => {
-              const nextStage = nextPromoteStage(exp);
-              const canRollback =
-                exp.status !== "COMPLETED" && exp.status !== "ROLLED_BACK";
-              const isBusy = busyExpId === exp.id;
-              const isConfirming = confirmRollbackId === exp.id;
-              const comp = exp.comparison;
-              const controlLabel =
-                exp.tier === "tier1_config"
-                  ? "Control (Baseline)"
-                  : `Baseline (${exp.baseline_release_sha?.slice(0, 7) || "prev"})`;
-              const canaryLabel =
-                exp.tier === "tier1_config"
-                  ? `Canary (${exp.traffic_pct}%)`
-                  : `Candidate (${exp.release_sha?.slice(0, 7) || "curr"})`;
-
-              return (
-                <article
-                  key={exp.id}
-                  className="cp-dev-rsi-exp-card"
-                  data-testid={`rsi-exp-card-${exp.id}`}
-                >
-                  <div className="cp-dev-rsi-exp-head">
-                    <div className="cp-dev-rsi-exp-meta">
-                      <span className="cp-dev-tag-chip">
-                        {exp.tier === "tier1_config" ? "Tier 1 参数灰度" : "Tier 2 架构发布"}
-                      </span>
-                      <span className={`cp-dev-status-pill ${statusPillClass(exp.status)}`}>
-                        <span className="cp-dev-dot" />
-                        {statusLabel(exp.status)}
-                      </span>
-                      <strong className="cp-dev-rsi-exp-slug">{exp.slug}</strong>
-                      <span className="cp-dev-card-sub">{domainLabel(exp.target_domain)}</span>
-                    </div>
-
-                    <div className="cp-dev-rsi-exp-actions">
-                      {nextStage && (
-                        <button
-                          type="button"
-                          className="cp-dev-btn is-primary"
-                          disabled={isBusy}
-                          data-testid={`rsi-exp-promote-${exp.id}`}
-                          onClick={() => void handleAction(exp.id, nextStage.status)}
-                        >
-                          {nextStage.label}
-                        </button>
-                      )}
-                      {canRollback && !isConfirming && (
-                        <button
-                          type="button"
-                          className="cp-dev-btn is-danger"
-                          disabled={isBusy}
-                          data-testid={`rsi-exp-rollback-${exp.id}`}
-                          onClick={() => setConfirmRollbackId(exp.id)}
-                        >
-                          紧急回滚
-                        </button>
-                      )}
-                      {canRollback && isConfirming && (
-                        <>
-                          <button
-                            type="button"
-                            className="cp-dev-btn is-danger"
-                            disabled={isBusy}
-                            data-testid={`rsi-exp-confirm-rollback-${exp.id}`}
-                            onClick={() =>
-                              void handleAction(
-                                exp.id,
-                                "ROLLED_BACK",
-                                "owner_console_emergency_rollback",
-                              )
-                            }
-                          >
-                            确认回滚
-                          </button>
-                          <button
-                            type="button"
-                            className="cp-dev-btn"
-                            disabled={isBusy}
-                            onClick={() => setConfirmRollbackId(null)}
-                          >
-                            取消
-                          </button>
-                        </>
-                      )}
-                    </div>
-                  </div>
-
-                  <p className="cp-dev-rsi-exp-hyp">{exp.hypothesis}</p>
-
-                  {exp.rollback_reason && (
-                    <div className="cp-dev-rsi-rollback-banner">
-                      回滚原因：{exp.rollback_reason}
-                    </div>
-                  )}
-
-                  {comp && (
-                    <div className="cp-dev-rsi-compare-grid">
-                      <CohortCell cohort={comp.control} label={controlLabel} />
-                      <CohortCell cohort={comp.canary} label={canaryLabel} />
-                      <div className="cp-dev-rsi-delta-bar cp-dev-tabular">
-                        <span>
-                          Δ错误率:{" "}
-                          <strong>
-                            {comp.deltas.error_rate_pp === null
-                              ? "--"
-                              : `${comp.deltas.error_rate_pp >= 0 ? "+" : ""}${comp.deltas.error_rate_pp}pp`}
-                          </strong>
-                        </span>
-                        <span>
-                          ΔJudge:{" "}
-                          <strong>
-                            {comp.deltas.judge_score_delta === null
-                              ? "--"
-                              : `${comp.deltas.judge_score_delta >= 0 ? "+" : ""}${comp.deltas.judge_score_delta}`}
-                          </strong>
-                        </span>
-                        <span>
-                          TTFT 倍率:{" "}
-                          <strong>
-                            {comp.deltas.p95_ttft_ratio === null
-                              ? "--"
-                              : `${comp.deltas.p95_ttft_ratio}x`}
-                          </strong>
-                        </span>
-                        <span>
-                          Token 倍率:{" "}
-                          <strong>
-                            {comp.deltas.avg_tokens_ratio == null
-                              ? "--"
-                              : `${comp.deltas.avg_tokens_ratio}x`}
-                          </strong>
-                        </span>
-                      </div>
-                    </div>
-                  )}
-                </article>
-              );
-            })}
+            {experiments.map((exp) => (
+              <RsiExperimentCard
+                key={exp.id}
+                exp={exp}
+                isBusy={busyExpId === exp.id}
+                isConfirming={confirmRollbackId === exp.id}
+                onAction={handleAction}
+                onArmRollback={setConfirmRollbackId}
+              />
+            ))}
           </div>
         )}
       </section>
@@ -683,16 +274,13 @@ export function RsiLabTab({
               >
                 <div className="cp-dev-rsi-cooldown-top">
                   <strong>{domainLabel(dc.domain)}</strong>
-                  <span
-                    className={`cp-dev-status-pill ${
-                      dc.in_cooldown ? "is-err" : "is-ok"
-                    }`}
-                  >
+                  <span className={`cp-dev-status-pill ${dc.in_cooldown ? "is-err" : "is-ok"}`}>
                     {dc.in_cooldown ? "冷却中" : "可进化"}
                   </span>
                 </div>
                 <span className="cp-dev-card-sub cp-dev-tabular">
-                  保留 {dc.keep_count}/{dc.total_runs} · 最近 {statusLabel(dc.last_verdict)} ({dc.last_run_id || "--"})
+                  保留 {dc.keep_count}/{dc.total_runs} · 最近 {statusLabel(dc.last_verdict)} (
+                  {dc.last_run_id || "--"})
                 </span>
               </div>
             ))}

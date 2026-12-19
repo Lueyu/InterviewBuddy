@@ -277,7 +277,7 @@ def _validate_precomputed_diff(raw_diff: dict[str, Any]) -> dict[str, list[dict[
 
 async def import_diff_memory_op(session: AsyncSession, ctx: Any, params: Any) -> dict[str, Any]:
     args = params if isinstance(params, MemoryImportDiffArgs) else MemoryImportDiffArgs.model_validate(params)
-    ws_id = int(getattr(ctx, "workspace_id"))
+    ws_id = int(ctx.workspace_id)
     ws = await session.get(Workspace, ws_id)
     if ws is None:
         raise ValueError(f"Workspace #{ws_id} not found")

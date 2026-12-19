@@ -8,7 +8,7 @@ import {
   type PackUiCapabilities,
 } from "../../api/auth";
 import { useLocale } from "../../i18n";
-import KnowledgeScopeSummaryBar from "../library/KnowledgeScopeSummaryBar";
+import { KnowledgeScopeSummaryBar } from "../library/KnowledgeScopeSummaryBar";
 import { useIsMobile } from "../mobile/useMobileViewport";
 import type { ModelOption } from "./model";
 import type { ContextAttachment } from "./model";
@@ -183,41 +183,74 @@ export function AddContextPopover({
       <div className="cp-ctx-body">
         {onAddContext && (
           <div className="cp-ctx-section" data-testid="ctx-existing-projects">
-            <strong>{label("已有项目", "Workspace projects")}</strong>
+            <strong>
+              {repoScanEnabled
+                ? label("已有项目", "Workspace projects")
+                : label("已有商业案例", "Workspace cases")}
+            </strong>
             {readOnly ? (
               <p>
-                {label(
-                  "演示空间只读，请进入个人空间挂载项目。",
-                  "Demo is read-only. Open your personal workspace to attach a project.",
-                )}
+                {repoScanEnabled
+                  ? label(
+                      "演示空间只读，请进入个人空间挂载项目。",
+                      "Demo is read-only. Open your personal workspace to attach a project.",
+                    )
+                  : label(
+                      "演示空间只读，请进入个人空间挂载案例。",
+                      "Demo is read-only. Open your personal workspace to attach a case.",
+                    )}
               </p>
             ) : (
               <>
                 <input
-                  aria-label={label("搜索已有项目", "Search workspace projects")}
-                  placeholder={label("按项目名称搜索", "Search by project name")}
+                  aria-label={
+                    repoScanEnabled
+                      ? label("搜索已有项目", "Search workspace projects")
+                      : label("搜索已有案例", "Search workspace cases")
+                  }
+                  placeholder={
+                    repoScanEnabled
+                      ? label("按项目名称搜索", "Search by project name")
+                      : label("按案例名称搜索", "Search by case name")
+                  }
                   value={projectQuery}
                   onChange={(event) => setProjectQuery(event.target.value)}
                 />
                 {projectStatus === "loading" && (
-                  <p role="status">{label("正在加载项目…", "Loading projects…")}</p>
+                  <p role="status">
+                    {repoScanEnabled
+                      ? label("正在加载项目…", "Loading projects…")
+                      : label("正在加载案例…", "Loading cases…")}
+                  </p>
                 )}
                 {projectStatus === "error" && (
                   <p role="alert">
-                    {label(
-                      "项目加载失败，请关闭面板后重试。",
-                      "Could not load projects. Close and reopen to retry.",
-                    )}
+                    {repoScanEnabled
+                      ? label(
+                          "项目加载失败，请关闭面板后重试。",
+                          "Could not load projects. Close and reopen to retry.",
+                        )
+                      : label(
+                          "案例加载失败，请关闭面板后重试。",
+                          "Could not load cases. Close and reopen to retry.",
+                        )}
                   </p>
                 )}
                 {projectStatus === "ready" && projects.length === 0 && (
                   <p>
-                    {label(
-                      "还没有项目，先到资料库添加项目素材。",
-                      "No projects yet. Add project material in your library first.",
-                    )}{" "}
+                    {repoScanEnabled
+                      ? label(
+                          "还没有项目，先到资料库添加项目素材。",
+                          "No projects yet. Add project material in your library first.",
+                        )
+                      : label(
+                          "还没有商业案例，先到案例库添加经历材料。",
+                          "No business cases yet. Add case material in your library first.",
+                        )}{" "}
                     <Link to="/library/projects" onClick={onClose}>
-                      {label("打开项目库 →", "Open project library →")}
+                      {repoScanEnabled
+                        ? label("打开项目库 →", "Open project library →")
+                        : label("打开案例库 →", "Open case library →")}
                     </Link>
                   </p>
                 )}
@@ -369,4 +402,3 @@ export function AddContextPopover({
   );
 }
 
-export default AddContextPopover;

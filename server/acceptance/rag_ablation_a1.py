@@ -27,7 +27,6 @@ from acceptance.library_quality import (  # noqa: E402
     _prepare_isolated_db,
     _scrub_provider_env,
     block_outbound_network,
-    evaluate_library_suite,
     read_fixture,
     seed_fixture_corpus,
 )

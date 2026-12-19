@@ -159,7 +159,7 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - name: Install lint tools
         run: |
-          python -m pip install ruff
+          python -m pip install ruff pip-audit
           (cd web && npm ci)
       - name: Run advisory lint checks
         run: |
@@ -175,6 +175,8 @@ jobs:
           eslint_code=$?
           (cd web && npm run knip)
           knip_code=$?
+          pip-audit -r server/requirements.lock --no-deps --disable-pip --progress-spinner off
+          pip_audit_code=$?
 
           {
             echo "| check | exit |"
@@ -182,6 +184,7 @@ jobs:
             echo "| ruff | $ruff_code |"
             echo "| eslint | $eslint_code |"
             echo "| knip | $knip_code |"
+            echo "| pip-audit (H6) | $pip_audit_code |"
             echo ""
             echo "Advisory non-blocking baseline. Do not bulk-reformat unrelated files."
           } >> "$GITHUB_STEP_SUMMARY"
@@ -211,12 +214,16 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install static gate tools
-        run: python -m pip install ruff pytest pydantic pydantic-settings
+        run: python -m pip install ruff pytest pydantic pydantic-settings packaging
       - name: Architecture boundary gate (DAG, dynamic/relative imports, <= 550L)
         working-directory: server
         run: pytest --noconftest tests/test_architecture_boundaries.py -q --tb=short
-      - name: Blocking fatal Python lint (syntax, undefined exports/locals across repo)
-        run: ruff check server packages/codekit packages/cli --select E9,F63,F7,F822,F823
+      - name: Python dependency lockfile consistency gate (H6)
+        run: python server/scripts/check_dep_lock.py
+      - name: Blocking fatal & bug-risk Python lint across repo
+        run: ruff check server packages/codekit packages/cli --select E9,F63,F7,F82,B023,B017,B005,B009,F811,B026,F402,E401
+      - name: Blocking dead-code & hygiene Python lint on server
+        run: ruff check server --select F841,B007,E741,E731
       - name: Blocking undefined-name lint on strict hardened scopes (E9,F63,F7,F82)
         run: >-
           ruff check

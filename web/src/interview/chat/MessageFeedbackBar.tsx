@@ -23,7 +23,7 @@ interface Props {
   renderVoiceTrigger?: (onTranscript: (text: string) => void) => React.ReactNode;
 }
 
-export const NEGATIVE_REASON_OPTIONS: readonly {
+const NEGATIVE_REASON_OPTIONS: readonly {
   id: MessageFeedbackNegativeReason;
   zh: string;
   en: string;
@@ -36,7 +36,7 @@ export const NEGATIVE_REASON_OPTIONS: readonly {
   { id: "bad_format", zh: "格式问题", en: "Formatting" },
 ];
 
-export const POSITIVE_REASON_OPTIONS: readonly {
+const POSITIVE_REASON_OPTIONS: readonly {
   id: MessageFeedbackPositiveReason;
   zh: string;
   en: string;
@@ -105,14 +105,22 @@ export function MessageFeedbackBar({
     return () => observer.disconnect();
   }, [draftOpen]);
 
+  const initialRef = useRef(initial);
+  initialRef.current = initial;
+  const draftOpenRef = useRef(draftOpen);
+  draftOpenRef.current = draftOpen;
+  const initialRating = initial?.rating ?? null;
+  const initialReason = initial?.reason_tag ?? null;
+  const initialNote = initial?.note ?? "";
+
   useEffect(() => {
-    setSaved(initial);
-    if (!draftOpen) {
-      setDraftRating(initial?.rating ?? null);
-      setDraftReason(initial?.reason_tag ?? null);
-      setDraftNote(initial?.note ?? "");
+    setSaved(initialRef.current);
+    if (!draftOpenRef.current) {
+      setDraftRating(initialRating);
+      setDraftReason(initialReason);
+      setDraftNote(initialNote);
     }
-  }, [initial?.rating, initial?.reason_tag, initial?.note, messageId]);
+  }, [initialRating, initialReason, initialNote, messageId]);
 
   const label = (zh: string, en: string) => (english ? en : zh);
 

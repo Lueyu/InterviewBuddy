@@ -464,7 +464,7 @@ export default function Questions({ initialTab = "bank" }: { initialTab?: Questi
           </Link>
           {activeTab === "wrong" ? (
             <ButtonLink to="/exam?new=1" primary>
-              发起错题复测
+              {(wrongCount ?? 0) > 0 ? "发起错题复测" : "去发起专项测评"}
             </ButtonLink>
           ) : activeTab === "bank" ? (
             <ButtonLink to={examLink(topic)} primary>

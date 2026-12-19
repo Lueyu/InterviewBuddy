@@ -45,7 +45,6 @@ from app.ai.rag.context_cache import (
 )
 from app.ai.rag.knowledge_indexer import extract_query_terms
 from app.ai.rag.providers import (
-    cosine_similarity,
     get_embedding_provider,
     get_optional_embedding_provider,
     get_optional_rerank_provider,

@@ -26,6 +26,7 @@ export interface SaveProfilePayload {
 }
 
 interface OnboardingContextValue {
+  provided?: boolean;
   state: OnboardingStatePayload | null;
   loading: boolean;
   tourOpen: boolean;
@@ -46,6 +47,7 @@ interface OnboardingContextValue {
 }
 
 const OnboardingContext = createContext<OnboardingContextValue>({
+  provided: false,
   state: null,
   loading: false,
   tourOpen: false,
@@ -238,6 +240,7 @@ export function OnboardingProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<OnboardingContextValue>(
     () => ({
+      provided: true,
       state,
       loading,
       tourOpen,

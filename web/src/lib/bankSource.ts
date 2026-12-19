@@ -1,5 +1,4 @@
 import { t } from '../i18n';
-export const PRIVATE_COMPANY_FALLBACK = '个人题库';
 
 /** Presentation and edit affordances follow the persisted source, not company text. */
 export function bankSourcePresentation(question:{source_type:string;company?:string|null}) {

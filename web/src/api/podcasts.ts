@@ -4,7 +4,7 @@ import { localFetch } from './localTransport';
 export type PodcastLanguage = 'zh' | 'en' | 'bilingual';
 
 export type Familiarity = 'unmarked' | 'familiar' | 'unfamiliar';
-export type EpisodeStatus = 'generating' | 'draft' | 'synthesizing' | 'ready' | 'script_failed' | 'audio_failed';
+type EpisodeStatus = 'generating' | 'draft' | 'synthesizing' | 'ready' | 'script_failed' | 'audio_failed';
 
 export interface PodcastSource {
   id: number;

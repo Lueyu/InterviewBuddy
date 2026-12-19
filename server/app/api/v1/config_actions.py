@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai.packs import require_pack_capability
 from app.api.deps import get_workspace, get_workspace_principal
 from app.db import get_session
 from app.domains.config_control.receipts import setting_receipt
@@ -140,6 +141,7 @@ async def get_workspace_github_status(
     ws: Owner,
     principal: AuthenticatedPrincipal | None = Depends(get_workspace_principal),
 ):
+    require_pack_capability(ws, "repo_scan")
     is_owner, account_id = _resolve_principal(ws, principal)
     return await get_github_connection_status(
         session,
@@ -156,6 +158,7 @@ async def put_workspace_github_pat(
     ws: Owner,
     principal: AuthenticatedPrincipal | None = Depends(get_workspace_principal),
 ):
+    require_pack_capability(ws, "repo_scan")
     _is_owner, account_id = _resolve_principal(ws, principal)
     try:
         result = await save_workspace_github_pat(session, ws.id, body.token)
@@ -182,6 +185,7 @@ async def del_workspace_github_pat(
     include_oauth: bool = Query(default=False),
     principal: AuthenticatedPrincipal | None = Depends(get_workspace_principal),
 ):
+    require_pack_capability(ws, "repo_scan")
     _is_owner, account_id = _resolve_principal(ws, principal)
     res = await delete_workspace_github_pat(
         session,
@@ -201,6 +205,7 @@ async def get_github_repos(
     limit: int = Query(default=25, ge=1, le=50),
     principal: AuthenticatedPrincipal | None = Depends(get_workspace_principal),
 ):
+    require_pack_capability(ws, "repo_scan")
     is_owner, account_id = _resolve_principal(ws, principal)
     return await list_github_repos_for_user(
         session,

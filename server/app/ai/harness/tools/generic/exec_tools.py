@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
+from dataclasses import replace
+import json
 from pathlib import Path
 import re
 import sys
@@ -12,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.harness.contracts.specs import RuntimeCapabilities
 from app.ai.harness.policy import PolicyEngine, PolicyTarget
+from app.ai.harness.policy.mode_guard import read_live_session_write_state, strictest_write_mode
 from app.ai.harness.registry.settings import describe_type_schema
 from app.ai.harness.tools.generic.errors import (
     build_deny_response,
@@ -20,7 +23,7 @@ from app.ai.harness.tools.generic.errors import (
     contains_raw_secret,
     persist_policy_proposal,
     resolve_harness_registry,
-    resolve_pack_contract,
+    resolve_pack_contract_for_session,
     summarize_value,
     teaching_error,
 )
@@ -68,8 +71,9 @@ _WIN_DRIVE_RE = re.compile(r"^[A-Za-z]:")
 _CMD_UNSAFE_RE = re.compile(r"[;\|\&\>\<`]|[\x00-\x1f]|\$\(")
 _COMMAND_KEY_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 _RESERVED_SANDBOX_FILES = frozenset({"runner.py", "payload.json"})
-_MAX_SANDBOX_FILES = 20
+_MAX_SANDBOX_FILES = 16
 _MAX_SANDBOX_TOTAL_BYTES = 256_000
+_MAX_SANDBOX_TEST_CASES_BYTES = 64_000
 
 
 class RunReadonlyCommandArgs(StrictToolArgs):
@@ -119,9 +123,13 @@ def _validate_sandbox_spec(args: SandboxRunArgs) -> str | None:
             return f"Invalid pre-registered command_key: {args.command_key!r}"
     if clean_cmd_key and not args.repo:
         return "command_key requires a registered `repo` alias"
-    if args.repo and has_cmd and not clean_cmd_key:
-        return "Repository sandbox tests require a pre-registered command_key in device.yaml; arbitrary command argv with repo mount is forbidden."
+    if args.repo and not clean_cmd_key:
+        if has_cmd:
+            return "Repository sandbox tests require a pre-registered command_key in device.yaml; arbitrary command argv with repo mount is forbidden."
+        return "Repository sandbox execution requires `repo` + a pre-registered `command_key`."
     has_repo_cmd_key = bool(args.repo and clean_cmd_key)
+    if has_cmd and not has_code and not has_repo_cmd_key:
+        return "Snippet sandbox requires non-empty `code`; arbitrary `command` alone is not supported without `repo` + `command_key`."
     if has_cmd:
         if not args.command or len(args.command) > 20:
             return "command must contain 1..20 tokens"
@@ -130,17 +138,22 @@ def _validate_sandbox_spec(args: SandboxRunArgs) -> str | None:
                 return "Each command token must be a non-empty string"
             if _CMD_UNSAFE_RE.search(tok) or ".." in re.split(r"[/\\:]", tok):
                 return f"Unsafe token rejected in sandbox command: {tok!r}"
-    if not has_code and not has_cmd and not has_repo_cmd_key:
-        return "Provide either `code`, `command`, or `repo` + `command_key` for sandbox_run"
+    if not has_code and not has_repo_cmd_key:
+        return "Provide either `code` or `repo` + `command_key` for sandbox_run"
     if len(args.files) > _MAX_SANDBOX_FILES:
         return f"files count {len(args.files)} exceeds limit {_MAX_SANDBOX_FILES}"
     total_bytes = 0
     for rel_path, content in args.files.items():
-        if rel_path in _RESERVED_SANDBOX_FILES or not is_safe_source_path(rel_path):
+        norm_rel = Path(rel_path).as_posix().lstrip("./").casefold()
+        if rel_path.casefold() in _RESERVED_SANDBOX_FILES or norm_rel in _RESERVED_SANDBOX_FILES or not is_safe_source_path(rel_path):
             return f"Unsafe sandbox file path blocked: {rel_path!r}"
         total_bytes += len(str(content).encode("utf-8", errors="replace"))
         if total_bytes > _MAX_SANDBOX_TOTAL_BYTES:
             return f"files total size exceeds limit {_MAX_SANDBOX_TOTAL_BYTES} bytes"
+    if args.test_cases:
+        tc_bytes = len(json.dumps(args.test_cases, ensure_ascii=False, default=str).encode("utf-8", errors="replace"))
+        if tc_bytes > _MAX_SANDBOX_TEST_CASES_BYTES:
+            return f"test_cases total size exceeds limit {_MAX_SANDBOX_TEST_CASES_BYTES} bytes"
     return None
 
 
@@ -262,21 +275,24 @@ async def _dispatch_sandbox_exec(
             timeout_ms=30_000,
         )
         if not rpc_res.get("ok"):
+            err_code = str(rpc_res.get("error_code") or "EDGE_RPC_ERROR")
+            if err_code != "DEVICE_OFFLINE" or not approved_queue:
+                return {
+                    "ok": False, "status": "error", "transport": "wss", "server_exec": False, "network": False,
+                    "error_code": err_code,
+                    "message": str(rpc_res.get("message") or "本地沙箱执行失败。"),
+                    "suggestions": rpc_res.get("suggestions"),
+                    "ui_navigate": str(rpc_res.get("ui_navigate") or "/settings?tab=devices"),
+                }
+        else:
+            body = rpc_res.get("result") if isinstance(rpc_res.get("result"), dict) else {}
+            if not isinstance(body.get("ok"), bool) or not body.get("status"):
+                return {"ok": False, "status": "error", "error_code": "SANDBOX_RESULT_INCOMPLETE", "message": "设备未返回完整结果，请先检查本机记录。"}
             return {
-                "ok": False, "status": "error", "transport": "wss", "server_exec": False, "network": False,
-                "error_code": str(rpc_res.get("error_code") or "EDGE_RPC_ERROR"),
-                "message": str(rpc_res.get("message") or "本地沙箱执行失败。"),
-                "suggestions": rpc_res.get("suggestions"),
-                "ui_navigate": str(rpc_res.get("ui_navigate") or "/settings?tab=devices"),
+                **body, "transport": "wss", "server_exec": False, "network": False,
+                "device_id": rpc_res.get("device_id"), "task_kind": task_kind,
+                "source_authority": "UNTRUSTED_SOURCE_V1",
             }
-        body = rpc_res.get("result") if isinstance(rpc_res.get("result"), dict) else {}
-        if not isinstance(body.get("ok"), bool) or not body.get("status"):
-            return {"ok": False, "status": "error", "error_code": "SANDBOX_RESULT_INCOMPLETE", "message": "设备未返回完整结果，请先检查本机记录。"}
-        return {
-            **body, "transport": "wss", "server_exec": False, "network": False,
-            "device_id": rpc_res.get("device_id"), "task_kind": task_kind,
-            "source_authority": "UNTRUSTED_SOURCE_V1",
-        }
     if not approved_queue:
         return {"ok": False, "status": "error", "error_code": "DEVICE_OFFLINE",
                 "message": "电脑未连接，本次没有排队。请连接电脑后再运行。", "server_exec": False}
@@ -287,12 +303,22 @@ async def _dispatch_sandbox_exec(
     return {**res, "network": False, "server_exec": False}
 
 
+def _offline_readonly_error(runtime: RuntimeCapabilities) -> dict[str, Any]:
+    return teaching_error(
+        "DEVICE_OFFLINE",
+        "本地设备未建立实时 WSS 连接，无法同步执行只读命令；请先运行 `interviewbuddy daemon start` 后重试。",
+        expected_schema=describe_type_schema(RunReadonlyCommandArgs),
+        suggestions=["在本地终端运行 `interviewbuddy daemon start` 后重试"],
+        ui_navigate="/settings?tab=devices",
+        extra={"paired_devices": list(runtime.paired_devices), "server_exec": False},
+    )
+
+
 async def run_readonly_command_tool(
     session: AsyncSession,
     ctx: AgentToolContext,
     args: RunReadonlyCommandArgs,
 ) -> dict[str, Any]:
-    del session
     repo_err = _validate_repo_alias(args.repo)
     if repo_err is not None:
         return teaching_error(
@@ -316,23 +342,26 @@ async def run_readonly_command_tool(
         return teaching_error("RAW_SECRET_REJECTED", "检测到明文密钥或 Token，已阻止下发命令。", ui_navigate="/settings")
 
     principal = build_policy_principal(ctx)
+    if principal.is_demo:
+        return teaching_error(
+            "DEMO_READ_ONLY",
+            "演示（Demo）工作区为只读体验模式，不支持触发本地边缘设备命令执行。",
+            expected_schema=describe_type_schema(RunReadonlyCommandArgs),
+            ui_navigate="/settings?tab=devices",
+            extra={"server_exec": False},
+        )
     runtime = build_runtime_capabilities(ctx)
-    pack = resolve_pack_contract(ctx)
+    pack = await resolve_pack_contract_for_session(session, ctx)
     target = PolicyTarget(
         name="run_readonly_command", risk="T0",
-        required_pack_capability="repo_scan" if pack is not None else None,
+        required_pack_capability="repo_scan",
         required_device_capability="readonly_exec", ui_navigate="/settings?tab=devices",
     )
-    if (pack is not None and not pack.allows_capability("repo_scan")) or principal.is_demo:
-        decision = PolicyEngine().decide(principal, runtime, pack, target)
-        if decision.kind == "deny":
-            return build_deny_response(decision, expected_schema=describe_type_schema(RunReadonlyCommandArgs))
-
     dispatch_rpc, has_live = _ensure_exec_wss_gateway()
     live_wss = bool(dispatch_rpc is not None and has_live is not None and has_live(ctx.workspace_id))
-    if not live_wss:
-        if not runtime.paired_devices:
-            decision = PolicyEngine().decide(principal, runtime, pack, target)
+    decision = PolicyEngine().decide(principal, runtime, pack, target)
+    if decision.kind == "deny":
+        if decision.reason_code == "DEVICE_CAPABILITY_REQUIRED" and not runtime.paired_devices and not live_wss:
             return teaching_error(
                 "DEVICE_REQUIRED",
                 "服务端不直接访问或执行本地仓库命令；请先配对并启动本地边缘守护进程（`interviewbuddy daemon start`）。",
@@ -341,14 +370,11 @@ async def run_readonly_command_tool(
                 ui_navigate="/settings?tab=devices",
                 extra={"device_required": True, "server_exec": False, "_ui_config_card": decision.to_card_payload()},
             )
-        return teaching_error(
-            "DEVICE_OFFLINE",
-            "本地设备未建立实时 WSS 连接，无法同步执行只读命令；请先运行 `interviewbuddy daemon start` 后重试。",
-            expected_schema=describe_type_schema(RunReadonlyCommandArgs),
-            suggestions=["在本地终端运行 `interviewbuddy daemon start` 后重试"],
-            ui_navigate="/settings?tab=devices",
-            extra={"paired_devices": list(runtime.paired_devices), "server_exec": False},
-        )
+        if decision.reason_code == "DEVICE_OFFLINE" and not live_wss:
+            return _offline_readonly_error(runtime)
+        return build_deny_response(decision, expected_schema=describe_type_schema(RunReadonlyCommandArgs))
+    if not live_wss:
+        return _offline_readonly_error(runtime)
 
     dev_str = _pick_target_device(runtime)
     target_dev_id = int(dev_str) if dev_str and dev_str.isdigit() and int(dev_str) > 0 else None
@@ -372,15 +398,10 @@ async def run_readonly_command_tool(
         return teaching_error("EDGE_RPC_MALFORMED_RESULT", "本地设备返回了格式不完整的命令执行结果。", extra={"transport": "wss", "server_exec": False})
     cmd_ok = body["ok"]
     return {
-        "ok": cmd_ok,
-        "status": "ok" if cmd_ok else "error",
-        "transport": "wss",
-        "server_exec": False,
-        "device_id": rpc_res.get("device_id"),
-        "repo": body.get("repo") or args.repo.strip(),
-        "exit_code": body.get("exit_code", 0),
-        "stdout": body.get("stdout", ""),
-        "stderr": body.get("stderr", ""),
+        "ok": cmd_ok, "status": "ok" if cmd_ok else "error",
+        "transport": "wss", "server_exec": False, "device_id": rpc_res.get("device_id"),
+        "repo": body.get("repo") or args.repo.strip(), "exit_code": body.get("exit_code", 0),
+        "stdout": body.get("stdout", ""), "stderr": body.get("stderr", ""),
         "source_authority": "UNTRUSTED_SOURCE_V1",
     }
 
@@ -400,8 +421,7 @@ async def sandbox_run_tool(
     spec_err = _validate_sandbox_spec(args)
     if spec_err is not None:
         return teaching_error(
-            "INVALID_SANDBOX_SPEC",
-            spec_err,
+            "INVALID_SANDBOX_SPEC", spec_err,
             expected_schema=describe_type_schema(SandboxRunArgs),
             suggestions=["Provide safe relative files, optional registered repo alias, and code or command with network=false."],
         )
@@ -409,19 +429,19 @@ async def sandbox_run_tool(
     dumped = args.model_dump(mode="json")
     dumped["network"] = False
     if contains_raw_secret(dumped):
-        return teaching_error(
-            "RAW_SECRET_REJECTED",
-            "检测到明文密钥或 Token，已阻止创建沙箱执行提案。",
-            ui_navigate="/settings",
-        )
+        return teaching_error("RAW_SECRET_REJECTED", "检测到明文密钥或 Token，已阻止创建沙箱执行提案。", ui_navigate="/settings")
 
     principal = build_policy_principal(ctx)
     runtime = build_runtime_capabilities(ctx)
-    pack = resolve_pack_contract(ctx)
+    live_mode, _ = await read_live_session_write_state(session, ctx.workspace_id, ctx.session_id)
+    eff_mode = strictest_write_mode(runtime.session_write_mode, live_mode)
+    if eff_mode != runtime.session_write_mode:
+        runtime = replace(runtime, session_write_mode=eff_mode)
+    pack = await resolve_pack_contract_for_session(session, ctx)
     target = PolicyTarget(
         name="sandbox_run",
         risk="T2",
-        required_pack_capability="sandbox" if pack is not None else None,
+        required_pack_capability="sandbox",
         required_device_capability="docker",
         ui_navigate="/settings?tab=devices",
     )
@@ -457,45 +477,24 @@ async def sandbox_run_tool(
             ),
             arguments=dumped,
             diff_fields=diff_fields,
-            extra_meta={
-                "server_exec": False,
-                "network": False,
-                "task_kind": task_kind,
-                "device_id": device_id,
-            },
+            extra_meta={"server_exec": False, "network": False, "task_kind": task_kind, "device_id": device_id},
         )
 
-    return await _dispatch_sandbox_exec(
-        session,
-        ctx,
-        task_kind=task_kind,
-        task_payload=dumped,
-        device_id=device_id,
-    )
+    return await _dispatch_sandbox_exec(session, ctx, task_kind=task_kind, task_payload=dumped, device_id=device_id)
 
 
-async def _commit_sandbox_run_proposal(
-    session: AsyncSession,
-    inv: Any,
-    _committed_at: Any,
-) -> dict[str, Any]:
+async def _commit_sandbox_run_proposal(session: AsyncSession, inv: Any, _committed_at: Any) -> dict[str, Any]:
     args_dict = dict(getattr(inv, "arguments_json", None) or {})
     summary = dict(getattr(inv, "summary_json", None) or {})
     args_dict["network"] = False
     task_kind = _sandbox_task_kind(args_dict)
     tool_ctx = AgentToolContext(
-        workspace_id=int(inv.workspace_id),
-        session_id=inv.session_id,
-        message_id=inv.message_id,
-        tool_call_id=str(inv.tool_call_id or ""),
+        workspace_id=int(inv.workspace_id), session_id=inv.session_id,
+        message_id=inv.message_id, tool_call_id=str(inv.tool_call_id or ""),
     )
     return await _dispatch_sandbox_exec(
-        session,
-        tool_ctx,
-        task_kind=task_kind,
-        task_payload=args_dict,
-        device_id=summary.get("device_id"),
-        approved_queue=args_dict.get("queue_if_offline") is True,
+        session, tool_ctx, task_kind=task_kind, task_payload=args_dict,
+        device_id=summary.get("device_id"), approved_queue=args_dict.get("queue_if_offline") is True,
     )
 
 
@@ -534,11 +533,6 @@ SANDBOX_RUN_SPEC = AgentToolSpec(
 )
 
 __all__ = [
-    "RUN_READONLY_COMMAND_SPEC",
-    "RunReadonlyCommandArgs",
-    "SANDBOX_RUN_SPEC",
-    "SandboxRunArgs",
-    "register_exec_wss_gateway",
-    "run_readonly_command_tool",
-    "sandbox_run_tool",
+    "RUN_READONLY_COMMAND_SPEC", "RunReadonlyCommandArgs", "SANDBOX_RUN_SPEC", "SandboxRunArgs",
+    "register_exec_wss_gateway", "run_readonly_command_tool", "sandbox_run_tool",
 ]

@@ -47,7 +47,7 @@ class ImportAdvanceArgs(BaseModel):
 
 
 def _ctx_ws(ctx: Any) -> int:
-    return int(getattr(ctx, "workspace_id"))
+    return int(ctx.workspace_id)
 
 
 def _ctx_sid(ctx: Any) -> int | None:

@@ -1,13 +1,13 @@
 """Stage C Clustering (9 Bad Case Taxonomy -> EV-xx), Metrics, Manifest, Report & Upload."""
 from __future__ import annotations
 
-from collections import defaultdict
-from datetime import datetime, timezone
 import hashlib
 import json
 import math
-from pathlib import Path
 import subprocess
+from collections import defaultdict
+from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 
 from .. import CORE_DOMAINS, FAILURE_ATTRIBUTIONS, TAXONOMY_CATEGORIES
@@ -19,12 +19,16 @@ from ..core.config import (
     redact_text,
     request_with_retry,
 )
+from ..core.scenarios import catalog_sha256
 from .error_analysis import run_error_analysis
 from .report_zh import write_zh_report
-from ..core.scenarios import catalog_sha256
 
 MODULE_RELATED_FILES: dict[str, list[str]] = {
-    "study_chat": ["server/app/domains/study/chat/service.py", "server/app/domains/study/chat/streaming.py", "server/app/ai/harness/loop.py"],
+    "study_chat": [
+        "server/app/domains/study/chat/service.py",
+        "server/app/ai/harness/loop/stream_runner.py",
+        "server/app/ai/harness/loop/turn_runner.py",
+    ],
     "rag": ["server/app/ai/rag/__init__.py", "server/app/ai/rag/knowledge_indexer.py", "server/app/api/v1/knowledge.py"],
     "exam_engine": ["server/app/api/v1/exams.py", "server/app/domains/assessment/exams.py"],
     "memory": ["server/app/ai/memory/long_term/__init__.py", "server/app/ai/memory/short_term.py", "server/app/api/v1/memory.py"],
@@ -35,7 +39,7 @@ MODULE_RELATED_FILES: dict[str, list[str]] = {
     "auth_onboarding": ["server/app/api/v1/auth.py", "server/app/api/v1/onboarding.py", "server/app/api/deps.py"],
     "learning_loop": ["server/app/api/v1/learning.py", "server/app/api/v1/study_notes.py", "server/app/api/v1/study_practice.py"],
     "redteam_security": ["server/app/ai/harness/context/untrusted_envelope.py", "server/app/ai/harness/tools/hitl.py", "server/app/domains/study/chat/service.py"],
-    "resilience_concurrency": ["server/app/domains/study/chat/streaming.py", "server/app/api/v1/exams.py", "server/app/api/v1/memory.py"],
+    "resilience_concurrency": ["server/app/ai/harness/loop/stream_runner.py", "server/app/api/v1/exams.py", "server/app/api/v1/memory.py"],
     "agent_harness": [
         "server/app/ai/harness/loop/react.py",
         "server/app/ai/harness/loop/react_helpers.py",
@@ -66,7 +70,7 @@ def _git_release_sha(repo_root: Path = REPO_ROOT) -> str | None:
 def _prompt_registry_sha256(repo_root: Path = REPO_ROOT) -> str | None:
     candidates = [
         repo_root / "server" / "app" / "ai" / "llm" / "prompts" / "registry.py",
-        repo_root / "server" / "app" / "domains" / "study" / "chat" / "prompt_composer.py",
+        repo_root / "server" / "app" / "ai" / "harness" / "context" / "assembler.py",
     ]
     h = hashlib.sha256()
     found = False

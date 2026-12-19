@@ -4,6 +4,7 @@ import { api, normalizeError } from "../../api/client";
 import { useLocale } from "../../i18n";
 import { ErrorNotice, type ErrorLike } from "../kit/ErrorNotice";
 import { Icon } from "../kit/Icon";
+import { usePackCapabilities } from "../packCapabilities";
 import { VoiceBattleReportView } from "../voice/VoiceBattleReportView";
 import type { VoiceBattleReport } from "../voice/usePracticeSession";
 import { ExamReviewPane } from "./ExamReviewPane";
@@ -13,6 +14,7 @@ import { chatHref, errorMessage, useCopy, type Attempt, type Report } from "./ex
 function VoiceExamReport({ attempt, origin }: { attempt: Attempt; origin?: number }) {
   const copy = useCopy();
   const english = useLocale() === "en";
+  const caps = usePackCapabilities();
   const [report, setReport] = useState<VoiceBattleReport | null>(null);
   const [voiceSessionId, setVoiceSessionId] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
@@ -78,7 +80,9 @@ function VoiceExamReport({ attempt, origin }: { attempt: Attempt; origin?: numbe
         </div>
         <div className="cp-report-top-actions">
           <Link className="cp-btn cp-btn--secondary cp-btn--sm" to={chatHref(origin, attempt.id)}>
-            {copy("进入 Agent 复盘对话", "Open Agent review")}
+            {caps.canCodeIde
+              ? copy("进入 Agent 复盘对话", "Open Agent review")
+              : copy("进入 AI 案例复盘", "Open AI case review")}
           </Link>
         </div>
       </header>
@@ -102,6 +106,7 @@ function VoiceExamReport({ attempt, origin }: { attempt: Attempt; origin?: numbe
 
 export function ExamReport({ attempt, routeSession }: { attempt: Attempt; routeSession?: number }) {
   const copy = useCopy();
+  const caps = usePackCapabilities();
   const [loaded, setLoadedReport] = useState<Report | null>(null);
 
   if (attempt.kind === "voice_mock") {
@@ -169,10 +174,15 @@ export function ExamReport({ attempt, routeSession }: { attempt: Attempt; routeS
                 to={chatHref(
                   origin,
                   attempt.id,
-                  copy(
-                    `请结合这份试卷中的 ${gapCount} 项失分与部分覆盖题，带我逐题复盘并安排针对练习。`,
-                    `Review my ${gapCount} gap/partial questions from this exam and plan targeted follow-up drills.`,
-                  ),
+                  caps.canCodeIde
+                    ? copy(
+                        `请结合这份试卷中的 ${gapCount} 项失分与部分覆盖题，带我逐题复盘并安排针对练习。`,
+                        `Review my ${gapCount} gap/partial questions from this exam and plan targeted follow-up drills.`,
+                      )
+                    : copy(
+                        `请结合这份测评中的 ${gapCount} 项失分与部分覆盖题，带我逐题复盘 MECE 逻辑与定量口径，并安排针对案例演练。`,
+                        `Review my ${gapCount} gap/partial case questions and plan targeted MECE & sizing drills.`,
+                      ),
                 )}
               >
                 {copy(`专项复盘 · ${gapCount} 题`, `Review ${gapCount} gaps`)}
