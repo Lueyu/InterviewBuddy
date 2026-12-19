@@ -403,7 +403,7 @@ function LibraryHome() {
                 >
                   <div className="cp-bento-asset-left">
                     <span className="cp-bento-icon is-online">
-                      <BentoIcon name="repo" />
+                      <BentoIcon name={consulting ? "jd" : "repo"} />
                     </span>
                     <div className="cp-bento-asset-meta">
                       <div className="cp-bento-asset-title-line">

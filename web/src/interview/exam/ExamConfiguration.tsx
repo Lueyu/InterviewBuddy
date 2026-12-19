@@ -191,7 +191,7 @@ export function ExamConfiguration({
     : "case_proposal";
   const visibleFormatCards = caps.canCodeIde
     ? FORMAT_CARDS
-    : FORMAT_CARDS.filter((card) => card.key !== "code");
+    : FORMAT_CARDS.filter((card) => card.key !== "code" && card.key !== "spot_bug");
   const { tasks, launchLiveExamTask, openDrawer } = useTaskCenter();
   const [launchedTaskId, setLaunchedTaskId] = useState<string | null>(null);
   const [launchedFallbackTask, setLaunchedFallbackTask] = useState<BackgroundTaskItem | null>(null);
@@ -204,10 +204,10 @@ export function ExamConfiguration({
     single_choice: 2,
     multi_choice: 1,
     fill_blank: 1,
-    spot_bug: 1,
-    open: 1,
+    spot_bug: caps.canCodeIde ? 1 : 0,
+    open: caps.canCodeIde ? 1 : 2,
     case_proposal: defaultPracticalFmt === "case_proposal" ? 1 : 0,
-    code: defaultPracticalFmt === "code" ? 1 : 0,
+    code: caps.canCodeIde && defaultPracticalFmt === "code" ? 1 : 0,
   });
   const [difficulty, setDifficulty] = useState(0);
   const [durationStep, setDurationStep] = useState(() => minutesToStep(30));
@@ -240,7 +240,7 @@ export function ExamConfiguration({
 
   const minutes = stepToMinutes(durationStep);
   const selectedFormats = CANONICAL_FORMATS.filter(
-    (fmt) => (caps.canCodeIde || fmt !== "code") && mix[fmt] > 0,
+    (fmt) => (caps.canCodeIde || (fmt !== "code" && fmt !== "spot_bug")) && mix[fmt] > 0,
   );
   const totalCount = selectedFormats.reduce((sum, fmt) => sum + mix[fmt], 0);
 
@@ -318,6 +318,7 @@ export function ExamConfiguration({
       interview_agent: {
         mode,
         source,
+        practical_format: defaultPracticalFmt,
         question_types: [...selectedFormats],
         question_mix: activeMix,
         duration_minutes: minutes,
@@ -414,7 +415,10 @@ export function ExamConfiguration({
       interview_agent: {
         mode: "test" as ExamMode,
         source: "bank" as ExamSource,
-        question_types: deck.types,
+        practical_format: defaultPracticalFmt,
+        question_types: caps.canCodeIde
+          ? deck.types
+          : deck.types.filter((fmt) => fmt !== "code" && fmt !== "spot_bug"),
         question_mix: null,
         duration_minutes: deck.minutes,
         difficulty: null,
@@ -482,10 +486,12 @@ export function ExamConfiguration({
     } & ({ kind: "voice" } | ({ kind: "exam" } & QuickPaper))> = [
       {
         id: "weakness-3",
-        badge: copy("题库速测", "Quick test"),
-        title: copy("三题限时练习", "3-Question Check"),
+        badge: caps.canCodeIde ? copy("题库速测", "Quick test") : copy("薄弱商业题速测", "Case Quick Check"),
+        title: caps.canCodeIde ? copy("三题限时练习", "3-Question Check") : copy("三题商业速测", "3-Question Case Check"),
         points: [
-          copy("从简答、排错或单选中抽题", "Open, diagnosis or single choice"),
+          caps.canCodeIde
+            ? copy("从简答、排错或单选中抽题", "Open, diagnosis or single choice")
+            : copy("从案例简答、商业单选或填空抽题", "Case open, single choice or sizing"),
           copy("按题型输入答案或点选", "Type or tap to answer"),
           copy("交卷后查看评分进度", "Track grading after submission"),
         ],
@@ -494,7 +500,7 @@ export function ExamConfiguration({
         kind: "exam",
         count: 3,
         minutes: 10,
-        types: ["open", "spot_bug", "single_choice"],
+        types: caps.canCodeIde ? ["open", "spot_bug", "single_choice"] : ["open", "single_choice", "fill_blank"],
         testId: "mobile-start-flashcard-exam-btn",
       },
       {
@@ -512,32 +518,38 @@ export function ExamConfiguration({
       },
       {
         id: "debug-3",
-        badge: copy("情境排错", "Diagnosis"),
-        title: copy("高频排错与辨析", "Trap & Concept Drill"),
+        badge: caps.canCodeIde ? copy("情境排错", "Diagnosis") : copy("高频案例辨析", "Case Reasoning"),
+        title: caps.canCodeIde ? copy("高频排错与辨析", "Trap & Concept Drill") : copy("商业逻辑与多选辨析", "Business Logic Drill"),
         points: [
-          copy("从单选、多选或排错中抽题", "Choice or diagnosis questions"),
+          caps.canCodeIde
+            ? copy("从单选、多选或排错中抽题", "Choice or diagnosis questions")
+            : copy("从单选、权衡多选或案例简答抽题", "Choice or structured case questions"),
           copy("题库不足时可换一套", "Pick another deck if needed"),
         ],
-        cta: copy("开始排错练习 →", "Start diagnosis →"),
+        cta: caps.canCodeIde ? copy("开始排错练习 →", "Start diagnosis →") : copy("开始辨析练习 →", "Start case drill →"),
         kind: "exam",
         count: 3,
         minutes: 8,
-        types: ["single_choice", "multi_choice", "spot_bug"],
+        types: caps.canCodeIde ? ["single_choice", "multi_choice", "spot_bug"] : ["single_choice", "multi_choice", "open"],
         testId: "mobile-start-debug-deck-btn",
       },
       {
         id: "sprint-5",
-        badge: copy("综合冲刺", "Sprint"),
-        title: copy("五题综合摸底", "5-Card Quick Sprint"),
+        badge: caps.canCodeIde ? copy("综合冲刺", "Sprint") : copy("综合案例冲刺", "Case Sprint"),
+        title: caps.canCodeIde ? copy("五题综合摸底", "5-Card Quick Sprint") : copy("五题商业综合摸底", "5-Card Case Sprint"),
         points: [
-          copy("从简答、选择或排错中抽题", "Open, choice or diagnosis questions"),
+          caps.canCodeIde
+            ? copy("从简答、选择或排错中抽题", "Open, choice or diagnosis questions")
+            : copy("从案例简答、商业选择与推演抽题", "Open, choice or case proposal"),
           copy("左右滑切题 · 随时标星", "Swipe cards · flag to review"),
         ],
         cta: copy("开始五题练习 →", "Start 5 questions →"),
         kind: "exam",
         count: 5,
         minutes: 12,
-        types: ["single_choice", "multi_choice", "spot_bug", "open"],
+        types: caps.canCodeIde
+          ? ["single_choice", "multi_choice", "spot_bug", "open"]
+          : ["single_choice", "multi_choice", "open", "case_proposal"],
         testId: "mobile-start-sprint-deck-btn",
       },
     ];

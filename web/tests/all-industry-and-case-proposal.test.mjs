@@ -399,7 +399,7 @@ test("OnboardingWizard renders locked career badge and new-account link when con
       const lockedBadge = tree.root.findByProps({ "data-testid": "cp-ob-pack-locked-badge" });
       assert.match(collectText(lockedBadge), /管理咨询/);
       const switchLink = tree.root.findByProps({ "data-testid": "cp-ob-switch-account-link" });
-      assert.equal(switchLink.props.to, "/register?switch_track=1");
+      assert.equal(switchLink.props.to, "/register?switch_track=1&pack=ai-engineering");
       assert.equal(tree.root.findAllByProps({ "data-testid": "cp-industry-tech_ai" }).length, 0);
 
       // Step 1 -> Step 2 saves role/level while preserving bound pack_id

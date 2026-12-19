@@ -24,7 +24,7 @@ import AccountSecuritySection, {
 import { DevicesPanel } from "./settings/DevicesPanel";
 import ModelsRegistryPanel from "./settings/ModelsRegistryPanel";
 import { StorageQuotaCard } from "./settings/StorageQuotaCard";
-import { usePackCapabilities } from "./packCapabilities";
+import { oppositeTrackRegisterPath, usePackCapabilities } from "./packCapabilities";
 import { ALLOWED_SETTINGS_FOCUS, ALLOWED_SETTINGS_TABS, type SettingsFocusId, type SettingsTabId } from "./routes";
 
 export type { SettingsTabId } from "./routes";
@@ -587,18 +587,18 @@ export default function InterviewSettings() {
             {label(`当前方向：${boundTrackName}`, `Track: ${boundTrackName}`)}
           </span>
           <Link
-            to="/register?switch_track=1"
-            className="ia-secondary"
+            to={oppositeTrackRegisterPath(caps.packId)}
+            className="ib-v5-tab-pill"
             data-testid="settings-header-switch-account-link"
           >
             {label("换方向？新建账号", "Switch track? New account")}
           </Link>
           {!isMobile && caps.canRepoScan && (
-            <Link to="/plugins" className="ia-secondary" data-testid="settings-plugins-link">
+            <Link to="/plugins" className="ib-v5-tab-pill" data-testid="settings-plugins-link">
               {label("能力包与设备 →", "Packs & devices →")}
             </Link>
           )}
-          <Link to="/twin" className="ia-secondary" data-testid="settings-twin-link">
+          <Link to="/twin" className="ib-v5-tab-pill" data-testid="settings-twin-link">
             {label("备战档案与 JD →", "Profile & job fit →")}
           </Link>
         </div>
@@ -756,7 +756,7 @@ export default function InterviewSettings() {
                 }
                 actions={
                   <Link
-                    to="/register?switch_track=1"
+                    to={oppositeTrackRegisterPath(caps.packId)}
                     className="ia-secondary"
                     data-testid="settings-switch-track-btn"
                   >

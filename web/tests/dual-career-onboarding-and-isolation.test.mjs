@@ -312,7 +312,7 @@ test("AccountForm supports 2-pill track selector, reads ?pack=management-consult
     tree = create(
       h(AccountForm, {
         initialMode: "register",
-        initialPackId: "management-consulting",
+        initialSearch: "?pack=management-consulting&switch_track=1",
         providers: {
           registration_enabled: true,
           has_any_account: true,
@@ -519,7 +519,7 @@ test("InterviewSettings hides devices tab & /plugins for consulting, handles ?ta
       assert.match(collectText(view.root.findByProps({ "data-testid": "settings-career-binding-pill" })), /管理咨询/);
       assert.equal(
         view.root.findByProps({ "data-testid": "settings-header-switch-account-link" }).props.to,
-        "/register?switch_track=1",
+        "/register?switch_track=1&pack=ai-engineering",
       );
       // Switch to account tab to verify full career-binding SettingsCard
       await act(async () => {
@@ -529,7 +529,7 @@ test("InterviewSettings hides devices tab & /plugins for consulting, handles ?ta
       assert.ok(view.root.findByProps({ "data-testid": "settings-career-binding-card" }));
       assert.equal(
         view.root.findByProps({ "data-testid": "settings-switch-track-btn" }).props.to,
-        "/register?switch_track=1",
+        "/register?switch_track=1&pack=ai-engineering",
       );
     } else {
       assert.ok(view.root.findByProps({ "data-testid": "settings-tab-devices" }));
@@ -538,7 +538,7 @@ test("InterviewSettings hides devices tab & /plugins for consulting, handles ?ta
       assert.match(collectText(view.root.findByProps({ "data-testid": "settings-career-binding-badge" })), /AI 工程/);
       assert.equal(
         view.root.findByProps({ "data-testid": "settings-switch-track-btn" }).props.to,
-        "/register?switch_track=1",
+        "/register?switch_track=1&pack=management-consulting",
       );
     }
 
@@ -612,7 +612,7 @@ test("MobileMoreSheet and CommandPalette isolate consulting from devices/plugins
           h(CommandPalette, {
             open: true,
             onClose() {},
-            onNewChat() {},
+            onOpenMemory() {},
             onToggleTheme() {},
           }),
         ),
@@ -622,7 +622,7 @@ test("MobileMoreSheet and CommandPalette isolate consulting from devices/plugins
   });
 
   const text = collectText(view.toJSON());
-  assert.equal(view.root.findAllByProps({ "data-testid": "mobile-more-edge-row" }).length, 0);
+  assert.equal(view.root.findAllByProps({ "data-testid": "mobile-more-edge" }).length, 0);
   assert.doesNotMatch(text, /桌面同步|连接电脑|本地设备与命令行|插件与边缘/);
   assert.match(text, /Case 案例演练/);
   assert.match(text, /PEI 行为面/);
@@ -762,9 +762,10 @@ test("ExamConfiguration & TimedExam hide coding format, CodeEditor, and sandbox 
 
   const text = collectText(view.toJSON());
   assert.equal(view.root.findAllByProps({ "data-format": "code" }).length, 0);
+  assert.equal(view.root.findAllByProps({ "data-format": "spot_bug" }).length, 0);
   assert.ok(view.root.findByProps({ "data-format": "case_proposal" }));
-  assert.doesNotMatch(text, /代码实操|Python 3|Go 1\.22|本地沙箱/);
-  assert.equal(fetched.some((u) => u.includes("/sandbox/health")), false, "Consulting TimedExam must not probe sandbox");
+  assert.doesNotMatch(text, /代码实操|Python 3|Go 1\.22|本地沙箱|排错/);
+  assert.equal(fetched.some((u) => u.includes("/sandbox/status")), false, "Consulting TimedExam must not probe /sandbox/status");
 });
 
 test("TwinProfile labels Projects as 商业案例与项目经历 and hides code/GitHub sync for consulting", async (t) => {
@@ -930,8 +931,374 @@ test("InterviewShell preserves EdgeStatusCapsule and devices nav for AI Engineer
   assert.ok(view.root.findByProps({ "data-testid": "shell-pack-bound-ai-engineering" }));
   assert.equal(
     view.root.findByProps({ "data-testid": "shell-pack-switch-account-link" }).props.to,
-    "/register?switch_track=1",
+    "/register?switch_track=1&pack=management-consulting",
   );
   assert.equal(view.root.findAllByProps({ "data-testid": "shell-pack-option-management-consulting" }).length, 0);
   await act(async () => view.unmount());
+});
+
+// ============================================================================
+// 5. P0/P1 Regression Guards (Pre-Hydration Isolation, Exam Contract, Account Switch Sync)
+// ============================================================================
+
+test("P0-2: Consulting InterviewShell fires ZERO /devices calls before and after delayed hydration", async (t) => {
+  setupEnv(t, "/chat");
+  const fetched = [];
+  const mcPayload = makeTrackPayload(CONSULTING_PACK_ID, { locked: true });
+  let resolveOnboarding;
+  const delayedOnboarding = new Promise((resolve) => {
+    resolveOnboarding = resolve;
+  });
+
+  globalThis.fetch = async (url) => {
+    const raw = String(url);
+    fetched.push(raw);
+    if (raw.includes("/onboarding/state")) {
+      await delayedOnboarding;
+      return Response.json(mcPayload);
+    }
+    if (raw.includes("/settings/overview")) {
+      await delayedOnboarding;
+      return Response.json({
+        account: { display_name: "Claire" },
+        pack_binding: mcPayload.pack_binding,
+        ui_capabilities: mcPayload.ui_capabilities,
+        workspace: mcPayload.workspace,
+        counts: {},
+      });
+    }
+    if (raw.includes("/packs")) {
+      return Response.json({
+        default_pack_id: "ai-engineering",
+        active_pack_id: "ai-engineering",
+        packs: [],
+      });
+    }
+    if (raw.includes("/study/sessions")) return Response.json({ items: [] });
+    if (raw.includes("/tasks")) return Response.json({ items: [], active_count: 0, unread_error_count: 0 });
+    return Response.json({});
+  };
+
+  const router = createMemoryRouter(
+    [
+      {
+        path: "/",
+        element: h(OnboardingProvider, null, h(InterviewShell)),
+        children: [{ path: "chat", element: h("div", null, "CHAT") }],
+      },
+    ],
+    { initialEntries: ["/chat"] },
+  );
+
+  let view;
+  t.after(async () => {
+    if (view) await act(async () => view.unmount());
+  });
+  await act(async () => {
+    view = create(
+      h(
+        WorkspaceSessionProviderForTest,
+        { activeWorkspace: "u-mc" },
+        h(AppStateProvider, null, h(InterviewAppearance, null, h(RouterProvider, { router }))),
+      ),
+    );
+    await flush();
+  });
+
+  // Before onboarding/overview resolve, EdgeStatusCapsule must stay unmounted and 0 /devices requests fired
+  assert.equal(view.root.findAllByProps({ "data-testid": "edge-status-capsule" }).length, 0);
+  assert.equal(fetched.some((u) => u.includes("/devices")), false, "Pre-hydration must NOT fetch /devices");
+
+  resolveOnboarding();
+  await act(async () => {
+    await flush();
+  });
+
+  assert.equal(view.root.findAllByProps({ "data-testid": "edge-status-capsule" }).length, 0);
+  assert.equal(fetched.some((u) => u.includes("/devices")), false, "Post-hydration consulting must NOT fetch /devices");
+});
+
+test("P0-2: Consulting ChatWorkspace fires ZERO /devices calls even when /packs resolves before /onboarding/state", async (t) => {
+  setupEnv(t, "/chat");
+  const fetched = [];
+  const mcPayload = makeTrackPayload(CONSULTING_PACK_ID, { locked: true });
+  let releaseOnboarding;
+  const pendingOnboarding = new Promise((resolve) => {
+    releaseOnboarding = resolve;
+  });
+
+  globalThis.fetch = async (url) => {
+    const raw = String(url);
+    fetched.push(raw);
+    if (raw.includes("/packs")) {
+      return Response.json({
+        default_pack_id: "ai-engineering",
+        active_pack_id: "ai-engineering",
+        packs: [
+          {
+            id: "ai-engineering",
+            name: "AI Engineering",
+            industry_key: "tech_ai",
+            legacy_industry_aliases: ["general"],
+            tracks: [],
+            skills: [],
+            workflows: [],
+            pack_skills: [],
+            ui_capabilities: { code_ide: true, repo_scan: true, docker_sandbox: true, sandbox: true, case_exhibit: false, pptx_redaction: false, voice_asr: true, online_podcast: true },
+          },
+        ],
+      });
+    }
+    if (raw.includes("/onboarding/state")) {
+      await pendingOnboarding;
+      return Response.json(mcPayload);
+    }
+    if (raw.includes("/knowledge/summary")) {
+      return Response.json({ counts_by_kind: { uploaded_file: 0, library_note: 0, library_question: 0, library_interview_set: 0, project_dossier: 0, jd_source: 0 }, total_ready: 0 });
+    }
+    if (raw.includes("/study/sessions") || raw.includes("/study/skills") || raw.includes("/projects")) {
+      return Response.json({ items: [] });
+    }
+    return Response.json({});
+  };
+
+  let view;
+  t.after(async () => {
+    if (view) await act(async () => view.unmount());
+  });
+  await act(async () => {
+    view = create(
+      h(
+        WorkspaceSessionProviderForTest,
+        { activeWorkspace: "u-mc" },
+        h(
+          AppStateProvider,
+          null,
+          h(MemoryRouter, { initialEntries: ["/chat"] }, h(OnboardingProvider, null, h(ChatWorkspace))),
+        ),
+      ),
+    );
+    await flush();
+  });
+
+  assert.equal(
+    fetched.some((u) => u.includes("/devices")),
+    false,
+    `Global /packs must not trigger /devices before workspace hydrates (fetched: ${fetched.join(", ")})`,
+  );
+  releaseOnboarding();
+  await act(async () => {
+    await flush();
+  });
+  assert.equal(fetched.some((u) => u.includes("/devices")), false, "Consulting ChatWorkspace must never fetch /devices");
+});
+
+test("P0-1: Consulting ExamConfiguration (desktop + all 3 mobile decks) never submits code/spot_bug and always sends practical_format=case_proposal", async (t) => {
+  const postedBodies = [];
+  const mcPayload = makeTrackPayload(CONSULTING_PACK_ID, { locked: true });
+
+  // 1) Desktop live/bank submit
+  setupEnv(t, "/exam");
+  globalThis.fetch = async (url, init = {}) => {
+    const raw = String(url);
+    if (raw.includes("/onboarding/state")) return Response.json(mcPayload);
+    if ((raw.includes("/exams") || raw.includes("/tasks/live-exam")) && init.method === "POST") {
+      postedBodies.push(JSON.parse(String(init.body || "{}")));
+      return Response.json({
+        id: 99,
+        task_id: 99,
+        kind: "live_exam",
+        status: "ACTIVE",
+        title: "商业案例模拟考",
+        progress: 0,
+        questions: [],
+      });
+    }
+    return Response.json({ items: [] });
+  };
+
+  let desktopView;
+  await act(async () => {
+    desktopView = create(
+      h(
+        MemoryRouter,
+        { initialEntries: ["/exam"] },
+        h(
+          OnboardingProvider,
+          null,
+          h(ExamConfiguration, {
+            initialSkill: "",
+            onStarted() {},
+            recent: [],
+            skills: [{ id: 1, name: "MECE 商业拆解", level: 2 }],
+            onQuickStart() {},
+          }),
+        ),
+      ),
+    );
+    await flush();
+  });
+
+  // Switch to Audited Bank so POST /exams executes directly without requiring TaskCenterProvider
+  const bankBtn = desktopView.root
+    .findAllByType("button")
+    .find((b) => collectText(b).includes("已审核题库"));
+  await act(async () => {
+    bankBtn.props.onClick();
+  });
+  const form = desktopView.root.findByType("form");
+  await act(async () => {
+    await form.props.onSubmit({ preventDefault() {} });
+    await flush();
+  });
+  await act(async () => desktopView.unmount());
+
+  assert.ok(postedBodies.length >= 1, "Desktop exam submit must POST exam payload");
+  const deskAgent = postedBodies[0].interview_agent;
+  assert.equal(deskAgent.practical_format, "case_proposal");
+  assert.equal(deskAgent.question_types.includes("code"), false);
+  assert.equal(deskAgent.question_types.includes("spot_bug"), false);
+  assert.equal(Object.prototype.hasOwnProperty.call(deskAgent.question_mix || {}, "code"), false);
+  assert.equal(Object.prototype.hasOwnProperty.call(deskAgent.question_mix || {}, "spot_bug"), false);
+
+  // 2) Mobile quick decks (all 3 exam decks)
+  const { win } = setupEnv(t, "/exam");
+  win.innerWidth = 390;
+  win.innerHeight = 844;
+  win.matchMedia = (q) => ({
+    matches: /max-width:\s*768px/.test(q),
+    media: q,
+    addEventListener() {},
+    removeEventListener() {},
+  });
+  const mobileBodies = [];
+  globalThis.fetch = async (url, init = {}) => {
+    const raw = String(url);
+    if (raw.includes("/onboarding/state")) return Response.json(mcPayload);
+    if (raw.includes("/exams") && init.method === "POST") {
+      mobileBodies.push(JSON.parse(String(init.body || "{}")));
+      return Response.json({ id: 100 + mobileBodies.length, status: "ACTIVE", questions: [] });
+    }
+    return Response.json({ items: [] });
+  };
+
+  let mobileView;
+  await act(async () => {
+    mobileView = create(
+      h(
+        MemoryRouter,
+        { initialEntries: ["/exam"] },
+        h(
+          OnboardingProvider,
+          null,
+          h(ExamConfiguration, {
+            initialSkill: "",
+            onStarted() {},
+            recent: [],
+            skills: [{ id: 1, name: "MECE 商业拆解", level: 2 }],
+            onQuickStart() {},
+          }),
+        ),
+      ),
+    );
+    await flush();
+  });
+
+  const mobileText = collectText(mobileView.toJSON());
+  assert.doesNotMatch(mobileText, /排错/);
+  for (const testId of ["mobile-start-flashcard-exam-btn", "mobile-start-debug-deck-btn", "mobile-start-sprint-deck-btn"]) {
+    const btn = mobileView.root.findByProps({ "data-testid": testId });
+    await act(async () => {
+      await btn.props.onClick();
+      await flush();
+    });
+  }
+  await act(async () => mobileView.unmount());
+
+  assert.equal(mobileBodies.length, 3);
+  for (const body of mobileBodies) {
+    assert.equal(body.interview_agent.practical_format, "case_proposal");
+    assert.equal(body.interview_agent.question_types.includes("code"), false);
+    assert.equal(body.interview_agent.question_types.includes("spot_bug"), false);
+  }
+});
+
+test("P1-1: AuthGate syncs Account B workspace/storage immediately BEFORE showing RecoveryCeremony on /register?switch_track=1", async (t) => {
+  const { localStorage } = setupEnv(t, "/register", "?switch_track=1&pack=management-consulting");
+  localStorage.setItem("cp-cookie-account", "101");
+  localStorage.setItem("cp-workspace", "ws-ai-old");
+
+  globalThis.fetch = async (url, init = {}) => {
+    const raw = String(url);
+    if (raw.includes("/auth/providers")) {
+      return Response.json({
+        registration_enabled: true,
+        has_any_account: true,
+        require_account: true,
+        demo_readonly: false,
+        invite_code_enabled: false,
+        invite_code_required: false,
+        oauth: [],
+        session_cookie_present: true,
+      });
+    }
+    if (raw.includes("/auth/me")) {
+      return Response.json({
+        authenticated: true,
+        auth_method: "password",
+        account: { id: 101, username: "alice_ai", display_name: "Alice", workspace_slug: "ws-ai-old" },
+        workspace: { id: 11, slug: "ws-ai-old", name: "Old AI" },
+      });
+    }
+    if (raw.includes("/auth/register") && init.method === "POST") {
+      return Response.json({
+        authenticated: true,
+        requires_onboarding: true,
+        recovery_code: "RECOVER-MC-9999",
+        account: { id: 202, username: "bob_mc", display_name: "Bob", workspace_slug: "ws-mc-new" },
+        workspace: { id: 22, slug: "ws-mc-new", name: "New MC" },
+      });
+    }
+    return Response.json({});
+  };
+
+  let view;
+  t.after(async () => {
+    if (view) await act(async () => view.unmount());
+  });
+  await act(async () => {
+    view = create(
+      h(
+        MemoryRouter,
+        { initialEntries: ["/register?switch_track=1&pack=management-consulting"] },
+        h(AuthGate, null, h("div", { "data-testid": "protected-app" }, "APP")),
+      ),
+    );
+    await flush();
+  });
+
+  // Pre-selected opposite pack should be management-consulting
+  assert.equal(view.root.findByProps({ "data-testid": "register-pack-management-consulting" }).props["aria-checked"], true);
+
+  // Step 1 -> Step 2 -> Register
+  await act(async () => {
+    view.root.findByProps({ id: "cp-auth-username" }).props.onChange({ target: { value: "bob_mc" } });
+  });
+  await act(async () => {
+    view.root.findByType("form").props.onSubmit({ preventDefault() {} });
+    await flush();
+  });
+  await act(async () => {
+    view.root.findByProps({ id: "cp-auth-password" }).props.onChange({ target: { value: "StrongPass9!" } });
+    view.root.findByProps({ id: "cp-auth-confirm" }).props.onChange({ target: { value: "StrongPass9!" } });
+  });
+  await act(async () => {
+    view.root.findByType("form").props.onSubmit({ preventDefault() {} });
+    await flush();
+  });
+
+  // RecoveryCeremony is now shown AND storage has ALREADY switched from Account A (101 / ws-ai-old) to Account B (202 / ws-mc-new)
+  assert.match(collectText(view.toJSON()), /RECO-VERM|账号已创建/);
+  assert.equal(localStorage.getItem("cp-cookie-account"), "202");
+  assert.equal(localStorage.getItem("cp-workspace"), "ws-mc-new");
 });

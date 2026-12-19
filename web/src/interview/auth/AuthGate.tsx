@@ -479,11 +479,11 @@ function AuthGateCore({
         ) : screen === 'reset' ? (
           <PasswordResetView
             onRecovered={(resp) => {
+              syncWorkspaceAndPodcast(resp);
               if (resp.recovery_code) {
                 setPendingRecovery({ session: resp, code: resp.recovery_code, isReset: true });
                 setScreen('recovery');
               } else {
-                syncWorkspaceAndPodcast(resp);
                 setSession(resp);
                 setReady(true);
                 nav.go('/chat', true);
@@ -503,6 +503,7 @@ function AuthGateCore({
           />
         ) : (
           <AccountForm
+            key={`${nav.pathname}:${nav.search}`}
             providers={providers}
             initialMode={nav.pathname === '/register' ? 'register' : 'login'}
             initialSearch={nav.search}
@@ -511,12 +512,12 @@ function AuthGateCore({
               ? text('无法验证登录状态，请检查网络后刷新页面。', 'Could not verify your session. Check the connection and reload.')
               : null)}
             onAuthenticated={(resp, isNewRegistration) => {
+              syncWorkspaceAndPodcast(resp);
               if (isNewRegistration && resp.recovery_code) {
                 setPendingRecovery({ session: resp, code: resp.recovery_code, isReset: false });
                 setScreen('recovery');
                 return;
               }
-              syncWorkspaceAndPodcast(resp);
               setSession(resp);
               setReady(true);
               if (resp.requires_onboarding) {

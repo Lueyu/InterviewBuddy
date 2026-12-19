@@ -419,8 +419,20 @@ export function TwinProfile({
         type="file"
         hidden
         data-testid="twin-direct-upload-input"
-        aria-label={isEn ? "Import resume, project, or notes" : "导入简历、项目文档或面经"}
-        accept=".md,.markdown,.txt,.pdf,.docx,.pptx,.zip"
+        aria-label={
+          caps.canRepoScan
+            ? isEn
+              ? "Import resume, project, or notes"
+              : "导入简历、项目文档或面经"
+            : isEn
+              ? "Import resume, business case, or notes"
+              : "导入简历、商业案例文档或面经"
+        }
+        accept={
+          caps.canRepoScan
+            ? ".md,.markdown,.txt,.pdf,.docx,.pptx,.zip"
+            : ".md,.markdown,.txt,.pdf,.docx,.pptx"
+        }
         onChange={(e) => void handleDirectFileSelected(e.target.files)}
       />
 

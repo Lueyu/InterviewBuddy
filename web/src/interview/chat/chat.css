@@ -5141,6 +5141,7 @@
   gap: 5px;
   height: 32px;
   max-width: 210px;
+  min-width: 0;
   padding: 0 10px;
   border-radius: var(--cp-radius-full);
   border: 1px solid var(--cp-border-default);
@@ -5148,6 +5149,8 @@
   color: var(--cp-text-secondary);
   font-size: 12px;
   font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
   cursor: pointer;
 }
 

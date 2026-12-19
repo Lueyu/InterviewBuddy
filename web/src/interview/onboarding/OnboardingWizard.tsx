@@ -19,6 +19,7 @@ import { useIsMobile, useMobileKeyboardOpen } from '../mobile/useMobileViewport'
 import {
   AI_ENGINEERING_PACK_ID,
   CONSULTING_PACK_ID,
+  oppositeTrackRegisterPath,
   resolvePackCapabilities,
 } from '../packCapabilities';
 import { LocalModelSetupPanel } from '../settings/ModelsRegistryPanel';
@@ -466,7 +467,7 @@ export function OnboardingWizard() {
             {lockConflictMsg && (
               <div className="cp-auth-alert" role="alert" data-testid="cp-ob-lock-conflict">
                 <span>{lockConflictMsg}</span>{' '}
-                <Link to="/register?switch_track=1" className="cp-auth-link-btn">
+                <Link to={oppositeTrackRegisterPath(serverCaps.packId)} className="cp-auth-link-btn">
                   {text('换方向？新建账号 →', 'Switch track? Create new account →')}
                 </Link>
               </div>
@@ -482,7 +483,7 @@ export function OnboardingWizard() {
                   </div>
                   <p>{text(serverCaps.packBinding.message_zh, serverCaps.packBinding.message_en)}</p>
                   <Link
-                    to="/register?switch_track=1"
+                    to={oppositeTrackRegisterPath(serverCaps.packId)}
                     className="cp-auth-link-btn"
                     data-testid="cp-ob-switch-account-link"
                   >

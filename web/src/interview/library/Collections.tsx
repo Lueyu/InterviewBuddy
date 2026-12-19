@@ -555,7 +555,7 @@ export function Projects({
                     disabled={scanAction.busy}
                     onChange={(event) => setPasteSplitMulti(event.target.checked)}
                   />
-                  <span>自动拆分项目</span>
+                  <span>{repoScanEnabled ? "自动拆分项目" : "自动拆分案例"}</span>
                 </label>
                 <button
                   type="button"
@@ -564,7 +564,11 @@ export function Projects({
                   disabled={scanAction.busy || pasteText.trim().length < 20}
                   onClick={handlePasteImport}
                 >
-                  {scanAction.busy ? "解析中…" : "解析并导入项目"}
+                  {scanAction.busy
+                    ? "解析中…"
+                    : repoScanEnabled
+                      ? "解析并导入项目"
+                      : "解析并导入案例"}
                 </button>
               </div>
             </div>
@@ -599,8 +603,12 @@ export function Projects({
               type="file"
               hidden
               data-testid="project-ephemeral-file"
-              aria-label="选择本地简历或项目压缩包"
-              accept=".pptx,.pdf,.docx,.html,.htm,.md,.markdown,.txt,.json,.zip"
+              aria-label={repoScanEnabled ? "选择本地简历或项目压缩包" : "选择本地简历或商业案例文档"}
+              accept={
+                repoScanEnabled
+                  ? ".pptx,.pdf,.docx,.html,.htm,.md,.markdown,.txt,.json,.zip"
+                  : ".pptx,.pdf,.docx,.html,.htm,.md,.markdown,.txt"
+              }
               onChange={(event) => handleEphemeralUpload(event.target.files)}
             />
             <div className="cp-proj-drop-title">
@@ -644,7 +652,12 @@ export function Projects({
 
       <section className="ial-panel">
         <div className="ial-toolbar">
-          <Search value={query} onChange={setQuery} placeholder="搜项目或技术栈" label="搜索项目名、技术栈或摘要" />
+          <Search
+            value={query}
+            onChange={setQuery}
+            placeholder={repoScanEnabled ? "搜项目或技术栈" : "搜案例或商业主题"}
+            label={repoScanEnabled ? "搜索项目名、技术栈或摘要" : "搜索案例名称或商业主题"}
+          />
           <select
             aria-label="项目排序"
             value={sort}

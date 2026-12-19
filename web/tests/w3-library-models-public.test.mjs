@@ -1015,7 +1015,7 @@ test("IB-23: OnboardingWizard renders locked career badge and new-account link i
   assert.equal(view.root.findAllByProps({ "data-testid": "switch-legacy-to-ai-engineering-btn" }).length, 0);
   assert.ok(view.root.findByProps({ "data-testid": "cp-ob-pack-locked-badge" }));
   const switchLink = view.root.findByProps({ "data-testid": "cp-ob-switch-account-link" });
-  assert.equal(switchLink.props.to, "/register?switch_track=1");
+  assert.equal(switchLink.props.to, "/register?switch_track=1&pack=ai-engineering");
 });
 
 // ============================================================================

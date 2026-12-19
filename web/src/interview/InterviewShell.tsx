@@ -52,7 +52,7 @@ import {
 } from "./layout/ShellNavHelpers";
 import { useAutoSyncLegacyByokToCloud } from "./settings/cloudByokSync";
 import { useOnboarding } from "./onboarding/OnboardingContext";
-import { usePackCapabilities } from "./packCapabilities";
+import { oppositeTrackRegisterPath, usePackCapabilities } from "./packCapabilities";
 import { TaskCenterProvider } from "./tasks/TaskCenterContext";
 import { TaskCenterDrawer } from "./tasks/TaskCenterDrawer";
 import { useIsMobile, useMediaQuery, useMobileKeyboardOpen } from "./mobile/useMobileViewport";
@@ -179,8 +179,7 @@ function InterviewShellInner() {
     packId:
       optimisticPackId ??
       onboardingState?.workspace?.pack_id ??
-      (typeof ovWs?.pack_id === "string" ? ovWs.pack_id : null) ??
-      packCatalog.activePackId,
+      (typeof ovWs?.pack_id === "string" ? ovWs.pack_id : null),
     industryKey:
       (typeof ovWs?.industry_key === "string" ? ovWs.industry_key : null) ??
       onboardingState?.workspace?.industry_key ??
@@ -198,9 +197,9 @@ function InterviewShellInner() {
 
   useEffect(() => {
     if (typeof document !== "undefined") {
-      document.title = formatDocumentTitle(location.pathname, english);
+      document.title = formatDocumentTitle(location.pathname, english, caps.canRepoScan);
     }
-  }, [location.pathname, english]);
+  }, [location.pathname, english, caps.canRepoScan]);
   const displayName =
     account?.display_name ||
     account?.username ||
@@ -507,8 +506,9 @@ function InterviewShellInner() {
       window.dispatchEvent(new CustomEvent("interview-pack-changed", { detail: { packId: pack.id } }));
       window.dispatchEvent(new Event("interview-context-changed"));
     } catch {
-      /* non-blocking: refresh packs to restore server truth */
+      /* non-blocking: refresh onboarding & packs to restore server lock state */
       setOptimisticPackId(null);
+      void refreshOnboarding();
       void refetchPacks();
     } finally {
       setSwitchingPack(false);
@@ -626,9 +626,9 @@ function InterviewShellInner() {
 
   const handlePrefetchRoute = useCallback(
     (to: string) => {
-      prefetchRoute(to, { client: queryClient, isOwner });
+      prefetchRoute(to, { client: queryClient, isOwner, canRepoScan: caps.hydrated && caps.canRepoScan });
     },
-    [queryClient, isOwner],
+    [queryClient, isOwner, caps.hydrated, caps.canRepoScan],
   );
 
   function renderNav(
@@ -821,9 +821,9 @@ function InterviewShellInner() {
                 >
                   <span className="ib-v32-rail-pack-label">
                     {caps.isAiEngineering
-                      ? label("AI 工程包", "AI Engineering")
+                      ? label("AI 工程", "AI Engineering")
                       : caps.isConsulting
-                        ? label("管理咨询包", "Management Consulting")
+                        ? label("管理咨询", "Management Consulting")
                         : english
                           ? caps.packNameEn
                           : caps.packNameZh}
@@ -854,7 +854,7 @@ function InterviewShellInner() {
                           </small>
                         </div>
                         <Link
-                          to="/register?switch_track=1"
+                          to={oppositeTrackRegisterPath(caps.packId)}
                           role="menuitem"
                           className="cp-pack-menu-item"
                           data-testid="shell-pack-switch-account-link"
@@ -1016,7 +1016,7 @@ function InterviewShellInner() {
             <strong>{currentTitle}</strong>
           </div>
           <div className="ia-top-tools">
-            {caps.canRepoScan && <EdgeStatusCapsule />}
+            {caps.hydrated && caps.canRepoScan && <EdgeStatusCapsule />}
             <button
               type="button"
               className="ia-cmdk-trigger"

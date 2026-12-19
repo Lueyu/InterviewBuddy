@@ -4,6 +4,7 @@ import { ConfirmDialog } from "../kit/MotionFeedback";
 import { api } from "../../api/client";
 import { canInspectPromptDiagnostics, useWorkspaceSession } from "../../components/WorkspaceLogin";
 import { DreamReportCard } from "../chat/DreamReportCard";
+import { usePackCapabilities } from "../packCapabilities";
 import {
   ButtonLink,
   dateText,
@@ -174,6 +175,7 @@ export default function LongTermMemorySection({
   initialTab = "memories",
 }: { initialTab?: MemoryHubTab } = {}) {
   const canInspectPrompt = canInspectPromptDiagnostics(useWorkspaceSession());
+  const caps = usePackCapabilities();
   const [searchParams, setSearchParams] = useSearchParams();
   const urlTab = searchParams.get("tab");
   const resolvedTab: MemoryHubTab = urlTab === "dreaming" ? "dreaming" : initialTab;
@@ -360,7 +362,7 @@ export default function LongTermMemorySection({
               className={`cp-segment-tab${activeTab === "dreaming" ? " is-active" : ""}`}
               onClick={() => selectMemoryTab("dreaming")}
             >
-              <span>夜间整理 · Dreaming</span>
+              <span>{caps.isConsulting ? "薄弱点定期复盘" : "夜间整理 · Dreaming"}</span>
             </button>
           </div>
         </div>

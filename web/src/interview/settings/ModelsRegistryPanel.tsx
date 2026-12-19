@@ -855,8 +855,8 @@ export function LocalModelSetupPanel({
               <div className="lms-field">
                 <label htmlFor="lms-api-key-input">
                   {cloudByokEnabled
-                    ? text("API Key（加密保存到云端账号，手机与电脑通用）", "API key (encrypted in your cloud account, synced across devices)")
-                    : text("API Key（保存在此浏览器）", "API key (saved in this browser)")}
+                    ? text("模型密钥 (API Key，加密保存到云端账号，手机与电脑通用)", "Model Key (API Key · encrypted in your account, synced across devices)")
+                    : text("模型密钥 (API Key，保存在此浏览器)", "Model Key (API Key · saved in this browser)")}
                 </label>
                 <div className="lms-input-wrap">
                   <input
@@ -989,11 +989,15 @@ export function LocalModelSetupPanel({
             {/* Step 3: Action bar */}
             <div className="lms-action-bar">
               <span className="lms-action-hint">
-                {hostDisplay
+                {!caps.canRepoScan
                   ? isEn
-                    ? `Endpoint ${hostDisplay} · via app backend`
-                    : `经应用后端连接 ${hostDisplay}`
-                  : text("通过应用后端连接 OpenAI 兼容接口", "OpenAI-compatible endpoint via the app backend")}
+                    ? `${activePreset.nameEn} selected — ready to use once saved`
+                    : `已选择 ${activePreset.name}，保存后即可使用`
+                  : hostDisplay
+                    ? isEn
+                      ? `Endpoint ${hostDisplay} · via app backend`
+                      : `经应用后端连接 ${hostDisplay}`
+                    : text("通过应用后端连接 OpenAI 兼容接口", "OpenAI-compatible endpoint via the app backend")}
               </span>
               <div className="lms-btn-row">
                 <button
@@ -1217,7 +1221,9 @@ export function LocalModelSetupPanel({
             >
               <span>
                 <span className="lms-disclosure-title">
-                  {text("语音模型（播客音色 TTS & 语音转写 ASR）", "Voice Models (TTS & ASR)")}
+                  {caps.canRepoScan
+                    ? text("语音模型（播客音色 TTS & 语音转写 ASR）", "Voice Models (TTS & ASR)")
+                    : text("语音朗读与口述转写设置", "Voice Playback & Speech Input")}
                 </span>
                 <span className="lms-disclosure-sub">
                   {text(
@@ -1248,7 +1254,9 @@ export function LocalModelSetupPanel({
             >
               <span>
                 <span className="lms-disclosure-title">
-                  {text("高级选项（多模型 · 轻量路由 · 清除本机密钥）", "Advanced (Multi-Model · Fast Slot · Reset)")}
+                  {caps.canRepoScan
+                    ? text("高级选项（多模型 · 轻量路由 · 清除本机密钥）", "Advanced (Multi-Model · Fast Slot · Reset)")
+                    : text("高级模型设置（多模型与密钥管理）", "Advanced Model Settings (Multi-Model & Key Reset)")}
                 </span>
                 <span className="lms-disclosure-sub">
                   {text(

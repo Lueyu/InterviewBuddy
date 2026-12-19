@@ -188,7 +188,7 @@ export function TimedExam({
   const question = questions[index];
   const fmt: CanonicalQuestionFormat = canonicalFormat(question?.answer_format ?? question?.qtype);
   const rawQuestionFormat = String(question?.answer_format ?? question?.qtype ?? "").toLowerCase();
-  const isCodingQuestion = caps.canCodeIde && (fmt === "code" || rawQuestionFormat === "coding");
+  const isCodingQuestion = caps.hydrated && caps.canCodeIde && (fmt === "code" || rawQuestionFormat === "coding");
   const entry = draft.entries[index];
   const complete = draft.entries.filter((item, i) => answered(item.value, questions[i])).length;
   const hasConflict = draft.entries.some((item) => item.conflict);

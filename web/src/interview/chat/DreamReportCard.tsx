@@ -353,7 +353,7 @@ export function DreamReportCard({
   const skipLabel = (code?: string | null) => {
     switch (code) {
       case "BYOK_REQUIRED":
-        return copy("请先配置自带模型 Key，本次整理仅使用你的模型额度。", "Cloud Dreaming requires your own BYOK key before running.");
+        return copy("请先配置自带模型 Key，本次整理仅使用你的模型额度。", "Configure your model key in Settings before running nightly review.");
       case "SPEND_FUSE_TRIPPED":
         return copy("今日全站费用已达上限，已跳过本次整理。", "The daily site spending limit was reached.");
       case "DAILY_BUDGET_EXHAUSTED":

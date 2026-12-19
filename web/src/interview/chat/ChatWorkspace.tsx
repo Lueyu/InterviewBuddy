@@ -408,14 +408,13 @@ function Conversation({
   const activeMasteryGate = session?.context?.study_mastery ?? null;
   const caps = usePackCapabilities({
     onboarding: chatOnboardQuery.data,
-    packId: sessionPackId ?? workspacePackHint.packId ?? activePack?.id,
-    industryKey: workspacePackHint.industryKey ?? activePack?.industry_key,
-    uiCapabilities: activePack?.ui_capabilities,
+    packId: sessionPackId ?? workspacePackHint.packId,
+    industryKey: workspacePackHint.industryKey,
   });
   const repoScanAllowed = caps.canRepoScan;
   const devicesQuery = useAppQuery({
     ...devicesListQuery(),
-    enabled: repoScanAllowed,
+    enabled: caps.hydrated && repoScanAllowed,
   });
   const liveDeviceOnline = useMemo(
     () => (repoScanAllowed ? (devicesQuery.data?.items ?? []).some(isLiveDevice) : false),
@@ -551,6 +550,7 @@ function Conversation({
     isMobileViewport,
     isSplitExamOpen,
     isMinimalEmpty,
+    canRepoScan: caps.hydrated && caps.canRepoScan,
     inspectorOpen,
     setInspectorOpen,
     composerTextareaRef,
@@ -1807,7 +1807,7 @@ function Conversation({
                             }
                           }}
                         >
-                          <SkillIcon icon="folder-git" size={14} />
+                          <SkillIcon icon={caps.isConsulting ? "book-open" : "folder-git"} size={14} />
                           <span>
                             {caps.isConsulting
                               ? label(

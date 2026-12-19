@@ -192,6 +192,6 @@ export function resolveRouteTitle(
   return english ? "Companion" : "伴学对话";
 }
 
-export function formatDocumentTitle(pathname: string, english: boolean): string {
-  return `${resolveRouteTitle(pathname, english)} · InterviewBuddy`;
+export function formatDocumentTitle(pathname: string, english: boolean, canRepoScan = true): string {
+  return `${resolveRouteTitle(pathname, english, false, canRepoScan)} · InterviewBuddy`;
 }

@@ -50,6 +50,7 @@ function safePrefetch<TQueryFnData, TError, TData, TQueryKey extends QueryKey>(
 export interface PrefetchRouteOptions {
   client?: QueryClient | null;
   isOwner?: boolean;
+  canRepoScan?: boolean;
 }
 
 /**
@@ -110,11 +111,13 @@ export function prefetchRoute(to: string, options?: PrefetchRouteOptions): void 
 
   if (clean === "/plugins" || clean.startsWith("/plugins/")) {
     preloadOnce("plugins", loadPluginsChunk);
-    safePrefetch(client, devicesListQuery());
-    const cachedDevices = client.getQueryData<DevicesListResponse>(queryKeys.devicesList());
-    const firstDeviceId = cachedDevices?.items?.[0]?.id;
-    if (typeof firstDeviceId === "number" && firstDeviceId > 0) {
-      safePrefetch(client, devicePluginsQuery(firstDeviceId));
+    if (options?.canRepoScan !== false) {
+      safePrefetch(client, devicesListQuery());
+      const cachedDevices = client.getQueryData<DevicesListResponse>(queryKeys.devicesList());
+      const firstDeviceId = cachedDevices?.items?.[0]?.id;
+      if (typeof firstDeviceId === "number" && firstDeviceId > 0) {
+        safePrefetch(client, devicePluginsQuery(firstDeviceId));
+      }
     }
     return;
   }

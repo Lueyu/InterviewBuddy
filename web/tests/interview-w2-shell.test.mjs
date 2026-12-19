@@ -355,7 +355,7 @@ test("desktop rail collapse toggles data-rail-collapsed, persists to localStorag
     const pack = view.root.findByProps({ "data-testid": "shell-pack-switcher" });
     assert.match(textContent(account), /Alice/);
     assert.doesNotMatch(textContent(pack), /Alice/, "The pack name must not be pushed out by a second account name");
-    assert.match(textContent(pack), /AI 工程包/);
+    assert.match(textContent(pack), /AI 工程/);
     assert.ok(
       env1.requests.some((r) => r.path.endsWith("/study/sessions") && r.searchParams.get("limit") === "6"),
       "Expected rail recent chats request with limit=6",

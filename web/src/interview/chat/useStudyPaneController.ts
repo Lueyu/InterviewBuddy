@@ -30,6 +30,7 @@ interface UseStudyPaneControllerOptions {
   isMobileViewport: boolean;
   isSplitExamOpen: boolean;
   isMinimalEmpty: boolean;
+  canRepoScan?: boolean;
   inspectorOpen: boolean;
   setInspectorOpen: Dispatch<SetStateAction<boolean>>;
   composerTextareaRef: MutableRefObject<HTMLTextAreaElement | null>;
@@ -43,6 +44,7 @@ export function useStudyPaneController({
   isMobileViewport,
   isSplitExamOpen,
   isMinimalEmpty,
+  canRepoScan = true,
   inspectorOpen,
   setInspectorOpen,
   composerTextareaRef,
@@ -75,6 +77,10 @@ export function useStudyPaneController({
   const isStudySplitOpen = wantsStudySplit && !isSplitExamOpen;
 
   useEffect(() => {
+    if (!canRepoScan) {
+      setCloudSourcePolicy(null);
+      return;
+    }
     let cancelled = false;
     const refreshPolicy = () => {
       curriculumApi
@@ -90,7 +96,7 @@ export function useStudyPaneController({
       cancelled = true;
       window.removeEventListener("interview-context-changed", refreshPolicy);
     };
-  }, []);
+  }, [canRepoScan]);
 
   useEffect(() => {
     if (!isMinimalEmpty) return;

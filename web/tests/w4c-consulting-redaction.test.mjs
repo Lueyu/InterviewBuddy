@@ -518,7 +518,7 @@ test("InterviewShell displays read-only bound consulting badge and hides EdgeSta
   assert.ok(view.root.findByProps({ "data-testid": "shell-pack-bound-management-consulting" }));
   assert.equal(
     view.root.findByProps({ "data-testid": "shell-pack-switch-account-link" }).props.to,
-    "/register?switch_track=1",
+    "/register?switch_track=1&pack=ai-engineering",
   );
   assert.equal(view.root.findAllByProps({ "data-testid": "shell-pack-option-ai-engineering" }).length, 0);
   assert.equal(view.root.findAllByProps({ "data-testid": "edge-status-capsule" }).length, 0);
