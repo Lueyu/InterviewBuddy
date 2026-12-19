@@ -1711,11 +1711,14 @@
 .cp-auth-qr-modal {
   width: 100%;
   max-width: 24.375rem;
+  max-height: calc(100dvh - 2rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 0.875rem;
-  padding: 1.625rem 1.5rem;
+  padding: 1.5rem 1.375rem calc(1.5rem + env(safe-area-inset-bottom, 0px));
   border-radius: var(--cp-radius-xl);
   background: var(--cp-bg-elevated);
   border: 1px solid var(--cp-border-control);
@@ -1724,8 +1727,9 @@
 }
 
 .cp-auth-qr-frame {
-  width: 240px;
-  height: 240px;
+  width: min(240px, 52dvh);
+  height: min(240px, 52dvh);
+  flex-shrink: 0;
   border-radius: var(--cp-radius-lg);
   overflow: hidden;
   border: 2px solid rgba(7, 193, 96, 0.35);
@@ -2019,6 +2023,9 @@
   .cp-auth-oauth-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 0.5rem;
+  }
+  .cp-auth-oauth-grid:has(> :only-child) {
+    grid-template-columns: 1fr;
   }
   .cp-auth-recovery-grid,
   .cp-auth-recovery-actions {

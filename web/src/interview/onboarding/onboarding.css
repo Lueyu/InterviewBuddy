@@ -506,7 +506,7 @@
   border: 2.5px solid var(--cp-accent-solid);
   box-shadow:
     0 0 0 9999px rgba(10, 10, 18, 0.46),
-    0 0 24px 4px rgba(98, 93, 232, 0.42);
+    0 0 24px 4px rgba(42, 85, 104, 0.34);
   pointer-events: none;
   transition: all var(--cp-dur-base) var(--cp-ease-out);
 }

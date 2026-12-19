@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useId, useState } from "react";
 import { Link } from "react-router-dom";
 import { BookOpen, Briefcase, FileText, FolderKanban, PenLine } from "lucide-react";
 import {
@@ -108,10 +108,12 @@ export function KnowledgeScopeSummaryBar({
 }: KnowledgeScopeSummaryBarProps) {
   const english = useLocale() === "en";
   const text = (zh: string, en: string) => (english ? en : zh);
+  const scopeGridId = useId();
 
   const [counts, setCounts] = useState<KnowledgeSummaryCounts | null>(null);
   const [totalReady, setTotalReady] = useState<number | null>(null);
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
+  const [mobileExpanded, setMobileExpanded] = useState(false);
 
   const loadSummary = useCallback(async (aliveRef?: { current: boolean }) => {
     try {
@@ -225,7 +227,7 @@ export function KnowledgeScopeSummaryBar({
 
   return (
     <section
-      className="ial-panel cp-kb-scope-bar"
+      className={`ial-panel cp-kb-scope-bar${mobileExpanded ? " is-expanded" : ""}`}
       data-testid="knowledge-scope-summary-bar"
       aria-label={text("AI 对话可直接查证的私有资料", "Private materials searchable by AI")}
     >
@@ -253,6 +255,16 @@ export function KnowledgeScopeSummaryBar({
         </div>
 
         <div className="cp-kb-scope-head-actions">
+          <button
+            type="button"
+            className="cp-kb-scope-mobile-toggle"
+            data-testid="knowledge-scope-mobile-toggle"
+            aria-expanded={mobileExpanded}
+            aria-controls={scopeGridId}
+            onClick={() => setMobileExpanded((prev) => !prev)}
+          >
+            {mobileExpanded ? text("收起明细", "Hide") : text("展开明细", "Details")}
+          </button>
           {status === "error" && (
             <button
               type="button"
@@ -271,7 +283,7 @@ export function KnowledgeScopeSummaryBar({
         </div>
       </div>
 
-      <div className="cp-kb-scope-grid">
+      <div id={scopeGridId} className="cp-kb-scope-grid">
         {SCOPE_ASSETS.map(({ key, kindKey, labelZh, labelEn, unitZh, unitEn, to, toneClass, Icon }) => {
           const isActive = activeAsset === key;
           const countVal = counts ? counts[kindKey] : null;

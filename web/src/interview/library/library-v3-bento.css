@@ -1150,16 +1150,105 @@
   .interview-app .cp-bento-head {
     flex-direction: column;
     align-items: flex-start;
-    gap: 10px;
+    gap: 8px;
+    margin-bottom: 12px;
   }
 
-  .interview-app .cp-bento-title-row h1 {
-    font-size: 21px;
+  .interview-app .cp-bento-title-row {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 
   .interview-app .cp-bento-head-actions {
     width: 100%;
     justify-content: flex-start;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .interview-app .cp-bento-btn-ghost,
+  .interview-app .cp-bento-btn-primary,
+  .interview-app .cp-bento-pack-btn {
+    min-height: 44px;
+    padding: 0 14px;
+  }
+
+  .interview-app .cp-bento-card-arrow {
+    min-width: 44px;
+    min-height: 44px;
+    width: 44px;
+    height: 44px;
+    margin: -8px -8px -8px 0;
+  }
+
+  .interview-app .cp-bento-foot-link {
+    min-height: 40px;
+    display: inline-flex;
+    align-items: center;
+  }
+
+  .interview-app .cp-bento-play-btn {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .interview-app .cp-lib-pillar-bar {
+    flex-wrap: nowrap;
+    gap: 6px;
+    margin-bottom: 10px;
+  }
+
+  .interview-app .cp-lib-pillar-back {
+    flex: 0 0 auto;
+    min-height: 40px;
+    padding: 0 6px 0 2px;
+    display: inline-flex;
+    align-items: center;
+    white-space: nowrap;
+  }
+
+  .interview-app .cp-lib-pillar-back-suffix {
+    display: none;
+  }
+
+  .interview-app .cp-lib-pillar-switcher {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    padding: 2px;
+  }
+
+  .interview-app .cp-lib-pillar-pill {
+    min-width: 0;
+    min-height: 40px;
+    padding: 4px 4px;
+    font-size: 12px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .interview-app .cp-subhub-head {
+    margin-bottom: 10px;
+    gap: 8px;
+  }
+
+  .interview-app .cp-subhub-head-left {
+    width: 100%;
+    gap: 8px;
+  }
+
+  .interview-app .cp-subhub-head-left > h1 {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 
   .interview-app .cp-bento-row-7-5,
@@ -1192,6 +1281,12 @@
 
   .interview-app .cp-bento-asset-tile {
     padding: 10px;
+  }
+
+  .interview-app .cp-bento-asset-title-line {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
   }
 
   .interview-app .cp-bento-asset-desc {
