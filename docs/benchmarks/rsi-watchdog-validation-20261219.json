@@ -1,0 +1,53 @@
+{
+  "benchmark": "rsi_watchdog_live_validation_v1",
+  "generated_at_utc": "2026-12-19T05:52:37.570820+00:00",
+  "repo_revision": "968d3e06",
+  "scenarios_total": 5,
+  "scenarios_passed": 5,
+  "all_passed": true,
+  "scenarios": {
+    "1_healthy_canary_excludes_expected_guards": {
+      "passed": true,
+      "action": "none",
+      "final_status": "CANARY_30",
+      "breached": false,
+      "reasons": []
+    },
+    "2_actionable_tool_error_burst_rollback": {
+      "passed": true,
+      "action": "auto_rollback",
+      "final_status": "ROLLED_BACK",
+      "traffic_pct": 0,
+      "reasons": [
+        "tool_error_rate_delta:+55.6pp>+12.0pp",
+        "tool_error_rate_abs:55.6%>35.0%"
+      ],
+      "audit_event_recorded": true
+    },
+    "3_same_family_judge_advisory_only": {
+      "passed": true,
+      "action": "none",
+      "final_status": "CANARY_30",
+      "warnings": [
+        "same_family_judge_advisory_only:same_family_n=12,hetero_n=0"
+      ]
+    },
+    "4_heterogeneous_judge_drop_rollback": {
+      "passed": true,
+      "action": "auto_rollback",
+      "final_status": "ROLLED_BACK",
+      "reasons": [
+        "online_judge_abs:2.1<2.8",
+        "online_judge_drop:-2.1<-0.6"
+      ]
+    },
+    "5_cli_once_healthz_probe_and_tier2_dryrun_rollback": {
+      "passed": true,
+      "pass1_action": "none",
+      "pass2_action": "auto_rollback",
+      "final_status": "ROLLED_BACK",
+      "rollback_script_returncode": 0,
+      "rollback_dry_run_ok": true
+    }
+  }
+}

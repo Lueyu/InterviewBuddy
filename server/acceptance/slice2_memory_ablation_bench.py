@@ -488,8 +488,8 @@ async def run_dev_grid(args: argparse.Namespace) -> None:
         "factor_ablation": factor_ablation,
         "cumulative_byok_spend_cny": round(ledger.total_cny, 4),
     }
-    DOCS_BENCH_DIR.mkdir(parents=True, exist_ok=True)
-    out_path = DOCS_BENCH_DIR / "slice2-memory-dev-20261219.json"
+    out_path = Path(args.output) if getattr(args, "output", None) else (DOCS_BENCH_DIR / "slice2-memory-dev-20261219.json")
+    out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
     print(f"SAVED {out_path} (grid={grid_count} configs, spend=¥{ledger.total_cny:.4f})")
     print("ARM0 lexical:", arm0["composite_objective"], "R@5=", arm0["recall_at_5"], "MRR=", arm0["mrr"], "FOS=", arm0["fresh_over_stale_rate"], "OOD_F1=", arm0["ood_f1"])
@@ -808,7 +808,8 @@ async def run_blind_eval(args: argparse.Namespace) -> None:
         "end_to_end_qa": qa_runs,
         "cumulative_byok_spend_cny": round(ledger.total_cny, 4),
     }
-    out_path = DOCS_BENCH_DIR / "slice2-memory-blind-20261219.json"
+    out_path = Path(args.output) if getattr(args, "output", None) else (DOCS_BENCH_DIR / "slice2-memory-blind-20261219.json")
+    out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
     print(f"SAVED {out_path} (spend=¥{ledger.total_cny:.4f})")
     print("BLIND RETRIEVAL arm0:", ret_arm0["composite_objective"], "arm2:", ret_arm2["composite_objective"], "arm3_prod:", ret_prod["composite_objective"], "arm4_nli:", ret_arm4["composite_objective"])
@@ -993,7 +994,8 @@ async def run_public_eval(args: argparse.Namespace) -> None:
         "end_to_end_qa": qa_out,
         "cumulative_byok_spend_cny": round(ledger.total_cny, 4),
     }
-    out_path = DOCS_BENCH_DIR / "slice2-memory-public-20261219.json"
+    out_path = Path(args.output) if getattr(args, "output", None) else (DOCS_BENCH_DIR / "slice2-memory-public-20261219.json")
+    out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
     print(f"SAVED {out_path} (total spend=¥{ledger.total_cny:.4f})")
     for b in ("longmemeval_s", "locomo"):
@@ -1009,6 +1011,7 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--mode", choices=("dev_grid", "blind", "public"), required=True)
     parser.add_argument("--concurrency", type=int, default=10)
+    parser.add_argument("--output", type=Path, default=None)
     args = parser.parse_args()
     if args.mode == "dev_grid":
         asyncio.run(run_dev_grid(args))
