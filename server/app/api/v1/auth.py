@@ -1,23 +1,32 @@
 """Unified authentication & OAuth 2.0 PKCE API for InterviewBuddy main app (/api/v1/auth/*)."""
 from __future__ import annotations
 
-from datetime import datetime, timezone
-import hmac
 from typing import Literal
-from urllib.parse import urlencode
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
-from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import delete, select
+from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import require_auth, require_local_owner, resolve_principal_workspace_stmt
+from app.api.v1.auth_oauth import (
+    _OAUTH_STATE_COOKIE_PLAIN,
+    _OAUTH_STATE_COOKIE_SECURE,
+    IssueDeveloperTokenBody,
+    _clear_oauth_state_cookie,
+    _set_oauth_state_cookie,
+    create_developer_token,
+    get_developer_tokens,
+    intent_hint,
+    oauth_callback,
+    oauth_start,
+    post_revoke_developer_token,
+)
+from app.api.v1.auth_oauth import router as _oauth_router
 from app.config import get_settings
 from app.db import get_session
 from app.models import AppSetting, Workspace
 from app.models.auth import AuthAccount, AuthSession
-from app.platform.runtime.profile import get_profile_defaults
 from app.platform.auth.developer_tokens import (
     issue_developer_token,
     list_developer_tokens,
@@ -41,6 +50,7 @@ from app.platform.auth.sessions import (
     login_with_password,
     login_with_pat,
 )
+from app.platform.runtime.profile import get_profile_defaults
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -102,14 +112,6 @@ class ChangePasswordBody(BaseModel):
 
     current_password: str | None = Field(default=None, max_length=128)
     new_password: str = Field(min_length=1, max_length=128)
-
-
-class IssueDeveloperTokenBody(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    note: str = Field(default="", max_length=200)
-    days: int = Field(default=90, ge=1, le=365)
-    for_username: str | None = Field(default=None, max_length=64)
 
 
 class ClaimOwnerBody(BaseModel):
@@ -431,212 +433,47 @@ async def delete_identity(
     return {"unlinked": True, "provider": provider.lower()}
 
 
-_OAUTH_STATE_COOKIE_SECURE = "__Host-cp_oauth_state"
-_OAUTH_STATE_COOKIE_PLAIN = "cp_oauth_state"
+router.include_router(_oauth_router)
 
-
-def _set_oauth_state_cookie(request: Request, response: Response, raw_state: str, *, max_age: int) -> None:
-    secure = is_secure_request(request)
-    name = _OAUTH_STATE_COOKIE_SECURE if secure else _OAUTH_STATE_COOKIE_PLAIN
-    response.set_cookie(
-        key=name,
-        value=auth_digest("oauth-cookie", raw_state),
-        max_age=max_age,
-        httponly=True,
-        secure=secure,
-        samesite="lax",
-        path="/",
-    )
-
-
-def _clear_oauth_state_cookie(request: Request, response: Response) -> None:
-    secure = is_secure_request(request)
-    for name, sec in ((_OAUTH_STATE_COOKIE_SECURE, True), (_OAUTH_STATE_COOKIE_PLAIN, False)):
-        if name in request.cookies or sec == secure:
-            response.delete_cookie(key=name, path="/", httponly=True, secure=sec, samesite="lax")
-
-
-@router.get("/oauth/{provider}/start")
-async def oauth_start(
-    provider: str,
-    request: Request,
-    intent: str = Query(default="login"),
-    redirect_to: str = Query(default="/chat"),
-    format: str = Query(default="redirect"),
-    session: AsyncSession = Depends(get_session),
-) -> Response:
-    account_id: int | None = None
-    if intent in {"link", "github_repo"}:
-        principal = await require_auth(
-            request=request,
-            authorization=request.headers.get("authorization"),
-            x_api_token=request.headers.get("x-api-token"),
-        )
-        if principal.account_id is None:
-            raise HTTPException(status_code=400, detail="仅账号会话支持绑定第三方平台。")
-        account_id = principal.account_id
-
-    public_origin = resolve_public_origin(request)
-    payload = await begin_oauth_flow(
-        session,
-        provider,
-        public_origin=public_origin,
-        intent=intent,
-        account_id=account_id,
-        redirect_to=redirect_to,
-    )
-    resp: Response = (
-        JSONResponse(payload, headers={"Cache-Control": "no-store"})
-        if format == "json"
-        else RedirectResponse(payload["authorize_url"], status_code=302, headers={"Cache-Control": "no-store"})
-    )
-    _set_oauth_state_cookie(request, resp, payload["state"], max_age=int(payload.get("expires_in") or 600))
-    return resp
-
-
-@router.get("/oauth/{provider}/callback")
-async def oauth_callback(
-    provider: str,
-    request: Request,
-    code: str | None = Query(default=None),
-    state: str | None = Query(default=None),
-    error: str | None = Query(default=None),
-    session: AsyncSession = Depends(get_session),
-) -> Response:
-    if error or not code or not state:
-        reason = error or "missing_code"
-        return RedirectResponse(f"/login?{urlencode({'oauth_error': reason, 'provider': provider})}", status_code=302)
-
-    raw_oauth_cookie = (
-        request.cookies.get(_OAUTH_STATE_COOKIE_SECURE)
-        if is_secure_request(request)
-        else (request.cookies.get(_OAUTH_STATE_COOKIE_SECURE) or request.cookies.get(_OAUTH_STATE_COOKIE_PLAIN))
-    )
-    expected_oauth_cookie = auth_digest("oauth-cookie", state.strip())
-    if not raw_oauth_cookie or not hmac.compare_digest(raw_oauth_cookie, expected_oauth_cookie):
-        target = "/settings" if intent_hint(request) == "link" else "/login"
-        mismatch_resp = RedirectResponse(
-            f"{target}?{urlencode({'oauth_error': 'oauth_state_mismatch', 'provider': provider})}",
-            status_code=302,
-            headers={"Cache-Control": "no-store"},
-        )
-        _clear_oauth_state_cookie(request, mismatch_resp)
-        return mismatch_resp
-
-    cur_sess: AuthSession | None = None
-    raw_sess = read_session_cookie(request)
-    if raw_sess:
-        cand_sess = await session.get(AuthSession, auth_digest("session", raw_sess))
-        now_utc = datetime.now(timezone.utc)
-        if cand_sess is not None and cand_sess.expires_at > now_utc:
-            cur_sess = cand_sess
-
-    public_origin = resolve_public_origin(request)
-    try:
-        account, workspace, is_new, intent, redirect_to = await complete_oauth_callback(
-            session,
-            provider,
-            code=code,
-            state=state,
-            public_origin=public_origin,
-            current_account_id=cur_sess.account_id if cur_sess is not None else None,
-            enforce_link_session=True,
-        )
-    except HTTPException as exc:
-        if exc.status_code == 403 and isinstance(exc.detail, dict) and exc.detail.get("code") == "OAUTH_LINK_SESSION_MISMATCH":
-            await session.rollback()
-            raise
-        msg = exc.detail if isinstance(exc.detail, str) else "oauth_failed"
-        target = "/settings" if intent_hint(request) == "link" else "/login"
-        err_resp = RedirectResponse(f"{target}?{urlencode({'oauth_error': msg, 'provider': provider})}", status_code=302)
-        _clear_oauth_state_cookie(request, err_resp)
-        return err_resp
-
-    existing_dev_token_id: int | None = None
-    if intent in {"link", "github_repo"}:
-        if cur_sess is None or cur_sess.account_id != account.id:
-            await session.rollback()
-            raise HTTPException(
-                status_code=403,
-                detail={"code": "OAUTH_LINK_SESSION_MISMATCH", "message": "当前登录会话与绑定发起账号不一致，已拒绝本次操作。"},
-            )
-        existing_dev_token_id = cur_sess.developer_token_id
-
-    if intent == "github_repo":
-        sep = "&" if "?" in redirect_to else "?"
-        dest = f"{redirect_to}{sep}github_connected=1"
-    elif intent == "link":
-        dest = "/settings?linked=" + provider
-    else:
-        dest = "/onboarding" if is_new else redirect_to
-    redirect_resp = RedirectResponse(dest, status_code=302, headers={"Cache-Control": "no-store"})
-    _clear_oauth_state_cookie(request, redirect_resp)
-    await issue_browser_session(
-        session,
-        request,
-        redirect_resp,
-        account=account,
-        workspace=workspace,
-        is_owner=account.is_owner,
-        auth_method="oauth",
-        remember_me=True,
-        developer_token_id=existing_dev_token_id,
-    )
-    await session.commit()
-    return redirect_resp
-
-
-def intent_hint(request: Request) -> str:
-    return request.query_params.get("intent", "login")
-
-
-@router.post("/developer-tokens", status_code=201)
-async def create_developer_token(
-    body: IssueDeveloperTokenBody,
-    response: Response,
-    principal: AuthenticatedPrincipal = Depends(require_auth),
-    _owner: None = Depends(require_local_owner),
-    session: AsyncSession = Depends(get_session),
-) -> dict:
-    _no_store(response)
-    row, raw_token = await issue_developer_token(
-        session,
-        note=body.note,
-        days=body.days,
-        issued_by_account_id=principal.account_id,
-        for_username=body.for_username,
-    )
-    await session.commit()
-    return {
-        "id": row.id,
-        "token": raw_token,
-        "token_prefix": row.token_prefix,
-        "bound_account_id": row.bound_account_id,
-        "note": row.note,
-        "status": "ACTIVE",
-        "created_at": row.created_at.isoformat() if row.created_at else None,
-        "expires_at": row.expires_at.isoformat() if row.expires_at else None,
-    }
-
-
-@router.get("/developer-tokens")
-async def get_developer_tokens(
-    response: Response,
-    _owner: None = Depends(require_local_owner),
-    session: AsyncSession = Depends(get_session),
-) -> dict:
-    _no_store(response)
-    return {"items": await list_developer_tokens(session)}
-
-
-@router.post("/developer-tokens/{token_id}/revoke")
-async def post_revoke_developer_token(
-    token_id: int,
-    response: Response,
-    _owner: None = Depends(require_local_owner),
-    session: AsyncSession = Depends(get_session),
-) -> dict:
-    _no_store(response)
-    result = await revoke_developer_token(session, token_id)
-    await session.commit()
-    return result
+__all__ = [
+    "router",
+    "_no_store",
+    "_read_invite_policy",
+    "_OAUTH_STATE_COOKIE_SECURE",
+    "_OAUTH_STATE_COOKIE_PLAIN",
+    "_set_oauth_state_cookie",
+    "_clear_oauth_state_cookie",
+    "intent_hint",
+    "RegisterBody",
+    "LoginBody",
+    "PatLoginBody",
+    "RecoverBody",
+    "ChangePasswordBody",
+    "IssueDeveloperTokenBody",
+    "ClaimOwnerBody",
+    "get_auth_providers",
+    "register",
+    "login",
+    "pat_login",
+    "recover_password",
+    "claim_owner",
+    "get_me",
+    "logout",
+    "update_password",
+    "get_identities",
+    "delete_identity",
+    "oauth_start",
+    "oauth_callback",
+    "create_developer_token",
+    "get_developer_tokens",
+    "post_revoke_developer_token",
+    "begin_oauth_flow",
+    "complete_oauth_callback",
+    "issue_developer_token",
+    "list_developer_tokens",
+    "revoke_developer_token",
+    "issue_browser_session",
+    "is_secure_request",
+    "resolve_public_origin",
+    "require_local_owner",
+]
