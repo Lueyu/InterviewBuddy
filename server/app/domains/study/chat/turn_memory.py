@@ -234,7 +234,12 @@ async def _fetch_turn_memory(session, turn, *, use_parallel: bool) -> dict:
         # so track explicit backfill count in session.info / layered metadata as well.
         sub_info = getattr(sub, "info", None)
         backfilled_count = int(sub_info.pop("memory_embeddings_backfilled", 0)) if isinstance(sub_info, dict) else 0
-        if sub.new or sub.dirty or backfilled_count > 0 or bool(layered.get("embeddings_backfilled")):
+        if (
+            getattr(sub, "new", None)
+            or getattr(sub, "dirty", None)
+            or backfilled_count > 0
+            or bool(layered.get("embeddings_backfilled"))
+        ):
             try:
                 await sub.commit()
                 if sub is session and getattr(getattr(sub, "sync_session", None), "expire_on_commit", False):
