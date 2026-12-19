@@ -172,7 +172,7 @@ export interface OpsRecentCall {
   created_at: string | null;
 }
 
-export interface OpsEdgeDeviceItem {
+interface OpsEdgeDeviceItem {
   device_id: number;
   workspace_id: number;
   name?: string | null;
@@ -224,7 +224,7 @@ export interface OpsAlertsData {
   monitors: { name?: string; key?: string; observation?: string; detail?: string; [k: string]: unknown }[];
 }
 
-export interface DevAutoInsight {
+interface DevAutoInsight {
   id: string;
   severity: 'critical' | 'warning' | 'healthy';
   badge: string;
@@ -478,7 +478,7 @@ export const devTelemetryApi = {
     }>(`/ops/traces/${encodeURIComponent(String(traceRef))}`, signal),
 };
 
-export interface RsiLedgerDomainCooldown {
+interface RsiLedgerDomainCooldown {
   domain: string;
   total_runs: number;
   keep_count: number;
@@ -488,7 +488,7 @@ export interface RsiLedgerDomainCooldown {
   cooldown_until?: string | null;
 }
 
-export interface RsiLedgerEntry {
+interface RsiLedgerEntry {
   run_id?: string;
   date?: string;
   timestamp?: string;
@@ -544,7 +544,7 @@ export interface RsiCohortMetrics {
   feedback_down_rate_pct: number | null;
 }
 
-export interface RsiExperimentComparison {
+interface RsiExperimentComparison {
   control: RsiCohortMetrics;
   canary: RsiCohortMetrics;
   deltas: {
@@ -577,7 +577,7 @@ export interface RsiExperimentItem {
   comparison: RsiExperimentComparison | null;
 }
 
-export interface RsiSafetyFuse {
+interface RsiSafetyFuse {
   tripped: boolean;
   reason: string | null;
   hourly_calls: number;
@@ -591,7 +591,7 @@ export interface RsiSafetyFuse {
   daily_max_cny?: number;
 }
 
-export interface RsiLowScoreEval {
+interface RsiLowScoreEval {
   id: number;
   target_kind: string;
   target_id: string;
@@ -606,6 +606,74 @@ export interface RsiLowScoreEval {
   created_at: string | null;
 }
 
+interface RsiFlywheelSignalWindow {
+  judge_bad_cases: number;
+  tool_error_clusters: number;
+  system_error_clusters: number;
+  open_user_feedback: number;
+}
+
+interface RsiFlywheelEligibleTrack {
+  track: string;
+  label: string;
+  ship_policy: string;
+  candidates_7d: number;
+  candidates_open_total?: number;
+  eligible: boolean;
+}
+
+interface RsiFlywheelBlindHoldout {
+  verified: boolean;
+  status: 'VERIFIED' | 'HASH_MISMATCH' | 'MISSING_ON_RUNTIME' | 'IO_ERROR' | string;
+  manifest_present: boolean;
+  reason: string | null;
+}
+
+interface RsiFlywheelWatchdogEvent {
+  id: number;
+  experiment_id: number;
+  action: string;
+  from_status: string | null;
+  to_status: string | null;
+  created_at: string | null;
+}
+
+export interface RsiFlywheelStagesData {
+  stage1_signals: {
+    window_24h: RsiFlywheelSignalWindow;
+    window_7d: RsiFlywheelSignalWindow;
+    open_user_feedback_total: number;
+  };
+  stage2_triage: {
+    active_cooldown_domains: string[];
+    cooldown_details: Record<string, string>;
+    eligible_top_tracks: RsiFlywheelEligibleTrack[];
+    daily_budget_cap_cny: number;
+    daily_budget_spent_cny: number;
+    daily_budget_remaining_cny: number;
+  };
+  stage3_gates: {
+    ledger_exists: boolean;
+    total_runs: number;
+    keep_count: number;
+    discard_count: number;
+    rollback_count: number;
+    recent_runs: Array<Record<string, unknown>>;
+    blind_holdout: RsiFlywheelBlindHoldout;
+    tier3_evolution_fused_off: boolean;
+  };
+  stage4_rollout: {
+    active_experiments_count: number;
+    active_experiments: Array<Record<string, unknown>>;
+    by_status: Record<string, number>;
+    soak_stage: 'SOAK' | 'FULL_100' | 'CANARY_30' | 'CANARY_10' | 'DEV_ONLY' | 'NONE' | string;
+    watchdog_status: 'BREACHED' | 'WARNING' | 'HEALTHY' | 'IDLE' | string;
+    watchdog_reasons: string[];
+    watchdog_warnings: string[];
+    latest_watchdog_event: RsiFlywheelWatchdogEvent | null;
+  };
+}
+
 export interface RsiOverviewData {
   generated_at: string;
   window_days: number;
@@ -614,6 +682,7 @@ export interface RsiOverviewData {
     avg_overall_score: number | null;
     dimension_averages: Record<string, number>;
     by_kind: Record<string, { count: number; avg_score: number }>;
+    by_rubric?: Record<string, { count: number; avg_score: number }>;
     same_family_ratio: number | null;
     top_failure_tags: { tag: string; count: number }[];
     daily_trend: { date: string; count: number; avg_score: number }[];
@@ -622,4 +691,5 @@ export interface RsiOverviewData {
   };
   experiments: RsiExperimentItem[];
   low_score_evals: RsiLowScoreEval[];
+  flywheel_stages?: RsiFlywheelStagesData | null;
 }

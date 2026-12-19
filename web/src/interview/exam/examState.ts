@@ -5,7 +5,7 @@ import { isStarterCode, type CodeTemplate, type ExamDraftValue } from "../../lib
 
 export type ExamMode = "test" | "practice";
 export type ExamSource = "ai_live" | "bank" | "catalog" | "library" | "interview_set";
-export type QuestionType =
+type QuestionType =
   | "single_choice"
   | "mcq"
   | "multi_choice"

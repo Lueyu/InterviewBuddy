@@ -184,10 +184,10 @@ function LibraryHome() {
     };
   }, [featuredEpisode]);
 
-  const docsCount = kbSummary?.counts_by_kind.uploaded_file ?? 0;
-  const projectsCount = kbSummary?.counts_by_kind.project_dossier ?? summary?.counts?.projects ?? 0;
-  const jdsCount = kbSummary?.counts_by_kind.jd_source ?? 0;
-  const studyNotesCount = kbSummary?.counts_by_kind.library_note ?? summary?.counts?.study_notes ?? 0;
+  const docsCount = kbSummary?.counts_by_kind?.uploaded_file ?? 0;
+  const projectsCount = kbSummary?.counts_by_kind?.project_dossier ?? summary?.counts?.projects ?? 0;
+  const jdsCount = kbSummary?.counts_by_kind?.jd_source ?? 0;
+  const studyNotesCount = kbSummary?.counts_by_kind?.library_note ?? summary?.counts?.study_notes ?? 0;
   const totalIndexedAssets =
     kbSummary?.total_ready ?? docsCount + projectsCount + jdsCount + studyNotesCount;
 

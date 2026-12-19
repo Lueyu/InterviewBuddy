@@ -1,6 +1,6 @@
 import type { JdBattlegroundCardData } from "../chat/JdBattlegroundCard";
 
-export interface TwinPackMeta {
+interface TwinPackMeta {
   pack_id: string;
   name_zh?: string;
   name_en?: string;
@@ -33,7 +33,7 @@ export interface TwinDueRetest {
   status?: string;
 }
 
-export interface TwinSprintMilestone {
+interface TwinSprintMilestone {
   date?: string | null;
   stage: string;
   title: string;
@@ -76,7 +76,7 @@ export interface TwinHabitItem {
   opportunity_streak_clean?: number;
 }
 
-export interface TwinSpokenNarrativeTier {
+interface TwinSpokenNarrativeTier {
   duration_minutes?: number;
   script?: string;
   bullet_outline?: string[];
@@ -100,7 +100,7 @@ export interface TwinSpokenNarratives {
   tokens_used?: number | null;
 }
 
-export interface TwinFollowupGateSummary {
+interface TwinFollowupGateSummary {
   total_questions?: number;
   answerable_count?: number;
   answerability_rate?: number;
@@ -110,7 +110,7 @@ export interface TwinFollowupGateSummary {
   degraded_reason?: string | null;
 }
 
-export interface TwinLatestVoiceReport {
+interface TwinLatestVoiceReport {
   exam_id: number;
   session_id?: number | null;
   title?: string;
@@ -200,7 +200,7 @@ export interface MemoryListResponse {
   };
 }
 
-export interface CleanupAutoPreviewItem {
+interface CleanupAutoPreviewItem {
   id: number;
   mtype: string;
   tier?: string;

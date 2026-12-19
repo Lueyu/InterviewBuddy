@@ -1,6 +1,6 @@
 import type { IconName } from "../kit/Icon";
 
-export type VisualTone = "accent" | "pass" | "partial" | "gap" | "neutral";
+type VisualTone = "accent" | "pass" | "partial" | "gap" | "neutral";
 export type PaletteTone = "accent" | "teal" | "amber" | "rose";
 export type BlockLayout = "compact" | "wide";
 
@@ -43,7 +43,7 @@ export type DiagramNodeRole =
   | "client"
   | "store";
 
-export interface DiagramCodeRef {
+interface DiagramCodeRef {
   repo?: string;
   path: string;
   symbol?: string;
@@ -51,7 +51,7 @@ export interface DiagramCodeRef {
   end_line?: number;
 }
 
-export interface DiagramNodeDetail {
+interface DiagramNodeDetail {
   label: string;
   detail?: string;
   subtitle?: string;
@@ -61,14 +61,14 @@ export interface DiagramNodeDetail {
   code_ref?: DiagramCodeRef;
 }
 
-export interface DiagramCluster {
+interface DiagramCluster {
   id: string;
   label: string;
   node_indices: number[];
   tone?: PaletteTone;
 }
 
-export interface DiagramLayerItem {
+interface DiagramLayerItem {
   level: string;
   label: string;
   tone?: PaletteTone;
@@ -88,7 +88,7 @@ export interface DiagramBlock extends BaseTeachingBlock {
   sources: number[];
 }
 
-export interface TableBadge {
+interface TableBadge {
   row: number;
   col: number;
   tone: VisualTone;
@@ -103,13 +103,13 @@ export interface TableBlock extends BaseTeachingBlock {
   badges?: TableBadge[];
 }
 
-export interface StepMetric {
+interface StepMetric {
   label: string;
   value: string;
   tone?: VisualTone;
 }
 
-export interface StepItem {
+interface StepItem {
   label: string;
   state_badge?: string;
   payload?: string;
@@ -127,7 +127,7 @@ export interface DemoBlock extends BaseTeachingBlock {
   preset: "chunk" | "retry" | "checkpoint" | "queue";
 }
 
-export interface LabControl {
+interface LabControl {
   id: string;
   label: string;
   kind: "segmented" | "slider" | "toggle" | "knob";
@@ -139,7 +139,7 @@ export interface LabControl {
   default: string | number | boolean;
 }
 
-export interface LabScenario {
+interface LabScenario {
   when: Record<string, string | number | boolean>;
   outcome: string;
   metrics: StepMetric[];
@@ -154,7 +154,7 @@ export interface InteractiveLabBlock extends BaseTeachingBlock {
   default_metrics?: StepMetric[];
 }
 
-export interface CodeLine {
+interface CodeLine {
   no?: number | null;
   code: string;
   kind?: "context" | "add" | "del";
@@ -169,7 +169,7 @@ export interface CodeBlock extends BaseTeachingBlock {
   footnote?: string;
 }
 
-export interface MetricSeriesPoint {
+interface MetricSeriesPoint {
   label: string;
   value: number;
   delta?: string;
@@ -189,7 +189,7 @@ export interface MetricChartBlock extends BaseTeachingBlock {
   footnote?: string;
 }
 
-export interface MicroBlank {
+interface MicroBlank {
   label?: string;
   accepted_keywords: string[];
 }
@@ -205,12 +205,12 @@ export interface MicroCheckBlock extends BaseTeachingBlock {
   retest_topic?: string;
 }
 
-export interface PlaybookLayer {
+interface PlaybookLayer {
   tag: string;
   content: string;
 }
 
-export interface PlaybookFollowUp {
+interface PlaybookFollowUp {
   question: string;
   key_point: string;
 }
@@ -223,7 +223,7 @@ export interface InterviewPlaybookBlock extends BaseTeachingBlock {
   red_flags: string[];
 }
 
-export interface FormulaTerm {
+interface FormulaTerm {
   symbol: string;
   title: string;
   explanation: string;
@@ -237,12 +237,12 @@ export interface FormulaBreakdownBlock extends BaseTeachingBlock {
   footnote?: string;
 }
 
-export interface MindmapNode {
+interface MindmapNode {
   label: string;
   detail?: string;
 }
 
-export interface MindmapBranch {
+interface MindmapBranch {
   label: string;
   detail?: string;
   tone?: PaletteTone;
@@ -255,7 +255,7 @@ export interface MindmapBlock extends BaseTeachingBlock {
   branches: MindmapBranch[];
 }
 
-export interface CoachRetakeCardBlock extends BaseTeachingBlock {
+interface CoachRetakeCardBlock extends BaseTeachingBlock {
   type: "coach_retake_card";
   content_points: string[];
   script_90s?: string | null;
@@ -271,7 +271,7 @@ export interface CoachRetakeCardBlock extends BaseTeachingBlock {
   force_retake?: boolean;
 }
 
-export interface JdBattlegroundCardBlock extends BaseTeachingBlock {
+interface JdBattlegroundCardBlock extends BaseTeachingBlock {
   type: "jd_battleground_card";
   jd_id?: number;
   jd_title?: string;

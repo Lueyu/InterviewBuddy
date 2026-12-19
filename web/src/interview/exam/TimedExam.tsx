@@ -238,13 +238,17 @@ export function TimedExam({
     setMobileCodeTab("stem");
   }, [attempt.id, order]);
 
+  const questionOrderNo = question?.order_no;
+  const activeCodeLangRef = useRef(activeCodeLang);
+  activeCodeLangRef.current = activeCodeLang;
+
   // Emit zero-PII UX-RSI Mini-IDE telemetry when leaving a code question
   useEffect(() => {
-    if (fmt !== "code" || !question) return;
-    const orderNo = question.order_no;
+    if (fmt !== "code" || questionOrderNo === undefined) return;
+    const orderNo = questionOrderNo;
     ideStatsRef.current = {
       orderNo,
-      language: activeCodeLang,
+      language: activeCodeLangRef.current,
       usedTab: false,
       resetCount: 0,
       fullscreenUsed: false,
@@ -263,7 +267,7 @@ export function TimedExam({
       }
       ideStatsRef.current = null;
     };
-  }, [attempt.id, fmt, question?.order_no]);
+  }, [attempt.id, fmt, questionOrderNo]);
 
   const select = (newOrder: number) => {
     triggerTactile("tick");

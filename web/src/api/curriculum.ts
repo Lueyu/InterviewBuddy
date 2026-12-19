@@ -13,7 +13,7 @@ export interface StudyTocItem {
   title: string;
 }
 
-export interface StudySectionMeta {
+interface StudySectionMeta {
   section_id: string;
   title: string;
   level: number;
@@ -80,7 +80,7 @@ export interface CurriculumNoteDetail {
   updated_at: string;
 }
 
-export interface CurriculumCardSeedInput {
+interface CurriculumCardSeedInput {
   external_card_key: string;
   question: string;
   answer: string;
@@ -100,7 +100,7 @@ export interface CurriculumLessonInput {
   cards?: CurriculumCardSeedInput[];
 }
 
-export interface CurriculumImportResultItem {
+interface CurriculumImportResultItem {
   external_key: string;
   note_id: number;
   version_id: number;
@@ -123,7 +123,7 @@ export interface PersonalNotesPatchResponse {
   personal_notes_updated_at: string | null;
 }
 
-export interface StudyCardIntervalPreview {
+interface StudyCardIntervalPreview {
   next_stage: number;
   interval_days: number;
   delay_minutes: number;
@@ -154,7 +154,7 @@ export interface StudyCardItem {
   note_title?: string | null;
 }
 
-export interface StudyMasteryDimension {
+interface StudyMasteryDimension {
   key: string;
   label_zh: string;
   label_en: string;
@@ -183,7 +183,7 @@ export interface StudyMasteryVerdict {
   evaluated_at: string;
 }
 
-export interface StudyMasteryTurn {
+interface StudyMasteryTurn {
   round_no: number;
   question_text: string;
   user_answer: string;
@@ -217,7 +217,7 @@ export interface StudyMasteryState {
   last_verdict?: StudyMasteryVerdict | null;
 }
 
-export interface CurriculumProgressSummary {
+interface CurriculumProgressSummary {
   total_lessons: number;
   mastered_lessons: number;
   in_progress_lessons: number;
@@ -230,7 +230,7 @@ export interface CurriculumProgressSummary {
   weak_cards_count: number;
 }
 
-export interface CurriculumProgressLesson {
+interface CurriculumProgressLesson {
   note_id: number;
   external_key: string | null;
   title: string;
@@ -246,7 +246,7 @@ export interface CurriculumProgressLesson {
   weak_tags: string[];
 }
 
-export interface CurriculumWeakTag {
+interface CurriculumWeakTag {
   tag: string;
   count: number;
   card_ids: number[];

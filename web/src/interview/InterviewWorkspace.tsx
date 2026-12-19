@@ -10,7 +10,7 @@ import InterviewShell from "./InterviewShell";
 import { InterviewAppearance } from "./appearance";
 import { ErrorBoundary, SkeletonCard } from "./kit";
 import { OnboardingProvider } from "./onboarding/OnboardingContext";
-import OnboardingWizard from "./onboarding/OnboardingWizard";
+import { OnboardingWizard } from "./onboarding/OnboardingWizard";
 import SpotlightTour from "./onboarding/SpotlightTour";
 import {
   loadDevTelemetryChunk,

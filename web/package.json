@@ -19,10 +19,8 @@
   },
   "knip": {
     "entry": [
-      "src/main.tsx",
       "src/public/__tests__/*.test.tsx",
       "src/interview/__tests__/*.test.tsx",
-      "tests/register.mjs",
       "tests/*.test.mjs",
       "tests/e2e/*.mjs"
     ],

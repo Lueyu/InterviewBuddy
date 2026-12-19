@@ -10,7 +10,7 @@ export type SandboxExecStatus =
   | 'unavailable'
   | 'error';
 
-export interface CodeTestCase {
+interface CodeTestCase {
   name?: string;
   input_code?: string;
   stdin?: string;
@@ -18,7 +18,7 @@ export interface CodeTestCase {
   assert_expr?: string | null;
 }
 
-export interface SandboxTestCaseResult {
+interface SandboxTestCaseResult {
   name: string;
   passed: boolean;
   stdout?: string;

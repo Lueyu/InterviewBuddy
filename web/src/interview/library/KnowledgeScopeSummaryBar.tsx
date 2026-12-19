@@ -9,7 +9,7 @@ import {
 import { useLocale } from "../../i18n";
 import "./knowledge.css";
 
-export type KnowledgeScopeAssetKey = "docs" | "notes" | "projects" | "jds" | "questions";
+type KnowledgeScopeAssetKey = "docs" | "notes" | "projects" | "jds" | "questions";
 
 export interface KnowledgeScopeSummaryBarProps {
   variant?: "library" | "popover";
@@ -341,4 +341,3 @@ export function KnowledgeScopeSummaryBar({
   );
 }
 
-export default KnowledgeScopeSummaryBar;

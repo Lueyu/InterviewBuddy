@@ -238,6 +238,7 @@ export function TaskCenterProvider({ children }: { children: ReactNode }) {
         stack: reason instanceof Error ? reason.stack : undefined,
       });
     };
+    const streams = streamsRef.current;
     if (typeof window !== "undefined") {
       window.addEventListener("pagehide", handlePageHide);
       window.addEventListener("error", handleWindowError);
@@ -251,10 +252,10 @@ export function TaskCenterProvider({ children }: { children: ReactNode }) {
         window.removeEventListener("error", handleWindowError);
         window.removeEventListener("unhandledrejection", handleUnhandledRejection);
       }
-      for (const controller of streamsRef.current.values()) {
+      for (const controller of streams.values()) {
         controller.abort();
       }
-      streamsRef.current.clear();
+      streams.clear();
       clearReconnectTimers();
     };
   }, [clearReconnectTimers]);

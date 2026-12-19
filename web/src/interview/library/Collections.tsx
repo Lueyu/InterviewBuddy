@@ -26,7 +26,7 @@ interface ProjectRecord {
 import { requireProjectReceipt, uploadProjectMaterial } from "../kit/safeMaterialUpload";
 import { UnifiedProse } from "../kit/UnifiedProse";
 import KnowledgeBaseWorkspace from "./KnowledgeBaseWorkspace";
-import KnowledgeScopeSummaryBar from "./KnowledgeScopeSummaryBar";
+import { KnowledgeScopeSummaryBar } from "./KnowledgeScopeSummaryBar";
 import Podcasts from "./Podcasts";
 import ShortlistedJdsPanel from "./ShortlistedJdsPanel";
 import {

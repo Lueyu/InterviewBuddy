@@ -15,7 +15,7 @@ import GettingStartedChecklist from "../src/interview/onboarding/GettingStartedC
 import { OnboardingProvider, useOnboarding } from "../src/interview/onboarding/OnboardingContext.tsx";
 import { AppQueryProvider, createAppQueryClient } from "../src/query/client.tsx";
 import { queryKeys } from "../src/query/keys.ts";
-import OnboardingWizard from "../src/interview/onboarding/OnboardingWizard.tsx";
+import { OnboardingWizard } from "../src/interview/onboarding/OnboardingWizard.tsx";
 import { LocalModelSetupPanel } from "../src/interview/settings/ModelsRegistryPanel.tsx";
 import SpotlightTour from "../src/interview/onboarding/SpotlightTour.tsx";
 

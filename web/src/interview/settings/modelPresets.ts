@@ -2,7 +2,7 @@
  * Canonical zero-billing, zero-emoji provider presets shared by Settings and Onboarding.
  */
 
-export interface ModelPresetItem {
+interface ModelPresetItem {
   id: string;
   label: string;
   recommended?: boolean;

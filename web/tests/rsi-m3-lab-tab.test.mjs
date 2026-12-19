@@ -173,5 +173,151 @@ test("RsiLabTab renders Online Judge KPIs, fuse status, Control-vs-Canary metric
   copyBtn.props.onClick();
   assert.equal(copied, true);
 
+  // 4-Stage Flywheel Status Strip renders graceful fallback when overview.flywheel_stages is omitted
+  const strip = view.root.findByProps({ "data-testid": "rsi-flywheel-strip" });
+  const stripText = textContent(strip).replace(/\s+/g, " ");
+  assert.match(stripText, /生产信号采集/);
+  assert.match(stripText, /统一分诊与冷却/);
+  assert.match(stripText, /反作弊盲测门禁/);
+  assert.match(stripText, /灰度放量与自愈/);
+  assert.match(stripText, /42 条已评/);
+  assert.match(stripText, /1 条待分诊/);
+  assert.match(stripText, /1 项放量中/);
+
+  await act(async () => view.unmount());
+});
+
+test("RsiLabTab 4-Stage Flywheel Strip reads exact Phase 2 overview.flywheel_stages contract and escalates alerts", async () => {
+  const healthyOverview = {
+    ...SAMPLE_OVERVIEW,
+    flywheel_stages: {
+      stage1_signals: {
+        window_24h: { judge_bad_cases: 2, tool_error_clusters: 1, system_error_clusters: 0, open_user_feedback: 1 },
+        window_7d: { judge_bad_cases: 9, tool_error_clusters: 3, system_error_clusters: 1, open_user_feedback: 4 },
+        open_user_feedback_total: 5,
+      },
+      stage2_triage: {
+        active_cooldown_domains: ["voice"],
+        cooldown_details: { voice: "2026-12-21T00:00:00Z" },
+        eligible_top_tracks: [
+          { track: "rag", label: "检索重排", ship_policy: "canary", candidates_7d: 4, eligible: true },
+          { track: "voice", label: "语音模拟面", ship_policy: "soak", candidates_7d: 2, eligible: false },
+        ],
+        daily_budget_cap_cny: 30,
+        daily_budget_spent_cny: 4.5,
+        daily_budget_remaining_cny: 25.5,
+      },
+      stage3_gates: {
+        ledger_exists: true,
+        total_runs: 6,
+        keep_count: 5,
+        discard_count: 0,
+        rollback_count: 1,
+        recent_runs: [],
+        blind_holdout: { verified: false, status: "MISSING_ON_RUNTIME", manifest_present: false, reason: "blind holdout absent on prod runtime" },
+        tier3_evolution_fused_off: true,
+      },
+      stage4_rollout: {
+        active_experiments_count: 1,
+        active_experiments: [],
+        by_status: { CANARY_10: 1 },
+        soak_stage: "CANARY_10",
+        watchdog_status: "HEALTHY",
+        watchdog_reasons: [],
+        watchdog_warnings: [],
+        latest_watchdog_event: {
+          id: 14,
+          experiment_id: 7,
+          action: "check_ok",
+          from_status: "CANARY_10",
+          to_status: "CANARY_10",
+          created_at: "2026-12-19T07:50:00Z",
+        },
+      },
+    },
+  };
+
+  let view;
+  await act(async () => {
+    view = create(
+      h(RsiLabTab, {
+        overview: healthyOverview,
+        loading: false,
+        onTransition: async () => {},
+        onRefresh: () => {},
+        onCopyPullCommand: () => {},
+      }),
+    );
+  });
+
+  const stripText = textContent(view.root.findByProps({ "data-testid": "rsi-flywheel-strip" })).replace(/\s+/g, " ");
+  assert.match(stripText, /24h 4 · 7d 17/);
+  assert.match(stripText, /待处理反馈 5/);
+  assert.match(stripText, /1 域可进化 · 1 域冷却/);
+  assert.match(stripText, /含冷却域/);
+  assert.match(stripText, /日预算 4\.5 \/ 30 元/);
+  assert.doesNotMatch(stripText, /¥|DEV_ONLY|ROLLED_BACK|DISCARDED/);
+
+  // MISSING_ON_RUNTIME -> warn badge
+  const stage3 = view.root.findByProps({ "data-testid": "rsi-flywheel-stage-holdout_gate" });
+  assert.match(stage3.props.className, /is-warn/);
+  assert.match(textContent(stage3), /运行态缺盲测集/);
+  assert.match(textContent(stage3), /保留 5 \/ 6 轮/);
+
+  // Stage 2 active_cooldown_domains -> warn
+  const stage2 = view.root.findByProps({ "data-testid": "rsi-flywheel-stage-triage" });
+  assert.match(stage2.props.className, /is-warn/);
+
+  // Escalation case: HASH_MISMATCH + BREACHED watchdog + exhausted budget
+  const breachedOverview = {
+    ...SAMPLE_OVERVIEW,
+    flywheel_stages: {
+      stage1_signals: healthyOverview.flywheel_stages.stage1_signals,
+      stage2_triage: {
+        ...healthyOverview.flywheel_stages.stage2_triage,
+        daily_budget_spent_cny: 30,
+        daily_budget_remaining_cny: 0,
+      },
+      stage3_gates: {
+        ...healthyOverview.flywheel_stages.stage3_gates,
+        blind_holdout: { verified: false, status: "HASH_MISMATCH", manifest_present: true, reason: "sha256 mismatch on holdout_v2.jsonl" },
+      },
+      stage4_rollout: {
+        ...healthyOverview.flywheel_stages.stage4_rollout,
+        soak_stage: "DEV_ONLY",
+        watchdog_status: "BREACHED",
+        watchdog_reasons: ["error_rate_pp +4.2pp > +2.0pp"],
+        watchdog_warnings: [],
+      },
+    },
+  };
+
+  await act(async () => {
+    view.update(
+      h(RsiLabTab, {
+        overview: breachedOverview,
+        loading: false,
+        onTransition: async () => {},
+        onRefresh: () => {},
+        onCopyPullCommand: () => {},
+      }),
+    );
+  });
+
+  const stage2Err = view.root.findByProps({ "data-testid": "rsi-flywheel-stage-triage" });
+  assert.match(stage2Err.props.className, /is-err/);
+  assert.match(textContent(stage2Err), /预算耗尽/);
+
+  const stage3Err = view.root.findByProps({ "data-testid": "rsi-flywheel-stage-holdout_gate" });
+  assert.match(stage3Err.props.className, /is-err/);
+  assert.match(textContent(stage3Err), /盲测哈希异常/);
+  assert.match(textContent(stage3Err), /sha256 mismatch/);
+
+  const stage4Err = view.root.findByProps({ "data-testid": "rsi-flywheel-stage-watchdog" });
+  assert.match(stage4Err.props.className, /is-err/);
+  assert.match(textContent(stage4Err), /触发自愈阻断/);
+  assert.match(textContent(stage4Err), /error_rate_pp \+4\.2pp/);
+  assert.doesNotMatch(textContent(stage4Err), /DEV_ONLY/);
+
   await act(async () => view.unmount());
 });

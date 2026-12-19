@@ -42,7 +42,7 @@ import { useCopy } from "./examState";
 export type SupportedCodeLang =
   "python" | "typescript" | "javascript" | "go" | "java" | "sql" | "json" | "plaintext";
 
-export const CODE_LANGUAGE_OPTIONS: readonly {
+const CODE_LANGUAGE_OPTIONS: readonly {
   id: SupportedCodeLang;
   label: string;
   comment: string;
@@ -261,6 +261,10 @@ export function CodeEditor({
     if (preview && isStrictMobile && value !== starterCode) preview.scrollTop = preview.scrollHeight;
   }, [isStrictMobile, value, starterCode]);
   const supportsCm = useMemo(() => !isStrictMobile && canMountCodeMirror(), [isStrictMobile]);
+  const languageRef = useRef(language);
+  languageRef.current = language;
+  const disabledRef = useRef(disabled);
+  disabledRef.current = disabled;
 
   useEffect(() => {
     if (!fullscreen || typeof window === "undefined") return;
@@ -308,10 +312,10 @@ export function CodeEditor({
         closeBrackets(),
         obsidianTheme,
         syntaxHighlighting(obsidianSyntax),
-        langCompartment.current.of(languageExtension(language)),
+        langCompartment.current.of(languageExtension(languageRef.current)),
         readOnlyCompartment.current.of([
-          EditorState.readOnly.of(disabled),
-          EditorView.editable.of(!disabled),
+          EditorState.readOnly.of(disabledRef.current),
+          EditorView.editable.of(!disabledRef.current),
         ]),
         placeholder ? cmPlaceholder(placeholder) : [],
         keymap.of([...closeBracketsKeymap, ...defaultKeymap, ...historyKeymap, ...foldKeymap]),

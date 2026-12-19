@@ -25,13 +25,13 @@ export type BuiltinSkillIconKey =
   | "briefcase"
   | "book-open";
 
-export interface SkillParamOption {
+interface SkillParamOption {
   value: string;
   labelZh: string;
   labelEn: string;
 }
 
-export interface SkillParamSpec {
+interface SkillParamSpec {
   key: string;
   labelZh: string;
   labelEn: string;
@@ -74,7 +74,7 @@ export interface PressureIntentMatch {
   requested_mode?: InterviewerPressure;
 }
 
-export interface LegacySkillAliasEntry {
+interface LegacySkillAliasEntry {
   target: string;
   fallback?: string;
   params?: Readonly<Record<string, string>>;
@@ -313,7 +313,7 @@ const ROLE_PRIORITY: Readonly<Record<string, number>> = sharedSkillSpec.role_pri
 const INCOMPATIBLE_SKILLS: Readonly<Record<string, readonly string[]>> =
   sharedSkillSpec.incompatible_skills;
 
-export const LEGACY_SKILL_ALIASES: Readonly<Record<string, LegacySkillAliasEntry>> =
+const LEGACY_SKILL_ALIASES: Readonly<Record<string, LegacySkillAliasEntry>> =
   (sharedSkillSpec.legacy_skill_aliases as Record<string, LegacySkillAliasEntry> | undefined) ?? {};
 
 function inferPackSkillIcon(name: string): BuiltinSkillIconKey {

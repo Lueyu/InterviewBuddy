@@ -115,4 +115,3 @@ export function InlineReferenceCard({
   );
 }
 
-export default InlineReferenceCard;

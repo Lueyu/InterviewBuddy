@@ -1,5 +1,5 @@
 import {
-  createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode,
+  createContext, useEffect, useMemo, useRef, useState, type ReactNode,
 } from 'react';
 import type { Familiarity, PodcastEpisode } from '../api/podcasts';
 import { PodcastCards, PodcastDialog, podcastTime } from './PodcastPlayerDialog';
@@ -28,12 +28,6 @@ const SPEED_OPTIONS = [
   { value: 1.25, label: '1.25x' },
   { value: 1.5, label: '1.5x' },
 ] as const;
-
-export function usePodcastPlayer() {
-  const player = useContext(PlayerContext);
-  if (!player) throw new Error('PodcastPlayerProvider is required');
-  return player;
-}
 
 type WorkspaceAccess = {
   isCurrent: () => boolean;
@@ -209,16 +203,21 @@ function ScopedPlayer({ workspace, access, children }: {
     }
   }
 
+  const refreshRef = useRef(refresh);
+  refreshRef.current = refresh;
+
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const controller = new AbortController();
     lifetime.current = controller;
     const libraryChanged = (event: Event) => {
-      if (!(event instanceof CustomEvent) || event.detail?.source !== 'player') void refresh(true);
+      if (!(event instanceof CustomEvent) || event.detail?.source !== 'player') {
+        void refreshRef.current(true);
+      }
     };
     window.addEventListener(podcastLibraryChanged, libraryChanged);
     if (readPodcastResume(workspace)) {
-      void refresh(true);
+      void refreshRef.current(true);
     }
     return () => {
       controller.abort();
@@ -356,14 +355,20 @@ function ScopedPlayer({ workspace, access, children }: {
     };
   });
 
+  const episodeId = episode?.id ?? null;
+  const episodeTitle = episode?.title ?? '';
+  const episodeTopic = episode?.topic ?? '';
+  const hasPrevious = Boolean(previous);
+  const hasNext = Boolean(next);
+
   useEffect(() => {
     const session = navigator.mediaSession;
-    if (!session || typeof MediaMetadata === 'undefined' || !episode) return;
-    session.metadata = new MediaMetadata({ title: episode.title, artist: 'InterviewBuddy', album: episode.topic });
+    if (!session || typeof MediaMetadata === 'undefined' || !episodeId) return;
+    session.metadata = new MediaMetadata({ title: episodeTitle, artist: 'InterviewBuddy', album: episodeTopic });
     const actions: MediaSessionAction[] = [
       'play', 'pause', 'stop', 'previoustrack', 'nexttrack', 'seekbackward', 'seekforward', 'seekto',
     ];
-    const available = (action: MediaSessionAction) => action === 'previoustrack' ? !!previous : action === 'nexttrack' ? !!next : true;
+    const available = (action: MediaSessionAction) => action === 'previoustrack' ? hasPrevious : action === 'nexttrack' ? hasNext : true;
     for (const action of actions) {
       try { session.setActionHandler(action, available(action) ? detail => mediaActions.current?.(action, detail) : null); }
       catch { /* Individual actions vary by browser. */ }
@@ -375,11 +380,11 @@ function ScopedPlayer({ workspace, access, children }: {
         try { session.setActionHandler(action, null); } catch { /* Unsupported action. */ }
       }
     };
-  }, [episode?.id, episode?.title, episode?.topic, previous?.id, next?.id]);
+  }, [episodeId, episodeTitle, episodeTopic, hasPrevious, hasNext]);
 
   useEffect(() => {
     const session = navigator.mediaSession;
-    if (!session || !episode) return;
+    if (!session || !episodeId) return;
     session.playbackState = audio.playing ? 'playing' : 'paused';
     if (Number.isFinite(audio.duration) && audio.duration > 0 && Number.isFinite(audio.position)) {
       session.setPositionState?.({
@@ -388,7 +393,7 @@ function ScopedPlayer({ workspace, access, children }: {
         playbackRate: audio.playbackRate,
       });
     }
-  }, [audio.playing, audio.duration, audio.position, audio.playbackRate, episode?.id]);
+  }, [audio.playing, audio.duration, audio.position, audio.playbackRate, episodeId]);
 
   useEffect(() => {
     if (typeof document === 'undefined' || !document.documentElement) return;

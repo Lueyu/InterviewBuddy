@@ -668,4 +668,3 @@ export function PluginsAndEdgeCenter({
   );
 }
 
-export default PluginsAndEdgeCenter;

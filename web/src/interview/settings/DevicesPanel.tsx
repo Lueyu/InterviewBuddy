@@ -149,7 +149,7 @@ export function DevicesPanel() {
             <p>
               {label(
                 "配对后，在终端运行 interviewbuddy model setup。密钥保存在系统钥匙串，电脑直接连接模型服务商或 Ollama。",
-                "After pairing, run interviewbuddy model setup in a terminal. The daemon uses your OS keychain and connects to the provider or Ollama directly.",
+                "After pairing, run interviewbuddy model setup in a terminal. The desktop helper uses your OS keychain and connects to the provider or Ollama directly.",
               )}
             </p>
           </div>
@@ -197,8 +197,8 @@ export function DevicesPanel() {
             </div>
             <p>
               {label(
-                "开启后，精读与对话中的 AI 教练可通过本机守护进程按需读取你已授权目录中的源码切片（≤150 行），原样呈现变量与业务逻辑，无需语义脱敏。",
-                "When enabled alongside local CLI scope grant, the AI tutor can read bounded (<=150-line) source slices verbatim via your local daemon.",
+                "开启后，精读与对话中的 AI 教练可通过本机电脑助手按需读取你已授权目录中的源码切片（≤150 行），原样呈现变量与业务逻辑，无需语义脱敏。",
+                "When enabled alongside local CLI scope grant, the AI tutor can read bounded (<=150-line) source slices verbatim via your desktop helper.",
               )}
             </p>
           </div>
@@ -254,7 +254,7 @@ export function DevicesPanel() {
         <div className="cp-device-code-box">
           <div className="cp-device-code-header">
             <span className="cp-device-code-label">
-              {label("本机 CLI 仓库授权与启动守护进程命令", "Local CLI grant & daemon start commands")}
+              {label("本机仓库授权与启动连接命令", "Local repository grant & connect commands")}
             </span>
           </div>
           <OsCommandTerminal

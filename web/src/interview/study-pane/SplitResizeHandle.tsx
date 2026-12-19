@@ -18,7 +18,7 @@ export function loadSavedChatSplitRatio(): number {
   return DEFAULT_RATIO;
 }
 
-export function saveChatSplitRatio(ratio: number): void {
+function saveChatSplitRatio(ratio: number): void {
   if (typeof window === "undefined") return;
   try {
     window.localStorage.setItem(STORAGE_KEY, ratio.toFixed(4));

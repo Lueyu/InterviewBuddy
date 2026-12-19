@@ -13,7 +13,7 @@ export interface DebriefTurn {
   duration_seconds?: number;
 }
 
-export interface DebriefEvidenceLink {
+interface DebriefEvidenceLink {
   kind: string;
   id: number | string;
   ref: string;
@@ -21,7 +21,7 @@ export interface DebriefEvidenceLink {
   excerpt: string;
 }
 
-export interface DebriefAuditItem {
+interface DebriefAuditItem {
   id: string;
   color: "green" | "yellow" | "red" | null;
   status: string;

@@ -7,7 +7,7 @@ import { useLocale } from "../../i18n";
 import type { ClientEffect } from "./model";
 import { isSafeInternalRoute } from "./clientEffects";
 
-export type IngestProgressStage =
+type IngestProgressStage =
   | "analyzing_url"
   | "queued_offline"
   | "awaiting_user_auth"
@@ -19,7 +19,7 @@ export type IngestProgressStage =
   | "login_wall"
   | string;
 
-export interface IngestRepoChoice {
+interface IngestRepoChoice {
   full_name: string;
   url?: string;
   html_url?: string;
@@ -210,7 +210,7 @@ interface DeviceTaskPollResponse {
 
 function polledStatusLabel(status: string, english: boolean): string {
   const map: Record<string, [string, string]> = {
-    queued: ["排队中（等待本机守护进程领取）", "Queued (waiting for local daemon)"],
+    queued: ["排队中（等待本机电脑助手接入）", "Queued (waiting for desktop helper)"],
     leased: ["本机正在执行…", "Running on your computer…"],
     awaiting_local_approval: ["等待本机确认授权", "Waiting for local approval"],
     awaiting_user_auth: ["等待完成第三方授权", "Waiting for user authorization"],

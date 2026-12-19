@@ -86,11 +86,15 @@ export default function KnowledgeBaseWorkspace() {
     }
   }, [query]);
 
+  const invalidateList = useCallback(() => {
+    listVersion.current += 1;
+  }, []);
+
   useEffect(() => {
     currentQuery.current = query;
     void loadList();
-    return () => { listVersion.current++; };
-  }, [loadList, query]);
+    return invalidateList;
+  }, [loadList, query, invalidateList]);
 
   // Auto-poll while any document is actively parsing or indexing
   const hasInFlight = docs.some((d) =>

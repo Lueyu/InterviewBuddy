@@ -7,11 +7,10 @@ import {
   type DomainPackItem,
 } from "../api/auth";
 import { getWorkspace, sendLocalFeedback, workspaceStorageKey } from "../api/client";
-import { openEdgePairingDrawer } from "../api/devices";
 import { useAppState } from "../components/AppState";
 import FeedbackDialog from "../components/FeedbackDialog";
 import { canInspectPromptDiagnostics, useWorkspaceSession } from "../components/WorkspaceLogin";
-import { setLocale, useLocale } from "../i18n";
+import { useLocale } from "../i18n";
 import {
   useAppQuery,
   useOptionalQueryClient,
@@ -36,243 +35,39 @@ import { Icon } from "./kit/Icon";
 import { Keycap } from "./kit/TactileControls";
 import GettingStartedChecklist from "./onboarding/GettingStartedChecklist";
 import { EdgeStatusCapsule } from "./layout/EdgeStatusCapsule";
+import { MobileMoreSheet } from "./layout/MobileMoreSheet";
+import {
+  clampRailWidth,
+  FOCUSABLE_SELECTOR,
+  isFocusable,
+  matchDestinationIndex,
+  RAIL_WIDTH_DEFAULT,
+  RAIL_WIDTH_MAX,
+  RAIL_WIDTH_MIN,
+  readRailCollapsed,
+  readRailWidth,
+  SlidingSidebarNav,
+  TaskCenterTopbarButton,
+  type Focusable,
+} from "./layout/ShellNavHelpers";
 import { useAutoSyncLegacyByokToCloud } from "./settings/cloudByokSync";
 import { useOnboarding } from "./onboarding/OnboardingContext";
-import { TaskCenterProvider, useTaskCenter } from "./tasks/TaskCenterContext";
+import { TaskCenterProvider } from "./tasks/TaskCenterContext";
 import { TaskCenterDrawer } from "./tasks/TaskCenterDrawer";
-import { MobileBottomSheet } from "./mobile/MobileBottomSheet";
-import { MobileFullscreenAction } from "./mobile/MobileFullscreenAction";
 import { useIsMobile, useMediaQuery, useMobileKeyboardOpen } from "./mobile/useMobileViewport";
 import { MoonIcon, SunIcon } from "../public/EditorialArtwork";
 import {
-  SidebarBrushMark,
   SidebarPaperPlaneWatermark,
   YunlongStationeryBackdrop,
 } from "./kit/ConsoleArtwork";
 import {
   formatDocumentTitle,
-  matchSidebarDestinationIndex,
   MOBILE_NAV_DESTINATIONS,
   resolveRouteTitle,
   SIDEBAR_NAV_DESTINATIONS,
 } from "./routes";
 
-const FOCUSABLE_SELECTOR =
-  'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
-
 type Recent = RecentSessionItem;
-type Focusable = { focus: () => void; isConnected?: boolean };
-
-const RAIL_WIDTH_MIN = 196;
-const RAIL_WIDTH_MAX = 420;
-const RAIL_WIDTH_DEFAULT = 224;
-
-function clampRailWidth(raw: number): number {
-  if (!Number.isFinite(raw)) return RAIL_WIDTH_DEFAULT;
-  return Math.max(RAIL_WIDTH_MIN, Math.min(RAIL_WIDTH_MAX, Math.round(raw)));
-}
-
-function readRailWidth(storageKey: string): number {
-  try {
-    const value = localStorage.getItem(storageKey);
-    if (!value) return RAIL_WIDTH_DEFAULT;
-    const parsed = Number(value);
-    return Number.isFinite(parsed) && parsed > 0 ? clampRailWidth(parsed) : RAIL_WIDTH_DEFAULT;
-  } catch {
-    return RAIL_WIDTH_DEFAULT;
-  }
-}
-
-function isFocusable(value: unknown): value is Focusable {
-  return (
-    typeof value === "object" && value !== null && typeof (value as Focusable).focus === "function"
-  );
-}
-
-function readRailCollapsed(storageKey: string): boolean | null {
-  try {
-    const value = localStorage.getItem(storageKey);
-    return value === "true" || value === "false" ? value === "true" : null;
-  } catch {
-    return null;
-  }
-}
-
-function matchDestinationIndex(pathname: string): number {
-  return matchSidebarDestinationIndex(pathname);
-}
-
-interface SlidingSidebarNavProps {
-  className: string;
-  pathname: string;
-  collapsed: boolean;
-  tourId?: string;
-  ariaLabel: string;
-  label: (zh: string, en: string) => string;
-  onNavigate?: () => void;
-  onPrefetch?: (to: string) => void;
-}
-
-function SlidingSidebarNav({
-  className,
-  pathname,
-  collapsed,
-  tourId,
-  ariaLabel,
-  label,
-  onNavigate,
-  onPrefetch,
-}: SlidingSidebarNavProps) {
-  const linkRefs = useRef<Array<HTMLAnchorElement | null>>([]);
-  const activeIndex = matchDestinationIndex(pathname);
-  const [activeBar, setActiveBar] = useState<{ top: number; height: number }>(() => ({
-    top: Math.max(0, activeIndex) * 44 + 10,
-    height: 20,
-  }));
-  const [hoverPill, setHoverPill] = useState<{
-    left: number;
-    top: number;
-    width: number;
-    height: number;
-    visible: boolean;
-  }>({ left: 0, top: 0, width: 0, height: 40, visible: false });
-
-  useLayoutEffect(() => {
-    if (activeIndex < 0) return;
-    const el = linkRefs.current[activeIndex];
-    const measure = () => {
-      const rowHeight = el?.offsetHeight || 40;
-      const height = Math.max(16, Math.round(rowHeight / 2));
-      const rowTop = el?.offsetHeight ? el.offsetTop : activeIndex * 44;
-      const top = rowTop + Math.round((rowHeight - height) / 2);
-      setActiveBar(prev => prev.top === top && prev.height === height ? prev : { top, height });
-    };
-    measure();
-    // Row labels can wrap temporarily while the rail expands, or after a font change.
-    if (!el?.parentElement || typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(measure);
-    observer.observe(el.parentElement);
-    return () => observer.disconnect();
-  }, [activeIndex, collapsed]);
-
-  function handleItemHover(index: number, target: Pick<HTMLElement, "offsetLeft" | "offsetTop" | "offsetWidth" | "offsetHeight"> | null) {
-    if (index === activeIndex) {
-      setHoverPill((prev) => (prev.visible ? { ...prev, visible: false } : prev));
-      return;
-    }
-    const left = target && typeof target.offsetLeft === "number" ? target.offsetLeft : 0;
-    const top = target && typeof target.offsetTop === "number" && target.offsetHeight > 0 ? target.offsetTop : index * 44;
-    const width = target && typeof target.offsetWidth === "number" && target.offsetWidth > 0 ? target.offsetWidth : collapsed ? 40 : 212;
-    const height = target && typeof target.offsetHeight === "number" && target.offsetHeight > 0 ? target.offsetHeight : 40;
-    setHoverPill({ left, top, width, height, visible: true });
-  }
-
-  return (
-    <nav
-      className={className}
-      data-tour-id={tourId}
-      aria-label={ariaLabel}
-      onMouseLeave={() => setHoverPill((prev) => (prev.visible ? { ...prev, visible: false } : prev))}
-    >
-      <span
-        className="ia-nav-hover-pill"
-        aria-hidden="true"
-        data-visible={hoverPill.visible ? "true" : "false"}
-        style={{
-          transform: `translate3d(${hoverPill.left}px, ${hoverPill.top}px, 0)`,
-          width: hoverPill.width > 0 ? `${hoverPill.width}px` : undefined,
-          height: `${hoverPill.height}px`,
-        }}
-      />
-      <span
-        className="ia-nav-active-bar"
-        data-brush-bar="true"
-        aria-hidden="true"
-        data-visible={activeIndex >= 0 ? "true" : "false"}
-        data-active-index={activeIndex}
-        style={{
-          transform: `translate3d(0, ${activeBar.top}px, 0)`,
-          height: `${activeBar.height}px`,
-        }}
-      >
-        <SidebarBrushMark />
-      </span>
-      {SIDEBAR_NAV_DESTINATIONS.map((item, idx) => {
-        const fullLabel = label(item.zh, item.en);
-        const isMatched = idx === activeIndex;
-        return (
-          <NavLink
-            key={item.to}
-            ref={(node) => {
-              linkRefs.current[idx] = node;
-            }}
-            to={item.to}
-            className={({ isActive }) => (isActive || isMatched ? "active" : undefined)}
-            data-testid={`hub-nav-${item.to.slice(1)}`}
-            title={fullLabel}
-            aria-label={fullLabel}
-            onMouseEnter={(e) => {
-              handleItemHover(idx, e.currentTarget);
-              onPrefetch?.(item.to);
-            }}
-            onFocus={(e) => {
-              handleItemHover(idx, e.currentTarget);
-              onPrefetch?.(item.to);
-            }}
-            onTouchStart={() => onPrefetch?.(item.to)}
-            onBlur={() => setHoverPill((prev) => (prev.visible ? { ...prev, visible: false } : prev))}
-            onClick={onNavigate}
-          >
-            <Icon name={item.icon} size={18} />
-            {!collapsed && <span>{fullLabel}</span>}
-          </NavLink>
-        );
-      })}
-    </nav>
-  );
-}
-
-function TaskCenterTopbarButton({
-  onBeforeOpen,
-}: {
-  onBeforeOpen?: () => void;
-}) {
-  const english = useLocale() === "en";
-  const label = (zh: string, en: string) => (english ? en : zh);
-  const { activeCount, unreadErrorCount, openDrawer } = useTaskCenter();
-
-  const ariaLabel =
-    activeCount > 0
-      ? label(`任务与消息中心（${activeCount} 项进行中）`, `Task & Message Center (${activeCount} active)`)
-      : unreadErrorCount > 0
-        ? label(`任务与消息中心（${unreadErrorCount} 条未读报错）`, `Task & Message Center (${unreadErrorCount} unread errors)`)
-        : label("任务与消息中心", "Task & Message Center");
-
-  return (
-    <button
-      type="button"
-      className={`ia-task-center-trigger${activeCount > 0 ? " has-active" : ""}${unreadErrorCount > 0 ? " has-errors" : ""}`}
-      data-testid="task-center-trigger"
-      aria-label={ariaLabel}
-      title={ariaLabel}
-      onClick={() => {
-        onBeforeOpen?.();
-        openDrawer(unreadErrorCount > 0 && activeCount === 0 ? "errors" : activeCount > 0 ? "active" : "all");
-      }}
-    >
-      {activeCount > 0 ? (
-        <span className="cp-pulse-dot is-running" aria-hidden="true" />
-      ) : (
-        <Icon name="layers" size={14} />
-      )}
-      <span className="ia-tc-trigger-label">{label("消息中心", "Tasks")}</span>
-      {activeCount > 0 && <span className="ia-tc-badge is-active cp-tabular">{activeCount}</span>}
-      {unreadErrorCount > 0 && (
-        <span className="ia-tc-badge is-error cp-tabular">{unreadErrorCount}</span>
-      )}
-    </button>
-  );
-}
 
 export default function InterviewShell() {
   return (
@@ -317,7 +112,7 @@ function InterviewShellInner() {
   const [switchingPack, setSwitchingPack] = useState(false);
   const packSwitcherRef = useRef<HTMLDivElement>(null);
   const recentQuery = useAppQuery(recentSessionsQuery(6));
-  const recent: Recent[] = recentQuery.data ?? [];
+  const recent = useMemo<Recent[]>(() => recentQuery.data ?? [], [recentQuery.data]);
   const [liveWorkingSessions, setLiveWorkingSessions] = useState<
     Record<number, { generating: boolean; stage?: string | null; at: number }>
   >({});
@@ -1450,169 +1245,19 @@ function InterviewShellInner() {
         </div>
       )}
 
-      <MobileBottomSheet
+      <MobileMoreSheet
         open={mobileMoreOpen}
         onClose={() => setMobileMoreOpen(false)}
-        title={label("快捷工具", "Quick Tools")}
-        testId="mobile-topbar-more-sheet"
-        closeLabel={label("关闭快捷工具", "Close quick tools")}
-      >
-        <div className="cp-m-more-sheet-body">
-          <div className="cp-m-more-list cp-m-more-hairline-list">
-            <button
-              type="button"
-              className="cp-m-more-row"
-              data-testid="mobile-more-search"
-              onClick={() => {
-                setMobileMoreOpen(false);
-                setCmdOpen(true);
-              }}
-            >
-              <span className="cp-m-more-row-left">
-                <Icon name="search" size={17} />
-                <span>{label("全局搜索与跳转", "Search & jump")}</span>
-              </span>
-              <Icon name="chevron-right" size={15} />
-            </button>
-
-            <MobileFullscreenAction onClose={() => setMobileMoreOpen(false)} />
-
-            <button
-              type="button"
-              className="cp-m-more-row"
-              data-testid="mobile-more-tts"
-              onClick={() => {
-                setMobileMoreOpen(false);
-                navigate("/settings?tab=models&focus=tts");
-              }}
-            >
-              <span className="cp-m-more-row-left">
-                <Icon name="audio" size={17} />
-                <span>{label("语音与播客音色", "Voice & podcast audio")}</span>
-              </span>
-              <span className="cp-m-more-row-right">
-                <span className="cp-m-more-tag">{label("配置", "Setup")}</span>
-                <Icon name="chevron-right" size={15} />
-              </span>
-            </button>
-
-            <button
-              type="button"
-              className="cp-m-more-row"
-              data-testid="mobile-more-settings"
-              onClick={() => {
-                setMobileMoreOpen(false);
-                navigate("/settings");
-              }}
-            >
-              <span className="cp-m-more-row-left">
-                <Icon name="settings" size={17} />
-                <span>{label("账号与全部设置", "Settings & account")}</span>
-              </span>
-              <span className="cp-m-more-row-right">
-                <span className="cp-m-more-tag">{displayName}</span>
-                <Icon name="chevron-right" size={15} />
-              </span>
-            </button>
-
-            <button
-              type="button"
-              className="cp-m-more-row"
-              data-testid="mobile-more-edge"
-              onClick={() => {
-                setMobileMoreOpen(false);
-                openEdgePairingDrawer();
-              }}
-            >
-              <span className="cp-m-more-row-left">
-                <Icon name="terminal" size={17} />
-                <span>{label("电脑端代码协同（可选）", "Desktop code sync (optional)")}</span>
-              </span>
-              <span className="cp-m-more-row-right">
-                <Icon name="chevron-right" size={15} />
-              </span>
-            </button>
-
-            <button
-              type="button"
-              className="cp-m-more-row"
-              data-testid="mobile-more-feedback"
-              onClick={() => {
-                setMobileMoreOpen(false);
-                setMobileFeedbackSignal((n) => n + 1);
-              }}
-            >
-              <span className="cp-m-more-row-left">
-                <Icon name="chat" size={17} />
-                <span>{label("意见反馈", "Send feedback")}</span>
-              </span>
-              <Icon name="chevron-right" size={15} />
-            </button>
-
-            {isOwner && (
-              <Link
-                to="/dev/telemetry"
-                className="cp-m-more-row"
-                data-testid="mobile-more-dev"
-                onClick={() => setMobileMoreOpen(false)}
-              >
-                <span className="cp-m-more-row-left">
-                  <Icon name="layers" size={17} />
-                  <span>{label("开发者控制台", "Dev Telemetry")}</span>
-                </span>
-                <Icon name="chevron-right" size={15} />
-              </Link>
-            )}
-          </div>
-
-          <div className="cp-m-more-pref-grid">
-            <div className="cp-m-more-pref-chip">
-              <span>{label("外观", "Theme")}</span>
-              <div className="cp-m-more-pref-seg" role="group" aria-label={label("外观主题", "Theme")}>
-                <button
-                  type="button"
-                  data-testid="mobile-more-theme"
-                  className={!dark ? "is-active" : ""}
-                  aria-pressed={!dark}
-                  onClick={() => setPreference("light")}
-                >
-                  {label("宣纸", "Paper")}
-                </button>
-                <button
-                  type="button"
-                  data-testid="mobile-more-theme-dark"
-                  className={dark ? "is-active" : ""}
-                  aria-pressed={dark}
-                  onClick={() => setPreference("dark")}
-                >
-                  {label("松烟", "Soot")}
-                </button>
-              </div>
-            </div>
-            <div className="cp-m-more-pref-chip">
-              <span>{label("语言", "Lang")}</span>
-              <div className="cp-m-more-pref-seg" role="group" aria-label={label("界面语言", "Language")}>
-                <button
-                  type="button"
-                  className={!english ? "is-active" : ""}
-                  aria-pressed={!english}
-                  onClick={() => setLocale("zh-CN")}
-                >
-                  中文
-                </button>
-                <button
-                  type="button"
-                  className={english ? "is-active" : ""}
-                  aria-pressed={english}
-                  onClick={() => setLocale("en")}
-                >
-                  EN
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      </MobileBottomSheet>
+        onOpenSearch={() => setCmdOpen(true)}
+        onNavigate={(to) => navigate(to)}
+        onOpenFeedback={() => setMobileFeedbackSignal((n) => n + 1)}
+        displayName={displayName}
+        isOwner={isOwner}
+        dark={dark}
+        english={english}
+        setPreference={setPreference}
+        label={label}
+      />
 
       <FeedbackDialog
         key={`${workspace}-mobile-root`}

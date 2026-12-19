@@ -399,13 +399,13 @@ export function TwinOverviewTab({
           <div className="ib-v5-domains-empty" data-testid="twin-domains-empty">
             <p>
               {isEn
-                ? "No capability domains are loaded for this workspace yet. Take a baseline assessment to calibrate your profile."
-                : "当前工作区尚未加载能力域记录，可先进行一场基线测评建立真实能力坐标。"}
+                ? "No skill assessments yet. Take a quick baseline exam to map your strengths and top focus areas."
+                : "还没有能力评估记录。完成一次 15 分钟摸底测评，即可建立真实能力坐标与优先补强项。"}
             </p>
             {renderLink(
               "/exam",
               "ib-v5-btn ib-v5-btn--primary ib-v5-btn--sm",
-              isEn ? "Take Baseline Assessment" : "开始基线测评",
+              isEn ? "Start Baseline Exam" : "开始摸底测评",
             )}
           </div>
         ) : (

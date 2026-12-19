@@ -4,7 +4,7 @@ import type { BankData } from "../../api/client";
 import { questionCaption } from "../exam/examState";
 import { ButtonLink, dateText, examLink, QueryState, Search, useRead } from "./ui";
 
-export interface WrongBookMistakeMeta {
+interface WrongBookMistakeMeta {
   verdict: "WRONG" | "PARTIAL" | string;
   resolution_status: "unresolved" | "resolved" | string;
   points?: number | null;
@@ -18,7 +18,7 @@ export interface WrongBookMistakeMeta {
   wrong_attempts?: number;
 }
 
-export type WrongBookItem = BankData["items"][number] & {
+type WrongBookItem = BankData["items"][number] & {
   mistake?: WrongBookMistakeMeta | null;
 };
 
@@ -177,18 +177,45 @@ export default function WrongBookPanel({
           retry={resource.reload}
           empty={
             data && items.length === 0
-              ? status === "unresolved"
-                ? "当前没有待攻克的错题。完成独立诊断或专项考试后，未通过与部分得分题会自动汇集到这里。"
-                : "暂无已通过复测的历史错题。"
+              ? skillKey || query.trim()
+                ? "当前筛选条件下没有匹配的错题。可清空筛选条件，或切换错题状态查看。"
+                : status === "unresolved"
+                  ? "当前没有待攻克的错题。完成独立诊断或专项考试后，未通过与部分得分题会自动汇集到这里。"
+                  : "还没有复测通过的历史错题。攻克「未攻克」中的失分题并通过独立新题验证后，会自动归档到这里。"
               : undefined
           }
         />
 
-        {data && items.length === 0 && status === "unresolved" ? (
+        {data && items.length === 0 ? (
           <div className="cp-wb-empty-cta">
-            <ButtonLink to="/exam?new=1" primary>
-              去发起一次专项测评 →
-            </ButtonLink>
+            {skillKey || query.trim() ? (
+              <button
+                type="button"
+                className="ial-button ial-primary"
+                onClick={() => {
+                  setSkillKey("");
+                  setQuery("");
+                }}
+              >
+                清空筛选条件
+              </button>
+            ) : status === "resolved" && unresolvedCount > 0 ? (
+              <button
+                type="button"
+                className="ial-button ial-primary"
+                onClick={() => {
+                  setStatus("unresolved");
+                  setSkillKey("");
+                  setQuery("");
+                }}
+              >
+                去查看未攻克错题 ({unresolvedCount}) →
+              </button>
+            ) : (
+              <ButtonLink to="/exam?new=1" primary>
+                去发起一次专项测评 →
+              </ButtonLink>
+            )}
           </div>
         ) : null}
 

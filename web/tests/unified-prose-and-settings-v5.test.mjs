@@ -369,7 +369,8 @@ test("InterviewSettings v5 renders 4-tab left secondary navigation synced to ?ta
     const modelsText = textContent(view.toJSON());
     assert.match(modelsText, /连接你的 AI 模型/);
     assert.doesNotMatch(modelsText, /30 秒配好/);
-    assert.match(modelsText, /本机守护进程 Keychain/);
+    assert.match(modelsText, /本机电脑助手（钥匙串直连）/);
+    assert.doesNotMatch(modelsText, /本机守护进程|Local daemon/);
     assert.match(modelsText, /浏览器保存的密钥会随相关请求发给应用后端/);
     assert.doesNotMatch(modelsText, /零计费门槛|密钥仅留在你的本机/);
     assert.match(modelsText, /语音模型/);

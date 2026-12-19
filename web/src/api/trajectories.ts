@@ -1,18 +1,18 @@
 import { api } from './client';
 
-export type TrajectoryKind = 'study_chat_react' | 'replay' | 'fork' | string;
+type TrajectoryKind = 'study_chat_react' | 'replay' | 'fork' | string;
 export type TrajectoryReplayMode = 'frozen_recorded' | 'frozen_tools';
 export type ToolReplayPolicy = 'frozen_only' | 'frozen_or_readonly';
 export type TrajectoryDiffStepStatus = 'inherited' | 'identical' | 'diverged' | 'added' | 'removed';
 
-export interface TrajectoryToolCall {
+interface TrajectoryToolCall {
   id: string;
   name: string;
   arguments: string;
   type?: string;
 }
 
-export interface TrajectoryToolObservation {
+interface TrajectoryToolObservation {
   tool_call_id?: string;
   tool_name?: string;
   side_effect_level?: string;
@@ -23,7 +23,7 @@ export interface TrajectoryToolObservation {
   content?: string;
 }
 
-export interface TrajectoryStepDiff {
+interface TrajectoryStepDiff {
   step_index: number;
   status: TrajectoryDiffStepStatus;
   parent_tool_calls: TrajectoryToolCall[];

@@ -11,7 +11,7 @@ export type GaugeDomain = {
   status?: string;
 };
 
-export type EvidenceGaugeLegendLabels = {
+type EvidenceGaugeLegendLabels = {
   pass: string;
   partial: string;
   gap: string;

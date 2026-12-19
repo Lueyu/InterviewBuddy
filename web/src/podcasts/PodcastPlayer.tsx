@@ -4,8 +4,6 @@ import { getWorkspace } from '../api/client';
 import { podcastApi } from '../api/podcasts';
 import { PodcastPlaybackProvider } from './PodcastPlayback';
 
-export { usePodcastPlayer } from './PodcastPlayback';
-
 export function WorkspacePodcastPlayer({ children }: { children: ReactNode }) {
   const { pathname } = useLocation();
   const onPodcasts = /^\/(?:library\/)?podcasts\/?$/.test(pathname);
@@ -17,7 +15,7 @@ export function WorkspacePodcastPlayer({ children }: { children: ReactNode }) {
   return <PodcastPlayerProvider>{children}</PodcastPlayerProvider>;
 }
 
-export function PodcastPlayerProvider({ children }: { children: ReactNode }) {
+function PodcastPlayerProvider({ children }: { children: ReactNode }) {
   const workspace = getWorkspace();
   return (
     <PodcastPlaybackProvider
