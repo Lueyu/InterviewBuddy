@@ -6,6 +6,7 @@ import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { act, create } from "react-test-renderer";
 import { getLocale, setLocale } from "../src/i18n.ts";
 import CommandPalette from "../src/interview/CommandPalette.tsx";
+import { alertStatusTone } from "../src/interview/dev/consoleLabels.ts";
 import DevTelemetryPage from "../src/interview/dev/DevTelemetryPage.tsx";
 import { RsiLabTab } from "../src/interview/dev/RsiLabTab.tsx";
 import { AnnotatedCodeBlock } from "../src/interview/study-pane/AnnotatedCodeBlock.tsx";
@@ -101,7 +102,8 @@ test("BUG-01: parseCurriculumMarkdown & AnnotatedCodeBlock normalize line/start_
   assert.equal(walkthrough.spec.annotations[0].title, "RRF Weight");
   assert.equal(walkthrough.spec.annotations[0].body, "Reciprocal rank weighting");
 
-  // Direct render with unnormalized/malformed annotations must never throw
+  // Direct render with unnormalized/malformed annotations must never throw or render blank cards / invalid tone classes
+  const nullProtoTone = Object.create(null);
   let tr;
   act(() => {
     tr = create(
@@ -111,9 +113,12 @@ test("BUG-01: parseCurriculumMarkdown & AnnotatedCodeBlock normalize line/start_
           language: "python",
           code: "line1\nline2\nline3\nline4",
           annotations: [
-            { line: 4, label: "Fourth", explanation: "Line four" },
+            { line: 4, label: "Fourth", explanation: "Line four", tone: {} },
             {},
-            { lines: undefined, title: "General Note", body: "Applies to whole snippet" },
+            [],
+            { line: 0, title: "ZeroLine", body: "Invalid line number ignored" },
+            { line: -2 },
+            { lines: undefined, title: "General Note", body: "Applies to whole snippet", tone: nullProtoTone },
           ],
         },
       }),
@@ -122,7 +127,29 @@ test("BUG-01: parseCurriculumMarkdown & AnnotatedCodeBlock normalize line/start_
   const rendered = textOf(tr.toJSON());
   assert.match(rendered, /L4/);
   assert.match(rendered, /General Note/);
+  assert.doesNotMatch(rendered, /\bL0\b/);
+  const noteCards = tr.root.findAll(
+    (node) => node.type === "button" && String(node.props.className || "").includes("cp-ac-note-card"),
+  );
+  assert.equal(noteCards.length, 3, "Empty {}, [], and { line: -2 } must be skipped without blank button cards");
+  for (const card of noteCards) {
+    assert.doesNotMatch(String(card.props.className || ""), /\[object Object\]/);
+  }
   tr.unmount();
+});
+
+test("BUG-02 helper: alertStatusTone normalizes case/whitespace and never treats empty/UNKNOWN as healthy", () => {
+  assert.equal(alertStatusTone("ok"), "is-ok");
+  assert.equal(alertStatusTone(" NORMAL "), "is-ok");
+  assert.equal(alertStatusTone("HEALTHY"), "is-ok");
+  assert.equal(alertStatusTone("alert"), "is-err");
+  assert.equal(alertStatusTone(" critical "), "is-err");
+  assert.equal(alertStatusTone(" warn "), "is-warn");
+  assert.equal(alertStatusTone("WARNING"), "is-warn");
+  assert.equal(alertStatusTone("UNKNOWN"), "");
+  assert.equal(alertStatusTone("   "), "");
+  assert.equal(alertStatusTone(undefined), "");
+  assert.equal(alertStatusTone(null), "");
 });
 
 test("BUG-02, BUG-05, BUG-06, NEW-BUG-10: DevTelemetryPage alert monitors, exam funnel filtering, keyboard/button trace access, and judge source label", async (t) => {
@@ -182,7 +209,7 @@ test("BUG-02, BUG-05, BUG-06, NEW-BUG-10: DevTelemetryPage alert monitors, exam 
           daily_trend: [],
         },
         top_error_codes: [
-          { code: "USER_FEEDBACK_INACCURATE", count: 3, pct: 60 },
+          { code: "  USER_FEEDBACK_INACCURATE ", count: 3, pct: 60 },
           { code: "AI_LIVE_GENERATION_INVALID", count: 2, pct: 40 },
         ],
         top_failing_fields: [],
@@ -210,16 +237,16 @@ test("BUG-02, BUG-05, BUG-06, NEW-BUG-10: DevTelemetryPage alert monitors, exam 
     }
     if (u.pathname.endsWith("/ops/alerts")) {
       return Response.json({
-        health: "OK",
+        health: " alert ",
         notification_readiness: "READY",
         monitors: [
-          { monitor: "heartbeat", observation: "OK", reason: "heartbeat_age" },
-          { monitor: "queue", observation: "UNKNOWN", reason: "monitor_not_observed_or_stale" },
-          { monitor: "daily_cost", observation: "OK" },
-          { monitor: "model_errors", observation: "ALERT" },
-          { monitor: "backup", observation: "UNKNOWN" },
+          { monitor: "heartbeat", observation: "ok", reason: "heartbeat_age" },
+          { monitor: "queue", observation: "   ", reason: "monitor_not_observed_or_stale" },
+          { monitor: "daily_cost", observation: "NORMAL" },
+          { monitor: "model_errors", observation: "alert" },
+          { monitor: "backup" },
           { monitor: "rsi_judge_fuse", observation: "OK" },
-          { monitor: "rsi_guardrail", observation: "WARN" },
+          { monitor: "rsi_guardrail", observation: " warn " },
         ],
       });
     }
@@ -271,8 +298,13 @@ test("BUG-02, BUG-05, BUG-06, NEW-BUG-10: DevTelemetryPage alert monitors, exam 
     const overview = view.root.findByProps({ "data-testid": "dev-view-overview" });
     const overviewText = textOf(overview);
 
-    // BUG-02: Alert monitors resolve `monitor` key + Chinese labels & statuses, never `: UNKNOWN`
-    const feedbackCardText = textOf(view.root.findByProps({ "data-testid": "agent-trajectory-feedback-card" }));
+    // BUG-02: Alert monitors resolve `monitor` key + Chinese labels & honest tones, never defaulting missing status to is-ok
+    const healthPill = view.root.findByProps({ "data-testid": "dev-alerts-health-pill" });
+    assert.match(String(healthPill.props.className || ""), /\bis-err\b/);
+    assert.match(textOf(healthPill), /告警\s*告警/);
+
+    const feedbackCard = view.root.findByProps({ "data-testid": "agent-trajectory-feedback-card" });
+    const feedbackCardText = textOf(feedbackCard);
     assert.match(feedbackCardText, /心跳存活.*正常/);
     assert.match(feedbackCardText, /任务队列.*待观测/);
     assert.match(feedbackCardText, /日预算水位.*正常/);
@@ -281,6 +313,21 @@ test("BUG-02, BUG-05, BUG-06, NEW-BUG-10: DevTelemetryPage alert monitors, exam 
     assert.match(feedbackCardText, /RSI 评审熔断.*正常/);
     assert.match(feedbackCardText, /RSI 灰度护栏.*有警告/);
     assert.doesNotMatch(feedbackCardText, /:\s*UNKNOWN|\bUNKNOWN\b/);
+
+    const monitorPills = view.root
+      .findByProps({ "data-testid": "dev-alert-monitors" })
+      .findAllByType("span");
+    const pillClassFor = (prefix) => {
+      const found = monitorPills.find((p) => textOf(p).includes(prefix));
+      assert.ok(found, `Expected monitor pill containing ${prefix}`);
+      return String(found.props.className || "");
+    };
+    assert.match(pillClassFor("心跳存活"), /\bis-ok\b/, "lowercase ok must map to is-ok");
+    assert.match(pillClassFor("日预算水位"), /\bis-ok\b/, "NORMAL must map to is-ok");
+    assert.match(pillClassFor("模型异常率"), /\bis-err\b/, "lowercase alert must map to is-err");
+    assert.match(pillClassFor("RSI 灰度护栏"), /\bis-warn\b/, "trimmed warn must map to is-warn");
+    assert.doesNotMatch(pillClassFor("任务队列"), /\bis-(ok|err|warn)\b/, "whitespace-only status must stay neutral UNKNOWN");
+    assert.doesNotMatch(pillClassFor("数据库备份"), /\bis-(ok|err|warn)\b/, "missing status must never default to false-green is-ok");
 
     // BUG-05: Exam funnel filters out USER_FEEDBACK_* and humanizes exam error codes
     assert.doesNotMatch(overviewText, /USER_FEEDBACK_INACCURATE/);
@@ -291,33 +338,16 @@ test("BUG-02, BUG-05, BUG-06, NEW-BUG-10: DevTelemetryPage alert monitors, exam 
     assert.match(overviewText, /服务端默认配置/);
     assert.doesNotMatch(overviewText, /server_fallback/);
 
-    // BUG-06: Recent calls trace row is keyboard accessible (tabIndex + Enter/Space) and has a semantic button
+    // BUG-06: Recent calls trace row uses a single semantic <button> tab stop while preserving row click
     const recentCard = view.root.findByProps({ "data-testid": "dev-recent-calls-card" });
     const traceRow = recentCard.findAllByType("tr").find((r) => String(r.props.className || "").includes("is-clickable"));
     assert.ok(traceRow, "Expected clickable trace row");
-    assert.equal(traceRow.props.tabIndex, 0, "Trace row must be keyboard focusable");
-    assert.equal(typeof traceRow.props.onKeyDown, "function", "Trace row must handle keyboard activation");
+    assert.equal(traceRow.props.tabIndex, undefined, "Trace <tr> must not duplicate focus stop alongside semantic button");
 
     const traceBtn = traceRow.findAllByType("button")[0];
     assert.ok(traceBtn, "Trace row must include a semantic button trigger");
+    assert.equal(traceBtn.props["aria-expanded"], false);
 
-    let prevented = false;
-    await act(async () => {
-      traceRow.props.onKeyDown({
-        key: "Enter",
-        target: traceRow,
-        currentTarget: traceRow,
-        preventDefault() {
-          prevented = true;
-        },
-      });
-      await new Promise((r) => setTimeout(r, 20));
-    });
-    assert.equal(prevented, true);
-    assert.ok(requested.some((p) => p.endsWith("/ops/traces/trace-a11y-001")));
-    assert.ok(view.root.findByProps({ "data-testid": "dev-inline-otel-drawer" }));
-
-    // Semantic button inside the trace row also triggers inspection cleanly without bubbling twice
     let stopped = false;
     await act(async () => {
       traceBtn.props.onClick({
@@ -328,6 +358,9 @@ test("BUG-02, BUG-05, BUG-06, NEW-BUG-10: DevTelemetryPage alert monitors, exam 
       await new Promise((r) => setTimeout(r, 20));
     });
     assert.equal(stopped, true);
+    assert.ok(requested.some((p) => p.endsWith("/ops/traces/trace-a11y-001")));
+    assert.ok(view.root.findByProps({ "data-testid": "dev-inline-otel-drawer" }));
+    assert.equal(traceRow.findAllByType("button")[0].props["aria-expanded"], true);
   } finally {
     if (view) await act(async () => view.unmount());
     router.dispose();
@@ -418,12 +451,14 @@ test("BUG-03: CommandPalette includes /library quick command and matches 伴学�
     const input = () => view.root.findByProps({ role: "combobox" });
     const options = () => view.root.findAllByProps({ role: "option" });
 
-    // Search "资料库" -> finds /library command and navigates
+    // Search "资料库" -> finds /library command with deduplicated meta and navigates
     await act(async () => {
       input().props.onChange({ target: { value: "资料库" } });
       await new Promise((r) => setTimeout(r, 15));
     });
-    assert.ok(options().some((o) => textOf(o).includes("资料库与题库")));
+    const libOption = options().find((o) => textOf(o).includes("资料库与题库"));
+    assert.ok(libOption);
+    assert.equal(textOf(libOption).match(/资料库与题库/g)?.length ?? 0, 1, "Meta label must not duplicate title");
     await act(async () => {
       input().props.onKeyDown({ key: "Enter", nativeEvent: {}, preventDefault() {} });
     });
@@ -464,18 +499,18 @@ test("BUG-04, NEW-BUG-07, NEW-BUG-08, NEW-BUG-09: CSS wrapping & CodeEditor line
     "Both .cp-code-diff-pane pre panes must wrap long lines",
   );
 
-  // NEW-BUG-07: Split-pane reply container resets .ia-minimal-more-wrap margin-inline-start to 0
+  // NEW-BUG-07: Split-pane reply container resets .ia-minimal-more-wrap margin-inline-start to 0 & anchors menu inward on non-mobile
   assert.match(
     chatCss,
-    /@container\s+reply\s*\(max-width:\s*44rem\)\s*\{[\s\S]*?\.ia-minimal-more-wrap\s*\{[^}]*margin-inline-start:\s*0;/,
-    "@container reply (max-width: 44rem) must reset .ia-minimal-more-wrap margin-inline-start: 0",
+    /@container\s+reply\s*\(max-width:\s*44rem\)\s*\{[\s\S]*?\.ia-minimal-more-wrap\s*\{[^}]*margin-inline-start:\s*0;[\s\S]*?\.ia-minimal-reply-footer:not\(\[data-mobile\]\)\s+\.ia-minimal-more-menu\s*\{[^}]*left:\s*0;[^}]*right:\s*auto;/,
+    "@container reply (max-width: 44rem) must reset .ia-minimal-more-wrap margin-inline-start: 0 and anchor non-mobile menu inward",
   );
 
   // NEW-BUG-08: Dev telemetry tag chips inside pill rows wrap cleanly without splitting strong labels
   assert.match(
     devCss,
-    /\.cp-dev-pill-row\s+\.cp-dev-tag-chip\s*\{[^}]*flex-wrap:\s*wrap;/,
-    ".cp-dev-pill-row .cp-dev-tag-chip must enable flex-wrap: wrap",
+    /\.cp-dev-pill-row\s+\.cp-dev-tag-chip\s*\{[^}]*flex-wrap:\s*wrap;[^}]*overflow-wrap:\s*anywhere;/,
+    ".cp-dev-pill-row .cp-dev-tag-chip must enable flex-wrap: wrap and overflow-wrap: anywhere",
   );
   assert.match(
     devCss,

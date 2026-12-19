@@ -123,6 +123,14 @@ export function alertStatusLabel(status: string | null | undefined) {
   return Object.prototype.hasOwnProperty.call(alertStatuses, norm) ? alertStatuses[norm] : "待观测";
 }
 
+export function alertStatusTone(status?: string | null): "is-ok" | "is-err" | "is-warn" | "" {
+  const norm = String(status ?? "").trim().toUpperCase();
+  if (norm === "OK" || norm === "HEALTHY" || norm === "NORMAL") return "is-ok";
+  if (norm === "ALERT" || norm === "CRITICAL" || norm === "ERROR") return "is-err";
+  if (norm === "WARN" || norm === "WARNING") return "is-warn";
+  return "";
+}
+
 export function errorCodeLabel(code: string | null | undefined) {
   const norm = String(code ?? "").trim().toUpperCase();
   if (!norm) return "其他异常";

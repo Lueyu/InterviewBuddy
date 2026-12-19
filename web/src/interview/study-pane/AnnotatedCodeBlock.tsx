@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState } from "react";
 import { triggerTactile } from "../kit/tactileFeedback";
+import { normalizeWalkthroughAnnotations } from "./sections";
 
 export interface WalkthroughCodeRef {
   repo?: string;
@@ -31,29 +32,6 @@ export interface LiveSourceAskPayload {
   action: "ask_excerpt" | "explain_with_live_source";
 }
 
-function resolveAnnotationLines(ann: WalkthroughAnnotation): string {
-  const raw = ann as WalkthroughAnnotation & {
-    line?: unknown;
-    start_line?: unknown;
-    end_line?: unknown;
-  };
-  if (typeof raw.lines === "string" && raw.lines.trim()) return raw.lines.trim();
-  if (typeof raw.lines === "number" && Number.isFinite(raw.lines)) return `L${Math.trunc(raw.lines)}`;
-  if (typeof raw.line === "number" && Number.isFinite(raw.line)) return `L${Math.trunc(raw.line)}`;
-  if (typeof raw.line === "string" && raw.line.trim()) {
-    const trimmed = raw.line.trim();
-    return /^L/i.test(trimmed) ? trimmed : `L${trimmed}`;
-  }
-  if (typeof raw.start_line === "number" && Number.isFinite(raw.start_line)) {
-    const start = Math.trunc(raw.start_line);
-    if (typeof raw.end_line === "number" && Number.isFinite(raw.end_line) && Math.trunc(raw.end_line) !== start) {
-      return `L${start}-L${Math.trunc(raw.end_line)}`;
-    }
-    return `L${start}`;
-  }
-  return "";
-}
-
 function parseLineRange(spec: unknown): [number, number] | null {
   if (typeof spec !== "string" && typeof spec !== "number") return null;
   const text = String(spec).trim();
@@ -62,7 +40,8 @@ function parseLineRange(spec: unknown): [number, number] | null {
   if (!m) return null;
   const start = Number(m[1]);
   const end = m[2] ? Number(m[2]) : start;
-  return Number.isFinite(start) && Number.isFinite(end) ? [Math.min(start, end), Math.max(start, end)] : null;
+  if (!Number.isFinite(start) || !Number.isFinite(end) || start < 1 || end < 1) return null;
+  return [Math.min(start, end), Math.max(start, end)];
 }
 
 const TOKEN_RE =
@@ -121,24 +100,14 @@ export function AnnotatedCodeBlock({
   const copy = (zh: string, en: string) => (english ? en : zh);
   const startLine = spec.start_line ?? spec.code_ref?.start_line ?? 1;
   const codeLines = useMemo(() => spec.code.replace(/\r\n/g, "\n").split("\n"), [spec.code]);
-  const annotations = useMemo(
-    () =>
-      Array.isArray(spec.annotations)
-        ? spec.annotations.filter((ann): ann is WalkthroughAnnotation => Boolean(ann && typeof ann === "object"))
-        : [],
-    [spec.annotations],
-  );
+  const annotations = useMemo(() => normalizeWalkthroughAnnotations(spec.annotations), [spec.annotations]);
   const [activeAnnIdx, setActiveAnnIdx] = useState<number>(annotations.length > 0 ? 0 : -1);
   const [copied, setCopied] = useState(false);
   const lineRefs = useRef<Map<number, HTMLDivElement>>(new Map());
 
-  const resolvedLines = useMemo(
-    () => annotations.map((ann) => resolveAnnotationLines(ann)),
-    [annotations],
-  );
   const parsedRanges = useMemo(
-    () => resolvedLines.map((lineSpec) => parseLineRange(lineSpec)),
-    [resolvedLines],
+    () => annotations.map((ann) => parseLineRange(ann.lines)),
+    [annotations],
   );
   const activeRange = activeAnnIdx >= 0 ? parsedRanges[activeAnnIdx] : null;
 
@@ -294,24 +263,10 @@ export function AnnotatedCodeBlock({
           <aside className="cp-ac-notes" aria-label={copy("逐段机制批注", "Line annotations")}>
             {annotations.map((ann, idx) => {
               const active = idx === activeAnnIdx;
-              const rawAnn = ann as WalkthroughAnnotation & { label?: unknown; explanation?: unknown };
-              const lineSpec = resolvedLines[idx] ?? "";
-              const lineBadge = lineSpec ? `L${lineSpec.replace(/^L/i, "")}` : "";
-              const noteTitle =
-                typeof ann.title === "string" && ann.title.trim()
-                  ? ann.title
-                  : typeof rawAnn.label === "string"
-                    ? rawAnn.label
-                    : "";
-              const noteBody =
-                typeof ann.body === "string" && ann.body.trim()
-                  ? ann.body
-                  : typeof rawAnn.explanation === "string"
-                    ? rawAnn.explanation
-                    : "";
+              const lineBadge = ann.lines ? `L${ann.lines.replace(/^L/i, "")}` : "";
               return (
                 <button
-                  key={`${lineSpec}-${idx}`}
+                  key={`${ann.lines}-${idx}`}
                   type="button"
                   className={`cp-ac-note-card${active ? " is-active" : ""}${ann.tone ? ` is-${ann.tone}` : ""}`}
                   aria-pressed={active}
@@ -319,9 +274,9 @@ export function AnnotatedCodeBlock({
                 >
                   <div className="cp-ac-note-head">
                     {lineBadge ? <span className="cp-ac-note-range cp-tabular">{lineBadge}</span> : null}
-                    <strong>{noteTitle}</strong>
+                    <strong>{ann.title}</strong>
                   </div>
-                  {noteBody ? <p>{noteBody}</p> : null}
+                  {ann.body ? <p>{ann.body}</p> : null}
                 </button>
               );
             })}

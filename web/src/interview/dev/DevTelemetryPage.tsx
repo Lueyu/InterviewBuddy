@@ -1,6 +1,7 @@
 import {
   alertMonitorLabel,
   alertStatusLabel,
+  alertStatusTone,
   errorCodeLabel,
   judgeSourceLabel,
   sourceLabel,
@@ -522,7 +523,7 @@ export default function DevTelemetryPage() {
   const examFunnelErrorCodes = useMemo(
     () =>
       (analytics?.top_error_codes ?? []).filter(
-        (ec) => !String(ec.code || "").toUpperCase().startsWith("USER_FEEDBACK_"),
+        (ec) => !String(ec.code || "").trim().toUpperCase().startsWith("USER_FEEDBACK_"),
       ),
     [analytics],
   );
@@ -759,13 +760,8 @@ export default function DevTelemetryPage() {
                   </span>
                 </div>
                 <span
-                  className={`cp-dev-status-pill ${
-                    alerts?.health === "HEALTHY" || alerts?.health === "OK"
-                      ? "is-ok"
-                      : alerts?.health === "CRITICAL" || alerts?.health === "ALERT"
-                        ? "is-err"
-                        : "is-warn"
-                  }`}
+                  className={`cp-dev-status-pill ${alertStatusTone(alerts?.health)}`}
+                  data-testid="dev-alerts-health-pill"
                 >
                   告警 {alerts?.health ? alertStatusLabel(alerts.health) : "暂无数据"}
                 </span>
@@ -1001,19 +997,17 @@ export default function DevTelemetryPage() {
                     <div className="cp-dev-pill-row" data-testid="dev-alert-monitors">
                       {alerts!.monitors.map((mon, idx) => {
                         const rawKey = mon.monitor || mon.name || mon.key || "";
-                        const obs = String(mon.observation || mon.status || "OK").toUpperCase();
-                        const pillTone =
-                          obs === "OK" || obs === "HEALTHY"
-                            ? "is-ok"
-                            : obs === "ALERT" || obs === "CRITICAL" || obs === "ERROR"
-                              ? "is-err"
-                              : obs === "UNKNOWN"
-                                ? ""
-                                : "is-warn";
+                        const rawObs =
+                          typeof mon.observation === "string" && mon.observation.trim()
+                            ? mon.observation
+                            : typeof mon.status === "string" && mon.status.trim()
+                              ? mon.status
+                              : "UNKNOWN";
+                        const obs = rawObs.trim().toUpperCase();
                         return (
                           <span
-                            key={`${rawKey || idx}`}
-                            className={`cp-dev-status-pill ${pillTone}`}
+                            key={`${rawKey || "monitor"}-${idx}`}
+                            className={`cp-dev-status-pill ${alertStatusTone(obs)}`}
                             title={
                               rawKey
                                 ? `${rawKey}: ${obs}${mon.reason ? ` (${String(mon.reason)})` : ""}`
@@ -1068,16 +1062,8 @@ export default function DevTelemetryPage() {
                             <tr
                               key={call.id}
                               className={`${hasTrace ? "is-clickable" : ""}${isSelected ? " is-selected" : ""}`}
-                              tabIndex={hasTrace ? 0 : undefined}
-                              aria-label={hasTrace ? `查看 ${sourceLabel(call.kind)} 调用的 OTel 瀑布树` : undefined}
                               onClick={() => {
                                 if (hasTrace) void handleInspectCallTrace(traceRef);
-                              }}
-                              onKeyDown={(e) => {
-                                if (hasTrace && e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
-                                  e.preventDefault();
-                                  void handleInspectCallTrace(traceRef);
-                                }
                               }}
                             >
                               <td className="cp-dev-tabular">{fmtShortTime(call.created_at)}</td>

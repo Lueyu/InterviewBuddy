@@ -122,28 +122,53 @@ function parseTeachingBlock(raw: string, fallbackId: string): TeachingBlock | nu
 }
 
 const VALID_ANNOTATION_TONES = new Set(["accent", "pass", "warn", "risk"]);
+const POSITIVE_LINE_RANGE_RE = /^L?(\d+)(?:\s*[-–~]\s*L?(\d+))?$/i;
 
-function normalizeWalkthroughAnnotations(raw: unknown): WalkthroughAnnotation[] {
+function normalizeLineSpecString(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return "";
+  const match = POSITIVE_LINE_RANGE_RE.exec(trimmed);
+  if (!match) return "";
+  const start = Number(match[1]);
+  const end = match[2] ? Number(match[2]) : start;
+  if (!Number.isFinite(start) || !Number.isFinite(end) || start < 1 || end < 1) {
+    return "";
+  }
+  return trimmed;
+}
+
+export function normalizeWalkthroughAnnotations(raw: unknown): WalkthroughAnnotation[] {
   if (!Array.isArray(raw)) return [];
   const normalized: WalkthroughAnnotation[] = [];
   for (const item of raw) {
-    if (!item || typeof item !== "object") continue;
+    if (!item || typeof item !== "object" || Array.isArray(item)) continue;
     const rec = item as Record<string, unknown>;
 
     let lines = "";
     if (typeof rec.lines === "string" && rec.lines.trim()) {
-      lines = rec.lines.trim();
-    } else if (typeof rec.lines === "number" && Number.isFinite(rec.lines)) {
+      lines = normalizeLineSpecString(rec.lines);
+    } else if (typeof rec.lines === "number" && Number.isFinite(rec.lines) && Math.trunc(rec.lines) >= 1) {
       lines = `L${Math.trunc(rec.lines)}`;
-    } else if (typeof rec.line === "number" && Number.isFinite(rec.line)) {
+    } else if (typeof rec.line === "number" && Number.isFinite(rec.line) && Math.trunc(rec.line) >= 1) {
       lines = `L${Math.trunc(rec.line)}`;
     } else if (typeof rec.line === "string" && rec.line.trim()) {
-      const trimmed = rec.line.trim();
-      lines = /^L/i.test(trimmed) ? trimmed : `L${trimmed}`;
-    } else if (typeof rec.start_line === "number" && Number.isFinite(rec.start_line)) {
+      const cleaned = normalizeLineSpecString(rec.line);
+      lines = cleaned ? (/^L/i.test(cleaned) ? cleaned : `L${cleaned}`) : "";
+    } else if (
+      typeof rec.start_line === "number" &&
+      Number.isFinite(rec.start_line) &&
+      Math.trunc(rec.start_line) >= 1
+    ) {
       const start = Math.trunc(rec.start_line);
-      if (typeof rec.end_line === "number" && Number.isFinite(rec.end_line) && Math.trunc(rec.end_line) !== start) {
-        lines = `L${start}-L${Math.trunc(rec.end_line)}`;
+      if (
+        typeof rec.end_line === "number" &&
+        Number.isFinite(rec.end_line) &&
+        Math.trunc(rec.end_line) >= 1 &&
+        Math.trunc(rec.end_line) !== start
+      ) {
+        const lo = Math.min(start, Math.trunc(rec.end_line));
+        const hi = Math.max(start, Math.trunc(rec.end_line));
+        lines = `L${lo}-L${hi}`;
       } else {
         lines = `L${start}`;
       }

@@ -2458,6 +2458,11 @@
     margin-inline-start: 0;
   }
 
+  .ia-minimal-reply-footer:not([data-mobile]) .ia-minimal-more-menu {
+    left: 0;
+    right: auto;
+  }
+
   .ia-chat .ia-minimal-reply-actions :is(button.ia-minimal-action-btn, .ia-chat-note > button, .ia-chat-note > a) {
     min-height: 38px;
     padding-inline: 5px;

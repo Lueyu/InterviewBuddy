@@ -274,7 +274,7 @@ export default function CommandPalette({
         id: "cmd-hub-library",
         icon: "book",
         title: english ? "Open Library & Question Bank" : "资料库与题库",
-        meta: english ? "Library" : "资料库与题库",
+        meta: english ? "Library" : "资料库",
         keywords: "资料库与题库 题库与资料 资料库 题库 错题本 笔记 播客 library bank materials wrongbook notes podcasts",
         ...destination("/library"),
       },
