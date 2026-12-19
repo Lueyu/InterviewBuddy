@@ -32,12 +32,31 @@
   }
 
   .cp-voice-input .cp-voice-trigger,
+  .cp-voice-input .cp-voice-mini-btn {
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    min-height: 44px;
+    min-width: 44px;
+  }
+
   .cp-voice-input .cp-voice-toast-close,
   .cp-voice-input .cp-voice-toast-btn,
-  .cp-voice-input .cp-voice-mini-btn {
+  .cp-voice-input .cp-voice-toast-link {
     touch-action: manipulation;
     min-height: 44px;
     min-width: 44px;
+    display: inline-flex;
+    align-items: center;
+  }
+
+  .cp-voice-input .cp-voice-toast {
+    position: fixed;
+    left: 12px;
+    right: 12px;
+    width: auto;
+    bottom: calc(var(--ia-mobile-nav-height, 64px) + 68px + env(safe-area-inset-bottom, 0px));
+    z-index: 125;
   }
 
   .cp-voice-input .cp-voice-progress {

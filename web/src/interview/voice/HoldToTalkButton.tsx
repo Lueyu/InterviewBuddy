@@ -53,6 +53,16 @@ export function HoldToTalkButton({
     const anchor = node?.parentElement;
     if (!node || !anchor) return;
     const place = () => {
+      if (
+        typeof window !== "undefined" &&
+        typeof window.getComputedStyle === "function" &&
+        window.getComputedStyle(node).position === "fixed"
+      ) {
+        node.style.bottom = "";
+        node.style.top = "";
+        node.style.left = "";
+        return;
+      }
       const rect = anchor.getBoundingClientRect();
       const below = rect.top < node.offsetHeight + 16;
       node.style.bottom = below ? "auto" : "calc(100% + 8px)";
@@ -125,11 +135,15 @@ export function HoldToTalkButton({
   // Keep the original button mounted through permission prompts so pointer capture survives.
   function pointerDown(event: PointerEvent<HTMLButtonElement>) {
     suppressClick.current = false;
-    if (event.pointerType !== "mouse" || event.button !== 0 || unavailable || active || busy)
+    const isAllowedPointer =
+      event.pointerType === "mouse"
+        ? event.button === 0
+        : event.pointerType === "touch" || event.pointerType === "pen";
+    if (!isAllowedPointer || unavailable || active || busy)
       return;
-    event.preventDefault();
-    event.currentTarget.setPointerCapture?.(event.pointerId);
-    hold.current = { time: Date.now(), y: event.clientY, cancel: false };
+    event.preventDefault?.();
+    event.currentTarget?.setPointerCapture?.(event.pointerId);
+    hold.current = { time: Date.now(), y: event.clientY ?? 0, cancel: false };
     suppressClick.current = true;
     void startRecording();
   }
@@ -186,8 +200,9 @@ export function HoldToTalkButton({
         onPointerMove={move}
         onPointerUp={release}
         onPointerCancel={() => {
-          if (hold.current) cancelRecording();
+          const gesture = hold.current;
           hold.current = null;
+          if (gesture && (recording || gesture.cancel)) cancelRecording();
         }}
         onClick={(event) => {
           if (suppressClick.current && event?.detail > 0) return;

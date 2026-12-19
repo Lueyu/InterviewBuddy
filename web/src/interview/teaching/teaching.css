@@ -566,18 +566,24 @@
 /* 3. Trade-off Table */
 .interview-app .cp-tb-table-scroll {
   overflow-x: auto;
+  max-width: 100%;
+  -webkit-overflow-scrolling: touch;
   border-radius: var(--cp-radius-md);
   border: 1px solid var(--cp-border-subtle);
 }
 
 .interview-app .cp-tb-table {
-  width: 100%;
+  width: max-content;
+  min-width: 100%;
   border-collapse: collapse;
   font-size: 12.5px;
 }
 
 .interview-app .cp-tb-table th,
 .interview-app .cp-tb-table td {
+  min-width: 96px;
+  max-width: 260px;
+  overflow-wrap: break-word;
   text-align: left;
   padding: 9px 11px;
   border-bottom: 1px solid var(--cp-border-subtle);

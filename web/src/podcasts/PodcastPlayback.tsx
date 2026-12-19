@@ -390,6 +390,18 @@ function ScopedPlayer({ workspace, access, children }: {
     }
   }, [audio.playing, audio.duration, audio.position, audio.playbackRate, episode?.id]);
 
+  useEffect(() => {
+    if (typeof document === 'undefined' || !document.documentElement) return;
+    if (episode) {
+      document.documentElement.dataset.podcastMini = 'open';
+    } else {
+      delete document.documentElement.dataset.podcastMini;
+    }
+    return () => {
+      delete document.documentElement.dataset.podcastMini;
+    };
+  }, [episode]);
+
   const toggle = () => audio.playing ? audio.pause() : audio.play();
   const chosen = (value: string) => {
     const option = scopeOptions.find(candidate => playbackScopeKey(candidate.scope) === value);

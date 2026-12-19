@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
 import { normalizeError } from "../../api/client";
 import { useAppQuery, useOptionalQueryClient } from "../../query/client";
@@ -585,6 +586,19 @@ export function EdgeStatusCapsule({
         ? devicesQuery.data
         : null;
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [portalTarget, setPortalTarget] = useState<HTMLElement | null>(null);
+
+  useLayoutEffect(() => {
+    if (
+      typeof document !== "undefined" &&
+      typeof document.querySelector === "function" &&
+      typeof document.body?.appendChild === "function"
+    ) {
+      setPortalTarget(
+        (document.querySelector(".interview-app") as HTMLElement | null) ?? document.body,
+      );
+    }
+  }, []);
 
   const { refetch: refetchDevices } = devicesQuery;
   const refresh = useCallback(async () => {
@@ -665,19 +679,26 @@ export function EdgeStatusCapsule({
         </button>
       )}
 
-      <EdgePairingDrawer
-        open={drawerOpen}
-        onClose={() => setDrawerOpen(false)}
-        isDemo={isDemo}
-        devices={state?.items ?? []}
-        onRefreshDevices={() => void refresh()}
-      />
+      {(() => {
+        const overlays = (
+          <>
+            <EdgePairingDrawer
+              open={drawerOpen}
+              onClose={() => setDrawerOpen(false)}
+              isDemo={isDemo}
+              devices={state?.items ?? []}
+              onRefreshDevices={() => void refresh()}
+            />
 
-      <CrossDeviceAskCard
-        isDemo={isDemo}
-        enabled={activeDevices.length > 0 || initialApprovals !== undefined}
-        initialApprovals={initialApprovals}
-      />
+            <CrossDeviceAskCard
+              isDemo={isDemo}
+              enabled={activeDevices.length > 0 || initialApprovals !== undefined}
+              initialApprovals={initialApprovals}
+            />
+          </>
+        );
+        return portalTarget ? createPortal(overlays, portalTarget) : overlays;
+      })()}
     </>
   );
 }

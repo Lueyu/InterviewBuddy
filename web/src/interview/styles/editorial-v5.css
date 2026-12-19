@@ -8,7 +8,8 @@
 /* 100% Opaque Overlay Guarantee Across All Drawers, Popovers & Modals */
 .interview-app .cp-tc-drawer,
 .interview-app .cp-skill-popover,
-.interview-app .cp-add-ctx-popover,
+.interview-app .cp-add-context-popover,
+.interview-app .cp-model-picker-menu,
 .interview-app .ia-inspector,
 .interview-app .ib-v5-opaque-modal,
 .interview-app .ib-v5-opaque-drawer {

@@ -571,7 +571,7 @@
 .cp-tc-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 60;
+  z-index: 110;
   background: rgba(10, 10, 16, 0.48);
   backdrop-filter: blur(4px);
   display: flex;

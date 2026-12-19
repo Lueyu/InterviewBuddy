@@ -940,7 +940,9 @@ function Conversation({
     });
   });
 
-  const lastReplyText = messages[messages.length - 1]?.content;
+  const latestMsg = messages[messages.length - 1];
+  const lastReplyText = latestMsg?.content;
+  const lastTimelineTick = `${latestMsg?.process_timeline?.length ?? 0}:${latestMsg?.trace?.reasoning?.length ?? 0}:${latestMsg?.trace?.stage ?? ""}`;
   useEffect(() => {
     const element = scroll.current;
     if (!element) return;
@@ -954,6 +956,7 @@ function Conversation({
     isMinimalEmpty,
     messages.length,
     lastReplyText,
+    lastTimelineTick,
     visiblePanel?.intent,
     visiblePanel?.focus,
     run?.revision,
@@ -1746,6 +1749,13 @@ function Conversation({
                           </button>
                         )
                       )}
+                      {isMobileViewport && (
+                        <ChatHeroStudyCapsule
+                          heroCurriculum={heroCurriculum}
+                          heroProgress={heroProgress}
+                          english={english}
+                        />
+                      )}
                     </section>
                   );
                 })()}
@@ -2002,156 +2012,162 @@ function Conversation({
             </div>
           </div>
 
-          {pendingStudyQuote ? (
-            <div className="cp-study-quote-chip" data-testid="study-composer-quote-chip">
-              <div className="cp-study-quote-chip-main">
-                <span className="cp-study-quote-chip-tag">
-                  {pendingStudyQuote.action === "explain_with_live_source"
-                    ? label("本机源码联动", "Live Source")
-                    : pendingStudyQuote.action === "ask_diagram_node"
-                      ? label("架构图节点", "Diagram Node")
-                      : label("教材摘录", "Excerpt")}
-                </span>
-                <span className="cp-study-quote-chip-text" title={pendingStudyQuote.quotedText}>
-                  {pendingStudyQuote.codeRef?.path
-                    ? `${pendingStudyQuote.codeRef.path}${pendingStudyQuote.codeRef.symbol ? ` · ${pendingStudyQuote.codeRef.symbol}` : ""} — `
-                    : ""}
-                  {pendingStudyQuote.quotedText}
-                </span>
+          {(() => {
+            const pendingStudyQuoteChip = pendingStudyQuote ? (
+              <div className="cp-study-quote-chip" data-testid="study-composer-quote-chip">
+                <div className="cp-study-quote-chip-main">
+                  <span className="cp-study-quote-chip-tag">
+                    {pendingStudyQuote.action === "explain_with_live_source"
+                      ? label("本机源码联动", "Live Source")
+                      : pendingStudyQuote.action === "ask_diagram_node"
+                        ? label("架构图节点", "Diagram Node")
+                        : label("教材摘录", "Excerpt")}
+                  </span>
+                  <span className="cp-study-quote-chip-text" title={pendingStudyQuote.quotedText}>
+                    {pendingStudyQuote.codeRef?.path
+                      ? `${pendingStudyQuote.codeRef.path}${pendingStudyQuote.codeRef.symbol ? ` · ${pendingStudyQuote.codeRef.symbol}` : ""} — `
+                      : ""}
+                    {pendingStudyQuote.quotedText}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  className="cp-study-quote-chip-clear"
+                  data-testid="study-composer-quote-clear"
+                  aria-label={label("移除摘录引用", "Remove excerpt")}
+                  onClick={() => setPendingStudyQuote(null)}
+                >
+                  <KitIcon name="close" size={14} />
+                </button>
               </div>
-              <button
-                type="button"
-                className="cp-study-quote-chip-clear"
-                data-testid="study-composer-quote-clear"
-                aria-label={label("移除摘录引用", "Remove excerpt")}
-                onClick={() => setPendingStudyQuote(null)}
-              >
-                <KitIcon name="close" size={14} />
-              </button>
-            </div>
-          ) : null}
-          {session?.active_mode === "voice_mock" ? (
-            <button
-              className="cp-voice-pod-launch-btn"
-              type="button"
-              onClick={openVoicePractice}
-            >
-              {label("继续口述练习 · 可打字回答", "Resume practice · voice or text")}
-            </button>
-          ) : (
-            <Composer
-              key={sessionId ?? "new"}
-              input={input}
-              put={put}
-              role={selectedRole}
-              selectRole={showRole}
-              palette={palette}
-              togglePalette={(visible) => {
-                setPalette(visible);
-                if (!visible) removeQuery("palette");
-              }}
-              start={(id) => void start(id)}
-              open={open}
-              disabled={busy || unavailable || folderAuthorizing}
-              submitting={uploadingImport || busy}
-              running={!!generating}
-              status={
-                uploadingImport
-                  ? label("正在上传附件…", "Uploading attachments…")
-                  : busy
-                    ? t("interview.saving")
-                    : undefined
-              }
-              send={() => void send()}
-              attachments={pendingFiles}
-              onAddFiles={handleAddFiles}
-              onRemoveFile={handleRemoveFile}
-              fileInputRef={composerFileInputRef}
-              activeSkill={activeSkill}
-              activeSkills={activeSkills}
-              availableSkills={availableSkills}
-              skillParamsById={skillParamsById}
-              onSelectSkill={(skill) => handleSelectSkill(skill)}
-              onRemoveSkill={handleRemoveSkill}
-              onClearSkill={handleClearSkill}
-              onChangeSkillParam={handleChangeSkillParam}
-              authorizedFolder={authorizedFolder}
-              onAuthorizeFolder={handleAuthorizeFolder}
-              onRevokeFolder={handleRevokeFolder}
-              folderAuthorizing={folderAuthorizing}
-              contextAttachments={contextAttachments}
-              onAddContext={handleAddContext}
-              onRemoveContext={handleRemoveContext}
-              onTogglePinContext={handleTogglePinContext}
-              selectedModel={selectedModel}
-              onSelectModel={(model) => setModelChoice({ history: sessionModelId, model })}
-              sessionId={sessionId}
-              sessionModelId={sessionModelId ?? null}
-              thinkingMode={thinkingMode}
-              onChangeThinkingMode={handleChangeThinkingMode}
-              interrupt={() => {
-                if (generating) void changeReply(generating, "interrupt");
-              }}
-              mode={composerMode}
-              onModeChange={handleModeChange}
-              pressure={pressure}
-              inspectorOpen={inspectorOpen}
-              inspectorTab={inspectorTab}
-              examActive={visiblePanel?.intent === "exam"}
-              onToggleExam={() => {
-                if (visiblePanel?.intent === "exam") setPanel(undefined);
-                else open("exam");
-              }}
-              onStartMock={() => handleModeChange("mock")}
-              placeholderOverride={
-                hasActiveExamTask
-                  ? label(
-                      "组卷正在后台流式生成，你随时可以继续发消息聊其他问题…",
-                      "Exam is streaming in the background — feel free to keep asking questions…",
-                    )
-                  : activeExamFocus
+            ) : null;
+            return session?.active_mode === "voice_mock" ? (
+              <>
+                {pendingStudyQuoteChip}
+                <button
+                  className="cp-voice-pod-launch-btn"
+                  type="button"
+                  onClick={openVoicePractice}
+                >
+                  {label("继续口述练习 · 可打字回答", "Resume practice · voice or text")}
+                </button>
+              </>
+            ) : (
+              <Composer
+                key={sessionId ?? "new"}
+                input={input}
+                put={put}
+                role={selectedRole}
+                selectRole={showRole}
+                palette={palette}
+                togglePalette={(visible) => {
+                  setPalette(visible);
+                  if (!visible) removeQuery("palette");
+                }}
+                start={(id) => void start(id)}
+                open={open}
+                disabled={busy || unavailable || folderAuthorizing}
+                submitting={uploadingImport || busy}
+                running={!!generating}
+                status={
+                  uploadingImport
+                    ? label("正在上传附件…", "Uploading attachments…")
+                    : busy
+                      ? t("interview.saving")
+                      : undefined
+                }
+                send={() => void send()}
+                attachments={pendingFiles}
+                onAddFiles={handleAddFiles}
+                onRemoveFile={handleRemoveFile}
+                fileInputRef={composerFileInputRef}
+                activeSkill={activeSkill}
+                activeSkills={activeSkills}
+                availableSkills={availableSkills}
+                skillParamsById={skillParamsById}
+                onSelectSkill={(skill) => handleSelectSkill(skill)}
+                onRemoveSkill={handleRemoveSkill}
+                onClearSkill={handleClearSkill}
+                onChangeSkillParam={handleChangeSkillParam}
+                authorizedFolder={authorizedFolder}
+                onAuthorizeFolder={handleAuthorizeFolder}
+                onRevokeFolder={handleRevokeFolder}
+                folderAuthorizing={folderAuthorizing}
+                contextAttachments={contextAttachments}
+                onAddContext={handleAddContext}
+                onRemoveContext={handleRemoveContext}
+                onTogglePinContext={handleTogglePinContext}
+                selectedModel={selectedModel}
+                onSelectModel={(model) => setModelChoice({ history: sessionModelId, model })}
+                sessionId={sessionId}
+                sessionModelId={sessionModelId ?? null}
+                thinkingMode={thinkingMode}
+                onChangeThinkingMode={handleChangeThinkingMode}
+                interrupt={() => {
+                  if (generating) void changeReply(generating, "interrupt");
+                }}
+                mode={composerMode}
+                onModeChange={handleModeChange}
+                pressure={pressure}
+                inspectorOpen={inspectorOpen}
+                inspectorTab={inspectorTab}
+                examActive={visiblePanel?.intent === "exam"}
+                onToggleExam={() => {
+                  if (visiblePanel?.intent === "exam") setPanel(undefined);
+                  else open("exam");
+                }}
+                onStartMock={() => handleModeChange("mock")}
+                placeholderOverride={
+                  hasActiveExamTask
                     ? label(
-                        activeExamFocus.orderNo
-                          ? `针对第 ${activeExamFocus.orderNo} 题继续追问，或使用语音…`
-                          : `直接问整场考试的复盘问题，或点选任意题目精讲…`,
-                        activeExamFocus.orderNo
-                          ? `Ask follow-ups on question ${activeExamFocus.orderNo}, or use voice…`
-                          : `Ask about this exam, or choose any question…`,
+                        "组卷正在后台流式生成，你随时可以继续发消息聊其他问题…",
+                        "Exam is streaming in the background — feel free to keep asking questions…",
                       )
+                    : activeExamFocus
+                      ? label(
+                          activeExamFocus.orderNo
+                            ? `针对第 ${activeExamFocus.orderNo} 题继续追问，或使用语音…`
+                            : `直接问整场考试的复盘问题，或点选任意题目精讲…`,
+                          activeExamFocus.orderNo
+                            ? `Ask follow-ups on question ${activeExamFocus.orderNo}, or use voice…`
+                            : `Ask about this exam, or choose any question…`,
+                        )
+                      : undefined
+                }
+                activeExamFocus={activeExamFocus}
+                onReturnToExamReport={
+                  isSplitExamOpen && activeReportId ? () => setMobileSplitTab("report") : undefined
+                }
+                onClearExamFocus={activeExamFocus ? () => clearExamFocus() : undefined}
+                mockMode={
+                  isMockAnswerActive && run
+                    ? {
+                        active: true,
+                        stageIndex: mockStageIndex,
+                        totalStages: run.steps.length || 6,
+                        stageName: mockStageName,
+                        draftSaved: Boolean(input.trim()),
+                        submitLabel: mockCanReanswerSameStage
+                          ? label("补充回答", "Submit follow-up")
+                          : label("提交回答", "Submit answer"),
+                      }
                     : undefined
-              }
-              activeExamFocus={activeExamFocus}
-              onReturnToExamReport={
-                isSplitExamOpen && activeReportId ? () => setMobileSplitTab("report") : undefined
-              }
-              onClearExamFocus={activeExamFocus ? () => clearExamFocus() : undefined}
-              mockMode={
-                isMockAnswerActive && run
-                  ? {
-                      active: true,
-                      stageIndex: mockStageIndex,
-                      totalStages: run.steps.length || 6,
-                      stageName: mockStageName,
-                      draftSaved: Boolean(input.trim()),
-                      submitLabel: mockCanReanswerSameStage
-                        ? label("补充回答", "Submit follow-up")
-                        : label("提交回答", "Submit answer"),
-                    }
-                  : undefined
-              }
-              showPaperSwallow={isMinimalEmpty}
-              textareaRef={composerTextareaRef}
-            />
-          )}
-          {isMinimalEmpty && (
+                }
+                hasPendingQuote={Boolean(pendingStudyQuote)}
+                topSlot={pendingStudyQuoteChip}
+                showPaperSwallow={isMinimalEmpty}
+                textareaRef={composerTextareaRef}
+              />
+            );
+          })()}
+          {isMinimalEmpty && !isMobileViewport && (
             <div className="cp-hero-below-stack">
               <ChatHeroStudyCapsule
                 heroCurriculum={heroCurriculum}
                 heroProgress={heroProgress}
                 english={english}
               />
-              {!isMobileViewport &&
-                (() => {
+              {(() => {
                   const grillSkill =
                     availableSkills.find((sk) => sk.id === "grill") ??
                     FEATURED_EMPTY_SKILLS.find((sk) => sk.id === "grill");

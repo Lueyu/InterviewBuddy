@@ -631,22 +631,13 @@ export function TwinMemoryTab({
             <div className="ib-v5-section-sub">
               {isEn ? "Internal Explain Style (Editable)" : "对内讲解风格（可编辑）"}
             </div>
-            {isStrictMobile ? (
-              <input
-                type="text"
-                className="ib-v5-plugin-scope-input"
-                aria-label={isEn ? "Internal explain style" : "对内讲解风格"}
-                value={explainDraft}
-                onChange={(e) => onExplainDraftChange(e.target.value)}
-              />
-            ) : (
-              <textarea
-                value={explainDraft}
-                onChange={(e) => onExplainDraftChange(e.target.value)}
-                rows={3}
-                className="cp-exam-textarea"
-              />
-            )}
+            <textarea
+              value={explainDraft}
+              onChange={(e) => onExplainDraftChange(e.target.value)}
+              rows={isStrictMobile ? 4 : 3}
+              className="cp-exam-textarea"
+              aria-label={isEn ? "Internal explain style" : "对内讲解风格"}
+            />
             <div className="ib-v5-hub-toolbar">
               <button
                 type="button"

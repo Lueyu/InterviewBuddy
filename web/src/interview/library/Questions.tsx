@@ -497,9 +497,6 @@ export default function Questions({ initialTab = "bank" }: { initialTab?: Questi
           />
           {isMobile ? (
             <>
-              <ButtonLink to={examLink(topic)} primary>
-                抽题考试
-              </ButtonLink>
               <div className="cp-m-q-scope-pills" role="group" aria-label="题目范围">
                 {(
                   [
