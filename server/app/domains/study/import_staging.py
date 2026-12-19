@@ -29,7 +29,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.harness.context.untrusted_envelope import source_review
-from app.ai.llm.adapter import get_llm_config, model_supports_vision
+from app.ai.llm.adapter import get_workspace_llm_config, model_supports_vision
 from app.ai.llm.billing import BillingScope
 from app.ai.llm.model_registry import get_llm_registry, resolve_effective_llm_config
 from app.domains.bank.import_helpers import normalized_title
@@ -160,7 +160,7 @@ async def _resolve_import_llm_cfg(
     except Exception:
         pass
     try:
-        env_cfg = await get_llm_config()
+        env_cfg = await get_workspace_llm_config(ws.id, is_owner=is_owner, session=session)
         if prefer_vision and _is_callable_cfg(env_cfg) and model_supports_vision(env_cfg):
             return env_cfg
         if _is_callable_cfg(resolved_fast):

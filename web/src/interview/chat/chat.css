@@ -374,14 +374,9 @@
 }
 
 .ia-chat-prose > pre,
-.ia-chat-prose pre:not(.study-code pre),
-.ia-chat-prose .study-table-scroll {
+.ia-chat-prose pre:not(.study-code pre) {
   overflow: auto;
   max-width: 100%;
-}
-
-.ia-chat-prose > pre,
-.ia-chat-prose pre:not(.study-code pre) {
   background: var(--cp-bg-code);
   color: var(--cp-text-code);
   padding: 10px 12px;
@@ -389,14 +384,31 @@
   border-radius: var(--cp-radius-sm);
 }
 
-.ia-chat-prose table {
+.ia-chat-prose .study-table-scroll {
+  overflow-x: auto;
+  max-width: 100%;
+  -webkit-overflow-scrolling: touch;
+}
+
+.ia-chat-prose table:not(.cp-prose-table) {
   border-collapse: collapse;
   width: 100%;
 }
 
-.ia-chat-prose :is(td, th) {
+.ia-chat-prose .study-table-scroll table {
+  width: max-content;
+  min-width: 100%;
+}
+
+.ia-chat-prose table:not(.cp-prose-table) :is(td, th) {
   padding: 6px 8px;
   border: 1px solid var(--chat-line);
+}
+
+.ia-chat-prose .study-table-scroll :is(td, th) {
+  min-width: 96px;
+  max-width: 260px;
+  overflow-wrap: break-word;
 }
 
 .ia-chat-stream,
@@ -3467,6 +3479,7 @@
 .cp-mem-pill-item {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
   padding: 7px 10px;
   border-radius: var(--cp-radius-sm);
@@ -4124,6 +4137,7 @@
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 10px;
   padding: 10px 12px;
   border-radius: var(--cp-radius-md);
@@ -5055,6 +5069,34 @@
   font-size: 11.5px;
   white-space: nowrap;
   box-shadow: var(--cp-shadow-popover);
+}
+
+@media (max-width: 768px), (pointer: coarse) and (max-width: 1120px) and (max-height: 500px) {
+  .ia-chat button.ia-inspector-close,
+  .ia-inspector-head button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .ia-inspector-head-row {
+    flex-wrap: wrap;
+  }
+  .cp-mem-pill-undo,
+  .cp-mem-pill-link,
+  .cp-commit-row button {
+    min-height: 40px;
+    display: inline-flex;
+    align-items: center;
+  }
+  .cp-model-vision-warn {
+    position: fixed;
+    left: 12px;
+    right: 12px;
+    bottom: calc(var(--ia-mobile-nav-height, 64px) + 74px);
+    z-index: 95;
+    white-space: normal;
+    justify-content: center;
+    text-align: center;
+  }
 }
 
 .ia-chat button.cp-model-picker-btn {

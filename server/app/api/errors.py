@@ -78,6 +78,7 @@ def error_payload(
         code = "INTERNAL_ERROR"
         structured_code = "INTERNAL_ERROR"
         message = "Internal server error. Please try again later." if english else "服务暂时出错，请稍后重试。"
+        detail = {"code": "INTERNAL_ERROR", "message": message}
     elif status == 422 and isinstance(detail, list):
         summary, fields = summarize_validation_errors(detail, english=english)
         message = summary

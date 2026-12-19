@@ -1,31 +1,31 @@
-"""Per-turn tail Auto-Recall retrieving memories, 1-hop KnowledgeLinks, and mid-session deltas."""
+"""Per-turn tail Auto-Recall retrieving memories, 1-hop KnowledgeLinks, and mid-session deltas (Zero-ORM)."""
 from __future__ import annotations
 
-from dataclasses import dataclass, field
-from datetime import datetime
+import math
 import re
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from typing import Any
 
-from sqlalchemy import and_, desc, or_, select
-from sqlalchemy.ext.asyncio import AsyncSession
-
 from app.ai.harness.context.token_counter import DEFAULT_TOKEN_COUNTER
-from app.models import (
-    Exam,
-    ExamAnswer,
-    ExamQuestion,
-    KnowledgeDocument,
-    KnowledgeLink,
-    MemoryItem,
-    Project,
-    ProjectCard,
-    Question,
-    Skill,
-    StudyNote,
+from app.ai.harness.contracts.ports import AutoRecallStorePort
+from app.ai.memory.recall_gate import (
+    MEMORY_MAX_PER_SESSION,
+    MEMORY_RECALL_MIN_SCORE,
+    MEMORY_RECALL_SECONDARY_MIN_SCORE,
+    memory_session_group_key,
 )
 
 _LATIN_RE = re.compile(r"[A-Za-z][A-Za-z0-9_.-]{1,32}")
 _CJK_RE = re.compile(r"[\u4e00-\u9fff]{2,8}")
+_TIER_CORE = "core"
+_SEMANTIC_RECALL_CUTOFF = MEMORY_RECALL_MIN_SCORE
+_SEMANTIC_SECONDARY_CUTOFF = MEMORY_RECALL_SECONDARY_MIN_SCORE
+
+
+def _as_utc(value: datetime) -> datetime:
+    """Normalize naive datetimes to UTC so aware/naive comparisons never raise TypeError."""
+    return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
 
 
 def _query_tokens(query: str) -> list[str]:
@@ -98,9 +98,9 @@ def _render_recall_directive(
                 lines.append(f"- [{m['provenance']}] ({m['mtype']}) {m['content']}")
         if links:
             lines.append(hdr_l)
-            for l in links:
+            for lnk in links:
                 lines.append(
-                    f"- [{l['relation']} | {l['provenance']}] {l['entity_kind']}:{l['entity_id']} {l['summary']}"
+                    f"- [{lnk['relation']} | {lnk['provenance']}] {lnk['entity_kind']}:{lnk['entity_id']} {lnk['summary']}"
                 )
         if deltas:
             lines.append(hdr_d)
@@ -142,125 +142,8 @@ def _render_recall_directive(
     return text, tokens
 
 
-async def _expand_one_hop_orm(
-    session: AsyncSession,
-    workspace_id: int,
-    memory_ids: list[int],
-    *,
-    limit: int = 4,
-) -> list[dict[str, Any]]:
-    if not memory_ids:
-        return []
-    str_ids = [str(mid) for mid in memory_ids]
-    links = (
-        await session.scalars(
-            select(KnowledgeLink)
-            .where(
-                KnowledgeLink.workspace_id == workspace_id,
-                or_(
-                    and_(KnowledgeLink.src_kind == "memory", KnowledgeLink.src_id.in_(str_ids)),
-                    and_(KnowledgeLink.dst_kind == "memory", KnowledgeLink.dst_id.in_(str_ids)),
-                ),
-            )
-            .order_by(KnowledgeLink.confidence.desc(), KnowledgeLink.id.desc())
-            .limit(limit * 2)
-        )
-    ).all()
-    if not links:
-        return []
-
-    out: list[dict[str, Any]] = []
-    seen: set[tuple[str, str, str]] = set()
-    hydrate: dict[str, list[int]] = {}
-    for link in links:
-        if link.src_kind == "memory" and link.src_id in str_ids:
-            t_kind, t_id, direction = link.dst_kind, link.dst_id, "out"
-        else:
-            t_kind, t_id, direction = link.src_kind, link.src_id, "in"
-        key = (t_kind, t_id, link.relation)
-        if key in seen:
-            continue
-        seen.add(key)
-        if t_id.isdigit():
-            hydrate.setdefault(t_kind, []).append(int(t_id))
-        out.append(
-            {
-                "entity_kind": t_kind,
-                "entity_id": t_id,
-                "relation": link.relation,
-                "direction": direction,
-                "provenance": link.provenance,
-                "confidence": float(link.confidence or 1.0),
-                "summary": str((link.meta or {}).get("summary") or ""),
-            }
-        )
-        if len(out) >= limit:
-            break
-
-    summaries: dict[tuple[str, str], str] = {}
-    if ids := hydrate.get("question"):
-        for qid, title in (
-            await session.execute(
-                select(Question.id, Question.title).where(
-                    or_(Question.workspace_id == workspace_id, Question.workspace_id.is_(None)),
-                    Question.id.in_(ids),
-                )
-            )
-        ).all():
-            summaries[("question", str(qid))] = str(title or "")[:180]
-    if ids := hydrate.get("project"):
-        for pid, name in (
-            await session.execute(select(Project.id, Project.name).where(Project.workspace_id == workspace_id, Project.id.in_(ids)))
-        ).all():
-            summaries[("project", str(pid))] = str(name or "")
-    if ids := hydrate.get("project_card"):
-        for cid, repo, psum in (
-            await session.execute(
-                select(ProjectCard.id, ProjectCard.repo_name, ProjectCard.summary).where(
-                    ProjectCard.workspace_id == workspace_id, ProjectCard.id.in_(ids)
-                )
-            )
-        ).all():
-            summaries[("project_card", str(cid))] = f"{repo}: {str(psum or '')[:160]}"
-    if ids := hydrate.get("memory"):
-        for m in (
-            await session.scalars(
-                select(MemoryItem).where(
-                    MemoryItem.workspace_id == workspace_id,
-                    MemoryItem.id.in_(ids),
-                    MemoryItem.status == MemoryItem.STATUS_ACTIVE,
-                )
-            )
-        ).all():
-            summaries[("memory", str(m.id))] = str(m.content or "")[:180]
-    if ids := hydrate.get("study_note"):
-        for nid, title in (
-            await session.execute(select(StudyNote.id, StudyNote.title).where(StudyNote.workspace_id == workspace_id, StudyNote.id.in_(ids)))
-        ).all():
-            summaries[("study_note", str(nid))] = str(title or "")[:160]
-    if ids := hydrate.get("knowledge_doc"):
-        for did, title in (
-            await session.execute(
-                select(KnowledgeDocument.id, KnowledgeDocument.title).where(
-                    or_(KnowledgeDocument.workspace_id == workspace_id, KnowledgeDocument.workspace_id.is_(None)),
-                    KnowledgeDocument.id.in_(ids),
-                )
-            )
-        ).all():
-            summaries[("knowledge_doc", str(did))] = str(title or "")[:160]
-    if ids := hydrate.get("skill"):
-        for sid, name in (await session.execute(select(Skill.id, Skill.name).where(Skill.id.in_(ids)))).all():
-            summaries[("skill", str(sid))] = str(name or "")
-
-    for item in out:
-        text = summaries.get((item["entity_kind"], item["entity_id"]))
-        if text:
-            item["summary"] = text
-    return out
-
-
 async def build_turn_auto_recall(
-    session: AsyncSession,
+    store: AutoRecallStorePort,
     workspace_id: int,
     query: str,
     *,
@@ -269,94 +152,106 @@ async def build_turn_auto_recall(
     max_tokens: int = 600,
     language: str = "zh-CN",
 ) -> AutoRecallResult:
-    """Retrieve 3-5 relevant memories, 1-hop KnowledgeLinks, and mid-session deltas for tail directives."""
+    """Retrieve 3-5 relevant memories, 1-hop KnowledgeLinks, and mid-session deltas via `AutoRecallStorePort`."""
     tokens = _query_tokens(query)
-    active_mems = (
-        await session.scalars(
-            select(MemoryItem)
-            .where(
-                MemoryItem.workspace_id == workspace_id,
-                MemoryItem.status == MemoryItem.STATUS_ACTIVE,
-                MemoryItem.slot_key.is_distinct_from("twin:friction_signals"),
-            )
-            .order_by(desc(MemoryItem.importance), desc(MemoryItem.updated_at), desc(MemoryItem.id))
-            .limit(80)
-        )
-    ).all()
+    since_utc = _as_utc(session_created_at) if session_created_at is not None else None
+    active_mems = await store.load_active_memories(workspace_id, query=query, limit=80)
 
-    scored: list[tuple[float, float, MemoryItem]] = []
+    sem_values: list[float] = []
+    for mem in active_mems:
+        if str(mem.get("mtype") or "") in ("Identity", "StandingRule"):
+            continue
+        raw_s = mem.get("semantic_score")
+        if isinstance(raw_s, (int, float)) and not isinstance(raw_s, bool) and math.isfinite(raw_s):
+            sem_values.append(float(raw_s))
+    top_sem_passed = bool(sem_values) and max(sem_values) >= _SEMANTIC_RECALL_CUTOFF
+
+    scored: list[tuple[bool, float, dict[str, Any]]] = []
     mid_session_updates: list[dict[str, Any]] = []
     for mem in active_mems:
-        meta = mem.meta if isinstance(mem.meta, dict) else {}
-        prov = str(meta.get("provenance") or mem.source or "memory")
-        mem_ts = mem.updated_at or mem.created_at
-        if session_created_at is not None and mem_ts is not None and mem_ts >= session_created_at:
+        meta = mem.get("meta") if isinstance(mem.get("meta"), dict) else {}
+        source = str(mem.get("source") or "")
+        prov = str(meta.get("provenance") or source or "memory")
+        mem_ts = mem.get("updated_at") or mem.get("created_at")
+        if since_utc is not None and isinstance(mem_ts, datetime) and _as_utc(mem_ts) >= since_utc:
             if (
                 meta.get("corrected")
-                or mem.source in ("user_statement", "voice_mock_report")
-                or mem.supersedes_id is not None
-                or (mem.tier == MemoryItem.TIER_CORE and mem.source in ("AI_AUTO", "USER", "CHAT_AUTO"))
+                or source in ("user_statement", "voice_mock_report")
+                or mem.get("supersedes_id") is not None
+                or (str(mem.get("tier") or "") == _TIER_CORE and source in ("AI_AUTO", "USER", "CHAT_AUTO"))
             ):
                 mid_session_updates.append(
                     {
-                        "id": mem.id,
-                        "kind": "voice_mock_sync" if mem.source == "voice_mock_report" else "memory_update",
+                        "id": mem.get("id"),
+                        "kind": "voice_mock_sync" if source == "voice_mock_report" else "memory_update",
                         "provenance": prov,
-                        "content": str(mem.content or "")[:200],
+                        "content": str(mem.get("content") or "")[:200],
                     }
                 )
-        lex = _score_text(str(mem.content or ""), tokens)
-        imp = float(mem.importance or 0.7)
+        lex = _score_text(str(mem.get("content") or ""), tokens)
+        imp = float(mem.get("importance") or 0.7)
         bonus = 0.15 if prov == "user_statement" else (0.12 if prov == "voice_mock_report" else 0.0)
-        scored.append((lex, lex * 2.0 + imp * 0.4 + bonus, mem))
+        raw_sem = mem.get("semantic_score")
+        sem = (
+            float(raw_sem)
+            if isinstance(raw_sem, (int, float)) and not isinstance(raw_sem, bool) and math.isfinite(raw_sem)
+            else None
+        )
+        if sem is not None:
+            combined = max(sem, lex * 1.6 + imp * 0.25) + bonus
+            eff_sem_cut = _SEMANTIC_SECONDARY_CUTOFF if top_sem_passed else _SEMANTIC_RECALL_CUTOFF
+            matched = (lex > 0.0) or (sem >= eff_sem_cut)
+        else:
+            combined = lex * 2.0 + imp * 0.4 + bonus
+            matched = (lex > 0.0) and (combined > _SEMANTIC_RECALL_CUTOFF)
+        scored.append((matched, combined, mem))
 
-    scored.sort(key=lambda pair: (pair[1], pair[2].id), reverse=True)
+    scored.sort(key=lambda pair: (pair[1], int(pair[2].get("id") or 0)), reverse=True)
     top_n = max(1, min(int(limit_memories), 5))
-    selected_mems = (
-        [m for lex, score, m in scored if (lex > 0.0 and score > 0.35)][:top_n]
-        if tokens
-        else [m for _, _, m in scored[: min(top_n, 3)]]
-    )
+    candidates = [m for matched, _, m in scored if matched] if tokens else [m for _, _, m in scored[: min(top_n, 3)]]
+    selected_mems: list[dict[str, Any]] = []
+    overflow_mems: list[dict[str, Any]] = []
+    sess_counts: dict[str, int] = {}
+    for m in candidates:
+        skey = memory_session_group_key(m)
+        if skey and sess_counts.get(skey, 0) >= MEMORY_MAX_PER_SESSION:
+            overflow_mems.append(m)
+            continue
+        selected_mems.append(m)
+        if skey:
+            sess_counts[skey] = sess_counts.get(skey, 0) + 1
+        if len(selected_mems) >= top_n:
+            break
+    for m in overflow_mems:
+        if len(selected_mems) >= top_n:
+            break
+        selected_mems.append(m)
 
     memories_out = [
         {
-            "id": m.id,
-            "mtype": m.mtype,
-            "content": str(m.content or "")[:220],
-            "provenance": str((m.meta or {}).get("provenance") or m.source or "memory"),
-            "source": m.source,
+            "id": m.get("id"),
+            "mtype": m.get("mtype"),
+            "content": str(m.get("content") or "")[:220],
+            "provenance": str(((m.get("meta") if isinstance(m.get("meta"), dict) else {}) or {}).get("provenance") or m.get("source") or "memory"),
+            "source": m.get("source"),
         }
         for m in selected_mems
     ]
 
-    linked_items = await _expand_one_hop_orm(session, workspace_id, [m.id for m in selected_mems], limit=4)
+    selected_ids = [int(m["id"]) for m in selected_mems if m.get("id") is not None]
+    linked_items = await store.expand_one_hop_links(workspace_id, selected_ids, limit=4)
 
-    # Also surface mid-session independent exam misses occurring since session_created_at
-    if session_created_at is not None:
-        miss_rows = (
-            await session.execute(
-                select(Exam.interview_config, Question.title, ExamAnswer.verdict)
-                .join(ExamQuestion, ExamQuestion.exam_id == Exam.id)
-                .join(ExamAnswer, ExamAnswer.exam_question_id == ExamQuestion.id)
-                .join(Question, Question.id == ExamQuestion.question_id)
-                .where(
-                    Exam.workspace_id == workspace_id,
-                    ExamAnswer.verdict.in_(("WRONG", "PARTIAL")),
-                    ExamAnswer.updated_at >= session_created_at,
-                )
-                .order_by(desc(ExamAnswer.updated_at))
-                .limit(3)
-            )
-        ).all()
+    if since_utc is not None:
+        miss_rows = await store.load_recent_exam_misses(workspace_id, since=since_utc, limit=3)
         miss_prefix = _RECALL_COPY["en" if language == "en" else "zh-CN"][3]
-        for cfg, title, verdict in miss_rows:
-            if isinstance(cfg, dict) and (cfg.get("assistance") == "ASSISTED" or cfg.get("assisted")):
-                continue
+        for miss in miss_rows:
+            title = str(miss.get("title") or "")[:120]
+            verdict = str(miss.get("verdict") or "")
             mid_session_updates.append(
                 {
                     "kind": "exam_miss",
                     "provenance": "independent_exam",
-                    "content": f"{miss_prefix}({verdict})：{str(title or '')[:120]}" if language != "en" else f"{miss_prefix} ({verdict}): {str(title or '')[:120]}",
+                    "content": f"{miss_prefix}({verdict})：{title}" if language != "en" else f"{miss_prefix} ({verdict}): {title}",
                 }
             )
 

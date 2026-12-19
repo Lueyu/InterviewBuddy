@@ -7,6 +7,7 @@ import type {
   StudyMasteryVerdict,
 } from "../../api/curriculum";
 import { Icon } from "../kit/Icon";
+import { useIsMobile } from "../mobile/useMobileViewport";
 
 export type SrsFilterScope = "lesson" | "due" | "weak";
 
@@ -209,12 +210,19 @@ export function StudySrsPanel({
   onSelectCardLesson,
 }: StudySrsPanelProps) {
   const copy = (zh: string, en: string) => (english ? en : zh);
+  const isMobile = useIsMobile();
   const [scope, setScope] = useState<SrsFilterScope>(initialFilter);
 
   const gateActiveHere = Boolean(masteryGate?.active && masteryGate.note_id === note.id);
   const gateActiveElsewhere = Boolean(masteryGate?.active && masteryGate.note_id !== note.id);
   const lastVerdictForNote =
-    !gateActiveHere && masteryGate?.note_id === note.id && masteryGate?.last_verdict
+    !gateActiveHere &&
+    masteryGate?.note_id === note.id &&
+    masteryGate?.status !== "aborted" &&
+    masteryGate?.last_verdict &&
+    ((Boolean(masteryGate.run_id) && masteryGate.last_verdict.run_id === masteryGate.run_id) ||
+      masteryGate.status === "completed" ||
+      masteryGate.status === "degraded_no_llm")
       ? masteryGate.last_verdict
       : null;
 
@@ -247,10 +255,15 @@ export function StudySrsPanel({
                       `检测到中途偷看讲义，本轮终评将封顶 ${masteryGate.missing_dimension_score_cap} 分判重来。`,
                       `Peek recorded — this round will cap at ${masteryGate.missing_dimension_score_cap} (Again).`,
                     )
-                  : copy(
-                      `请在左侧对话区文字或语音口述回答；缺任一必填维度将封顶 ${masteryGate.missing_dimension_score_cap} 分判重来。`,
-                      `Answer in chat by text or voice. Missing any required dimension caps score at ${masteryGate.missing_dimension_score_cap}.`,
-                    )}
+                  : isMobile
+                    ? copy(
+                        `请切换到「AI 精讲对话」文字或语音口述回答；缺任一必填维度将封顶 ${masteryGate.missing_dimension_score_cap} 分判重来。`,
+                        `Switch to AI Tutor Chat to answer by text or voice. Missing any required dimension caps score at ${masteryGate.missing_dimension_score_cap}.`,
+                      )
+                    : copy(
+                        `请在左侧对话区文字或语音口述回答；缺任一必填维度将封顶 ${masteryGate.missing_dimension_score_cap} 分判重来。`,
+                        `Answer in chat by text or voice. Missing any required dimension caps score at ${masteryGate.missing_dimension_score_cap}.`,
+                      )}
               </p>
             </div>
             <div className="cp-study-gate-head-actions">

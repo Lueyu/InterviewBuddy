@@ -24,7 +24,7 @@ import AccountSecuritySection, {
 import { DevicesPanel } from "./settings/DevicesPanel";
 import ModelsRegistryPanel from "./settings/ModelsRegistryPanel";
 import { StorageQuotaCard } from "./settings/StorageQuotaCard";
-import { ALLOWED_SETTINGS_TABS, type SettingsTabId } from "./routes";
+import { ALLOWED_SETTINGS_FOCUS, ALLOWED_SETTINGS_TABS, type SettingsFocusId, type SettingsTabId } from "./routes";
 
 export type { SettingsTabId } from "./routes";
 
@@ -509,19 +509,25 @@ export default function InterviewSettings() {
   const rawTab = resolveActiveTab(searchParams);
   const activeTab: SettingsTabId =
     rawTab === "diagnostics" && !canInspectDiagnostics ? "models" : rawTab;
+  const rawFocus = (searchParams.get("focus") ?? "").trim().toLowerCase();
+  const focusSection: SettingsFocusId | null = (ALLOWED_SETTINGS_FOCUS as readonly string[]).includes(rawFocus)
+    ? (rawFocus as SettingsFocusId)
+    : typeof window !== "undefined" && window.location?.hash === "#rag"
+      ? "rag"
+      : null;
   const highlightLlmTest =
-    searchParams.get("testLlm") === "1" || searchParams.get("focus") === "llm";
+    searchParams.get("testLlm") === "1" || focusSection === "llm";
   const voiceFocusRequested =
     searchParams.get("voice") === "1" ||
     searchParams.get("voice") === "true" ||
-    searchParams.get("focus") === "voice";
+    focusSection === "voice";
   const asrDefaultOpen =
     voiceFocusRequested ||
-    searchParams.get("focus") === "asr" ||
+    focusSection === "asr" ||
     (typeof window !== "undefined" && window.location?.hash === "#asr");
   const ttsDefaultOpen =
     voiceFocusRequested ||
-    searchParams.get("focus") === "tts" ||
+    focusSection === "tts" ||
     (typeof window !== "undefined" && window.location?.hash === "#tts");
 
   const navItems: ReadonlyArray<{
@@ -569,9 +575,11 @@ export default function InterviewSettings() {
           )}
         </p>
         <div className="ib-v5-pill-strip">
-          <Link to="/plugins" className="ia-secondary" data-testid="settings-plugins-link">
-            {label("能力包与设备 →", "Packs & devices →")}
-          </Link>
+          {!isMobile && (
+            <Link to="/plugins" className="ia-secondary" data-testid="settings-plugins-link">
+              {label("能力包与设备 →", "Packs & devices →")}
+            </Link>
+          )}
           <Link to="/twin" className="ia-secondary" data-testid="settings-twin-link">
             {label("备战档案与 JD →", "Profile & job fit →")}
           </Link>
@@ -621,6 +629,7 @@ export default function InterviewSettings() {
               highlightTest={highlightLlmTest}
               asrDefaultOpen={asrDefaultOpen}
               ttsDefaultOpen={ttsDefaultOpen}
+              focusSection={focusSection}
             />
           )}
 
@@ -703,7 +712,7 @@ export default function InterviewSettings() {
           {activeTab === "account" && (
             <div className="ia-settings-panel-stack">
               <StorageQuotaCard />
-              <AccountSecuritySection showOnboarding={false} />
+              <AccountSecuritySection showOnboarding={false} showSignOut={false} />
               <AccountForm label={label} />
             </div>
           )}

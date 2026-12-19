@@ -384,6 +384,14 @@
   font: inherit;
   font-size: 13px;
   outline: none;
+  box-shadow: none;
+}
+.ial-page .ial-search input:focus,
+.ial-page .ial-search input:focus-visible,
+.ial-page .ial-toolbar .ial-search input:focus,
+.ial-page .ial-toolbar .ial-search input:focus-visible {
+  outline: none;
+  box-shadow: none;
 }
 .ial-page .ial-form {
   display: grid;

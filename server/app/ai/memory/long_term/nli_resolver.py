@@ -1,9 +1,9 @@
 """PostgreSQL pgvector HNSW semantic recall + LLM NLI memory conflict evolution (Wave 6 · C8)."""
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
 import logging
 import re
+from collections.abc import Mapping, Sequence
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -168,17 +168,28 @@ async def find_similar_active_memories_pgvector(
         vec_lit = "[" + ",".join(f"{float(v):.6f}" for v in q_vec) + "]"
         try:
             async with session.begin_nested():
-                await session.execute(text("SET LOCAL hnsw.iterative_scan = 'relaxed_order'"))
+                try:
+                    async with session.begin_nested():
+                        await session.execute(text("SET LOCAL hnsw.iterative_scan = 'relaxed_order'"))
+                except Exception:
+                    pass
                 rows = (
                     await session.execute(
                         text(
                             f"SELECT id, 1.0 - (embedding_512 <=> CAST(:qvec AS {vec_type})) AS sim "
                             "FROM memory_items "
-                            "WHERE workspace_id = :ws AND id = ANY(:ids) AND embedding_512 IS NOT NULL "
+                            "WHERE workspace_id = :ws AND id = ANY(:ids) "
+                            "AND embedding_512 IS NOT NULL AND embedding_model = :embed_model "
                             f"ORDER BY embedding_512 <=> CAST(:qvec AS {vec_type}) "
                             "LIMIT :lim"
                         ),
-                        {"ws": workspace_id, "ids": active_ids, "qvec": vec_lit, "lim": int(limit)},
+                        {
+                            "ws": workspace_id,
+                            "ids": active_ids,
+                            "embed_model": embedder.model_id,
+                            "qvec": vec_lit,
+                            "lim": int(limit),
+                        },
                     )
                 ).all()
             if rows:
@@ -188,14 +199,32 @@ async def find_similar_active_memories_pgvector(
                     if int(mid) in row_by_id
                 ]
                 results.sort(key=lambda pair: (pair[1], pair[0].id or 0), reverse=True)
+                returned_ids = {r.id for r, _ in results}
+                unmigrated = [
+                    r
+                    for r in active_rows
+                    if r.id not in returned_ids and r.embedding_model != embedder.model_id
+                ]
+                if unmigrated:
+                    norm_cand = normalize_memory_text(clean_content)
+                    exact_unmigrated = [r for r in unmigrated if normalize_memory_text(r.content) == norm_cand]
+                    other_unmigrated = [r for r in unmigrated if r not in exact_unmigrated]
+                    for u in exact_unmigrated:
+                        if u.id not in returned_ids:
+                            results.append((u, 0.0))
+                            returned_ids.add(u.id)
+                    if len(results) < limit:
+                        for u in other_unmigrated[: max(0, limit - len(results))]:
+                            results.append((u, 0.0))
                 if isinstance(getattr(session, "info", None), dict):
                     session.info["last_memory_neighbor_trace"] = {
                         "backend": "pgvector_hnsw",
                         "vec_type": vec_type,
+                        "embedding_model": embedder.model_id,
                         "fallback_used": False,
-                        "rows_returned": len(results[:limit]),
+                        "rows_returned": len(results[: max(limit, len(results))]),
                     }
-                return results[:limit]
+                return results[: max(limit, len(exact_unmigrated) + limit)] if unmigrated else results[:limit]
             pgvector_attempted_error = "empty_pgvector_rows"
         except Exception as exc:
             pgvector_attempted_error = type(exc).__name__
@@ -203,15 +232,47 @@ async def find_similar_active_memories_pgvector(
                 "pgvector memory neighbor recall fell back to cosine (%s)", type(exc).__name__
             )
 
-    scored = [
-        (row, round(max(0.0, min(1.0, float(cosine_similarity(q_vec, row.embedding_json)))), 6))
-        for row in active_rows
-    ]
+    same_model_count = 0
+    scored: list[tuple[MemoryItem, float]] = []
+    for row in active_rows:
+        if (
+            row.embedding_model == embedder.model_id
+            and isinstance(row.embedding_json, list)
+            and len(row.embedding_json) == len(q_vec)
+        ):
+            same_model_count += 1
+            sim_val = round(max(0.0, min(1.0, float(cosine_similarity(q_vec, row.embedding_json)))), 6)
+        else:
+            sim_val = 0.0
+        scored.append((row, sim_val))
+
+    if same_model_count == 0:
+        from app.ai.rag.knowledge_indexer import extract_query_terms
+
+        q_terms = set(extract_query_terms(clean_content))
+        lex_scored = []
+        for row in active_rows:
+            r_terms = set(extract_query_terms(str(row.content or "")))
+            overlap = (len(q_terms & r_terms) / len(q_terms | r_terms)) if (q_terms and r_terms) else 0.0
+            lex_scored.append((row, round(overlap, 6)))
+        lex_scored.sort(key=lambda pair: (pair[1], pair[0].id or 0), reverse=True)
+        if isinstance(getattr(session, "info", None), dict):
+            session.info["last_memory_neighbor_trace"] = {
+                "backend": "lexical_fallback_model_mismatch",
+                "vec_type": vec_type,
+                "embedding_model": embedder.model_id,
+                "fallback_used": True,
+                "fallback_reason": pgvector_attempted_error or "embedding_model_mismatch",
+                "rows_returned": min(limit, len(lex_scored)),
+            }
+        return lex_scored[:limit]
+
     scored.sort(key=lambda pair: (pair[1], pair[0].id or 0), reverse=True)
     if isinstance(getattr(session, "info", None), dict):
         session.info["last_memory_neighbor_trace"] = {
             "backend": "python_cosine",
             "vec_type": vec_type,
+            "embedding_model": embedder.model_id,
             "fallback_used": bool(pgvector_attempted_error),
             "fallback_reason": pgvector_attempted_error,
             "rows_returned": len(scored[:limit]),

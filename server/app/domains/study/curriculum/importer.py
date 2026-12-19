@@ -75,6 +75,8 @@ async def import_curriculum_items(
     results: list[dict[str, Any]] = []
 
     for item in items:
+        item_sections = extract_sections(item.body_markdown)
+        section_ids = [s["section_id"] for s in item_sections]
         existing = await db.scalar(
             select(StudyNote)
             .where(StudyNote.workspace_id == ws.id, StudyNote.external_key == item.external_key)
@@ -106,7 +108,7 @@ async def import_curriculum_items(
                 model="curriculum_import",
                 sources=[],
                 session_ids=[],
-                coverage=[],
+                coverage=section_ids,
                 conflict=False,
                 cards_generated=bool(item.cards),
             )
@@ -144,7 +146,7 @@ async def import_curriculum_items(
                     model="curriculum_import",
                     sources=[],
                     session_ids=[],
-                    coverage=[],
+                    coverage=section_ids,
                     conflict=False,
                     cards_generated=bool(item.cards),
                 )
@@ -158,6 +160,8 @@ async def import_curriculum_items(
                 touched_note_ids.append(note.id)
             else:
                 ver = active_ver
+                if ver is not None and not ver.coverage and section_ids:
+                    ver.coverage = section_ids
                 unchanged += 1
 
         cards_created = 0
@@ -218,7 +222,7 @@ async def import_curriculum_items(
                 "status": status_label,
                 "cards_created": cards_created,
                 "cards_updated": cards_updated,
-                "section_count": len(extract_sections(item.body_markdown)),
+                "section_count": len(item_sections),
             }
         )
 
@@ -240,62 +244,97 @@ async def import_curriculum_items(
 
 
 async def list_curriculum_lessons(db: AsyncSession, workspace_id: int) -> dict[str, Any]:
-    """Return workspace curriculum lessons ordered by order_no with SRS card counters."""
+    """Return workspace curriculum lessons ordered by order_no with SRS card counters (no full body load)."""
     now = _utcnow()
     stmt = (
-        select(StudyNote, StudyNoteVersion)
+        select(
+            StudyNote.id,
+            StudyNote.external_key,
+            StudyNote.title,
+            StudyNote.domain_id,
+            StudyNote.topic_id,
+            StudyNote.order_no,
+            StudyNote.source_repo,
+            StudyNote.mastery_status,
+            StudyNote.last_study_session_id,
+            (func.length(func.trim(func.coalesce(StudyNote.personal_notes_md, ""))) > 0).label("has_personal_notes"),
+            StudyNote.updated_at,
+            StudyNoteVersion.id.label("version_id"),
+            StudyNoteVersion.coverage.label("version_coverage"),
+        )
         .join(StudyNoteVersion, StudyNoteVersion.id == StudyNote.current_version_id)
         .where(StudyNote.workspace_id == workspace_id, StudyNote.kind == "curriculum")
         .order_by(StudyNote.order_no.asc().nulls_last(), StudyNote.id.asc())
     )
     rows = (await db.execute(stmt)).all()
-    note_ids = [n.id for n, _ in rows]
+    note_ids = [r.id for r in rows]
 
     card_stats: dict[int, dict[str, int]] = {
         nid: {"total": 0, "due": 0, "mastered": 0} for nid in note_ids
     }
     if note_ids:
         card_rows = (
-            await db.scalars(
-                select(StudyCard).where(
+            await db.execute(
+                select(
+                    StudyCard.note_id,
+                    StudyCard.status,
+                    StudyCard.stage,
+                    StudyCard.next_review_at,
+                ).where(
                     StudyCard.workspace_id == workspace_id,
                     StudyCard.note_id.in_(note_ids),
                     StudyCard.status != "DELETED",
                 )
             )
         ).all()
-        for c in card_rows:
-            bucket = card_stats.setdefault(c.note_id, {"total": 0, "due": 0, "mastered": 0})
+        for c_note_id, c_status, c_stage, c_next_review in card_rows:
+            bucket = card_stats.setdefault(c_note_id, {"total": 0, "due": 0, "mastered": 0})
             bucket["total"] += 1
-            if c.stage >= 4:
+            if (c_stage or 0) >= 4:
                 bucket["mastered"] += 1
-            if c.status == "ACTIVE" and c.next_review_at is not None and c.next_review_at <= now:
+            if c_status == "ACTIVE" and c_next_review is not None and c_next_review <= now:
                 bucket["due"] += 1
+
+    legacy_empty_ver_ids = [
+        r.version_id for r in rows if not (isinstance(r.version_coverage, list) and len(r.version_coverage) > 0)
+    ]
+    legacy_section_counts: dict[int, int] = {}
+    if legacy_empty_ver_ids:
+        legacy_bodies = (
+            await db.execute(
+                select(StudyNoteVersion.id, StudyNoteVersion.body).where(
+                    StudyNoteVersion.id.in_(legacy_empty_ver_ids)
+                )
+            )
+        ).all()
+        for vid, vbody in legacy_bodies:
+            legacy_section_counts[int(vid)] = len(extract_sections(vbody or ""))
 
     total_due = sum(b["due"] for b in card_stats.values())
     items = []
-    for note, ver in rows:
-        stats = card_stats.get(note.id, {"total": 0, "due": 0, "mastered": 0})
-        sections = extract_sections(ver.body)
+    for r in rows:
+        stats = card_stats.get(r.id, {"total": 0, "due": 0, "mastered": 0})
+        cov = r.version_coverage if isinstance(r.version_coverage, list) else []
+        sec_count = len(cov) if cov else legacy_section_counts.get(int(r.version_id), 0)
         items.append(
             {
-                "id": note.id,
-                "note_id": note.id,
-                "external_key": note.external_key,
-                "title": note.title,
-                "domain_id": note.domain_id,
-                "topic_id": note.topic_id,
-                "order_no": note.order_no,
-                "source_repo": note.source_repo,
-                "mastery_status": note.mastery_status,
-                "last_study_session_id": note.last_study_session_id,
-                "has_personal_notes": bool((note.personal_notes_md or "").strip()),
-                "section_count": len(sections),
+                "id": r.id,
+                "note_id": r.id,
+                "external_key": r.external_key,
+                "title": r.title,
+                "domain_id": r.domain_id,
+                "topic_id": r.topic_id,
+                "order_no": r.order_no,
+                "source_repo": r.source_repo,
+                "mastery_status": r.mastery_status,
+                "last_study_session_id": r.last_study_session_id,
+                "has_personal_notes": bool(r.has_personal_notes),
+                "section_count": sec_count,
                 "due_cards_count": stats["due"],
                 "total_cards_count": stats["total"],
                 "mastered_cards_count": stats["mastered"],
-                "version_id": ver.id,
-                "updated_at": note.updated_at,
+                "version_id": r.version_id,
+                "updated_at": r.updated_at,
             }
         )
     return {"items": items, "total_due_cards": total_due}

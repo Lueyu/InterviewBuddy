@@ -99,6 +99,16 @@ LOOP_BUDGET_ERROR_CODES: frozenset[str] = frozenset({
 })
 
 _OK_TOOL_STATUSES = frozenset({"ok", "rendered", "pending_approval", "applied"})
+_NON_ERROR_FALSE_OK_STATUSES = frozenset({"pending_approval", "queued", "deferred", "degraded_no_llm"})
+
+
+def _is_span_error(span_status: str | None, det: Mapping[str, Any]) -> bool:
+    t_st = str(det.get("tool_status") or "").strip().lower()
+    return (
+        span_status == TraceSpan.STATUS_ERROR
+        or t_st in ("error", "failed", "evaluation_failed", "unknown")
+        or (det.get("ok") is False and t_st not in _NON_ERROR_FALSE_OK_STATUSES)
+    )
 
 
 def classify_tool_error_code(error_code: str | None) -> str:
@@ -229,7 +239,7 @@ async def collect_tool_call_clusters(
         trace_spans.sort(key=lambda s: int(s.id or 0))
         for idx, sp in enumerate(trace_spans):
             det = sp.detail if isinstance(sp.detail, Mapping) else {}
-            is_err = sp.status == TraceSpan.STATUS_ERROR or str(det.get("tool_status") or "") == "error"
+            is_err = _is_span_error(sp.status, det)
             if not is_err:
                 continue
             explicit = det.get("tool_self_healed")
@@ -273,7 +283,7 @@ async def collect_tool_call_clusters(
         t_name = str(det.get("tool_name") or span.name.removeprefix("tool.") or "unknown")[:64]
         t_target = str(det.get("tool_target") or t_name)[:120]
         model = str(det.get("model") or fallback_trace_models.get(int(span.trace_id)) or "unknown")[:120]
-        is_err = span.status == TraceSpan.STATUS_ERROR or str(det.get("tool_status") or "") == "error"
+        is_err = _is_span_error(span.status, det)
 
         total_calls += 1
         tt = target_totals[t_target]
@@ -504,7 +514,7 @@ async def summarize_tool_spans_for_cohort(
     for status, det in rows:
         d = det if isinstance(det, Mapping) else {}
         total_calls += 1
-        is_err = status == TraceSpan.STATUS_ERROR or str(d.get("tool_status") or "") == "error"
+        is_err = _is_span_error(status, d)
         if not is_err:
             continue
         total_errors += 1

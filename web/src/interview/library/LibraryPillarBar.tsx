@@ -31,7 +31,10 @@ export default function LibraryPillarBar({ activePillar }: { activePillar: Libra
     <div className="cp-lib-pillar-bar" data-testid="library-pillar-bar">
       <Link className="ial-back cp-lib-pillar-back" to="/library">
         <Icon name="chevron" />
-        <span>{english ? "Back to Library" : "返回题库与资料"}</span>
+        <span>
+          {english ? "Back" : "返回"}
+          <span className="cp-lib-pillar-back-suffix">{english ? " to Library" : "题库与资料"}</span>
+        </span>
       </Link>
       <nav
         className="cp-lib-pillar-switcher"

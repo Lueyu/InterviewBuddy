@@ -11,6 +11,7 @@ import logging
 import os
 import time
 from typing import Any
+from urllib.parse import urlparse
 
 import httpx
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -66,9 +67,27 @@ def mask_api_key(key: str | None) -> str | None:
     return f"{prefix}••••••••••••{raw[-4:]}"
 
 
+def _is_siliconflow_url(url: str) -> bool:
+    parsed = urlparse((url or "").strip())
+    return (parsed.hostname or "").lower() == "api.siliconflow.cn"
+
+
+def _url_origin(url: str) -> tuple[str, str, int | None]:
+    parsed = urlparse((url or "").strip())
+    scheme = (parsed.scheme or "").lower()
+    host = (parsed.hostname or "").lower()
+    try:
+        port = parsed.port
+    except ValueError as exc:
+        raise RagSettingsError(422, "INVALID_BASE_URL", "接口地址端口格式无效，请检查后重试。") from exc
+    if port is None:
+        port = 443 if scheme == "https" else (80 if scheme == "http" else None)
+    return scheme, host, port
+
+
 def _detect_provider_id(base_url: str) -> str:
-    low = (base_url or "").strip().lower()
-    if not low or "siliconflow" in low:
+    val = (base_url or "").strip()
+    if not val or _is_siliconflow_url(val):
         return "siliconflow"
     return "custom"
 
@@ -79,7 +98,7 @@ def _env_rag_snapshot() -> dict[str, Any]:
     api_key = embed_key or sf_key
     raw_base_url = os.environ.get("RAG_EMBEDDING_BASE_URL", "").strip()
     effective_url = raw_base_url or DEFAULT_SILICONFLOW_BASE_URL
-    default_embed = DEFAULT_EMBED_MODEL if "siliconflow" in effective_url.lower() else "BAAI/bge-m3"
+    default_embed = DEFAULT_EMBED_MODEL if _is_siliconflow_url(effective_url) else "BAAI/bge-m3"
     embed_model = os.environ.get("RAG_EMBEDDING_MODEL", default_embed).strip() or default_embed
     rerank_model = os.environ.get("RAG_RERANK_MODEL", DEFAULT_RERANK_MODEL).strip()
     dim = int(os.environ.get("RAG_EMBEDDING_DIM", str(DEFAULT_EMBED_DIM)))
@@ -117,16 +136,26 @@ async def load_local_rag_settings_into_runtime(session: AsyncSession) -> None:
         set_local_rag_override(stored)
 
 
-async def serialize_rag_settings(session: AsyncSession, workspace_id: int) -> dict[str, Any]:
-    editable = bool(get_profile_defaults().allows_rag_provider_override)
-    if not editable:
-        env = _env_rag_snapshot()
+async def serialize_rag_settings(
+    session: AsyncSession, workspace_id: int, *, is_owner: bool = True
+) -> dict[str, Any]:
+    profile_editable = bool(get_profile_defaults().allows_rag_provider_override)
+    if not profile_editable or not is_owner:
+        stored = await _read_stored_rag_setting(session) if profile_editable else None
+        if stored is not None:
+            mode = str(stored.get("mode") or "remote").strip().lower()
+            configured = mode != "lexical_only"
+            active_mode = "remote" if configured else "lexical_only"
+        else:
+            env = _env_rag_snapshot()
+            configured = bool(env["configured"])
+            active_mode = "remote" if configured else "lexical_only"
         doc_count, _ = await workspace_doc_counts(session, workspace_id, None)
         return {
             "editable": False,
-            "deployment_mode": "cloud_managed",
-            "active_mode": "remote" if env["configured"] else "lexical_only",
-            "configured": bool(env["configured"]),
+            "deployment_mode": "local_self_hosted" if profile_editable else "cloud_managed",
+            "active_mode": active_mode,
+            "configured": configured,
             "doc_count": doc_count,
             "stale_doc_count": 0,
             "reindex": idle_reindex_status(),
@@ -235,16 +264,25 @@ def _resolve_input_params(
     embedding_dim: int | None,
 ) -> tuple[str, str, str, str, int]:
     prev_remote = stored if (stored is not None and stored.get("mode") != "lexical_only") else None
+    prev_url = _normalize_base_url((prev_remote or {}).get("base_url")) if prev_remote is not None else None
     prev_key = str((prev_remote or {}).get("api_key") or "").strip()
     env_key = _env_rag_snapshot()["api_key"]
 
     clean_url = _normalize_base_url(base_url or (prev_remote or {}).get("base_url"))
-    allow_env_fallback = stored is None and "siliconflow" in clean_url.lower()
-    resolved_key = (api_key or "").strip() or prev_key or (env_key if allow_env_fallback else "")
-    if "siliconflow" in clean_url.lower() and not resolved_key:
+    is_sf = _is_siliconflow_url(clean_url)
+    same_prev_origin = bool(prev_url is not None and _url_origin(clean_url) == _url_origin(prev_url))
+    allow_env_fallback = bool(
+        stored is None and is_sf and _url_origin(clean_url) == _url_origin(DEFAULT_SILICONFLOW_BASE_URL)
+    )
+    resolved_key = (
+        (api_key or "").strip()
+        or (prev_key if same_prev_origin else "")
+        or (env_key if allow_env_fallback else "")
+    )
+    if is_sf and not resolved_key:
         raise RagSettingsError(422, "API_KEY_REQUIRED", "请先粘贴你的硅基流动密钥。")
 
-    default_embed = DEFAULT_EMBED_MODEL if "siliconflow" in clean_url.lower() else "BAAI/bge-m3"
+    default_embed = DEFAULT_EMBED_MODEL if is_sf else "BAAI/bge-m3"
     clean_embed = (
         (embedding_model or (prev_remote or {}).get("embedding_model") or default_embed).strip()
         or default_embed

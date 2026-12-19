@@ -26,7 +26,7 @@ import sys
 from typing import Any
 from urllib.request import Request, urlopen
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.rsi.attribution import compute_experiment_comparison
@@ -35,6 +35,7 @@ from app.models import WorkerHeartbeat
 from app.models.metric import AgentMetric
 from app.models.rsi import RsiExperiment, RsiExperimentEvent
 from app.platform.runtime.failure_signals import FailureCode, record_failure
+from app.platform.security.chat_secret_guard import scrub_chat_secrets
 
 DEFAULT_GUARDRAILS: dict[str, Any] = {
     "fatal_min_samples": 3,
@@ -428,58 +429,54 @@ async def run_watchdog_once(
             "action": "none",
         }
         if verdict["breached"]:
+            exp_id, exp_tier, exp_backup = exp.id, exp.tier, exp.prev_backup_dir
             prev_status = exp.status
             reason = "; ".join(verdict["reasons"])
-            detail: dict[str, Any] = {
-                "reasons": verdict["reasons"],
-                "warnings": verdict.get("warnings") or [],
-                "comparison": comparison,
-            }
-            if exp.tier == RsiExperiment.TIER_2 and rollback_script and exp.prev_backup_dir and install_dir:
-                try:
-                    script_res = invoke_tier2_rollback_script(
-                        rollback_script,
-                        install_dir=install_dir,
-                        backup_dir=exp.prev_backup_dir,
-                        dry_run=dry_run,
-                    )
-                    detail["rollback_script"] = script_res
-                except Exception as exc:
-                    detail["rollback_script_error"] = type(exc).__name__
-                    record_failure(FailureCode.RSI_WATCHDOG)
-
-            exp.status = RsiExperiment.STATUS_ROLLED_BACK
-            exp.traffic_pct = 0
-            exp.rollback_reason = reason[:500]
-            exp.updated_at = now
-            session.add(
-                RsiExperimentEvent(
-                    experiment_id=exp.id,
-                    actor="watchdog",
-                    action="auto_rollback",
-                    from_status=prev_status,
-                    to_status=RsiExperiment.STATUS_ROLLED_BACK,
-                    detail=detail,
-                )
+            claimed = await session.scalar(
+                update(RsiExperiment)
+                .where(RsiExperiment.id == exp_id, RsiExperiment.status.in_(RsiExperiment.ACTIVE_WATCHDOG_STATUSES))
+                .values(status=RsiExperiment.STATUS_ROLLED_BACK, traffic_pct=0, rollback_reason=reason[:500], updated_at=now)
+                .returning(RsiExperiment.id)
             )
+            if claimed is None:
+                await session.rollback()
+                continue
             await session.commit()
             invalidate_override_cache()
+            detail: dict[str, Any] = {"reasons": verdict["reasons"], "warnings": verdict.get("warnings") or [], "comparison": comparison}
+            if exp_tier == RsiExperiment.TIER_2 and rollback_script and exp_backup and install_dir:
+                try:
+                    detail["rollback_script"] = await asyncio.to_thread(
+                        invoke_tier2_rollback_script, rollback_script,
+                        install_dir=install_dir, backup_dir=exp_backup, dry_run=dry_run,
+                    )
+                except Exception as exc:
+                    clean_err = scrub_chat_secrets(str(exc)).scrubbed_text[:240]
+                    detail["rollback_script_error"] = f"{type(exc).__name__}: {clean_err}"
+                    record_failure(FailureCode.RSI_WATCHDOG)
+            session.add(RsiExperimentEvent(
+                experiment_id=exp_id, actor="watchdog", action="auto_rollback",
+                from_status=prev_status, to_status=RsiExperiment.STATUS_ROLLED_BACK, detail=detail,
+            ))
+            await session.commit()
             entry["action"] = "auto_rollback"
             entry["status"] = RsiExperiment.STATUS_ROLLED_BACK
         elif exp.tier == RsiExperiment.TIER_2 and exp.status == RsiExperiment.STATUS_SOAK and exp.soak_until and now >= exp.soak_until:
             prev_status = exp.status
-            exp.status = RsiExperiment.STATUS_COMPLETED
-            exp.updated_at = now
-            session.add(
-                RsiExperimentEvent(
-                    experiment_id=exp.id,
-                    actor="watchdog",
-                    action="soak_completed",
-                    from_status=prev_status,
-                    to_status=RsiExperiment.STATUS_COMPLETED,
-                    detail={"comparison": comparison, "warnings": verdict.get("warnings") or []},
-                )
+            claimed_done = await session.scalar(
+                update(RsiExperiment)
+                .where(RsiExperiment.id == exp.id, RsiExperiment.status == RsiExperiment.STATUS_SOAK)
+                .values(status=RsiExperiment.STATUS_COMPLETED, updated_at=now)
+                .returning(RsiExperiment.id)
             )
+            if claimed_done is None:
+                await session.rollback()
+                continue
+            session.add(RsiExperimentEvent(
+                experiment_id=exp.id, actor="watchdog", action="soak_completed",
+                from_status=prev_status, to_status=RsiExperiment.STATUS_COMPLETED,
+                detail={"comparison": comparison, "warnings": verdict.get("warnings") or []},
+            ))
             await session.commit()
             entry["action"] = "soak_completed"
             entry["status"] = RsiExperiment.STATUS_COMPLETED

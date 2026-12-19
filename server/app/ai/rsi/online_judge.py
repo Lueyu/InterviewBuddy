@@ -42,9 +42,10 @@ from app.config import get_settings
 from app.models.rsi import RsiEvalJob, RsiOnlineEval
 from app.models.system_diagnostic import SystemDiagnostic
 from app.platform.runtime.failure_signals import FailureCode, record_failure
+from app.platform.security.chat_secret_guard import scrub_chat_secrets
 
 LOW_SCORE_DIAGNOSTIC_THRESHOLD = 2.5
-DEFAULT_JOB_LEASE_SECONDS = 60
+DEFAULT_JOB_LEASE_SECONDS = 120
 
 _UTC8 = timezone(timedelta(hours=8))
 
@@ -253,8 +254,17 @@ async def claim_next_rsi_eval_job(
     job.lease_owner = (worker_id or "worker")[:128]
     job.lease_until = now + timedelta(seconds=lease_seconds)
     job.updated_at = now
-    await session.flush()
+    await session.commit()
     return job
+
+
+async def _load_fenced_job(session: AsyncSession, job_id: int, claimed_owner: str | None) -> RsiEvalJob | None:
+    stmt = select(RsiEvalJob).where(RsiEvalJob.id == job_id).with_for_update()
+    if claimed_owner is not None:
+        stmt = stmt.where(RsiEvalJob.status == RsiEvalJob.STATUS_RUNNING, RsiEvalJob.lease_owner == claimed_owner)
+    else:
+        stmt = stmt.where(RsiEvalJob.lease_owner.is_(None))
+    return await session.scalar(stmt.execution_options(populate_existing=True))
 
 
 def _rubric_spec_for_kind(target_kind: str) -> tuple[str, str, type[BaseModel]]:
@@ -334,6 +344,9 @@ async def evaluate_rsi_job(
         record_failure(FailureCode.RSI_JUDGE_FUSE)
         return None
 
+    job_id, job_ws_id, job_release_sha = job.id, job.workspace_id, job.release_sha
+    job_experiment_id, job_variant = job.experiment_id, job.variant
+    job_target_kind, job_target_id = job.target_kind, job.target_id
     snap = job.payload_snapshot if isinstance(job.payload_snapshot, dict) else {}
     target_model = str(snap.get("model") or "") or None
     if cfg_override is not None:
@@ -357,6 +370,25 @@ async def evaluate_rsi_job(
         {"target_kind": job.target_kind, "target_id": job.target_id, "snapshot": snap},
         ensure_ascii=False,
     )[:12000]
+    job_id = int(job.id)
+    claimed_owner = job.lease_owner
+    job_target_kind = job.target_kind
+    job_target_id = job.target_id
+    job_ws_id = job.workspace_id
+    job_is_eval = bool(getattr(job, "is_eval", False))
+    job_release_sha = job.release_sha
+    job_exp_id = job.experiment_id
+    job_variant = job.variant
+
+    from app.ai.llm.billing import BillingOverride, BillingScope
+    from app.models.workspace import Workspace
+
+    effective_ws_id = job_ws_id
+    if effective_ws_id is None:
+        effective_ws_id = await session.scalar(select(Workspace.id).order_by(Workspace.id.asc()).limit(1))
+    # Commit & close transaction BEFORE external LLM I/O so no DB row lock or idle-in-tx connection is held.
+    if session.in_transaction():
+        await session.commit()
 
     t0 = time.perf_counter()
     try:
@@ -365,28 +397,22 @@ async def evaluate_rsi_job(
 
             adapter = AgentAdapter()
 
-        from app.ai.llm.billing import BillingOverride, BillingScope
-        from app.models.workspace import Workspace
-
-        effective_ws_id = job.workspace_id
-        if effective_ws_id is None:
-            effective_ws_id = await session.scalar(select(Workspace.id).order_by(Workspace.id.asc()).limit(1))
         call_kwargs: dict[str, Any] = {
             "cfg": cfg,
             "repair_shots": 1,
             "timeout": 45.0,
             "stream": False,
-            "prompt_bundle": f"rsi.online_judge.{job.target_kind}",
+            "prompt_bundle": f"rsi.online_judge.{job_target_kind}",
         }
         if effective_ws_id is not None:
             call_kwargs["billing_scope"] = BillingScope(
                 int(effective_ws_id),
-                f"rsi.online_judge:{job.target_kind}:{job.id}",
+                f"rsi.online_judge:{job_target_kind}:{job_id}",
             )
             call_kwargs["billing_override"] = BillingOverride(billing_mode="token_only")
 
         # Keep Judge's own LLM call untagged by experiment_id/variant so it never pollutes Canary TTFT/cost.
-        with bind_rsi_attribution(release_sha=job.release_sha, clear_experiment=True):
+        with bind_rsi_attribution(release_sha=job_release_sha, clear_experiment=True):
             structured = await adapter.complete_structured(
                 [
                     {"role": "system", "content": system_prompt},
@@ -396,26 +422,40 @@ async def evaluate_rsi_job(
                 **call_kwargs,
             )
     except Exception as exc:
-        job.status = RsiEvalJob.STATUS_FAILED if job.attempts >= job.max_attempts else RsiEvalJob.STATUS_QUEUED
-        job.error_message = f"{type(exc).__name__}"[:200]
-        job.lease_until = None
-        job.updated_at = _utc_now()
+        fenced = await _load_fenced_job(session, job_id, claimed_owner)
+        if fenced is None:
+            await session.rollback()
+            return None
+        clean_err = scrub_chat_secrets(str(exc)).scrubbed_text[:240]
+        fenced.status = RsiEvalJob.STATUS_FAILED if fenced.attempts >= fenced.max_attempts else RsiEvalJob.STATUS_QUEUED
+        fenced.error_message = f"{type(exc).__name__}: {clean_err}"[:200]
+        fenced.lease_until = None
+        fenced.updated_at = _utc_now()
         await session.commit()
         record_failure(FailureCode.RSI_EVAL_RUN)
         return None
 
     elapsed_ms = max(1, int((time.perf_counter() - t0) * 1000))
     if not getattr(structured, "ok", False) or getattr(structured, "parsed", None) is None:
-        job.status = RsiEvalJob.STATUS_FAILED if job.attempts >= job.max_attempts else RsiEvalJob.STATUS_QUEUED
-        job.error_message = str(getattr(structured, "error_kind", None) or "structured_parse_failed")[:200]
-        job.lease_until = None
-        job.updated_at = _utc_now()
+        fenced = await _load_fenced_job(session, job_id, claimed_owner)
+        if fenced is None:
+            await session.rollback()
+            return None
+        fenced.status = RsiEvalJob.STATUS_FAILED if fenced.attempts >= fenced.max_attempts else RsiEvalJob.STATUS_QUEUED
+        fenced.error_message = str(getattr(structured, "error_kind", None) or "structured_parse_failed")[:200]
+        fenced.lease_until = None
+        fenced.updated_at = _utc_now()
         await session.commit()
         record_failure(FailureCode.RSI_EVAL_RUN)
         return None
 
+    fenced = await _load_fenced_job(session, job_id, claimed_owner)
+    if fenced is None:
+        await session.rollback()
+        return None
+
     parsed = structured.parsed
-    overall_score, dim_scores = _compute_scores(job.target_kind, parsed)
+    overall_score, dim_scores = _compute_scores(job_target_kind, parsed)
     tags = [str(t) for t in getattr(parsed, "failure_tags", [])]
     rationale = str(getattr(parsed, "rationale", "") or "")[:500]
     usage = getattr(structured, "usage", None)
@@ -432,14 +472,14 @@ async def evaluate_rsi_job(
     cost_cny = 0.0
 
     ev = RsiOnlineEval(
-        job_id=job.id,
-        target_kind=job.target_kind,
-        target_id=job.target_id,
-        workspace_id=job.workspace_id,
-        is_eval=bool(getattr(job, "is_eval", False)),
-        release_sha=job.release_sha,
-        experiment_id=job.experiment_id,
-        variant=job.variant,
+        job_id=fenced.id,
+        target_kind=job_target_kind,
+        target_id=job_target_id,
+        workspace_id=job_ws_id,
+        is_eval=job_is_eval,
+        release_sha=job_release_sha,
+        experiment_id=job_exp_id,
+        variant=job_variant,
         judge_provider=(str(cfg.get("provider") or "")[:48] or None),
         judge_model=(str(cfg.get("model") or "")[:120] or None),
         same_family_judge=same_family,
@@ -453,10 +493,10 @@ async def evaluate_rsi_job(
         duration_ms=elapsed_ms,
     )
     session.add(ev)
-    job.status = RsiEvalJob.STATUS_COMPLETED
-    job.error_message = None
-    job.lease_until = None
-    job.updated_at = _utc_now()
+    fenced.status = RsiEvalJob.STATUS_COMPLETED
+    fenced.error_message = None
+    fenced.lease_until = None
+    fenced.updated_at = _utc_now()
     await session.commit()
 
     if overall_score <= LOW_SCORE_DIAGNOSTIC_THRESHOLD:
@@ -464,18 +504,18 @@ async def evaluate_rsi_job(
             category=SystemDiagnostic.CATEGORY_ONLINE_EVAL,
             outcome=SystemDiagnostic.OUTCOME_FAILED,
             severity="warning" if overall_score >= 1.8 else "critical",
-            workspace_id=job.workspace_id,
-            source_task_id=f"rsi_eval:{job.id}",
+            workspace_id=job_ws_id,
+            source_task_id=f"rsi_eval:{job_id}",
             error_code=(f"ONLINE_JUDGE_{tags[0].upper()}" if tags else "ONLINE_JUDGE_LOW_SCORE")[:64],
             provider=ev.judge_provider,
             model=target_model or ev.judge_model,
             duration_ms=elapsed_ms,
-            release_sha=job.release_sha,
-            experiment_id=job.experiment_id,
-            variant=job.variant,
+            release_sha=job_release_sha,
+            experiment_id=job_experiment_id,
+            variant=job_variant,
             summary={
-                "target_kind": job.target_kind,
-                "target_id": job.target_id,
+                "target_kind": job_target_kind,
+                "target_id": job_target_id,
                 "overall_score": overall_score,
                 "dimension_scores": dim_scores,
                 "failure_tags": tags,

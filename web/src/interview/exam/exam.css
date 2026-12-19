@@ -2302,9 +2302,16 @@
   max-height: 360px;
 }
 
+.cp-diff-lines {
+  width: max-content;
+  min-width: 100%;
+}
+
 .cp-diff-row {
   display: grid;
   grid-template-columns: 32px 32px 16px minmax(0, 1fr);
+  width: 100%;
+  box-sizing: border-box;
   padding: 1px 10px;
   white-space: pre;
 }

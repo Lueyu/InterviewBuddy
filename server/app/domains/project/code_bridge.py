@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Mapping, Sequence
+import time
 from typing import Any
 
 from sqlalchemy import func, or_, select
@@ -147,6 +148,35 @@ def _load_snapshot_lines_map(analysis: ProjectAnalysis, proj: Project, query_ter
     return out
 
 
+async def _dispatch_symbol_slices_batch(
+    hub: Any, *, ws_id: int, repo_param: dict[str, Any], slices_in: Sequence[Mapping[str, Any]],
+    allow_opt_in: bool, base_extra: dict[str, Any], empty_key: str, include_symbol: bool,
+) -> dict[str, Any]:
+    sem, deadline = asyncio.Semaphore(4), time.monotonic() + 60.0
+
+    async def _one(sl: Mapping[str, Any]) -> dict[str, Any]:
+        async with sem:
+            rem_ms = int((deadline - time.monotonic()) * 1000)
+            if rem_ms <= 0:
+                return {"ok": False, "status": "error", "error_code": "EDGE_RPC_TIMEOUT", "message": "批量读取代码片段超过 60s 总预算。"}
+            sl_params: dict[str, Any] = {**repo_param, "path": sl.get("path"), "start_line": sl.get("start_line", 1), "end_line": sl.get("end_line", 80)}
+            if include_symbol and str(sl.get("symbol") or "").strip():
+                sl_params["symbol"] = str(sl["symbol"]).strip()
+            return await hub.dispatch_rpc(
+                workspace_id=ws_id, method="read_symbol_slice", params=sl_params,
+                timeout_ms=min(15_000, rem_ms), allow_cloud_source_opt_in=allow_opt_in,
+            )
+
+    try:
+        results = await asyncio.wait_for(asyncio.gather(*(_one(sl) for sl in slices_in[:10])), timeout=60.0)
+    except asyncio.TimeoutError:
+        return {"ok": False, "status": "error", "error_code": "EDGE_RPC_TIMEOUT", "message": "批量读取代码片段超过 60s 总预算。", empty_key: []}
+    for sl_res in results:
+        if not sl_res.get("ok"):
+            return {**sl_res, empty_key: []}
+    return {"ok": True, "transport": "wss", **base_extra, "slices": [_number_device_slice(r.get("result") or {}) for r in results]}
+
+
 async def _dispatch_via_device_wss(
     session: AsyncSession,
     ctx: Any,
@@ -246,36 +276,19 @@ async def _dispatch_via_device_wss(
     if op_name == "read_slices":
         slices_in = list(params.get("slices") or ())[:12]
         if any(isinstance(sl, Mapping) and str(sl.get("symbol") or "").strip() for sl in slices_in):
-            out_slices: list[dict[str, Any]] = []
-            for sl in slices_in[:10]:
-                sl_params: dict[str, Any] = {**repo_param, "path": sl.get("path"), "start_line": sl.get("start_line", 1), "end_line": sl.get("end_line", 80)}
-                sym = str(sl.get("symbol") or "").strip()
-                if sym:
-                    sl_params["symbol"] = sym
-                sl_res = await hub.dispatch_rpc(workspace_id=ws_id, method="read_symbol_slice", params=sl_params, allow_cloud_source_opt_in=allow_opt_in)
-                if not sl_res.get("ok"):
-                    return {**sl_res, empty_key: []}
-                out_slices.append(_number_device_slice(sl_res.get("result") or {}))
-            return {"ok": True, "transport": "wss", **base_extra, "slices": out_slices}
+            return await _dispatch_symbol_slices_batch(
+                hub, ws_id=ws_id, repo_param=repo_param, slices_in=slices_in,
+                allow_opt_in=allow_opt_in, base_extra=base_extra, empty_key=empty_key, include_symbol=True,
+            )
         rpc_res = await hub.dispatch_rpc(
-            workspace_id=ws_id,
-            method="read_slices",
-            params={**repo_param, "slices": slices_in},
+            workspace_id=ws_id, method="read_slices", params={**repo_param, "slices": slices_in},
             allow_cloud_source_opt_in=allow_opt_in,
         )
         if not rpc_res.get("ok") and rpc_res.get("error_code") == "DAEMON_UPGRADE_REQUIRED":
-            out_slices = []
-            for sl in slices_in[:10]:
-                sl_res = await hub.dispatch_rpc(
-                    workspace_id=ws_id,
-                    method="read_symbol_slice",
-                    params={**repo_param, "path": sl.get("path"), "start_line": sl.get("start_line", 1), "end_line": sl.get("end_line", 80)},
-                    allow_cloud_source_opt_in=allow_opt_in,
-                )
-                if not sl_res.get("ok"):
-                    return {**sl_res, empty_key: []}
-                out_slices.append(_number_device_slice(sl_res.get("result") or {}))
-            return {"ok": True, "transport": "wss", **base_extra, "slices": out_slices}
+            return await _dispatch_symbol_slices_batch(
+                hub, ws_id=ws_id, repo_param=repo_param, slices_in=slices_in,
+                allow_opt_in=allow_opt_in, base_extra=base_extra, empty_key=empty_key, include_symbol=False,
+            )
         if not rpc_res.get("ok"):
             return {**rpc_res, empty_key: []}
         res_body = rpc_res.get("result") or {}
@@ -394,6 +407,8 @@ class ProjectCodeSourceBridge:
                 fallback_error_code="snapshot_unavailable", empty_key="skeletons",
             )
         fmap = await asyncio.to_thread(_load_snapshot_lines_map, analysis, proj)
+        if not fmap:
+            return await _dispatch_via_device_wss(session, ctx, repo=repo, proj=proj, params={"op": "read_skeletons", "paths": clean_paths}, fallback_error_code="snapshot_unavailable", empty_key="skeletons")
         skeletons: list[dict[str, Any]] = []
         for p in clean_paths:
             hit = fmap.get(p)
@@ -452,6 +467,8 @@ class ProjectCodeSourceBridge:
                 fallback_error_code="snapshot_unavailable", empty_key="slices",
             )
         fmap = await asyncio.to_thread(_load_snapshot_lines_map, analysis, proj)
+        if not fmap:
+            return await _dispatch_via_device_wss(session, ctx, repo=repo, proj=proj, params={"op": "read_slices", "slices": slice_payloads}, fallback_error_code="snapshot_unavailable", empty_key="slices")
         out_slices: list[dict[str, Any]] = []
         for p, s_ln, e_ln, _sym in validated:
             hit = fmap.get(p)
@@ -507,6 +524,8 @@ class ProjectCodeSourceBridge:
                 fallback_error_code="snapshot_unavailable", empty_key="matches",
             )
         fmap = await asyncio.to_thread(_load_snapshot_lines_map, analysis, proj)
+        if not fmap:
+            return await _dispatch_via_device_wss(session, ctx, repo=repo, proj=proj, params={"op": "search_text", "query": q, "path_prefix": prefix, "limit": limit}, fallback_error_code="snapshot_unavailable", empty_key="matches")
         q_low = q.lower()
         matches: list[dict[str, Any]] = []
         cap = max(1, min(limit, 50))

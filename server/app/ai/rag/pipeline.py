@@ -187,6 +187,8 @@ async def retrieve_library_hybrid(
     include_public: bool = True,
     include_debug: bool = False,
     prior_turns: Sequence[Mapping[str, Any]] | None = None,
+    is_owner: bool | None = None,
+    billing_scope: Any = None,
 ) -> dict[str, Any]:
     """Unified chat & ReAct tool adapter over `retrieve_knowledge_v2`."""
     from app.platform.workspace.visibility import is_shared_public_bank_allowed
@@ -237,7 +239,10 @@ async def retrieve_library_hybrid(
             include_debug=True,
             source_kinds=source_kinds,
             mode="bm25_only" if spend_fuse_tripped else None,
+            allow_llm_rewrite=not spend_fuse_tripped,
             top_k_docs=max(limit, 24),
+            is_owner=is_owner,
+            billing_scope=billing_scope,
         )
         hits = rag_out["results"]
         raw_diag = rag_out.get("diagnostics") if isinstance(rag_out, dict) else None
@@ -493,6 +498,8 @@ async def search_bank_paginated(
     limit: int = 8,
     offset: int = 0,
     include_public: bool = True,
+    is_owner: bool | None = None,
+    billing_scope: Any = None,
 ) -> dict[str, Any]:
     """Read-only Agent tool (`search_bank`) exposing `limit`/`offset` & `truncated` over Hybrid RAG v2."""
     bounded_limit = max(1, min(int(limit), 20))
@@ -507,6 +514,8 @@ async def search_bank_paginated(
         apply_per_kind_cap=False,
         source_kinds=source_kinds,
         include_public=include_public,
+        is_owner=is_owner,
+        billing_scope=billing_scope,
     )
     items = [s for s in raw["sources"] if s["kind"] != "library_summary"]
     if source_kinds:

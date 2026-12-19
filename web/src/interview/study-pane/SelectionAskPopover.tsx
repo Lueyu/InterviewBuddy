@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { StudyCodeRef } from "../../api/curriculum";
 
 export interface SelectionAskEvent {
@@ -46,9 +46,12 @@ export function SelectionAskPopover({
 }: SelectionAskPopoverProps) {
   const copy = (zh: string, en: string) => (english ? en : zh);
   const [selection, setSelection] = useState<FloatingSelection | null>(null);
+  const popoverPressingRef = useRef(false);
+  const clearTimerRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     const updateSelection = () => {
+      if (popoverPressingRef.current) return;
       const box = containerRef.current;
       const sel = window.getSelection();
       if (!box || !sel || sel.isCollapsed || sel.rangeCount === 0) {
@@ -82,8 +85,18 @@ export function SelectionAskPopover({
         }
       }
       const sectionId = findEnclosingAttr(range.commonAncestorContainer, "data-section");
-      const relX = Math.max(96, Math.min(boxRect.width - 96, rect.left - boxRect.left + rect.width / 2));
-      const relY = Math.max(10, rect.top - boxRect.top + box.scrollTop - 44);
+      const isTouchPointer =
+        typeof window !== "undefined" &&
+        typeof window.matchMedia === "function" &&
+        window.matchMedia("(pointer: coarse)").matches;
+      const halfMargin = Math.min(110, Math.max(72, boxRect.width * 0.32));
+      const relX = Math.max(
+        halfMargin,
+        Math.min(boxRect.width - halfMargin, rect.left - boxRect.left + rect.width / 2),
+      );
+      const relY = isTouchPointer
+        ? Math.max(10, rect.bottom - boxRect.top + box.scrollTop + 10)
+        : Math.max(10, rect.top - boxRect.top + box.scrollTop - 44);
       setSelection({
         text: text.slice(0, 900),
         x: relX,
@@ -93,11 +106,53 @@ export function SelectionAskPopover({
       });
     };
 
-    const handleMouseUp = () => {
-      window.setTimeout(updateSelection, 10);
+    let selTimer: number | null = null;
+    let releaseTimer: number | null = null;
+    const clearPending = () => {
+      if (selTimer !== null) {
+        window.clearTimeout(selTimer);
+        selTimer = null;
+      }
+    };
+    const clearRelease = () => {
+      if (releaseTimer !== null) {
+        window.clearTimeout(releaseTimer);
+        releaseTimer = null;
+      }
+    };
+    const resetPopoverPress = () => {
+      clearRelease();
+      popoverPressingRef.current = false;
+    };
+    clearTimerRef.current = clearPending;
+    const scheduleUpdate = (delay: number) => {
+      clearPending();
+      selTimer = window.setTimeout(() => {
+        selTimer = null;
+        updateSelection();
+      }, delay);
+    };
+    const isRelevantTarget = (target: EventTarget | null) => {
+      const el = target as Node | null;
+      const box = containerRef.current;
+      if (!el || !box) return false;
+      return box.contains(el);
+    };
+    const handleMouseUp = (ev: MouseEvent) => {
+      if (isRelevantTarget(ev.target)) scheduleUpdate(10);
+    };
+    const handleTouchEnd = (ev: TouchEvent) => {
+      if (popoverPressingRef.current) return;
+      if (isRelevantTarget(ev.target)) scheduleUpdate(120);
+    };
+    const handleSelectionChange = () => {
+      if (popoverPressingRef.current) return;
+      scheduleUpdate(140);
     };
     const handleKeyUp = (ev: KeyboardEvent) => {
       if (ev.key === "Escape") {
+        clearPending();
+        resetPopoverPress();
         setSelection(null);
         return;
       }
@@ -105,17 +160,47 @@ export function SelectionAskPopover({
     };
     const handlePointerDown = (ev: PointerEvent) => {
       const target = ev.target as HTMLElement | null;
-      if (target?.closest?.("[data-testid='selection-ask-popover']")) return;
+      if (target?.closest?.("[data-testid='selection-ask-popover']")) {
+        clearPending();
+        clearRelease();
+        return;
+      }
+      clearPending();
+      resetPopoverPress();
       setSelection(null);
+    };
+    const handlePointerUp = () => {
+      if (!popoverPressingRef.current) return;
+      clearRelease();
+      releaseTimer = window.setTimeout(() => {
+        releaseTimer = null;
+        popoverPressingRef.current = false;
+      }, 180);
+    };
+    const handlePointerCancel = () => {
+      resetPopoverPress();
     };
 
     document.addEventListener("mouseup", handleMouseUp);
+    document.addEventListener("touchend", handleTouchEnd, { passive: true });
+    document.addEventListener("selectionchange", handleSelectionChange);
     document.addEventListener("keyup", handleKeyUp);
     document.addEventListener("pointerdown", handlePointerDown);
+    document.addEventListener("pointerup", handlePointerUp);
+    document.addEventListener("pointercancel", handlePointerCancel);
+    document.addEventListener("touchcancel", handlePointerCancel);
     return () => {
+      clearPending();
+      resetPopoverPress();
+      clearTimerRef.current = null;
       document.removeEventListener("mouseup", handleMouseUp);
+      document.removeEventListener("touchend", handleTouchEnd);
+      document.removeEventListener("selectionchange", handleSelectionChange);
       document.removeEventListener("keyup", handleKeyUp);
       document.removeEventListener("pointerdown", handlePointerDown);
+      document.removeEventListener("pointerup", handlePointerUp);
+      document.removeEventListener("pointercancel", handlePointerCancel);
+      document.removeEventListener("touchcancel", handlePointerCancel);
     };
   }, [containerRef]);
 
@@ -129,6 +214,8 @@ export function SelectionAskPopover({
       : "";
 
   const fire = (action: "ask_excerpt" | "explain_with_live_source") => {
+    popoverPressingRef.current = false;
+    clearTimerRef.current?.();
     onAsk({
       quotedText: selection.text,
       sectionId: selection.sectionId,
@@ -146,7 +233,15 @@ export function SelectionAskPopover({
       role="toolbar"
       aria-label={copy("划词提问操作", "Ask about selection")}
       style={{ left: `${selection.x}px`, top: `${selection.y}px` }}
-      onMouseDown={(ev) => ev.preventDefault()}
+      onTouchStart={() => {
+        popoverPressingRef.current = true;
+        clearTimerRef.current?.();
+      }}
+      onPointerDown={(ev) => {
+        popoverPressingRef.current = true;
+        clearTimerRef.current?.();
+        ev.preventDefault();
+      }}
     >
       <button
         type="button"

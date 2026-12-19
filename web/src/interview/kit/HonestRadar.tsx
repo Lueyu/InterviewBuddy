@@ -21,7 +21,7 @@ type HonestRadarProps<T extends RadarDomain = RadarDomain> = {
 
 const RADAR_CX = 190;
 const RADAR_CY = 128;
-const RADAR_RADIUS = 84;
+const RADAR_RADIUS = 72;
 const GRID_LEVELS = [0.25, 0.5, 0.75, 1] as const;
 const UNKNOWN_RADIUS_RATIO = 0.35;
 

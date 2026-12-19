@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
+import { sanitizeMermaidSvg } from "../../lib/sanitizeReviewAnswer";
 
 interface MermaidCanvasProps {
   code: string;
@@ -72,7 +73,7 @@ export function MermaidCanvas({ code, english = false }: MermaidCanvasProps) {
         });
         const { svg } = await mermaid.render(`${uid}-${dark ? "d" : "l"}`, code.trim());
         if (!cancelled) {
-          setSvgHtml(svg);
+          setSvgHtml(sanitizeMermaidSvg(svg));
           setErrorMsg("");
         }
       } catch (err) {
@@ -135,7 +136,7 @@ export function MermaidCanvas({ code, english = false }: MermaidCanvasProps) {
         {svgHtml ? (
           <div
             className="cp-mmd-svg-wrap"
-            style={{ transform: `scale(${zoom})`, transformOrigin: "top center" }}
+            style={{ transform: `scale(${zoom})`, transformOrigin: "top left" }}
             dangerouslySetInnerHTML={{ __html: svgHtml }}
           />
         ) : (
@@ -145,12 +146,41 @@ export function MermaidCanvas({ code, english = false }: MermaidCanvasProps) {
       <dialog ref={dialogRef} className="cp-tb-dagre-dialog" onCancel={closeFull}>
         <div className="cp-tb-dagre-dialog-head">
           <strong>{copy("图表全屏查看", "Diagram Fullscreen")}</strong>
-          <button type="button" className="cp-tb-dagre-btn" onClick={closeFull}>
-            {copy("关闭", "Close")}
-          </button>
+          <div className="cp-tb-dagre-actions">
+            <div className="cp-tb-dagre-zoom">
+              <button
+                type="button"
+                className="cp-tb-dagre-btn"
+                aria-label={copy("缩小图表", "Zoom out")}
+                onClick={() => setZoom((z) => Math.max(0.65, Number((z - 0.15).toFixed(2))))}
+              >
+                −
+              </button>
+              <button type="button" className="cp-tb-dagre-btn cp-tabular" onClick={() => setZoom(1)}>
+                {Math.round(zoom * 100)}%
+              </button>
+              <button
+                type="button"
+                className="cp-tb-dagre-btn"
+                aria-label={copy("放大图表", "Zoom in")}
+                onClick={() => setZoom((z) => Math.min(2.0, Number((z + 0.15).toFixed(2))))}
+              >
+                +
+              </button>
+            </div>
+            <button type="button" className="cp-tb-dagre-btn" onClick={closeFull}>
+              {copy("关闭", "Close")}
+            </button>
+          </div>
         </div>
         <div className="cp-tb-dagre-dialog-body">
-          {fullscreen && svgHtml ? <div className="cp-mmd-svg-wrap" dangerouslySetInnerHTML={{ __html: svgHtml }} /> : null}
+          {fullscreen && svgHtml ? (
+            <div
+              className="cp-mmd-svg-wrap"
+              style={{ transform: `scale(${zoom})`, transformOrigin: "top left" }}
+              dangerouslySetInnerHTML={{ __html: svgHtml }}
+            />
+          ) : null}
         </div>
       </dialog>
     </div>

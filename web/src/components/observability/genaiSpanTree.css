@@ -371,4 +371,20 @@
   .cp-otel-wf-track {
     display: none;
   }
+  .cp-otel-span-row {
+    flex-wrap: wrap;
+    min-height: 44px;
+    row-gap: 4px;
+  }
+  .cp-otel-span-name {
+    flex: 1 1 160px;
+    min-width: 120px;
+  }
+  .cp-otel-span-dur,
+  .cp-otel-span-cost {
+    min-width: 0;
+  }
+  .cp-otel-export-btn {
+    min-height: 44px;
+  }
 }

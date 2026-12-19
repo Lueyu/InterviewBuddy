@@ -8,6 +8,8 @@ from app.platform.i18n.generation import with_output_language
 from app.ai.llm.adapter import AgentAdapter, get_llm_config, prompt_messages
 from app.ai.harness.context.untrusted_envelope import SOURCE_AUTHORITY_CONTRACT, source_json
 
+_ORIG_GET_LLM_CONFIG = get_llm_config
+
 
 class _RewriteRowCandidate(BaseModel):
     item_id: int
@@ -33,7 +35,11 @@ INTERVIEW_REWRITE_SYSTEM = (
 async def rewrite_interview_questions(project_name: str, items: list[dict], facts: dict[str, dict], *, billing_scope=None) -> tuple[dict[int, dict], str]:
     if not facts:
         return {}, 'no_evidence'
-    cfg = await get_llm_config()
+    ws_id = getattr(billing_scope, 'workspace_id', None)
+    if get_llm_config is _ORIG_GET_LLM_CONFIG and ws_id is not None:
+        cfg = await AgentAdapter()._effective_for_workspace(ws_id)
+    else:
+        cfg = await get_llm_config()
     if not (cfg.get('provider') and cfg.get('api_key') and cfg.get('base_url')):
         return {}, 'model_unavailable'
     system = INTERVIEW_REWRITE_SYSTEM

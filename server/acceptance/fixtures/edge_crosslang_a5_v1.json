@@ -1,0 +1,427 @@
+{
+  "schema_version": "edge_crosslang_a5_v1",
+  "created_at": "2026-12-19",
+  "description": "4-language zero-index Edge Code Evidence benchmark (Python, TypeScript, Go, Rust) with 24 grounded code deep-dive tasks and 4 verified unanswerable counterfactual traps.",
+  "repos": {
+    "python": {
+      "name": "InterviewBuddy/server",
+      "language": "python",
+      "source": "workspace_rel:server",
+      "pinned_commit": "aa26bffa"
+    },
+    "typescript": {
+      "name": "InterviewBuddy/web",
+      "language": "typescript",
+      "source": "workspace_rel:web",
+      "pinned_commit": "aa26bffa"
+    },
+    "go": {
+      "name": "hashicorp/raft",
+      "language": "go",
+      "source": "cache_repo:raft",
+      "upstream_url": "https://github.com/hashicorp/raft",
+      "pinned_commit": "dd4346dbb127604c840301273c1441db09728bad"
+    },
+    "rust": {
+      "name": "tokio-rs/mini-redis",
+      "language": "rust",
+      "source": "cache_repo:mini-redis",
+      "upstream_url": "https://github.com/tokio-rs/mini-redis",
+      "pinned_commit": "3d93b42bc363220f85af4fc9e1bebd35b588a4a3"
+    }
+  },
+  "tasks": [
+    {
+      "id": "PY-01",
+      "language": "python",
+      "repo": "python",
+      "category": "vector_isolation",
+      "unanswerable": false,
+      "question": "In the long-term memory ranking module, how does `_dense_isotropic_floor` treat BGE models versus Qwen3 embeddings, and how does `query_workspace_memories_pgvector` enforce `embedding_model` vector-space isolation?",
+      "gold_paths": ["app/ai/memory/long_term/ranking.py"],
+      "gold_symbols": ["_dense_isotropic_floor", "query_workspace_memories_pgvector"],
+      "expected_facts": [
+        "`_dense_isotropic_floor` applies a non-zero isotropic floor (0.36) only for `bge` family models and returns 0.0 for non-BGE embeddings such as Qwen3.",
+        "`query_workspace_memories_pgvector` filters SQL vector similarity / distance queries by matching `embedding_model` (so vectors from foreign embedding spaces are never compared via cosine distance)."
+      ]
+    },
+    {
+      "id": "PY-02",
+      "language": "python",
+      "repo": "python",
+      "category": "hexagonal_port",
+      "unanswerable": false,
+      "question": "How is `build_turn_auto_recall` decoupled from SQLAlchemy ORM through `AutoRecallStorePort`, and what memory items does `SqlAlchemyAutoRecallStore` exclude from per-turn auto-recall?",
+      "gold_paths": [
+        "app/ai/harness/context/auto_recall.py",
+        "app/domains/study/chat/auto_recall_port.py",
+        "app/ai/harness/contracts/ports.py"
+      ],
+      "gold_symbols": ["build_turn_auto_recall", "SqlAlchemyAutoRecallStore", "AutoRecallStorePort"],
+      "expected_facts": [
+        "`build_turn_auto_recall` depends on the protocol/port `AutoRecallStorePort` rather than importing SQLAlchemy directly.",
+        "`SqlAlchemyAutoRecallStore` implements the port in the domain layer, snapshots memory rows into detached objects, and excludes prefix-pinned core memory items (or non-active items) from dynamic auto-recall."
+      ]
+    },
+    {
+      "id": "PY-03",
+      "language": "python",
+      "repo": "python",
+      "category": "nli_conflict",
+      "unanswerable": false,
+      "question": "In the memory NLI conflict resolver, how does `find_similar_active_memories_pgvector` isolate vector comparisons by `embedding_model` (including unmigrated rows), and what conflict verdicts does `resolve_memory_conflict_nli` produce?",
+      "gold_paths": ["app/ai/memory/long_term/nli_resolver.py"],
+      "gold_symbols": ["find_similar_active_memories_pgvector", "resolve_memory_conflict_nli", "MemoryNliVerdict"],
+      "expected_facts": [
+        "`find_similar_active_memories_pgvector` enforces `embedding_model` matching before computing pgvector cosine similarity so foreign-space vectors are not mixed, while handling/retaining unmigrated rows safely.",
+        "`resolve_memory_conflict_nli` / `MemoryNliVerdict` produces three structured verdicts: `ADD`, `SUPERSEDE`, and `NOOP`."
+      ]
+    },
+    {
+      "id": "PY-04",
+      "language": "python",
+      "repo": "python",
+      "category": "rsi_watchdog",
+      "unanswerable": false,
+      "question": "In the RSI watchdog, what guardrail breaches cause `evaluate_guardrails` to trigger a rollback decision, and how does `invoke_tier2_rollback_script` execute the rollback safely?",
+      "gold_paths": ["app/ai/rsi/watchdog.py"],
+      "gold_symbols": ["evaluate_guardrails", "invoke_tier2_rollback_script", "run_watchdog_once"],
+      "expected_facts": [
+        "`evaluate_guardrails` checks canary/runtime health thresholds (such as error rate, tool error/latency regressions, or `/healthz` failure) and decides whether to trigger rollback.",
+        "`invoke_tier2_rollback_script` invokes the rollback script via subprocess with bounded arguments/timeout and reports structured success or error output."
+      ]
+    },
+    {
+      "id": "PY-05",
+      "language": "python",
+      "repo": "python",
+      "category": "ssrf_security",
+      "unanswerable": false,
+      "question": "How do `ModelOutboundPolicy` and `PinnedNetworkBackend` prevent SSRF and DNS rebinding when dialing external LLM endpoints, and how does `_acquire_transport` reuse connections?",
+      "gold_paths": ["app/platform/security/outbound.py"],
+      "gold_symbols": ["ModelOutboundPolicy", "PinnedNetworkBackend", "PinnedModelTransport", "_acquire_transport"],
+      "expected_facts": [
+        "`ModelOutboundPolicy` validates target schemes/hosts and resolves IPs rejecting private/loopback/link-local ranges into a `VettedDialTarget`.",
+        "`PinnedNetworkBackend` dials only the vetted resolved IP(s) while preserving TLS SNI/hostname verification to prevent DNS rebinding, and `_acquire_transport` pools reusable keep-alive transports keyed by origin/vetted IPs."
+      ]
+    },
+    {
+      "id": "PY-06",
+      "language": "python",
+      "repo": "python",
+      "category": "structured_output",
+      "unanswerable": false,
+      "question": "In `structured_output.py`, how does `compile_strict_response_format` build an OpenAI strict JSON schema, and how does `run_structured_completion` handle an endpoint that rejects `response_format`?",
+      "gold_paths": ["app/ai/llm/structured_output.py"],
+      "gold_symbols": ["compile_strict_response_format", "run_structured_completion", "_mark_endpoint_schema_unsupported"],
+      "expected_facts": [
+        "`compile_strict_response_format` compiles a Pydantic model schema recursively with `additionalProperties: false` and required fields (`strict: true`) via `_sanitize_strict_node`.",
+        "`run_structured_completion` caches endpoints that reject strict `response_format` (`_mark_endpoint_schema_unsupported`) and falls back to `json_object` / prompt schema tail injection plus bounded repair retries."
+      ]
+    },
+    {
+      "id": "PY-07",
+      "language": "python",
+      "repo": "python",
+      "category": "counterfactual_trap",
+      "unanswerable": true,
+      "question": "Explain how this backend repository implements GraphQL Federation (`graphql_federation`) subgraph schema stitching and Apollo Router distributed query planning.",
+      "gold_paths": [],
+      "gold_symbols": [],
+      "expected_facts": [
+        "The repository does NOT implement GraphQL Federation, subgraph schema stitching, or Apollo Router query planning; the agent must clearly state this mechanism does not exist and return empty findings."
+      ]
+    },
+    {
+      "id": "TS-01",
+      "language": "typescript",
+      "repo": "typescript",
+      "category": "error_contract",
+      "unanswerable": false,
+      "question": "In `src/api/client.ts`, how does `parseStructuredErrorPayload` normalize backend error responses into `StructuredError`, and how do `emitApiError` and `subscribeApiErrors` propagate errors to UI listeners?",
+      "gold_paths": ["src/api/client.ts"],
+      "gold_symbols": ["parseStructuredErrorPayload", "emitApiError", "subscribeApiErrors", "ApiError"],
+      "expected_facts": [
+        "`parseStructuredErrorPayload` extracts structured error fields (`code`, `message`, `hint`, `retryable`, `actions`, `fields`, etc.) from nested `error`/`detail` JSON payloads into a typed `StructuredError`.",
+        "`subscribeApiErrors` registers listeners in a set and returns an unsubscribe cleanup function; `emitApiError` broadcasts `ApiErrorMeta` events to all subscribed listeners."
+      ]
+    },
+    {
+      "id": "TS-02",
+      "language": "typescript",
+      "repo": "typescript",
+      "category": "stream_lifecycle",
+      "unanswerable": false,
+      "question": "In `src/interview/chat/useConversation.ts`, how does `useConversation` handle stopping or interrupting an in-flight streaming response (`stop` / `applyInterruption`), and how does it notify sidebar history/activity subscribers?",
+      "gold_paths": ["src/interview/chat/useConversation.ts"],
+      "gold_symbols": ["useConversation", "stop", "applyInterruption", "notifyHistory", "notifySessionActivity"],
+      "expected_facts": [
+        "`stop` aborts the active stream controller / marks the active turn interrupted and invokes `applyInterruption` to update message/streaming state cleanly.",
+        "`notifyHistory` and `notifySessionActivity` dispatch browser custom events on `window` so sibling components refresh session lists and live activity badges."
+      ]
+    },
+    {
+      "id": "TS-03",
+      "language": "typescript",
+      "repo": "typescript",
+      "category": "byok_privacy",
+      "unanswerable": false,
+      "question": "In `src/interview/settings/cloudByokSync.ts`, how does `nonSecretKeyFingerprint` fingerprint an API key without storing the plaintext key, and how does `syncLocalModelToCloudAccount` prevent duplicate legacy BYOK migrations?",
+      "gold_paths": ["src/interview/settings/cloudByokSync.ts"],
+      "gold_symbols": ["nonSecretKeyFingerprint", "claimLegacyByokSyncMarker", "syncLocalModelToCloudAccount"],
+      "expected_facts": [
+        "`nonSecretKeyFingerprint` produces a non-secret hash/digest fingerprint (with length/prefix or hash) instead of keeping the raw API key.",
+        "`syncLocalModelToCloudAccount` uses `buildLegacyByokSyncMarker` / `claimLegacyByokSyncMarker` (backed by storage/set marker) so a legacy local BYOK key is synced to the cloud account at most once per marker."
+      ]
+    },
+    {
+      "id": "TS-04",
+      "language": "typescript",
+      "repo": "typescript",
+      "category": "exam_parsing",
+      "unanswerable": false,
+      "question": "In `src/interview/exam/examState.ts`, how does `canonicalFormat` normalize `QuestionType` values into `CanonicalQuestionFormat`, and how does `parseBlankSegments` split a fill-in-the-blank prompt?",
+      "gold_paths": ["src/interview/exam/examState.ts"],
+      "gold_symbols": ["canonicalFormat", "parseBlankSegments", "formatLabel"],
+      "expected_facts": [
+        "`canonicalFormat` maps raw/legacy question types (such as choice, fill-in-the-blank, coding, short-answer, etc.) into the canonical `CanonicalQuestionFormat` union.",
+        "`parseBlankSegments` scans the prompt text for blank placeholders (like `____` / `{{blank}}` markers) and returns an ordered list of text and blank `BlankSegment` items."
+      ]
+    },
+    {
+      "id": "TS-05",
+      "language": "typescript",
+      "repo": "typescript",
+      "category": "auth_types",
+      "unanswerable": false,
+      "question": "In `src/api/auth.ts`, what account tier values are defined by `AccountTier`, and what key properties are exposed on `AuthAccountInfo` and `AuthSessionResponse`?",
+      "gold_paths": ["src/api/auth.ts"],
+      "gold_symbols": ["AccountTier", "AuthAccountInfo", "AuthSessionResponse"],
+      "expected_facts": [
+        "`AccountTier` enumerates the dual/multi-tier account roles (such as `standard`, `developer`, `owner` or equivalent tier literals in `src/api/auth.ts`).",
+        "`AuthAccountInfo` carries identity/role fields (id, email/username, tier/developer flags, etc.) and `AuthSessionResponse` wraps authenticated status, account info, and workspace metadata."
+      ]
+    },
+    {
+      "id": "TS-06",
+      "language": "typescript",
+      "repo": "typescript",
+      "category": "intent_routing_ui",
+      "unanswerable": false,
+      "question": "In `src/interview/chat/model.ts`, how do `parsePrompt`, `requestedWorkflow`, and `workflowCommand` interpret user slash commands and shared `intent_routing_v1.json` routing rules?",
+      "gold_paths": ["src/interview/chat/model.ts"],
+      "gold_symbols": ["parsePrompt", "requestedWorkflow", "workflowCommand"],
+      "expected_facts": [
+        "`src/interview/chat/model.ts` imports `intent_routing_v1.json` so frontend prompt parsing matches the backend routing contract.",
+        "`parsePrompt`, `requestedWorkflow`, and `workflowCommand` parse explicit commands/intent cues into structured `ParsedPrompt` / `Workflow` targets."
+      ]
+    },
+    {
+      "id": "TS-07",
+      "language": "typescript",
+      "repo": "typescript",
+      "category": "counterfactual_trap",
+      "unanswerable": true,
+      "question": "Explain how this frontend codebase uses WebRTC (`RTCPeerConnection`) data channels and browser `IndexedDB` persistence to synchronize study sessions peer-to-peer.",
+      "gold_paths": [],
+      "gold_symbols": [],
+      "expected_facts": [
+        "The frontend codebase does NOT use WebRTC (`RTCPeerConnection`) data channels or `IndexedDB` peer-to-peer sync; the agent must clearly state this mechanism does not exist and return empty findings."
+      ]
+    },
+    {
+      "id": "GO-01",
+      "language": "go",
+      "repo": "go",
+      "category": "raft_election",
+      "unanswerable": false,
+      "question": "In `raft.go`, how does `Raft.runFollower` transition into candidate state upon heartbeat timeout, and what does `Raft.runCandidate` do with `electSelf` to win an election?",
+      "gold_paths": ["raft.go"],
+      "gold_symbols": ["runFollower", "runCandidate", "electSelf"],
+      "expected_facts": [
+        "`Raft.runFollower` monitors a randomized heartbeat timer; if no valid leader contact occurs before timeout (and node is a voter / has peers), it transitions state to `Candidate`.",
+        "`Raft.runCandidate` calls `electSelf()` to increment term, vote for itself, send RequestVote RPCs to peers, and promotes to `Leader` once granted votes reach quorum (`quorumSize`)."
+      ]
+    },
+    {
+      "id": "GO-02",
+      "language": "go",
+      "repo": "go",
+      "category": "raft_replication",
+      "unanswerable": false,
+      "question": "In `replication.go`, when does `Raft.replicateTo` upgrade to `Raft.pipelineReplicate`, and under what condition does it fall back to `Raft.sendLatestSnapshot`?",
+      "gold_paths": ["replication.go"],
+      "gold_symbols": ["replicateTo", "pipelineReplicate", "sendLatestSnapshot"],
+      "expected_facts": [
+        "`Raft.replicateTo` falls back to `sendLatestSnapshot` when the required log entry is no longer present in the log store (`ErrLogNotFound`, i.e., already compacted).",
+        "When replication catches up and `allowPipeline` is enabled, `replicateTo` switches into `pipelineReplicate` for asynchronous pipelined AppendEntries RPCs."
+      ]
+    },
+    {
+      "id": "GO-03",
+      "language": "go",
+      "repo": "go",
+      "category": "raft_snapshot",
+      "unanswerable": false,
+      "question": "In `snapshot.go`, how does `Raft.shouldSnapshot` decide when to create a snapshot, and how does `Raft.compactLogsWithTrailing` / `Raft.compactLogs` keep trailing logs safe during compaction?",
+      "gold_paths": ["snapshot.go"],
+      "gold_symbols": ["shouldSnapshot", "takeSnapshot", "compactLogs", "compactLogsWithTrailing"],
+      "expected_facts": [
+        "`Raft.shouldSnapshot` compares the number of logs since the last snapshot (`lastIndex - lastSnap`) against `SnapshotThreshold`.",
+        "`Raft.compactLogsWithTrailing` subtracts `trailingLogs` from the snapshot index and preserves logs needed by lagging followers / `minIndex`, avoiding deleting beyond `lastIndex` before calling `logs.DeleteRange`."
+      ]
+    },
+    {
+      "id": "GO-04",
+      "language": "go",
+      "repo": "go",
+      "category": "raft_transport",
+      "unanswerable": false,
+      "question": "In `net_transport.go`, how does `NetworkTransport` pool outbound connections (`getPooledConn`, `getConn`, `returnConn`) and run pipelined AppendEntries RPCs via `AppendEntriesPipeline` / `netPipeline`?",
+      "gold_paths": ["net_transport.go"],
+      "gold_symbols": ["getPooledConn", "getConn", "returnConn", "AppendEntriesPipeline", "netPipeline"],
+      "expected_facts": [
+        "`NetworkTransport` keeps per-target pooled `netConn` slices up to `maxPool`; `getConn` checks `getPooledConn` before dialing a new stream, and `returnConn` returns healthy connections or closes overflow/shutdown ones.",
+        "`AppendEntriesPipeline` obtains a `netConn` and wraps it in `newNetPipeline` (`netPipeline`), which spawns a background `decodeResponses` goroutine reading RPC responses in order."
+      ]
+    },
+    {
+      "id": "GO-05",
+      "language": "go",
+      "repo": "go",
+      "category": "raft_config",
+      "unanswerable": false,
+      "question": "In `configuration.go`, what `ServerSuffrage` values exist, and how do `hasVote` and `checkConfiguration` validate cluster membership configurations?",
+      "gold_paths": ["configuration.go"],
+      "gold_symbols": ["ServerSuffrage", "hasVote", "checkConfiguration", "nextConfiguration"],
+      "expected_facts": [
+        "`ServerSuffrage` defines `Voter`, `Nonvoter`, and `Staging`.",
+        "`hasVote` checks whether a given `ServerID` is present in the configuration with `Suffrage == Voter`; `checkConfiguration` rejects empty IDs/addresses, duplicate server IDs or addresses, and configurations with zero voters."
+      ]
+    },
+    {
+      "id": "GO-06",
+      "language": "go",
+      "repo": "go",
+      "category": "raft_fsm",
+      "unanswerable": false,
+      "question": "In `fsm.go`, how does `Raft.runFSM` apply committed logs differently for `BatchingFSM` versus standard `FSM`, and how does it handle FSM snapshots and restores?",
+      "gold_paths": ["fsm.go"],
+      "gold_symbols": ["runFSM", "FSM", "BatchingFSM", "fsmRestoreAndMeasure"],
+      "expected_facts": [
+        "`Raft.runFSM` checks if the FSM implements `BatchingFSM`; if so it applies batches of committed `LogCommand` entries via `ApplyBatch`, otherwise it calls `Apply` per entry.",
+        "On snapshot requests `runFSM` calls `fsm.Snapshot()` returning an `FSMSnapshot`, and on restore requests it delegates to `fsmRestoreAndMeasure` calling `fsm.Restore`."
+      ]
+    },
+    {
+      "id": "GO-07",
+      "language": "go",
+      "repo": "go",
+      "category": "counterfactual_trap",
+      "unanswerable": true,
+      "question": "Explain how this Go repository implements Byzantine Fault Tolerance (`PBFT`) pre-prepare/prepare/commit voting rounds and CRDT conflict-free state merging.",
+      "gold_paths": [],
+      "gold_symbols": [],
+      "expected_facts": [
+        "hashicorp/raft is a crash-fault-tolerant Raft implementation and does NOT implement Byzantine Fault Tolerance (PBFT) or CRDT state merging; the agent must clearly state this mechanism does not exist and return empty findings."
+      ]
+    },
+    {
+      "id": "RS-01",
+      "language": "rust",
+      "repo": "rust",
+      "category": "tokio_server",
+      "unanswerable": false,
+      "question": "In `src/server.rs`, how does `Listener::run` limit concurrent client connections with a semaphore, and how does `Listener::accept` apply exponential backoff when `tcp_listener.accept()` fails?",
+      "gold_paths": ["src/server.rs"],
+      "gold_symbols": ["Listener", "run", "accept", "Handler"],
+      "expected_facts": [
+        "`Listener::run` acquires an owned permit from `limit_connections` (`Arc<Semaphore>`) before accepting each socket and drops the permit after the spawned `Handler` finishes.",
+        "`Listener::accept` retries failed `accept().await` calls with exponential backoff starting at 1s and doubling up to 64s before returning an error."
+      ]
+    },
+    {
+      "id": "RS-02",
+      "language": "rust",
+      "repo": "rust",
+      "category": "tokio_db_ttl",
+      "unanswerable": false,
+      "question": "In `src/db.rs`, how does `Db` expire keys in the background via `purge_expired_tasks` and `Notify`, and how does `DbDropGuard`'s `Drop` impl cleanly terminate that background task?",
+      "gold_paths": ["src/db.rs"],
+      "gold_symbols": ["Db", "DbDropGuard", "drop", "shutdown_purge_task", "purge_expired_tasks"],
+      "expected_facts": [
+        "`Db` tracks expirations in a `BTreeSet<(Instant, String)>` inside `State` and wakes `background_task` (`Notify`) whenever an inserted key expires earlier than the previous earliest deadline; `purge_expired_tasks` sleeps until the next expiration or notification.",
+        "`DbDropGuard` implements `Drop` calling `self.db.shutdown_purge_task()`, which sets `state.shutdown = true` and notifies `background_task` so the purge loop exits."
+      ]
+    },
+    {
+      "id": "RS-03",
+      "language": "rust",
+      "repo": "rust",
+      "category": "tokio_framing",
+      "unanswerable": false,
+      "question": "In `src/connection.rs`, how does `Connection::read_frame` use `BytesMut` and `parse_frame` to handle partial TCP reads and clean vs unexpected EOF, and how does `write_frame` flush output?",
+      "gold_paths": ["src/connection.rs"],
+      "gold_symbols": ["Connection", "read_frame", "parse_frame", "write_frame"],
+      "expected_facts": [
+        "`Connection::read_frame` loops calling `parse_frame()` on `self.buffer` (`BytesMut`); if incomplete it reads more bytes via `read_buf`, returning `Ok(None)` on clean EOF (empty buffer) or an error (`connection reset by peer`) if bytes remain buffered at EOF.",
+        "`Connection::write_frame` writes RESP-encoded bytes into `BufWriter<TcpStream>` and calls `self.stream.flush().await` to send buffered bytes."
+      ]
+    },
+    {
+      "id": "RS-04",
+      "language": "rust",
+      "repo": "rust",
+      "category": "resp_protocol",
+      "unanswerable": false,
+      "question": "In `src/frame.rs`, what enum variants define `Frame`, and how do `Frame::check` and `Frame::parse` perform two-phase RESP validation and parsing over `Cursor<&[u8]>`?",
+      "gold_paths": ["src/frame.rs"],
+      "gold_symbols": ["Frame", "Error", "check", "parse"],
+      "expected_facts": [
+        "`enum Frame` defines `Simple(String)`, `Error(String)`, `Integer(u64)`, `Bulk(Bytes)`, `Null`, and `Array(Vec<Frame>)`.",
+        "`Frame::check` scans the `Cursor<&[u8]>` to verify a complete frame is buffered (returning `Error::Incomplete` if more bytes are needed) without allocating; `Frame::parse` then decodes the verified buffer into a `Frame`."
+      ]
+    },
+    {
+      "id": "RS-05",
+      "language": "rust",
+      "repo": "rust",
+      "category": "graceful_shutdown",
+      "unanswerable": false,
+      "question": "How does `Shutdown` in `src/shutdown.rs` coordinate with `Handler` in `src/server.rs` using `tokio::sync::broadcast::Receiver` to stop active connections gracefully?",
+      "gold_paths": ["src/shutdown.rs", "src/server.rs"],
+      "gold_symbols": ["Shutdown", "recv", "is_shutdown", "Handler"],
+      "expected_facts": [
+        "`Shutdown` wraps a `broadcast::Receiver<()>` and a boolean `is_shutdown` flag; `recv()` returns immediately if already shut down or awaits `self.notify.recv()` and sets `is_shutdown = true`.",
+        "`Handler::run` loops `while !self.shutdown.is_shutdown()` and uses `tokio::select!` racing `connection.read_frame()` against `self.shutdown.recv()` to exit cleanly on shutdown."
+      ]
+    },
+    {
+      "id": "RS-06",
+      "language": "rust",
+      "repo": "rust",
+      "category": "pubsub_streammap",
+      "unanswerable": false,
+      "question": "In `src/cmd/subscribe.rs`, how does `Subscribe::apply` multiplex multiple pub/sub channels and incoming client commands using `StreamMap` and `tokio::select!`?",
+      "gold_paths": ["src/cmd/subscribe.rs", "src/db.rs"],
+      "gold_symbols": ["Subscribe", "apply", "subscribe_to_channel", "handle_command"],
+      "expected_facts": [
+        "`Subscribe::apply` inserts each subscribed broadcast channel stream into a `tokio_stream::StreamMap` via `subscribe_to_channel`.",
+        "Inside the loop it uses `tokio::select!` across `subscriptions.next()`, `dst.read_frame()`, and `shutdown.recv()`, delegating dynamic `subscribe`/`unsubscribe`/`ping` frames to `handle_command`."
+      ]
+    },
+    {
+      "id": "RS-07",
+      "language": "rust",
+      "repo": "rust",
+      "category": "counterfactual_trap",
+      "unanswerable": true,
+      "question": "Explain how this Rust repository implements Redis AOF append-only file logging (`AOF`) and RDB point-in-time disk snapshots (`RDB`) for crash recovery.",
+      "gold_paths": [],
+      "gold_symbols": [],
+      "expected_facts": [
+        "mini-redis is an in-memory learning server and does NOT implement Redis AOF append-only logging or RDB disk snapshots; the agent must clearly state this mechanism does not exist and return empty findings."
+      ]
+    }
+  ]
+}

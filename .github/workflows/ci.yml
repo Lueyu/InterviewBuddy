@@ -140,6 +140,8 @@ jobs:
         run: npm run typecheck
       - name: Production bundle build
         run: npm run build
+      - name: Streaming chat E2E gate (I3)
+        run: npm run test:e2e
 
   lint-baseline:
     name: Lint · advisory baseline (ruff, eslint, knip)

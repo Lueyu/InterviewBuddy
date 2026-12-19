@@ -11,7 +11,7 @@ from sqlalchemy import select, text
 
 from app.platform.i18n.core import message as localized_message
 from app.platform.i18n.core import request_language
-from app.models import AnalysisStep, Exam, ExamAnswer, ScoringRun, ScoringStep, Workspace
+from app.models import AnalysisStep, Exam, ExamAnswer, ScoringRun, ScoringStep, Trace, Workspace
 from app.ai.telemetry.http_middleware import current_correlation_id, current_trace_id
 from app.ai.eval.rubric_contract import JUDGE_VERSION
 from app.domains.assessment.versions import digest, ensure_revision, question_snapshot
@@ -19,7 +19,7 @@ from app.domains.bank.practice import is_bank_practice_snapshot
 from app.ai.eval.rubric_judge import JUDGE_PROMPT_VERSION
 from app.domains.project.runtime_cfg import model_fingerprint
 from app.domains.assessment.runtime_cfg import runtime_config
-from app.ai.telemetry.tracing import emit_event, start_trace
+from app.ai.telemetry.tracing import emit_event, finish_trace, start_trace
 
 ACTIVE=('QUEUED','RUNNING','RETRY_WAIT')
 LOCAL_GRADING_IDLE = timedelta(minutes=2)
@@ -520,6 +520,10 @@ async def cancel(session,ws,exam):
             step.attempts=[*step.attempts,{'attempt':step.attempt_count,'outcome':'OUTCOME_UNKNOWN','at':now().isoformat(),'reason':'cancelled while provider may still be processing'}]
         step.status='CANCELLED';step.fencing_token+=1;step.lease_owner=None;step.lease_expires_at=None;step.next_retry_at=None
     run.status='CANCELLED';run.updated_at=now();exam.status='ABORTED';exam.score=None;exam.gained_points=None
+    if run.trace_id:
+        trace = await session.get(Trace, run.trace_id)
+        if trace is not None and trace.status == 'RUNNING':
+            await finish_trace(session, trace, 'FAILED', fail_reason='CANCELLED')
     await emit_event(session,ws.id,'exam.scoring_cancelled',{'exam_id':exam.id,'run_id':run.id},'exam',exam.id)
     return run
 

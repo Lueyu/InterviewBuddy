@@ -6,6 +6,7 @@ import {
   type CurriculumImportResponse,
   type CurriculumLessonInput,
 } from "../../api/curriculum";
+import { useLocale } from "../../i18n";
 import { ErrorNotice, type ErrorLike } from "../kit/ErrorNotice";
 import { Icon } from "../kit/Icon";
 
@@ -15,7 +16,7 @@ interface CurriculumImportModalProps {
   onImported: (result: CurriculumImportResponse) => void;
 }
 
-function normalizeJsonPayload(raw: unknown): CurriculumLessonInput[] {
+function normalizeJsonPayload(raw: unknown, english: boolean): CurriculumLessonInput[] {
   if (Array.isArray(raw)) {
     return raw as CurriculumLessonInput[];
   }
@@ -29,7 +30,9 @@ function normalizeJsonPayload(raw: unknown): CurriculumLessonInput[] {
     }
   }
   throw new Error(
-    "JSON 格式不符：请提供单讲对象（含 external_key / title / body_markdown）或 { items: [...] } 批量数组。",
+    english
+      ? "Invalid JSON shape: provide a single lesson object (external_key / title / body_markdown) or a batch { items: [...] }."
+      : "JSON 格式不符：请提供单讲对象（含 external_key / title / body_markdown）或 { items: [...] } 批量数组。",
   );
 }
 
@@ -38,6 +41,8 @@ export function CurriculumImportModal({
   onClose,
   onImported,
 }: CurriculumImportModalProps) {
+  const english = useLocale() === "en";
+  const text = (zh: string, en: string) => (english ? en : zh);
   const [jsonText, setJsonText] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ErrorLike>(null);
@@ -49,7 +54,7 @@ export function CurriculumImportModal({
 
   async function importItems(items: CurriculumLessonInput[]) {
     if (items.length === 0) {
-      setError("未检测到可导入的课程精讲条目。");
+      setError(text("未检测到可导入的课程精讲条目。", "No curriculum lessons found to import."));
       return;
     }
     setBusy(true);
@@ -72,14 +77,16 @@ export function CurriculumImportModal({
     try {
       const merged: CurriculumLessonInput[] = [];
       for (const file of Array.from(fileList)) {
-        const text = await file.text();
-        const parsed = JSON.parse(text) as unknown;
-        merged.push(...normalizeJsonPayload(parsed));
+        const rawText = await file.text();
+        const parsed = JSON.parse(rawText) as unknown;
+        merged.push(...normalizeJsonPayload(parsed, english));
       }
       await importItems(merged);
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : "解析 JSON 文件失败，请检查文件编码与语法。",
+        err instanceof Error
+          ? err.message
+          : text("解析 JSON 文件失败，请检查文件编码与语法。", "Failed to parse JSON file. Check encoding and syntax."),
       );
     }
   }
@@ -89,11 +96,13 @@ export function CurriculumImportModal({
     setError(null);
     try {
       const parsed = JSON.parse(jsonText) as unknown;
-      const items = normalizeJsonPayload(parsed);
+      const items = normalizeJsonPayload(parsed, english);
       await importItems(items);
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : "JSON 语法错误，请检查后重试。",
+        err instanceof Error
+          ? err.message
+          : text("JSON 语法错误，请检查后重试。", "Invalid JSON syntax. Please check and retry."),
       );
     }
   }
@@ -118,9 +127,12 @@ export function CurriculumImportModal({
       <div className="cp-cur-modal-card">
         <header className="cp-cur-modal-head">
           <div>
-            <h2 id="cp-cur-import-title">导入精讲课程 JSON</h2>
+            <h2 id="cp-cur-import-title">{text("导入精讲课程 JSON", "Import Curriculum JSON")}</h2>
             <p>
-              按 external_key 幂等更新，重复导入只升级精讲正文与卡片题面，绝不覆盖你的个人笔记与 SRS 进度。
+              {text(
+                "按 external_key 幂等更新，重复导入只升级精讲正文与卡片题面，绝不覆盖你的个人笔记与 SRS 进度。",
+                "Idempotent by external_key: re-importing updates lesson prose and card prompts without overwriting your personal notes or SRS progress.",
+              )}
             </p>
           </div>
           <button
@@ -130,7 +142,7 @@ export function CurriculumImportModal({
             onClick={onClose}
             disabled={busy}
           >
-            关闭
+            {text("关闭", "Close")}
           </button>
         </header>
 
@@ -149,7 +161,12 @@ export function CurriculumImportModal({
           }}
         >
           <Icon name="file" size={20} />
-          <p>拖入一个或多个 .json 精讲文件，或点击选择文件（自动按目录幂等写入）</p>
+          <p>
+            {text(
+              "拖入一个或多个 .json 精讲文件，或点击选择文件（自动按目录幂等写入）",
+              "Drop one or more .json lesson files here, or click to select files (idempotent upsert)",
+            )}
+          </p>
           <input
             ref={fileInputRef}
             type="file"
@@ -168,12 +185,16 @@ export function CurriculumImportModal({
             disabled={busy}
             onClick={() => fileInputRef.current?.click()}
           >
-            选择 JSON 文件
+            {text("选择 JSON 文件", "Choose JSON Files")}
           </button>
         </div>
 
         <label className="cp-cur-paste-label">
-          <span>或直接粘贴精讲 JSON（支持单讲或 {"{ items: [...] }"}）</span>
+          <span>
+            {text("或直接粘贴精讲 JSON（支持单讲或 ", "Or paste lesson JSON directly (single lesson or ")}
+            {"{ items: [...] }"}
+            {text("）", ")")}
+          </span>
           <textarea
             className="cp-cur-paste-area"
             data-testid="curriculum-import-textarea"
@@ -190,10 +211,17 @@ export function CurriculumImportModal({
           <div className="cp-cur-receipt" role="status" data-testid="curriculum-import-receipt">
             <div>
               <strong>
-                导入完成：新增 {receipt.imported} 讲 · 更新 {receipt.updated} 讲 · 无变化{" "}
-                {receipt.unchanged} 讲
+                {text(
+                  `导入完成：新增 ${receipt.imported} 讲 · 更新 ${receipt.updated} 讲 · 无变化 ${receipt.unchanged} 讲`,
+                  `Import complete: ${receipt.imported} added · ${receipt.updated} updated · ${receipt.unchanged} unchanged`,
+                )}
               </strong>
-              <p>共写入/同步 {totalCards} 张 SRS 抽查卡片，已加入知识检索索引。</p>
+              <p>
+                {text(
+                  `共写入/同步 ${totalCards} 张 SRS 抽查卡片，已加入知识检索索引。`,
+                  `Synced ${totalCards} SRS drill card(s) and added to the knowledge index.`,
+                )}
+              </p>
             </div>
             {firstImported ? (
               <Link
@@ -202,14 +230,16 @@ export function CurriculumImportModal({
                 data-testid="curriculum-import-open-study-link"
                 onClick={onClose}
               >
-                进入分屏精读 →
+                {text("进入分屏精读 →", "Open Split Study →")}
               </Link>
             ) : null}
           </div>
         ) : null}
 
         <footer className="cp-cur-modal-foot">
-          <code className="cp-cur-cli-hint">CLI 批量导入：interviewbuddy curriculum import ./lessons/</code>
+          <code className="cp-cur-cli-hint">
+            {text("CLI 批量导入：", "CLI batch import: ")}interviewbuddy curriculum import ./lessons/
+          </code>
           <button
             type="button"
             className="ial-button ial-primary"
@@ -217,7 +247,7 @@ export function CurriculumImportModal({
             disabled={busy || !jsonText.trim()}
             onClick={() => void handlePasteSubmit()}
           >
-            {busy ? "导入中…" : "导入粘贴的 JSON"}
+            {busy ? text("导入中…", "Importing…") : text("导入粘贴的 JSON", "Import Pasted JSON")}
           </button>
         </footer>
       </div>

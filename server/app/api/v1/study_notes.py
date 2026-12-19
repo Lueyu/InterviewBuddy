@@ -14,7 +14,7 @@ from app.domains.devices.service import authenticate_device_token, is_device_tok
 from app.platform.i18n.core import message as localized_message
 from app.platform.i18n.core import request_language, using_language
 from app.models import Workspace
-from app.models.study_notes import StudyCard, StudyCardEvent, StudyNoteJob
+from app.models.study_notes import StudyCard, StudyCardEvent, StudyNote, StudyNoteJob
 from app.domains.study import note_store as notebook
 from app.domains.study import notes as service
 from app.domains.study.curriculum import (
@@ -355,6 +355,14 @@ async def delete_card(card_id: int, ws=Depends(get_workspace), db=Depends(get_se
 
 @router.post("/cards/{card_id}/review")
 async def review_card(card_id: int, body: ReviewIn, ws=Depends(get_workspace), db=Depends(get_session)):
+    # Acquire parent StudyNote FOR UPDATE before StudyCard FOR UPDATE (canonical lock order matching importer/mastery_gate)
+    card_note_id = await db.scalar(
+        select(StudyCard.note_id).where(StudyCard.id == card_id, StudyCard.workspace_id == ws.id)
+    )
+    if card_note_id is not None:
+        await db.execute(
+            select(StudyNote.id).where(StudyNote.id == card_note_id, StudyNote.workspace_id == ws.id).with_for_update()
+        )
     card = await own_card(db, ws.id, card_id, lock=True)
     if card.status != "ACTIVE":
         raise HTTPException(409, localized_message("errors.add_the_card_to_review_first"))
@@ -375,3 +383,12 @@ async def review_card(card_id: int, body: ReviewIn, ws=Depends(get_workspace), d
         await recompute_note_mastery_status(db, ws.id, card.note_id)
         await db.commit()
     return card_view(card)
+
+
+@router.get("/skills")
+async def list_builtin_skills(ws: Workspace = Depends(get_workspace)):
+    """Return built-in Core + workspace Pack Interview Agent Skills catalog for the chat '/' launcher."""
+    from app.ai.packs import resolve_pack_id_for_workspace
+    from app.domains.study.builtin_skills import serialize_skill_catalog
+
+    return {"items": serialize_skill_catalog(pack_id=resolve_pack_id_for_workspace(ws))}

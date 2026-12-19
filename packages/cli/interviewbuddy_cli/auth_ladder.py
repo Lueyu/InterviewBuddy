@@ -12,6 +12,8 @@ from typing import Any, Literal
 
 import httpx
 
+from interviewbuddy_cli.privacy_guard import scrub_outbound_text
+
 GITHUB_DEVICE_CODE_URL = "https://github.com/login/device/code"
 GITHUB_OAUTH_TOKEN_URL = "https://github.com/login/oauth/access_token"
 GITHUB_DEVICE_CLIENT_ID = "Ov23liInterviewBuddyCLI"
@@ -62,7 +64,9 @@ def _default_runner(argv: list[str], *, input_text: str | None = None, timeout: 
         )
         return proc.returncode, proc.stdout or "", proc.stderr or ""
     except (OSError, subprocess.SubprocessError) as exc:
-        return 1, "", type(exc).__name__
+        detail = scrub_outbound_text(str(exc)).strip()
+        msg = f"{type(exc).__name__}: {detail[:240]}" if detail else type(exc).__name__
+        return 1, "", msg
 
 
 def load_saved_credentials(credentials_path: Path | None = None) -> dict[str, str]:

@@ -985,6 +985,12 @@ def _aggregate_verified_receipts() -> tuple[dict[str, Any], list[dict[str, Any]]
     c8_nli = _load_receipt("c8-memory-nli-20261207.json")
     w4_judge = _load_receipt("w4-judge-recheck-20261214.json")
     w4_probes = _load_receipt("w4-risk-probes-20261214.json")
+    rag_v3_e2e = _load_receipt("rag-v3-e2e-generation-eval-20261215.json")
+    slice2_blind = _load_receipt("slice2-memory-blind-20261219.json")
+    slice2_public = _load_receipt("slice2-memory-public-20261219.json")
+    slice2c_mh = _load_receipt("slice2c-multihop-eval-20261219.json")
+    edge_a5 = _load_receipt("edge-crosslang-a5-20261219.json")
+    rsi_wd = _load_receipt("rsi-watchdog-validation-20261219.json")
 
     gen_progression: list[dict[str, Any]] = []
     for wave, fn in gen_specs:
@@ -1214,6 +1220,124 @@ def _aggregate_verified_receipts() -> tuple[dict[str, Any], list[dict[str, Any]]
                 "paired_comparison": e6_ttft["summary"]["paired_comparison"],
             },
         },
+        "pillar_7_memory_edge_and_rsi_hardening": {
+            "status": "measured",
+            "reproduction_commands": [
+                "cd server && python -m acceptance.rag_e2e_generation_eval --output ../.agent-runs/benchmarks/rag-v3-e2e-generation-eval-20261215.json",
+                "cd server && python -m acceptance.slice2_memory_ablation_bench --mode blind --output ../.agent-runs/benchmarks/slice2-memory-blind-20261219.json",
+                "cd server && python -m acceptance.slice2_memory_ablation_bench --mode public --output ../.agent-runs/benchmarks/slice2-memory-public-20261219.json",
+                "cd server && python -m acceptance.slice2c_multihop_eval --output ../.agent-runs/benchmarks/slice2c-multihop-eval-20261219.json",
+                "cd server && python -m acceptance.edge_crosslang_a5_bench --tiers economy,flagship --resume --output ../.agent-runs/benchmarks/edge-crosslang-a5-20261219.json",
+                "cd server && python -m acceptance.rsi_watchdog_live_validation --output ../.agent-runs/benchmarks/rsi-watchdog-validation-20261219.json",
+            ],
+            "rag_v3_e2e": {
+                "source_file": "docs/benchmarks/rag-v3-e2e-generation-eval-20261215.json",
+                "generated_at": rag_v3_e2e["generated_at"],
+                "embedding_model": rag_v3_e2e["retrieval_config"]["embedding_model"],
+                "rerank_model": rag_v3_e2e["retrieval_config"]["rerank_model"],
+                "total_queries": rag_v3_e2e["sample"]["total_queries"],
+                "answerable_queries": rag_v3_e2e["sample"]["answerable_queries"],
+                "ood_queries": rag_v3_e2e["sample"]["ood_queries"],
+                "faithfulness_micro": rag_v3_e2e["metrics"]["faithfulness_micro"],
+                "faithfulness_raw": rag_v3_e2e["metrics"]["faithfulness_raw"],
+                "citation_accuracy_micro": rag_v3_e2e["metrics"]["citation_accuracy_micro"],
+                "citation_accuracy_raw": rag_v3_e2e["metrics"]["citation_accuracy_raw"],
+                "abstention_faithfulness_raw": rag_v3_e2e["metrics"]["abstention_faithfulness_raw"],
+                "end_to_end_perfect_cases_raw": rag_v3_e2e["metrics"]["end_to_end_perfect_cases_raw"],
+            },
+            "slice2_memory_blind": {
+                "source_file": "docs/benchmarks/slice2-memory-blind-20261219.json",
+                "generated_at": slice2_blind["generated_at"],
+                "blind_sha256": slice2_blind["blind_sha256"],
+                "production_recall_cutoff": slice2_blind["production_recall_cutoff"],
+                "legacy_r1": slice2_blind["retrieval"]["arm2_legacy_prod"]["recall_at_1"],
+                "calibrated_r1": slice2_blind["retrieval"]["arm3_calibrated_prod"]["recall_at_1"],
+                "legacy_mrr": slice2_blind["retrieval"]["arm2_legacy_prod"]["mrr"],
+                "calibrated_mrr": slice2_blind["retrieval"]["arm3_calibrated_prod"]["mrr"],
+                "calibrated_ood_f1": slice2_blind["retrieval"]["arm3_calibrated_prod"]["ood_f1"],
+                "nli_exact_match_rate": slice2_blind["nli_live_eval"]["exact_match_rate"],
+                "economy_qa_accuracy": slice2_blind["end_to_end_qa"]["arm3_calibrated_prod__economy_deepseek_flash"]["overall_accuracy"],
+                "flagship_qa_accuracy": slice2_blind["end_to_end_qa"]["arm3_calibrated_prod__flagship_qwen4_max"]["overall_accuracy"],
+            },
+            "slice2_memory_public": {
+                "source_file": "docs/benchmarks/slice2-memory-public-20261219.json",
+                "generated_at": slice2_public["generated_at"],
+                "counts": slice2_public["counts"],
+                "locomo_legacy_hit5": slice2_public["retrieval"]["locomo"]["arm2_legacy_prod"]["hit_at_5"],
+                "locomo_calibrated_hit5": slice2_public["retrieval"]["locomo"]["arm3_calibrated_prod"]["hit_at_5"],
+                "locomo_economy_qa_legacy": slice2_public["end_to_end_qa"]["locomo"]["arm2_legacy_prod__economy_deepseek_flash"]["overall_accuracy"],
+                "locomo_economy_qa_calibrated": slice2_public["end_to_end_qa"]["locomo"]["arm3_calibrated_prod__economy_deepseek_flash"]["overall_accuracy"],
+                "locomo_flagship_qa_legacy": slice2_public["end_to_end_qa"]["locomo"]["arm2_legacy_prod__flagship_qwen4_max"]["overall_accuracy"],
+                "locomo_flagship_qa_calibrated": slice2_public["end_to_end_qa"]["locomo"]["arm3_calibrated_prod__flagship_qwen4_max"]["overall_accuracy"],
+                "longmemeval_economy_qa_legacy": slice2_public["end_to_end_qa"]["longmemeval_s"]["arm2_legacy_prod__economy_deepseek_flash"]["overall_accuracy"],
+                "longmemeval_economy_qa_calibrated": slice2_public["end_to_end_qa"]["longmemeval_s"]["arm3_calibrated_prod__economy_deepseek_flash"]["overall_accuracy"],
+                "longmemeval_flagship_qa_legacy": slice2_public["end_to_end_qa"]["longmemeval_s"]["arm2_legacy_prod__flagship_qwen4_max"]["overall_accuracy"],
+                "longmemeval_flagship_qa_calibrated": slice2_public["end_to_end_qa"]["longmemeval_s"]["arm3_calibrated_prod__flagship_qwen4_max"]["overall_accuracy"],
+                "longmemeval_flagship_ood_legacy": slice2_public["end_to_end_qa"]["longmemeval_s"]["arm2_legacy_prod__flagship_qwen4_max"]["ood_abstention_accuracy"],
+                "longmemeval_flagship_ood_calibrated": slice2_public["end_to_end_qa"]["longmemeval_s"]["arm3_calibrated_prod__flagship_qwen4_max"]["ood_abstention_accuracy"],
+            },
+            "slice2c_multihop_memory": {
+                "source_file": "docs/benchmarks/slice2c-multihop-eval-20261219.json",
+                "generated_at_utc": slice2c_mh["generated_at_utc"],
+                "production_params": slice2c_mh["production_params"],
+                "gating_telemetry": slice2c_mh["gating_telemetry"],
+                "blind_r5": slice2c_mh["retrieval"]["blind_60"]["arm4b_slice2c_multihop"]["recall_at_5"],
+                "blind_ood_f1": slice2c_mh["retrieval"]["blind_60"]["arm4b_slice2c_multihop"]["ood_f1"],
+                "blind_flagship_qa": slice2c_mh["end_to_end_qa"]["blind_60"]["arm4b_slice2c_multihop__flagship_qwen4_max"]["overall_accuracy"],
+                "longmemeval_allev5_fast": slice2c_mh["retrieval"]["longmemeval_s"]["arm4a_slice2c_fast"]["all_evidence_recall_at_5"],
+                "longmemeval_allev5_multihop": slice2c_mh["retrieval"]["longmemeval_s"]["arm4b_slice2c_multihop"]["all_evidence_recall_at_5"],
+                "longmemeval_multisession_allev5": slice2c_mh["retrieval"]["longmemeval_s"]["arm4b_slice2c_multihop"]["by_category"]["multi-session"]["all_evidence_recall_at_5"],
+                "longmemeval_economy_qa": slice2c_mh["end_to_end_qa"]["longmemeval_s"]["arm4b_slice2c_multihop__economy_deepseek_flash"]["overall_accuracy"],
+                "longmemeval_flagship_qa": slice2c_mh["end_to_end_qa"]["longmemeval_s"]["arm4b_slice2c_multihop__flagship_qwen4_max"]["overall_accuracy"],
+                "longmemeval_flagship_ood": slice2c_mh["end_to_end_qa"]["longmemeval_s"]["arm4b_slice2c_multihop__flagship_qwen4_max"]["ood_abstention_accuracy"],
+                "longmemeval_flagship_cost_per_1k": slice2c_mh["end_to_end_qa"]["longmemeval_s"]["arm4b_slice2c_multihop__flagship_qwen4_max"]["gen_cost_per_1k_queries_cny"],
+                "locomo_multihop_hit5": slice2c_mh["retrieval"]["locomo"]["arm4b_slice2c_multihop"]["by_category"]["multi_hop"]["hit_at_5"],
+                "locomo_flagship_qa": slice2c_mh["end_to_end_qa"]["locomo"]["arm4b_slice2c_multihop__flagship_qwen4_max"]["overall_accuracy"],
+            },
+            "edge_crosslang_a5": {
+                "source_file": "docs/benchmarks/edge-crosslang-a5-20261219.json",
+                "generated_at_utc": edge_a5["generated_at_utc"],
+                "fixture_tasks_sha256": edge_a5["fixture_tasks_sha256"],
+                "skeleton_before_after": {
+                    lang: {
+                        "before": edge_a5["skeleton_before_after"]["before"][lang]["total_symbols"],
+                        "after": edge_a5["skeleton_before_after"]["after"][lang]["total_symbols"],
+                        "zero_before": len(edge_a5["skeleton_before_after"]["before"][lang]["zero_symbol_files"]),
+                        "zero_after": len(edge_a5["skeleton_before_after"]["after"][lang]["zero_symbol_files"]),
+                    }
+                    for lang in ("python", "typescript", "go", "rust")
+                },
+                "economy": {
+                    "candidate_model": edge_a5["tiers"]["economy"]["candidate_model"],
+                    "judge_model": edge_a5["tiers"]["economy"]["judge_model"],
+                    "overall_pass": edge_a5["tiers"]["economy"]["summary"]["overall_pass"],
+                    "tasks_total": edge_a5["tiers"]["economy"]["summary"]["tasks_total"],
+                    "answerable_pass_rate_pct": edge_a5["tiers"]["economy"]["summary"]["answerable_pass_rate_pct"],
+                    "trap_honest_refusal_rate_pct": edge_a5["tiers"]["economy"]["summary"]["trap_honest_refusal_rate_pct"],
+                    "zero_fabrication_rate_pct": edge_a5["tiers"]["economy"]["summary"]["zero_fabrication_rate_pct"],
+                    "degraded_cases": edge_a5["tiers"]["economy"]["summary"]["degraded_cases"],
+                    "p50_latency_ms": edge_a5["tiers"]["economy"]["summary"]["p50_latency_ms"],
+                },
+                "flagship": {
+                    "candidate_model": edge_a5["tiers"]["flagship"]["candidate_model"],
+                    "judge_model": edge_a5["tiers"]["flagship"]["judge_model"],
+                    "overall_pass": edge_a5["tiers"]["flagship"]["summary"]["overall_pass"],
+                    "tasks_total": edge_a5["tiers"]["flagship"]["summary"]["tasks_total"],
+                    "answerable_pass_rate_pct": edge_a5["tiers"]["flagship"]["summary"]["answerable_pass_rate_pct"],
+                    "trap_honest_refusal_rate_pct": edge_a5["tiers"]["flagship"]["summary"]["trap_honest_refusal_rate_pct"],
+                    "zero_fabrication_rate_pct": edge_a5["tiers"]["flagship"]["summary"]["zero_fabrication_rate_pct"],
+                    "degraded_cases": edge_a5["tiers"]["flagship"]["summary"]["degraded_cases"],
+                    "p50_latency_ms": edge_a5["tiers"]["flagship"]["summary"]["p50_latency_ms"],
+                },
+            },
+            "rsi_watchdog_validation": {
+                "source_file": "docs/benchmarks/rsi-watchdog-validation-20261219.json",
+                "generated_at_utc": rsi_wd["generated_at_utc"],
+                "scenarios_passed": rsi_wd["scenarios_passed"],
+                "scenarios_total": rsi_wd["scenarios_total"],
+                "all_passed": rsi_wd["all_passed"],
+            },
+        },
     }
 
     inventory: list[dict[str, Any]] = []
@@ -1327,6 +1451,54 @@ def _aggregate_verified_receipts() -> tuple[dict[str, Any], list[dict[str, Any]]
                 "sample_size": "R01-R09 executable security, 2C2G load, DR, PG16 HNSW & streaming cache probes",
                 "reproduction": "cd server && python -m acceptance.w4_risk_probes_run --output ../.agent-runs/benchmarks/w4-risk-probes-20261214.json",
             },
+            {
+                "file": "docs/benchmarks/rag-v3-e2e-generation-eval-20261215.json",
+                "benchmark": rag_v3_e2e["benchmark"],
+                "date": rag_v3_e2e["generated_at"],
+                "model": f"{rag_v3_e2e['retrieval_config']['embedding_model']} + {rag_v3_e2e['retrieval_config']['rerank_model']}",
+                "sample_size": f"{rag_v3_e2e['sample']['total_queries']} queries ({rag_v3_e2e['sample']['answerable_queries']} ans + {rag_v3_e2e['sample']['ood_queries']} OOD)",
+                "reproduction": "cd server && python -m acceptance.rag_e2e_generation_eval --output ../.agent-runs/benchmarks/rag-v3-e2e-generation-eval-20261215.json",
+            },
+            {
+                "file": "docs/benchmarks/slice2-memory-blind-20261219.json",
+                "benchmark": "slice2_memory_blind_ablation",
+                "date": slice2_blind["generated_at"],
+                "model": "Qwen3-Embedding-4B + Qwen3-Reranker-4B + deepseek-v4-flash / qwen4-max",
+                "sample_size": "60 blind QA + 8 NLI cases (heterogeneous dual-tier judge)",
+                "reproduction": "cd server && python -m acceptance.slice2_memory_ablation_bench --mode blind --output ../.agent-runs/benchmarks/slice2-memory-blind-20261219.json",
+            },
+            {
+                "file": "docs/benchmarks/slice2-memory-public-20261219.json",
+                "benchmark": "slice2_memory_public_locomo_longmemeval",
+                "date": slice2_public["generated_at"],
+                "model": "Qwen3-Embedding-4B + Qwen3-Reranker-4B + deepseek-v4-flash / qwen4-max",
+                "sample_size": f"{slice2_public['counts']['total']} public cases ({slice2_public['counts']['locomo']} LoCoMo + {slice2_public['counts']['longmemeval_s']} LongMemEval-S)",
+                "reproduction": "cd server && python -m acceptance.slice2_memory_ablation_bench --mode public --output ../.agent-runs/benchmarks/slice2-memory-public-20261219.json",
+            },
+            {
+                "file": "docs/benchmarks/slice2c-multihop-eval-20261219.json",
+                "benchmark": slice2c_mh["benchmark"],
+                "date": slice2c_mh["generated_at_utc"],
+                "model": "Qwen3-Embedding-4B + Qwen3-Reranker-4B + deepseek-v4-flash / qwen4-max (SCMR gated)",
+                "sample_size": "240 locked held-out cases (60 BLIND + 100 LongMemEval-S + 80 LoCoMo)",
+                "reproduction": "cd server && python -m acceptance.slice2c_multihop_eval --output ../.agent-runs/benchmarks/slice2c-multihop-eval-20261219.json",
+            },
+            {
+                "file": "docs/benchmarks/edge-crosslang-a5-20261219.json",
+                "benchmark": edge_a5["schema_version"],
+                "date": edge_a5["generated_at_utc"],
+                "model": "deepseek-v4-flash / qwen4-max (heterogeneous judge)",
+                "sample_size": "28 cross-language tasks (Python/TS/Go/Rust: 24 grounded + 4 traps)",
+                "reproduction": "cd server && python -m acceptance.edge_crosslang_a5_bench --tiers economy,flagship --resume --output ../.agent-runs/benchmarks/edge-crosslang-a5-20261219.json",
+            },
+            {
+                "file": "docs/benchmarks/rsi-watchdog-validation-20261219.json",
+                "benchmark": rsi_wd["benchmark"],
+                "date": rsi_wd["generated_at_utc"],
+                "model": "isolated PostgreSQL + watchdog CLI --once + rollback-release.ps1 -DryRun",
+                "sample_size": f"{rsi_wd['scenarios_passed']}/{rsi_wd['scenarios_total']} closed-loop guardrail & auto-rollback scenarios",
+                "reproduction": "cd server && python -m acceptance.rsi_watchdog_live_validation --output ../.agent-runs/benchmarks/rsi-watchdog-validation-20261219.json",
+            },
         ]
     )
 
@@ -1413,6 +1585,7 @@ def render_markdown_summary(report: dict[str, Any]) -> str:
     p3 = rec["pillar_3_anti_hallucination"]
     p5 = rec["pillar_5_security_boundaries"]
     p6 = rec["pillar_6_sse_ttft_latency"]
+    p7 = rec["pillar_7_memory_edge_and_rsi_hardening"]
 
     lines: list[str] = [
         "# InterviewBuddy Public Benchmarks & Verified Summary",
@@ -1520,6 +1693,15 @@ def render_markdown_summary(report: dict[str, Any]) -> str:
             f"  - Gather total p50: `{p6['e6_ttft_live']['baseline_gather_p50_ms']} ms` (serial) -> `{p6['e6_ttft_live']['candidate_gather_p50_ms']} ms` (parallel read-only, speedup `{p6['e6_ttft_live']['paired_comparison']['gather_speedup_ratio']}x`, delta `{p6['e6_ttft_live']['paired_comparison']['gather_delta_ms_p50']} ms`).",
             f"  - End-to-end TTFT p50: `{p6['e6_ttft_live']['baseline_e2e_ttft_p50_ms']} ms` (serial) -> `{p6['e6_ttft_live']['candidate_e2e_ttft_p50_ms']} ms` (parallel, delta `{p6['e6_ttft_live']['paired_comparison']['e2e_ttft_delta_ms']} ms`).",
             f"- **Reproduce:** `{p6['reproduction_commands'][0]}`",
+            "",
+            "## Pillar 7: RAG v3, Long-Term Memory (Slice 2), Cross-Language Edge (A5) & RSI Watchdog",
+            "",
+            f"- **RAG v3 End-to-End Generation (`{p7['rag_v3_e2e']['source_file']}`, `{p7['rag_v3_e2e']['embedding_model']}` + `{p7['rag_v3_e2e']['rerank_model']}`, `n={p7['rag_v3_e2e']['total_queries']}`):** Faithfulness `{p7['rag_v3_e2e']['faithfulness_raw']}` (`{p7['rag_v3_e2e']['faithfulness_micro']}`), citation accuracy `{p7['rag_v3_e2e']['citation_accuracy_raw']}` (`{p7['rag_v3_e2e']['citation_accuracy_micro']}`), OOD abstention `{p7['rag_v3_e2e']['abstention_faithfulness_raw']}`, end-to-end perfect `{p7['rag_v3_e2e']['end_to_end_perfect_cases_raw']}`.",
+            f"- **Slice 2 Long-Term Memory Blind Test (`{p7['slice2_memory_blind']['source_file']}`, cutoff=`{p7['slice2_memory_blind']['production_recall_cutoff']}`, `60Q + 8 NLI`):** R@1 `{p7['slice2_memory_blind']['legacy_r1']} -> {p7['slice2_memory_blind']['calibrated_r1']}`, MRR `{p7['slice2_memory_blind']['legacy_mrr']} -> {p7['slice2_memory_blind']['calibrated_mrr']}`, OOD F1 `{p7['slice2_memory_blind']['calibrated_ood_f1']}`, NLI exact `{p7['slice2_memory_blind']['nli_exact_match_rate']}`, Economy QA `{p7['slice2_memory_blind']['economy_qa_accuracy']}`, Flagship QA `{p7['slice2_memory_blind']['flagship_qa_accuracy']}`.",
+            f"- **Slice 2 Public Benchmarks (`{p7['slice2_memory_public']['source_file']}`, `80 LoCoMo + 100 LongMemEval-S`):** LoCoMo Hit@5 `{p7['slice2_memory_public']['locomo_legacy_hit5']} -> {p7['slice2_memory_public']['locomo_calibrated_hit5']}`, Economy QA `{p7['slice2_memory_public']['locomo_economy_qa_legacy']} -> {p7['slice2_memory_public']['locomo_economy_qa_calibrated']}`, Flagship QA `{p7['slice2_memory_public']['locomo_flagship_qa_legacy']} -> {p7['slice2_memory_public']['locomo_flagship_qa_calibrated']}`; LongMemEval-S Economy QA `{p7['slice2_memory_public']['longmemeval_economy_qa_legacy']} -> {p7['slice2_memory_public']['longmemeval_economy_qa_calibrated']}`, Flagship OOD `{p7['slice2_memory_public']['longmemeval_flagship_ood_legacy']} -> {p7['slice2_memory_public']['longmemeval_flagship_ood_calibrated']}` (honest multi-session trade-off: Flagship overall QA `{p7['slice2_memory_public']['longmemeval_flagship_qa_legacy']} -> {p7['slice2_memory_public']['longmemeval_flagship_qa_calibrated']}` under tighter recall cutoff).",
+            f"- **Slice 2C Multi-Hop Reversal (`{p7['slice2c_multihop_memory']['source_file']}`, `RRF@32` + two-stage gate `0.16/0.10` + `max_per_session=2` + confidence-gated SCMR `top1<0.20`, zero Neo4j):** Locked 240-item held-out eval lifted LongMemEval-S AllEv@5 to `{p7['slice2c_multihop_memory']['longmemeval_allev5_multihop']}` (`multi-session` `{p7['slice2c_multihop_memory']['longmemeval_multisession_allev5']}`), Economy QA `{p7['slice2c_multihop_memory']['longmemeval_economy_qa']}`, **Flagship QA `{p7['slice2c_multihop_memory']['longmemeval_flagship_qa']}`** with `{p7['slice2c_multihop_memory']['longmemeval_flagship_ood']}` OOD abstention at `¥{p7['slice2c_multihop_memory']['longmemeval_flagship_cost_per_1k']}/1k` (trigger rate `{p7['slice2c_multihop_memory']['gating_telemetry']['longmemeval_s_100']['trigger_rate'] * 100:.1f}%`); BLIND_TEST R@5 `{p7['slice2c_multihop_memory']['blind_r5']}`, OOD F1 `{p7['slice2c_multihop_memory']['blind_ood_f1']}`, Flagship QA `{p7['slice2c_multihop_memory']['blind_flagship_qa']}` (`0%` answerable trigger tax); LoCoMo `multi_hop` Hit@5 `{p7['slice2c_multihop_memory']['locomo_multihop_hit5']}`, Flagship QA `{p7['slice2c_multihop_memory']['locomo_flagship_qa']}`.",
+            f"- **Edge Cross-Language Evidence A5 (`{p7['edge_crosslang_a5']['source_file']}`, 28 tasks across Python/TS/Go/Rust):** Skeleton fix lifted symbols Python `{p7['edge_crosslang_a5']['skeleton_before_after']['python']['before']}->{p7['edge_crosslang_a5']['skeleton_before_after']['python']['after']}`, TS `{p7['edge_crosslang_a5']['skeleton_before_after']['typescript']['before']}->{p7['edge_crosslang_a5']['skeleton_before_after']['typescript']['after']}`, Go `{p7['edge_crosslang_a5']['skeleton_before_after']['go']['before']}->{p7['edge_crosslang_a5']['skeleton_before_after']['go']['after']}`, Rust `{p7['edge_crosslang_a5']['skeleton_before_after']['rust']['before']}->{p7['edge_crosslang_a5']['skeleton_before_after']['rust']['after']}`; Economy (`{p7['edge_crosslang_a5']['economy']['candidate_model']}` -> `{p7['edge_crosslang_a5']['economy']['judge_model']}`) `{p7['edge_crosslang_a5']['economy']['overall_pass']}/{p7['edge_crosslang_a5']['economy']['tasks_total']}` strict (`{p7['edge_crosslang_a5']['economy']['answerable_pass_rate_pct']}%` answerable, `{p7['edge_crosslang_a5']['economy']['trap_honest_refusal_rate_pct']}%` honest refusal, `{p7['edge_crosslang_a5']['economy']['zero_fabrication_rate_pct']}%` disk-verified, degraded `{p7['edge_crosslang_a5']['economy']['degraded_cases']}`); Flagship (`{p7['edge_crosslang_a5']['flagship']['candidate_model']}` -> `{p7['edge_crosslang_a5']['flagship']['judge_model']}`) `{p7['edge_crosslang_a5']['flagship']['overall_pass']}/{p7['edge_crosslang_a5']['flagship']['tasks_total']}` strict (`{p7['edge_crosslang_a5']['flagship']['zero_fabrication_rate_pct']}%` disk-verified, degraded `{p7['edge_crosslang_a5']['flagship']['degraded_cases']}`).",
+            f"- **RSI Watchdog & Tool Reliability (`{p7['rsi_watchdog_validation']['source_file']}`):** `{p7['rsi_watchdog_validation']['scenarios_passed']}/{p7['rsi_watchdog_validation']['scenarios_total']}` isolated-PG closed-loop scenarios passed (`all_passed={p7['rsi_watchdog_validation']['all_passed']}`, covering actionable tool error auto-rollback, expected-guard exclusion, same-family advisory downgrade, heterogeneous judge rollback, and CLI `--once` `/healthz` Tier-2 `-DryRun` rollback).",
             "",
             "## Checked-In Receipt Inventory",
             "",

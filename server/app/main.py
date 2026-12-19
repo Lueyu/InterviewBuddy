@@ -29,6 +29,7 @@ from app.api.errors import ErrorBoundary, install_error_handlers
 from app.api.input_boundary import JsonInputBoundary
 from app.api.rate_limits import ApiRateLimitMiddleware
 from app.api.recovery_guard import RecoveryGuardMiddleware
+from app.api.security_headers import SecurityHeadersMiddleware
 from app.api.v1 import (
     assessment_feedback,
     audio,
@@ -291,11 +292,12 @@ app.add_middleware(CORSMiddleware, **_CORS_OPTIONS)
 app.add_middleware(ErrorBoundary, counts=app.state.http_error_counts, response_policy=error_response_policy)
 app.add_middleware(RequestContextMiddleware, counts=app.state.http_error_counts)
 app.add_middleware(ops_eval.OpsEvalNoStoreMiddleware)
+app.add_middleware(SecurityHeadersMiddleware, static_dir=get_settings().static_dir)
 
 app.include_router(auth.router, prefix="/api/v1")
 app.include_router(onboarding.router, prefix="/api/v1")
 # 认证在 get_workspace 依赖链内(require_auth), /healthz 开放
-for router in (study_chat.router, study_notes.router, study_practice.router, dashboard.router, benchmark.router, profile.router, exams.router, bank.router, learning.router, memory.router, observatory.router, ops.router, settings.router, projects.router, telemetry.router):
+for router in (study_chat.router, study_notes.router, study_practice.router, dashboard.router, benchmark.router, profile.router, exams.router, bank.router, learning.router, memory.router, observatory.router, ops.router, settings.router, config_actions.router, projects.router, telemetry.router):
     app.include_router(router, prefix="/api/v1")
 app.include_router(podcasts.router, prefix="/api/v1")
 app.include_router(library.router, prefix="/api/v1")
@@ -315,7 +317,6 @@ app.include_router(model_registry.router, prefix="/api/v1")
 app.include_router(rag_settings.router, prefix="/api/v1")
 app.include_router(audio.router, prefix="/api/v1")
 app.include_router(tool_invocations.router, prefix="/api/v1")
-app.include_router(config_actions.router, prefix="/api/v1")
 app.include_router(ops_eval.router, prefix="/api/v1")
 app.include_router(feedback_snapshot.router, prefix="/api/v1")
 app.include_router(trajectories.router, prefix="/api/v1")

@@ -214,7 +214,7 @@ export function AnnotatedCodeBlock({
               className="cp-ac-btn is-primary"
               data-testid="code-explain-live-btn"
               disabled={!canReadLiveSource}
-              title={liveDisabledReason || copy("通过 Edge WSS 核对硬盘最新代码讲透", "Verify against live local source via Edge WSS")}
+              title={liveDisabledReason || copy("核对本机最新代码讲透", "Verify against live code from your paired computer")}
               onClick={() =>
                 onAsk({
                   quotedText: activeSnippet,

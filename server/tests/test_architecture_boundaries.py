@@ -335,11 +335,6 @@ def test_no_cue_gating_regexes_in_study_capacity() -> None:
     assert not still_present, f"Legacy tool/trigger modules must be removed: {still_present}"
 
 
-_HARNESS_CONTEXT_ORM_ALLOWLIST = frozenset({
-    Path("ai/harness/context/auto_recall.py"),  # Tracked for Slice 2 long-term memory decoupling
-})
-
-
 def _collect_forbidden_imports(targets: list[Path], banned: tuple[str, ...], *, allowlist: frozenset[Path] = frozenset()) -> list[str]:
     violations: list[str] = []
     for py_file in targets:
@@ -365,11 +360,13 @@ def _collect_forbidden_imports(targets: list[Path], banned: tuple[str, ...], *, 
 
 
 def test_harness_context_and_memory_post_turn_have_no_orm_imports() -> None:
-    """Zero-ORM modules in ai/harness/{context,contracts,tools,loop}, ai/memory, and ai/telemetry/chat_*."""
+    """Zero-ORM modules in ai/harness/{context,contracts,tools,loop}, ai/memory, and ai/telemetry/chat_* (zero exemptions)."""
+    context_targets = sorted((APP_ROOT / "ai" / "harness" / "context").rglob("*.py"))
     targets = [
-        *sorted((APP_ROOT / "ai" / "harness" / "context").rglob("*.py")),
+        *context_targets,
         APP_ROOT / "ai" / "memory" / "ports.py",
         APP_ROOT / "ai" / "memory" / "post_turn.py",
+        APP_ROOT / "ai" / "memory" / "recall_gate.py",
         APP_ROOT / "ai" / "harness" / "contracts" / "ports.py",
         APP_ROOT / "ai" / "harness" / "loop" / "termination.py",
         APP_ROOT / "ai" / "harness" / "loop" / "turn_runner.py",
@@ -379,8 +376,19 @@ def test_harness_context_and_memory_post_turn_have_no_orm_imports() -> None:
         APP_ROOT / "ai" / "telemetry" / "chat_trace.py",
         APP_ROOT / "ai" / "telemetry" / "chat_span_builders.py",
     ]
-    violations = _collect_forbidden_imports(targets, ("app.models", "app.db"), allowlist=_HARNESS_CONTEXT_ORM_ALLOWLIST)
+    violations = _collect_forbidden_imports(targets, ("app.models", "app.db"))
     assert not violations, "Wave 1/2 zero-ORM boundary violations:\n" + "\n".join(violations)
+    sqlalchemy_violations = _collect_forbidden_imports(
+        [
+            *context_targets,
+            APP_ROOT / "ai" / "harness" / "contracts" / "ports.py",
+            APP_ROOT / "ai" / "memory" / "recall_gate.py",
+        ],
+        ("sqlalchemy",),
+    )
+    assert not sqlalchemy_violations, "ai/harness/context & contracts/ports SQLAlchemy violations:\n" + "\n".join(
+        sqlalchemy_violations
+    )
 
 
 def test_telemetry_chat_modules_have_no_upward_ai_imports() -> None:
@@ -399,4 +407,38 @@ def test_domains_use_harness_context_facade() -> None:
     targets = sorted((APP_ROOT / "domains").rglob("*.py"))
     violations = _collect_forbidden_imports(targets, banned)
     assert not violations, "Domain facade bypass violations:\n" + "\n".join(violations)
+
+
+def test_cli_package_file_size_ratchet() -> None:
+    """Enforce <= 550L on every CLI module with zero legacy exemptions."""
+    cli_root = SERVER_ROOT.parent / "packages" / "cli" / "interviewbuddy_cli"
+    assert cli_root.is_dir(), f"CLI package root missing: {cli_root}"
+
+    oversized: list[str] = []
+    for py_file in sorted(cli_root.rglob("*.py")):
+        if "__pycache__" in py_file.parts:
+            continue
+        rel = py_file.relative_to(cli_root).as_posix()
+        line_count = len(py_file.read_text(encoding="utf-8-sig").splitlines())
+        if line_count > MAX_FILE_LINES:
+            oversized.append(f"{rel}: {line_count} lines > {MAX_FILE_LINES}")
+    assert not oversized, "CLI files exceeding line ceiling:\n" + "\n".join(oversized)
+
+
+def test_api_v1_file_size_ratchet() -> None:
+    """Enforce <= 550L on every server/app/api/v1 module with zero legacy exemptions."""
+    api_v1_root = APP_ROOT / "api" / "v1"
+    assert api_v1_root.is_dir(), f"API v1 root missing: {api_v1_root}"
+
+    oversized: list[str] = []
+    for py_file in sorted(api_v1_root.rglob("*.py")):
+        if "__pycache__" in py_file.parts:
+            continue
+        rel = py_file.relative_to(api_v1_root).as_posix()
+        line_count = len(py_file.read_text(encoding="utf-8-sig").splitlines())
+        if line_count > MAX_FILE_LINES:
+            oversized.append(f"{rel}: {line_count} lines > {MAX_FILE_LINES}")
+    assert not oversized, "API v1 files exceeding line ceiling:\n" + "\n".join(oversized)
+
+
 

@@ -8,19 +8,19 @@ Designed for Antigravity-style autonomous coding agents:
 """
 from __future__ import annotations
 
-from collections import Counter
-from collections.abc import Callable, Sequence
 import os
-from pathlib import Path, PurePosixPath
 import re
 import subprocess
 import sys
 import time
+from collections import Counter
+from collections.abc import Callable, Sequence
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 from codekit.sources import (
-    MAX_FILE_READ_BYTES,
     _SKIP_PARTS,
+    MAX_FILE_READ_BYTES,
     is_safe_source_path,
     redact_source,
     within_prefix,
@@ -112,9 +112,13 @@ _EXT_LANG_MAP = {
 }
 
 
-def _subproc_kwargs(*, timeout: float = DEFAULT_TOOL_TIMEOUT_S) -> dict[str, Any]:
+def _subproc_kwargs(*, timeout: float = DEFAULT_TOOL_TIMEOUT_S, repo_root: Path | None = None) -> dict[str, Any]:
     env = os.environ.copy()
     env["GIT_TERMINAL_PROMPT"] = "0"
+    if repo_root is not None:
+        ceiling = str(repo_root.resolve().parent)
+        existing = env.get("GIT_CEILING_DIRECTORIES", "").strip()
+        env["GIT_CEILING_DIRECTORIES"] = f"{ceiling}{os.pathsep}{existing}" if existing else ceiling
     kwargs: dict[str, Any] = {
         "capture_output": True,
         "timeout": max(1.0, float(timeout)),
@@ -127,7 +131,8 @@ def _subproc_kwargs(*, timeout: float = DEFAULT_TOOL_TIMEOUT_S) -> dict[str, Any
 
 
 def _is_git_repo(root: Path) -> bool:
-    return (root / ".git").exists()
+    git_entry = root / ".git"
+    return (git_entry / "HEAD").is_file() or git_entry.is_file()
 
 
 def _validate_path_prefix(path_prefix: str) -> str | None:
@@ -211,7 +216,7 @@ def list_repo_safe_files(
         if clean_prefix:
             cmd.extend(["--", clean_prefix])
         try:
-            proc = subprocess.run(cmd, **_subproc_kwargs(timeout=timeout))
+            proc = subprocess.run(cmd, check=False, **_subproc_kwargs(timeout=timeout, repo_root=resolved_root))
             if proc.returncode == 0:
                 entries: list[tuple[str, Path, int]] = []
                 seen: set[str] = set()
@@ -320,7 +325,8 @@ def git_hotspot_files(root: Path | str, *, commits: int = 40, limit: int = 25, t
     try:
         proc = subprocess.run(
             ["git", "-C", str(resolved_root), "log", f"-n{max(1, min(commits, 100))}", "--name-only", "--pretty=format:"],
-            **_subproc_kwargs(timeout=timeout),
+            check=False,
+            **_subproc_kwargs(timeout=timeout, repo_root=resolved_root),
         )
         if proc.returncode != 0:
             return []
@@ -335,14 +341,10 @@ def git_hotspot_files(root: Path | str, *, commits: int = 40, limit: int = 25, t
     return [{"path": p, "recent_touches": n} for p, n in counts.most_common(max(1, min(limit, 50)))]
 
 
-_QUICK_SYMBOL_RE = re.compile(
-    r"^(?:(?:export[ \t]+(?:default[ \t]+)?|pub[ \t]+)?(?:async[ \t]+)?(?:def|class|function|interface|type|fn|struct|enum|trait)[ \t]+|func[ \t]+(?:\([^)]+\)[ \t]+)?)([A-Za-z_][A-Za-z0-9_]*)\b",
-    re.MULTILINE,
-)
+def _extract_quick_symbols(resolved_root: Path, rel_paths: Sequence[str], *, max_files: int = 24, max_syms: int = 12) -> list[dict[str, Any]]:
+    """Zero-index lightweight declaration hints across Python/TS/Go/Rust (pure in-memory, <20ms)."""
+    from codekit.skeletons import extract_file_skeleton
 
-
-def _extract_quick_symbols(resolved_root: Path, rel_paths: Sequence[str], *, max_files: int = 24, max_syms: int = 8) -> list[dict[str, Any]]:
-    """Zero-index lightweight top-level declaration hints (pure in-memory, <15ms)."""
     hints: list[dict[str, Any]] = []
     for rel in rel_paths[:max_files]:
         res = _safe_resolved_file(resolved_root, rel)
@@ -351,13 +353,18 @@ def _extract_quick_symbols(resolved_root: Path, rel_paths: Sequence[str], *, max
         try:
             if res.stat().st_size > 128 * 1024:
                 continue
-            text = res.read_text(encoding="utf-8", errors="ignore")
+            raw_bytes = res.read_bytes()
+            if b"\x00" in raw_bytes:
+                continue
+            text = raw_bytes.decode("utf-8", errors="ignore")
         except OSError:
             continue
         found: list[str] = []
         seen: set[str] = set()
-        for m in _QUICK_SYMBOL_RE.finditer(text):
-            name = m.group(1)
+        for sym in extract_file_skeleton(text, rel, max_symbols=max_syms * 2, redact_fn=redact_source):
+            name = redact_source(str(sym.get("name") or ""))
+            if sym.get("receiver"):
+                name = f"{redact_source(str(sym['receiver']))}.{name}"
             if name and name not in seen and not name.startswith("__"):
                 seen.add(name)
                 found.append(name)
@@ -509,7 +516,7 @@ def fast_grep_repo(
         if clean_prefix:
             cmd.extend(["--", clean_prefix])
         try:
-            proc = subprocess.run(cmd, **_subproc_kwargs(timeout=timeout))
+            proc = subprocess.run(cmd, check=False, **_subproc_kwargs(timeout=timeout, repo_root=resolved_root))
             if proc.returncode in (0, 1):
                 matches = _parse_grep_lines(
                     proc.stdout or b"",

@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useNavigationType, useParams } from 'react-router-dom';
 import { useDialogFocusTrap } from '../interview/kit/useDialogFocusTrap';
+import { useIsMobile, useMobileKeyboardOpen } from '../interview/mobile/useMobileViewport';
 import { useLocale } from '../i18n';
 import { DOC_GUIDES, searchDocsCatalog, type DocGuide, type LocalizedText } from './docsContent';
 import { EdgeCloudArchDiagram, SearchIcon } from './EditorialArtwork';
@@ -14,6 +15,8 @@ export default function DocsCenterPage() {
   const locale = useLocale();
   const english = locale === 'en';
   const [theme] = useEditorialTheme();
+  const isMobile = useIsMobile();
+  useMobileKeyboardOpen(isMobile);
 
   const pick = (item: LocalizedText) => (english ? item.en : item.zh);
   const text = (zh: string, en: string) => (english ? en : zh);
@@ -237,6 +240,7 @@ export default function DocsCenterPage() {
 
           {/* Chapter Pagination Footer */}
           <nav
+            className="ib-docs-pagination"
             aria-label={text('上下章节切换', 'Chapter pagination')}
             style={{
               display: 'flex',
@@ -327,7 +331,8 @@ export default function DocsCenterPage() {
                 data-testid="ib-docs-cmdk-esc"
                 onClick={() => setSearchOpen(false)}
               >
-                ESC
+                <span className="ib-ed-hide-mobile">ESC</span>
+                <span className="ib-ed-show-mobile">{text('关闭', 'Close')}</span>
               </button>
             </div>
 

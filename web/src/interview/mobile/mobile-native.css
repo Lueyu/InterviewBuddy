@@ -513,6 +513,10 @@
     --cp-demo-offset: 28px;
   }
 
+  :root {
+    --ia-mobile-nav-height: clamp(54px, 8dvh, 68px);
+  }
+
   .interview-app .ia-shell {
     --ia-mobile-nav-height: clamp(54px, 8dvh, 68px);
     --tabbar-h: var(--ia-mobile-nav-height);
@@ -547,10 +551,18 @@
     scroll-padding-bottom: var(--ia-stage-clearance);
   }
 
+  html[data-podcast-mini="open"]:not([data-cp-mobile-keyboard="open"]):not([data-cp-mobile-recording="true"]) .interview-app .ia-stage {
+    --ia-stage-clearance: calc(var(--ia-mobile-nav-height, 58px) + 68px + env(safe-area-inset-bottom, 0px));
+  }
+
   .interview-app .ia-stage[data-page="chat"] {
     height: auto;
     overflow: hidden;
     padding-bottom: calc(var(--ia-mobile-nav-height, 54px) + 2px + env(safe-area-inset-bottom, 0px));
+  }
+
+  html[data-podcast-mini="open"]:not([data-cp-mobile-keyboard="open"]):not([data-cp-mobile-recording="true"]) .interview-app .ia-stage[data-page="chat"] {
+    padding-bottom: calc(var(--ia-mobile-nav-height, 54px) + 58px + env(safe-area-inset-bottom, 0px));
   }
 
   .interview-app .ia-stage[data-page="chat"] > .ia-chat {
@@ -569,7 +581,9 @@
 
   .interview-app input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
   .interview-app textarea,
-  .interview-app select {
+  .interview-app select,
+  .interview-app.interview-app textarea.cp-exam-textarea,
+  .interview-app.interview-app textarea.cp-import-fallback-textarea {
     font-size: 16px;
   }
 
@@ -656,8 +670,8 @@
     display: none;
   }
 
-  /* A paired device takes the spare shortcut's slot. New chat remains in the drawer. */
-  @media (max-width: 389px) {
+  /* A paired device takes the spare shortcut's slot on standard phones (<=430px) to keep topbar <=5 controls. New chat remains in the drawer & More sheet. */
+  @media (max-width: 430px) {
     .ia-top-tools:has(.ib-v5-edge-capsule.is-online) .cp-m-topbar-new-chat {
       display: none;
     }
@@ -1125,6 +1139,14 @@
     border-color: var(--text-accent);
   }
 
+  .interview-app .ia-chat .ib-v33-mob-hero-pills button.is-active > span,
+  .interview-app .ia-chat .ib-v33-mob-hero-pills button[aria-pressed="true"] > span {
+    border-color: var(--cp-accent-border);
+    background: var(--cp-accent-tint);
+    color: var(--cp-accent-text);
+    font-weight: 600;
+  }
+
   .interview-app .ia-session-header h1 {
     font-size: var(--cp-page-title-size);
     line-height: 1.35;
@@ -1162,6 +1184,7 @@
   }
 
   @media (orientation: landscape) and (max-height: 500px) {
+    :root,
     .interview-app .ia-shell {
       --ia-mobile-nav-height: 48px;
     }
@@ -1182,15 +1205,16 @@
     }
   }
 
-  /* Chat Exam Split Review segmented bar */
-  .interview-app .ia-chat:has(> .ia-split-mobile-tabs) {
+  /* Chat Exam & Curriculum Study Split segmented bar */
+  .interview-app .ia-chat:has(> :is(.ia-split-mobile-tabs, .cp-study-mobile-tabs)) {
     display: flex;
     flex-direction: column;
   }
 
-  .interview-app .ia-chat-workspace[data-split-exam="true"] {
+  .interview-app .ia-chat-workspace:is([data-split-exam="true"], [data-split-study="true"]) {
     flex: 1 1 0;
     height: auto;
+    min-height: 0;
     grid-template-rows: minmax(0, 1fr);
     grid-template-columns: minmax(0, 1fr);
   }
@@ -1261,7 +1285,7 @@
     min-height: 44px;
   }
 
-  html[data-cp-mobile-keyboard="open"] .interview-app .ia-chat:has(.ia-composer-input:focus) :is(.ia-split-mobile-tabs, .ia-tutor-mode-bar) {
+  html[data-cp-mobile-keyboard="open"] .interview-app .ia-chat:has(.ia-composer-input:focus) :is(.ia-split-mobile-tabs, .cp-study-mobile-tabs, .ia-tutor-mode-bar) {
     display: none;
   }
 
@@ -1369,11 +1393,14 @@
   }
 
   .interview-app .ia-chat-composer--minimal {
+    display: flex;
+    flex-direction: column;
     min-height: 0;
   }
 
   .interview-app .ia-chat-workspace:not([data-split-exam="true"]) .ia-chat-composer-box {
     max-height: 100%;
+    min-height: 0;
     box-shadow: none;
     display: flex;
     flex-direction: column;
@@ -1637,13 +1664,35 @@
     display: none;
   }
 
-  .interview-app.interview-app .ia-chat button.ia-chat-send {
+  .interview-app.interview-app .ia-chat button.ia-composer-thinking-pill.is-active {
+    background: var(--cp-accent-tint);
+    border-color: var(--cp-accent-border);
+    color: var(--cp-accent-text);
+  }
+
+  .interview-app.interview-app .ia-chat button.cp-ptl-header {
+    min-height: 44px;
+  }
+
+  .interview-app.interview-app .ia-chat button.ia-chat-send:not(.ia-chat-send-label) {
     width: 44px;
     height: 44px;
     min-width: 44px;
     min-height: 44px;
     border-radius: 9999px;
     padding: 0;
+    flex-shrink: 0;
+  }
+
+  .interview-app.interview-app .ia-chat button.ia-chat-send.ia-chat-send-label {
+    width: auto;
+    min-width: 44px;
+    height: 44px;
+    min-height: 44px;
+    border-radius: 9999px;
+    padding: 0 14px;
+    gap: 6px;
+    white-space: nowrap;
     flex-shrink: 0;
   }
 
@@ -1700,6 +1749,7 @@
     height: 16px;
   }
 
+  .interview-app .ia-chat-composer-box[data-idle-mobile] .ia-composer-thinking-pill,
   .interview-app .ia-chat-composer-box[data-idle-mobile] .cp-model-picker-btn :is(.cp-model-picker-label, .cp-model-picker-caret),
   .interview-app .ia-chat-composer-box[data-idle-mobile] .ia-chat-send:disabled {
     display: none;
@@ -1868,9 +1918,13 @@
 
   .interview-app .cp-tc-backdrop {
     align-items: flex-end;
-    background: var(--cp-bg-well);
+    background: rgba(20, 18, 15, 0.44);
     backdrop-filter: none;
     overscroll-behavior: contain;
+  }
+
+  .interview-app[data-interview-theme="dark"] .cp-tc-backdrop {
+    background: rgba(8, 7, 6, 0.64);
   }
 
   .interview-app .cp-tc-drawer {
@@ -1922,6 +1976,10 @@
     }
   }
 
+  .interview-app .ia-inspector-backdrop {
+    z-index: 85;
+  }
+
   .interview-app .ia-inspector {
     position: fixed;
     left: 0;
@@ -1935,15 +1993,23 @@
     z-index: 86;
   }
 
+  .interview-app .ib-v5-ask-stack {
+    left: 12px;
+    right: 12px;
+    width: auto;
+    bottom: calc(var(--ia-mobile-nav-height, 58px) + env(safe-area-inset-bottom, 0px) + 12px);
+  }
+
   .interview-app .cp-cmdk-backdrop {
     align-items: flex-end;
-    padding: 0;
+    padding: 0 0 calc(100dvh - var(--cp-visual-height, 100dvh) - var(--cp-visual-top, 0px));
+    z-index: 100;
   }
 
   .interview-app .cp-cmdk-dialog {
     width: 100%;
     max-width: 100%;
-    max-height: 82dvh;
+    max-height: min(82dvh, calc(var(--cp-visual-height, 100dvh) - 12px));
     border-radius: 22px 22px 0 0;
     padding-bottom: env(safe-area-inset-bottom, 0px);
   }
@@ -1979,8 +2045,18 @@
     min-height: 48px;
   }
 
-  /* Immersive Timed Exam Cockpit (Obsidian dark token completeness + single-row header) */
+  /* Immersive Timed Exam Cockpit (dark-only surface overrides + single-row header) */
+  .interview-app .ia-focus {
+    overflow-x: clip;
+  }
+
   .interview-app.interview-app .cp-exam-cockpit {
+    min-height: 100dvh;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .interview-app.interview-app[data-interview-theme="dark"] .cp-exam-cockpit {
     --cp-bg-subtle: rgba(255, 255, 255, 0.08);
     --cp-surface-recessed: rgba(255, 255, 255, 0.14);
   }
@@ -2016,7 +2092,7 @@
 
   .interview-app.interview-app .cp-m-exam-timer-pill,
   .interview-app.interview-app .cp-m-exam-matrix-btn {
-    min-height: 36px;
+    min-height: 44px;
     padding: 5px 10px;
     border-radius: 9999px;
     display: inline-flex;
@@ -2039,16 +2115,16 @@
   }
 
   .interview-app.interview-app .cp-m-exam-matrix-btn {
-    border: 1px solid var(--cp-border-strong, var(--ia-border-strong, rgba(28, 25, 23, 0.2)));
-    background: var(--cp-surface-2, var(--ia-bg-subtle, rgba(28, 25, 23, 0.06)));
-    color: var(--cp-text-primary, var(--ia-text, #1c1917));
+    border: 1px solid var(--cp-border-strong, rgba(28, 25, 23, 0.2));
+    background: var(--cp-bg-subtle, rgba(28, 25, 23, 0.06));
+    color: var(--cp-text-primary, #1c1917);
     cursor: pointer;
   }
 
   .interview-app.interview-app .cp-exam-cockpit .cp-m-matrix-tile {
-    background: var(--cp-surface-2, var(--ia-bg-subtle, rgba(28, 25, 23, 0.06)));
-    border-color: var(--cp-border-strong, var(--ia-border-strong, rgba(28, 25, 23, 0.16)));
-    color: var(--cp-text-primary, var(--ia-text, #1c1917));
+    background: var(--cp-bg-subtle, rgba(28, 25, 23, 0.06));
+    border-color: var(--cp-border-strong, rgba(28, 25, 23, 0.16));
+    color: var(--cp-text-primary, #1c1917);
   }
 
   .interview-app.interview-app .cp-exam-cockpit .cp-m-matrix-tile.is-done {
@@ -2066,7 +2142,7 @@
   .interview-app.interview-app .cp-exam-cockpit .cp-m-matrix-tile.is-current {
     background: var(--cp-accent-solid);
     border-color: var(--cp-accent-solid);
-    color: #ffffff;
+    color: var(--cp-text-on-accent, #ffffff);
   }
 
   /* Hide desktop exam left console sidebar on mobile — Matrix Sheet replaces it */
@@ -2075,6 +2151,9 @@
   }
 
   .interview-app.interview-app .cp-exam-cockpit .cp-exam-layout {
+    flex: 1 1 auto;
+    display: flex;
+    flex-direction: column;
     grid-template-columns: minmax(0, 1fr);
     width: 100%;
     box-sizing: border-box;
@@ -2272,9 +2351,10 @@
   }
 
   .interview-app .cp-exam-stage {
+    flex: 1 1 auto;
     display: flex;
     flex-direction: column;
-    min-height: calc(100dvh - 74px);
+    min-height: 0;
     gap: 12px;
   }
 
@@ -2361,13 +2441,32 @@
   .interview-app .cp-review-pane .cp-report-filters button.cp-filter-pill,
   .interview-app .cp-m-q-scope-pills button.cp-m-preset-pill {
     min-height: 44px;
-    border: 7px solid transparent;
-    padding: 2px;
+    border-block: 7px solid transparent;
+    border-inline: 0;
+    padding: 2px 10px;
     font-size: .78125rem;
     font-weight: 400;
     color: var(--text-primary);
     background: var(--bg-surface) padding-box;
     box-shadow: inset 0 0 0 1px var(--border-hairline);
+  }
+
+  .interview-app .cp-review-pane .cp-skill-bar-row {
+    flex-wrap: wrap;
+    gap: 6px 8px;
+  }
+
+  .interview-app .cp-review-pane .cp-skill-retest-btn {
+    flex-shrink: 0;
+  }
+
+  .interview-app .cp-review-pane .cp-rubric-ask-btn,
+  .interview-app .cp-review-pane .cp-accordion-provenance summary,
+  .interview-app .cp-code-diff-tab {
+    min-height: 40px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
   }
 
   .interview-app .cp-review-pane .cp-report-filters button.cp-filter-pill.is-active,
@@ -2636,7 +2735,11 @@
   }
 
   /* Global 56px Docked Mini Podcast Bar directly above 4-Tab Bar */
-  .podcast-mini {
+  .podcast-mini.podcast-mini {
+    --podcast-ink: #1c1a17;
+    --podcast-muted: #57524a;
+    --podcast-surface: #eae4d7;
+    --podcast-line: rgba(28, 26, 23, 0.14);
     left: 0;
     right: 0;
     bottom: calc(var(--ia-mobile-nav-height, 58px) + env(safe-area-inset-bottom, 0px));
@@ -2646,22 +2749,35 @@
     border-left: 0;
     border-right: 0;
     border-bottom: 0;
-    border-top: 1px solid var(--cp-border-default, rgba(24, 24, 27, 0.1));
-    background: var(--cp-bg-elevated, #ffffff);
-    color: var(--cp-text-primary, #18181b);
+    border-top: 1px solid var(--podcast-line);
+    background: #fffefa;
+    color: var(--podcast-ink);
+    color-scheme: light;
     box-shadow: 0 -2px 12px rgba(24, 24, 27, 0.08);
     padding: 4px 10px;
     transition: transform 180ms ease, opacity 160ms ease;
   }
 
-  .interview-app[data-interview-theme="dark"] ~ .podcast-mini,
-  [data-interview-theme="dark"] .podcast-mini {
-    background: var(--cp-bg-elevated, #1a1a25);
-    color: var(--cp-text-primary, #f4f4f6);
-    border-top-color: var(--cp-border-default, rgba(255, 255, 255, 0.1));
+  .podcast-mini.podcast-mini .podcast-mini-title > span:first-child {
+    background: var(--podcast-surface);
+    color: var(--podcast-ink);
   }
 
-  .podcast-mini button {
+  html[data-theme="dark"] .podcast-mini.podcast-mini,
+  html[data-ib-theme="night"] .podcast-mini.podcast-mini,
+  .interview-app[data-interview-theme="dark"] ~ .podcast-mini.podcast-mini,
+  [data-interview-theme="dark"] .podcast-mini.podcast-mini {
+    --podcast-ink: #f2efe9;
+    --podcast-muted: #a69f93;
+    --podcast-surface: #2d2a24;
+    --podcast-line: rgba(242, 239, 233, 0.12);
+    background: #201e1a;
+    color: var(--podcast-ink);
+    color-scheme: dark;
+    border-top-color: var(--podcast-line);
+  }
+
+  .podcast-mini.podcast-mini button {
     min-width: 44px;
     min-height: 44px;
     border-radius: 9999px;
@@ -2681,7 +2797,11 @@
     padding-bottom: calc(14px + env(safe-area-inset-bottom, 0px));
   }
 
-  .interview-app .cp-pod-transport {
+  .podcast-dialog select {
+    font-size: 16px;
+  }
+
+  .interview-app.interview-app .cp-pod-transport {
     display: flex;
     align-items: center;
     justify-content: center;
@@ -2766,22 +2886,39 @@
     margin: 0;
   }
 
-  .interview-app.interview-app .ia-settings-tablist {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(3.25rem, 1fr));
+  .interview-app.interview-app .ia-settings .ia-settings-tablist {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
     gap: 2px;
-    padding-inline: 3px;
-    border-radius: var(--cp-radius-md);
+    padding: 3px;
+    background: var(--cp-bg-subtle);
+    border-radius: 10px;
   }
 
-  .interview-app.interview-app button.ia-settings-nav-btn {
+  .interview-app.interview-app .ia-settings .ia-settings-tablist::before {
+    display: none;
+  }
+
+  .interview-app.interview-app .ia-settings .ia-settings-tablist::-webkit-scrollbar {
+    display: none;
+  }
+
+  .interview-app.interview-app .ia-settings .ia-settings-tablist > button.ia-settings-nav-btn {
+    flex: 1 0 auto;
+    width: auto;
     min-height: 44px;
-    padding-inline: 2px;
+    padding: 4px 10px;
+    border-block-width: 0;
+    border-radius: 7px;
     justify-content: center;
-    font-size: .8125rem;
+    font-size: .78125rem;
     font-weight: 600;
-    white-space: normal;
-    overflow-wrap: anywhere;
+    white-space: nowrap;
+    overflow-wrap: normal;
+    word-break: keep-all;
   }
 
   .interview-app.interview-app .ia-settings-nav-icon,
@@ -2814,6 +2951,23 @@
     flex-shrink: 0;
     min-height: 36px;
     white-space: nowrap;
+  }
+
+  .interview-app .cp-radar-label {
+    font-size: 9.5px;
+  }
+
+  .interview-app .cp-error-notice-action {
+    min-height: 40px;
+    height: auto;
+    padding: 6px 12px;
+  }
+
+  @media (max-width: 480px) {
+    .interview-app .cp-debrief-panel__meta-row {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 8px;
+    }
   }
 
   .interview-app .ia-advanced-grid {
@@ -3624,8 +3778,8 @@
 
   @media (max-width: 559px) {
     .cp-m-exam-deck-card {
-      flex-basis: 100%;
-      max-width: 100%;
+      flex-basis: 88%;
+      max-width: 88%;
     }
   }
 

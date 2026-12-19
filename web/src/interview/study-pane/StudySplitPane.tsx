@@ -154,7 +154,7 @@ export function StudySplitPane({
         curriculumApi.getProgress().catch(() => null),
       ]);
       const titleByNote = new Map<number, string>();
-      if (progRes) {
+      if (progRes && Array.isArray(progRes.lessons)) {
         for (const l of progRes.lessons) titleByNote.set(l.note_id, l.title);
       }
       setLessonCards(lessonRes.items);
@@ -191,16 +191,23 @@ export function StudySplitPane({
     onProgressChangedRef.current?.();
   }, [loadLessons, masteryGate?.revision, masteryGate?.run_id, masteryGate?.status]);
 
-  // Close lesson switcher dropdown on outside click
+  // Close lesson switcher dropdown on outside click/tap or Escape
   useEffect(() => {
     if (!drawerOpen) return;
-    const onDown = (ev: MouseEvent) => {
+    const onDown = (ev: PointerEvent) => {
       if (drawerRef.current && !drawerRef.current.contains(ev.target as Node)) {
         setDrawerOpen(false);
       }
     };
-    document.addEventListener("mousedown", onDown);
-    return () => document.removeEventListener("mousedown", onDown);
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.key === "Escape") setDrawerOpen(false);
+    };
+    document.addEventListener("pointerdown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
   }, [drawerOpen]);
 
   const currentIndex = useMemo(
@@ -409,7 +416,8 @@ export function StudySplitPane({
             type="button"
             className="cp-study-icon-btn"
             data-testid="study-new-session-btn"
-            title={copy("保持右侧教材打开，左侧新开空白对话", "Start a fresh chat while keeping this lesson open")}
+            aria-label={copy("新开空白对话", "Start a fresh chat")}
+            title={copy("保持教材打开并新开空白对话", "Start a fresh chat while keeping this lesson open")}
             onClick={onStartFreshSession}
           >
             <Icon name="plus" size={14} />

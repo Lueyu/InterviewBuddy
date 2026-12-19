@@ -9,8 +9,8 @@ while preserving strict HITL `CANDIDATE` confirmation and `supersedes_id` atomic
 """
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
 import re
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any, Literal
 
 from sqlalchemy import select
@@ -444,7 +444,7 @@ async def persist_extracted_candidates(
             meta=meta,
             freshness="CURRENT",
             revision=1,
-            embedding_model=embedder.model_id if (embedder is not None and cand_vec is not None) else None,
+            embedding_model=embedder.model_id if (embedder is not None and cand_vec is not None) else "",
             embedding_json=cand_vec,
         )
         session.add(row)

@@ -16,8 +16,10 @@ interface TwinMemoryTabProps {
   explainDraft: string;
   onExplainDraftChange: (next: string) => void;
   onSaveExplainStyle: () => Promise<void>;
+  savingExplainStyle?: boolean;
   lastAuditId: number | null;
   onUndoAgentMd: () => Promise<void>;
+  undoingAgentMd?: boolean;
   examRubric: string[];
   isEn: boolean;
   isStrictMobile: boolean;
@@ -62,8 +64,10 @@ export function TwinMemoryTab({
   explainDraft,
   onExplainDraftChange,
   onSaveExplainStyle,
+  savingExplainStyle = false,
   lastAuditId,
   onUndoAgentMd,
+  undoingAgentMd = false,
   examRubric,
   isEn,
   isStrictMobile,
@@ -521,7 +525,7 @@ export function TwinMemoryTab({
           <p className="ib-v5-domains-sub">
             {isEn
               ? "No core dossier entries recorded yet. Click '+ Add Entry' to pin your target role and coaching style."
-              : "暂未收录核心档案条目，可点击右上角「+ 新增条目」维护你的求职目标与讲解偏好。"}
+              : "暂未收录核心档案条目，可点击上方「+ 新增条目」维护你的求职目标与讲解偏好。"}
           </p>
         ) : (
           <div className="ib-v5-dossier-table" role="list">
@@ -627,37 +631,44 @@ export function TwinMemoryTab({
             <div className="ib-v5-section-sub">
               {isEn ? "Internal Explain Style (Editable)" : "对内讲解风格（可编辑）"}
             </div>
-            {isStrictMobile ? (
-              <input
-                type="text"
-                className="ib-v5-plugin-scope-input"
-                aria-label={isEn ? "Internal explain style" : "对内讲解风格"}
-                value={explainDraft}
-                onChange={(e) => onExplainDraftChange(e.target.value)}
-              />
-            ) : (
-              <textarea
-                value={explainDraft}
-                onChange={(e) => onExplainDraftChange(e.target.value)}
-                rows={3}
-                className="cp-exam-textarea"
-              />
-            )}
+            <textarea
+              value={explainDraft}
+              onChange={(e) => onExplainDraftChange(e.target.value)}
+              rows={isStrictMobile ? 4 : 3}
+              className="cp-exam-textarea"
+              aria-label={isEn ? "Internal explain style" : "对内讲解风格"}
+            />
             <div className="ib-v5-hub-toolbar">
               <button
                 type="button"
                 className="ib-v5-btn ib-v5-btn--sm"
+                data-testid="twin-save-explain-style-btn"
+                disabled={savingExplainStyle || undoingAgentMd}
                 onClick={() => void onSaveExplainStyle()}
               >
-                {isEn ? "Save Explain Style" : "保存对内讲解风格"}
+                {savingExplainStyle
+                  ? isEn
+                    ? "Saving…"
+                    : "保存中…"
+                  : isEn
+                    ? "Save Explain Style"
+                    : "保存对内讲解风格"}
               </button>
               {lastAuditId ? (
                 <button
                   type="button"
                   className="ib-v5-btn ib-v5-btn--sm"
+                  data-testid="twin-undo-agent-md-btn"
+                  disabled={undoingAgentMd || savingExplainStyle}
                   onClick={() => void onUndoAgentMd()}
                 >
-                  {isEn ? "Undo" : "撤销上次修改"}
+                  {undoingAgentMd
+                    ? isEn
+                      ? "Undoing…"
+                      : "撤销中…"
+                    : isEn
+                      ? "Undo"
+                      : "撤销上次修改"}
                 </button>
               ) : null}
             </div>

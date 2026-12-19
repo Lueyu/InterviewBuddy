@@ -366,21 +366,27 @@ export function VoiceBattleReportView({
         {((report.rag_references?.length ?? 0) > 0 || (report.project_alignment?.length ?? 0) > 0) ? (
           <div className="vp-side-card" data-testid="voice-report-rag-projects">
             <h3>{t("关联资料库与项目档案", "Connected RAG Materials & Projects")}</h3>
-            {report.rag_references?.map((doc) => (
-              <div key={doc.doc_id} className="vp-rag-card">
-                <strong className="vp-rag-title">{t("资料命中 · ", "RAG Doc · ")}{doc.title}</strong>
-                {doc.snippet ? <p className="vp-rag-snippet">{doc.snippet}</p> : null}
-                {inRouter ? (
-                  <Link className="vp-inline-link" to="/library/knowledge">
-                    {t("打开知识库复习 →", "Open knowledge base →")}
-                  </Link>
-                ) : (
-                  <a className="vp-inline-link" href="/library/knowledge">
-                    {t("打开知识库复习 →", "Open knowledge base →")}
-                  </a>
-                )}
-              </div>
-            ))}
+            {report.rag_references?.map((doc, idx) => {
+              const docHref =
+                typeof doc.doc_id === "number" && Number.isSafeInteger(doc.doc_id) && doc.doc_id > 0
+                  ? `/library/materials?tab=docs&doc=${doc.doc_id}`
+                  : "/library/materials?tab=docs";
+              return (
+                <div key={`${doc.doc_id ?? "doc"}-${idx}`} className="vp-rag-card">
+                  <strong className="vp-rag-title">{t("资料命中 · ", "RAG Doc · ")}{doc.title}</strong>
+                  {doc.snippet ? <p className="vp-rag-snippet">{doc.snippet}</p> : null}
+                  {inRouter ? (
+                    <Link className="vp-inline-link" to={docHref}>
+                      {t("打开知识库复习 →", "Open knowledge base →")}
+                    </Link>
+                  ) : (
+                    <a className="vp-inline-link" href={docHref}>
+                      {t("打开知识库复习 →", "Open knowledge base →")}
+                    </a>
+                  )}
+                </div>
+              );
+            })}
             {report.project_alignment?.map((proj, idx) => (
               <div key={`${proj.id ?? idx}`} className="vp-proj-chip">
                 <strong>{t("关联项目 · ", "Project · ")}{proj.name}</strong>

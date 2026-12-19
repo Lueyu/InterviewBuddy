@@ -261,7 +261,8 @@ export function ProjectImportCard({
             value={pasteText}
             disabled={busy}
             onChange={(e) => setPasteText(e.target.value)}
-            style={{ width: "100%", padding: 8, borderRadius: 8, fontSize: 12 }}
+            className="cp-import-fallback-textarea"
+            style={{ width: "100%", padding: 8, borderRadius: 8 }}
           />
           <div>
             <button

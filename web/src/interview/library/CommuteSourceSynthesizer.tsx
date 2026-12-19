@@ -210,6 +210,7 @@ export default function CommuteSourceSynthesizer({
       const res = await api.post<CommuteSynthesizeResponse>("/podcasts/commute", {
         topic: effectiveTopic,
         duration_minutes: 8,
+        language: english ? "en" : "zh",
         confirm_save_question: confirmSaveQuestion,
         preview: draft ? { title: draft.title, script: draft.script, draft_receipt: draft.draft_receipt } : undefined,
       });

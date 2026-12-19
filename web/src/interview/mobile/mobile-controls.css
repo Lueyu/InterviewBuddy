@@ -264,7 +264,7 @@
 
   .interview-app :is(.cp-auth-primary-btn, .cp-ob-cta-btn, .lms-primary-btn, .ib-v33-mob-cta.is-primary,
     .cp-active-frozen-exam-card .ib-v5-btn,
-    .ia-settings-actions .cp-btn--primary, .ial-page .ial-button.ial-primary) {
+    .ia-settings-actions .cp-btn--primary, .ial-page .ial-button.ial-primary:not(.cp-pod-play-main)) {
     --trim: calc((var(--cp-touch) - var(--cp-primary-height)) / 2);
     min-height: var(--cp-touch);
     box-sizing: border-box;

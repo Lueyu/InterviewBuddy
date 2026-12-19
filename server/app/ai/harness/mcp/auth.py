@@ -165,6 +165,17 @@ async def _resolve_is_owner(session: AsyncSession, row: LocalCredential) -> bool
     return False
 
 
+def _non_owner_account_workspace_ids():
+    return select(AuthAccount.workspace_id).where(AuthAccount.is_owner.is_(False))
+
+
+def _non_owner_owned_workspace_ids():
+    return select(Workspace.id).where(
+        Workspace.owner_account_id.is_not(None),
+        Workspace.owner_account_id.not_in(select(AuthAccount.id).where(AuthAccount.is_owner.is_(True))),
+    )
+
+
 async def _resolve_workspace_for_credential(
     session: AsyncSession,
     row: LocalCredential,
@@ -186,11 +197,17 @@ async def _resolve_workspace_for_credential(
             select(Workspace).where(Workspace.id == int(row.workspace_id), Workspace.id.in_(tenant_workspace_ids()))
         )
 
-    stmt = select(Workspace).where(Workspace.id.in_(tenant_workspace_ids()))
+    stmt = select(Workspace).where(
+        Workspace.is_demo.is_(False),
+        Workspace.slug != "demo",
+        Workspace.id.not_in(tenant_workspace_ids()),
+        Workspace.id.not_in(_non_owner_account_workspace_ids()),
+        Workspace.id.not_in(_non_owner_owned_workspace_ids()),
+    )
     if workspace_id_override is not None:
         stmt = stmt.where(Workspace.id == int(workspace_id_override))
     else:
-        stmt = stmt.where(Workspace.is_demo.is_(False), Workspace.is_eval.is_(False)).order_by(Workspace.id.asc()).limit(1)
+        stmt = stmt.where(Workspace.is_eval.is_(False)).order_by(Workspace.id.asc()).limit(1)
     return await session.scalar(stmt)
 
 

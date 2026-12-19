@@ -1,11 +1,26 @@
 """InterviewBuddy local-first repository indexing, privacy redaction, and ProjectCard toolkit."""
 from __future__ import annotations
 
-from codekit.answerability import TARGET_ANSWERABILITY_RATE, TARGET_QUESTION_COUNT, evaluate_answerability, generate_adversarial_questions
+from codekit.answerability import (
+    TARGET_ANSWERABILITY_RATE,
+    TARGET_QUESTION_COUNT,
+    evaluate_answerability,
+    generate_adversarial_questions,
+)
 from codekit.authorship import analyze_git_authorship
-from codekit.card_builder import MAX_CARD_BYTES, MAX_EXCERPT_LINES, build_deep_card, build_fast_card, validate_project_card_v1
+from codekit.card_builder import (
+    MAX_CARD_BYTES,
+    MAX_EXCERPT_LINES,
+    build_deep_card,
+    build_fast_card,
+    validate_project_card_v1,
+)
 from codekit.consistency import detect_contradictions
-from codekit.coverage import AI_DEFAULT_DIMENSIONS, CONSULTING_DIMENSIONS, assess_coverage
+from codekit.coverage import (
+    AI_DEFAULT_DIMENSIONS,
+    CONSULTING_DIMENSIONS,
+    assess_coverage,
+)
 from codekit.exec_readonly import (
     ALLOWED_BINARIES,
     ALLOWED_GIT_SUBCOMMANDS,
@@ -39,6 +54,7 @@ from codekit.sources import (
     EphemeralUploadProvider,
     LocalRepoSourceProvider,
     classify_path,
+    extract_file_skeleton,
     extract_generic_skeleton,
     extract_python_skeleton,
     is_safe_source_path,
@@ -52,23 +68,23 @@ __all__ = [
     "ALLOWED_BINARIES",
     "ALLOWED_GIT_SUBCOMMANDS",
     "CONSULTING_DIMENSIONS",
+    "DEFAULT_TOOL_TIMEOUT_S",
+    "MAX_CARD_BYTES",
+    "MAX_EXCERPT_LINES",
+    "MAX_REPO_FILES",
+    "RUNNER_SOURCE",
+    "TARGET_ANSWERABILITY_RATE",
+    "TARGET_QUESTION_COUNT",
     "CodeSourceProvider",
     "CodeTestCase",
-    "DEFAULT_TOOL_TIMEOUT_S",
     "DockerSandbox",
     "DockerWarmPool",
     "EphemeralUploadProvider",
     "LocalLibraryIndex",
     "LocalRepoSourceProvider",
-    "MAX_CARD_BYTES",
-    "MAX_EXCERPT_LINES",
-    "MAX_REPO_FILES",
-    "RUNNER_SOURCE",
     "SandboxConfig",
     "SandboxExecRequest",
     "SandboxExecResult",
-    "TARGET_ANSWERABILITY_RATE",
-    "TARGET_QUESTION_COUNT",
     "analyze_git_authorship",
     "assess_coverage",
     "build_deep_card",
@@ -79,14 +95,15 @@ __all__ = [
     "detect_contradictions",
     "docker_cmd",
     "evaluate_answerability",
+    "extract_file_skeleton",
     "extract_generic_skeleton",
     "extract_python_skeleton",
     "fast_grep_repo",
-    "git_hotspot_files",
-    "list_repo_safe_files",
     "generate_adversarial_questions",
     "get_warm_pool",
+    "git_hotspot_files",
     "is_safe_source_path",
+    "list_repo_safe_files",
     "redact_source",
     "redact_value",
     "run_readonly_command",

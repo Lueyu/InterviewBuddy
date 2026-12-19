@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { setLocale, useLocale } from '../i18n';
 import {
@@ -104,6 +104,11 @@ export function OsCommandTerminal({
           type="button"
           className="ib-os-copy-btn"
           data-testid={`${testIdPrefix}-copy`}
+          aria-label={
+            copied && lastCopiedText === activeCommand
+              ? (english ? 'Copied command' : '已复制命令')
+              : (english ? 'Copy command' : '复制命令')
+          }
           onClick={() => void handleCopy()}
         >
           {copied ? <CheckIcon size={12} /> : <CopyIcon size={12} />}
@@ -131,6 +136,7 @@ export function PublicNavbar({
   const [theme, setTheme] = useEditorialTheme();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [scrollHidden, setScrollHidden] = useState(false);
+  const headerRef = useRef<HTMLElement>(null);
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -141,6 +147,24 @@ export function PublicNavbar({
   useEffect(() => {
     setMobileOpen(false);
   }, [location.pathname, location.hash]);
+
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const onPointerDown = (ev: PointerEvent) => {
+      if (headerRef.current && !headerRef.current.contains(ev.target as Node)) {
+        setMobileOpen(false);
+      }
+    };
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') setMobileOpen(false);
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [mobileOpen]);
 
   useEffect(() => {
     if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return;
@@ -168,6 +192,7 @@ export function PublicNavbar({
 
   return (
     <header
+      ref={headerRef}
       className="ib-ed-navbar"
       data-testid="ib-public-navbar"
       data-scroll-hidden={scrollHidden ? 'true' : undefined}
@@ -285,9 +310,21 @@ export function PublicNavbar({
         </div>
       </div>
 
+      {mobileOpen && (
+        <div
+          className="ib-ed-mobile-drawer-backdrop"
+          aria-hidden="true"
+          onClick={() => setMobileOpen(false)}
+        />
+      )}
       <div className={`ib-ed-mobile-drawer ${mobileOpen ? 'is-open' : ''}`}>
         <div className="ib-ed-mobile-drawer-links">
-          <a href={anchorHref('#bento')} className="ib-ed-nav-link">
+          {activeSection === 'docs' && (
+            <Link to={homePath} className="ib-ed-nav-link" onClick={() => setMobileOpen(false)}>
+              {text('回到官网', 'Product Home')}
+            </Link>
+          )}
+          <a href={anchorHref('#bento')} className="ib-ed-nav-link" onClick={() => setMobileOpen(false)}>
             {text('功能', 'Features')}
           </a>
           <a
@@ -295,10 +332,11 @@ export function PublicNavbar({
             target="_blank"
             rel="noopener noreferrer"
             className="ib-ed-nav-link"
+            onClick={() => setMobileOpen(false)}
           >
             {text('题库 ↗', 'Questions ↗')}
           </a>
-          <Link to="/docs" className="ib-ed-nav-link">
+          <Link to="/docs" className="ib-ed-nav-link" onClick={() => setMobileOpen(false)}>
             {text('文档', 'Docs')}
           </Link>
         </div>

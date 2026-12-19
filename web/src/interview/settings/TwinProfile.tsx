@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Link, useInRouterContext } from "react-router-dom";
+import { useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
+import { Link, useInRouterContext, useNavigate } from "react-router-dom";
 import { api, normalizeError } from "../../api/client";
 import { useLocale } from "../../i18n";
 import {
@@ -58,6 +58,16 @@ interface TwinProfileProps {
   onStartVoiceMock?: (durationMinutes: 15 | 30 | 45) => void;
 }
 
+function TwinNavigateRegistrar({
+  navRef,
+}: {
+  navRef: MutableRefObject<((to: string) => void) | null>;
+}) {
+  const navigate = useNavigate();
+  navRef.current = navigate;
+  return null;
+}
+
 export function TwinProfile({
   initialProfile,
   initialNarratives = null,
@@ -69,6 +79,7 @@ export function TwinProfile({
 }: TwinProfileProps) {
   const ctxLocale = useLocale();
   const inRouter = useInRouterContext();
+  const navRef = useRef<((to: string) => void) | null>(null);
   const mqMobile = useIsMobile();
   const isStrictMobile =
     mqMobile ||
@@ -212,21 +223,42 @@ export function TwinProfile({
     }
   }
 
+  const [savingExplainStyle, setSavingExplainStyle] = useState(false);
+  const [undoingAgentMd, setUndoingAgentMd] = useState(false);
+  const [dismissingHabitId, setDismissingHabitId] = useState<number | null>(null);
+
+  const effectiveOnStartVoiceMock =
+    onStartVoiceMock ??
+    ((mins: 15 | 30 | 45) => {
+      const target = `/exam?voice=1&minutes=${mins}`;
+      if (navRef.current) {
+        navRef.current(target);
+      } else if (typeof window !== "undefined") {
+        window.location.assign(target);
+      }
+    });
+
   async function handleDismissHabit(memoryId: number) {
+    if (dismissingHabitId !== null) return;
+    setDismissingHabitId(memoryId);
     try {
       await api.post(`/twin/habits/${memoryId}/dismiss`, {});
       setStatusMsg(isEn ? "Habit marked inaccurate." : "已标记该习惯观察不准。");
       await refreshProfile();
     } catch {
       setErrorMsg(isEn ? "Failed to dismiss habit." : "标记习惯失败或被策略拦截。");
+    } finally {
+      setDismissingHabitId(null);
     }
   }
 
   async function handleSaveExplainStyle() {
+    if (savingExplainStyle || undoingAgentMd) return;
     const items = explainDraft
       .split(/\n|；|;/)
       .map((s) => s.trim())
       .filter(Boolean);
+    setSavingExplainStyle(true);
     try {
       const body = await api.put<{ audit_id?: number }>("/twin/agent-md", {
         explain_items: items,
@@ -243,11 +275,14 @@ export function TwinProfile({
           ? "Rejected (secret or policy restriction)."
           : "拒绝写入（触发密钥或安全策略检查）。",
       );
+    } finally {
+      setSavingExplainStyle(false);
     }
   }
 
   async function handleUndoAgentMd() {
-    if (!lastAuditId) return;
+    if (!lastAuditId || undoingAgentMd || savingExplainStyle) return;
+    setUndoingAgentMd(true);
     try {
       await api.post("/twin/agent-md/undo", { audit_id: lastAuditId });
       setLastAuditId(null);
@@ -255,6 +290,8 @@ export function TwinProfile({
       await refreshProfile();
     } catch {
       setErrorMsg(isEn ? "Failed to undo change." : "撤销上一次修改失败。");
+    } finally {
+      setUndoingAgentMd(false);
     }
   }
 
@@ -382,6 +419,7 @@ export function TwinProfile({
       className="ia-twin-profile ib-v5-page ib-v5-twin-rail"
       data-testid="hub-twin-profile"
     >
+      {inRouter ? <TwinNavigateRegistrar navRef={navRef} /> : null}
       <input
         ref={directFileInputRef}
         type="file"
@@ -583,8 +621,10 @@ export function TwinProfile({
           explainDraft={explainDraft}
           onExplainDraftChange={setExplainDraft}
           onSaveExplainStyle={handleSaveExplainStyle}
+          savingExplainStyle={savingExplainStyle}
           lastAuditId={lastAuditId}
           onUndoAgentMd={handleUndoAgentMd}
+          undoingAgentMd={undoingAgentMd}
           examRubric={profile?.agent_md?.exam_rubric ?? []}
           isEn={isEn}
           isStrictMobile={isStrictMobile}
@@ -603,7 +643,8 @@ export function TwinProfile({
           onTriggerDirectUpload={() => directFileInputRef.current?.click()}
           uploadingDirect={uploadingDirect}
           onDismissHabit={handleDismissHabit}
-          onStartVoiceMock={onStartVoiceMock}
+          dismissingHabitId={dismissingHabitId}
+          onStartVoiceMock={effectiveOnStartVoiceMock}
           isEn={isEn}
           isStrictMobile={isStrictMobile}
         />

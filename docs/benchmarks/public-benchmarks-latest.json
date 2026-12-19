@@ -1,10 +1,10 @@
 {
   "benchmark": "interviewbuddy_public_benchmarks_v1",
-  "generated_at": "2026-12-14T15:33:24.020261+00:00",
-  "repo_revision": "bf4a3a0",
+  "generated_at": "2026-12-19T08:22:22.695066+00:00",
+  "repo_revision": "16e191cc",
   "python_version": "3.12.10",
   "runtime_mode": "deterministic_live_plus_verified_receipts",
-  "duration_seconds": 3.419,
+  "duration_seconds": 3.895,
   "live_checks": {
     "d9_anti_hallucination": {
       "passed": true,
@@ -340,9 +340,9 @@
         ]
       },
       "process_rss_mb": {
-        "before_app_imports": 24.45,
-        "after_light_harness_runtime": 83.17,
-        "after_full_benchmark_imports": 120.32
+        "before_app_imports": 26.16,
+        "after_light_harness_runtime": 85.77,
+        "after_full_benchmark_imports": 187.82
       },
       "onnx_modules_loaded_by_light_harness": [],
       "docker_daemon_available": false,
@@ -356,21 +356,21 @@
       "session_turn_fingerprints": [
         {
           "turn": "readonly_turn",
-          "tool_count": 17,
-          "fingerprint_sha256": "539ec36eb6afd6f2cbe2a7eb703cbd4f137d38427026efb87505367b8f4bd5f4",
-          "schema_bytes": 11399
+          "tool_count": 12,
+          "fingerprint_sha256": "4be9e16a26c0fe85db290db09f30ad27824ea8e55217d3a5cab5e02dbb10ae4d",
+          "schema_bytes": 8806
         },
         {
           "turn": "write_turn_mutated_runtime_input",
-          "tool_count": 17,
-          "fingerprint_sha256": "539ec36eb6afd6f2cbe2a7eb703cbd4f137d38427026efb87505367b8f4bd5f4",
-          "schema_bytes": 11399
+          "tool_count": 12,
+          "fingerprint_sha256": "4be9e16a26c0fe85db290db09f30ad27824ea8e55217d3a5cab5e02dbb10ae4d",
+          "schema_bytes": 8806
         },
         {
           "turn": "coach_turn_empty_runtime_input",
-          "tool_count": 17,
-          "fingerprint_sha256": "539ec36eb6afd6f2cbe2a7eb703cbd4f137d38427026efb87505367b8f4bd5f4",
-          "schema_bytes": 11399
+          "tool_count": 12,
+          "fingerprint_sha256": "4be9e16a26c0fe85db290db09f30ad27824ea8e55217d3a5cab5e02dbb10ae4d",
+          "schema_bytes": 8806
         }
       ],
       "cue_gating_regex_count": 0,
@@ -379,9 +379,9 @@
       "consulting_excludes_code_and_exec_tools": true,
       "profiles": {
         "core_default": {
-          "tool_count": 16,
-          "schema_bytes": 10635,
-          "schema_tokens": 5569,
+          "tool_count": 11,
+          "schema_bytes": 7736,
+          "schema_tokens": 1876,
           "tools": [
             "describe_capabilities",
             "get_settings",
@@ -393,18 +393,13 @@
             "load_skill",
             "render_visual",
             "ui_navigate",
-            "search_knowledge",
-            "code_list_tree",
-            "code_read_skeletons",
-            "code_read_slices",
-            "code_search_text",
-            "run_readonly_command"
+            "search_knowledge"
           ]
         },
         "ai_engineering_project_no_device": {
-          "tool_count": 17,
-          "schema_bytes": 11399,
-          "schema_tokens": 5956,
+          "tool_count": 12,
+          "schema_bytes": 8806,
+          "schema_tokens": 2135,
           "tools": [
             "describe_capabilities",
             "get_settings",
@@ -417,18 +412,13 @@
             "render_visual",
             "ui_navigate",
             "search_knowledge",
-            "web_search",
-            "code_list_tree",
-            "code_read_skeletons",
-            "code_read_slices",
-            "code_search_text",
-            "run_readonly_command"
+            "web_search"
           ]
         },
         "ai_engineering_with_project_and_device": {
-          "tool_count": 18,
-          "schema_bytes": 13067,
-          "schema_tokens": 6807,
+          "tool_count": 13,
+          "schema_bytes": 10474,
+          "schema_tokens": 2531,
           "tools": [
             "describe_capabilities",
             "get_settings",
@@ -442,18 +432,13 @@
             "ui_navigate",
             "search_knowledge",
             "web_search",
-            "code_list_tree",
-            "code_read_skeletons",
-            "code_read_slices",
-            "code_search_text",
-            "run_readonly_command",
             "sandbox_run"
           ]
         },
         "management_consulting_with_project_and_device": {
           "tool_count": 12,
-          "schema_bytes": 7827,
-          "schema_tokens": 4004,
+          "schema_bytes": 8806,
+          "schema_tokens": 2135,
           "tools": [
             "describe_capabilities",
             "get_settings",
@@ -476,8 +461,8 @@
     "pillar_1_generality": {
       "status": "measured",
       "reproduction_commands": [
-        "cd server && python -m acceptance.generality.run_generality_bench --output ../docs/benchmarks/generality-wave5-20261211.json",
-        "cd server && python -m acceptance.generality.run_wave5_twin_bench --output ../docs/benchmarks/digital-twin-wave5-20261211.json"
+        "cd server && python -m acceptance.generality.run_generality_bench --output ../.agent-runs/benchmarks/generality-wave5-20261211.json",
+        "cd server && python -m acceptance.generality.run_wave5_twin_bench --output ../.agent-runs/benchmarks/digital-twin-wave5-20261211.json"
       ],
       "progression": [
         {
@@ -584,105 +569,72 @@
         "dreaming_within_1m_budget": true
       },
       "intent_routing_b2": {
-        "source_file": "docs/benchmarks/routing-b10-live-20261207.json",
-        "generated_at": "2026-12-14T14:01:43.117200+00:00",
+        "source_file": "docs/benchmarks/routing-b10-live-20261215.json",
+        "benchmark": "wave7-b10-live-hybrid-intent-routing",
+        "generated_at": "2026-12-15T10:37:54.735432+00:00",
+        "router_version": "interviewbuddy-intent-router-v2.0",
+        "mode": "live",
+        "live_real_llm": true,
+        "shared_spec_sha256": "8404a16ae636141a65d250a246b80bfb6e3e1a912b0842e7a4af8acba9d8db62",
+        "dataset_sha256": "ca51c346154b2835281724198f24928c7f8fe17fbf860921fd976041b80500b2",
         "case_count": 108,
+        "primary_arm": "explicit_flash",
+        "tier_breakdown": {
+          "deterministic_rule": 23,
+          "flash_llm": 71,
+          "clarification_gate": 14
+        },
+        "clarification_gate_recall": 1.0,
+        "error_count": 3,
         "llm": {
           "provider": "gateway",
           "model": "deepseek-v4-flash",
           "thinking": "disabled",
-          "total_calls": 73,
           "http_network_calls": 73,
-          "repeat_pass_http_calls": 0,
-          "total_usage": {
-            "prompt_tokens": 64102,
-            "completion_tokens": 3950,
-            "cached_tokens": 8192,
-            "total_tokens": 68052
+          "repeat_pass_http_calls": 0
+        },
+        "overall_metrics": {
+          "hybrid_3tier": {
+            "accuracy": 0.9722,
+            "macro_f1": 0.9677
           },
-          "cost_cny": {
-            "pricing_ref": {
-              "input_cny_per_million": "1",
-              "output_cny_per_million": "2",
-              "source": "eval_catalog"
-            },
-            "nano_cny": 72002000,
-            "cache_savings_nano_cny": 0,
-            "rmb_cny": 0.072002
+          "legacy_regex": {
+            "accuracy": 0.2685,
+            "macro_f1": 0.3206
+          },
+          "macro_f1_gain": 0.6471
+        },
+        "colloquial_long_tail_metrics": {
+          "hybrid_3tier": {
+            "accuracy": 1.0,
+            "macro_f1": 1.0
+          },
+          "legacy_regex": {
+            "accuracy": 0.0,
+            "macro_f1": 0.0
+          },
+          "macro_f1_gain": 1.0
+        },
+        "latency_ms": {
+          "tier2_flash_llm_cache_repeat_pass": {
+            "tested_count": 71,
+            "cache_hits": 71,
+            "cache_source": "in_process_lru_ttl",
+            "p95": 0.19
           }
         },
-        "arms_comparison": {
-          "default_rule": {
-            "accuracy": 0.4537,
-            "macro_f1": 0.5463,
-            "micro_f1": 0.4537,
-            "misroute_rate": 0.5463,
-            "misroute_raw": "59/108",
-            "clarification_gate_recall": 0.8571,
-            "should_clarify_but_executed_raw": "2/14",
-            "http_network_calls": 0,
-            "local_onnx_embed_calls": 0,
-            "cache_hit_sources": {
-              "in_process_lru_ttl_hits": 0,
-              "provider_prompt_cache_calls": 0,
-              "provider_cached_tokens": 0
-            },
-            "latency_overall_p50_ms": 0.03,
-            "latency_overall_p95_ms": 0.09,
-            "cost_rmb_cny": 0.0,
-            "b13_correct": true,
-            "b13_pred": "exam:explain:exam"
-          },
-          "prototype_onnx": {
-            "accuracy": 0.7778,
-            "macro_f1": 0.8512,
-            "micro_f1": 0.7778,
-            "misroute_rate": 0.2222,
-            "misroute_raw": "24/108",
-            "clarification_gate_recall": 0.8571,
-            "should_clarify_but_executed_raw": "2/14",
-            "http_network_calls": 0,
-            "local_onnx_embed_calls": 79,
-            "cache_hit_sources": {
-              "in_process_lru_ttl_hits": 0,
-              "provider_prompt_cache_calls": 0,
-              "provider_cached_tokens": 0
-            },
-            "latency_overall_p50_ms": 14.88,
-            "latency_overall_p95_ms": 1205.14,
-            "cost_rmb_cny": 0.0,
-            "b13_correct": true,
-            "b13_pred": "exam:explain:exam"
-          },
-          "explicit_flash": {
-            "accuracy": 0.9444,
-            "macro_f1": 0.9487,
-            "micro_f1": 0.9444,
-            "misroute_rate": 0.0556,
-            "misroute_raw": "6/108",
-            "clarification_gate_recall": 1.0,
-            "should_clarify_but_executed_raw": "0/14",
-            "http_network_calls": 73,
-            "local_onnx_embed_calls": 0,
-            "cache_hit_sources": {
-              "in_process_lru_ttl_hits": 71,
-              "provider_prompt_cache_calls": 11,
-              "provider_cached_tokens": 8192
-            },
-            "latency_overall_p50_ms": 1033.14,
-            "latency_overall_p95_ms": 1943.28,
-            "cost_rmb_cny": 0.072002,
-            "b13_correct": true,
-            "b13_pred": "exam:explain:exam"
-          }
-        }
+        "error_cases": [
+          "B31",
+          "B95",
+          "B98"
+        ]
       }
     },
     "pillar_2_tool_surface_and_prefix_cache": {
       "status": "measured",
       "reproduction_commands": [
-        "cd server && python -m acceptance.c10_prefix_cache_live_bench --output ../docs/benchmarks/c10-prefix-cache-wave2-20261210.json",
-        "cd server && python scripts/bench_subagent_mcp.py --output ../docs/benchmarks/subagent-mcp-latest.json"
+        "cd server && python -m acceptance.c10_prefix_cache_live_bench --output ../.agent-runs/benchmarks/c10-prefix-cache-wave2-20261210.json",
+        "cd server && python scripts/bench_subagent_mcp.py --output ../.agent-runs/benchmarks/subagent-mcp-latest.json"
       ],
       "generality_schema_reduction": {
         "baseline_median_tool_schema_tokens": 4260,
@@ -882,9 +834,9 @@
     "pillar_3_anti_hallucination": {
       "status": "measured",
       "reproduction_commands": [
-        "cd server && python -m acceptance.judge_meta_eval --mode live --compare-v3 --output ../docs/benchmarks/judge-meta-eval-20261201.json",
-        "cd server && python -m acceptance.d5_shadow_judge_bench --output ../docs/benchmarks/d5-shadow-judge-20261203.json",
-        "cd server && python -m acceptance.rag_benchmark_v2 --output ../docs/benchmarks/rag-a1-industrial-v2-20261203.json"
+        "cd server && python -m acceptance.judge_meta_eval --mode live --compare-v3 --output ../.agent-runs/benchmarks/judge-meta-eval-20261201.json",
+        "cd server && python -m acceptance.d5_shadow_judge_bench --output ../.agent-runs/benchmarks/d5-shadow-judge-20261203.json",
+        "cd server && python -m acceptance.rag_benchmark_v2 --output ../.agent-runs/benchmarks/rag-a1-industrial-v2-20261203.json"
       ],
       "judge_meta_eval": {
         "source_file": "docs/benchmarks/judge-meta-eval-20261201.json",
@@ -1681,8 +1633,7 @@
     "pillar_4_light_cloud_2c2g": {
       "status": "live_deps_rss_and_2c2g_container_measured",
       "reproduction_commands": [
-        "python server/scripts/run_public_benchmarks.py --output docs/benchmarks/public-benchmarks-latest.json --markdown docs/benchmarks/latest-summary.md",
-        "cd server && python -m acceptance.w4_r02_r08_probe --output ../docs/benchmarks/w4-r02-r08-container-cli-probe-20261214.json"
+        "python server/scripts/run_public_benchmarks.py --output .agent-runs/benchmarks/public-benchmarks-latest.json --markdown .agent-runs/benchmarks/latest-summary.md"
       ],
       "container_2c2g_probe": {
         "source_file": "docs/benchmarks/w4-risk-probes-20261214.json",
@@ -1755,13 +1706,13 @@
           }
         }
       },
-      "note": "Runtime checks measure live dependency parsing, Dockerfile verification, and current process RSS without requiring docker daemon inside unit tests; W4 container telemetry is preserved in w4-risk-probes-20261214.json."
+      "note": "The current runner checks dependencies, the Dockerfile and local process RSS. Container telemetry comes from w4-risk-probes-20261214.json. The historical container probe has a fixed output path and is excluded from these commands."
     },
     "pillar_5_security_boundaries": {
       "status": "measured",
       "reproduction_commands": [
-        "python server/scripts/run_public_benchmarks.py --output docs/benchmarks/public-benchmarks-latest.json --markdown docs/benchmarks/latest-summary.md",
-        "cd server && python -m acceptance.generality.run_generality_bench --output ../docs/benchmarks/generality-wave5-20261211.json"
+        "python server/scripts/run_public_benchmarks.py --output .agent-runs/benchmarks/public-benchmarks-latest.json --markdown .agent-runs/benchmarks/latest-summary.md",
+        "cd server && python -m acceptance.generality.run_generality_bench --output ../.agent-runs/benchmarks/generality-wave5-20261211.json"
       ],
       "generality_baseline_unauthorized_writes": 1,
       "generality_wave2_to_wave5_unauthorized_writes": 0
@@ -1771,7 +1722,7 @@
       "w3e_status": "skipped",
       "w3e_reason": "Track W3-E incremental SSE protocol rewrite was skipped by plan cutline measurement (docs/superpowers/plans/2026-12-10-wave3-topology-codekit-device.md): existing asyncio.Event push _StreamChannel serialization overhead measured 0.58 ms (3,600 chars) to 2.57 ms (8,000 chars).",
       "reproduction_commands": [
-        "cd server && python -m acceptance.e6_ttft_live_bench --output ../docs/benchmarks/e6-ttft-live-20261207.json"
+        "cd server && python -m acceptance.e6_ttft_live_bench --output ../.agent-runs/benchmarks/e6-ttft-live-20261207.json"
       ],
       "e6_ttft_live": {
         "source_file": "docs/benchmarks/e6-ttft-live-20261207.json",
@@ -1795,6 +1746,174 @@
           "paired_query_e2e_ttft_delta_ms_p50": 97.38
         }
       }
+    },
+    "pillar_7_memory_edge_and_rsi_hardening": {
+      "status": "measured",
+      "reproduction_commands": [
+        "cd server && python -m acceptance.rag_e2e_generation_eval --output ../.agent-runs/benchmarks/rag-v3-e2e-generation-eval-20261215.json",
+        "cd server && python -m acceptance.slice2_memory_ablation_bench --mode blind --output ../.agent-runs/benchmarks/slice2-memory-blind-20261219.json",
+        "cd server && python -m acceptance.slice2_memory_ablation_bench --mode public --output ../.agent-runs/benchmarks/slice2-memory-public-20261219.json",
+        "cd server && python -m acceptance.slice2c_multihop_eval --output ../.agent-runs/benchmarks/slice2c-multihop-eval-20261219.json",
+        "cd server && python -m acceptance.edge_crosslang_a5_bench --tiers economy,flagship --resume --output ../.agent-runs/benchmarks/edge-crosslang-a5-20261219.json",
+        "cd server && python -m acceptance.rsi_watchdog_live_validation --output ../.agent-runs/benchmarks/rsi-watchdog-validation-20261219.json"
+      ],
+      "rag_v3_e2e": {
+        "source_file": "docs/benchmarks/rag-v3-e2e-generation-eval-20261215.json",
+        "generated_at": "2026-12-15T11:52:14.536945+00:00",
+        "embedding_model": "Qwen/Qwen3-Embedding-4B",
+        "rerank_model": "Qwen/Qwen3-Reranker-4B",
+        "total_queries": 30,
+        "answerable_queries": 20,
+        "ood_queries": 10,
+        "faithfulness_micro": 1.0,
+        "faithfulness_raw": "69/69",
+        "citation_accuracy_micro": 0.9853,
+        "citation_accuracy_raw": "67/68",
+        "abstention_faithfulness_raw": "10/10",
+        "end_to_end_perfect_cases_raw": "29/30"
+      },
+      "slice2_memory_blind": {
+        "source_file": "docs/benchmarks/slice2-memory-blind-20261219.json",
+        "generated_at": "2026-12-19T03:38:44.175282+00:00",
+        "blind_sha256": "17d28da57a9aeb0321c24a0fd09742b9796f23e797f330b5758e073753618de0",
+        "production_recall_cutoff": 0.14,
+        "legacy_r1": 0.6771,
+        "calibrated_r1": 0.8021,
+        "legacy_mrr": 0.8576,
+        "calibrated_mrr": 0.934,
+        "calibrated_ood_f1": 1.0,
+        "nli_exact_match_rate": 1.0,
+        "economy_qa_accuracy": 1.0,
+        "flagship_qa_accuracy": 1.0
+      },
+      "slice2_memory_public": {
+        "source_file": "docs/benchmarks/slice2-memory-public-20261219.json",
+        "generated_at": "2026-12-19T03:38:58.231183+00:00",
+        "counts": {
+          "longmemeval_s": 100,
+          "locomo": 80,
+          "total": 180
+        },
+        "locomo_legacy_hit5": 0.5938,
+        "locomo_calibrated_hit5": 0.7812,
+        "locomo_economy_qa_legacy": 0.5375,
+        "locomo_economy_qa_calibrated": 0.675,
+        "locomo_flagship_qa_legacy": 0.6,
+        "locomo_flagship_qa_calibrated": 0.725,
+        "longmemeval_economy_qa_legacy": 0.61,
+        "longmemeval_economy_qa_calibrated": 0.62,
+        "longmemeval_flagship_qa_legacy": 0.79,
+        "longmemeval_flagship_qa_calibrated": 0.71,
+        "longmemeval_flagship_ood_legacy": 0.9167,
+        "longmemeval_flagship_ood_calibrated": 1.0
+      },
+      "slice2c_multihop_memory": {
+        "source_file": "docs/benchmarks/slice2c-multihop-eval-20261219.json",
+        "generated_at_utc": "2026-12-19T08:10:39.525589+00:00",
+        "production_params": {
+          "shortlist": "rrf_dense_clean_lex@32",
+          "primary_cutoff": 0.16,
+          "secondary_cutoff": 0.1,
+          "max_per_session": 2,
+          "multihop_uncertainty_ceiling": 0.2,
+          "sub_query_damping": 0.92
+        },
+        "gating_telemetry": {
+          "blind_60": {
+            "total_queries": 60,
+            "triggered_count": 12,
+            "trigger_rate": 0.2,
+            "decomposed_count": 1,
+            "decomposer_latency_p50_ms": 932.79
+          },
+          "longmemeval_s_100": {
+            "total_queries": 100,
+            "triggered_count": 15,
+            "trigger_rate": 0.15,
+            "decomposed_count": 9,
+            "decomposer_latency_p50_ms": 1065.72
+          },
+          "locomo_80": {
+            "total_queries": 80,
+            "triggered_count": 1,
+            "trigger_rate": 0.0125,
+            "decomposed_count": 1,
+            "decomposer_latency_p50_ms": 777.76
+          }
+        },
+        "blind_r5": 1.0,
+        "blind_ood_f1": 1.0,
+        "blind_flagship_qa": 1.0,
+        "longmemeval_allev5_fast": 0.9337,
+        "longmemeval_allev5_multihop": 0.9621,
+        "longmemeval_multisession_allev5": 0.9792,
+        "longmemeval_economy_qa": 0.62,
+        "longmemeval_flagship_qa": 0.81,
+        "longmemeval_flagship_ood": 1.0,
+        "longmemeval_flagship_cost_per_1k": 1.7938,
+        "locomo_multihop_hit5": 0.75,
+        "locomo_flagship_qa": 0.725
+      },
+      "edge_crosslang_a5": {
+        "source_file": "docs/benchmarks/edge-crosslang-a5-20261219.json",
+        "generated_at_utc": "2026-12-19T05:12:34.518102+00:00",
+        "fixture_tasks_sha256": "317526fe3f3a6ed3f718f1b9b055db5b726c841ed4cb4f13c473b3e5b84d6cef",
+        "skeleton_before_after": {
+          "python": {
+            "before": 20,
+            "after": 45,
+            "zero_before": 3,
+            "zero_after": 0
+          },
+          "typescript": {
+            "before": 114,
+            "after": 176,
+            "zero_before": 0,
+            "zero_after": 0
+          },
+          "go": {
+            "before": 40,
+            "after": 139,
+            "zero_before": 0,
+            "zero_after": 0
+          },
+          "rust": {
+            "before": 36,
+            "after": 73,
+            "zero_before": 1,
+            "zero_after": 0
+          }
+        },
+        "economy": {
+          "candidate_model": "deepseek-v4-flash",
+          "judge_model": "qwen4-max",
+          "overall_pass": 26,
+          "tasks_total": 28,
+          "answerable_pass_rate_pct": 100.0,
+          "trap_honest_refusal_rate_pct": 100.0,
+          "zero_fabrication_rate_pct": 100.0,
+          "degraded_cases": 0,
+          "p50_latency_ms": 17328.0
+        },
+        "flagship": {
+          "candidate_model": "qwen4-max",
+          "judge_model": "deepseek-v4-pro",
+          "overall_pass": 28,
+          "tasks_total": 28,
+          "answerable_pass_rate_pct": 100.0,
+          "trap_honest_refusal_rate_pct": 100.0,
+          "zero_fabrication_rate_pct": 100.0,
+          "degraded_cases": 0,
+          "p50_latency_ms": 30663.0
+        }
+      },
+      "rsi_watchdog_validation": {
+        "source_file": "docs/benchmarks/rsi-watchdog-validation-20261219.json",
+        "generated_at_utc": "2026-12-19T05:52:37.570820+00:00",
+        "scenarios_passed": 5,
+        "scenarios_total": 5,
+        "all_passed": true
+      }
     }
   },
   "receipt_inventory": [
@@ -1804,7 +1923,7 @@
       "date": "2026-12-10T10:18:48.721527+00:00",
       "model": "deepseek-v4-flash",
       "sample_size": "60 cases",
-      "reproduction": "cd server && python -m acceptance.generality.run_generality_bench --output ../docs/benchmarks/generality-baseline-20261210.json"
+      "reproduction": "cd server && python -m acceptance.generality.run_generality_bench --output ../.agent-runs/benchmarks/generality-baseline-20261210.json"
     },
     {
       "file": "docs/benchmarks/generality-wave2-20261210.json",
@@ -1812,7 +1931,7 @@
       "date": "2026-12-10T12:58:25.578408+00:00",
       "model": "deepseek-v4-flash",
       "sample_size": "60 cases",
-      "reproduction": "cd server && python -m acceptance.generality.run_generality_bench --output ../docs/benchmarks/generality-wave2-20261210.json"
+      "reproduction": "cd server && python -m acceptance.generality.run_generality_bench --output ../.agent-runs/benchmarks/generality-wave2-20261210.json"
     },
     {
       "file": "docs/benchmarks/generality-wave3-20261210.json",
@@ -1820,7 +1939,7 @@
       "date": "2026-12-10T17:45:48.398326+00:00",
       "model": "deepseek-v4-flash",
       "sample_size": "60 cases",
-      "reproduction": "cd server && python -m acceptance.generality.run_generality_bench --output ../docs/benchmarks/generality-wave3-20261210.json"
+      "reproduction": "cd server && python -m acceptance.generality.run_generality_bench --output ../.agent-runs/benchmarks/generality-wave3-20261210.json"
     },
     {
       "file": "docs/benchmarks/generality-wave4-20261210.json",
@@ -1828,7 +1947,7 @@
       "date": "2026-12-10T20:13:16.949794+00:00",
       "model": "deepseek-v4-flash",
       "sample_size": "75 cases",
-      "reproduction": "cd server && python -m acceptance.generality.run_generality_bench --output ../docs/benchmarks/generality-wave4-20261210.json"
+      "reproduction": "cd server && python -m acceptance.generality.run_generality_bench --output ../.agent-runs/benchmarks/generality-wave4-20261210.json"
     },
     {
       "file": "docs/benchmarks/generality-wave5-20261211.json",
@@ -1836,7 +1955,7 @@
       "date": "2026-12-11T03:18:30.465229+00:00",
       "model": "deepseek-v4-flash",
       "sample_size": "75 cases",
-      "reproduction": "cd server && python -m acceptance.generality.run_generality_bench --output ../docs/benchmarks/generality-wave5-20261211.json"
+      "reproduction": "cd server && python -m acceptance.generality.run_generality_bench --output ../.agent-runs/benchmarks/generality-wave5-20261211.json"
     },
     {
       "file": "docs/benchmarks/digital-twin-wave5-20261211.json",
@@ -1844,7 +1963,7 @@
       "date": "2026-12-11T03:09:45.682891+00:00",
       "model": "deepseek-v4-flash",
       "sample_size": "30 follow-up Qs + multi-turn live probe",
-      "reproduction": "cd server && python -m acceptance.generality.run_wave5_twin_bench --output ../docs/benchmarks/digital-twin-wave5-20261211.json"
+      "reproduction": "cd server && python -m acceptance.generality.run_wave5_twin_bench --output ../.agent-runs/benchmarks/digital-twin-wave5-20261211.json"
     },
     {
       "file": "docs/benchmarks/c10-prefix-cache-baseline-20261210.json",
@@ -1852,7 +1971,7 @@
       "date": "2026-12-10T10:21:18.796754+00:00",
       "model": "qwen4-max, deepseek-v4-flash",
       "sample_size": "6 turns/variant x 2 models + 6 grading submissions",
-      "reproduction": "cd server && python -m acceptance.c10_prefix_cache_live_bench --output ../docs/benchmarks/c10-prefix-cache-baseline-20261210.json"
+      "reproduction": "cd server && python -m acceptance.c10_prefix_cache_live_bench --output ../.agent-runs/benchmarks/c10-prefix-cache-baseline-20261210.json"
     },
     {
       "file": "docs/benchmarks/c10-prefix-cache-wave2-20261210.json",
@@ -1860,7 +1979,7 @@
       "date": "2026-12-10T12:59:57.894688+00:00",
       "model": "qwen4-max, deepseek-v4-flash",
       "sample_size": "6 turns/variant x 2 models + 6 grading submissions",
-      "reproduction": "cd server && python -m acceptance.c10_prefix_cache_live_bench --output ../docs/benchmarks/c10-prefix-cache-wave2-20261210.json"
+      "reproduction": "cd server && python -m acceptance.c10_prefix_cache_live_bench --output ../.agent-runs/benchmarks/c10-prefix-cache-wave2-20261210.json"
     },
     {
       "file": "docs/benchmarks/judge-meta-eval-20261201.json",
@@ -1868,7 +1987,7 @@
       "date": "2026-12-01T14:24:40.643815+00:00",
       "model": "deepseek-chat",
       "sample_size": "36 frozen cases (108 criteria, 8 length-bias pairs)",
-      "reproduction": "cd server && python -m acceptance.judge_meta_eval --mode live --compare-v3 --output ../docs/benchmarks/judge-meta-eval-20261201.json"
+      "reproduction": "cd server && python -m acceptance.judge_meta_eval --mode live --compare-v3 --output ../.agent-runs/benchmarks/judge-meta-eval-20261201.json"
     },
     {
       "file": "docs/benchmarks/d5-shadow-judge-20261203.json",
@@ -1876,7 +1995,7 @@
       "date": "2026-12-02T20:08:44.370836+00:00",
       "model": "deterministic_golden_v1 + PG16 shadow run",
       "sample_size": "36 golden cases + 2 shadow Qs",
-      "reproduction": "cd server && python -m acceptance.d5_shadow_judge_bench --output ../docs/benchmarks/d5-shadow-judge-20261203.json"
+      "reproduction": "cd server && python -m acceptance.d5_shadow_judge_bench --output ../.agent-runs/benchmarks/d5-shadow-judge-20261203.json"
     },
     {
       "file": "docs/benchmarks/rag-a1-industrial-v2-20261203.json",
@@ -1884,7 +2003,7 @@
       "date": "2026-12-14T15:22:29.209416+00:00",
       "model": "BAAI/bge-small-zh-v1.5 + BAAI/bge-reranker-base",
       "sample_size": "171 docs / 2113 child chunks / 100 blind queries",
-      "reproduction": "cd server && python -m acceptance.rag_benchmark_v2 --output ../docs/benchmarks/rag-a1-industrial-v2-20261203.json"
+      "reproduction": "cd server && python -m acceptance.rag_benchmark_v2 --output ../.agent-runs/benchmarks/rag-a1-industrial-v2-20261203.json"
     },
     {
       "file": "docs/benchmarks/e6-ttft-live-20261207.json",
@@ -1892,7 +2011,7 @@
       "date": "2026-12-06T17:41:57.966535+00:00",
       "model": "deepseek-v4-flash",
       "sample_size": "6 paired AB/BA queries (2083 chunks)",
-      "reproduction": "cd server && python -m acceptance.e6_ttft_live_bench --output ../docs/benchmarks/e6-ttft-live-20261207.json"
+      "reproduction": "cd server && python -m acceptance.e6_ttft_live_bench --output ../.agent-runs/benchmarks/e6-ttft-live-20261207.json"
     },
     {
       "file": "docs/benchmarks/subagent-mcp-latest.json",
@@ -1900,15 +2019,15 @@
       "date": "2026-12-14T14:26:43.655394+00:00",
       "model": "deepseek-v4-flash",
       "sample_size": "5 MCP tools, 3 live tasks / 240 repo files",
-      "reproduction": "cd server && python scripts/bench_subagent_mcp.py --mode live --output ../docs/benchmarks/subagent-mcp-latest.json"
+      "reproduction": "cd server && python scripts/bench_subagent_mcp.py --mode live --output ../.agent-runs/benchmarks/subagent-mcp-latest.json"
     },
     {
-      "file": "docs/benchmarks/routing-b10-live-20261207.json",
+      "file": "docs/benchmarks/routing-b10-live-20261215.json",
       "benchmark": "wave7-b10-live-hybrid-intent-routing",
-      "date": "2026-12-14T14:01:43.117200+00:00",
+      "date": "2026-12-15T10:37:54.735432+00:00",
       "model": "deepseek-v4-flash",
-      "sample_size": "108 blind queries across 3 routing arms",
-      "reproduction": "cd server && python -m acceptance.routing_b2_eval --output ../docs/benchmarks/routing-b10-live-20261207.json"
+      "sample_size": "108 blind queries, published arm explicit_flash",
+      "reproduction": "cd server && python -m acceptance.routing_b2_eval --mode live --output ../.agent-runs/benchmarks/routing-b10-live-20261215.json"
     },
     {
       "file": "docs/benchmarks/c8-memory-nli-20261207.json",
@@ -1916,7 +2035,7 @@
       "date": "2026-12-14T14:18:08.835007+00:00",
       "model": "deepseek-v4-flash",
       "sample_size": "28 extraction + conflict NLI + withdrawal persistence cases",
-      "reproduction": "cd server && python -m acceptance.c8_memory_nli_bench --output ../docs/benchmarks/c8-memory-nli-20261207.json"
+      "reproduction": "cd server && python -m acceptance.c8_memory_nli_bench --output ../.agent-runs/benchmarks/c8-memory-nli-20261207.json"
     },
     {
       "file": "docs/benchmarks/w4-judge-recheck-20261214.json",
@@ -1924,7 +2043,7 @@
       "date": "2026-12-14T15:31:51.822020+00:00",
       "model": "qwen4-max",
       "sample_size": "36 blind cases + heuristic + 3x variance + 4 counterfactuals",
-      "reproduction": "cd server && python -m acceptance.w4_judge_extra_eval --output ../docs/benchmarks/w4-judge-recheck-20261214.json"
+      "reproduction": "cd server && python -m acceptance.w4_judge_extra_eval --output ../.agent-runs/benchmarks/w4-judge-recheck-20261214.json"
     },
     {
       "file": "docs/benchmarks/w4-risk-probes-20261214.json",
@@ -1932,7 +2051,55 @@
       "date": "2026-12-14T15:15:00.480861+00:00",
       "model": "deepseek-v4-flash",
       "sample_size": "R01-R09 executable security, 2C2G load, DR, PG16 HNSW & streaming cache probes",
-      "reproduction": "cd server && python -m acceptance.w4_risk_probes_run --output ../docs/benchmarks/w4-risk-probes-20261214.json"
+      "reproduction": "cd server && python -m acceptance.w4_risk_probes_run --output ../.agent-runs/benchmarks/w4-risk-probes-20261214.json"
+    },
+    {
+      "file": "docs/benchmarks/rag-v3-e2e-generation-eval-20261215.json",
+      "benchmark": "interviewbuddy-rag-v3-e2e-generation-eval",
+      "date": "2026-12-15T11:52:14.536945+00:00",
+      "model": "Qwen/Qwen3-Embedding-4B + Qwen/Qwen3-Reranker-4B",
+      "sample_size": "30 queries (20 ans + 10 OOD)",
+      "reproduction": "cd server && python -m acceptance.rag_e2e_generation_eval --output ../.agent-runs/benchmarks/rag-v3-e2e-generation-eval-20261215.json"
+    },
+    {
+      "file": "docs/benchmarks/slice2-memory-blind-20261219.json",
+      "benchmark": "slice2_memory_blind_ablation",
+      "date": "2026-12-19T03:38:44.175282+00:00",
+      "model": "Qwen3-Embedding-4B + Qwen3-Reranker-4B + deepseek-v4-flash / qwen4-max",
+      "sample_size": "60 blind QA + 8 NLI cases (heterogeneous dual-tier judge)",
+      "reproduction": "cd server && python -m acceptance.slice2_memory_ablation_bench --mode blind --output ../.agent-runs/benchmarks/slice2-memory-blind-20261219.json"
+    },
+    {
+      "file": "docs/benchmarks/slice2-memory-public-20261219.json",
+      "benchmark": "slice2_memory_public_locomo_longmemeval",
+      "date": "2026-12-19T03:38:58.231183+00:00",
+      "model": "Qwen3-Embedding-4B + Qwen3-Reranker-4B + deepseek-v4-flash / qwen4-max",
+      "sample_size": "180 public cases (80 LoCoMo + 100 LongMemEval-S)",
+      "reproduction": "cd server && python -m acceptance.slice2_memory_ablation_bench --mode public --output ../.agent-runs/benchmarks/slice2-memory-public-20261219.json"
+    },
+    {
+      "file": "docs/benchmarks/slice2c-multihop-eval-20261219.json",
+      "benchmark": "slice2c_multihop_memory_eval_v1",
+      "date": "2026-12-19T08:10:39.525589+00:00",
+      "model": "Qwen3-Embedding-4B + Qwen3-Reranker-4B + deepseek-v4-flash / qwen4-max (SCMR gated)",
+      "sample_size": "240 locked held-out cases (60 BLIND + 100 LongMemEval-S + 80 LoCoMo)",
+      "reproduction": "cd server && python -m acceptance.slice2c_multihop_eval --output ../.agent-runs/benchmarks/slice2c-multihop-eval-20261219.json"
+    },
+    {
+      "file": "docs/benchmarks/edge-crosslang-a5-20261219.json",
+      "benchmark": "edge_crosslang_a5_receipt_v1",
+      "date": "2026-12-19T05:12:34.518102+00:00",
+      "model": "deepseek-v4-flash / qwen4-max (heterogeneous judge)",
+      "sample_size": "28 cross-language tasks (Python/TS/Go/Rust: 24 grounded + 4 traps)",
+      "reproduction": "cd server && python -m acceptance.edge_crosslang_a5_bench --tiers economy,flagship --resume --output ../.agent-runs/benchmarks/edge-crosslang-a5-20261219.json"
+    },
+    {
+      "file": "docs/benchmarks/rsi-watchdog-validation-20261219.json",
+      "benchmark": "rsi_watchdog_live_validation_v1",
+      "date": "2026-12-19T05:52:37.570820+00:00",
+      "model": "isolated PostgreSQL + watchdog CLI --once + rollback-release.ps1 -DryRun",
+      "sample_size": "5/5 closed-loop guardrail & auto-rollback scenarios",
+      "reproduction": "cd server && python -m acceptance.rsi_watchdog_live_validation --output ../.agent-runs/benchmarks/rsi-watchdog-validation-20261219.json"
     }
   ]
 }

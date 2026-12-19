@@ -1140,7 +1140,7 @@
 .interview-app .cp-dialog-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 60;
+  z-index: 140;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1358,7 +1358,7 @@
 
 .interview-app .cp-error-modal {
   width: min(560px, calc(100vw - 32px));
-  max-height: min(82vh, 680px);
+  max-height: min(82dvh, 680px);
   overflow-y: auto;
 }
 

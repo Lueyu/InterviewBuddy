@@ -110,7 +110,7 @@ class AgentAdapter:
         elif isinstance(cfg, Mapping) and billing_scope is not None and billing_scope.workspace_id is not None:
             cfg_source = str(cfg.get("source") or "").strip().lower()
             effective_fn = getattr(self._effective, "__func__", self._effective)
-            if cfg_source in ("owner_default", "db", "env", "global") and effective_fn is _DEFAULT_ADAPTER_EFFECTIVE:
+            if cfg_source in ("owner_default", "db", "env", "global", "shared") and effective_fn is _DEFAULT_ADAPTER_EFFECTIVE:
                 from app.ai.llm.adapter.config_store import get_llm_sharing_config
                 from app.ai.llm.workspace_resolver import resolve_workspace_owner_context
                 from app.db import SessionLocal as _client_session_factory
@@ -141,7 +141,7 @@ class AgentAdapter:
                             is_unowned_local_custom = await _is_unowned_local(_chk_sess)
                 if not is_owner_ws and not is_unowned_local_custom:
                     try:
-                        sharing_ok = bool((await get_llm_sharing_config()).get("enabled"))
+                        sharing_ok = bool((await get_llm_sharing_config(session=session if hasattr(session, "execute") else None)).get("enabled"))
                     except Exception:
                         sharing_ok = False
                     if not sharing_ok:

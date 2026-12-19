@@ -397,7 +397,7 @@
 .cp-ob-domain-card.is-selected .cp-ob-domain-check {
   background: var(--cp-accent-solid);
   border-color: var(--cp-accent-solid);
-  color: #ffffff;
+  color: var(--cp-text-on-accent, #ffffff);
 }
 
 /* Step 3 Green-Light Banner & BYOK Inline Form */
@@ -506,7 +506,7 @@
   border: 2.5px solid var(--cp-accent-solid);
   box-shadow:
     0 0 0 9999px rgba(10, 10, 18, 0.46),
-    0 0 24px 4px rgba(98, 93, 232, 0.42);
+    0 0 24px 4px rgba(42, 85, 104, 0.34);
   pointer-events: none;
   transition: all var(--cp-dur-base) var(--cp-ease-out);
 }
@@ -875,7 +875,7 @@
     width: 100%;
     max-width: 100vw;
     box-sizing: border-box;
-    overflow-x: hidden;
+    overflow-x: clip;
   }
   .cp-ob-topbar,
   .cp-ob-main {

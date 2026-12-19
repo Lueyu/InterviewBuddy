@@ -187,17 +187,17 @@ export function HeroCalibrationArtwork({ english = false }: { english?: boolean 
   const clipId = `ib-cal-lens-${rawId}`;
   const gridId = `ib-mm-grid-${rawId}`;
 
-  // Lens rect dimensions: 232 x 192 -> center (116, 96)
-  const [lensPos, setLensPos] = useState<{ x: number; y: number }>({ x: 174, y: 66 });
+  // Lens rect dimensions: 232 x 192 -> center (116, 96), inside viewBox 540 x 296
+  const [lensPos, setLensPos] = useState<{ x: number; y: number }>({ x: 152, y: 52 });
   const [drawCycle, setDrawCycle] = useState(0);
 
   const handlePointerMove = (event: React.PointerEvent<SVGSVGElement>) => {
     const rect = event.currentTarget.getBoundingClientRect();
     if (!rect.width || !rect.height) return;
     const relX = ((event.clientX - rect.left) / rect.width) * 540;
-    const relY = ((event.clientY - rect.top) / rect.height) * 356;
+    const relY = ((event.clientY - rect.top) / rect.height) * 296;
     const clampedX = Math.max(20, Math.min(520 - 232, relX - 116));
-    const clampedY = Math.max(18, Math.min(334 - 192, relY - 96));
+    const clampedY = Math.max(16, Math.min(280 - 192, relY - 96));
     setLensPos({ x: clampedX, y: clampedY });
   };
 
@@ -208,10 +208,11 @@ export function HeroCalibrationArtwork({ english = false }: { english?: boolean 
       <svg
         viewBox="0 0 540 296"
         className="ib-ed-hero-svg"
+        style={{ touchAction: 'pan-y' }}
         onPointerMove={handlePointerMove}
         onClick={() => {
           setDrawCycle((c) => c + 1);
-          setLensPos((prev) => (prev.x > 160 ? { x: 86, y: 68 } : { x: 174, y: 54 }));
+          setLensPos((prev) => (prev.x > 140 ? { x: 128, y: 56 } : { x: 152, y: 52 }));
         }}
         role="img"
         aria-label={
@@ -277,14 +278,14 @@ export function HeroCalibrationArtwork({ english = false }: { english?: boolean 
           <rect x="-80" y="-80" width="700" height="520" fill={`url(#${gridId})`} />
 
           <path
-            d="M 36 162 L 160 162 L 208 110 L 352 110 L 400 162 L 512 162"
+            d="M 36 146 L 166 146 L 208 94 L 352 94 L 396 146 L 512 146"
             fill="none"
             stroke="var(--text-accent)"
             strokeWidth="2.25"
             strokeLinejoin="round"
           />
           <path
-            d="M 160 162 L 208 214 L 352 214 L 400 162"
+            d="M 166 146 L 208 198 L 352 198 L 396 146"
             fill="none"
             stroke="var(--text-seal)"
             strokeWidth="1.85"
@@ -294,8 +295,8 @@ export function HeroCalibrationArtwork({ english = false }: { english?: boolean 
 
           <g>
             <rect
-              x="188"
-              y="92"
+              x="196"
+              y="76"
               width="148"
               height="34"
               rx="6"
@@ -304,20 +305,20 @@ export function HeroCalibrationArtwork({ english = false }: { english?: boolean 
               strokeWidth="1.45"
             />
             <text
-              x="200"
-              y="113"
+              x="208"
+              y="97"
               fill="var(--text-primary)"
               fontFamily="var(--font-mono)"
-              fontSize="11.5"
+              fontSize="12"
               fontWeight="600"
             >
               {english ? 'Code Evidence ✓' : '源码行号实证 ✓'}
             </text>
 
             <rect
-              x="82"
-              y="145"
-              width="118"
+              x="168"
+              y="130"
+              width="132"
               height="32"
               rx="6"
               fill="var(--bg-surface)"
@@ -325,19 +326,19 @@ export function HeroCalibrationArtwork({ english = false }: { english?: boolean 
               strokeWidth="1.4"
             />
             <text
-              x="92"
-              y="165"
+              x="178"
+              y="150"
               fill="var(--text-online)"
               fontFamily="var(--font-mono)"
-              fontSize="11"
+              fontSize="11.5"
               fontWeight="600"
             >
               {english ? 'Outbound WSS' : '本机出站隧道'}
             </text>
 
             <rect
-              x="194"
-              y="196"
+              x="196"
+              y="182"
               width="142"
               height="34"
               rx="6"
@@ -346,18 +347,18 @@ export function HeroCalibrationArtwork({ english = false }: { english?: boolean 
               strokeWidth="1.45"
             />
             <text
-              x="206"
-              y="217"
+              x="208"
+              y="203"
               fill="var(--text-seal)"
               fontFamily="var(--font-mono)"
-              fontSize="11.5"
+              fontSize="12"
               fontWeight="600"
             >
               {english ? 'Blind Retest' : '隔天盲测复核'}
             </text>
 
-            <circle cx="160" cy="162" r="4.8" fill="var(--text-online)" />
-            <circle cx="400" cy="162" r="4.8" fill="var(--text-accent)" />
+            <circle cx="166" cy="146" r="4.8" fill="var(--text-online)" />
+            <circle cx="396" cy="146" r="4.8" fill="var(--text-accent)" />
           </g>
         </g>
 

@@ -1,4 +1,5 @@
 """ASGI admission boundary using the existing private and registered identities."""
+import inspect
 import logging
 import re
 
@@ -65,9 +66,17 @@ LLM_ROUTES = (
     ("POST", "/library/imports/{import_id}/suggest"),
     ("POST", "/coach/threads/{thread_id}/turns"),
     ("POST", "/coach/threads/{thread_id}/turns/{turn_id}/retry"),
+    ("POST", "/captures"),
+    ("POST", "/captures/screenshots"),
+    ("POST", "/study/sessions/{session_id}/import-materials"),
 )
 _LLM_PATTERNS = [(method, re.compile(re.sub(r"\{[^}]+\}", "[^/]+", path) + "$"))
                  for method, path in LLM_ROUTES]
+_DUAL_AUTH_DEPS: dict[tuple[str, str], str] = {
+    ("app.api.v1.captures", "_resolve_capture_workspace"): "capture:write",
+    ("app.api.v1.project_cards", "_resolve_card_import_target"): "cards:write",
+    ("app.api.v1.study_notes", "_resolve_curriculum_import_workspace"): "cards:write",
+}
 
 
 def categories_for(method: str, path: str) -> tuple:
@@ -100,6 +109,49 @@ def _matching_route(routes, scope):
 
 async def _subject(request: Request, route: APIRoute, session) -> str | None:
     calls = _dependencies(route.dependant)
+    dual_scope = next(
+        (
+            req_scope
+            for fn in calls
+            if (req_scope := _DUAL_AUTH_DEPS.get((getattr(fn, "__module__", ""), getattr(fn, "__name__", ""))))
+        ),
+        None,
+    )
+    if dual_scope is not None:
+        auth_hdr = request.headers.get("authorization") or ""
+        bearer = auth_hdr[7:].strip() if auth_hdr.lower().startswith("bearer ") else None
+        from app.domains.devices.pairing import DEVICE_TOKEN_PREFIX, authenticate_device_token
+
+        if bearer and bearer.startswith(DEVICE_TOKEN_PREFIX):
+            dev = await authenticate_device_token(session, bearer, required_scope=dual_scope, touch_seen=False)
+            ws_row = (
+                await session.execute(select(Workspace.id, Workspace.is_eval).where(Workspace.id == dev.workspace_id))
+            ).one_or_none()
+            if ws_row is None:
+                raise HTTPException(404, "workspace not found")
+            if ws_row[1]:
+                return None
+            return f"workspace:{ws_row[0]}"
+        ws_override = request.app.dependency_overrides.get(get_workspace)
+        if ws_override is not None:
+            ws = await ws_override() if inspect.iscoroutinefunction(ws_override) else ws_override()
+            if getattr(ws, "is_eval", False):
+                return None
+            return f"workspace:{ws.id}"
+        scope = await require_auth(
+            request=request,
+            authorization=request.headers.get("authorization"),
+            x_api_token=request.headers.get("x-api-token"),
+        )
+        ws = await get_workspace(
+            request=request,
+            session=session,
+            _auth=scope,
+            x_workspace=request.headers.get("x-workspace"),
+        )
+        if getattr(ws, "is_eval", False):
+            return None
+        return f"workspace:{ws.id}"
     if not calls & {get_workspace, require_auth, require_local_owner}:
         return None
     scope = await require_auth(

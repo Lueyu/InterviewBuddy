@@ -473,8 +473,40 @@ export function CodeEditor({
           </button>
         </div>
         {value.trim() ? (
-          <div ref={previewRef} className="ib-v5-code-card" data-testid="mobile-spoken-outline-preview">
-            {value}
+          <div className="cp-m-code-outline-body">
+            {value !== (starterCode ?? "") && /(?:^|\n)\s*(?:#|\/\/|--)\s*\S/.test(value) && !disabled ? (
+              <div className="cp-m-code-outline-head">
+                <span>{copy("已记录思路", "Recorded notes")}</span>
+                <div className="cp-m-code-outline-actions">
+                  <button
+                    type="button"
+                    className="ib-v5-btn ib-v5-btn--sm"
+                    data-testid="mobile-spoken-outline-undo"
+                    onClick={() => {
+                      const trimmedEnd = value.replace(/\n+$/, "");
+                      const lines = trimmedEnd.split("\n");
+                      const lastLine = lines.pop() ?? "";
+                      onChange(lines.join("\n"));
+                      const cleaned = lastLine.replace(/^\s*(?:#|\/\/|--)\s*/, "").trim();
+                      if (cleaned && !mobileKeypoint.trim()) setMobileKeypoint(cleaned);
+                    }}
+                  >
+                    {copy("撤销上条", "Undo last")}
+                  </button>
+                  <button
+                    type="button"
+                    className="ib-v5-btn ib-v5-btn--sm"
+                    data-testid="mobile-spoken-outline-clear"
+                    onClick={() => onChange(starterCode ?? "")}
+                  >
+                    {copy("清空", "Clear")}
+                  </button>
+                </div>
+              </div>
+            ) : null}
+            <div ref={previewRef} className="ib-v5-code-card" data-testid="mobile-spoken-outline-preview">
+              {value}
+            </div>
           </div>
         ) : null}
       </div>

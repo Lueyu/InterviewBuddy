@@ -9,12 +9,13 @@ import {
   type DragEvent,
   type KeyboardEvent,
   type MutableRefObject,
+  type ReactNode,
 } from "react";
 import {
   BookOpen,
+  Brain,
   Briefcase,
   ClipboardCheck,
-  Cpu,
   FileText,
   FolderGit2,
   FolderOpen,
@@ -153,6 +154,8 @@ export default function Composer({
   thinkingMode = "enabled",
   onChangeThinkingMode,
   showPaperSwallow = false,
+  hasPendingQuote = false,
+  topSlot,
 }: {
   input: string;
   put: (text: string) => void;
@@ -212,6 +215,8 @@ export default function Composer({
   thinkingMode?: ThinkingMode;
   onChangeThinkingMode?: (mode: ThinkingMode) => void;
   showPaperSwallow?: boolean;
+  hasPendingQuote?: boolean;
+  topSlot?: ReactNode;
 }) {
   const t = useT();
   const english = useLocale() === "en";
@@ -270,7 +275,8 @@ export default function Composer({
     attachments.length > 0 ||
     contextAttachments.length > 0 ||
     Boolean(authorizedFolder) ||
-    activeSkills.length > 0;
+    activeSkills.length > 0 ||
+    hasPendingQuote;
 
   function triggerFilePicker(accept?: string) {
     const el = fileInputRef?.current ?? localFileInput.current;
@@ -688,7 +694,7 @@ export default function Composer({
         selectedModel={selectedModel}
         hasAuthorizedFolder={Boolean(authorizedFolder)}
         authorizedFolderName={authorizedFolder?.folder_name ?? null}
-        onPickDocFiles={() => triggerFilePicker(".pdf,.docx,.md,.txt,.zip")}
+        onPickDocFiles={() => triggerFilePicker(".pdf,.docx,.pptx,.md,.txt,.zip")}
         onPickFolder={triggerFolderPicker}
         onPickImageFiles={() => triggerFilePicker(".png,.jpg,.jpeg,.webp,.gif")}
         onClose={closeContextPopover}
@@ -696,6 +702,8 @@ export default function Composer({
         popoverRef={addContextPopoverRef}
         onAddContext={onAddContext ? mountProject : undefined}
       />
+
+      {topSlot}
 
       <form
         data-tour-id="composer"
@@ -719,7 +727,7 @@ export default function Composer({
             }}
             type="file"
             multiple
-            accept=".png,.jpg,.jpeg,.webp,.gif,.pdf,.docx,.md,.txt,.zip"
+            accept=".png,.jpg,.jpeg,.webp,.gif,.pdf,.docx,.pptx,.md,.txt,.zip"
             className="cp-sr-only"
             data-testid="composer-file-input"
             aria-label={label("上传面经图片或文档", "Upload interview images or files")}
@@ -1147,7 +1155,7 @@ export default function Composer({
                   setSlashDismissed(true);
                 }
                 togglePalette(next);
-                if (next) focusTextarea();
+                if (next && !mobile) focusTextarea();
               }}
             >
               <code className="ia-composer-slash-glyph" aria-hidden="true">/</code>
@@ -1181,7 +1189,7 @@ export default function Composer({
                 }
               >
                 {thinkingMode === "enabled" ? (
-                  <Cpu size={13} aria-hidden="true" />
+                  <Brain size={14} aria-hidden="true" />
                 ) : (
                   <Zap size={13} aria-hidden="true" />
                 )}
@@ -1247,7 +1255,7 @@ export default function Composer({
             {running ? (
               <button
                 type="button"
-                className="ia-chat-primary ia-chat-send"
+                className="ia-chat-primary ia-chat-send ia-chat-send-label"
                 onClick={interrupt}
                 disabled={disabled}
               >

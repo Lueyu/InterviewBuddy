@@ -10,6 +10,43 @@ export interface MemoryWritePillProps {
   onMutated?: () => void;
 }
 
+const MEMORY_TYPE_LABELS: Record<string, [string, string]> = {
+  KnowledgeGapSignal: ["能力短板", "Knowledge Gap"],
+  ProjectUnderstanding: ["项目理解", "Project Understanding"],
+  LearningObservation: ["学习观察", "Learning Observation"],
+  CareerGoal: ["求职目标", "Career Goal"],
+  StandingRule: ["常驻原则", "Standing Rule"],
+  WorkingFocus: ["近期聚焦", "Working Focus"],
+  Identity: ["背景画像", "Identity"],
+  Preference: ["偏好设置", "Preference"],
+  LearningPreference: ["讲解偏好", "Learning Preference"],
+  ProjectDecision: ["项目决策", "Project Decision"],
+  ProjectIssue: ["项目待补强", "Project Issue"],
+  EpisodicNote: ["复盘备忘", "Note"],
+  Feedback: ["反馈建议", "Feedback"],
+  TaskCompletion: ["任务完成记录", "Task Milestone"],
+  BankReviewFeedback: ["题库偏好反馈", "Question Feedback"],
+  DeliveryHabit: ["表达习惯", "Delivery Habit"],
+  RubricCalibration: ["评分标尺校准", "Rubric Calibration"],
+  InterviewDebrief: ["面试复盘", "Interview Debrief"],
+};
+
+export function memoryTypeLabel(mtype: string | undefined, english: boolean): string {
+  const clean = (mtype || "").trim();
+  if (!clean) return english ? "Memory" : "记忆";
+  const pair = MEMORY_TYPE_LABELS[clean];
+  if (pair) return english ? pair[1] : pair[0];
+  const lower = clean.toLowerCase();
+  for (const [k, v] of Object.entries(MEMORY_TYPE_LABELS)) {
+    if (k.toLowerCase() === lower) return english ? v[1] : v[0];
+  }
+  const spaced = clean
+    .replace(/_/g, " ")
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .trim();
+  return spaced || (english ? "Memory" : "记忆");
+}
+
 function tierBadgeLabel(tier: string, english: boolean): string {
   if (tier === "core") return english ? "Global Core" : "全局常驻";
   if (tier === "short_term") return english ? "Short-Term · 14d" : "短期 · 14天";
@@ -173,7 +210,7 @@ export function MemoryWritePill({ events, onOpenMemory, onMutated }: MemoryWrite
                   {tierBadgeLabel(ev.tier, english)}
                 </span>
                 <span className="cp-mem-pill-item-body">
-                  <strong>{ev.mtype}</strong> · {ev.content}
+                  <strong>{memoryTypeLabel(ev.mtype, english)}</strong> · {ev.content}
                   {ev.superseded_preview && !isUndone ? (
                     <small className="cp-mem-pill-supersede">
                       {label(`（替代旧版：${ev.superseded_preview}）`, `(replaces: ${ev.superseded_preview})`)}

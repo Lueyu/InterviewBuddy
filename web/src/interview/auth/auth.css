@@ -1711,11 +1711,14 @@
 .cp-auth-qr-modal {
   width: 100%;
   max-width: 24.375rem;
+  max-height: calc(100dvh - 2rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 0.875rem;
-  padding: 1.625rem 1.5rem;
+  padding: 1.5rem 1.375rem calc(1.5rem + env(safe-area-inset-bottom, 0px));
   border-radius: var(--cp-radius-xl);
   background: var(--cp-bg-elevated);
   border: 1px solid var(--cp-border-control);
@@ -1724,8 +1727,9 @@
 }
 
 .cp-auth-qr-frame {
-  width: 240px;
-  height: 240px;
+  width: min(240px, 52dvh);
+  height: min(240px, 52dvh);
+  flex-shrink: 0;
   border-radius: var(--cp-radius-lg);
   overflow: hidden;
   border: 2px solid rgba(7, 193, 96, 0.35);
@@ -1891,15 +1895,22 @@
 }
 
 .cp-auth-role-card.is-selected {
-  border-color: var(--cp-accent, #2457e6);
-  background: var(--cp-accent-tint, rgba(36, 87, 230, 0.06));
-  box-shadow: 0 0 0 2px rgba(36, 87, 230, 0.12);
+  border-color: var(--cp-accent-solid, #1c1a17);
+  background: var(--cp-accent-tint, rgba(42, 85, 104, 0.08));
+  box-shadow: 0 0 0 2px var(--cp-accent-border, rgba(42, 85, 104, 0.22));
 }
 
 .cp-auth-role-card.is-dev.is-selected {
-  border-color: #141418;
+  border-color: var(--cp-accent-solid, #141418);
   background: #141418;
   color: #f4f3ef;
+}
+
+[data-theme="dark"] .cp-auth-role-card.is-dev.is-selected,
+[data-interview-theme="dark"] .cp-auth-role-card.is-dev.is-selected {
+  border-color: var(--cp-accent-solid, #f2efe9);
+  background: #25221d;
+  color: #f2efe9;
 }
 
 .cp-auth-role-title {
@@ -1919,13 +1930,19 @@
   padding: 0.125rem 0.4375rem;
   border-radius: 999px;
   white-space: nowrap;
-  background: var(--cp-accent-tint, rgba(36, 87, 230, 0.1));
-  color: var(--cp-accent-text, #2457e6);
+  background: var(--cp-accent-tint, rgba(42, 85, 104, 0.12));
+  color: var(--cp-accent-text, #2a5568);
 }
 
 .cp-auth-role-badge.is-dev {
   background: rgba(245, 158, 11, 0.16);
-  color: #b45309;
+  color: #92400e;
+}
+
+[data-theme="dark"] .cp-auth-role-badge.is-dev,
+[data-interview-theme="dark"] .cp-auth-role-badge.is-dev {
+  background: rgba(251, 191, 36, 0.18);
+  color: #fcd34d;
 }
 
 .cp-auth-role-card.is-dev.is-selected .cp-auth-role-badge.is-dev {
@@ -2006,6 +2023,9 @@
   .cp-auth-oauth-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 0.5rem;
+  }
+  .cp-auth-oauth-grid:has(> :only-child) {
+    grid-template-columns: 1fr;
   }
   .cp-auth-recovery-grid,
   .cp-auth-recovery-actions {

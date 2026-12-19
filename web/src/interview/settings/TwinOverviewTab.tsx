@@ -468,6 +468,9 @@ export function TwinOverviewTab({
                         <span>{statusCopy(visual, isEn)}</span>
                       </span>
                       <span className="ib-v5-dom-ev cp-tabular">{evText}</span>
+                      <span className="ib-v5-dom-chevron" aria-hidden="true">
+                        {isExpanded ? "▾" : "▸"}
+                      </span>
                     </button>
                     <div className="ib-v5-dom-action-cell">
                       {renderLink(
