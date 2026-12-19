@@ -2,6 +2,7 @@ import { useNavigate } from 'react-router-dom';
 import { useLocale } from '../../i18n';
 import { humanizeInternalEnum } from '../kit/EditorialProvenance';
 import { Icon } from '../kit/Icon';
+import { CONSULTING_PACK_ID } from '../packCapabilities';
 import { useOnboarding } from './OnboardingContext';
 
 export default function GettingStartedChecklist() {
@@ -13,6 +14,7 @@ export default function GettingStartedChecklist() {
   if (!state || !state.onboarding.show_checklist) return null;
 
   const { checklist, workspace } = state;
+  const isConsulting = workspace.pack_id === CONSULTING_PACK_ID;
   const pct = checklist.total_count > 0
     ? Math.round((checklist.completed_count / checklist.total_count) * 100)
     : 0;
@@ -42,7 +44,9 @@ export default function GettingStartedChecklist() {
     {
       id: 'material',
       done: checklist.material_or_competency_checked,
-      label: text('导入材料或查看数字分身', 'Import material or view Digital Twin'),
+      label: isConsulting
+        ? text('导入材料或查看备战档案', 'Import material or view Prep Profile')
+        : text('导入材料或查看数字分身', 'Import material or view Digital Twin'),
       onClick: () => navigate('/twin'),
     },
   ];

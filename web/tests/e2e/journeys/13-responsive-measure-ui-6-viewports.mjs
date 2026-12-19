@@ -23,16 +23,21 @@ const APP_ROUTES = [
     readySelector: "textarea.ia-composer-input",
     targets: {
       composer: "textarea.ia-composer-input",
-      sendBtn: 'button.ia-chat-send[type="submit"]',
+      primaryAction: 'button.ia-chat-send[type="submit"], [data-testid="composer-voice-btn"]',
     },
+    requirePresent: ["composer", "primaryAction"],
+    requireFivePointOwn: ["composer", "primaryAction"],
   },
   {
     key: "exam",
     path: "/exam",
-    readySelector: '[data-testid="hub-exam-stage"], [data-testid="mobile-exam-stage"]',
+    readySelector: '[data-testid="hub-exam-stage"]',
     targets: {
-      submitOrStart: 'button.ib-v32-exam-submit-btn, [data-testid="mobile-start-deck-btn"], [data-testid="mobile-exam-mode-cards"]',
+      stage: '[data-testid="hub-exam-stage"]',
+      submitOrStart: 'button.ib-v32-exam-submit-btn, [data-testid="mobile-exam-tab-cards"]',
     },
+    requirePresent: ["stage", "submitOrStart"],
+    requireFivePointOwn: ["submitOrStart"],
   },
   {
     key: "library",
@@ -42,6 +47,8 @@ const APP_ROUTES = [
       importCta: '[data-testid="bento-import-materials-cta"]',
       materialsCard: '[data-testid="bento-card-materials"]',
     },
+    requirePresent: ["importCta", "materialsCard"],
+    requireFivePointOwn: ["importCta"],
   },
   {
     key: "twin",
@@ -51,6 +58,8 @@ const APP_ROUTES = [
       importBtn: '[data-testid="twin-header-import-btn"]',
       overviewTab: '[data-testid="twin-tab-overview"]',
     },
+    requirePresent: ["importBtn", "overviewTab"],
+    requireFivePointOwn: ["overviewTab"],
   },
   {
     key: "settings",
@@ -60,6 +69,8 @@ const APP_ROUTES = [
       modelsTab: '[data-testid="settings-tab-models"]',
       switchLink: '[data-testid="settings-header-switch-account-link"]',
     },
+    requirePresent: ["modelsTab", "switchLink"],
+    requireFivePointOwn: ["modelsTab"],
   },
   {
     key: "onboarding",
@@ -69,6 +80,8 @@ const APP_ROUTES = [
       nextCta: "button.cp-ob-cta-btn",
       skipBtn: "button.cp-ob-skip-btn",
     },
+    requirePresent: ["nextCta", "skipBtn"],
+    requireFivePointOwn: ["skipBtn"],
   },
 ];
 
@@ -115,7 +128,15 @@ async function auditRoutesAtViewport(page, baseUrl, vp, trackKey, theme, routes,
     await page.waitForTimeout(120);
     const label = `${trackKey}-${vp.key}-${theme}-${r.key}`;
     const report = await measureUiInPage(page, { targets: r.targets });
-    assertMeasureUiClean(report, label);
+    // Enforce 5-point edge occlusion on controls guaranteed inside the viewport; short landscape (844x390) scrolls some below-fold CTAs
+    const fivePointKeys =
+      vp.height < 500
+        ? (r.requireFivePointOwn || []).filter((k) => k === "composer" || k === "primaryAction" || k === "skipBtn")
+        : (r.requireFivePointOwn || []);
+    assertMeasureUiClean(report, label, {
+      requirePresent: r.requirePresent || [],
+      requireFivePointOwn: fivePointKeys,
+    });
     if (shotRoutes.includes(r.key)) {
       await saveAuditScreenshot(page, screenshotDir, `j13_${label}.png`);
     }
@@ -268,7 +289,10 @@ export async function runJourney13({ browser, env, screenshotDir }) {
               submitBtn: 'form button[type="submit"]',
             },
           });
-          assertMeasureUiClean(report, `J13.9 register-switch-track-${vp.key}`);
+          assertMeasureUiClean(report, `J13.9 register-switch-track-${vp.key}`, {
+            requirePresent: ["mcPill", "username", "submitBtn"],
+            requireFivePointOwn: vp.height >= 500 ? ["mcPill", "username"] : ["mcPill"],
+          });
           assert.equal(
             await aiPage.locator('[data-testid="register-pack-management-consulting"]').getAttribute("aria-checked"),
             "true",

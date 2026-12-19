@@ -106,6 +106,11 @@ export async function runJourney09({ browser, env, screenshotDir }) {
         await step3.waitFor({ state: "visible", timeout: 15_000 });
         const summaryText = (await step3.locator('[data-testid="cp-ob-ready-summary"]').textContent()) || "";
         assert.ok(summaryText.includes("管理咨询"), `Step 3 summary must reflect 管理咨询, got: ${summaryText}`);
+        const step3Text = (await step3.textContent()) || "";
+        assert.ok(
+          !step3Text.includes("{{blank_"),
+          `Onboarding Step 3 leaked raw template placeholder {{blank_*}}: ${step3Text}`,
+        );
         await saveAuditScreenshot(mcPage, screenshotDir, "j09_onboarding_step3_ready.png");
 
         // Enter workspace (CTA lives in wizard footer)
@@ -143,6 +148,12 @@ export async function runJourney09({ browser, env, screenshotDir }) {
         await tour.waitFor({ state: "hidden", timeout: 8_000 });
 
         await mcPage.locator('[data-testid="hub-nav-chat"]').waitFor({ state: "visible", timeout: 10_000 });
+        const checklist = mcPage.locator('[data-testid="cp-getting-started-checklist"]');
+        if (await checklist.isVisible().catch(() => false)) {
+          const clText = (await checklist.textContent()) || "";
+          assert.ok(!clText.includes("数字分身"), `Consulting checklist leaked '数字分身': ${clText}`);
+          assert.ok(clText.includes("备战档案"), `Consulting checklist must show '备战档案', got: ${clText}`);
+        }
         await mcTel.assertClean("J9.2 3-step consulting onboarding");
       },
       { page: mcPage, screenshotDir },
@@ -285,9 +296,8 @@ export async function runJourney09({ browser, env, screenshotDir }) {
           await loginViaUi(swPage, env.baseUrl, env.accounts.standard);
           swTel.clear();
 
-          // Plant Account A sentinel state in localStorage & read Account A slug
+          // Read Account A workspace slug before switching track
           acctASlug = await swPage.evaluate(async () => {
-            localStorage.setItem("cp-e2e-account-a-sentinel", "account_a_private_marker");
             const me = await (await fetch("/api/v1/auth/me", { credentials: "include" })).json();
             return me?.workspace?.slug || "";
           });
@@ -310,6 +320,29 @@ export async function runJourney09({ browser, env, screenshotDir }) {
             "true",
             "Management Consulting must be pre-selected when arriving via ?switch_track=1&pack=management-consulting",
           );
+          // P1-3: Consulting /register AuthStage must render 案例实证 & browser-ready card with zero CLI/PowerShell/代码实证
+          await swPage.locator('[data-testid="cp-auth-consulting-ready"]').waitFor({ state: "visible", timeout: 8_000 });
+          assert.equal(
+            await swPage.locator('[data-testid="cp-auth-edge-pairing"]').count(),
+            0,
+            "Consulting /register must not render CLI edge pairing terminal",
+          );
+          const registerStageText = (await swPage.locator('[data-testid="cp-auth-stage"]').textContent()) || "";
+          assert.ok(
+            registerStageText.includes("案例") && registerStageText.includes("实证") && registerStageText.includes("网页即开即练"),
+            `Consulting /register AuthStage must render consulting seal & browser-ready copy, got: ${registerStageText.slice(0, 300)}`,
+          );
+          for (const banned of ["PowerShell", "install.ps1", "代码实证", "安装电脑端"]) {
+            assert.ok(
+              !registerStageText.includes(banned),
+              `Consulting /register leaked AI/CLI copy "${banned}"`,
+            );
+          }
+          // Toggle to AI Engineering pill and verify AuthStage switches live, then toggle back to Management Consulting
+          await swPage.locator('[data-testid="register-pack-ai-engineering"]').click();
+          await swPage.locator('[data-testid="cp-auth-edge-pairing"]').waitFor({ state: "visible", timeout: 5_000 });
+          await mcRadio.click();
+          await swPage.locator('[data-testid="cp-auth-consulting-ready"]').waitFor({ state: "visible", timeout: 5_000 });
           await saveAuditScreenshot(swPage, screenshotDir, "j09_switch_track_register_preselected.png");
 
           await swPage.locator("#cp-auth-username").fill(acctBUser);
@@ -366,9 +399,7 @@ export async function runJourney09({ browser, env, screenshotDir }) {
           assert.equal((stateB.memories?.items || []).length, 0, "Account B must have 0 memories from Account A");
 
           // Verify no Account A workspace slug leaked into active workspace localStorage keys
-          const leakedWsKeys = stateB.allLsValues.filter(
-            (entry) => entry.includes(acctASlug) && !entry.startsWith("cp-e2e-account-a-sentinel="),
-          );
+          const leakedWsKeys = stateB.allLsValues.filter((entry) => entry.includes(acctASlug));
           assert.deepEqual(
             leakedWsKeys,
             [],

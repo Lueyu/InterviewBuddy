@@ -882,7 +882,7 @@ export function OnboardingWizard() {
                         <span className="cp-ob-pack-fmt">{text(badge.zh, badge.en)}</span>
                         {item.skill_name && <span className="cp-ob-pack-skill">{item.skill_name}</span>}
                       </div>
-                      <p className="cp-ob-pack-title">{item.title}</p>
+                      <p className="cp-ob-pack-title">{item.title.replace(/\{\{blank_\d+\}\}/g, '____')}</p>
                     </article>
                   );
                 })}

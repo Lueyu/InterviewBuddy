@@ -31,7 +31,15 @@ from app.domains.assessment.live_tasks.state import _IncrementalQuestionScanner
 from app.domains.bank.taxonomy import get_industry_meta, seniority_label
 from app.models import Workspace
 from app.models.workspace_skill import WorkspaceSkill
+from app.platform.i18n.core import request_language
 from app.platform.i18n.generation import with_output_language
+
+
+def _sanitize_grounding_label(raw: Any, *, max_len: int = 80) -> str:
+    """Collapse whitespace/newlines and bound length before prompt injection."""
+    if not isinstance(raw, str):
+        return ""
+    return " ".join(raw.split())[:max_len]
 
 
 def _extract_questions_list(raw_content: str) -> list[dict[str, Any]]:
@@ -69,14 +77,23 @@ async def resolve_live_exam_grounding(
     skill = _resolve_live_skill(ws_skills, topic)
     active_pack_id = resolve_pack_id_for_workspace(ws) if ws is not None else "ai-engineering"
     ind_meta = get_industry_meta(industry_key_for_pack(active_pack_id))
-    role_name = ((ws.target_role or "").strip() if ws else "") or ind_meta["role_suggestions"][0]["zh"]
-    lvl_name = seniority_label(ws.target_level if ws else None)
-    ob = (ws.preferences or {}).get("onboarding") if ws is not None and isinstance(ws.preferences, dict) else {}
-    ob_focus = [str(d).strip() for d in ((ob or {}).get("focus_domains") or []) if str(d).strip()]
+    lang = request_language()
+    raw_role = _sanitize_grounding_label(ws.target_role if ws is not None else None)
+    role_name = raw_role or ind_meta["role_suggestions"][0]["zh"]
+    raw_ob = ws.preferences.get("onboarding") if ws is not None and isinstance(ws.preferences, dict) else None
+    ob = raw_ob if isinstance(raw_ob, dict) else {}
+    custom_level = _sanitize_grounding_label(ob.get("custom_level_label")) or None
+    lvl_name = seniority_label(ws.target_level if ws is not None else None, custom_label=custom_level, lang=lang)
+    raw_focus = ob.get("focus_domains")
+    ob_focus = [
+        cleaned
+        for item in (raw_focus if isinstance(raw_focus, list) else [])
+        if (cleaned := _sanitize_grounding_label(str(item)))
+    ]
     focus_list = (
-        [row.name for row in ws_skills]
+        [cleaned for row in ws_skills if (cleaned := _sanitize_grounding_label(row.name))][:8]
         if ws_skills
-        else (ob_focus or [d["zh"] for d in ind_meta["focus_directions"][:4]])
+        else (ob_focus[:8] or [d["zh"] for d in ind_meta["focus_directions"][:4]])
     )
     return {
         "pack_id": active_pack_id,

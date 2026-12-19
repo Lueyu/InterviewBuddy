@@ -232,6 +232,7 @@ export async function measureUiInPage(
  */
 export function assertMeasureUiClean(report, label, options = {}) {
   const {
+    requirePresent = [],
     requireFivePointOwn = [],
     allowOccludedTargets = [],
     maxComposerRatio = null,
@@ -254,7 +255,33 @@ export function assertMeasureUiClean(report, label, options = {}) {
     `[${label}] Collapsed visible <svg> elements found: ${JSON.stringify(report.media.brokenSvgs)}`,
   );
 
-  for (const [key, data] of Object.entries(report.targets || {})) {
+  const targets = report.targets || {};
+
+  for (const key of requirePresent) {
+    const data = targets[key];
+    assert.ok(
+      data && data.state !== "missing" && data.state !== "hidden",
+      `[${label}] Required target "${key}" is not visibly present: ${JSON.stringify(data || null)}`,
+    );
+  }
+
+  for (const key of requireFivePointOwn) {
+    const data = targets[key];
+    assert.ok(
+      data && data.state === "inside",
+      `[${label}] Required 5-point target "${key}" must be fully inside viewport, got: ${JSON.stringify(data || null)}`,
+    );
+    const hits = data.hits || {};
+    for (const pt of ["center", "top", "bottom", "left", "right"]) {
+      const val = hits[pt];
+      assert.ok(
+        val === "own" || val === "nested",
+        `[${label}] Target "${key}" failed 5-point hit-test at ${pt}: ${JSON.stringify(hits)} (details=${JSON.stringify(data.hitDetails || {})}, box=${JSON.stringify(data.box)})`,
+      );
+    }
+  }
+
+  for (const [key, data] of Object.entries(targets)) {
     if (allowOccludedTargets.includes(key)) continue;
     if (!data || data.state === "missing" || data.state === "hidden" || data.state === "outside") {
       continue;
@@ -266,24 +293,23 @@ export function assertMeasureUiClean(report, label, options = {}) {
         `[${label}] Primary target "${key}" center is occluded (hits=${JSON.stringify(hits)}, details=${JSON.stringify(data.hitDetails || {})}, box=${JSON.stringify(data.box)})`,
       );
     }
-    if (requireFivePointOwn.includes(key) && data.state === "inside") {
-      for (const [pt, val] of Object.entries(hits)) {
-        assert.equal(
-          val,
-          "own",
-          `[${label}] Target "${key}" failed 5-point hit-test at ${pt}: ${JSON.stringify(hits)} (details=${JSON.stringify(data.hitDetails || {})})`,
-        );
-      }
-    }
   }
 
-  if (maxComposerRatio != null && report.composerMetrics) {
+  if (maxComposerRatio != null) {
+    assert.ok(
+      report.composerMetrics != null,
+      `[${label}] maxComposerRatio=${maxComposerRatio} was requested but composerMetrics is missing (composer selector not matched)`,
+    );
     assert.ok(
       report.composerMetrics.heightRatio <= maxComposerRatio,
       `[${label}] Composer height ratio ${report.composerMetrics.heightRatio} exceeded max ${maxComposerRatio} (${report.composerMetrics.heightPx}px / ${report.composerMetrics.viewportHeightPx}px)`,
     );
   }
-  if (minThreadLines != null && report.composerMetrics?.estimatedThreadLines != null) {
+  if (minThreadLines != null) {
+    assert.ok(
+      report.composerMetrics?.estimatedThreadLines != null,
+      `[${label}] minThreadLines=${minThreadLines} was requested but estimatedThreadLines is missing (thread selector not matched)`,
+    );
     assert.ok(
       report.composerMetrics.estimatedThreadLines >= minThreadLines,
       `[${label}] Visible thread lines ${report.composerMetrics.estimatedThreadLines} < minimum ${minThreadLines} (${report.composerMetrics.visibleThreadHeightPx}px)`,

@@ -205,30 +205,39 @@ export async function runJourney12({ browser, env, screenshotDir }) {
         await page.keyboard.press("Escape");
         await dialog.waitFor({ state: "hidden", timeout: 8_000 });
 
-        // Keyboard Tab focus ring visibility check on primary nav controls
+        // Keyboard Tab focus ring visibility check on primary nav controls (require outline or box-shadow, not static border)
         await page.locator('[data-testid="hub-nav-chat"]').focus();
+        const beforeFocus = await page.evaluate(() => {
+          const el = document.querySelector('[data-testid="hub-nav-exam"]');
+          if (!el) return null;
+          const st = getComputedStyle(el);
+          return { outlineStyle: st.outlineStyle, outlineWidth: st.outlineWidth, boxShadow: st.boxShadow };
+        });
         await page.keyboard.press("Tab");
-        const focusAudit = await page.evaluate(() => {
+        const focusAudit = await page.evaluate((prev) => {
           const active = document.activeElement;
           if (!active || active === document.body) return { focused: false };
           const st = getComputedStyle(active);
           const hasOutline = st.outlineStyle !== "none" && parseFloat(st.outlineWidth) > 0;
           const hasShadow = st.boxShadow !== "none" && st.boxShadow.trim().length > 0;
-          const hasBorder = parseFloat(st.borderWidth) > 0;
+          const changedFromUnfocused = prev
+            ? st.outlineStyle !== prev.outlineStyle || st.outlineWidth !== prev.outlineWidth || st.boxShadow !== prev.boxShadow
+            : true;
           return {
             focused: true,
             tag: active.tagName.toLowerCase(),
             outlineStyle: st.outlineStyle,
             outlineWidth: st.outlineWidth,
             boxShadow: st.boxShadow,
-            hasVisibleIndicator: hasOutline || hasShadow || hasBorder,
+            hasVisibleIndicator: hasOutline || hasShadow,
+            changedFromUnfocused,
           };
-        });
+        }, beforeFocus);
         assert.equal(focusAudit.focused, true, "Keyboard Tab must move focus onto an interactive element");
         assert.equal(
           focusAudit.hasVisibleIndicator,
           true,
-          `Focused element lacks visible focus indicator: ${JSON.stringify(focusAudit)}`,
+          `Focused element lacks visible focus ring (outline or box-shadow): ${JSON.stringify(focusAudit)}`,
         );
       },
       { page, screenshotDir },

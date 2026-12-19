@@ -510,7 +510,7 @@
   border-radius: 16px;
   border: 2.5px solid var(--cp-accent-solid);
   box-shadow:
-    0 0 0 max(100vw, 100vh) rgba(10, 10, 18, 0.46),
+    0 0 0 150vmax rgba(10, 10, 18, 0.46),
     0 0 24px 4px rgba(42, 85, 104, 0.34);
   pointer-events: none;
   transition: all var(--cp-dur-base) var(--cp-ease-out);

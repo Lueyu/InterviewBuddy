@@ -42,6 +42,7 @@ interface AccountFormProps {
   initialMode?: 'login' | 'register';
   initialSearch?: string;
   onCancelSwitchTrack?: () => void;
+  onTrackChange?: (packId: string | null) => void;
   initialError?: string | null;
   onAuthenticated: (resp: AuthSessionResponse, isNewRegistration: boolean) => void;
   onOpenReset: () => void;
@@ -54,6 +55,7 @@ export default function AccountForm({
   initialMode = 'login',
   initialSearch,
   onCancelSwitchTrack,
+  onTrackChange,
   initialError = null,
   onAuthenticated,
   onOpenReset,
@@ -99,6 +101,10 @@ export default function AccountForm({
     setRegisterStep(1);
     setError(initialError ? { message: initialError } : null);
   }, [initialMode, initialSearch, initialError, registrationEnabled]);
+
+  useEffect(() => {
+    onTrackChange?.(mode === 'register' ? selectedPackId : null);
+  }, [mode, selectedPackId, onTrackChange]);
 
   useEffect(() => {
     if (!registrationEnabled && mode === 'register') {

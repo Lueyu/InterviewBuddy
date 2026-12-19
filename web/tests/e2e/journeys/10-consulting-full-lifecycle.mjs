@@ -330,6 +330,16 @@ export async function runJourney10({ browser, env, screenshotDir }) {
         }
         await page.locator('[data-testid="hub-nav-twin"]').click();
         await page.locator('[data-testid="hub-twin-profile"]').waitFor({ state: "visible", timeout: 10_000 });
+        const twinPageText = (await page.locator('[data-testid="hub-twin-profile"]').textContent()) || "";
+        assert.ok(
+          !twinPageText.includes("Track: management-consulting"),
+          `Consulting /twin header leaked raw Track slug: ${twinPageText.slice(0, 300)}`,
+        );
+        const checklistEl = page.locator('[data-testid="cp-getting-started-checklist"]');
+        if (await checklistEl.isVisible().catch(() => false)) {
+          const clText = (await checklistEl.textContent()) || "";
+          assert.ok(!clText.includes("数字分身"), `Consulting sidebar checklist leaked '数字分身': ${clText}`);
+        }
         const twinAccept = (await page.locator('[data-testid="twin-direct-upload-input"]').getAttribute("accept")) || "";
         assert.ok(!twinAccept.includes(".zip"), `Consulting Twin upload accept must exclude .zip, got: ${twinAccept}`);
 
