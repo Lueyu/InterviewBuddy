@@ -105,9 +105,11 @@ export default function SpotlightTour() {
         setRect(null);
         return;
       }
+      const vh = window.visualViewport?.height ?? window.innerHeight;
+      const vw = window.visualViewport?.width ?? window.innerWidth;
       let box = el.getBoundingClientRect();
       if (allowScroll && typeof el.scrollIntoView === 'function') {
-        const bottomBound = window.innerHeight - 8;
+        const bottomBound = vh - 8;
         if (box.top < 8 || box.bottom > bottomBound) {
           try {
             el.scrollIntoView({ behavior: 'instant' as ScrollBehavior, block: isMobileViewport ? 'center' : 'nearest' });
@@ -124,8 +126,8 @@ export default function SpotlightTour() {
       const pad = 8;
       const top = Math.max(6, box.top - pad);
       const left = Math.max(6, box.left - pad);
-      const right = Math.min(window.innerWidth - 6, box.right + pad);
-      const bottom = Math.min(window.innerHeight - 6, box.bottom + pad);
+      const right = Math.min(vw - 6, box.right + pad);
+      const bottom = Math.min(vh - 6, box.bottom + pad);
       setRect({
         top,
         left,
@@ -147,10 +149,15 @@ export default function SpotlightTour() {
     const onViewport = () => measure(false);
     window.addEventListener('resize', onViewport);
     window.addEventListener('scroll', onViewport, true);
+    const vv = window.visualViewport;
+    vv?.addEventListener('resize', onViewport);
+    vv?.addEventListener('scroll', onViewport);
     return () => {
       window.clearTimeout(timer);
       window.removeEventListener('resize', onViewport);
       window.removeEventListener('scroll', onViewport, true);
+      vv?.removeEventListener('resize', onViewport);
+      vv?.removeEventListener('scroll', onViewport);
     };
   }, [tourOpen, index, measure]);
 
@@ -206,12 +213,14 @@ export default function SpotlightTour() {
 
   if (!tourOpen) return null;
 
-  const dockTop = isMobileViewport && rect && rect.top + rect.height / 2 > window.innerHeight / 2;
-  const popWidth = isMobileViewport ? Math.min(window.innerWidth - 24, 366) : 432;
+  const liveVh = typeof window !== 'undefined' ? (window.visualViewport?.height ?? window.innerHeight) : 800;
+  const liveVw = typeof window !== 'undefined' ? (window.visualViewport?.width ?? window.innerWidth) : 1200;
+  const dockTop = isMobileViewport && rect && rect.top + rect.height / 2 > liveVh / 2;
+  const popWidth = isMobileViewport ? Math.min(liveVw - 24, 366) : 432;
   const popHeight = measuredPopHeight;
   const gap = 20;
-  let popTop = Math.max(24, (typeof window !== 'undefined' ? window.innerHeight : 800) / 2 - popHeight / 2);
-  let popLeft = Math.max(12, (typeof window !== 'undefined' ? window.innerWidth : 1200) / 2 - popWidth / 2);
+  let popTop = Math.max(24, liveVh / 2 - popHeight / 2);
+  let popLeft = Math.max(12, liveVw / 2 - popWidth / 2);
 
   if (rect && typeof window !== 'undefined' && !isMobileViewport) {
     const vw = window.innerWidth;

@@ -670,8 +670,8 @@
     display: none;
   }
 
-  /* A paired device takes the spare shortcut's slot. New chat remains in the drawer. */
-  @media (max-width: 389px) {
+  /* A paired device takes the spare shortcut's slot on standard phones (<=430px) to keep topbar <=5 controls. New chat remains in the drawer & More sheet. */
+  @media (max-width: 430px) {
     .ia-top-tools:has(.ib-v5-edge-capsule.is-online) .cp-m-topbar-new-chat {
       display: none;
     }
@@ -1137,6 +1137,14 @@
 
   .interview-app .ia-chat .ib-v33-mob-hero-pills button:is(:focus-visible, :active) > span {
     border-color: var(--text-accent);
+  }
+
+  .interview-app .ia-chat .ib-v33-mob-hero-pills button.is-active > span,
+  .interview-app .ia-chat .ib-v33-mob-hero-pills button[aria-pressed="true"] > span {
+    border-color: var(--cp-accent-border);
+    background: var(--cp-accent-tint);
+    color: var(--cp-accent-text);
+    font-weight: 600;
   }
 
   .interview-app .ia-session-header h1 {
@@ -1910,9 +1918,13 @@
 
   .interview-app .cp-tc-backdrop {
     align-items: flex-end;
-    background: var(--cp-bg-well);
+    background: rgba(20, 18, 15, 0.44);
     backdrop-filter: none;
     overscroll-behavior: contain;
+  }
+
+  .interview-app[data-interview-theme="dark"] .cp-tc-backdrop {
+    background: rgba(8, 7, 6, 0.64);
   }
 
   .interview-app .cp-tc-drawer {

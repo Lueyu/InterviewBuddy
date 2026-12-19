@@ -138,11 +138,15 @@
   top: 0;
   z-index: 60;
   width: 100%;
+  padding-top: env(safe-area-inset-top, 0px);
   background-color: var(--bg-paper);
   border-bottom: 1px solid var(--border-hairline);
 }
 
 .ib-ed-navbar-inner {
+  position: relative;
+  z-index: 60;
+  background-color: var(--bg-paper);
   width: min(1280px, calc(100% - 48px));
   margin: 0 auto;
   min-height: 64px;
@@ -335,6 +339,14 @@
   display: none;
 }
 
+.ib-ed-mobile-drawer-backdrop {
+  display: none;
+}
+
+.ib-ed-show-mobile {
+  display: none;
+}
+
 @media (max-width: 1340px) {
   .ib-ed-nav-demo-inline {
     display: none !important;
@@ -349,13 +361,29 @@
     display: inline-flex;
     flex-shrink: 0;
   }
+  .ib-ed-mobile-drawer-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    background: rgba(18, 16, 14, 0.42);
+    z-index: 58;
+  }
   .ib-ed-mobile-drawer.is-open {
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    z-index: 59;
     display: flex;
     flex-direction: column;
     gap: 10px;
-    padding: 14px 16px 18px;
+    padding: 14px 16px calc(18px + env(safe-area-inset-bottom, 0px));
+    max-height: calc(100dvh - 58px - env(safe-area-inset-top, 0px));
+    overflow-y: auto;
+    overscroll-behavior: contain;
     background-color: var(--bg-surface);
     border-bottom: 1px solid var(--border-hairline);
+    box-shadow: var(--shadow-modal);
   }
   .ib-ed-mobile-drawer-links {
     display: flex;
@@ -389,6 +417,9 @@
   .ib-ed-nav-demo-inline,
   .ib-ed-nav-workspace-inline {
     display: none !important;
+  }
+  .ib-ed-show-mobile {
+    display: inline;
   }
   .ib-ed-nav-actions {
     gap: 6px;
@@ -1377,6 +1408,19 @@
   }
 }
 
+@media (min-width: 769px) and (max-width: 980px) and (min-height: 501px) {
+  .ib-docs-mobile-bar .ib-ed-locale-btn {
+    display: none;
+  }
+}
+
+.ib-docs-pagination :is(.ib-ed-btn-ghost, .ib-ed-btn-primary) {
+  white-space: normal;
+  text-align: left;
+  max-width: 100%;
+  min-height: 44px;
+}
+
 @media (max-width: 460px) {
   .ib-docs-mobile-bar .ib-ed-locale-btn {
     flex-grow: 0;
@@ -1586,7 +1630,7 @@
   align-items: flex-start;
   justify-content: center;
   padding: max(8px, min(8dvh, 70px), env(safe-area-inset-top)) 14px max(10px, env(safe-area-inset-bottom));
-  max-height: 100dvh;
+  max-height: var(--cp-visual-height, 100dvh);
   overscroll-behavior: contain;
 }
 
@@ -2459,6 +2503,26 @@ html:has(.ib-cmdk-scrim) {
     white-space: normal;
     line-height: 1.15;
     font-size: 14px;
+  }
+  .ib-airy-deck,
+  .ib-ed-deck-stage {
+    overflow: hidden;
+  }
+  .ib-ed-deck-card.ib-airy-deck-card,
+  .ib-ed-deck-card {
+    inset: 10px 10px;
+  }
+  .ib-ed-deck-card.ib-airy-deck-card[data-pos='front'],
+  .ib-ed-deck-card[data-pos='front'] {
+    transform: translateX(4px) rotate(-1.5deg) scale(1);
+  }
+  .ib-ed-deck-card.ib-airy-deck-card[data-pos='mid'],
+  .ib-ed-deck-card[data-pos='mid'] {
+    transform: translateX(-4px) rotate(-4deg) scale(0.96);
+  }
+  .ib-ed-deck-card.ib-airy-deck-card[data-pos='back'],
+  .ib-ed-deck-card[data-pos='back'] {
+    transform: translateX(-8px) rotate(-6.5deg) scale(0.92);
   }
 }
 

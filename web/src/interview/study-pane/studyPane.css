@@ -530,6 +530,8 @@
   font-size: 12px;
   font-weight: 600;
   color: var(--cp-text-primary);
+  overflow-wrap: anywhere;
+  min-width: 0;
 }
 
 .interview-app .cp-ac-symbol {
@@ -615,6 +617,8 @@
 .interview-app .cp-ac-line {
   display: grid;
   grid-template-columns: 44px minmax(0, 1fr);
+  width: max-content;
+  min-width: 100%;
   padding: 0 12px 0 4px;
   border-left: 3px solid transparent;
   transition: background-color 0.12s ease, border-color 0.12s ease;
@@ -715,7 +719,13 @@
 .interview-app .cp-mmd-stage {
   padding: 14px;
   overflow: auto;
-  text-align: center;
+  text-align: left;
+  -webkit-overflow-scrolling: touch;
+}
+
+.interview-app .cp-mmd-svg-wrap {
+  display: inline-block;
+  min-width: 100%;
 }
 
 .interview-app .cp-mmd-svg-wrap svg {
@@ -1233,6 +1243,93 @@
     background: var(--cp-accent-solid);
     border-color: var(--cp-accent-solid);
     color: var(--cp-text-on-accent);
+  }
+  .interview-app .cp-study-pane-head {
+    padding: 6px 10px;
+    gap: 6px;
+  }
+  .interview-app .cp-study-switcher-wrap {
+    order: 1;
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  .interview-app .cp-study-switcher-btn {
+    width: 100%;
+    min-height: 40px;
+    padding: 5px 10px;
+    justify-content: space-between;
+  }
+  .interview-app .cp-study-switcher-menu {
+    width: min(calc(100vw - 20px), 360px);
+    max-height: min(62dvh, 380px);
+  }
+  .interview-app .cp-study-head-tools {
+    order: 2;
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .interview-app .cp-study-icon-btn span {
+    display: none;
+  }
+  .interview-app .cp-study-icon-btn,
+  .interview-app .cp-study-close-btn {
+    min-width: 40px;
+    min-height: 40px;
+    padding: 0;
+    justify-content: center;
+  }
+  .interview-app .cp-study-tabs {
+    order: 3;
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .interview-app .cp-study-tab {
+    min-height: 38px;
+    padding: 4px 6px;
+    font-size: 12px;
+    justify-content: center;
+  }
+  .interview-app .cp-study-toc-pill {
+    min-height: 38px;
+    padding: 6px 12px;
+    display: inline-flex;
+    align-items: center;
+  }
+  .interview-app .cp-study-notes-panel,
+  .interview-app .cp-study-srs-panel {
+    padding: 14px 12px 28px;
+  }
+  .interview-app .cp-study-verdict-card {
+    padding: 14px 12px;
+  }
+  .interview-app .cp-study-verdict-score-group {
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+  }
+  .interview-app .cp-study-srs-card-meta {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .interview-app .cp-study-srs-filter-pill,
+  .interview-app .cp-study-reveal-btn,
+  .interview-app .cp-study-ask-card-btn,
+  .interview-app .cp-study-rate-btn,
+  .interview-app .cp-ac-btn,
+  .interview-app .cp-sc-btn {
+    min-height: 40px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .interview-app .cp-mmd-stage {
+    padding: 10px 8px;
+  }
+  .interview-app .cp-mmd-svg-wrap svg {
+    min-width: 420px;
+    max-width: none;
   }
   .interview-app .cp-study-reader-scroll {
     padding: 16px 14px 36px;

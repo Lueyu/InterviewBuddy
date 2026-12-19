@@ -777,7 +777,20 @@
     padding: clamp(10px, 3vw, 14px);
   }
   .podlib-library-list .podlib-search {
-    width: min(100%, 145px);
+    width: 100%;
+    max-width: none;
+  }
+  .podlib-episode {
+    flex-wrap: wrap;
+    row-gap: 4px;
+  }
+  .podlib-episode .podlib-regenerate-btn {
+    order: 3;
+    flex: 1 1 calc(100% - 28px);
+    margin-left: 24px;
+    margin-bottom: 8px;
+    min-height: 40px;
+    justify-content: center;
   }
   .podlib-episode-main {
     grid-template-columns: 2ch minmax(0, 1fr) auto;
