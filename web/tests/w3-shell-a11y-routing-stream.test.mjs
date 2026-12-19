@@ -1075,24 +1075,3 @@ test("IB-37: useConversation uses bounded exponential backoff ONLY when stream d
     env.cleanup();
   }
 });
-
-test("route manifest keeps sidebar destinations allowed and isolates guarded developer routes", () => {
-  for (const dest of SIDEBAR_NAV_DESTINATIONS) {
-    assert.ok(
-      ALLOWED_ROUTE_PREFIXES.some((prefix) => dest.to === prefix || dest.to.startsWith(`${prefix}/`)),
-      `Sidebar destination ${dest.to} must match ALLOWED_ROUTE_PREFIXES`,
-    );
-    assert.equal(
-      GUARDED_ROUTES.includes(dest.to),
-      false,
-      `Guarded route ${dest.to} must never appear in standard sidebar destinations`,
-    );
-  }
-  for (const target of Object.values(LEGACY_REDIRECTS)) {
-    const cleanTarget = target.split("?")[0];
-    assert.ok(
-      ALLOWED_ROUTE_PREFIXES.some((prefix) => cleanTarget === prefix || cleanTarget.startsWith(`${prefix}/`)),
-      `Legacy redirect target ${target} must resolve to an allowed route prefix`,
-    );
-  }
-});

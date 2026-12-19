@@ -162,9 +162,14 @@ export function EdgePairingDrawer({
             <div className="ib-v33-mob-edge-desc" data-testid="mobile-edge-local-guidance">
               <strong>{label("本机发起项目更新指引", "Run on your local computer")}</strong>
               <p>
-                {label(
-                  "在已配对的电脑终端运行 `interviewbuddy research <项目目录> --deep --push` 更新项目摘要；如需保持在线隧道，运行 `interviewbuddy daemon start`。",
-                  "Run `interviewbuddy research <repo-path> --deep --push` in your local terminal to update project summaries, or `interviewbuddy daemon start` to keep the tunnel online.",
+                {english ? (
+                  <>
+                    Run <code>interviewbuddy research &lt;repo-path&gt; --deep --push</code> in your local terminal to update project summaries, or <code>interviewbuddy daemon start</code> to keep your computer connected.
+                  </>
+                ) : (
+                  <>
+                    在已配对的电脑终端运行 <code>interviewbuddy research &lt;项目目录&gt; --deep --push</code> 更新项目摘要；如需保持本机实时连接，运行 <code>interviewbuddy daemon start</code>。
+                  </>
                 )}
               </p>
             </div>
@@ -304,9 +309,14 @@ export function EdgePairingDrawer({
                   {label("电脑助手直接从本机系统钥匙串读取密钥", "Desktop helper reads keys from your OS keychain")}
                 </strong>
                 <p>
-                  {label(
-                    "配对后可在本机终端执行 `interviewbuddy model setup` 把模型密钥存在系统钥匙串中。",
-                    "After pairing, run `interviewbuddy model setup` locally to save model keys in your OS keychain.",
+                  {english ? (
+                    <>
+                      After pairing, run <code>interviewbuddy model setup</code> locally to save model keys in your OS keychain.
+                    </>
+                  ) : (
+                    <>
+                      配对后可在本机终端执行 <code>interviewbuddy model setup</code>，把模型密钥保存在系统钥匙串中。
+                    </>
                   )}
                 </p>
               </div>

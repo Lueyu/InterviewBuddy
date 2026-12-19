@@ -606,19 +606,72 @@ interface RsiLowScoreEval {
   created_at: string | null;
 }
 
-export interface RsiFlywheelStagePayload {
-  key?: string;
-  stage?: string;
-  id?: string;
-  title?: string;
-  label?: string;
-  status?: string;
-  health?: string;
-  metric?: string | number | null;
-  summary?: string | null;
-  detail?: string | null;
-  count?: number | null;
-  [key: string]: unknown;
+interface RsiFlywheelSignalWindow {
+  judge_bad_cases: number;
+  tool_error_clusters: number;
+  system_error_clusters: number;
+  open_user_feedback: number;
+}
+
+interface RsiFlywheelEligibleTrack {
+  track: string;
+  label: string;
+  ship_policy: string;
+  candidates_7d: number;
+  candidates_open_total?: number;
+  eligible: boolean;
+}
+
+interface RsiFlywheelBlindHoldout {
+  verified: boolean;
+  status: 'VERIFIED' | 'HASH_MISMATCH' | 'MISSING_ON_RUNTIME' | 'IO_ERROR' | string;
+  manifest_present: boolean;
+  reason: string | null;
+}
+
+interface RsiFlywheelWatchdogEvent {
+  id: number;
+  experiment_id: number;
+  action: string;
+  from_status: string | null;
+  to_status: string | null;
+  created_at: string | null;
+}
+
+export interface RsiFlywheelStagesData {
+  stage1_signals: {
+    window_24h: RsiFlywheelSignalWindow;
+    window_7d: RsiFlywheelSignalWindow;
+    open_user_feedback_total: number;
+  };
+  stage2_triage: {
+    active_cooldown_domains: string[];
+    cooldown_details: Record<string, string>;
+    eligible_top_tracks: RsiFlywheelEligibleTrack[];
+    daily_budget_cap_cny: number;
+    daily_budget_spent_cny: number;
+    daily_budget_remaining_cny: number;
+  };
+  stage3_gates: {
+    ledger_exists: boolean;
+    total_runs: number;
+    keep_count: number;
+    discard_count: number;
+    rollback_count: number;
+    recent_runs: Array<Record<string, unknown>>;
+    blind_holdout: RsiFlywheelBlindHoldout;
+    tier3_evolution_fused_off: boolean;
+  };
+  stage4_rollout: {
+    active_experiments_count: number;
+    active_experiments: Array<Record<string, unknown>>;
+    by_status: Record<string, number>;
+    soak_stage: 'SOAK' | 'FULL_100' | 'CANARY_30' | 'CANARY_10' | 'DEV_ONLY' | 'NONE' | string;
+    watchdog_status: 'BREACHED' | 'WARNING' | 'HEALTHY' | 'IDLE' | string;
+    watchdog_reasons: string[];
+    watchdog_warnings: string[];
+    latest_watchdog_event: RsiFlywheelWatchdogEvent | null;
+  };
 }
 
 export interface RsiOverviewData {
@@ -629,6 +682,7 @@ export interface RsiOverviewData {
     avg_overall_score: number | null;
     dimension_averages: Record<string, number>;
     by_kind: Record<string, { count: number; avg_score: number }>;
+    by_rubric?: Record<string, { count: number; avg_score: number }>;
     same_family_ratio: number | null;
     top_failure_tags: { tag: string; count: number }[];
     daily_trend: { date: string; count: number; avg_score: number }[];
@@ -637,5 +691,5 @@ export interface RsiOverviewData {
   };
   experiments: RsiExperimentItem[];
   low_score_evals: RsiLowScoreEval[];
-  flywheel_stages?: RsiFlywheelStagePayload[] | Record<string, RsiFlywheelStagePayload> | null;
+  flywheel_stages?: RsiFlywheelStagesData | null;
 }

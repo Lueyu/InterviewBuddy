@@ -5,6 +5,9 @@ import { EpisodeList } from "./EpisodeList";
 import { duration, playlistEpisodes, readyEpisodes, searchEpisodes } from "./model";
 import { PodcastCover, PodcastHeading, PodcastIcon } from "./PodcastUi";
 
+const UNFAMILIAR_EMPTY_HINT =
+  "还没有标记为不熟悉的节目。收听时把薄弱题标为「不熟悉」，即可专项循环。";
+
 export function PodcastLibraryView({
   library,
   loading,
@@ -104,7 +107,7 @@ export function PodcastLibraryView({
             <PodcastIcon name="settings" />
             播放设置
           </button>
-          {shuffleMessage && !hasUnfamiliar && <p role="status">还没有标记为不熟悉的节目。</p>}
+          {shuffleMessage && !hasUnfamiliar && <p role="status">{UNFAMILIAR_EMPTY_HINT}</p>}
         </div>
       )}
 
@@ -170,7 +173,7 @@ export function PodcastLibraryView({
           ) : (
             <div className="podlib-empty-state" data-testid="podcast-episodes-empty">
               <p className="podlib-note">
-                还没有可播放的节目。把题库重点题或复习笔记转为通勤语音，随时复盘。
+                还没有可播放的节目。从题库挑选高频题转为通勤语音，随时复盘。
               </p>
               <button type="button" className="podlib-button podlib-tint" onClick={onImport}>
                 <PodcastIcon name="plusPurple" />
@@ -237,7 +240,7 @@ export function PodcastLibraryView({
               </button>
               {shuffleMessage && !hasUnfamiliar && (
                 <p className="podlib-desktop-shuffle podlib-note" role="status">
-                  还没有标记为不熟悉的节目。收听时把薄弱题标为「不熟悉」，即可专项循环。
+                  {UNFAMILIAR_EMPTY_HINT}
                 </p>
               )}
               <button

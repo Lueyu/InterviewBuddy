@@ -149,7 +149,7 @@ export function DevicesPanel() {
             <p>
               {label(
                 "配对后，在终端运行 interviewbuddy model setup。密钥保存在系统钥匙串，电脑直接连接模型服务商或 Ollama。",
-                "After pairing, run interviewbuddy model setup in a terminal. The daemon uses your OS keychain and connects to the provider or Ollama directly.",
+                "After pairing, run interviewbuddy model setup in a terminal. The desktop helper uses your OS keychain and connects to the provider or Ollama directly.",
               )}
             </p>
           </div>

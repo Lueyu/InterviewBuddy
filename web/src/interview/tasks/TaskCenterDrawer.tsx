@@ -146,7 +146,7 @@ export function TaskCenterDrawer() {
   });
 
   const selectedTaskId = selectedTask?.id ?? null;
-  const selectedThinkingLogCount = selectedTask?.thinking_log.length ?? 0;
+  const selectedThinkingLogCount = selectedTask?.thinking_log?.length ?? 0;
 
   useEffect(() => {
     if (!drawerOpen) {

@@ -177,20 +177,37 @@ export default function WrongBookPanel({
           retry={resource.reload}
           empty={
             data && items.length === 0
-              ? status === "unresolved"
-                ? "当前没有待攻克的错题。完成独立诊断或专项考试后，未通过与部分得分题会自动汇集到这里。"
-                : "还没有复测通过的历史错题。攻克「未攻克」中的失分题并通过独立新题验证后，会自动归档到这里。"
+              ? skillKey || query.trim()
+                ? "当前筛选条件下没有匹配的错题。可清空筛选条件，或切换错题状态查看。"
+                : status === "unresolved"
+                  ? "当前没有待攻克的错题。完成独立诊断或专项考试后，未通过与部分得分题会自动汇集到这里。"
+                  : "还没有复测通过的历史错题。攻克「未攻克」中的失分题并通过独立新题验证后，会自动归档到这里。"
               : undefined
           }
         />
 
         {data && items.length === 0 ? (
           <div className="cp-wb-empty-cta">
-            {status === "resolved" && unresolvedCount > 0 ? (
+            {skillKey || query.trim() ? (
               <button
                 type="button"
                 className="ial-button ial-primary"
-                onClick={() => setStatus("unresolved")}
+                onClick={() => {
+                  setSkillKey("");
+                  setQuery("");
+                }}
+              >
+                清空筛选条件
+              </button>
+            ) : status === "resolved" && unresolvedCount > 0 ? (
+              <button
+                type="button"
+                className="ial-button ial-primary"
+                onClick={() => {
+                  setStatus("unresolved");
+                  setSkillKey("");
+                  setQuery("");
+                }}
               >
                 去查看未攻克错题 ({unresolvedCount}) →
               </button>

@@ -1108,7 +1108,7 @@ export function LocalModelSetupPanel({
                         {m.provider_name || m.provider} · {m.model}
                       </div>
                       <div className="lms-daemon-host">
-                        {m.base_url_host || "local-daemon"} {m.device_name ? `· ${m.device_name}` : ""}
+                        {m.base_url_host || text("本机电脑助手", "Desktop helper")} {m.device_name ? `· ${m.device_name}` : ""}
                       </div>
                     </div>
                     <div className="lms-btn-row">
@@ -1157,9 +1157,14 @@ export function LocalModelSetupPanel({
 
             <div className="lms-action-bar">
               <span className="lms-action-hint">
-                {text(
-                  "配置完成后运行 `interviewbuddy daemon start` 即可在线同步给网页端。",
-                  "Run `interviewbuddy daemon start` after setup to sync live with the web app.",
+                {isEn ? (
+                  <>
+                    Run <code>interviewbuddy daemon start</code> after setup to keep your computer connected with the web app.
+                  </>
+                ) : (
+                  <>
+                    配置完成后运行 <code>interviewbuddy daemon start</code> 即可保持本机实时连接并同步给网页端。
+                  </>
                 )}
               </span>
               <Link className="lms-secondary-btn" to="/settings?tab=devices">

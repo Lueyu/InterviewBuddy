@@ -173,7 +173,7 @@ export function useExamDraft(exam: ExamDetail | null, enabled: boolean) {
 
   useEffect(() => {
     const activeExam = examRef.current;
-    if (!examId || !activeExam || activeExam.id !== examId) {
+    if (examId == null || !activeExam || activeExam.id !== examId) {
       current.current = null;
       setEntries([]);
       return;
