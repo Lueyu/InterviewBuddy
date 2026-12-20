@@ -715,6 +715,10 @@
 
   .lms-root .lms-eye-btn {
     min-width: 44px;
+    min-height: var(--cp-touch, 44px);
+    top: 0;
+    bottom: 0;
+    transform: none;
     right: 4px;
   }
 
@@ -782,13 +786,13 @@
     gap: 0 6px;
   }
 
-  /* Figma 3:54 filter pills. The transparent border is part of the tap area. */
+  /* Figma 3:54 & 09 filter pills. The transparent border is part of the tap area. */
   .lms-root .lms-chip {
     gap: 4px;
     justify-content: center;
     padding: 2px clamp(7px, 2.1vw, 12px);
     border: 0;
-    border-block: 6px solid transparent;
+    border-block: calc((var(--cp-touch, 44px) - var(--cp-tab-height, 32px)) / 2) solid transparent;
     border-radius: 999px;
     font-size: .8125rem;
     font-weight: 400;

@@ -1111,7 +1111,7 @@ export default function Composer({
                   ? label("补充要求，或直接发送…", "Add details or tap send…")
                   : effectiveRepoScan
                     ? label("输入或点语音…", "Type or speak…")
-                    : label("输入案例思路或点语音…", "Type case notes or speak…")
+                    : label("输入案例或点语音…", "Type case or speak…")
               : undefined) ||
             (mockMode?.active
               ? label(

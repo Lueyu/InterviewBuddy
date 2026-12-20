@@ -977,8 +977,15 @@
   }
   .cp-ob-card {
     padding: 14px;
-    gap: 14px;
+    gap: 12px;
     border-radius: 16px;
+  }
+  .cp-ob-section {
+    gap: 7px;
+  }
+  .cp-ob-industry-card {
+    padding: 10px 12px;
+    gap: 4px;
   }
   .cp-ob-card,
   .cp-ob-pillar-card {
@@ -1232,7 +1239,7 @@
   }
   .cp-ob-industry-card {
     gap: 4px;
-    padding: 9px 11px;
+    padding: 10px 12px;
   }
   .cp-ob-industry-top {
     flex-wrap: wrap;
