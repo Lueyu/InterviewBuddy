@@ -161,7 +161,12 @@ export interface BankData {
     review_only?: boolean; study_session_id?: number | null;
     skill_key?: string | null; skill?: string | null; tags?: string[]; status?: string;
   }[];
-  facets?: Record<string, Record<string, number>>;
+  facets?: {
+    companies?: { name: string; count: number }[];
+    topics?: { name: string; count: number }[];
+    sources?: { name: string; count: number }[];
+    skills?: { key: string; name: string; count: number }[];
+  };
 }
 
 
@@ -264,7 +269,7 @@ export interface QuestionDetail {
 // ---------- 设置与工作空间 ----------
 
 export interface SettingsOverview {
-  account: { display_name: string; email: string };
+  account: { display_name: string | null; email: string | null };
   workspace: {
     id: number; name: string; slug: string; target_role: string; target_level: string;
     pack_id?: string | null; industry_key?: string | null;
@@ -278,9 +283,12 @@ export interface SettingsOverview {
     imports_review: number; exams: number; drafts: number; publications: number;
   };
   connections: {
-    llm: { active: boolean; provider: string | null; model: string | null };
+    llm: {
+      active: boolean; provider: string | null; model: string | null;
+      source?: string; storage?: string;
+    };
     github_publish: {
-      active: boolean; target_repo: string; base_branch: string;
+      active: boolean; writes_enabled?: boolean; target_repo: string | null; base_branch: string;
       content_dir: string; auto_merge_default: boolean;
     };
   };
