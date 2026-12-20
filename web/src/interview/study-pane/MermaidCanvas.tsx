@@ -21,6 +21,7 @@ export function MermaidCanvas({ code, english = false }: MermaidCanvasProps) {
   const [errorMsg, setErrorMsg] = useState<string>("");
   const [measuredDims, setMeasuredDims] = useState<{ width: number; height: number } | null>(null);
   const [dark, setDark] = useState<boolean>(isDarkTheme);
+  const [fullscreen, setFullscreen] = useState(false);
 
   useEffect(() => {
     if (typeof MutationObserver === "undefined") return;
@@ -131,6 +132,19 @@ export function MermaidCanvas({ code, english = false }: MermaidCanvasProps) {
     );
   }
 
+  if (!svgHtml) {
+    return (
+      <div className="cp-mmd-shell" data-testid="mermaid-canvas">
+        <div className="cp-tb-dagre-toolbar">
+          <span className="cp-tb-dagre-tag">Mermaid · Editorial</span>
+        </div>
+        <p className="cp-mmd-loading" style={{ padding: "0 14px" }}>
+          {copy("正在渲染图表…", "Rendering diagram…")}
+        </p>
+      </div>
+    );
+  }
+
   const dims = measuredDims ?? parsedDims ?? { width: 680, height: 320 };
 
   return (
@@ -143,17 +157,18 @@ export function MermaidCanvas({ code, english = false }: MermaidCanvasProps) {
       shellClassName="cp-mmd-shell"
       testId="mermaid-canvas"
       fullscreenBtnTestId="mermaid-fullscreen-btn"
+      onFullscreenChange={setFullscreen}
       english={english}
       renderContent={({ isFullscreen }) =>
-        svgHtml ? (
+        !isFullscreen && fullscreen ? (
+          <div style={{ width: dims.width, height: dims.height }} aria-hidden="true" />
+        ) : (
           <div
             ref={isFullscreen ? undefined : probeRef}
             className="cp-mmd-svg-wrap"
             style={{ width: dims.width, height: dims.height }}
             dangerouslySetInnerHTML={{ __html: svgHtml }}
           />
-        ) : (
-          <p className="cp-mmd-loading">{copy("正在渲染图表…", "Rendering diagram…")}</p>
         )
       }
     />

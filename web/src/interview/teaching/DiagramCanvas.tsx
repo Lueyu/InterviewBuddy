@@ -91,15 +91,6 @@ export function DiagramCanvas({
   const [fullscreen, setFullscreen] = useState(false);
   const [directionOverride, setDirectionOverride] = useState<"LR" | "TB" | null>(null);
 
-  const effectiveBlock = useMemo<DiagramBlock>(() => {
-    if (block.kind === "sequence") return block;
-    if (directionOverride) return { ...block, direction: directionOverride };
-    if (available < 500 && block.nodes.length >= 4 && block.direction === "LR") {
-      return { ...block, direction: "TB" };
-    }
-    return block;
-  }, [block, directionOverride, available]);
-
   const layoutWidthBudget = fullscreen
     ? Math.max(
         available,
@@ -108,6 +99,15 @@ export function DiagramCanvas({
           : 1040,
       )
     : available;
+
+  const effectiveBlock = useMemo<DiagramBlock>(() => {
+    if (block.kind === "sequence") return block;
+    if (directionOverride) return { ...block, direction: directionOverride };
+    if (layoutWidthBudget < 500 && block.nodes.length >= 4 && block.direction === "LR") {
+      return { ...block, direction: "TB" };
+    }
+    return block;
+  }, [block, directionOverride, layoutWidthBudget]);
 
   const layout = useMemo(
     () => computeDiagramLayout(effectiveBlock, layoutWidthBudget),
@@ -138,9 +138,11 @@ export function DiagramCanvas({
     setDirectionOverride(layout.direction === "LR" ? "TB" : "LR");
   };
 
-  const renderSvg = (scaleFactor: number) => {
+  const renderSvg = (scaleFactor: number, isFullscreenView: boolean) => {
     const scaledW = Math.round(layout.width * scaleFactor);
     const scaledH = Math.round(layout.height * scaleFactor);
+    const edgeMarker = isFullscreenView ? `${markerId}-fs` : markerId;
+    const activeEdgeMarker = isFullscreenView ? `${activeMarkerId}-fs` : activeMarkerId;
     return (
       <svg
         className="cp-tb-svg"
@@ -152,7 +154,7 @@ export function DiagramCanvas({
       >
         <defs>
           <marker
-            id={markerId}
+            id={edgeMarker}
             viewBox="0 0 10 10"
             refX="8.5"
             refY="5"
@@ -163,7 +165,7 @@ export function DiagramCanvas({
             <path d="M 0 1 L 9 5 L 0 9 z" className="cp-tb-svg-arrow" />
           </marker>
           <marker
-            id={activeMarkerId}
+            id={activeEdgeMarker}
             viewBox="0 0 10 10"
             refX="8.5"
             refY="5"
@@ -200,7 +202,7 @@ export function DiagramCanvas({
               <title>{`${block.nodes[edge.from]} → ${block.nodes[edge.to]}${edge.label ? `: ${edge.label}` : ""}`}</title>
               <path
                 d={edge.path}
-                markerEnd={`url(#${onPath ? activeMarkerId : markerId})`}
+                markerEnd={`url(#${onPath ? activeEdgeMarker : edgeMarker})`}
                 className="cp-tb-edge-line"
               />
               {edge.label ? (
@@ -354,7 +356,9 @@ export function DiagramCanvas({
       testId="sota-diagram-canvas"
       fullscreenBtnTestId="diagram-fullscreen-btn"
       english={english}
-      renderContent={({ isFullscreen, inlineScale }) => renderSvg(isFullscreen ? 1 : inlineScale)}
+      renderContent={({ isFullscreen, inlineScale }) =>
+        renderSvg(isFullscreen ? 1 : inlineScale, isFullscreen)
+      }
       renderFooter={({ isFullscreen, closeFullscreen }) => {
         if (!activeNodeLabel) return null;
         if (!onAskNode && !isFullscreen) return null;

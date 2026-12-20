@@ -91,8 +91,13 @@ function TeachingCard({
   }, [zoom]);
 
   const sectionNum = String(slotIndex + 1).padStart(2, "0");
+  const isLayeredArchitecture =
+    block.type === "diagram" &&
+    block.kind === "layered_architecture" &&
+    Array.isArray(block.layers) &&
+    block.layers.length > 0;
   const hasBuiltInViewport =
-    block.type === "mindmap" || (block.type === "diagram" && block.kind !== "layered_architecture");
+    block.type === "mindmap" || (block.type === "diagram" && !isLayeredArchitecture);
 
   return (
     <section

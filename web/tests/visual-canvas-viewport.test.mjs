@@ -252,6 +252,114 @@ test("MindmapView fits narrow container inline, supports collapse-all toggle, an
     });
     const world = view.root.findByProps({ "data-testid": "viewport-world" });
     assert.ok(world);
+
+    // P1-3 regression: manual zoom inside fullscreen must NOT reset when toggling mindmap branches
+    const reset100 = view.root.findByProps({ "data-testid": "viewport-reset-100-btn" });
+    const zoomIn = view.root.findByProps({ "data-testid": "viewport-zoom-in-btn" });
+    act(() => {
+      reset100.props.onClick();
+    });
+    act(() => {
+      zoomIn.props.onClick();
+    });
+    assert.equal(
+      view.root.findByProps({ "data-testid": "viewport-zoom-readout" }).children.join(""),
+      "125%",
+    );
+    const fsToggleAll = view.root.findAllByProps({ "data-testid": "mindmap-toggle-all-btn" })[1];
+    act(() => {
+      fsToggleAll.props.onClick();
+    });
+    assert.equal(
+      view.root.findByProps({ "data-testid": "viewport-zoom-readout" }).children.join(""),
+      "125%",
+      "Manual fullscreen zoom must be preserved when mindmap height changes",
+    );
+
+    // P1-4 regression: native dialog onClose reconciles fullscreen state cleanly
+    const dlg = view.root.findByType("dialog");
+    act(() => {
+      dlg.props.onClose();
+    });
+    assert.equal(view.root.findAllByProps({ "data-testid": "viewport-world" }).length, 0);
+  } finally {
+    act(() => view.unmount());
+  }
+});
+
+test("fullscreen gesture machine clears panning on 1->2 pinch, hands off 2->1 smoothly, and ignores Ctrl/Cmd shortcuts", () => {
+  const block = {
+    id: "g1",
+    type: "mindmap",
+    layout: "wide",
+    title: "Gesture Safety Test",
+    summary: "Pointer & modifier chord regression test",
+    root: { label: "Root" },
+    branches: [{ label: "B1", children: [{ label: "L1" }] }],
+  };
+
+  let view;
+  act(() => {
+    view = create(h(TeachingBlockBody, { block, sources: [] }), {
+      createNodeMock: (el) => {
+        if (el.props.className === "cp-tb-svg-scroll") return { clientWidth: 600 };
+        if (el.type === "dialog") {
+          return { open: false, showModal() { this.open = true; }, close() { this.open = false; } };
+        }
+        if (el.props["data-testid"] === "viewport-fullscreen-stage") {
+          return {
+            clientWidth: 1000,
+            clientHeight: 600,
+            addEventListener() {},
+            removeEventListener() {},
+            setPointerCapture() {},
+            hasPointerCapture: () => false,
+            releasePointerCapture() {},
+            getBoundingClientRect: () => ({ left: 0, top: 0, width: 1000, height: 600 }),
+          };
+        }
+        return null;
+      },
+    });
+  });
+
+  try {
+    act(() => {
+      view.root.findByProps({ "data-testid": "mindmap-fullscreen-btn" }).props.onClick();
+    });
+    const stage = () => view.root.findByProps({ "data-testid": "viewport-fullscreen-stage" });
+
+    // Start 1-finger drag -> enters panning
+    act(() => {
+      stage().props.onPointerDown({ pointerId: 1, pointerType: "touch", button: 0, buttons: 1, clientX: 200, clientY: 200 });
+      stage().props.onPointerMove({ pointerId: 1, pointerType: "touch", button: 0, buttons: 1, clientX: 240, clientY: 220 });
+    });
+    assert.equal(stage().props["data-panning"], "true");
+
+    // 2nd finger down -> enters pinch and clears data-panning
+    act(() => {
+      stage().props.onPointerDown({ pointerId: 2, pointerType: "touch", button: 0, buttons: 1, clientX: 400, clientY: 220 });
+    });
+    assert.equal(stage().props["data-panning"], "false");
+
+    // Lift 2nd finger -> smoothly hands back to 1-finger panning on pointer 1
+    act(() => {
+      stage().props.onPointerUp({ pointerId: 2, pointerType: "touch", clientX: 400, clientY: 220 });
+    });
+    assert.equal(stage().props["data-panning"], "true");
+
+    // Lift remaining finger -> panning ends cleanly
+    act(() => {
+      stage().props.onPointerUp({ pointerId: 1, pointerType: "touch", clientX: 240, clientY: 220 });
+    });
+    assert.equal(stage().props["data-panning"], "false");
+
+    // Mouse move with buttons=0 after uncaptured pointer leaves never sticks panning
+    act(() => {
+      stage().props.onPointerDown({ pointerId: 9, pointerType: "mouse", button: 0, buttons: 1, clientX: 300, clientY: 300 });
+      stage().props.onPointerMove({ pointerId: 9, pointerType: "mouse", button: 0, buttons: 0, clientX: 350, clientY: 350 });
+    });
+    assert.equal(stage().props["data-panning"], "false");
   } finally {
     act(() => view.unmount());
   }

@@ -9,7 +9,9 @@ export const MAX_VIEWPORT_ZOOM = 4;
 const MIN_INLINE_FIT_SCALE = 0.2;
 
 export function clamp(value: number, min: number, max: number): number {
-  if (!Number.isFinite(value)) return min;
+  if (Number.isNaN(value)) return min;
+  if (value === Infinity) return max;
+  if (value === -Infinity) return min;
   return Math.min(max, Math.max(min, value));
 }
 
@@ -70,9 +72,13 @@ export function computeCenteredTransform(
   stageH: number,
   scale: number,
 ): ViewportTransform {
+  const safeW = Number.isFinite(contentW) && contentW > 0 ? contentW : 640;
+  const safeH = Number.isFinite(contentH) && contentH > 0 ? contentH : 320;
+  const viewW = Number.isFinite(stageW) && stageW > 0 ? stageW : 960;
+  const viewH = Number.isFinite(stageH) && stageH > 0 ? stageH : 600;
   const safeScale = clamp(scale, MIN_VIEWPORT_ZOOM, MAX_VIEWPORT_ZOOM);
-  const tx = (stageW - contentW * safeScale) / 2;
-  const ty = (stageH - contentH * safeScale) / 2;
+  const tx = (viewW - safeW * safeScale) / 2;
+  const ty = (viewH - safeH * safeScale) / 2;
   return { scale: safeScale, tx, ty };
 }
 
@@ -87,14 +93,18 @@ export function zoomAroundPoint(
   minScale = MIN_VIEWPORT_ZOOM,
   maxScale = MAX_VIEWPORT_ZOOM,
 ): ViewportTransform {
-  const curScale = state.scale > 0 ? state.scale : 1;
+  const curScale = Number.isFinite(state.scale) && state.scale > 0 ? state.scale : 1;
+  const curTx = Number.isFinite(state.tx) ? state.tx : 0;
+  const curTy = Number.isFinite(state.ty) ? state.ty : 0;
+  const ax = Number.isFinite(anchorX) ? anchorX : 0;
+  const ay = Number.isFinite(anchorY) ? anchorY : 0;
   const nextScale = clamp(targetScale, minScale, maxScale);
-  const worldX = (anchorX - state.tx) / curScale;
-  const worldY = (anchorY - state.ty) / curScale;
+  const worldX = (ax - curTx) / curScale;
+  const worldY = (ay - curTy) / curScale;
   return {
     scale: nextScale,
-    tx: anchorX - worldX * nextScale,
-    ty: anchorY - worldY * nextScale,
+    tx: ax - worldX * nextScale,
+    ty: ay - worldY * nextScale,
   };
 }
 

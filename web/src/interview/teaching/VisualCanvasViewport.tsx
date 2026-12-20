@@ -9,7 +9,7 @@ import {
 } from "react";
 import { triggerTactile } from "../kit/tactileFeedback";
 import { useFullscreenPanZoom } from "./useFullscreenPanZoom";
-import { clamp, computeInlineFitScale } from "./viewportMath";
+import { MIN_VIEWPORT_ZOOM, clamp, computeInlineFitScale } from "./viewportMath";
 
 interface VisualViewportRenderContext {
   isFullscreen: boolean;
@@ -99,7 +99,24 @@ export function VisualCanvasViewport({
   const [nativeFs, setNativeFs] = useState(false);
 
   const onInlineWidthChangeRef = useRef(onInlineWidthChange);
-  onInlineWidthChangeRef.current = onInlineWidthChange;
+  const fullscreenRef = useRef(fullscreen);
+  useLayoutEffect(() => {
+    onInlineWidthChangeRef.current = onInlineWidthChange;
+  }, [onInlineWidthChange]);
+  useLayoutEffect(() => {
+    fullscreenRef.current = fullscreen;
+  }, [fullscreen]);
+
+  // Open <dialog> top-layer BEFORE useFullscreenPanZoom measures stage dimensions
+  useLayoutEffect(() => {
+    const dlg = dialogRef.current;
+    if (!dlg) return;
+    if (fullscreen && !dlg.open) {
+      dlg.showModal?.();
+    } else if (!fullscreen && dlg.open) {
+      dlg.close?.();
+    }
+  }, [fullscreen]);
 
   useLayoutEffect(() => {
     const box = inlineStageRef.current;
@@ -136,20 +153,20 @@ export function VisualCanvasViewport({
     triggerTactile("tick");
     setFullscreen(true);
     onFullscreenChange?.(true);
-    const dlg = dialogRef.current;
-    if (dlg && !dlg.open) {
-      dlg.showModal?.();
-    }
   }, [onFullscreenChange]);
 
   const closeFullscreen = useCallback(() => {
     if (typeof document !== "undefined" && document.fullscreenElement === dialogRef.current) {
       void document.exitFullscreen?.().catch(() => {});
     }
+    const wasOpen = fullscreenRef.current;
+    fullscreenRef.current = false;
     setNativeFs(false);
     setFullscreen(false);
     resetGestures();
-    onFullscreenChange?.(false);
+    if (wasOpen) {
+      onFullscreenChange?.(false);
+    }
     if (dialogRef.current?.open) {
       dialogRef.current.close?.();
     }
@@ -179,7 +196,8 @@ export function VisualCanvasViewport({
   };
 
   const stepInlineZoom = (delta: number) => {
-    const next = clamp(Number((effectiveInlineScale + delta).toFixed(2)), 0.25, 2.0);
+    const floor = inlineMinScale ?? MIN_VIEWPORT_ZOOM;
+    const next = clamp(Number((effectiveInlineScale + delta).toFixed(2)), floor, 2.0);
     setManualInlineZoom(next);
     setInlineMode("manual");
   };
@@ -310,6 +328,11 @@ export function VisualCanvasViewport({
         onCancel={(ev) => {
           ev.preventDefault();
           closeFullscreen();
+        }}
+        onClose={() => {
+          if (fullscreenRef.current) {
+            closeFullscreen();
+          }
         }}
       >
         {fullscreen ? (
