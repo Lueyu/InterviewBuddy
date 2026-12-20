@@ -1,7 +1,7 @@
 # ADR 0001: 后台任务全局单并发（advisory lock 串行认领）
 
-- 状态: `ACCEPTED`（记录既有实现）
-- 日期: 2026-11-27
+- 状态: `SUPERSEDED by ADR-0025`（已被 [ADR-0025](./0025-unified-skip-locked-job-queue.md) 替代：统一 `app.platform.runtime.job_queue` `FOR UPDATE SKIP LOCKED` + 可配置 `worker_max_concurrency` / 单工作区上限，默认仍保持 `1` 以兜底 2C2G 成本安全）
+- 日期: 2026-11-27（2026-12-20 标记为 `SUPERSEDED`）
 - 关联: [KNOWN_ISSUES.md](../../KNOWN_ISSUES.md) F2 / E1；代码 [project_jobs.py](../../server/app/services/project_jobs.py)（`claim_step`）、[assessment_jobs.py](../../server/app/services/assessment_jobs.py)（共享全局认领锁）；对比 [podcast_jobs.py](../../server/app/services/podcast_jobs.py)（独立 `SKIP LOCKED` 租约循环）
 - 决策者: Lueyu
 

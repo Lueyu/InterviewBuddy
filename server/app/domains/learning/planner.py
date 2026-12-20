@@ -24,14 +24,26 @@ async def plan_tasks_for_exam(session: AsyncSession, workspace_id: int, exam, li
     ).order_by(LearningTask.id))).scalars().all()
     if existing:
         return existing
+    ordered_eqs = sorted(exam.questions, key=lambda item: (item.answer.points or 0) / max(item.answer.max_points or 5, .1) if item.answer else 0)
+    scored_eqs = [eq for eq in ordered_eqs if eq.answer is not None and eq.answer.points is not None]
+    expected_codes = [f"EV-X{exam.id}-{eq.order_no}" for eq in scored_eqs]
+    evidence_by_code: dict[str, Evidence] = {}
+    if expected_codes:
+        evidence_by_code = {
+            ev.short_code: ev
+            for ev in (
+                await session.scalars(
+                    select(Evidence).where(
+                        Evidence.workspace_id == workspace_id,
+                        Evidence.short_code.in_(expected_codes),
+                    )
+                )
+            ).all()
+        }
     tasks = []
-    for eq in sorted(exam.questions, key=lambda item: (item.answer.points or 0) / max(item.answer.max_points or 5, .1) if item.answer else 0):
+    for eq in scored_eqs:
         answer = eq.answer
-        if answer is None or answer.points is None:
-            continue
-        evidence = (await session.execute(select(Evidence).where(
-            Evidence.workspace_id == workspace_id, Evidence.short_code == f"EV-X{exam.id}-{eq.order_no}",
-        ))).scalar_one_or_none()
+        evidence = evidence_by_code.get(f"EV-X{exam.id}-{eq.order_no}")
         if evidence is None:
             continue
         snapshot = eq.frozen_snapshot or {}
@@ -89,18 +101,23 @@ async def plan_tasks_for_exam(session: AsyncSession, workspace_id: int, exam, li
     await session.flush()
     # The goal links to the same scored observation; it creates no new grade or
     # mastery evidence. Keep existing task IDs and user progress intact.
-    from fastapi import HTTPException
-
-    from app.domains.learning.feedback import ensure_goal
+    from app.domains.learning.feedback import ensure_goals_batch
     from app.models import Workspace
     workspace = await session.get(Workspace, workspace_id)
-    for task in tasks:
-        try:
-            await ensure_goal(session, workspace, task)
-        except HTTPException as error:
-            if error.status_code != 409: raise
-            # Older observations can remain readable without manufacturing a
-            # versioned goal. Preparation explicitly requires source review.
-            task.content = {**(task.content or {}), 'goal_binding_status':'NEEDS_REVIEW',
-                            'goal_binding_reason':str(error.detail)}
+    if tasks and workspace is not None:
+        ev_by_id = {ev.id: ev for ev in evidence_by_code.values()}
+        eq_by_id = {eq.id: eq for eq in scored_eqs}
+        for task, _goal, error in await ensure_goals_batch(
+            session, workspace, tasks, evidence_by_id=ev_by_id, exam=exam, eq_by_id=eq_by_id
+        ):
+            if error is not None:
+                if error.status_code != 409:
+                    raise error
+                # Older observations can remain readable without manufacturing a
+                # versioned goal. Preparation explicitly requires source review.
+                task.content = {
+                    **(task.content or {}),
+                    'goal_binding_status': 'NEEDS_REVIEW',
+                    'goal_binding_reason': str(error.detail),
+                }
     return tasks

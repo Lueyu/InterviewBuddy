@@ -20,6 +20,7 @@ from app.domains.podcast.preview import legacy_offline_script
 from app.domains.podcast.voice import estimate_tts_metadata
 from app.models.podcast import EpisodeStatus, PodcastEpisode, PodcastSource
 from app.models.system_diagnostic import SystemDiagnostic
+from app.platform.runtime import job_queue as jq
 from app.platform.runtime.local_byok import (
     LocalByokBundle,
     bind_local_byok,
@@ -47,6 +48,10 @@ FAILURES = {
     EpisodeStatus.SYNTHESIZING: (EpisodeStatus.AUDIO_FAILED, "音频合成失败。请检查云端语音合成配置后重试。"),
 }
 
+_PODCAST_POOL = (
+    jq.PoolSlotSpec(PodcastEpisode.status, tuple(FAILURES), PodcastEpisode.lease_until, PodcastEpisode.workspace_id, PodcastEpisode.lease_token),
+)
+
 
 @dataclass(frozen=True)
 class Claim:
@@ -55,13 +60,10 @@ class Claim:
     status: EpisodeStatus
     token: UUID
 
-    def condition(self):
-        return (
-            (PodcastEpisode.id == self.episode_id)
-            & (PodcastEpisode.workspace_id == self.workspace_id)
-            & (PodcastEpisode.status == self.status)
-            & (PodcastEpisode.lease_token == self.token)
-            & (PodcastEpisode.lease_until > func.clock_timestamp())
+    def condition(self, at: datetime | None = None):
+        return jq.token_lease_predicate(
+            PodcastEpisode, row_id=self.episode_id, workspace_id=self.workspace_id,
+            expected_status=self.status, token=self.token, at=at,
         )
 
 
@@ -75,46 +77,37 @@ class _BatchLease:
 _active: dict[asyncio.Task, _BatchLease] = {}
 
 
-async def _claim_next():
+async def _claim_next(*, max_concurrency: int | None = None, workspace_max_concurrency: int | None = None, at: datetime | None = None):
+    now_expr = func.clock_timestamp() if at is None else at
+    policy = jq.resolve_concurrency_policy(
+        max_concurrency=max_concurrency, workspace_max_concurrency=workspace_max_concurrency, pool_key=jq.POOL_KEY_PODCAST_WORKERS,
+    )
     async with SessionLocal.begin() as session:
-        row = (
-            await session.execute(
-                select(
-                    PodcastEpisode.id,
-                    PodcastEpisode.workspace_id,
-                    PodcastEpisode.status,
-                    PodcastEpisode.error,
-                )
-                .where(
-                    PodcastEpisode.status.in_(FAILURES),
-                    or_(PodcastEpisode.lease_until.is_(None), PodcastEpisode.lease_until <= func.clock_timestamp()),
-                )
-                .order_by(PodcastEpisode.id)
-                .limit(1)
-                .with_for_update(skip_locked=True)
-            )
-        ).one_or_none()
+        decision = await jq.acquire_claim_admission(session, _PODCAST_POOL, at=at, policy=policy)
+        if not decision.admitted:
+            return None
+        stmt = (
+            select(PodcastEpisode.id, PodcastEpisode.workspace_id, PodcastEpisode.status, PodcastEpisode.error)
+            .where(PodcastEpisode.status.in_(FAILURES), or_(PodcastEpisode.lease_until.is_(None), PodcastEpisode.lease_until <= now_expr))
+            .order_by(PodcastEpisode.id)
+            .limit(1)
+        )
+        if decision.saturated_workspaces:
+            stmt = stmt.where(PodcastEpisode.workspace_id.notin_(decision.saturated_workspaces))
+        row = (await session.execute(jq.skip_locked_candidates(stmt, PodcastEpisode))).one_or_none()
         if row is None:
             return None
 
         if row.error is not None:
             # An expired browser grant or an unconfirmed paid attempt requires explicit retry.
             await session.execute(
-                update(PodcastEpisode)
-                .where(PodcastEpisode.id == row.id)
+                update(PodcastEpisode).where(PodcastEpisode.id == row.id)
                 .values(status=FAILURES[row.status][0], lease_token=None, lease_until=None)
             )
             return None
 
         claim = Claim(row.id, row.workspace_id, EpisodeStatus(row.status), uuid4())
-        await session.execute(
-            update(PodcastEpisode)
-            .where(PodcastEpisode.id == row.id)
-            .values(
-                lease_token=claim.token,
-                lease_until=func.clock_timestamp() + LEASE,
-            )
-        )
+        await jq.claim_token_lease(session, PodcastEpisode, row_id=row.id, token=claim.token, lease_seconds=LEASE, at=at)
         return claim
 
 
@@ -127,17 +120,11 @@ async def _with_lease(claim, operation):
             if done:
                 return work.result()
             async with SessionLocal.begin() as session:
-                renewed = await session.execute(
-                    update(PodcastEpisode)
-                    .where(
-                        PodcastEpisode.workspace_id == claim.workspace_id,
-                        PodcastEpisode.status == claim.status,
-                        PodcastEpisode.lease_token == claim.token,
-                        PodcastEpisode.lease_until > func.clock_timestamp(),
-                    )
-                    .values(lease_until=func.clock_timestamp() + LEASE)
+                renewed = await jq.renew_token_lease(
+                    session, PodcastEpisode, workspace_id=claim.workspace_id,
+                    expected_status=claim.status, token=claim.token, lease_seconds=LEASE,
                 )
-                if not renewed.rowcount:
+                if not renewed:
                     return
     finally:
         if not work.done():
@@ -245,14 +232,7 @@ async def shutdown_browser_batches():
 
 async def _release(claim):
     async with SessionLocal.begin() as session:
-        await session.execute(
-            update(PodcastEpisode)
-            .where(
-                PodcastEpisode.id == claim.episode_id,
-                PodcastEpisode.lease_token == claim.token,
-            )
-            .values(lease_token=None, lease_until=None)
-        )
+        await jq.release_token_lease(session, PodcastEpisode, row_id=claim.episode_id, token=claim.token)
 
 
 async def _generate_scripts(claim, content):
@@ -343,18 +323,10 @@ async def _save_scripts(claim, parts):
         if await lock_workspace(session, claim.workspace_id) is None:
             return
         title, script = parts[0]
-        source_id = await session.scalar(
-            update(PodcastEpisode)
-            .where(claim.condition())
-            .values(
-                title=title,
-                script=script,
-                status=EpisodeStatus.DRAFT,
-                error=None,
-                lease_token=None,
-                lease_until=None,
-            )
-            .returning(PodcastEpisode.source_id)
+        source_id = await jq.cas_finish_token_lease(
+            session, PodcastEpisode, predicate=claim.condition(),
+            values={"title": title, "script": script, "status": EpisodeStatus.DRAFT, "error": None},
+            returning_col=PodcastEpisode.source_id,
         )
         if source_id is None or len(parts) == 1:
             return
@@ -377,15 +349,8 @@ async def _save_scripts(claim, parts):
 
 async def _finish(claim, **values) -> bool:
     async with SessionLocal.begin() as session:
-        updated_id = await session.scalar(
-            update(PodcastEpisode)
-            .where(claim.condition())
-            .values(
-                lease_token=None,
-                lease_until=None,
-                **values,
-            )
-            .returning(PodcastEpisode.id)
+        updated_id = await jq.cas_finish_token_lease(
+            session, PodcastEpisode, predicate=claim.condition(), values=values, returning_col=PodcastEpisode.id,
         )
         return updated_id is not None
 
@@ -503,9 +468,9 @@ async def _run_claim(claim):
             await store.delete(object_key)
 
 
-async def process_next():
+async def process_next(*, max_concurrency: int | None = None, workspace_max_concurrency: int | None = None):
     await require_normal()
-    claim = await _claim_next()
+    claim = await _claim_next(max_concurrency=max_concurrency, workspace_max_concurrency=workspace_max_concurrency)
     if claim is None:
         return False
     try:

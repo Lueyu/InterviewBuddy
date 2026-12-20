@@ -9,7 +9,7 @@
 """
 from datetime import datetime
 
-from sqlalchemy import DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint, func
+from sqlalchemy import DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint, desc, func, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -18,7 +18,17 @@ from app.db import Base
 
 class Exam(Base):
     __tablename__ = "exams"
-    __table_args__ = (UniqueConstraint("workspace_id", "idempotency_key", name="uq_exams_workspace_request"),)
+    __table_args__ = (
+        UniqueConstraint("workspace_id", "idempotency_key", name="uq_exams_workspace_request"),
+        Index("ix_exams_ws_status_completed", "workspace_id", "status", desc("completed_at"), desc("id")),
+        Index(
+            "ix_exams_ws_retest_task",
+            "workspace_id",
+            "retest_task_id",
+            "id",
+            postgresql_where=text("retest_task_id IS NOT NULL"),
+        ),
+    )
 
     STATUS_CREATED = "CREATED"
     STATUS_ACTIVE = "ACTIVE"
@@ -70,6 +80,10 @@ class Exam(Base):
 
 class ExamQuestion(Base):
     __tablename__ = "exam_questions"
+    __table_args__ = (
+        Index("ix_exam_questions_exam_order", "exam_id", "order_no", "id"),
+        Index("ix_exam_questions_question_id", "question_id", "exam_id"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     exam_id: Mapped[int] = mapped_column(ForeignKey("exams.id", ondelete="CASCADE"))
@@ -86,6 +100,9 @@ class ExamQuestion(Base):
 
 class ExamAnswer(Base):
     __tablename__ = "exam_answers"
+    __table_args__ = (
+        Index("ix_exam_answers_exam_question_id", "exam_question_id"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     exam_question_id: Mapped[int] = mapped_column(ForeignKey("exam_questions.id", ondelete="CASCADE"))

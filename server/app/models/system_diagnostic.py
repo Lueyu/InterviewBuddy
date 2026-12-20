@@ -26,6 +26,7 @@ class SystemDiagnostic(Base):
         Index("ix_sys_diag_release_created", "release_sha", "created_at"),
         Index("ix_sys_diag_exp_variant", "experiment_id", "variant", "created_at"),
         Index("ix_sys_diag_is_eval_created", "is_eval", "created_at"),
+        Index("ix_sys_diag_eval_cat_err_created", "is_eval", "category", "error_code", "created_at"),
     )
 
     CATEGORY_EXAM_GENERATION = "exam_generation"

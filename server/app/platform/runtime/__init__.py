@@ -68,6 +68,7 @@ __all__ = [
     "get_security_profile",
     "input_contracts",
     "is_oss_local_profile",
+    "job_queue",
     "lease_execution",
     "local_byok",
     "profile",

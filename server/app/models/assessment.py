@@ -1,7 +1,7 @@
 """Durable per-question grading and append-only answer revisions."""
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint, func
+from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint, func, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -21,7 +21,15 @@ class AnswerRevision(Base):
 
 class ScoringRun(Base):
     __tablename__='assessment_scoring_runs'
-    __table_args__=(UniqueConstraint('exam_id','generation',name='uq_scoring_exam_generation'),)
+    __table_args__=(
+        UniqueConstraint('exam_id','generation',name='uq_scoring_exam_generation'),
+        Index(
+            'ix_assessment_scoring_runs_active',
+            'status',
+            'id',
+            postgresql_where=text("status IN ('QUEUED', 'RUNNING', 'RETRY_WAIT')"),
+        ),
+    )
     id: Mapped[int]=mapped_column(primary_key=True)
     exam_id: Mapped[int]=mapped_column(ForeignKey('exams.id',ondelete='CASCADE'),index=True)
     workspace_id: Mapped[int]=mapped_column(ForeignKey('workspaces.id',ondelete='CASCADE'),index=True)
@@ -43,7 +51,17 @@ class ScoringRun(Base):
 
 class ScoringStep(Base):
     __tablename__='assessment_scoring_steps'
-    __table_args__=(UniqueConstraint('run_id','exam_question_id',name='uq_scoring_run_question'),)
+    __table_args__=(
+        UniqueConstraint('run_id','exam_question_id',name='uq_scoring_run_question'),
+        Index(
+            'ix_assessment_scoring_steps_queue',
+            'status',
+            'lease_expires_at',
+            'next_retry_at',
+            'id',
+            postgresql_where=text("status IN ('QUEUED', 'RETRY_WAIT', 'RUNNING')"),
+        ),
+    )
     id: Mapped[int]=mapped_column(primary_key=True)
     run_id: Mapped[int]=mapped_column(ForeignKey('assessment_scoring_runs.id',ondelete='CASCADE'),index=True)
     exam_question_id: Mapped[int]=mapped_column(ForeignKey('exam_questions.id',ondelete='CASCADE'))
