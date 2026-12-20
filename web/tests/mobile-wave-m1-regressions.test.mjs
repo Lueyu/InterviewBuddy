@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
-import { createElement as h } from "react";
+import { createElement as h, useState } from "react";
+import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { act, create } from "react-test-renderer";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import Composer from "../src/interview/chat/Composer.tsx";
 import { MobileBottomSheet } from "../src/interview/mobile/MobileBottomSheet.tsx";
 import { HeroCalibrationArtwork } from "../src/public/EditorialArtwork.tsx";
@@ -376,7 +378,12 @@ test("M1 static CSS & layout invariants: study split flex, dark contrast tokens,
   assert.match(mobileNative, /\.ia-chat:has\(>\s*:is\(\.ia-split-mobile-tabs,\s*\.cp-study-mobile-tabs\)\)/);
   assert.match(mobileNative, /\.ia-chat-workspace:is\(\[data-split-exam="true"\],\s*\[data-split-study="true"\]\)/);
   assert.match(mobileNative, /\.cp-m-matrix-tile\.is-current[\s\S]{0,120}var\(--cp-text-on-accent/);
-  assert.match(mobileNative, /\.ia-chat-composer-box\[data-idle-mobile\]\s+\.ia-composer-thinking-pill/);
+  assert.match(mobileNative, /\.ia-chat-composer-box\[data-idle-mobile\]\s+button\.ia-composer-thinking-pill/);
+  assert.match(mobileNative, /\.ia-chat\s+\.cp-model-picker-backdrop\s*\{[\s\S]{0,120}z-index:\s*87/);
+  assert.doesNotMatch(
+    mobileNative,
+    /\.ia-chat-composer-box\[data-idle-mobile\]\s+(?:\.cp-model-picker-wrap|\.ia-composer-thinking-pill)[^}]*display:\s*none/,
+  );
   assert.match(mobileNative, /\.ia-chat button\.ia-chat-send\.ia-chat-send-label/);
   assert.match(mobileNative, /textarea\.cp-exam-textarea/);
   assert.match(mobileNative, /\.ia-inspector-backdrop\s*\{\s*z-index:\s*85/);
@@ -414,4 +421,147 @@ test("M1 static CSS & layout invariants: study split flex, dark contrast tokens,
   assert.match(interview, /\.interview-app\s+\.cp-policy-switch\s*\{[\s\S]{0,60}min-height:\s*44px/);
   assert.match(spanTree, /\.cp-otel-span-row\s*\{[\s\S]{0,60}flex-wrap:\s*wrap/);
   assert.match(unifiedProse, /\.cp-prose\s+\.cp-prose-table\s*\{\s*width:\s*max-content;\s*min-width:\s*100%/);
+});
+
+test("Mobile idle Composer keeps Thinking Depth toggle and Model Picker bottom sheet interactive", async (t) => {
+  installMobileGlobals(t);
+  const models = [
+    {
+      id: "deepseek::deepseek-chat",
+      provider: "deepseek",
+      provider_name: "DeepSeek",
+      model: "deepseek-chat",
+      label: "DeepSeek V3",
+      has_key: true,
+      capabilities: { vision: false, native_pdf: false, reasoning: true },
+    },
+    {
+      id: "deepseek::deepseek-reasoner",
+      provider: "deepseek",
+      provider_name: "DeepSeek",
+      model: "deepseek-reasoner",
+      label: "DeepSeek R1",
+      has_key: true,
+      capabilities: { vision: false, native_pdf: false, reasoning: true },
+    },
+  ];
+  globalThis.fetch = async (url) => {
+    const path = new URL(String(url), "http://localhost").pathname;
+    if (path.endsWith("/settings/models")) {
+      return Response.json({ models, default_model_id: models[0].id });
+    }
+    return Response.json({ items: [], candidates: [] });
+  };
+
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const thinkingChanges = [];
+  const selectedModels = [];
+
+  function ControlledComposer() {
+    const [selectedModel, setSelectedModel] = useState(models[0]);
+    const [thinkingMode, setThinkingMode] = useState("enabled");
+    return h(
+      QueryClientProvider,
+      { client: qc },
+      h(Composer, {
+        input: "",
+        put: () => {},
+        role: null,
+        selectRole: () => {},
+        palette: false,
+        togglePalette: () => {},
+        start: () => {},
+        open: () => {},
+        send: () => {},
+        disabled: false,
+        running: false,
+        interrupt: () => {},
+        selectedModel,
+        onSelectModel: (model) => {
+          selectedModels.push(model?.id ?? null);
+          setSelectedModel(model);
+        },
+        thinkingMode,
+        onChangeThinkingMode: (next) => {
+          thinkingChanges.push(next);
+          setThinkingMode(next);
+        },
+      }),
+    );
+  }
+
+  const router = createMemoryRouter([{ path: "/", element: h(ControlledComposer) }], { initialEntries: ["/"] });
+  let view;
+  await act(async () => {
+    view = create(h(RouterProvider, { router }));
+  });
+  // Flush microtasks for /settings/models query
+  await act(async () => {
+    await new Promise((r) => setTimeout(r, 20));
+  });
+
+  try {
+    const form = view.root.findByProps({ "data-tour-id": "composer" });
+    assert.equal(form.props["data-idle-mobile"], true, "empty mobile composer stays in idle-mobile voice-primary state");
+
+    const thinkingBtn = view.root.findByProps({ "data-testid": "composer-thinking-toggle" });
+    assert.equal(thinkingBtn.props.disabled, false);
+    assert.equal(thinkingBtn.props["data-thinking-mode"], "enabled");
+    await act(async () => thinkingBtn.props.onClick());
+    assert.deepEqual(thinkingChanges, ["disabled"]);
+    assert.equal(view.root.findByProps({ "data-testid": "composer-thinking-toggle" }).props["data-thinking-mode"], "disabled");
+
+    const modelBtn = view.root.findByProps({ "data-testid": "composer-model-picker" });
+    assert.equal(modelBtn.props.disabled, false);
+    assert.equal(modelBtn.props["aria-expanded"], false);
+
+    await act(async () => modelBtn.props.onClick());
+    assert.equal(view.root.findByProps({ "data-testid": "composer-model-picker" }).props["aria-expanded"], true);
+    assert.ok(view.root.findByProps({ "data-testid": "composer-model-picker-backdrop" }));
+    assert.ok(view.root.findByProps({ "data-testid": "composer-model-picker-menu" }));
+
+    const r1Option = view.root.findByProps({ "data-testid": "model-option-deepseek::deepseek-reasoner" });
+    await act(async () => r1Option.props.onClick());
+    assert.ok(selectedModels.includes("deepseek::deepseek-reasoner"));
+    assert.equal(view.root.findAllByProps({ "data-testid": "composer-model-picker-menu" }).length, 0);
+    assert.match(String(view.root.findByProps({ "data-testid": "composer-model-picker" }).props.title || ""), /deepseek-reasoner/);
+
+    // Reopen and verify backdrop click closes the bottom sheet cleanly
+    await act(async () => view.root.findByProps({ "data-testid": "composer-model-picker" }).props.onClick());
+    const backdrop = view.root.findByProps({ "data-testid": "composer-model-picker-backdrop" });
+    await act(async () => backdrop.props.onClick());
+    assert.equal(view.root.findAllByProps({ "data-testid": "composer-model-picker-menu" }).length, 0);
+
+    // Reopen and verify Escape closes the bottom sheet cleanly
+    await act(async () => view.root.findByProps({ "data-testid": "composer-model-picker" }).props.onClick());
+    assert.ok(view.root.findByProps({ "data-testid": "composer-model-picker-menu" }));
+    await act(async () => {
+      const esc = new Event("keydown");
+      Object.defineProperty(esc, "key", { value: "Escape" });
+      window.dispatchEvent(esc);
+    });
+    assert.equal(view.root.findAllByProps({ "data-testid": "composer-model-picker-menu" }).length, 0);
+
+    // Verify desktop viewport (mobile=false) never renders mobile backdrop scrim
+    window.innerWidth = 1440;
+    window.innerHeight = 900;
+    window.matchMedia = (query) => ({ media: query, matches: false, addEventListener() {}, removeEventListener() {} });
+    const desktopRouter = createMemoryRouter([{ path: "/", element: h(ControlledComposer) }], { initialEntries: ["/"] });
+    let desktopView;
+    await act(async () => {
+      desktopView = create(h(RouterProvider, { router: desktopRouter }));
+    });
+    try {
+      await act(async () => desktopView.root.findByProps({ "data-testid": "composer-model-picker" }).props.onClick());
+      assert.ok(desktopView.root.findByProps({ "data-testid": "composer-model-picker-menu" }));
+      assert.equal(desktopView.root.findAllByProps({ "data-testid": "composer-model-picker-backdrop" }).length, 0);
+    } finally {
+      await act(async () => desktopView.unmount());
+      desktopRouter.dispose();
+    }
+  } finally {
+    if (view) await act(async () => view.unmount());
+    router.dispose();
+    qc.clear();
+  }
 });
