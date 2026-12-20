@@ -21,8 +21,8 @@
    - `assessment`（`ScoringStep`）、`project`（`ProjectAnalysis`, `AnalysisStep`）、`podcast`（`PodcastEpisode`）的候选认领 SQL 全部下推可认领谓词（`QUEUED` / 到期 `RETRY_WAIT` / 过期 `RUNNING`）并通过 `skip_locked_candidates()` 附加 `FOR UPDATE ... SKIP LOCKED`，消除行锁等待与重复认领。
 2. **可配置并发度 + 按工作区隔离（默认保持 2C2G 安全值 `1`）**：
    - 在 `Settings` 新增 `worker_max_concurrency`（默认 `1`，范围 `1..64`）与 `worker_workspace_max_concurrency`（默认 `0` 表示不单独限单工作区，可配 `1..32` 防噪声邻居）。
-   - `acquire_claim_admission()` 仅在极短（亚毫秒）的**认领事务窗口**内获取按池隔离的事务级准入互斥锁（`POOL_KEY_LLM_WORKERS=0` 由评分+项目分析共享，`POOL_KEY_PODCAST_WORKERS=1` 由播客独立使用），防止 MVCC `READ COMMITTED` 下多 Worker 同时读取旧计数突破 `max_concurrency`。
-   - **彻底移除执行期、心跳、完成、失败、自愿释放、`control_run` 与 `archive_project` 上的全局 advisory lock**：这些路径仅按一致的父→子行级锁序（`Workspace -> Exam -> Run -> Step` 或 `ProjectAnalysis -> AnalysisStep`）做细粒度 CAS 更新，多 Worker 执行期完全并行无锁竞争。
+   - `acquire_claim_admission()` 仅在极短（亚毫秒）的**认领事务窗口**内获取独立命名空间（`ADMISSION_LOCK_NAMESPACE=20261220`，与 `project_jobs.enqueue` 的 `(20261117, project.id)` 严格隔离）且按池隔离的事务级准入互斥锁（`POOL_KEY_LLM_WORKERS=0` 由评分+项目分析共享，`POOL_KEY_PODCAST_WORKERS=1` 由播客独立使用），防止 MVCC `READ COMMITTED` 下多 Worker 同时读取旧计数突破 `max_concurrency`。
+   - **彻底移除执行期、心跳、完成、失败、自愿释放、`control_run` 与 `archive_project` 上的全局 advisory lock**：这些路径严格遵守单一规范父→子行级锁序（`Workspace -> Exam -> Run -> Step` 或 `Project -> ProjectAnalysis -> AnalysisStep`，`claim_step` 先无锁有界发现候选再按父→子顺序 `FOR UPDATE SKIP LOCKED`），心跳/完成/释租统一在加锁后采样时钟检验租约，多 Worker 执行期完全并行且无 AB-BA 死锁或过期租约复活风险。
 3. **统一 Fencing Token 与租约状态机原语**：
    - `ScoringStep` / `AnalysisStep` 统一复用 `grant_fenced_lease`（单调递增 `fencing_token` + `attempt_count`）、`is_fenced_lease_owned`、`renew_fenced_lease`、`release_fenced_lease`（释放同时递增 `fencing_token` 废止旧凭据）、`revoke_fenced_lease` 与 `clear_fenced_lease`。
    - `PodcastEpisode` 统一复用 `token_lease_predicate`、`claim_token_lease`、`renew_token_lease`、`cas_finish_token_lease`、`release_token_lease` 的 UUID 令牌原子 CAS。

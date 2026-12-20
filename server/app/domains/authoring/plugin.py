@@ -32,7 +32,13 @@ from app.domains.authoring.validators import (
 )
 from app.models import AuthoredDocument
 from app.platform.runtime.product_boundary import frozen
-from app.platform.workspace.authored_store import AuthoredDoc, AuthoredStore, DbDocumentStore, get_authored_store
+from app.platform.workspace.authored_store import (
+    AuthoredDoc,
+    AuthoredStore,
+    DbDocumentStore,
+    _validate_prefix,
+    get_authored_store,
+)
 
 _WS_SKILL_OVERLAYS: dict[int, SkillIndexRegistry] = {}
 _WS_SKILL_CONTENTS: dict[tuple[int, str], str] = {}
@@ -97,9 +103,9 @@ async def _batch_load_authored_docs(
     """Fetch matching authored documents in 1 DB query (eliminates list_paths + N*get N+1)."""
     if session is not None and isinstance(store, DbDocumentStore):
         stmt = select(AuthoredDocument).where(AuthoredDocument.workspace_id == int(workspace_id))
-        non_empty = [p for p in prefixes if p]
-        if non_empty:
-            stmt = stmt.where(or_(*(AuthoredDocument.path.like(f"{p}%") for p in non_empty)))
+        clean_prefixes = [_validate_prefix(p) for p in prefixes if p]
+        if clean_prefixes:
+            stmt = stmt.where(or_(*(AuthoredDocument.path.startswith(p, autoescape=True) for p in clean_prefixes)))
         rows = (await session.scalars(stmt.order_by(AuthoredDocument.path.asc()))).all()
         return [AuthoredDoc(r.path, r.content, r.version, r.content_sha256, r.updated_at) for r in rows]
     docs: list[AuthoredDoc] = []
@@ -200,7 +206,7 @@ def resolve_workspace_authored_pack_contract(workspace_id: int, pack_id: str | N
 
 
 async def _load_existing_pack_files(store: AuthoredStore, ws_id: int, pack_id: str, session: AsyncSession | None = None) -> dict[str, str]:
-    docs = await _batch_load_authored_docs(session or getattr(store, "_session", None), store, ws_id, prefixes=(f"packs/{pack_id}/",))
+    docs = await _batch_load_authored_docs(session or getattr(store, "session", None), store, ws_id, prefixes=(f"packs/{pack_id}/",))
     return {doc.path: doc.content for doc in docs}
 
 
@@ -231,7 +237,7 @@ async def prepare_pack_proposal(session: AsyncSession, ctx: Any, op_name: str, p
             parts = args.file_path.strip().split("/")
             if len(parts) >= 2 and parts[0] == "packs":
                 target_id = parts[1]
-        existing_files = await _load_existing_pack_files(store, ws_id, str(target_id)) if target_id else {}
+        existing_files = await _load_existing_pack_files(store, ws_id, str(target_id), session=session) if target_id else {}
         pack_id, stored_by_path, pack_json_text, _loaded = validate_pack_payload(
             pack_id=args.pack_id, file_path=args.file_path, content=args.content, manifest=args.manifest,
             files=args.files, existing_files=existing_files or None, is_update=(op_name == "update"),

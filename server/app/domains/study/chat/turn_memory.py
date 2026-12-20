@@ -161,7 +161,12 @@ async def _load_project_dossier_summary(
             analyses_by_id = {
                 row.id: row
                 for row in (
-                    await session.scalars(select(ProjectAnalysis).where(ProjectAnalysis.id.in_(analysis_ids)))
+                    await session.scalars(
+                        select(ProjectAnalysis).where(
+                            ProjectAnalysis.id.in_(analysis_ids),
+                            ProjectAnalysis.workspace_id == workspace_id,
+                        )
+                    )
                 ).all()
             }
 

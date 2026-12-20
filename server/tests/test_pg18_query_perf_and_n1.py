@@ -19,7 +19,7 @@ from sqlalchemy.pool import NullPool
 import migrate as migrate_mod
 from app.ai.telemetry.analytics.aggregations import build_diagnostics_analytics
 from app.ai.telemetry.analytics.exporters import export_diagnostics_bundle
-from app.ai.telemetry.analytics.queries import list_diagnostics
+from app.ai.telemetry.analytics.queries import get_diagnostic_detail, list_diagnostics
 from app.domains.authoring import plugin as authoring_plugin
 from app.domains.learning.feedback.activity import assert_goal_sources
 from app.domains.learning.memory import _propose_teaching_change
@@ -35,6 +35,7 @@ from app.models import (
     LearningActivity,
     LearningGoal,
     LearningSubmission,
+    LearningTask,
     MemoryItem,
     Project,
     ProjectAnalysis,
@@ -46,6 +47,7 @@ from app.models import (
     Skill,
     SystemDiagnostic,
 )
+from app.platform.workspace.authored_store import get_authored_store
 
 EXPECTED_PG18_INDEXES: frozenset[str] = frozenset(
     {
@@ -292,16 +294,56 @@ async def test_pg18_planner_uses_composite_and_partial_indexes_on_seeded_hot_tab
             await conn.copy_records_to_table(
                 "project_analysis_steps",
                 records=[
-                    (i, ((i - 1) % 600) + 1, ((((i - 1) % 600) % 200) % 20) + 1, (((i - 1) % 600) % 200) + 1, f"st:{i}", "analyze_module", "[]", "{}", f"ih-{i}", "QUEUED" if i <= 15 else "SUCCEEDED", False, 1, 0, 1, now, "{}", "{}", "[]")
+                    (
+                        i,
+                        ((i - 1) % 600) + 1,
+                        ((((i - 1) % 600) % 200) % 20) + 1,
+                        (((i - 1) % 600) % 200) + 1,
+                        f"st:{i}",
+                        "analyze_module",
+                        "[]",
+                        "{}",
+                        f"ih-{i}",
+                        "RUNNING" if i <= 5 else ("QUEUED" if i <= 20 else "SUCCEEDED"),
+                        False,
+                        1,
+                        0,
+                        "w1" if i <= 5 else None,
+                        now + timedelta(seconds=60) if i <= 5 else None,
+                        1,
+                        now,
+                        "{}",
+                        "{}",
+                        "[]",
+                    )
                     for i in range(1, 2401)
                 ],
-                columns=["id", "run_id", "workspace_id", "project_id", "step_key", "stage", "requires", "input_json", "input_hash", "status", "uses_model", "attempt_count", "retry_count", "fencing_token", "updated_at", "usage", "request_meta", "attempts"],
+                columns=[
+                    "id", "run_id", "workspace_id", "project_id", "step_key", "stage", "requires",
+                    "input_json", "input_hash", "status", "uses_model", "attempt_count", "retry_count",
+                    "lease_owner", "lease_expires_at", "fencing_token", "updated_at", "usage", "request_meta", "attempts",
+                ],
             )
+            diag_cats = ["exam_generation", "exam_scoring", "study_chat", "project_analysis", "podcast", "api_error"]
+            diag_errs = [
+                "JSON_SCHEMA_MISMATCH", "TIMEOUT", "RATE_LIMIT", "INVALID_QUOTE",
+                "OUTPUT_TRUNCATED", "PROVIDER_5XX", "AUTH_EXPIRED", "BUDGET_EXHAUSTED",
+            ]
             await conn.copy_records_to_table(
                 "system_diagnostics",
                 records=[
-                    (i, now - timedelta(days=i % 60), "exam_generation" if i % 3 else "study_chat", "failed", "warn", False, "JSON_SCHEMA_MISMATCH" if i % 4 else "TIMEOUT", "{}", "{}")
-                    for i in range(1, 1501)
+                    (
+                        i,
+                        now - timedelta(days=i % 60),
+                        diag_cats[i % len(diag_cats)],
+                        "failed",
+                        "warn",
+                        False,
+                        diag_errs[(i // len(diag_cats)) % len(diag_errs)],
+                        "{}",
+                        "{}",
+                    )
+                    for i in range(1, 2401)
                 ],
                 columns=["id", "created_at", "category", "outcome", "severity", "is_eval", "error_code", "summary", "repro_payload"],
             )
@@ -324,7 +366,13 @@ async def test_pg18_planner_uses_composite_and_partial_indexes_on_seeded_hot_tab
                     "f2_project_claim",
                     "SELECT s.id, r.id FROM project_analysis_steps s JOIN project_analyses r ON s.run_id = r.id WHERE r.status IN ('QUEUED','RUNNING','RETRY_WAIT','BLOCKED') AND (s.status = 'QUEUED' OR (s.status = 'RETRY_WAIT' AND (s.next_retry_at IS NULL OR s.next_retry_at <= $1)) OR (s.status = 'RUNNING' AND (s.lease_expires_at IS NULL OR s.lease_expires_at <= $1))) ORDER BY s.id LIMIT 10",
                     [now],
-                    {"ix_project_analysis_steps_queue", "ix_project_analyses_active"},
+                    {"ix_project_analysis_steps_queue"},
+                ),
+                (
+                    "f2_project_active_runs",
+                    "SELECT id FROM project_analyses WHERE status IN ('QUEUED','RUNNING','RETRY_WAIT','BLOCKED') ORDER BY id LIMIT 10",
+                    [],
+                    {"ix_project_analyses_active"},
                 ),
                 (
                     "f2_project_ws_active_lease",
@@ -391,6 +439,7 @@ async def test_n1_regression_gates_domains_and_telemetry(db_session, test_worksp
     monkeypatch.setenv("DEPLOYMENT_PROFILE", "cloud")
     ws = test_workspace
     ws_id = ws.id
+    created_skill_id: int | None = None
     now = datetime.now(timezone.utc)
 
     statements: list[str] = []
@@ -447,6 +496,7 @@ async def test_n1_regression_gates_domains_and_telemetry(db_session, test_worksp
         skill = Skill(key=f"n1-sk-{uuid4().hex[:6]}", name="N1 Skill")
         db_session.add(skill)
         await db_session.flush()
+        created_skill_id = skill.id
         exam = Exam(
             workspace_id=ws.id,
             title="N1 Plan Exam",
@@ -610,6 +660,16 @@ async def test_n1_regression_gates_domains_and_telemetry(db_session, test_worksp
                     content_sha256=hashlib.sha256(b"# Notes\n").hexdigest(),
                 )
             )
+        # Distractor pack whose name matches `_` wildcard if LIKE escaping is missing
+        db_session.add(
+            AuthoredDocument(
+                workspace_id=ws.id,
+                path="packs/n1_packX0/notes.md",
+                content="# Distractor\n",
+                version=1,
+                content_sha256=hashlib.sha256(b"# Distractor\n").hexdigest(),
+            )
+        )
         for d_i in range(5):
             txt = f"# Profile {d_i}\n"
             db_session.add(
@@ -643,7 +703,18 @@ async def test_n1_regression_gates_domains_and_telemetry(db_session, test_worksp
         assert len(docs_out) == 5
         assert len(statements) == 1, f"list_profile_docs_res expected 1 SQL, got {len(statements)}"
 
-        # --- 5. ops diagnostics: TOAST defer + batched export_diagnostics_bundle ---
+        # SQL LIKE wildcard escape guards: `%` and `_` must never bypass prefix isolation
+        wildcard_docs = await authoring_plugin.list_profile_docs_res(
+            db_session, ctx, filters={"prefix": "%"}, limit=50
+        )
+        assert wildcard_docs == [], f"LIKE wildcard '%' leaked authored docs: {wildcard_docs}"
+        pack0_files = await authoring_plugin._load_existing_pack_files(
+            get_authored_store(db_session), ws.id, "n1_pack_0"
+        )
+        assert "packs/n1_packX0/notes.md" not in pack0_files
+        assert "packs/n1_pack_0/notes.md" in pack0_files
+
+        # --- 5. ops diagnostics: TOAST defer + same-session detail reload + batched export ---
         tag_model = f"n1-diag-model-{uuid4().hex[:8]}"
         diag_ids: list[int] = []
         for idx in range(6):
@@ -663,6 +734,8 @@ async def test_n1_regression_gates_domains_and_telemetry(db_session, test_worksp
             diag_ids.append(row.id)
         await db_session.commit()
 
+        # Expire identity map so list_diagnostics populates deferred-repro_payload ORM rows
+        db_session.expire_all()
         statements.clear()
         listed = await list_diagnostics(db_session, days=14, model=tag_model, limit=20)
         assert len(statements) == 2
@@ -673,6 +746,11 @@ async def test_n1_regression_gates_domains_and_telemetry(db_session, test_worksp
         assert by_id_has[diag_ids[0]] is True
         assert by_id_has[diag_ids[5]] is False
 
+        # Same AsyncSession: calling get_diagnostic_detail after deferred list_diagnostics must NOT raise MissingGreenlet
+        detail = await get_diagnostic_detail(db_session, diag_ids[0])
+        assert detail is not None and detail["repro_payload"] == {"error": "err-0"}
+
+        db_session.expire_all()
         statements.clear()
         await build_diagnostics_analytics(db_session, days=14, model=tag_model)
         assert len(statements) == 1
@@ -680,8 +758,9 @@ async def test_n1_regression_gates_domains_and_telemetry(db_session, test_worksp
             f"build_diagnostics_analytics must defer repro_payload: {statements[0]}"
         )
 
+        # Same AsyncSession after deferred build_diagnostics_analytics: export must reload repro_payload cleanly
         statements.clear()
-        _body, _mime, _fname = await export_diagnostics_bundle(
+        body_json, _mime, _fname = await export_diagnostics_bundle(
             db_session,
             ops_summary_data={"agent": {}, "quality": {}, "engine": {}},
             fmt="json",
@@ -689,11 +768,15 @@ async def test_n1_regression_gates_domains_and_telemetry(db_session, test_worksp
             model=tag_model,
         )
         assert len(statements) <= 6, f"export_diagnostics_bundle regressed to N+1: {len(statements)} SQL queries"
+        exported = json.loads(body_json)
+        assert len(exported.get("samples") or []) == 5
 
         # --- 6. _propose_teaching_change (3 prior completed submissions -> <= 4 SQL) ---
+        await db_session.refresh(goal)
+        goal_id = goal.id
         act = LearningActivity(
-            workspace_id=ws.id,
-            goal_id=goal.id,
+            workspace_id=ws_id,
+            goal_id=goal_id,
             kind="CONCEPT",
             title="N1 Activity",
             content_version=f"cv-{uuid4().hex[:8]}",
@@ -702,11 +785,11 @@ async def test_n1_regression_gates_domains_and_telemetry(db_session, test_worksp
         await db_session.flush()
         subs: list[LearningSubmission] = []
         for s_idx in range(4):
-            s_exam = Exam(workspace_id=ws.id, title=f"Sub Exam {s_idx}", kind="practice", status=Exam.STATUS_COMPLETED)
+            s_exam = Exam(workspace_id=ws_id, title=f"Sub Exam {s_idx}", kind="practice", status=Exam.STATUS_COMPLETED)
             db_session.add(s_exam)
             await db_session.flush()
             s_q = Question(
-                workspace_id=ws.id,
+                workspace_id=ws_id,
                 short_code=f"N1SQ-{uuid4().hex[:8]}",
                 title=f"Sub Q {s_idx}",
                 qtype="open",
@@ -719,7 +802,7 @@ async def test_n1_regression_gates_domains_and_telemetry(db_session, test_worksp
             await db_session.flush()
             s_run = ScoringRun(
                 exam_id=s_exam.id,
-                workspace_id=ws.id,
+                workspace_id=ws_id,
                 generation=1,
                 mode="PRACTICE",
                 status="COMPLETED",
@@ -741,8 +824,8 @@ async def test_n1_regression_gates_domains_and_telemetry(db_session, test_worksp
                 )
             )
             sub = LearningSubmission(
-                workspace_id=ws.id,
-                goal_id=goal.id,
+                workspace_id=ws_id,
+                goal_id=goal_id,
                 activity_id=act.id,
                 revision=s_idx + 1,
                 request_key=f"rk-{uuid4().hex[:8]}",
@@ -765,4 +848,13 @@ async def test_n1_regression_gates_domains_and_telemetry(db_session, test_worksp
         authoring_plugin.clear_authoring_overlays()
         await db_session.rollback()
         await db_session.execute(SystemDiagnostic.__table__.delete().where(SystemDiagnostic.workspace_id == ws_id))
+        if created_skill_id is not None:
+            await db_session.execute(LearningSubmission.__table__.delete().where(LearningSubmission.workspace_id == ws_id))
+            await db_session.execute(LearningActivity.__table__.delete().where(LearningActivity.workspace_id == ws_id))
+            await db_session.execute(LearningGoal.__table__.delete().where(LearningGoal.workspace_id == ws_id))
+            await db_session.execute(LearningTask.__table__.delete().where(LearningTask.workspace_id == ws_id))
+            await db_session.execute(Exam.__table__.delete().where(Exam.workspace_id == ws_id))
+            await db_session.execute(Evidence.__table__.delete().where(Evidence.workspace_id == ws_id))
+            await db_session.execute(Question.__table__.delete().where(Question.workspace_id == ws_id))
+            await db_session.execute(Skill.__table__.delete().where(Skill.id == created_skill_id))
         await db_session.commit()

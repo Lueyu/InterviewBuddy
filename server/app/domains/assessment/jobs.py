@@ -264,9 +264,12 @@ async def claim_step(session, owner, lease_seconds=45, at=None, *, only_run_id: 
         ScoringRun.status.in_(ACTIVE), jq.claimable_step_predicate(ScoringStep.status, ScoringStep.next_retry_at, ScoringStep.lease_expires_at, at=at))
     if only_run_id is not None:
         q = q.where(ScoringRun.id == only_run_id)
+    else:
+        q = q.where(ScoringRun.meta['ephemeral_local_byok'].astext.is_distinct_from('true'))
     if decision is not None and decision.saturated_workspaces:
         q = q.where(ScoringRun.workspace_id.notin_(decision.saturated_workspaces))
-    rows = (await session.execute(jq.skip_locked_candidates(q.order_by(ScoringRun.id, ScoringStep.order_no), ScoringStep))).all()
+    # Discover candidates unlocked & bounded, then lock in canonical Workspace -> Exam -> Run -> Step order.
+    rows = (await session.execute(q.order_by(ScoringRun.id, ScoringStep.order_no).limit(50))).all()
     for step_id, run_id in rows:
         run, exam = await lock_run(session, run_id, skip_locked=True)
         if not run or run.status not in ACTIVE or exam.active_scoring_run_id != run.id or \
@@ -284,7 +287,7 @@ async def claim_step(session, owner, lease_seconds=45, at=None, *, only_run_id: 
                 run.meta = {**run.meta, 'local_grading_owner': owner}
         if only_run_id is None and (run.meta or {}).get('ephemeral_local_byok'):
             continue
-        step = await session.scalar(select(ScoringStep).where(ScoringStep.id == step_id, ScoringStep.run_id == run.id).with_for_update(skip_locked=True).execution_options(populate_existing=True))
+        step = await session.scalar(jq.skip_locked_candidates(select(ScoringStep).where(ScoringStep.id == step_id, ScoringStep.run_id == run.id), ScoringStep).execution_options(populate_existing=True))
         if not step or step.status not in ('QUEUED', 'RETRY_WAIT', 'RUNNING') or (step.next_retry_at and step.next_retry_at > at): continue
         if step.status == 'RUNNING':
             # Heartbeats do not take the claim admission lock. Recheck after
@@ -320,8 +323,8 @@ async def owned(session, claim, at=None):
 
 
 async def heartbeat(session, claim, lease_seconds=45, at=None):
+    step, _run = await owned(session, claim, at=at)
     ts = at or now()
-    step, _run = await owned(session, claim, at=ts)
     if not step or not jq.renew_fenced_lease(step, owner=claim.owner, fencing_token=claim.fencing_token, lease_seconds=lease_seconds, at=ts):
         await session.commit(); return False
     await session.commit(); return True
@@ -329,8 +332,8 @@ async def heartbeat(session, claim, lease_seconds=45, at=None):
 
 async def release_step(session, claim, at=None):
     """Voluntarily release a claimed scoring step before external RPC dispatch on shutdown."""
+    step, _run = await owned(session, claim, at=at)
     ts = at or now()
-    step, _run = await owned(session, claim, at=ts)
     if not step or not jq.release_fenced_lease(step, owner=claim.owner, fencing_token=claim.fencing_token, at=ts):
         await session.commit(); return False
     await session.commit(); return True

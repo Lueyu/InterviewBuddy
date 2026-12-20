@@ -92,7 +92,14 @@ async def cancel_pending_feedback(session, goal, reason):
         ScoringRun.status.notin_(('COMPLETED','CANCELLED'))))).all()
     exam_ids = [run.exam_id for _sub, run in pairs if run.exam_id is not None]
     exams_by_id = (
-        {e.id: e for e in (await session.scalars(select(Exam).where(Exam.id.in_(exam_ids)))).all()}
+        {
+            e.id: e
+            for e in (
+                await session.scalars(
+                    select(Exam).where(Exam.id.in_(exam_ids), Exam.workspace_id == goal.workspace_id)
+                )
+            ).all()
+        }
         if exam_ids
         else {}
     )
@@ -136,7 +143,11 @@ async def _propose_teaching_change(session, goal, activity, submission):
     run_ids = [old.scoring_run_id for old in previous if old.scoring_run_id is not None]
     steps_by_run: dict[int, ScoringStep] = {}
     if run_ids:
-        for step in (await session.scalars(select(ScoringStep).where(ScoringStep.run_id.in_(run_ids)))).all():
+        for step in (
+            await session.scalars(
+                select(ScoringStep).where(ScoringStep.run_id.in_(run_ids)).order_by(ScoringStep.id)
+            )
+        ).all():
             steps_by_run.setdefault(step.run_id, step)
     repeated = False
     for old in previous:

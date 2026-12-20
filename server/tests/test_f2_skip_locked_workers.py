@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import async_sessionmaker
 from test_assessment_reliability import prepared as prepare_assessment
 from test_assessment_reliability import result_for as assessment_result_for
@@ -131,14 +131,31 @@ async def test_f2_concurrent_assessment_workers_skip_locked_zero_duplicates_and_
                 claimed_sequence.append((owner, claim.step_id))
                 active += 1
                 peak_active = max(peak_active, active)
+                decremented = False
                 try:
                     await asyncio.sleep(0.04)
                     async with factory() as hb_session:
+                        db_live = int(
+                            (
+                                await hb_session.scalar(
+                                    select(func.count()).where(
+                                        ScoringStep.status == "RUNNING",
+                                        ScoringStep.lease_expires_at.is_not(None),
+                                        ScoringStep.lease_expires_at > func.clock_timestamp(),
+                                    )
+                                )
+                            )
+                            or 0
+                        )
+                        assert db_live <= 4, f"DB live assessment leases exceeded cap 4: {db_live}"
                         assert await assessment_jobs.heartbeat(hb_session, claim, lease_seconds=30) is True
+                    active -= 1
+                    decremented = True
                     async with factory() as done_session:
                         assert await assessment_jobs.complete_step(done_session, claim, assessment_result_for(claim)) is True
                 finally:
-                    active -= 1
+                    if not decremented:
+                        active -= 1
 
         await asyncio.gather(*(worker_loop(i) for i in range(4)))
 
@@ -204,14 +221,31 @@ async def test_f2_concurrent_project_workers_respect_cap_and_zero_duplicates(
                 claimed_ids.append(claim.step_id)
                 active += 1
                 peak_active = max(peak_active, active)
+                decremented = False
                 try:
                     await asyncio.sleep(0.04)
                     async with factory() as hb_session:
+                        db_live = int(
+                            (
+                                await hb_session.scalar(
+                                    select(func.count()).where(
+                                        AnalysisStep.status == "RUNNING",
+                                        AnalysisStep.lease_expires_at.is_not(None),
+                                        AnalysisStep.lease_expires_at > func.clock_timestamp(),
+                                    )
+                                )
+                            )
+                            or 0
+                        )
+                        assert db_live <= max_concurrency, f"DB live leases {db_live} > cap {max_concurrency}"
                         assert await project_jobs.heartbeat(hb_session, claim, lease_seconds=30) is True
+                    active -= 1
+                    decremented = True
                     async with factory() as done_session:
                         assert await project_jobs.complete_step(done_session, claim, {"ok": claim.step_key}) is True
                 finally:
-                    active -= 1
+                    if not decremented:
+                        active -= 1
 
         await asyncio.gather(*(worker_loop(i) for i in range(4)))
 
@@ -277,13 +311,33 @@ async def test_f2_per_workspace_concurrency_cap_isolates_noisy_neighbor(db_sessi
                 ws_peak[claim.workspace_id] = max(ws_peak[claim.workspace_id], ws_active[claim.workspace_id])
                 total_active += 1
                 total_peak = max(total_peak, total_active)
+                decremented = False
                 try:
                     await asyncio.sleep(0.04)
+                    async with factory() as probe_session:
+                        db_ws_live = int(
+                            (
+                                await probe_session.scalar(
+                                    select(func.count()).where(
+                                        AnalysisStep.workspace_id == claim.workspace_id,
+                                        AnalysisStep.status == "RUNNING",
+                                        AnalysisStep.lease_expires_at.is_not(None),
+                                        AnalysisStep.lease_expires_at > func.clock_timestamp(),
+                                    )
+                                )
+                            )
+                            or 0
+                        )
+                        assert db_ws_live <= 1, f"Workspace {claim.workspace_id} exceeded DB cap 1: {db_ws_live}"
+                    ws_active[claim.workspace_id] -= 1
+                    total_active -= 1
+                    decremented = True
                     async with factory() as done_session:
                         assert await project_jobs.complete_step(done_session, claim, {"ws": claim.workspace_id}) is True
                 finally:
-                    ws_active[claim.workspace_id] -= 1
-                    total_active -= 1
+                    if not decremented:
+                        ws_active[claim.workspace_id] -= 1
+                        total_active -= 1
 
         await asyncio.gather(*(worker_loop(i) for i in range(4)))
         assert ws_peak[ws1_id] == 1

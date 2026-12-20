@@ -362,8 +362,9 @@ async def _managed_loopback_server(
             _abort_connection_transports(conn)
             if not conn.task.done():
                 conn.task.cancel()
-        if still_open:
-            await asyncio.gather(*(c.task for c in still_open), return_exceptions=True)
+        to_await = list({id(c.task): c.task for c in [*still_open, *tracked.values()]}.values())
+        if to_await:
+            await asyncio.gather(*to_await, return_exceptions=True)
         try:
             async with asyncio.timeout(shutdown_timeout_seconds):
                 await server.wait_closed()

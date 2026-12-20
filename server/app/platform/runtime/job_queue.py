@@ -29,7 +29,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
 
-ADMISSION_LOCK_NAMESPACE = 20261117
+# Dedicated advisory lock namespace for claim admission (strictly disjoint from
+# project_jobs.enqueue's per-project `(20261117, project.id)` lock namespace).
+ADMISSION_LOCK_NAMESPACE = 20261220
 POOL_KEY_LLM_WORKERS = 0
 POOL_KEY_PODCAST_WORKERS = 1
 

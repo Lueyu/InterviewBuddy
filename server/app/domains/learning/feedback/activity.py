@@ -219,14 +219,23 @@ async def ensure_goals_batch(session, ws, tasks, *, evidence_by_id=None, exam=No
             )
         ).all()
     }
-    ev_map = dict(evidence_by_id or {})
+    ev_map = {
+        ev_id: ev
+        for ev_id, ev in (evidence_by_id or {}).items()
+        if ev is not None and ev.workspace_id == ws.id
+    }
     missing_ev_ids = {t.source_evidence_id for t in tasks if t.source_evidence_id and t.source_evidence_id not in ev_map}
     if missing_ev_ids:
         for ev in (await session.scalars(select(Evidence).where(Evidence.id.in_(missing_ev_ids), Evidence.workspace_id == ws.id))).all():
             ev_map[ev.id] = ev
-    eq_map = dict(eq_by_id or {})
+    scoped_exam = exam if (exam is not None and exam.workspace_id == ws.id) else None
+    eq_map = (
+        {eq_id: eq for eq_id, eq in (eq_by_id or {}).items() if eq is not None and eq.exam_id == scoped_exam.id}
+        if scoped_exam is not None
+        else {}
+    )
     missing_eq_ids = {t.source_exam_question_id for t in tasks if t.source_exam_question_id and t.source_exam_question_id not in eq_map}
-    exams_by_eq_id = {eq_id: exam for eq_id in eq_map} if exam is not None else {}
+    exams_by_eq_id = {eq_id: scoped_exam for eq_id in eq_map} if scoped_exam is not None else {}
     if missing_eq_ids:
         for row_eq, row_exam in (await session.execute(select(ExamQuestion, Exam).join(Exam).where(
             ExamQuestion.id.in_(missing_eq_ids), Exam.workspace_id == ws.id))).all():

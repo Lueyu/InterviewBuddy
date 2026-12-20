@@ -85,13 +85,22 @@ async def enqueue(session, project, request_key, mode='full', target_sha=None, b
         AppSetting.key == HANDOFF_KEY).with_for_update(read=True))
     staging = bool(handoff and handoff.get('target_prompt') == prompt_bundle_version)
     await session.execute(text('SELECT pg_advisory_xact_lock(20261117, :id)'), {'id':project.id})
+    # Enforce canonical Project -> ProjectAnalysis -> AnalysisStep row-lock order with archive_project.
+    locked_project = await session.scalar(
+        select(Project)
+        .where(Project.id == project.id, Project.workspace_id == project.workspace_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if locked_project is None:
+        raise ValueError('项目已移除')
+    project = locked_project
     previous = await session.scalar(select(ProjectAnalysis).where(
         ProjectAnalysis.workspace_id==project.workspace_id, ProjectAnalysis.request_key==request_key))
     if previous:
         if previous.project_id != project.id:
             raise ValueError('请求标识已用于其他项目')
         return previous
-    await session.refresh(project)
     if project.archived_at:
         raise ValueError('项目已移除')
     open_statuses = ('WAITING_WORKER',) if staging else OPEN
@@ -175,7 +184,7 @@ async def claim_step(
         await session.commit()
         return None
     q = (
-        select(AnalysisStep, ProjectAnalysis)
+        select(AnalysisStep.id, AnalysisStep.run_id, AnalysisStep.requires)
         .join(ProjectAnalysis, AnalysisStep.run_id == ProjectAnalysis.id)
         .join(Project, Project.id == AnalysisStep.project_id)
         .where(
@@ -186,24 +195,43 @@ async def claim_step(
     )
     if decision.saturated_workspaces:
         q = q.where(AnalysisStep.workspace_id.notin_(decision.saturated_workspaces))
-    rows = (await session.execute(skip_locked_candidates(q.order_by(AnalysisStep.id), ProjectAnalysis, AnalysisStep))).all()
+    # Bounded unlocked candidate discovery; acquire ProjectAnalysis -> AnalysisStep SKIP LOCKED only for ready rows.
+    candidates = (await session.execute(q.order_by(AnalysisStep.id).limit(100))).all()
     blocked_events: list[tuple[int, int, int, str, str, str, str, str | None, int]] = []
     seen_config_blocked: set[int] = set()
     done_by_run: dict[int, set[str]] = {}
-    for step, run in rows:
+    for step_id, run_id, requires in candidates:
+        done = done_by_run.get(run_id)
+        if done is None:
+            done = set((await session.scalars(select(AnalysisStep.step_key).where(
+                AnalysisStep.run_id == run_id, AnalysisStep.status == 'SUCCEEDED'))).all())
+            done_by_run[run_id] = done
+        if not set(requires or ()).issubset(done):
+            continue
+        run = await session.scalar(
+            skip_locked_candidates(
+                select(ProjectAnalysis).where(ProjectAnalysis.id == run_id),
+                ProjectAnalysis,
+            ).execution_options(populate_existing=True)
+        )
+        if run is None:
+            continue
+        step = await session.scalar(
+            skip_locked_candidates(
+                select(AnalysisStep).where(AnalysisStep.id == step_id, AnalysisStep.run_id == run.id),
+                AnalysisStep,
+            ).execution_options(populate_existing=True)
+        )
+        if step is None:
+            continue
         if run.status == 'BLOCKED' and (run.result_meta or {}).get('error_category') == 'CONFIG_CHANGED' and run.id not in seen_config_blocked:
             seen_config_blocked.add(run.id)
             blocked_events.append((run.workspace_id, run.project_id, run.id, step.stage, step.step_key, 'CONFIG_CHANGED', run.error or '', (run.result_meta or {}).get('correlation_id'), step.retry_count))
         if run.status not in ACTIVE:
             continue
-        if step.next_retry_at and step.next_retry_at > now:
+        if step.status not in ('QUEUED', 'RETRY_WAIT', 'RUNNING'):
             continue
-        done = done_by_run.get(run.id)
-        if done is None:
-            done = set((await session.scalars(select(AnalysisStep.step_key).where(
-                AnalysisStep.run_id == run.id, AnalysisStep.status == 'SUCCEEDED'))).all())
-            done_by_run[run.id] = done
-        if not set(step.requires).issubset(done):
+        if step.next_retry_at and step.next_retry_at > now:
             continue
         if step.status == 'RUNNING':
             if not is_lease_expired(step.lease_expires_at, now):
@@ -216,6 +244,7 @@ async def claim_step(
                 step.error = '后台租约已过期，模型调用结果与费用未知；请检查后显式恢复。'
                 revoke_fenced_lease(step, status='BLOCKED', at=now, bump_fencing=True, clear_next_retry=True)
                 run.status = 'BLOCKED'; run.error = step.error; run.updated_at = now
+                await _revoke_sibling_running_steps(session, run.id, exclude_step_id=step.id, at=now)
                 blocked_events.append((run.workspace_id, run.project_id, run.id, step.stage, step.step_key, 'OUTCOME_UNKNOWN', step.error, (run.result_meta or {}).get('correlation_id'), step.retry_count))
                 continue
             if step.retry_count >= 3:
@@ -223,6 +252,7 @@ async def claim_step(
                 step.error = '本阶段连续丢失 Worker 租约；已停止自动接管，请检查 Worker 后恢复。'
                 revoke_fenced_lease(step, status='BLOCKED', at=now, bump_fencing=True, clear_next_retry=True)
                 run.status = 'BLOCKED'; run.error = step.error; run.updated_at = now
+                await _revoke_sibling_running_steps(session, run.id, exclude_step_id=step.id, at=now)
                 blocked_events.append((run.workspace_id, run.project_id, run.id, step.stage, step.step_key, 'WORKER_LOST', step.error, (run.result_meta or {}).get('correlation_id'), step.retry_count))
                 continue
         used = dict(run.usage or {})
@@ -230,6 +260,7 @@ async def claim_step(
         if step.uses_model and call_limit is not None and used.get('model_calls', 0) >= call_limit:
             run.status = 'PAUSED_BUDGET'; run.error = '已达到本次分析调用预算；已完成阶段保留。'
             run.updated_at = now
+            await _revoke_sibling_running_steps(session, run.id, exclude_step_id=step.id, at=now)
             blocked_events.append((run.workspace_id, run.project_id, run.id, step.stage, step.step_key, 'BUDGET_EXHAUSTED', run.error, (run.result_meta or {}).get('correlation_id'), step.retry_count))
             continue
         step.attempts = list(step.attempts or [])
@@ -254,6 +285,20 @@ async def claim_step(
         await _emit_project_failure_diagnostic(workspace_id=ws_id, project_id=proj_id, run_id=r_id, stage=stg, step_key=s_key, error_category=err_cat, message=msg, correlation_id=corr, retry_count=r_cnt)
     return None
 
+async def _revoke_sibling_running_steps(session, run_id: int, *, exclude_step_id: int, at) -> None:
+    """Release sibling RUNNING leases when a run transitions to BLOCKED/PAUSED_BUDGET (caller holds run FOR UPDATE)."""
+    siblings = (
+        await session.scalars(
+            select(AnalysisStep)
+            .where(AnalysisStep.run_id == run_id, AnalysisStep.id != exclude_step_id, AnalysisStep.status == 'RUNNING')
+            .order_by(AnalysisStep.id)
+            .with_for_update()
+        )
+    ).all()
+    for sib in siblings:
+        revoke_fenced_lease(sib, status='QUEUED', at=at, bump_fencing=True, clear_next_retry=True)
+
+
 async def _owned(session, claim, now):
     # Consistent run -> step row-level lock order (no global advisory lock on heartbeats/completions).
     run = await session.scalar(
@@ -268,16 +313,18 @@ async def _owned(session, claim, now):
         .with_for_update()
         .execution_options(populate_existing=True)
     )
-    now = now or utcnow()
+    checked_at = now or utcnow()
     if not run or run.status not in ACTIVE:
+        if run is not None and is_fenced_lease_owned(step, owner=claim.owner, fencing_token=claim.fencing_token, at=checked_at):
+            revoke_fenced_lease(step, status='QUEUED', at=checked_at, bump_fencing=True, clear_next_retry=True)
         return None, None
-    if not is_fenced_lease_owned(step, owner=claim.owner, fencing_token=claim.fencing_token, at=now):
+    if not is_fenced_lease_owned(step, owner=claim.owner, fencing_token=claim.fencing_token, at=checked_at):
         return None, None
     return step, run
 
 async def heartbeat(session, claim, lease_seconds=45, now=None):
+    step, _run = await _owned(session, claim, now)
     ts = now or utcnow()
-    step, _run = await _owned(session, claim, ts)
     if not step or not renew_fenced_lease(step, owner=claim.owner, fencing_token=claim.fencing_token, lease_seconds=lease_seconds, at=ts):
         await session.commit()
         return False
@@ -288,8 +335,8 @@ async def heartbeat(session, claim, lease_seconds=45, now=None):
 
 async def release_step(session, claim, now=None):
     """Voluntarily release a claimed analysis step before external RPC dispatch on shutdown."""
+    step, run = await _owned(session, claim, now)
     ts = now or utcnow()
-    step, run = await _owned(session, claim, ts)
     if not step or not release_fenced_lease(step, owner=claim.owner, fencing_token=claim.fencing_token, at=ts):
         await session.commit()
         return False
@@ -301,8 +348,8 @@ async def release_step(session, claim, now=None):
     return True
 
 async def complete_step(session, claim, artifact, usage=None, request_meta=None, now=None):
+    step, run = await _owned(session, claim, now)
     ts = now or utcnow()
-    step, run = await _owned(session, claim, ts)
     if not step:
         await session.commit()
         return False
@@ -370,6 +417,7 @@ async def fail_step(session,claim,category,message,retry_after=None,request_id=N
     else:
         run.status = 'PAUSED_BUDGET' if category in ('BUDGET_EXHAUSTED', 'DAILY_BUDGET_EXHAUSTED') else 'BLOCKED'
         clear_fenced_lease(step, status='BLOCKED', at=now)
+        await _revoke_sibling_running_steps(session, run.id, exclude_step_id=step.id, at=now)
     run.error = step.error; run.updated_at = now
     retry_cnt = step.retry_count
     err_text = step.error

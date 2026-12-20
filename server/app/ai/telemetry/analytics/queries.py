@@ -129,7 +129,7 @@ async def get_diagnostic_detail(
     session: AsyncSession, diag_id: int, *, include_eval: bool = False
 ) -> dict[str, Any] | None:
     """Return full 4-layer redacted diagnostic snapshot + deterministic attribution + 14d similar count."""
-    row = await session.get(SystemDiagnostic, diag_id)
+    row = await session.get(SystemDiagnostic, diag_id, populate_existing=True)
     if row is None or (not include_eval and getattr(row, "is_eval", False)):
         return None
 
@@ -161,7 +161,12 @@ async def get_diagnostic_details_batch(
     if not include_eval:
         filters.append(SystemDiagnostic.is_eval.is_(False))
     rows_by_id = {
-        r.id: r for r in (await session.scalars(select(SystemDiagnostic).where(*filters))).all()
+        r.id: r
+        for r in (
+            await session.scalars(
+                select(SystemDiagnostic).where(*filters).execution_options(populate_existing=True)
+            )
+        ).all()
     }
     ordered_rows = [rows_by_id[i] for i in ordered_ids if i in rows_by_id]
     if not ordered_rows:
