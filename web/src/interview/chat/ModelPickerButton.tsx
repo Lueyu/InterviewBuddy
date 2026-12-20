@@ -374,6 +374,15 @@ export function ModelPickerButton({
         <ChevronDown size={12} className="cp-model-picker-caret" aria-hidden="true" />
       </button>
 
+      {open && mobile && (
+        <div
+          className="cp-model-picker-backdrop"
+          data-testid="composer-model-picker-backdrop"
+          aria-hidden="true"
+          onClick={() => setOpen(false)}
+        />
+      )}
+
       {open && (
         <div
           className="cp-model-picker-menu"

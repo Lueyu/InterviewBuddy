@@ -1110,8 +1110,8 @@ export default function Composer({
                 : activeSkills.length
                   ? label("补充要求，或直接发送…", "Add details or tap send…")
                   : effectiveRepoScan
-                    ? label("输入或点语音…", "Type or speak…")
-                    : label("输入案例或点语音…", "Type case or speak…")
+                    ? label("输入问题、粘贴 JD，或点右侧语音…", "Ask a question, paste a JD, or tap mic…")
+                    : label("输入案例、粘贴 JD，或点右侧语音…", "Share a case, paste a JD, or tap mic…")
               : undefined) ||
             (mockMode?.active
               ? label(
