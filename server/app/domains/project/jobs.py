@@ -199,8 +199,11 @@ async def claim_step(
     candidates = (await session.execute(q.order_by(AnalysisStep.id).limit(100))).all()
     blocked_events: list[tuple[int, int, int, str, str, str, str, str | None, int]] = []
     seen_config_blocked: set[int] = set()
+    blocked_run_ids: set[int] = set()
     done_by_run: dict[int, set[str]] = {}
     for step_id, run_id, requires in candidates:
+        if run_id in blocked_run_ids:
+            continue
         done = done_by_run.get(run_id)
         if done is None:
             done = set((await session.scalars(select(AnalysisStep.step_key).where(
@@ -244,7 +247,9 @@ async def claim_step(
                 step.error = '后台租约已过期，模型调用结果与费用未知；请检查后显式恢复。'
                 revoke_fenced_lease(step, status='BLOCKED', at=now, bump_fencing=True, clear_next_retry=True)
                 run.status = 'BLOCKED'; run.error = step.error; run.updated_at = now
+                blocked_run_ids.add(run.id)
                 await _revoke_sibling_running_steps(session, run.id, exclude_step_id=step.id, at=now)
+                await session.flush()
                 blocked_events.append((run.workspace_id, run.project_id, run.id, step.stage, step.step_key, 'OUTCOME_UNKNOWN', step.error, (run.result_meta or {}).get('correlation_id'), step.retry_count))
                 continue
             if step.retry_count >= 3:
@@ -252,7 +257,9 @@ async def claim_step(
                 step.error = '本阶段连续丢失 Worker 租约；已停止自动接管，请检查 Worker 后恢复。'
                 revoke_fenced_lease(step, status='BLOCKED', at=now, bump_fencing=True, clear_next_retry=True)
                 run.status = 'BLOCKED'; run.error = step.error; run.updated_at = now
+                blocked_run_ids.add(run.id)
                 await _revoke_sibling_running_steps(session, run.id, exclude_step_id=step.id, at=now)
+                await session.flush()
                 blocked_events.append((run.workspace_id, run.project_id, run.id, step.stage, step.step_key, 'WORKER_LOST', step.error, (run.result_meta or {}).get('correlation_id'), step.retry_count))
                 continue
         used = dict(run.usage or {})
@@ -260,7 +267,9 @@ async def claim_step(
         if step.uses_model and call_limit is not None and used.get('model_calls', 0) >= call_limit:
             run.status = 'PAUSED_BUDGET'; run.error = '已达到本次分析调用预算；已完成阶段保留。'
             run.updated_at = now
+            blocked_run_ids.add(run.id)
             await _revoke_sibling_running_steps(session, run.id, exclude_step_id=step.id, at=now)
+            await session.flush()
             blocked_events.append((run.workspace_id, run.project_id, run.id, step.stage, step.step_key, 'BUDGET_EXHAUSTED', run.error, (run.result_meta or {}).get('correlation_id'), step.retry_count))
             continue
         step.attempts = list(step.attempts or [])

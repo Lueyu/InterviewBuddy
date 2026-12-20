@@ -298,7 +298,7 @@ async def claim_step(session, owner, lease_seconds=45, at=None, *, only_run_id: 
                 'at': at.isoformat(), 'reason': 'lease_expired; provider billing may have occurred'}]
             if step.retry_count >= 3:
                 step.error_category = 'WORKER_LOST'; step.error = '本题连续失去后台任务，已停止自动接管'
-                jq.revoke_fenced_lease(step, status='FAILED', at=at, bump_fencing=True, clear_next_retry=True); continue
+                jq.revoke_fenced_lease(step, status='FAILED', at=at, bump_fencing=True, clear_next_retry=True); await session.flush(); continue
         fencing_token = jq.grant_fenced_lease(step, owner=owner, lease_seconds=lease_seconds, at=at)
         run.status = 'RUNNING'; run.updated_at = at
         run_meta = run.meta or {}
