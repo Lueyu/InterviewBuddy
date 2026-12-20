@@ -22,6 +22,7 @@ import { VernierSlider } from "../kit/PrecisionControls";
 import { HardwareToggle, LiquidSegmented, TactileButton } from "../kit/TactileControls";
 import { triggerTactile } from "../kit/tactileFeedback";
 import { DiagramCanvas, type DiagramAskNodePayload } from "./DiagramCanvas";
+import { VisualCanvasViewport } from "./VisualCanvasViewport";
 import type {
   AnalogyCardBlock,
   CodeBlock,
@@ -903,6 +904,7 @@ function MetricChartView({
                 viewBox="0 0 460 156"
                 width={460}
                 height={156}
+                style={{ width: "100%", maxWidth: 520, height: "auto" }}
               >
                 {minVal < 0 ? (
                   <line x1={32} y1={zeroY} x2={428} y2={zeroY} className="cp-tb-line-zero" />
@@ -1415,7 +1417,15 @@ function FormulaBreakdownView({ block, copy }: { block: FormulaBreakdownBlock; c
 /* 11. Deterministic Collapsible SVG Mindmap                                  */
 /* -------------------------------------------------------------------------- */
 
-function MindmapView({ block, copy }: { block: MindmapBlock; copy: CopyFn }) {
+function MindmapView({
+  block,
+  copy,
+  english = false,
+}: {
+  block: MindmapBlock;
+  copy: CopyFn;
+  english?: boolean;
+}) {
   const [collapsed, setCollapsed] = useState<Record<number, boolean>>({});
   const [selected, setSelected] = useState<{ label: string; detail: string }>({
     label: block.root.label,
@@ -1448,122 +1458,167 @@ function MindmapView({ block, copy }: { block: MindmapBlock; copy: CopyFn }) {
   }, [block.branches, collapsed]);
 
   const rootY = rows.totalHeight / 2;
-  const width = 660;
+  const width = 740;
+  const allCollapsed =
+    block.branches.length > 0 && block.branches.every((_, idx) => Boolean(collapsed[idx]));
 
-  return (
-    <div className="cp-tb-mindmap">
-      <div className="cp-tb-svg-scroll">
-        <svg
-          className="cp-tb-svg"
-          role="img"
-          aria-label={block.title}
-          viewBox={`0 0 ${width} ${rows.totalHeight}`}
-          width={width}
-          height={rows.totalHeight}
-        >
-          {rows.items.map(({ bIdx, branch, yCenter, leaves }) => (
-            <g key={`mm-b-${bIdx}`}>
+  const toggleAllBranches = () => {
+    triggerTactile("tick");
+    if (allCollapsed) {
+      setCollapsed({});
+    } else {
+      const next: Record<number, boolean> = {};
+      block.branches.forEach((_, idx) => {
+        next[idx] = true;
+      });
+      setCollapsed(next);
+    }
+  };
+
+  const renderSvg = (scaleFactor: number) => {
+    const scaledW = Math.round(width * scaleFactor);
+    const scaledH = Math.round(rows.totalHeight * scaleFactor);
+    return (
+      <svg
+        className="cp-tb-svg"
+        role="img"
+        aria-label={block.title}
+        viewBox={`0 0 ${width} ${rows.totalHeight}`}
+        width={scaledW}
+        height={scaledH}
+      >
+        {rows.items.map(({ bIdx, branch, yCenter, leaves }) => (
+          <g key={`mm-b-${bIdx}`}>
+            <path
+              className={`cp-tb-mm-edge cp-tb-mm-tone-${branch.tone ?? "accent"}`}
+              d={`M 164 ${rootY} C 202 ${rootY}, 202 ${yCenter}, 240 ${yCenter}`}
+            />
+            {leaves.map((leaf, lIdx) => (
               <path
+                key={`mm-le-${lIdx}`}
                 className={`cp-tb-mm-edge cp-tb-mm-tone-${branch.tone ?? "accent"}`}
-                d={`M 148 ${rootY} C 186 ${rootY}, 186 ${yCenter}, 224 ${yCenter}`}
+                d={`M 412 ${yCenter} C 442 ${yCenter}, 442 ${leaf.y}, 470 ${leaf.y}`}
               />
-              {leaves.map((leaf, lIdx) => (
-                <path
-                  key={`mm-le-${lIdx}`}
-                  className={`cp-tb-mm-edge cp-tb-mm-tone-${branch.tone ?? "accent"}`}
-                  d={`M 372 ${yCenter} C 400 ${yCenter}, 400 ${leaf.y}, 426 ${leaf.y}`}
-                />
-              ))}
-              <g
-                role="button"
-                tabIndex={0}
-                className={`cp-tb-mm-branch cp-tb-mm-tone-${branch.tone ?? "accent"}`}
-                aria-expanded={!collapsed[bIdx]}
-                onClick={() => {
+            ))}
+            <g
+              role="button"
+              tabIndex={0}
+              className={`cp-tb-mm-branch cp-tb-mm-tone-${branch.tone ?? "accent"}`}
+              aria-expanded={!collapsed[bIdx]}
+              onClick={() => {
+                triggerTactile("tick");
+                setCollapsed((prev) => ({ ...prev, [bIdx]: !prev[bIdx] }));
+                setSelected({ label: branch.label, detail: branch.detail || block.summary });
+              }}
+              onKeyDown={(ev: KeyboardEvent<SVGGElement>) => {
+                if (ev.key === "Enter" || ev.key === " ") {
+                  ev.preventDefault();
                   triggerTactile("tick");
                   setCollapsed((prev) => ({ ...prev, [bIdx]: !prev[bIdx] }));
                   setSelected({ label: branch.label, detail: branch.detail || block.summary });
+                }
+              }}
+            >
+              <title>{branch.label}</title>
+              <rect x={240} y={yCenter - 16} width={172} height={32} rx={10} />
+              <text x={326} y={yCenter + 4.5} textAnchor="middle">
+                {collapsed[bIdx] ? "▸ " : "▾ "}
+                {branch.label.length > 14 ? branch.label.slice(0, 13) + "…" : branch.label}
+              </text>
+            </g>
+            {leaves.map((leaf, lIdx) => (
+              <g
+                key={`mm-l-${lIdx}`}
+                role="button"
+                tabIndex={0}
+                className={`cp-tb-mm-leaf${selected.label === leaf.label ? " is-selected" : ""}`}
+                onClick={() => {
+                  triggerTactile("tick");
+                  setSelected({ label: leaf.label, detail: leaf.detail });
                 }}
                 onKeyDown={(ev: KeyboardEvent<SVGGElement>) => {
                   if (ev.key === "Enter" || ev.key === " ") {
                     ev.preventDefault();
                     triggerTactile("tick");
-                    setCollapsed((prev) => ({ ...prev, [bIdx]: !prev[bIdx] }));
-                    setSelected({ label: branch.label, detail: branch.detail || block.summary });
+                    setSelected({ label: leaf.label, detail: leaf.detail });
                   }
                 }}
               >
-                <rect x={224} y={yCenter - 16} width={148} height={32} rx={10} />
-                <text x={298} y={yCenter + 4.5} textAnchor="middle">
-                  {collapsed[bIdx] ? "▸ " : "▾ "}
-                  {branch.label.length > 12 ? branch.label.slice(0, 11) + "…" : branch.label}
+                <title>{leaf.label}</title>
+                <rect x={470} y={leaf.y - 14} width={254} height={28} rx={7} />
+                <text x={482} y={leaf.y + 4}>
+                  {leaf.label.length > 24 ? leaf.label.slice(0, 23) + "…" : leaf.label}
                 </text>
               </g>
-              {leaves.map((leaf, lIdx) => (
-                <g
-                  key={`mm-l-${lIdx}`}
-                  role="button"
-                  tabIndex={0}
-                  className={`cp-tb-mm-leaf${selected.label === leaf.label ? " is-selected" : ""}`}
-                  onClick={() => {
-                    triggerTactile("tick");
-                    setSelected({ label: leaf.label, detail: leaf.detail });
-                  }}
-                  onKeyDown={(ev: KeyboardEvent<SVGGElement>) => {
-                    if (ev.key === "Enter" || ev.key === " ") {
-                      ev.preventDefault();
-                      triggerTactile("tick");
-                      setSelected({ label: leaf.label, detail: leaf.detail });
-                    }
-                  }}
-                >
-                  <rect x={426} y={leaf.y - 14} width={218} height={28} rx={7} />
-                  <text x={438} y={leaf.y + 4}>
-                    {leaf.label.length > 22 ? leaf.label.slice(0, 21) + "…" : leaf.label}
-                  </text>
-                </g>
-              ))}
-            </g>
-          ))}
-
-          <g
-            role="button"
-            tabIndex={0}
-            className="cp-tb-mm-root"
-            onClick={() => {
-              triggerTactile("tick");
-              setSelected({ label: block.root.label, detail: block.root.detail || block.summary });
-            }}
-            onKeyDown={(ev: KeyboardEvent<SVGGElement>) => {
-              if (ev.key === "Enter" || ev.key === " ") {
-                ev.preventDefault();
-                triggerTactile("tick");
-                setSelected({
-                  label: block.root.label,
-                  detail: block.root.detail || block.summary,
-                });
-              }
-            }}
-          >
-            <rect x={12} y={rootY - 20} width={136} height={40} rx={12} />
-            <text x={80} y={rootY + 5} textAnchor="middle">
-              {block.root.label.length > 12
-                ? block.root.label.slice(0, 11) + "…"
-                : block.root.label}
-            </text>
+            ))}
           </g>
-        </svg>
-      </div>
-      <div className="cp-tb-inspector" aria-live="polite">
-        <span className="cp-tb-inspector-tag">{selected.label}</span>
-        <span>
-          {selected.detail ||
-            copy(
-              "点击分支可折叠/展开，点击节点查看说明。",
-              "Click branches to fold/expand, or click nodes for details.",
-            )}
-        </span>
-      </div>
+        ))}
+
+        <g
+          role="button"
+          tabIndex={0}
+          className="cp-tb-mm-root"
+          onClick={() => {
+            triggerTactile("tick");
+            setSelected({ label: block.root.label, detail: block.root.detail || block.summary });
+          }}
+          onKeyDown={(ev: KeyboardEvent<SVGGElement>) => {
+            if (ev.key === "Enter" || ev.key === " ") {
+              ev.preventDefault();
+              triggerTactile("tick");
+              setSelected({
+                label: block.root.label,
+                detail: block.root.detail || block.summary,
+              });
+            }
+          }}
+        >
+          <title>{block.root.label}</title>
+          <rect x={12} y={rootY - 20} width={152} height={40} rx={12} />
+          <text x={88} y={rootY + 5} textAnchor="middle">
+            {block.root.label.length > 14 ? block.root.label.slice(0, 13) + "…" : block.root.label}
+          </text>
+        </g>
+      </svg>
+    );
+  };
+
+  return (
+    <div className="cp-tb-mindmap">
+      <VisualCanvasViewport
+        title={block.title}
+        badge={copy("概念导图", "Mindmap")}
+        contentWidth={width}
+        contentHeight={rows.totalHeight}
+        testId="mindmap-canvas"
+        fullscreenBtnTestId="mindmap-fullscreen-btn"
+        english={english}
+        toolbarActions={
+          block.branches.length > 1 ? (
+            <button
+              type="button"
+              className="cp-tb-dagre-btn"
+              data-testid="mindmap-toggle-all-btn"
+              onClick={toggleAllBranches}
+            >
+              {allCollapsed ? copy("全部展开", "Expand all") : copy("全部收起", "Collapse all")}
+            </button>
+          ) : null
+        }
+        renderContent={({ isFullscreen, inlineScale }) => renderSvg(isFullscreen ? 1 : inlineScale)}
+        renderFooter={() => (
+          <div className="cp-tb-inspector cp-vp-mm-inspector" aria-live="polite">
+            <span className="cp-tb-inspector-tag">{selected.label}</span>
+            <span>
+              {selected.detail ||
+                copy(
+                  "点击分支可折叠/展开，点击节点查看说明。",
+                  "Click branches to fold/expand, or click nodes for details.",
+                )}
+            </span>
+          </div>
+        )}
+      />
     </div>
   );
 }
@@ -1616,7 +1671,7 @@ export function TeachingBlockBody({
     case "formula_breakdown":
       return <FormulaBreakdownView key={resetKey} block={block} copy={copy} />;
     case "mindmap":
-      return <MindmapView key={resetKey} block={block} copy={copy} />;
+      return <MindmapView key={resetKey} block={block} copy={copy} english={english} />;
     case "coach_retake_card":
       return <CoachRetakeCard key={resetKey} block={block} sessionId={sessionId} />;
     case "jd_battleground_card":

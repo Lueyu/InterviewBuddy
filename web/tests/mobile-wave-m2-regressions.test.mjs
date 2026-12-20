@@ -201,6 +201,7 @@ test("M2 static CSS invariants: topbar <=430px, StudyPane compact header, Mermai
     onboardingCss,
     interviewCss,
     mermaidTsx,
+    viewportTsx,
     studySplitTsx,
     tourTsx,
   ] = await Promise.all([
@@ -216,6 +217,7 @@ test("M2 static CSS invariants: topbar <=430px, StudyPane compact header, Mermai
     readFile(SRC("interview/onboarding/onboarding.css"), "utf8"),
     readFile(SRC("interview/interview.css"), "utf8"),
     readFile(SRC("interview/study-pane/MermaidCanvas.tsx"), "utf8"),
+    readFile(SRC("interview/teaching/VisualCanvasViewport.tsx"), "utf8"),
     readFile(SRC("interview/study-pane/StudySplitPane.tsx"), "utf8"),
     readFile(SRC("interview/onboarding/SpotlightTour.tsx"), "utf8"),
   ]);
@@ -232,7 +234,8 @@ test("M2 static CSS invariants: topbar <=430px, StudyPane compact header, Mermai
 
   assert.match(studyPane, /\.cp-ac-line[\s\S]{0,120}width: max-content/, "AnnotatedCodeBlock highlight lines span full scroll width");
   assert.match(studyPane, /\.cp-study-icon-btn span[\s\S]{0,40}display: none/, "StudySplitPane head compresses to 2 rows on mobile");
-  assert.match(mermaidTsx, /transformOrigin:\s*"top left"/, "Mermaid zoom anchors top-left to prevent left-edge clipping");
+  assert.match(mermaidTsx, /<VisualCanvasViewport\b/, "MermaidCanvas delegates scaling & fullscreen to unified VisualCanvasViewport");
+  assert.match(viewportTsx, /transformOrigin:\s*"top left"/, "Unified viewport zoom anchors top-left to prevent left-edge clipping");
   assert.match(studySplitTsx, /pointerdown/, "StudySplitPane switcher uses pointerdown for touch dismissal");
   assert.match(teaching, /\.cp-tb-dagre-dialog[\s\S]{0,140}100dvh/, "Dagre/Mermaid fullscreen dialog uses 100dvh");
 

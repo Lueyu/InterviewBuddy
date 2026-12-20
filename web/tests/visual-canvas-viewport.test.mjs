@@ -1,0 +1,266 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import React from "react";
+import { act, create } from "react-test-renderer";
+import {
+  computeCenteredTransform,
+  computeFitTransform,
+  computeInlineFitScale,
+  parseSvgIntrinsicSize,
+  zoomAroundPoint,
+} from "../src/interview/teaching/viewportMath.ts";
+import { DiagramCanvas } from "../src/interview/teaching/DiagramCanvas.tsx";
+import { TeachingBlockBody } from "../src/interview/teaching/TeachingRenderers.tsx";
+
+const h = React.createElement;
+
+test("viewportMath: inline fit shrinks wide diagrams to container width and never enlarges narrow ones", () => {
+  assert.equal(computeInlineFitScale(1400, 700), 0.5);
+  assert.equal(computeInlineFitScale(480, 700), 1);
+  assert.equal(computeInlineFitScale(1400, null), 1);
+  assert.equal(computeInlineFitScale(5000, 400), 0.2);
+});
+
+test("viewportMath: fullscreen fit centers content cleanly and zoomAroundPoint preserves anchor point", () => {
+  const fit = computeFitTransform(1600, 400, 1280, 720);
+  // Available width 1200 / 1600 = 0.75
+  assert.equal(fit.scale, 0.75);
+  assert.equal(fit.tx, (1280 - 1600 * 0.75) / 2);
+  assert.equal(fit.ty, (720 - 400 * 0.75) / 2);
+
+  // Small diagram scales up gently capped at 1.35
+  const smallFit = computeFitTransform(400, 200, 1440, 900);
+  assert.equal(smallFit.scale, 1.35);
+
+  // Cursor-anchored zoom keeps exact world point under cursor stationary
+  const anchorX = 430;
+  const anchorY = 260;
+  const worldBeforeX = (anchorX - fit.tx) / fit.scale;
+  const worldBeforeY = (anchorY - fit.ty) / fit.scale;
+  const zoomed = zoomAroundPoint(fit, 1.8, anchorX, anchorY);
+  const worldAfterX = (anchorX - zoomed.tx) / zoomed.scale;
+  const worldAfterY = (anchorY - zoomed.ty) / zoomed.scale;
+  assert.ok(Math.abs(worldAfterX - worldBeforeX) < 1e-9);
+  assert.ok(Math.abs(worldAfterY - worldBeforeY) < 1e-9);
+
+  // Centered 1:1 reset
+  const actual = computeCenteredTransform(1000, 400, 1200, 800, 1);
+  assert.deepEqual(actual, { scale: 1, tx: 100, ty: 200 });
+});
+
+test("viewportMath: parseSvgIntrinsicSize reads viewBox first and ignores percentage widths", () => {
+  assert.deepEqual(
+    parseSvgIntrinsicSize(`<svg width="100%" viewBox="0 0 1240.4 380.2" xmlns="http://www.w3.org/2000/svg"></svg>`),
+    { width: 1241, height: 381 },
+  );
+  assert.deepEqual(
+    parseSvgIntrinsicSize(`<svg width="820px" height="290px"></svg>`),
+    { width: 820, height: 290 },
+  );
+  assert.equal(parseSvgIntrinsicSize(`<svg width="100%" height="auto"></svg>`), null);
+});
+
+test("DiagramCanvas auto-fits wide LR flowchart inline, supports LR/TB toggle, and opens interactive fullscreen lightbox", () => {
+  const wideBlock = {
+    id: "flow-wide",
+    type: "diagram",
+    layout: "wide",
+    basis: "teaching",
+    kind: "flow",
+    direction: "LR",
+    title: "Multi-Stage Agent Pipeline",
+    summary: "Wide 6-stage horizontal flow",
+    nodes: ["User Query", "Intent Router", "Hybrid Recall", "RRF Fusion", "Reranker", "Answer Grounding"],
+    edges: [
+      [0, 1, "classify"],
+      [1, 2, "dispatch"],
+      [2, 3, "k=60"],
+      [3, 4, "top-20"],
+      [4, 5, "top-6"],
+    ],
+    node_details: [
+      { role: "client", detail: "Natural language question" },
+      { role: "decision", detail: "Deterministic intent routing" },
+      { role: "db", detail: "BM25 + pgvector HNSW" },
+      { role: "service", detail: "Reciprocal rank fusion" },
+      { role: "llm", detail: "Cross-encoder reranking" },
+      { role: "service", detail: "Citation verification" },
+    ],
+  };
+
+  let asked = null;
+  let dialogShowCalls = 0;
+  let dialogCloseCalls = 0;
+  let view;
+  act(() => {
+    view = create(
+      h(DiagramCanvas, {
+        block: wideBlock,
+        selected: 2,
+        onSelect: () => {},
+        onAskNode: (payload) => {
+          asked = payload;
+        },
+      }),
+      {
+        createNodeMock: (el) => {
+          if (el.props.className === "cp-tb-svg-scroll") return { clientWidth: 560 };
+          if (el.type === "dialog") {
+            return {
+              open: false,
+              showModal() {
+                this.open = true;
+                dialogShowCalls += 1;
+              },
+              close() {
+                this.open = false;
+                dialogCloseCalls += 1;
+              },
+            };
+          }
+          if (el.props["data-testid"] === "viewport-fullscreen-stage") {
+            return {
+              clientWidth: 1360,
+              clientHeight: 740,
+              addEventListener() {},
+              removeEventListener() {},
+              getBoundingClientRect: () => ({ left: 0, top: 0, width: 1360, height: 740 }),
+            };
+          }
+          return null;
+        },
+      },
+    );
+  });
+
+  try {
+    // 1. Inline SVG auto-fits into 560px container with zero horizontal overflow
+    const inlineSvg = view.root.findByProps({ className: "cp-tb-svg" });
+    assert.ok(inlineSvg.props.width <= 560, `Expected inline SVG width <= 560, got ${inlineSvg.props.width}`);
+    const inlineFitBtn = view.root.findByProps({ "data-testid": "viewport-inline-fit-btn" });
+    assert.match(inlineFitBtn.children.join(""), /%$/);
+
+    // 2. Direction toggle flips LR -> TB and changes badge
+    const dirBtn = view.root.findByProps({ "data-testid": "diagram-direction-btn" });
+    assert.equal(dirBtn.children.join(""), "切换竖排");
+    act(() => {
+      dirBtn.props.onClick();
+    });
+    assert.equal(
+      view.root.findByProps({ "data-testid": "diagram-direction-btn" }).children.join(""),
+      "切换横排",
+    );
+
+    // 3. Open fullscreen lightbox -> renders world transform + floating zoom controls
+    const fsBtn = view.root.findByProps({ "data-testid": "diagram-fullscreen-btn" });
+    act(() => {
+      fsBtn.props.onClick();
+    });
+    assert.equal(dialogShowCalls, 1);
+    const world = view.root.findByProps({ "data-testid": "viewport-world" });
+    assert.match(world.props.style.transform, /^translate3d\(/);
+    assert.equal(world.props.style.transformOrigin, "top left");
+
+    // 4. Zoom in and reset to 1:1 inside fullscreen
+    const zoomInBtn = view.root.findByProps({ "data-testid": "viewport-zoom-in-btn" });
+    const reset100Btn = view.root.findByProps({ "data-testid": "viewport-reset-100-btn" });
+    const readout = () => view.root.findByProps({ "data-testid": "viewport-zoom-readout" }).children.join("");
+    act(() => {
+      reset100Btn.props.onClick();
+    });
+    assert.equal(readout(), "100%");
+    act(() => {
+      zoomInBtn.props.onClick();
+    });
+    assert.equal(readout(), "125%");
+
+    // 5. Clicking "Ask AI about node" from fullscreen closes lightbox and fires callback
+    const askBtns = view.root.findAllByProps({ "data-testid": "diagram-ask-node-btn" });
+    assert.equal(askBtns.length, 2, "Ask node CTA available in both inline and fullscreen footer");
+    act(() => {
+      askBtns[1].props.onClick();
+    });
+    assert.equal(dialogCloseCalls, 1);
+    assert.equal(asked?.nodeLabel, "Hybrid Recall");
+  } finally {
+    act(() => view.unmount());
+  }
+});
+
+test("MindmapView fits narrow container inline, supports collapse-all toggle, and opens unified fullscreen lightbox", () => {
+  const mmBlock = {
+    id: "mm-1",
+    type: "mindmap",
+    layout: "wide",
+    title: "Agent 系统核心能力",
+    summary: "总览导图",
+    root: { label: "Agent 系统", detail: "根节点" },
+    branches: [
+      {
+        label: "工具编排",
+        tone: "accent",
+        children: [{ label: "常量工具集", detail: "保 KV Prefix Cache" }],
+      },
+      {
+        label: "容错机制",
+        tone: "pass",
+        children: [{ label: "外层预算兜底", detail: "墙钟与 Token 预算" }],
+      },
+    ],
+  };
+
+  let view;
+  act(() => {
+    view = create(h(TeachingBlockBody, { block: mmBlock, sources: [] }), {
+      createNodeMock: (el) => {
+        if (el.props.className === "cp-tb-svg-scroll") return { clientWidth: 420 };
+        if (el.type === "dialog") {
+          return { open: false, showModal() { this.open = true; }, close() { this.open = false; } };
+        }
+        if (el.props["data-testid"] === "viewport-fullscreen-stage") {
+          return {
+            clientWidth: 1280,
+            clientHeight: 720,
+            addEventListener() {},
+            removeEventListener() {},
+            getBoundingClientRect: () => ({ left: 0, top: 0, width: 1280, height: 720 }),
+          };
+        }
+        return null;
+      },
+    });
+  });
+
+  try {
+    const svg = view.root.findByProps({ className: "cp-tb-svg" });
+    assert.ok(svg.props.width <= 420, `Mindmap should auto-fit <= 420px, got ${svg.props.width}`);
+
+    const toggleAllBtn = view.root.findByProps({ "data-testid": "mindmap-toggle-all-btn" });
+    assert.equal(toggleAllBtn.children.join(""), "全部收起");
+    act(() => {
+      toggleAllBtn.props.onClick();
+    });
+    assert.equal(
+      view.root.findByProps({ "data-testid": "mindmap-toggle-all-btn" }).children.join(""),
+      "全部展开",
+    );
+
+    const fsBtn = view.root.findByProps({ "data-testid": "mindmap-fullscreen-btn" });
+    act(() => {
+      fsBtn.props.onClick();
+    });
+    const world = view.root.findByProps({ "data-testid": "viewport-world" });
+    assert.ok(world);
+  } finally {
+    act(() => view.unmount());
+  }
+});
+
+test("teaching.css visual viewport contract: 100vw x 100dvh fullscreen, dark dot-grid, zero undefined --cp-accent", async () => {
+  const css = await readFile(new URL("../src/interview/teaching/teaching.css", import.meta.url), "utf8");
+  assert.match(css, /\.cp-tb-dagre-dialog\s*\{[\s\S]{0,140}100dvh/);
+  assert.match(css, /\.cp-vp-stage\s*\{[\s\S]*touch-action:\s*none/);
+  assert.match(css, /\[data-interview-theme="dark"\]\s+\.cp-vp-stage/);
+  assert.doesNotMatch(css, /var\(--cp-accent\)/);
+});

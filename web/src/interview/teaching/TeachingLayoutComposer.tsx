@@ -91,6 +91,8 @@ function TeachingCard({
   }, [zoom]);
 
   const sectionNum = String(slotIndex + 1).padStart(2, "0");
+  const hasBuiltInViewport =
+    block.type === "mindmap" || (block.type === "diagram" && block.kind !== "layered_architecture");
 
   return (
     <section
@@ -110,18 +112,20 @@ function TeachingCard({
           </span>
           <h4 className="cp-tb-card-title">{block.title}</h4>
         </div>
-        <button
-          ref={zoomTrigger}
-          type="button"
-          className="cp-tb-zoom-btn"
-          aria-label={copy(`放大查看：${block.title}`, `Expand: ${block.title}`)}
-          onClick={() => {
-            triggerTactile("tick");
-            setZoom(true);
-          }}
-        >
-          {copy("放大", "Expand")}
-        </button>
+        {!hasBuiltInViewport ? (
+          <button
+            ref={zoomTrigger}
+            type="button"
+            className="cp-tb-zoom-btn"
+            aria-label={copy(`放大查看：${block.title}`, `Expand: ${block.title}`)}
+            onClick={() => {
+              triggerTactile("tick");
+              setZoom(true);
+            }}
+          >
+            {copy("放大", "Expand")}
+          </button>
+        ) : null}
       </header>
 
       <div className="cp-tb-card-body">

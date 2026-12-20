@@ -1,6 +1,7 @@
-import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { triggerTactile } from "../kit/tactileFeedback";
 import { computeCausalPath, computeDiagramLayout } from "./diagramLayout";
+import { VisualCanvasViewport } from "./VisualCanvasViewport";
 import type { DiagramBlock, DiagramNodeRole } from "./teachingTypes";
 
 export interface DiagramAskNodePayload {
@@ -83,30 +84,39 @@ export function DiagramCanvas({
   const copy = (zh: string, en: string) => (english ? en : zh);
   const markerId = "arr-" + useId().replace(/:/g, "");
   const activeMarkerId = markerId + "-active";
-  const scrollRef = useRef<HTMLDivElement>(null);
-  const dialogRef = useRef<HTMLDialogElement>(null);
 
   const [available, setAvailable] = useState(680);
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
-  const [zoom, setZoom] = useState(1);
   const [playbackStep, setPlaybackStep] = useState<number | null>(null);
   const [fullscreen, setFullscreen] = useState(false);
+  const [directionOverride, setDirectionOverride] = useState<"LR" | "TB" | null>(null);
 
-  useLayoutEffect(() => {
-    const box = scrollRef.current;
-    if (!box) return;
-    const measure = () => setAvailable(Math.max(260, box.clientWidth - 8));
-    measure();
-    if (typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(measure);
-    observer.observe(box);
-    return () => observer.disconnect();
-  }, []);
+  const effectiveBlock = useMemo<DiagramBlock>(() => {
+    if (block.kind === "sequence") return block;
+    if (directionOverride) return { ...block, direction: directionOverride };
+    if (available < 500 && block.nodes.length >= 4 && block.direction === "LR") {
+      return { ...block, direction: "TB" };
+    }
+    return block;
+  }, [block, directionOverride, available]);
 
-  const layout = useMemo(() => computeDiagramLayout(block, fullscreen ? 1040 : available), [block, available, fullscreen]);
+  const layoutWidthBudget = fullscreen
+    ? Math.max(
+        available,
+        typeof window !== "undefined"
+          ? Math.min(1040, Math.max(320, window.innerWidth - 48))
+          : 1040,
+      )
+    : available;
+
+  const layout = useMemo(
+    () => computeDiagramLayout(effectiveBlock, layoutWidthBudget),
+    [effectiveBlock, layoutWidthBudget],
+  );
 
   const totalSteps = Math.max(1, layout.stepOrder.length);
-  const focusIdx = playbackStep !== null ? (layout.stepOrder[playbackStep] ?? selected) : (hoveredIdx ?? selected);
+  const focusIdx =
+    playbackStep !== null ? (layout.stepOrder[playbackStep] ?? selected) : (hoveredIdx ?? selected);
   const causal = useMemo(() => computeCausalPath(block.edges, focusIdx), [block.edges, focusIdx]);
   const hasFocus = focusIdx >= 0 && block.edges.length > 0;
 
@@ -123,14 +133,9 @@ export function DiagramCanvas({
     });
   };
 
-  const openFullscreen = () => {
-    setFullscreen(true);
-    dialogRef.current?.showModal?.();
-  };
-
-  const closeFullscreen = () => {
-    setFullscreen(false);
-    dialogRef.current?.close?.();
+  const toggleDirection = () => {
+    triggerTactile("tick");
+    setDirectionOverride(layout.direction === "LR" ? "TB" : "LR");
   };
 
   const renderSvg = (scaleFactor: number) => {
@@ -289,115 +294,106 @@ export function DiagramCanvas({
     );
   };
 
-  return (
-    <div className="cp-tb-dagre-shell" data-testid="sota-diagram-canvas">
-      <div className="cp-tb-dagre-toolbar">
-        <div className="cp-tb-dagre-meta">
-          <span className="cp-tb-dagre-tag">
-            {layout.isSequence
-              ? copy("时序交互", "Sequence")
-              : `${copy("分层拓扑", "DAG Topology")} · ${layout.direction}`}
-          </span>
-          {playbackStep !== null ? (
-            <span className="cp-tb-dagre-step-pill cp-tabular">
-              {copy(`步进 ${playbackStep + 1}/${totalSteps}`, `Step ${playbackStep + 1}/${totalSteps}`)}
-            </span>
-          ) : null}
-        </div>
-        <div className="cp-tb-dagre-actions">
-          <button
-            type="button"
-            className="cp-tb-dagre-btn is-primary"
-            data-testid="diagram-step-btn"
-            onClick={stepPlayback}
-          >
-            {playbackStep === null
-              ? copy("▶ 逐步推演", "▶ Step through")
-              : copy(`下一步 (${playbackStep + 1}/${totalSteps})`, `Next (${playbackStep + 1}/${totalSteps})`)}
-          </button>
-          {playbackStep !== null ? (
-            <button
-              type="button"
-              className="cp-tb-dagre-btn"
-              onClick={() => setPlaybackStep(null)}
-            >
-              {copy("重置", "Reset")}
-            </button>
-          ) : null}
-          <div className="cp-tb-dagre-zoom" role="group" aria-label={copy("缩放控制", "Zoom controls")}>
-            <button
-              type="button"
-              className="cp-tb-dagre-btn"
-              onClick={() => setZoom((z) => Math.max(0.65, Number((z - 0.15).toFixed(2))))}
-              aria-label={copy("缩小", "Zoom out")}
-            >
-              −
-            </button>
-            <button
-              type="button"
-              className="cp-tb-dagre-btn cp-tabular"
-              onClick={() => setZoom(1)}
-              title={copy("重置缩放", "Reset zoom")}
-            >
-              {Math.round(zoom * 100)}%
-            </button>
-            <button
-              type="button"
-              className="cp-tb-dagre-btn"
-              onClick={() => setZoom((z) => Math.min(1.6, Number((z + 0.15).toFixed(2))))}
-              aria-label={copy("放大", "Zoom in")}
-            >
-              +
-            </button>
-          </div>
-          <button
-            type="button"
-            className="cp-tb-dagre-btn"
-            data-testid="diagram-fullscreen-btn"
-            onClick={openFullscreen}
-          >
-            {copy("全屏", "Expand")}
-          </button>
-        </div>
-      </div>
+  const badge = layout.isSequence
+    ? copy("时序交互", "Sequence")
+    : `${copy("分层拓扑", "DAG Topology")} · ${layout.direction === "LR" ? copy("横排", "LR") : copy("竖排", "TB")}`;
 
-      <div className="cp-tb-svg-scroll" ref={scrollRef}>
-        {renderSvg(zoom)}
-      </div>
+  const toolbarMeta =
+    playbackStep !== null ? (
+      <span className="cp-tb-dagre-step-pill cp-tabular">
+        {copy(`步进 ${playbackStep + 1}/${totalSteps}`, `Step ${playbackStep + 1}/${totalSteps}`)}
+      </span>
+    ) : null;
 
-      {onAskNode && activeNodeLabel ? (
-        <div className="cp-tb-dagre-ask-bar">
-          <span className="cp-tb-dagre-ask-hint">
-            {activeNodeDetail?.detail || activeNodeDetail?.subtitle || activeNodeLabel}
-          </span>
-          <button
-            type="button"
-            className="cp-tb-dagre-ask-btn"
-            data-testid="diagram-ask-node-btn"
-            onClick={() =>
-              onAskNode({
-                title: block.title,
-                nodeIndex: focusIdx,
-                nodeLabel: activeNodeLabel,
-                detail: activeNodeDetail?.detail,
-                codeRef: activeNodeDetail?.code_ref,
-              })
-            }
-          >
-            {copy("问 AI 这节点 →", "Ask AI about node →")}
-          </button>
-        </div>
+  const toolbarActions = (
+    <>
+      <button
+        type="button"
+        className="cp-tb-dagre-btn is-primary"
+        data-testid="diagram-step-btn"
+        onClick={stepPlayback}
+      >
+        {playbackStep === null
+          ? copy("▶ 逐步推演", "▶ Step through")
+          : copy(
+              `下一步 (${playbackStep + 1}/${totalSteps})`,
+              `Next (${playbackStep + 1}/${totalSteps})`,
+            )}
+      </button>
+      {playbackStep !== null ? (
+        <button type="button" className="cp-tb-dagre-btn" onClick={() => setPlaybackStep(null)}>
+          {copy("重置", "Reset")}
+        </button>
       ) : null}
+      {!layout.isSequence ? (
+        <button
+          type="button"
+          className="cp-tb-dagre-btn"
+          data-testid="diagram-direction-btn"
+          onClick={toggleDirection}
+          title={copy("切换流程图横排/竖排方向", "Toggle horizontal / vertical flow")}
+        >
+          {layout.direction === "LR"
+            ? copy("切换竖排", "Vertical")
+            : copy("切换横排", "Horizontal")}
+        </button>
+      ) : null}
+    </>
+  );
 
-      <dialog ref={dialogRef} className="cp-tb-dagre-dialog" onCancel={closeFullscreen}>
-        <div className="cp-tb-dagre-dialog-head">
-          <strong>{block.title}</strong>
-          <button type="button" className="cp-tb-dagre-btn" onClick={closeFullscreen}>
-            {copy("关闭", "Close")}
-          </button>
-        </div>
-        <div className="cp-tb-dagre-dialog-body">{fullscreen ? renderSvg(1.15) : null}</div>
-      </dialog>
-    </div>
+  return (
+    <VisualCanvasViewport
+      title={block.title}
+      badge={badge}
+      contentWidth={layout.width}
+      contentHeight={layout.height}
+      onInlineWidthChange={setAvailable}
+      onFullscreenChange={setFullscreen}
+      toolbarMeta={toolbarMeta}
+      toolbarActions={toolbarActions}
+      testId="sota-diagram-canvas"
+      fullscreenBtnTestId="diagram-fullscreen-btn"
+      english={english}
+      renderContent={({ isFullscreen, inlineScale }) => renderSvg(isFullscreen ? 1 : inlineScale)}
+      renderFooter={({ isFullscreen, closeFullscreen }) => {
+        if (!activeNodeLabel) return null;
+        if (!onAskNode && !isFullscreen) return null;
+        return (
+          <div className="cp-tb-dagre-ask-bar">
+            <span className="cp-tb-dagre-ask-hint">
+              {isFullscreen ? (
+                <>
+                  <strong className="cp-vp-foot-node">{activeNodeLabel}</strong>
+                  {activeNodeDetail?.detail || activeNodeDetail?.subtitle
+                    ? ` · ${activeNodeDetail?.detail || activeNodeDetail?.subtitle}`
+                    : ""}
+                </>
+              ) : (
+                activeNodeDetail?.detail || activeNodeDetail?.subtitle || activeNodeLabel
+              )}
+            </span>
+            {onAskNode ? (
+              <button
+                type="button"
+                className="cp-tb-dagre-ask-btn"
+                data-testid="diagram-ask-node-btn"
+                onClick={() => {
+                  if (isFullscreen) closeFullscreen();
+                  onAskNode({
+                    title: block.title,
+                    nodeIndex: focusIdx,
+                    nodeLabel: activeNodeLabel,
+                    detail: activeNodeDetail?.detail,
+                    codeRef: activeNodeDetail?.code_ref,
+                  });
+                }}
+              >
+                {copy("问 AI 这节点 →", "Ask AI about node →")}
+              </button>
+            ) : null}
+          </div>
+        );
+      }}
+    />
   );
 }
