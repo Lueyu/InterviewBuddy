@@ -707,7 +707,7 @@
   color: var(--cp-text-secondary);
 }
 
-/* Mermaid Editorial Shell */
+/* Mermaid Editorial Shell (uses unified VisualCanvasViewport) */
 .interview-app .cp-mmd-shell,
 .interview-app .cp-mmd-fallback {
   border: 1px solid var(--cp-border-subtle);
@@ -716,21 +716,15 @@
   overflow: hidden;
 }
 
-.interview-app .cp-mmd-stage {
-  padding: 14px;
-  overflow: auto;
-  text-align: left;
-  -webkit-overflow-scrolling: touch;
-}
-
 .interview-app .cp-mmd-svg-wrap {
-  display: inline-block;
-  min-width: 100%;
+  display: block;
 }
 
 .interview-app .cp-mmd-svg-wrap svg {
-  max-width: 100%;
-  height: auto;
+  width: 100%;
+  height: 100%;
+  max-width: none !important;
+  display: block;
 }
 
 .interview-app .cp-mmd-loading {
@@ -1323,13 +1317,6 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-  }
-  .interview-app .cp-mmd-stage {
-    padding: 10px 8px;
-  }
-  .interview-app .cp-mmd-svg-wrap svg {
-    min-width: 420px;
-    max-width: none;
   }
   .interview-app .cp-study-reader-scroll {
     padding: 16px 14px 36px;

@@ -1,5 +1,7 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { sanitizeMermaidSvg } from "../../lib/sanitizeReviewAnswer";
+import { VisualCanvasViewport } from "../teaching/VisualCanvasViewport";
+import { parseSvgIntrinsicSize } from "../teaching/viewportMath";
 
 interface MermaidCanvasProps {
   code: string;
@@ -14,12 +16,12 @@ function isDarkTheme(): boolean {
 export function MermaidCanvas({ code, english = false }: MermaidCanvasProps) {
   const copy = (zh: string, en: string) => (english ? en : zh);
   const uid = "mmd-" + useId().replace(/:/g, "");
-  const dialogRef = useRef<HTMLDialogElement>(null);
+  const probeRef = useRef<HTMLDivElement>(null);
   const [svgHtml, setSvgHtml] = useState<string>("");
   const [errorMsg, setErrorMsg] = useState<string>("");
-  const [zoom, setZoom] = useState(1);
-  const [fullscreen, setFullscreen] = useState(false);
+  const [measuredDims, setMeasuredDims] = useState<{ width: number; height: number } | null>(null);
   const [dark, setDark] = useState<boolean>(isDarkTheme);
+  const [fullscreen, setFullscreen] = useState(false);
 
   useEffect(() => {
     if (typeof MutationObserver === "undefined") return;
@@ -75,6 +77,7 @@ export function MermaidCanvas({ code, english = false }: MermaidCanvasProps) {
         if (!cancelled) {
           setSvgHtml(sanitizeMermaidSvg(svg));
           setErrorMsg("");
+          setMeasuredDims(null);
         }
       } catch (err) {
         if (!cancelled) {
@@ -89,14 +92,32 @@ export function MermaidCanvas({ code, english = false }: MermaidCanvasProps) {
     };
   }, [code, dark, uid]);
 
-  const openFull = () => {
-    setFullscreen(true);
-    dialogRef.current?.showModal?.();
-  };
-  const closeFull = () => {
-    setFullscreen(false);
-    dialogRef.current?.close?.();
-  };
+  const parsedDims = useMemo(() => parseSvgIntrinsicSize(svgHtml), [svgHtml]);
+
+  useLayoutEffect(() => {
+    if (!svgHtml || !probeRef.current) return;
+    const svgEl = probeRef.current.querySelector("svg");
+    if (!svgEl) return;
+    const vb = svgEl.viewBox?.baseVal;
+    if (vb && vb.width > 0 && vb.height > 0) {
+      const next = { width: Math.ceil(vb.width), height: Math.ceil(vb.height) };
+      setMeasuredDims((prev) =>
+        prev && prev.width === next.width && prev.height === next.height ? prev : next,
+      );
+      return;
+    }
+    try {
+      const bbox = svgEl.getBBox?.();
+      if (bbox && bbox.width > 0 && bbox.height > 0) {
+        const next = { width: Math.ceil(bbox.width + 24), height: Math.ceil(bbox.height + 24) };
+        setMeasuredDims((prev) =>
+          prev && prev.width === next.width && prev.height === next.height ? prev : next,
+        );
+      }
+    } catch {
+      // Ignore getBBox errors on detached SVG nodes
+    }
+  }, [svgHtml]);
 
   if (errorMsg) {
     return (
@@ -111,78 +132,45 @@ export function MermaidCanvas({ code, english = false }: MermaidCanvasProps) {
     );
   }
 
-  return (
-    <div className="cp-mmd-shell" data-testid="mermaid-canvas">
-      <div className="cp-tb-dagre-toolbar">
-        <span className="cp-tb-dagre-tag">Mermaid · Editorial</span>
-        <div className="cp-tb-dagre-actions">
-          <div className="cp-tb-dagre-zoom">
-            <button type="button" className="cp-tb-dagre-btn" onClick={() => setZoom((z) => Math.max(0.65, Number((z - 0.15).toFixed(2))))}>
-              −
-            </button>
-            <button type="button" className="cp-tb-dagre-btn cp-tabular" onClick={() => setZoom(1)}>
-              {Math.round(zoom * 100)}%
-            </button>
-            <button type="button" className="cp-tb-dagre-btn" onClick={() => setZoom((z) => Math.min(1.6, Number((z + 0.15).toFixed(2))))}>
-              +
-            </button>
-          </div>
-          <button type="button" className="cp-tb-dagre-btn" onClick={openFull}>
-            {copy("全屏", "Expand")}
-          </button>
+  if (!svgHtml) {
+    return (
+      <div className="cp-mmd-shell" data-testid="mermaid-canvas">
+        <div className="cp-tb-dagre-toolbar">
+          <span className="cp-tb-dagre-tag">Mermaid · Editorial</span>
         </div>
+        <p className="cp-mmd-loading" style={{ padding: "0 14px" }}>
+          {copy("正在渲染图表…", "Rendering diagram…")}
+        </p>
       </div>
-      <div className="cp-mmd-stage">
-        {svgHtml ? (
+    );
+  }
+
+  const dims = measuredDims ?? parsedDims ?? { width: 680, height: 320 };
+
+  return (
+    <VisualCanvasViewport
+      title={copy("图表全屏查看", "Diagram Fullscreen")}
+      badge="Mermaid · Editorial"
+      contentWidth={dims.width}
+      contentHeight={dims.height}
+      scaleMode="css-transform"
+      shellClassName="cp-mmd-shell"
+      testId="mermaid-canvas"
+      fullscreenBtnTestId="mermaid-fullscreen-btn"
+      onFullscreenChange={setFullscreen}
+      english={english}
+      renderContent={({ isFullscreen }) =>
+        !isFullscreen && fullscreen ? (
+          <div style={{ width: dims.width, height: dims.height }} aria-hidden="true" />
+        ) : (
           <div
+            ref={isFullscreen ? undefined : probeRef}
             className="cp-mmd-svg-wrap"
-            style={{ transform: `scale(${zoom})`, transformOrigin: "top left" }}
+            style={{ width: dims.width, height: dims.height }}
             dangerouslySetInnerHTML={{ __html: svgHtml }}
           />
-        ) : (
-          <p className="cp-mmd-loading">{copy("正在渲染图表…", "Rendering diagram…")}</p>
-        )}
-      </div>
-      <dialog ref={dialogRef} className="cp-tb-dagre-dialog" onCancel={closeFull}>
-        <div className="cp-tb-dagre-dialog-head">
-          <strong>{copy("图表全屏查看", "Diagram Fullscreen")}</strong>
-          <div className="cp-tb-dagre-actions">
-            <div className="cp-tb-dagre-zoom">
-              <button
-                type="button"
-                className="cp-tb-dagre-btn"
-                aria-label={copy("缩小图表", "Zoom out")}
-                onClick={() => setZoom((z) => Math.max(0.65, Number((z - 0.15).toFixed(2))))}
-              >
-                −
-              </button>
-              <button type="button" className="cp-tb-dagre-btn cp-tabular" onClick={() => setZoom(1)}>
-                {Math.round(zoom * 100)}%
-              </button>
-              <button
-                type="button"
-                className="cp-tb-dagre-btn"
-                aria-label={copy("放大图表", "Zoom in")}
-                onClick={() => setZoom((z) => Math.min(2.0, Number((z + 0.15).toFixed(2))))}
-              >
-                +
-              </button>
-            </div>
-            <button type="button" className="cp-tb-dagre-btn" onClick={closeFull}>
-              {copy("关闭", "Close")}
-            </button>
-          </div>
-        </div>
-        <div className="cp-tb-dagre-dialog-body">
-          {fullscreen && svgHtml ? (
-            <div
-              className="cp-mmd-svg-wrap"
-              style={{ transform: `scale(${zoom})`, transformOrigin: "top left" }}
-              dangerouslySetInnerHTML={{ __html: svgHtml }}
-            />
-          ) : null}
-        </div>
-      </dialog>
-    </div>
+        )
+      }
+    />
   );
 }
