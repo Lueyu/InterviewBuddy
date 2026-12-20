@@ -4,6 +4,7 @@ import { setLocale } from "../../i18n";
 import { Icon } from "../kit/Icon";
 import { MobileBottomSheet } from "../mobile/MobileBottomSheet";
 import { MobileFullscreenAction } from "../mobile/MobileFullscreenAction";
+import { useTaskCenter } from "../tasks/TaskCenterContext";
 
 interface MobileMoreSheetProps {
   open: boolean;
@@ -34,6 +35,7 @@ export function MobileMoreSheet({
   setPreference,
   label,
 }: MobileMoreSheetProps) {
+  const { activeCount, unreadErrorCount, openDrawer: openTaskCenter } = useTaskCenter();
   return (
     <MobileBottomSheet
       open={open}
@@ -61,6 +63,35 @@ export function MobileMoreSheet({
           </button>
 
           <MobileFullscreenAction onClose={onClose} />
+
+          <button
+            type="button"
+            className="cp-m-more-row"
+            data-testid="mobile-more-tasks"
+            onClick={() => {
+              onClose();
+              openTaskCenter(
+                unreadErrorCount > 0 && activeCount === 0
+                  ? "errors"
+                  : activeCount > 0
+                    ? "active"
+                    : "all",
+              );
+            }}
+          >
+            <span className="cp-m-more-row-left">
+              <Icon name="layers" size={17} />
+              <span>{label("任务与消息中心", "Task & message center")}</span>
+            </span>
+            <span className="cp-m-more-row-right">
+              {activeCount > 0 ? (
+                <span className="cp-m-more-tag">{label(`${activeCount} 进行中`, `${activeCount} active`)}</span>
+              ) : unreadErrorCount > 0 ? (
+                <span className="cp-m-more-tag">{label(`${unreadErrorCount} 报错`, `${unreadErrorCount} err`)}</span>
+              ) : null}
+              <Icon name="chevron-right" size={15} />
+            </span>
+          </button>
 
           <button
             type="button"
