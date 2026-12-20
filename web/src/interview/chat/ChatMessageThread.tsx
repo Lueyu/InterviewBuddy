@@ -657,12 +657,13 @@ export function ChatMessageThread({
                     {" · "}
                     {label("查看当轮 Prompt ↗", "View turn Prompt ↗")}
                   </button>
-                ) : (
+                ) : modelName || durationLabel ? (
                   <span className="ia-minimal-reply-meta cp-tabular">
-                    {modelName || roleTitle}
-                    {durationLabel ? ` · ${durationLabel}` : ""}
+                    {modelName}
+                    {modelName && durationLabel ? " · " : ""}
+                    {durationLabel}
                   </span>
-                )}
+                ) : null}
               </footer>
             )}
             {manualRetakeMsgId === message.id && (

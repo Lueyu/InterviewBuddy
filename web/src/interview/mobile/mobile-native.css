@@ -677,6 +677,13 @@
     }
   }
 
+  /* Calm empty chat topbar: hide redundant New Chat icon when already on an empty chat,
+     and hide Task Center icon when there are 0 active tasks and 0 unread errors (reachable via More sheet). */
+  .interview-app .ia-main:has(.ib-v32-airy-empty-hero) .cp-m-topbar-new-chat,
+  .interview-app .ia-task-center-trigger:not(.has-active):not(.has-errors):not(:has(.ia-tc-badge)) {
+    display: none;
+  }
+
   @media (max-width: 359px) {
     .interview-app .ia-topbar .ib-v5-edge-capsule.is-online {
       width: 44px;
@@ -755,7 +762,7 @@
     gap: 4px;
     padding: 3px var(--cp-page-right) calc(3px + env(safe-area-inset-bottom, 0px)) var(--cp-page-left);
     background-color: var(--bg-canvas, var(--cp-bg-surface));
-    border-top: 1px solid var(--cp-border-default);
+    border-top: 1px solid var(--cp-border-subtle);
     transition: transform 180ms var(--cp-ease-out), opacity 160ms ease;
   }
 
@@ -780,9 +787,14 @@
 
   .interview-app .ia-mobile-nav a.active {
     color: var(--cp-text-primary);
-    background: var(--bg-surface, var(--cp-bg-elevated));
-    border-color: var(--cp-border-default);
+    background: var(--cp-bg-subtle);
+    border-color: transparent;
     font-weight: 500;
+  }
+
+  .interview-app[data-interview-theme="dark"] .ia-mobile-nav a.active {
+    background: rgba(255, 255, 255, 0.06);
+    border-color: transparent;
   }
 
   .interview-app .ib-v33-mob-nav-label {
@@ -1077,7 +1089,7 @@
   .interview-app .ia-chat-scroll.is-minimal-empty > .ia-chat-content {
     width: 100%;
     margin-block: auto;
-    padding-block: 16px 10px;
+    padding-block: 12px clamp(28px, 6dvh, 48px);
     flex-shrink: 0;
     padding-inline: var(--cp-page-left) var(--cp-page-right);
   }
@@ -1086,7 +1098,7 @@
     width: 100%;
     min-width: 0;
     padding: 0;
-    gap: clamp(8px, 2.3dvh, 19px);
+    gap: clamp(8px, 2.1dvh, 16px);
   }
 
   .interview-app .ia-chat .ib-v32-empty-greeting {
@@ -1110,12 +1122,15 @@
     justify-content: center;
     flex-wrap: wrap;
     gap: 0 8px;
-    margin-top: -10px;
+    margin-top: 2px;
     max-width: 100%;
   }
 
   .interview-app .ia-chat .ib-v33-mob-hero-pills button,
   .interview-app .ia-chat .ib-v32-airy-empty-hero > button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     padding: 0;
     min-height: 44px;
     border: 0;
@@ -1129,10 +1144,21 @@
 
   .interview-app .ia-chat .ib-v33-mob-hero-pills button > span {
     display: block;
-    padding: 7px clamp(9px, 3.6vw, 14px);
-    border: 1px solid var(--cp-border-default);
+    padding: 6px clamp(11px, 3.4vw, 14px);
+    border: 1px solid var(--cp-border-subtle);
     border-radius: 999px;
     background: var(--bg-surface);
+    box-shadow: 0 1px 2px rgba(24, 24, 27, 0.03);
+    transition: border-color 140ms ease, background-color 140ms ease, transform 120ms ease;
+  }
+
+  .interview-app[data-interview-theme="dark"] .ia-chat .ib-v33-mob-hero-pills button > span {
+    border-color: var(--cp-border-default);
+    box-shadow: none;
+  }
+
+  .interview-app .ia-chat .ib-v33-mob-hero-pills button:active > span {
+    transform: scale(0.98);
   }
 
   .interview-app .ia-chat .ib-v33-mob-hero-pills button:is(:focus-visible, :active) > span {
@@ -1147,20 +1173,45 @@
     font-weight: 600;
   }
 
+  .interview-app .ia-session-header {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+  }
+
   .interview-app .ia-session-header h1 {
-    font-size: var(--cp-page-title-size);
-    line-height: 1.35;
-    overflow-wrap: anywhere;
+    margin: 0;
+    font-size: 14.5px;
+    line-height: 1.3;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .interview-app .ia-chat .ia-session-header .ib-v33-mob-hero-pills {
-    gap: 0 clamp(4px, 1.6vw, 10px);
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    gap: 6px;
     margin: 0;
     justify-content: flex-start;
   }
 
+  .interview-app .ia-chat .ia-session-header .ib-v33-mob-hero-pills::-webkit-scrollbar {
+    display: none;
+  }
+
+  .interview-app .ia-chat .ia-session-header .ib-v33-mob-hero-pills button {
+    flex-shrink: 0;
+  }
+
   .interview-app .ia-chat .ia-session-header .ib-v33-mob-hero-pills button > span {
-    padding-inline: clamp(6px, 5vw - 10px, 14px);
+    padding: 5px 11px;
+    font-size: 12px;
+    line-height: 16px;
+    border-color: var(--cp-border-subtle);
+    color: var(--cp-text-secondary);
+    box-shadow: none;
   }
 
   .interview-app .ia-chat .ib-v32-airy-empty-hero > button {
@@ -1308,10 +1359,16 @@
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
     background: var(--bg-surface, var(--cp-bg-elevated));
+    border: 1px solid var(--cp-border-default);
     border-radius: 18px;
     padding: 6px 8px 6px 10px;
     gap: 3px;
     box-shadow: var(--cp-shadow-ceramic);
+  }
+
+  .interview-app.interview-app .ia-chat-composer-box:focus-within {
+    border-color: var(--cp-border-active, var(--cp-accent-border));
+    box-shadow: 0 0 0 2px var(--cp-accent-tint);
   }
 
   .interview-app.interview-app .ia-chat .ia-chat-composer .ia-chat-composer-box textarea.ia-composer-input {
@@ -1546,7 +1603,7 @@
     flex-wrap: nowrap;
     align-items: center;
     justify-content: space-between;
-    gap: 6px;
+    gap: 4px;
     width: 100%;
     max-width: 100%;
     min-width: 0;
@@ -1557,7 +1614,7 @@
   .interview-app.interview-app .ia-composer-minimal-right {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 2px;
     flex-wrap: nowrap;
     min-width: 0;
   }
@@ -1577,12 +1634,16 @@
   }
 
   .interview-app.interview-app .ia-chat button.ia-composer-toolbar-pill {
-    width: 44px;
+    width: 36px;
     height: 44px;
-    min-width: 44px;
+    min-width: 36px;
     min-height: 44px;
     padding: 0;
+    border: 0;
     border-radius: 9999px;
+    background: transparent;
+    box-shadow: none;
+    color: var(--cp-text-secondary);
     flex-shrink: 0;
     justify-content: center;
   }
@@ -1598,7 +1659,7 @@
 
   .interview-app.interview-app .cp-model-picker-wrap {
     min-width: 0;
-    max-width: 148px;
+    max-width: 132px;
     flex: 0 1 auto;
   }
 
@@ -1607,14 +1668,20 @@
   }
 
   .interview-app.interview-app .ia-chat button.cp-model-picker-btn {
-    max-width: min(148px, 100%);
+    max-width: min(132px, 100%);
     min-width: 44px;
-    width: 100%;
-    min-height: 44px;
-    height: 44px;
-    padding: 0 6px;
+    width: auto;
+    min-height: var(--cp-touch, 44px);
+    height: var(--cp-touch, 44px);
+    padding: 0 9px;
+    gap: 4px;
     justify-content: center;
-    border-radius: 9999px;
+    border: 0 solid transparent;
+    border-block-width: calc((var(--cp-touch, 44px) - var(--cp-tab-height, 32px)) / 2);
+    border-radius: 16px / 22px;
+    background: var(--cp-bg-subtle) padding-box;
+    box-shadow: inset 0 0 0 1px var(--cp-border-subtle);
+    color: var(--cp-text-secondary);
     font-size: 12px;
     overflow: hidden;
   }
@@ -1624,20 +1691,17 @@
   }
 
   .interview-app.interview-app .cp-model-picker-btn .cp-model-picker-label {
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    -webkit-box-orient: vertical;
+    display: block;
     min-width: 0;
     overflow: hidden;
-    line-height: 1.2;
-    white-space: normal;
-    overflow-wrap: anywhere;
-    text-wrap: balance;
+    line-height: 1.3;
+    white-space: nowrap;
+    text-overflow: ellipsis;
   }
 
   @media (max-width: 359px) {
     .interview-app.interview-app .ia-chat button.cp-model-picker-btn {
-      padding-inline: 4px;
+      padding-inline: 7px;
       gap: 2px;
     }
 
@@ -1646,17 +1710,18 @@
     }
   }
 
-  /* Voice always visible independently next to Send (Q8 B) */
+  /* Voice always visible independently next to Send (Q8 B) — Codex 34px painted / 44px hit */
   .interview-app.interview-app .ia-composer-minimal-right .cp-voice-trigger--bar {
     width: 44px;
     height: 44px;
     min-width: 44px;
     min-height: 44px;
     padding: 0;
+    border: 5px solid transparent;
     border-radius: 9999px;
     justify-content: center;
-    background: var(--cp-accent-tint);
-    border-color: var(--cp-accent-border);
+    background: var(--cp-accent-tint) padding-box;
+    box-shadow: inset 0 0 0 1px var(--cp-accent-border);
     color: var(--cp-accent-text);
   }
 
@@ -1664,9 +1729,13 @@
     display: none;
   }
 
+  .interview-app.interview-app .ia-chat button.ia-composer-toolbar-pill.is-active,
   .interview-app.interview-app .ia-chat button.ia-composer-thinking-pill.is-active {
-    background: var(--cp-accent-tint);
-    border-color: var(--cp-accent-border);
+    width: 44px;
+    min-width: 44px;
+    border: 6px solid transparent;
+    background: var(--cp-accent-tint) padding-box;
+    box-shadow: inset 0 0 0 1px var(--cp-accent-border);
     color: var(--cp-accent-text);
   }
 
@@ -1679,7 +1748,10 @@
     height: 44px;
     min-width: 44px;
     min-height: 44px;
+    border: 5px solid transparent;
     border-radius: 9999px;
+    background-clip: padding-box;
+    box-shadow: none;
     padding: 0;
     flex-shrink: 0;
   }
@@ -1689,7 +1761,11 @@
     min-width: 44px;
     height: 44px;
     min-height: 44px;
-    border-radius: 9999px;
+    border: 0 solid transparent;
+    border-block-width: 5px;
+    border-radius: 17px / 22px;
+    background-clip: padding-box;
+    box-shadow: none;
     padding: 0 14px;
     gap: 6px;
     white-space: nowrap;
@@ -1705,9 +1781,16 @@
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) auto;
     align-items: center;
-    padding: 0 3px;
+    min-height: 48px;
+    padding: 2px 4px;
     gap: 0;
+    border: 1px solid var(--cp-border-default);
     border-radius: 999px;
+    box-shadow: 0 2px 10px rgba(24, 24, 27, 0.04);
+  }
+
+  .interview-app[data-interview-theme="dark"] .ia-chat-workspace:not([data-split-exam="true"]) .ia-chat-composer-box[data-idle-mobile] {
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.28);
   }
 
   .interview-app .ia-chat-composer-box[data-idle-mobile] .ia-composer-minimal-bar {
@@ -1719,10 +1802,19 @@
     gap: 0;
   }
 
-  .interview-app .ia-chat .ia-chat-composer .ia-chat-composer-box[data-idle-mobile] textarea.ia-composer-input {
+  .interview-app.interview-app .ia-chat .ia-chat-composer .ia-chat-composer-box[data-idle-mobile] textarea.ia-composer-input {
+    height: 44px;
+    min-height: 44px;
+    max-height: 44px;
+    line-height: 22px;
     padding-block: 11px;
+    padding-inline: 4px 6px;
     grid-area: 1 / 2;
     min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    resize: none;
   }
 
   .interview-app .ia-chat-composer-box[data-idle-mobile] textarea::placeholder {
@@ -1735,28 +1827,30 @@
     gap: 0;
   }
 
-  .interview-app .ia-chat .ia-chat-composer-box[data-idle-mobile] :is(button.ia-composer-toolbar-pill, button.cp-model-picker-btn) {
-    width: 44px;
+  .interview-app.interview-app .ia-chat .ia-chat-composer-box[data-idle-mobile] button.ia-composer-toolbar-pill {
+    width: 36px;
+    min-width: 36px;
+    height: 44px;
+    min-height: 44px;
     border: 0;
     background: none;
-    color: var(--cp-text-secondary);
+    color: var(--cp-text-muted);
+    opacity: 0.78;
     box-shadow: none;
   }
 
-  .interview-app .ia-chat-composer-box[data-idle-mobile] .cp-model-picker-btn > svg:first-child {
-    display: block;
-    width: 16px;
-    height: 16px;
-  }
-
+  .interview-app .ia-chat-composer-box[data-idle-mobile] .cp-model-picker-wrap,
   .interview-app .ia-chat-composer-box[data-idle-mobile] .ia-composer-thinking-pill,
-  .interview-app .ia-chat-composer-box[data-idle-mobile] .cp-model-picker-btn :is(.cp-model-picker-label, .cp-model-picker-caret),
   .interview-app .ia-chat-composer-box[data-idle-mobile] .ia-chat-send:disabled {
     display: none;
   }
 
-  .interview-app .ia-chat-composer-box[data-idle-mobile] .ia-composer-minimal-right .cp-voice-trigger--bar {
-    border: 6px solid transparent;
+  .interview-app.interview-app .ia-chat-composer-box[data-idle-mobile] .ia-composer-minimal-right .cp-voice-trigger--bar {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+    border: 5px solid transparent;
     background: var(--cp-text-primary) padding-box;
     color: var(--bg-surface);
     box-shadow: none;
@@ -2841,15 +2935,50 @@
 
   .interview-app .ia-settings-heading .ib-v5-pill-strip {
     width: 100%;
-    justify-content: space-between;
-    gap: 4px 16px;
-    font-size: .94em;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 6px;
+    padding-top: 2px;
+    font-size: 12px;
   }
 
-  .interview-app .ia-settings-heading a {
+  .interview-app .ia-settings-heading .ib-v5-pill-strip::-webkit-scrollbar {
+    display: none;
+  }
+
+  .interview-app .ia-settings-heading .ib-v5-prov-badge {
+    flex: 0 0 auto;
+    margin-inline-end: auto;
+    padding: 3px 8px;
+    font-size: 11.5px;
+    line-height: 1.35;
+    white-space: nowrap;
+  }
+
+  .interview-app .ia-settings-heading a,
+  .interview-app .ia-settings-heading a.ib-v5-tab-pill {
+    flex: 0 0 auto;
     display: inline-flex;
     align-items: center;
-    min-height: 44px;
+    min-height: var(--cp-touch, 44px);
+    padding: 0 6px;
+    border: 0 solid transparent;
+    border-block-width: calc((var(--cp-touch, 44px) - 30px) / 2);
+    border-radius: 999px;
+    background: transparent;
+    color: var(--cp-accent-text);
+    font-size: 12px;
+    font-weight: 500;
+    white-space: nowrap;
+    text-decoration: none;
+  }
+
+  .interview-app .ia-settings-heading a.ib-v5-tab-pill:hover {
+    background: var(--cp-bg-subtle) padding-box;
+    color: var(--cp-text-primary);
   }
 
   .interview-app .ia-settings-card {
@@ -2889,17 +3018,25 @@
   .interview-app.interview-app .ia-settings .ia-settings-tablist {
     display: flex;
     flex-direction: row;
+    &::before {
+      background: var(--cp-bg-subtle);
+      content: "";
+      pointer-events: none;
+      z-index: -1;
+      position: absolute;
+      inset: calc(var(--tab-trim) - 3px) 0;
+      border-radius: 10px;
+    }
+    --tab-trim: calc((var(--cp-touch, 44px) - var(--cp-tab-height, 32px)) / 2);
+    position: relative;
+    isolation: isolate;
     flex-wrap: nowrap;
     overflow-x: auto;
     scrollbar-width: none;
     gap: 2px;
-    padding: 3px;
-    background: var(--cp-bg-subtle);
+    padding: 0 3px;
+    background: transparent;
     border-radius: 10px;
-  }
-
-  .interview-app.interview-app .ia-settings .ia-settings-tablist::before {
-    display: none;
   }
 
   .interview-app.interview-app .ia-settings .ia-settings-tablist::-webkit-scrollbar {
@@ -2909,10 +3046,12 @@
   .interview-app.interview-app .ia-settings .ia-settings-tablist > button.ia-settings-nav-btn {
     flex: 1 0 auto;
     width: auto;
-    min-height: 44px;
-    padding: 4px 10px;
-    border-block-width: 0;
-    border-radius: 7px;
+    min-height: var(--cp-touch, 44px);
+    padding: 2px 10px;
+    border: 0 solid transparent;
+    border-block-width: var(--tab-trim);
+    border-radius: 7px / calc(7px + var(--tab-trim));
+    background-clip: padding-box;
     justify-content: center;
     font-size: .78125rem;
     font-weight: 600;
