@@ -1,22 +1,47 @@
 import { api } from './client';
 
+interface RuntimeDeviceSummary {
+  id: number;
+  name: string;
+  online: boolean;
+  last_seen_at: string | null;
+  capabilities: string[];
+  repos: unknown[];
+}
+
+interface RuntimeSpendFuseStatus {
+  tripped: boolean;
+  spent_cny: number;
+  daily_limit_cny: number | null;
+  day: string;
+  reason: string | null;
+  degraded_features: string[];
+}
+
 export interface RuntimeCapabilitiesPayload {
   topology: 'cloud' | 'self_hosted';
-  storage_quota_bytes: number | null;
-  object_store_backend: string;
-  security_tier: string;
-  daily_spend_fuse_cny: number | null;
+  paired_devices: string[];
+  online_devices: string[] | null;
+  device_capabilities: string[];
+  devices: RuntimeDeviceSummary[];
+  spend_fuse_tripped: boolean;
+  spend_fuse: RuntimeSpendFuseStatus | null;
+  session_write_mode: 'normal' | 'readonly';
+  web_search_enabled: boolean;
+  has_ephemeral_code_upload: boolean;
+  bound_project_id: number | null;
+  server_exec_enabled: boolean;
   require_account: boolean;
   demo_readonly: boolean;
+  demo_mode: boolean;
+  object_store_backend: string;
+  security_tier: string;
   dreaming_default_enabled: boolean;
   device_relay_repo_daily_limit: number | null;
-  web_search_enabled: boolean;
-  spend_fuse_tripped: boolean;
-  spend_fuse_reason?: string | null;
-  spent_cny?: number;
-  paired_device_ids: number[];
-  sandbox_execution_supported: boolean;
-  device_execution_available: boolean;
+  storage_quota_bytes: number | null;
+  storage_used_bytes: number;
+  storage_quota_exceeded: boolean;
+  account_authenticated: boolean;
 }
 
 interface StorageQuotaBreakdown {

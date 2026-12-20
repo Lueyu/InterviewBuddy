@@ -36,6 +36,7 @@ class MessageFeedback(Base):
             name="ck_message_feedback_reason_tag",
         ),
         Index("ix_message_feedback_ws_created", "workspace_id", "created_at"),
+        Index("ix_message_feedback_ws_session", "workspace_id", "session_id"),
         Index("ix_message_feedback_rating_created", "rating", "created_at"),
         Index("ix_message_feedback_exp_variant", "experiment_id", "variant", "created_at"),
         Index("ix_message_feedback_is_eval_created", "is_eval", "created_at"),

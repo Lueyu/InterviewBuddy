@@ -1,24 +1,31 @@
 """失分证据学习目标（LearningGoal）与练习活动（LearningActivity）资格核验及生成。"""
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
 import importlib
 import sys
-from uuid import uuid4
-from app.models import Event
+from collections.abc import Iterable, Mapping
 from copy import deepcopy
-from datetime import datetime, timezone
+from typing import Any
+from uuid import uuid4
 
 from fastapi import HTTPException
-from sqlalchemy import func, select
+from sqlalchemy import select
 
 from app.ai.eval.rubric_contract import rubric_version, validate_rubric
-from app.ai.telemetry.tracing import emit_event
-from app.models import Evidence, Exam, ExamAnswer, ExamQuestion, LearningTask, MemoryItem, Question, Skill, Workspace
-from app.models.learning_feedback import LearningActivity, LearningGoal, LearningSubmission
-from app.platform.i18n.core import message as localized_message
 from app.domains.assessment.versions import digest, question_snapshot
-
+from app.models import (
+    Event,
+    Evidence,
+    Exam,
+    ExamQuestion,
+    LearningTask,
+    MemoryItem,
+    Question,
+    Skill,
+    Workspace,
+)
+from app.models.learning_feedback import LearningActivity, LearningGoal
+from app.platform.i18n.core import message as localized_message
 
 POLICY_VERSION = 'learning-feedback-v1'
 VERIFICATION = {'understanding':'UNVERIFIED', 'practice':'NOT_SUBMITTED',
@@ -84,9 +91,24 @@ async def assert_goal_sources(session, ws, goal):
         await owned_session(session, ws.id, (goal.origin_refs or {}).get('study_session_id'))
     else:
         await assert_assessed_origin(session, ws.id, goal.origin_refs or {})
-    for reference in (goal.meta or {}).get('source_memories', []):
-        memory = await session.scalar(select(MemoryItem).where(MemoryItem.id == reference.get('id'),
-            MemoryItem.workspace_id == ws.id).execution_options(populate_existing=True))
+    source_refs = (goal.meta or {}).get('source_memories', [])
+    if not source_refs:
+        return
+    ref_ids = [r.get('id') for r in source_refs if r.get('id') is not None]
+    memories_by_id: dict[int, MemoryItem] = {}
+    if ref_ids:
+        memories_by_id = {
+            row.id: row
+            for row in (
+                await session.scalars(
+                    select(MemoryItem)
+                    .where(MemoryItem.id.in_(ref_ids), MemoryItem.workspace_id == ws.id)
+                    .execution_options(populate_existing=True)
+                )
+            ).all()
+        }
+    for reference in source_refs:
+        memory = memories_by_id.get(reference.get('id'))
         if (not memory or memory.revision != reference.get('revision') or memory.status != 'ACTIVE'
                 or memory.freshness != 'CURRENT' or memory.confirmed_at is None):
             raise HTTPException(409, localized_message("errors.a_referenced_memory_changed_or_was_withdrawn_review_it"))
@@ -100,27 +122,14 @@ def _origin(task):
         'rubric_version':observation.get('rubric_version'), 'judge_version':observation.get('judge_version')}
 
 
-async def ensure_goal(session, ws, task):
-    if task.workspace_id != ws.id: raise HTTPException(404, localized_message("errors.learning_task_not_found"))
-    await _lock_workspace(session, ws)
-    refs = _origin(task)
-    await _assert_no_dispute(session, ws.id, refs.get('exam_question_id'))
-    key = digest(refs if task.source_evidence_id else {'manual_task_id':task.id})
-    existing = await session.scalar(select(LearningGoal).where(LearningGoal.workspace_id == ws.id,
-        LearningGoal.origin_key == key))
-    if existing: return existing
-    evidence = await session.scalar(select(Evidence).where(Evidence.id == task.source_evidence_id,
-        Evidence.workspace_id == ws.id)) if task.source_evidence_id else None
+def _build_validated_goal(ws, task, refs, key, evidence, eq, exam) -> LearningGoal:
     if not evidence or evidence.kind != 'EXAM_ANSWER' or not (evidence.meta or {}).get('assessed'):
         raise HTTPException(409, localized_message("errors.complete_a_diagnostic_before_requesting_feedback_a_system_failure"))
     from app.domains.assessment.competency import assessed_observations
     if not assessed_observations([evidence], include_assisted=True):
         raise HTTPException(409, localized_message("errors.the_observation_has_no_valid_score_to_establish_a"))
-    source = (await session.execute(select(ExamQuestion, Exam).join(Exam).where(
-        ExamQuestion.id == task.source_exam_question_id, Exam.workspace_id == ws.id))).first()
-    if source is None or source[1].status != 'COMPLETED':
+    if eq is None or exam is None or exam.status != 'COMPLETED':
         raise HTTPException(409, localized_message("errors.the_source_exam_has_no_valid_completion_to_support"))
-    eq, exam = source
     ev_meta = evidence.meta or {}
     if (ev_meta.get('exam_id') != exam.id or ev_meta.get('exam_question_id') != eq.id
             or task.source_exam_id != exam.id or ev_meta.get('question_id') != eq.question_id):
@@ -147,7 +156,7 @@ async def ensure_goal(session, ws, task):
     success = deepcopy(criterion)
     status = 'VALID' if (evidence.meta or {}).get('validation_status') == 'VALID' else 'LEGACY_UNCALIBRATED'
     if not assessed_observations([evidence]): status = 'ASSISTED_OBSERVATION'
-    goal = LearningGoal(workspace_id=ws.id, source_task_id=task.id, origin_key=key,
+    return LearningGoal(workspace_id=ws.id, source_task_id=task.id, origin_key=key,
         origin_refs=refs, skill_ids=[task.skill_id] if task.skill_id else [],
         gap_type=task.gap_type or 'ObservedCriterionGap',
         target_behavior=task.acceptance or f'能够独立解释并验证「{task.source_criterion}」',
@@ -156,6 +165,23 @@ async def ensure_goal(session, ws, task):
         evidence_status=status, status='ACTIVE', plan_revision=1, policy_version=POLICY_VERSION,
         verification=deepcopy(VERIFICATION), meta={'calibration_status':(evidence.meta or {}).get('calibration_status', 'LEGACY_UNCALIBRATED'),
             'source_task_ids':[task.id], 'source_observation':deepcopy(observation), 'source_memories':[]})
+
+
+async def ensure_goal(session, ws, task):
+    if task.workspace_id != ws.id: raise HTTPException(404, localized_message("errors.learning_task_not_found"))
+    await _lock_workspace(session, ws)
+    refs = _origin(task)
+    await _assert_no_dispute(session, ws.id, refs.get('exam_question_id'))
+    key = digest(refs if task.source_evidence_id else {'manual_task_id':task.id})
+    existing = await session.scalar(select(LearningGoal).where(LearningGoal.workspace_id == ws.id,
+        LearningGoal.origin_key == key))
+    if existing: return existing
+    evidence = await session.scalar(select(Evidence).where(Evidence.id == task.source_evidence_id,
+        Evidence.workspace_id == ws.id)) if task.source_evidence_id else None
+    source = (await session.execute(select(ExamQuestion, Exam).join(Exam).where(
+        ExamQuestion.id == task.source_exam_question_id, Exam.workspace_id == ws.id))).first()
+    eq, exam = source if source is not None else (None, None)
+    goal = _build_validated_goal(ws, task, refs, key, evidence, eq, exam)
     session.add(goal)
     await session.flush()
     if importlib.util.find_spec('app.domains.learning.memory'):
@@ -163,6 +189,94 @@ async def ensure_goal(session, ws, task):
         if hasattr(learning_memory, 'attach_learning_context'):
             await learning_memory.attach_learning_context(session, goal)
     return goal
+
+
+async def ensure_goals_batch(session, ws, tasks, *, evidence_by_id=None, exam=None, eq_by_id=None):
+    """Batch version of ensure_goal for multi-task exam planning (eliminates per-task N+1 queries)."""
+    if not tasks:
+        return []
+    await _lock_workspace(session, ws)
+    refs_list = [_origin(t) for t in tasks]
+    keys = [digest(r if t.source_evidence_id else {'manual_task_id': t.id}) for t, r in zip(tasks, refs_list)]
+    eq_ids = {r.get('exam_question_id') for r in refs_list if r.get('exam_question_id') is not None}
+    disputed_eq_ids: set[int] = set()
+    if eq_ids:
+        disputed_rows = (
+            await session.scalars(
+                select(Event.payload['exam_question_id'].as_integer()).where(
+                    Event.workspace_id == ws.id,
+                    Event.kind == 'assessment.question_feedback',
+                    Event.payload['exam_question_id'].as_integer().in_(eq_ids),
+                )
+            )
+        ).all()
+        disputed_eq_ids = {int(x) for x in disputed_rows if x is not None}
+    existing_by_key = {
+        g.origin_key: g
+        for g in (
+            await session.scalars(
+                select(LearningGoal).where(LearningGoal.workspace_id == ws.id, LearningGoal.origin_key.in_(keys))
+            )
+        ).all()
+    }
+    ev_map = {
+        ev_id: ev
+        for ev_id, ev in (evidence_by_id or {}).items()
+        if ev is not None and ev.workspace_id == ws.id
+    }
+    missing_ev_ids = {t.source_evidence_id for t in tasks if t.source_evidence_id and t.source_evidence_id not in ev_map}
+    if missing_ev_ids:
+        for ev in (await session.scalars(select(Evidence).where(Evidence.id.in_(missing_ev_ids), Evidence.workspace_id == ws.id))).all():
+            ev_map[ev.id] = ev
+    scoped_exam = exam if (exam is not None and exam.workspace_id == ws.id) else None
+    eq_map = (
+        {eq_id: eq for eq_id, eq in (eq_by_id or {}).items() if eq is not None and eq.exam_id == scoped_exam.id}
+        if scoped_exam is not None
+        else {}
+    )
+    missing_eq_ids = {t.source_exam_question_id for t in tasks if t.source_exam_question_id and t.source_exam_question_id not in eq_map}
+    exams_by_eq_id = {eq_id: scoped_exam for eq_id in eq_map} if scoped_exam is not None else {}
+    if missing_eq_ids:
+        for row_eq, row_exam in (await session.execute(select(ExamQuestion, Exam).join(Exam).where(
+            ExamQuestion.id.in_(missing_eq_ids), Exam.workspace_id == ws.id))).all():
+            eq_map[row_eq.id] = row_eq
+            exams_by_eq_id[row_eq.id] = row_exam
+    created: list[LearningGoal] = []
+    results: list[tuple[Any, LearningGoal | None, HTTPException | None]] = []
+    for task, refs, key in zip(tasks, refs_list, keys):
+        if task.workspace_id != ws.id:
+            results.append((task, None, HTTPException(404, localized_message("errors.learning_task_not_found"))))
+            continue
+        if refs.get('exam_question_id') in disputed_eq_ids:
+            results.append((task, None, HTTPException(409, localized_message("errors.the_source_question_or_rubric_is_under_review_new"))))
+            continue
+        if key in existing_by_key:
+            results.append((task, existing_by_key[key], None))
+            continue
+        try:
+            goal = _build_validated_goal(
+                ws, task, refs, key, ev_map.get(task.source_evidence_id),
+                eq_map.get(task.source_exam_question_id), exams_by_eq_id.get(task.source_exam_question_id),
+            )
+        except HTTPException as exc:
+            results.append((task, None, exc))
+            continue
+        session.add(goal)
+        existing_by_key[key] = goal
+        created.append(goal)
+        results.append((task, goal, None))
+    if created:
+        await session.flush()
+        if importlib.util.find_spec('app.domains.learning.memory'):
+            from app.domains.learning import memory as learning_memory
+            if hasattr(learning_memory, 'attach_learning_context'):
+                preloaded = (await session.scalars(select(MemoryItem).where(
+                    MemoryItem.workspace_id == ws.id, MemoryItem.mtype.in_(learning_memory.LEARNING_TYPES),
+                    MemoryItem.status == 'ACTIVE', MemoryItem.freshness == 'CURRENT',
+                    MemoryItem.confirmed_at.is_not(None)).order_by(MemoryItem.id.desc()).limit(100))).all()
+                for goal in created:
+                    await learning_memory.attach_learning_context(session, goal, preloaded_rows=preloaded)
+    return results
 
 
 async def create_activity(session, ws, goal, kind, title, snapshot, question=None, position=0):
@@ -238,6 +352,11 @@ async def prepare_path(session, ws, task_id):
     criterion = goal.success_criteria
     title = criterion.get('title') or task.source_criterion
     requirements = criterion.get('required_evidence') or [criterion.get('detail') or title]
+    source_snapshot = (
+        await session.scalar(select(ExamQuestion.frozen_snapshot).where(ExamQuestion.id == task.source_exam_question_id))
+        if criterion.get('score_anchors')
+        else None
+    )
     for index, (label, instruction) in enumerate([
         ('解释机制', '用自己的话解释该机制的输入、处理与结果。'),
         ('结合情境', '给出一个你明确标为假设的具体情境，解释机制如何满足约束及何时会失效。'),
@@ -249,8 +368,7 @@ async def prepare_path(session, ws, task_id):
         # practice scaffolds, never unseen transfer questions or LLM-authored facts.
         raw = {'max_points':5, 'points':[{'title':f'{title}：{label}', 'detail':'；'.join([*requirements, instruction])}]}
         if criterion.get('score_anchors'):
-            source = await session.scalar(select(ExamQuestion.frozen_snapshot).where(ExamQuestion.id == task.source_exam_question_id))
-            rb = deepcopy((source or {}).get('rubric') or {})
+            rb = deepcopy((source_snapshot or {}).get('rubric') or {})
             if rb.get('schema_version') == 2:
                 single = {**deepcopy(criterion), 'title':f'{title}：{label}', 'weight':100,
                     'required_evidence':[*requirements, instruction]}

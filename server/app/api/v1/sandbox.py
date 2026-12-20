@@ -241,6 +241,7 @@ async def get_sandbox_status(
     session: AsyncSession = Depends(get_session),
 ) -> dict[str, Any]:
     """Report server sandbox capabilities without probing local Docker on the server."""
+    require_pack_capability(ws, "sandbox")
     caps = await resolve_runtime_capabilities(
         session,
         workspace_id=ws.id,

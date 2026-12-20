@@ -63,8 +63,10 @@ async def send(
     from app.platform.security.chat_secret_guard import scrub_chat_secrets
 
     if body.authorized_folder is not None:
+        from app.ai.packs import require_pack_capability
         from app.api.v1.project_autopilot import require_source_analysis
 
+        require_pack_capability(ws, "repo_scan")
         require_source_analysis()
     scrub_res = scrub_chat_secrets(body.content)
     if scrub_res.redacted:

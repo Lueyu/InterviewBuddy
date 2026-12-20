@@ -377,6 +377,7 @@ async def authorize_session_folder(session_id: int, body: AuthorizedFolderIn, se
 async def revoke_session_folder(session_id: int, session: Db, ws: Owner):
     from app.domains.study.authorized_folder import delete_authorized_folder
 
+    require_pack_capability(ws, "repo_scan")
     row = await _parent_attr("owned", owned)(session, ws.id, session_id, lock=True)
     delete_authorized_folder(ws.id, row.id)
     next_ctx = dict(row.context or {})

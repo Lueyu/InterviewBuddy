@@ -5,7 +5,7 @@
 """
 from datetime import date, datetime
 
-from sqlalchemy import Date, DateTime, Float, ForeignKey, Integer, String, Text, case, func
+from sqlalchemy import Date, DateTime, Float, ForeignKey, Index, Integer, String, Text, case, func
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -22,6 +22,11 @@ STUDY_CHAT_REVIEW_META = {"assessment_use": "PRACTICE_ONLY", "origin": "study_ch
 
 class Question(Base):
     __tablename__ = "questions"
+    __table_args__ = (
+        Index("ix_questions_ws_id", "workspace_id", "id"),
+        Index("ix_questions_ws_skill_id", "workspace_id", "skill_id", "id"),
+        Index("ix_questions_ws_topic_id", "workspace_id", "topic", "id"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     short_code: Mapped[str] = mapped_column(String(32), unique=True)  # Q-018 / eval-003

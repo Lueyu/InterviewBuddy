@@ -8,10 +8,9 @@ from test_assessment_reliability import prepared, result_for
 from test_study_notes import conversation, generate
 
 from app.api.v1 import study_notes as notes_api
-from app.models import ScoringStep
-from app.domains.assessment import jobs
-from app.domains.assessment import worker
+from app.domains.assessment import jobs, worker
 from app.domains.study import notes
+from app.models import ScoringStep
 
 
 @pytest.mark.asyncio
@@ -213,13 +212,15 @@ async def test_lock_wait_cannot_revive_expired_ownership(db_session,test_workspa
         queue=jobs
         claim=await queue.claim_step(db_session,'lock-owner',lease_seconds=.2)
         lock='SELECT id FROM workspaces WHERE id=:id FOR UPDATE'
+        lock_id=test_workspace.id
     else:
-        queue,_,_=await setup_run(db_session,test_workspace)
+        queue,_,run=await setup_run(db_session,test_workspace)
         claim=await queue.claim_step(db_session,'lock-owner',lease_seconds=.2)
-        lock='SELECT pg_advisory_xact_lock(20261117, 0)'
+        lock='SELECT id FROM project_analyses WHERE id=:id FOR UPDATE'
+        lock_id=run.id
     factory=async_sessionmaker(db_session.bind,expire_on_commit=False)
     async with factory() as blocker:
-        await blocker.execute(text(lock),{'id':test_workspace.id})
+        await blocker.execute(text(lock),{'id':lock_id})
         async def blocked():
             async with factory() as db:
                 if operation=='heartbeat':return await queue.heartbeat(db,claim,2)

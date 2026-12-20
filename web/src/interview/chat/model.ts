@@ -817,7 +817,7 @@ export interface Session {
     project_subagent_state?: ProjectSubagentState;
     interview_import?: ImportStagingState;
     grill_state?: GrillSessionState | null;
-    project_id?: number;
+    project_id?: number | null;
     topic?: string;
     active_exam_id?: number | null;
     active_question_order?: number | null;

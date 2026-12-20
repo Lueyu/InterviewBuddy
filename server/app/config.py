@@ -133,6 +133,11 @@ class Settings(BaseSettings):
     # 评分引擎
     scorer_model_version: str = "rule-v1"
 
+    # 统一后台持久任务队列并发控制 (F2): 默认 1 保障 2C2G 单机成本安全；
+    # 水平扩容时可调大 worker_max_concurrency (>1) 并可选配置单工作区上限。
+    worker_max_concurrency: int = Field(default=1, ge=1, le=64)
+    worker_workspace_max_concurrency: int = Field(default=0, ge=0, le=32)
+
     # 受控代码执行沙箱 (R2) + MCP 工具协议边界与深挖子代理 (R3)
     sandbox_enabled: bool = False
     sandbox_docker_image: str = "python:3.12-slim"

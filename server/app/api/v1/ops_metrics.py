@@ -290,18 +290,19 @@ async def _trend_block(session: AsyncSession, days: int = 14) -> list[dict]:
         for day, calls, cost, unknown in rows
     }
     try:
+        user_day = func.date_trunc("day", func.timezone("Asia/Shanghai", TelemetryEvent.created_at))
         async with session.begin_nested():
             user_rows = (
                 await session.execute(
                     select(
-                        func.date_trunc("day", func.timezone("Asia/Shanghai", TelemetryEvent.created_at)).label("day"),
+                        user_day.label("day"),
                         func.count(func.distinct(TelemetryEvent.client_id)),
                     )
                     .where(
                         TelemetryEvent.is_eval.is_(False),
                         TelemetryEvent.created_at >= window_start(days),
                     )
-                    .group_by(func.date_trunc("day", func.timezone("Asia/Shanghai", TelemetryEvent.created_at)))
+                    .group_by(user_day)
                 )
             ).all()
             for day, users in user_rows:

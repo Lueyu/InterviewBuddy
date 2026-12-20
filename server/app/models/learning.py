@@ -5,7 +5,7 @@
 """
 from datetime import date, datetime
 
-from sqlalchemy import Date, DateTime, ForeignKey, Integer, String, Text, func
+from sqlalchemy import Date, DateTime, ForeignKey, Index, Integer, String, Text, func, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -14,6 +14,23 @@ from app.db import Base
 
 class LearningTask(Base):
     __tablename__ = "learning_tasks"
+    __table_args__ = (
+        Index("ix_learning_tasks_ws_status_round_id", "workspace_id", "status", "retest_round", "id"),
+        Index(
+            "ix_learning_tasks_ws_source_exam",
+            "workspace_id",
+            "source_exam_id",
+            "id",
+            postgresql_where=text("source_exam_id IS NOT NULL"),
+        ),
+        Index(
+            "ix_learning_tasks_retest_of_due",
+            "retest_of",
+            "due_date",
+            "id",
+            postgresql_where=text("retest_of IS NOT NULL"),
+        ),
+    )
 
     KIND_UNDERSTAND = "UNDERSTAND"
     KIND_PRACTICE = "PRACTICE"

@@ -10,9 +10,11 @@ from datetime import datetime
 from sqlalchemy import (
     DateTime,
     ForeignKey,
+    Index,
     Integer,
     String,
     Text,
+    desc,
     func,
 )
 from sqlalchemy.dialects.postgresql import JSONB
@@ -77,6 +79,9 @@ class ProjectFinding(Base):
     """扫描发现: 引用文件路径/SHA 的能力域证据。level 采用证据等级体系。"""
 
     __tablename__ = "project_findings"
+    __table_args__ = (
+        Index("ix_project_findings_ws_project_id", "workspace_id", "project_id", desc("id")),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     scan_id: Mapped[int] = mapped_column(ForeignKey("project_scans.id", ondelete="CASCADE"), index=True)

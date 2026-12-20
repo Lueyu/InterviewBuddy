@@ -1,9 +1,8 @@
 """面向外部 Coding Agent 的脱敏诊断复现包批量与单条导出器。"""
 from __future__ import annotations
 
-from app.ai.telemetry.analytics.queries import get_diagnostic_detail, list_diagnostics
-from datetime import datetime, timezone
 import json
+from datetime import datetime, timezone
 from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -14,8 +13,10 @@ from app.ai.telemetry.analytics.attribution import (
     _VALID_INCLUDE_SLICES,
     _VALID_LAYERS,
 )
+from app.ai.telemetry.analytics.queries import get_diagnostic_detail, get_diagnostic_details_batch, list_diagnostics
 from app.ai.telemetry.diagnostics import redact_sensitive_payload, redact_sensitive_text
 from app.models.system_diagnostic import SystemDiagnostic
+
 
 async def export_diagnostics_bundle(
     session: AsyncSession,
@@ -59,34 +60,35 @@ async def export_diagnostics_bundle(
         ][:5]
         if not interesting:
             interesting = sample_list["items"][:3]
-        for it in interesting:
-            detail = await get_diagnostic_detail(session, it["id"], include_eval=include_eval)
-            if detail:
-                repro = detail.get("repro_payload") or {}
-                compact_repro = {
-                    "model_summary": (repro.get("input") or {}).get("model_summary") if isinstance(repro, dict) else None,
-                    "validation_failures": [
-                        v for v in (repro.get("validation") or [])
-                        if isinstance(v, dict) and not v.get("passed")
-                    ][:4] if isinstance(repro, dict) else [],
-                    "bank_backfill": repro.get("bank_backfill") if isinstance(repro, dict) else None,
-                    "error": repro.get("error") if isinstance(repro, dict) else None,
-                }
-                sample_details.append({
-                    "id": detail["id"],
-                    "created_at": detail["created_at"],
-                    "category": detail["category"],
-                    "outcome": detail["outcome"],
-                    "error_code": detail["error_code"],
-                    "model": detail["model"],
-                    "prompt_bundle_version": detail["prompt_bundle_version"],
-                    "duration_ms": detail["duration_ms"],
-                    "ttft_ms": detail["ttft_ms"],
-                    "user_action": detail["user_action"],
-                    "summary": detail["summary"],
-                    "attribution": detail["attribution"],
-                    "repro_excerpt": compact_repro,
-                })
+        details = await get_diagnostic_details_batch(
+            session, [it["id"] for it in interesting], include_eval=include_eval
+        )
+        for detail in details:
+            repro = detail.get("repro_payload") or {}
+            compact_repro = {
+                "model_summary": (repro.get("input") or {}).get("model_summary") if isinstance(repro, dict) else None,
+                "validation_failures": [
+                    v for v in (repro.get("validation") or [])
+                    if isinstance(v, dict) and not v.get("passed")
+                ][:4] if isinstance(repro, dict) else [],
+                "bank_backfill": repro.get("bank_backfill") if isinstance(repro, dict) else None,
+                "error": repro.get("error") if isinstance(repro, dict) else None,
+            }
+            sample_details.append({
+                "id": detail["id"],
+                "created_at": detail["created_at"],
+                "category": detail["category"],
+                "outcome": detail["outcome"],
+                "error_code": detail["error_code"],
+                "model": detail["model"],
+                "prompt_bundle_version": detail["prompt_bundle_version"],
+                "duration_ms": detail["duration_ms"],
+                "ttft_ms": detail["ttft_ms"],
+                "user_action": detail["user_action"],
+                "summary": detail["summary"],
+                "attribution": detail["attribution"],
+                "repro_excerpt": compact_repro,
+            })
 
     date_tag = datetime.now(timezone.utc).strftime("%Y%m%d")
     tpl = _TEMPLATE_META.get(template, _TEMPLATE_META["optimize_prompt"])
