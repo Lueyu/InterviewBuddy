@@ -60,6 +60,9 @@
     padding-right: env(safe-area-inset-right, 0px);
     box-sizing: border-box;
   }
+}
+
+@media (max-width: 768px), (pointer: coarse) and (max-width: 1120px) and (max-height: 500px) {
   .cp-auth-card button[type="submit"] {
     --trim: calc((var(--cp-touch, 44px) - var(--cp-primary-height, 38px)) / 2);
     min-height: var(--cp-touch, 44px);
@@ -116,7 +119,14 @@
     min-height: var(--cp-touch, 44px);
     min-width: var(--cp-touch, 44px);
     padding-block: 0;
-    border: 0;
+    border: 0 solid transparent;
+    border-block-width: var(--tab-trim);
+    border-radius: 999px;
+    background-clip: padding-box;
+  }
+
+  .cp-auth-root .cp-auth-theme-pill button:not(.is-active):hover {
+    background-clip: padding-box;
   }
 
   /* Register pack selector: Codex 34/44 segmented pills */
