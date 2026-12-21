@@ -167,7 +167,7 @@ test("IngestProgressCard renders awaiting_user_auth code & safe link, Top-3 repo
     );
   });
   assert.match(collectText(offlineTree.toJSON()), /离线|排队/);
-  assert.match(collectText(offlineTree.toJSON()), /interviewbuddy daemon start/);
+  assert.match(collectText(offlineTree.toJSON()), /interviewbuddy up/);
   assert.doesNotMatch(collectText(offlineTree.toJSON()), /source\.import_url/);
   assert.ok(offlineTree.root.findAllByProps({ href: "/settings?tab=devices" }).length > 0);
 

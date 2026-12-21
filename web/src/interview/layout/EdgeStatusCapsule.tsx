@@ -178,11 +178,11 @@ export function EdgePairingDrawer({
               <p>
                 {english ? (
                   <>
-                    Run <code>interviewbuddy research &lt;repo-path&gt; --deep --push</code> in your local terminal to update project summaries, or <code>interviewbuddy daemon start</code> to keep your computer connected.
+                    Run <code>interviewbuddy up</code> on your paired computer to reconnect silently, or <code>interviewbuddy research &lt;repo-path&gt; --deep --push</code> to update project summaries.
                   </>
                 ) : (
                   <>
-                    在已配对的电脑终端运行 <code>interviewbuddy research &lt;项目目录&gt; --deep --push</code> 更新项目摘要；如需保持本机实时连接，运行 <code>interviewbuddy daemon start</code>。
+                    在已配对的电脑终端运行 <code>interviewbuddy up</code> 即可静默重连；或运行 <code>interviewbuddy research &lt;项目目录&gt; --deep --push</code> 更新项目摘要。
                   </>
                 )}
               </p>

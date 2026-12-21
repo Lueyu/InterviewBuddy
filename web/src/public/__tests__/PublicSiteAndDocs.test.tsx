@@ -411,6 +411,20 @@ export function runPublicSiteAndDocsSuite({ test, assert }: TestHarness): void {
             /&&|\|\|/,
             `PowerShell 5.1 command ${sec.command.id} must never contain && or ||`,
           );
+          if (sec.command.npx) {
+            assert.doesNotMatch(
+              sec.command.npx,
+              /&&|\|\|/,
+              `npx command ${sec.command.id} must be shell-portable (no && or ||)`,
+            );
+          }
+          if (sec.command.uvx) {
+            assert.doesNotMatch(
+              sec.command.uvx,
+              /&&|\|\|/,
+              `uv command ${sec.command.id} must be shell-portable (no && or ||)`,
+            );
+          }
         }
       }
     }
@@ -429,17 +443,34 @@ export function runPublicSiteAndDocsSuite({ test, assert }: TestHarness): void {
           );
         });
 
-        const psCodeNode = renderer.root.findByProps({ 'data-testid': 'ib-doc-cmd-cli-install-code' });
-        const psText = collectText(psCodeNode.children);
-        assert.match(psText, /https:\/\/studio\.interview-buddy\.com\/install\.ps1/);
-        assert.match(psText, /\$LASTEXITCODE/);
-        assert.doesNotMatch(psText, /&&/);
+        const npxCodeNode = renderer.root.findByProps({ 'data-testid': 'ib-doc-cmd-cli-install-code' });
+        const npxText = collectText(npxCodeNode.children);
+        assert.match(npxText, /npx -y interviewbuddy --version/);
+        assert.doesNotMatch(npxText, /&&/);
 
         const copyBtn = renderer.root.findByProps({ 'data-testid': 'ib-doc-cmd-cli-install-copy' });
         await act(async () => {
           await copyBtn.props.onClick();
         });
-        assert.equal(copiedTexts[copiedTexts.length - 1], psText);
+        assert.equal(copiedTexts[copiedTexts.length - 1], npxText);
+
+        // Switch to uv (Python) tab
+        const uvTab = renderer.root.findByProps({ 'data-testid': 'ib-doc-cmd-cli-install-tab-uvx' });
+        act(() => uvTab.props.onClick());
+        const uvText = collectText(
+          renderer.root.findByProps({ 'data-testid': 'ib-doc-cmd-cli-install-code' }).children,
+        );
+        assert.match(uvText, /uv tool install --upgrade interviewbuddy-cli/);
+
+        // Switch to PowerShell 5.1 fallback tab -> verifies dynamic origin & pure PS 5.1 syntax
+        const psTab = renderer.root.findByProps({ 'data-testid': 'ib-doc-cmd-cli-install-tab-powershell' });
+        act(() => psTab.props.onClick());
+        const psText = collectText(
+          renderer.root.findByProps({ 'data-testid': 'ib-doc-cmd-cli-install-code' }).children,
+        );
+        assert.match(psText, /https:\/\/studio\.interview-buddy\.com\/install\.ps1/);
+        assert.match(psText, /\$LASTEXITCODE/);
+        assert.doesNotMatch(psText, /&&/);
 
         // Switch to POSIX tab -> persists in localStorage & updates all command terminals on the page
         const posixTab = renderer.root.findByProps({ 'data-testid': 'ib-doc-cmd-cli-install-tab-posix' });
@@ -557,7 +588,7 @@ export function runPublicSiteAndDocsSuite({ test, assert }: TestHarness): void {
       const expectedChecks: Array<[string, RegExp]> = [
         ['/docs', /配对电脑离线/],
         ['/docs/quickstart', /独立提交/],
-        ['/docs/cli-edge', /install\.ps1/],
+        ['/docs/cli-edge', /npx -y interviewbuddy/],
         ['/docs/feynman-loop', /未配置或评分未完成/],
         ['/docs/local-plugins', /不会启动动态插件/],
         ['/docs/selfhost-byok', /无需再追加/],

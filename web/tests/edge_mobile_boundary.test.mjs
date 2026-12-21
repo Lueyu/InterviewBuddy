@@ -154,7 +154,7 @@ test("IB-10: mobile edge sheet removes remote deep_research lie, shows local gui
     const guidanceEl = sheet.findByProps({ "data-testid": "mobile-edge-local-guidance" });
     const guidanceText = collectText(guidanceEl);
     assert.match(guidanceText, /interviewbuddy research/);
-    assert.match(guidanceText, /interviewbuddy daemon start/);
+    assert.match(guidanceText, /interviewbuddy up/);
 
     const sheetText = collectText(sheet);
     assert.match(sheetText, /在线 · 15ms/);

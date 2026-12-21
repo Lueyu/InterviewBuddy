@@ -288,6 +288,8 @@ export default function AuthStage({
 
                 <OsCommandTerminal
                   testIdPrefix="cp-auth-os-cmd"
+                  npx={`npx -y interviewbuddy --version`}
+                  uvx={`uv tool install --upgrade interviewbuddy-cli`}
                   powershell={`irm {ORIGIN}/install.ps1 | iex`}
                   posix={`curl -fsSL {ORIGIN}/install.sh | sh`}
                 />
