@@ -277,17 +277,18 @@ function TableView({ block, copy }: { block: TableBlock; copy: CopyFn }) {
               return (
                 <tr key={rIdx} className={isHighlighted ? "is-highlight" : undefined}>
                   {row.map((cell, cIdx) => {
+                    const cellText = String(cell ?? "");
                     const tone = badgeMap.get(`${rIdx}:${cIdx}`);
                     const numeric = /^[\d.,+\-%<>=~\s]+(ms|s|MB|GB|KB|x|×|%|次|条)?$/i.test(
-                      cell.trim(),
+                      cellText.trim(),
                     );
                     return (
                       <td key={cIdx} className={numeric ? "cp-tabular" : undefined}>
                         {tone ? (
-                          <span className={`cp-tb-badge cp-tb-badge-${tone}`}>{cell}</span>
+                          <span className={`cp-tb-badge cp-tb-badge-${tone}`}>{cellText}</span>
                         ) : (
                           <span>
-                            <InlineCodeText text={cell} />
+                            <InlineCodeText text={cellText} />
                             {isHighlighted && cIdx === 0 ? (
                               <span className="cp-tb-rec-pill">{copy("推荐", "Rec")}</span>
                             ) : null}

@@ -87,7 +87,7 @@ export function FormulaBreakdownView({
       cancelled = true;
       observer?.disconnect();
     };
-  }, [renderedHtml]);
+  }, [renderedHtml, block.latex]);
 
   const safeActiveIdx = terms.length > 0 ? Math.min(Math.max(0, activeIdx), terms.length - 1) : 0;
   const activeTerm = terms[safeActiveIdx];

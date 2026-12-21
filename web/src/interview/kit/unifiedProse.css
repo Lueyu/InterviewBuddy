@@ -453,7 +453,8 @@
   border-bottom: 1px solid var(--cp-border-default);
   white-space: normal;
   overflow-wrap: break-word;
-  word-break: keep-all;
+  word-break: normal;
+  text-wrap: balance;
 }
 
 .cp-prose .cp-prose-table tbody td {

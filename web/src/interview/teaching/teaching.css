@@ -512,10 +512,10 @@
 }
 
 .interview-app .cp-tb-svg-scroll[data-fit-mode="fit"] {
-  overflow-x: hidden;
+  overflow-x: auto;
   display: flex;
   align-items: center;
-  justify-content: center;
+  justify-content: safe center;
 }
 
 .interview-app .cp-tb-svg-scroll[data-fit-mode="manual"] {
@@ -680,8 +680,7 @@
   font-weight: 600;
   color: var(--cp-text-muted);
   background: var(--cp-bg-well);
-  overflow-wrap: break-word;
-  word-break: keep-all;
+  text-wrap: balance;
 }
 
 .interview-app .cp-tb-table tr.is-highlight td {
@@ -1565,6 +1564,7 @@
 .interview-app .cp-tb-dialog-body {
   display: flex;
   flex-direction: column;
+  container-type: inline-size;
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;

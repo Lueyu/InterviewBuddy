@@ -385,6 +385,10 @@ test("teaching.css visual viewport contract: 100vw x 100dvh fullscreen, dark dot
   assert.match(css, /\.cp-tb-table\[data-wide-table="true"\]\s*\{[\s\S]{0,80}width:\s*max-content/);
   assert.match(css, /\.cp-tb-code-line\s*\{[\s\S]{0,120}width:\s*max-content/);
   assert.match(css, /@container\s*\(max-width:\s*560px\)/);
+  assert.match(css, /\.cp-tb-dialog-body\s*\{[\s\S]{0,120}container-type:\s*inline-size/);
+  assert.match(css, /\.cp-tb-svg-scroll\[data-fit-mode="fit"\]\s*\{[\s\S]{0,120}justify-content:\s*safe center/);
+  assert.doesNotMatch(css, /word-break:\s*keep-all/);
+  assert.doesNotMatch(proseCss, /word-break:\s*keep-all/);
   assert.match(studyPaneCss, /\.cp-study-reader-scroll\s*\{[\s\S]{0,120}overflow-x:\s*hidden/);
   assert.match(studyPaneCss, /@container\s*\(max-width:\s*660px\)/);
   assert.match(proseCss, /\.cp-figure-stage\s*\{[\s\S]{0,120}justify-content:\s*safe center/);
@@ -398,9 +402,25 @@ test("viewportMath: formatDisplayLatex stacks multi-equation lines and preserves
   assert.ok(formatted.endsWith("\\end{gathered}"));
   assert.equal(formatted.split("\\\\[10pt]").length, 3);
 
-  // Nested commas inside parentheses and half-open \left[...\right) must never split
+  // Nested commas inside parentheses, half-open \left[...\right), \{...\}, and \langle...\rangle must never split
   const nested = "P(A, B) = \\frac{P(A \\cap B)}{P(B)} \\cdot \\mathbb{I}\\left[x \\in [0, 1)\\right]";
   assert.equal(formatDisplayLatex(nested), nested);
+  const setBuilder = "S = \\{ x \\in \\mathbb{R} \\mid x = \\frac{1}{n}, y = \\frac{2}{n} \\}";
+  assert.equal(formatDisplayLatex(setBuilder), setBuilder);
+  const angleTuple = "z = \\langle a = \\frac{1}{2}, b = \\frac{3}{4} \\rangle";
+  assert.equal(formatDisplayLatex(angleTuple), angleTuple);
+
+  // \left. / \left\{ / \leftarrow / % comments / \begin {env} / trailing comma must stay safe
+  const leftDot = "f(x) = \\left\\{ a = \\frac{1}{2}, b = \\frac{3}{4} \\right.";
+  assert.equal(formatDisplayLatex(leftDot), leftDot);
+  const leftArrow = "x \\leftarrow \\frac{1}{2}, \\quad y = \\frac{3}{4} + \\frac{5}{6}";
+  assert.ok(formatDisplayLatex(leftArrow).startsWith("\\begin{gathered}") === false); // \leftarrow is not a split relation
+  const commented = "a = \\frac{1}{2} % note, b = \\frac{3}{4}";
+  assert.equal(formatDisplayLatex(commented), commented);
+  const spacedBegin = "\\begin {cases} a = \\frac{1}{2}, b = \\frac{3}{4} \\end {cases}";
+  assert.equal(formatDisplayLatex(spacedBegin), spacedBegin);
+  const trailingComma = "a = \\frac{1}{2} + \\frac{1}{3} + \\frac{1}{4},";
+  assert.equal(formatDisplayLatex(trailingComma), trailingComma);
 
   // Short parameter pair stays single-line; explicit \\ or \begin{} stays untouched
   assert.equal(formatDisplayLatex("k_1 = 1.2, b = 0.75"), "k_1 = 1.2, b = 0.75");
@@ -542,6 +562,44 @@ test("TableView keeps <=5-column tables fluid without data-wide-table and flags 
     act(() => {
       v4.unmount();
       v6.unmount();
+    });
+  }
+});
+
+test("FormulaBreakdownView and TableView handle empty/numeric LLM payloads gracefully", () => {
+  const emptyFormula = {
+    id: "f-empty",
+    type: "formula_breakdown",
+    layout: "wide",
+    title: "无符号公式",
+    summary: "",
+    latex: "E = mc^2",
+    terms: [],
+  };
+  const edgeTable = {
+    id: "tbl-edge",
+    type: "table",
+    layout: "wide",
+    title: "空列与数值兜底",
+    summary: "",
+    columns: ["指标", "数值"],
+    rows: [[100, 0.94]],
+  };
+
+  let vf;
+  let vt;
+  act(() => {
+    vf = create(h(TeachingBlockBody, { block: emptyFormula, sources: [] }));
+    vt = create(h(TeachingBlockBody, { block: edgeTable, sources: [] }));
+  });
+  try {
+    assert.ok(vf.root.findByProps({ "data-testid": "formula-canvas" }));
+    assert.equal(vf.root.findAllByProps({ className: "cp-tb-term-grid" }).length, 0);
+    assert.ok(vt.root.findByProps({ className: "cp-tb-table" }));
+  } finally {
+    act(() => {
+      vf.unmount();
+      vt.unmount();
     });
   }
 });

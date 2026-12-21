@@ -4,9 +4,13 @@ import { Fragment } from "react";
  * Pure React inline-code renderer (`...`) with zero raw HTML injection.
  * Converts markdown backtick spans inside structured visual cards into crisp code chips.
  */
-export function InlineCodeText({ text }: { text: string }) {
-  if (!text || !text.includes("`")) {
-    return <>{text}</>;
+export function InlineCodeText({ text }: { text: unknown }) {
+  if (text == null || text === "") {
+    return null;
+  }
+  const raw = String(text);
+  if (!raw.includes("`")) {
+    return <>{raw}</>;
   }
 
   const parts: Array<{ code: boolean; value: string }> = [];
@@ -14,20 +18,20 @@ export function InlineCodeText({ text }: { text: string }) {
   let lastIndex = 0;
   let match: RegExpExecArray | null;
 
-  while ((match = re.exec(text)) !== null) {
+  while ((match = re.exec(raw)) !== null) {
     if (match.index > lastIndex) {
-      parts.push({ code: false, value: text.slice(lastIndex, match.index) });
+      parts.push({ code: false, value: raw.slice(lastIndex, match.index) });
     }
     parts.push({ code: true, value: match[1] });
     lastIndex = match.index + match[0].length;
   }
 
-  if (lastIndex < text.length) {
-    parts.push({ code: false, value: text.slice(lastIndex) });
+  if (lastIndex < raw.length) {
+    parts.push({ code: false, value: raw.slice(lastIndex) });
   }
 
   if (parts.length === 0) {
-    return <>{text}</>;
+    return <>{raw}</>;
   }
 
   return (

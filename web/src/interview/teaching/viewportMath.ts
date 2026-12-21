@@ -165,11 +165,28 @@ const RELATION_COMMANDS = new Set([
   "triangleq",
 ]);
 
+const OPEN_DELIM_COMMANDS = new Set(["langle", "lfloor", "lceil", "lbrace", "lbrack"]);
+const CLOSE_DELIM_COMMANDS = new Set(["rangle", "rfloor", "rceil", "rbrace", "rbrack"]);
+
+const EDGE_SPACING_TOKENS = ["\\qquad", "\\quad", "\\,", "\\;", "\\:", "\\!", "\\ ", "~"];
+
 function stripEdgeLatexSpacing(part: string): string {
-  return part
-    .replace(/^(?:\s|\\(?:q?quad|,|;|:|!|\s)|~)+/g, "")
-    .replace(/(?:\s|\\(?:q?quad|,|;|:|!|\s)|~)+$/g, "")
-    .trim();
+  let out = part.trim();
+  let changed = true;
+  while (changed && out.length > 0) {
+    changed = false;
+    for (const tok of EDGE_SPACING_TOKENS) {
+      if (out.startsWith(tok)) {
+        out = out.slice(tok.length).trimStart();
+        changed = true;
+      }
+      if (out.endsWith(tok)) {
+        out = out.slice(0, out.length - tok.length).trimEnd();
+        changed = true;
+      }
+    }
+  }
+  return out;
 }
 
 function consumeLatexDelimiter(src: string, start: number): number {
@@ -196,7 +213,7 @@ function consumeLatexDelimiter(src: string, start: number): number {
 export function formatDisplayLatex(rawLatex: string): string {
   const src = String(rawLatex || "").trim();
   if (!src) return rawLatex;
-  if (src.includes("\\\\") || src.includes("\\begin{")) return rawLatex;
+  if (/\\\\|\\begin\s*\{/.test(src) || /(^|[^\\])%/.test(src)) return rawLatex;
   if (src.length < 56 && !src.includes("\\frac") && !src.includes("\\sum")) {
     return rawLatex;
   }
@@ -205,9 +222,16 @@ export function formatDisplayLatex(rawLatex: string): string {
   let bracketDepth = 0;
   let parenDepth = 0;
   let leftRightDepth = 0;
+  let delimDepth = 0;
 
   const relationPositions: number[] = [];
   const separatorPositions: number[] = [];
+  const atTopLevel = () =>
+    braceDepth === 0 &&
+    bracketDepth === 0 &&
+    parenDepth === 0 &&
+    leftRightDepth === 0 &&
+    delimDepth === 0;
 
   for (let i = 0; i < src.length; ) {
     const ch = src[i];
@@ -226,17 +250,22 @@ export function formatDisplayLatex(rawLatex: string): string {
           i = consumeLatexDelimiter(src, j);
           continue;
         }
-        if (
-          braceDepth === 0 &&
-          bracketDepth === 0 &&
-          parenDepth === 0 &&
-          leftRightDepth === 0 &&
-          RELATION_COMMANDS.has(cmd)
-        ) {
+        if (OPEN_DELIM_COMMANDS.has(cmd)) {
+          delimDepth += 1;
+        } else if (CLOSE_DELIM_COMMANDS.has(cmd)) {
+          delimDepth = Math.max(0, delimDepth - 1);
+        } else if (atTopLevel() && RELATION_COMMANDS.has(cmd)) {
           relationPositions.push(i);
         }
         i = j;
         continue;
+      }
+      if (j < src.length) {
+        if (src[j] === "{") {
+          braceDepth += 1;
+        } else if (src[j] === "}") {
+          braceDepth = Math.max(0, braceDepth - 1);
+        }
       }
       i = Math.min(src.length, j + 1);
       continue;
@@ -254,12 +283,7 @@ export function formatDisplayLatex(rawLatex: string): string {
       parenDepth += 1;
     } else if (ch === ")") {
       parenDepth = Math.max(0, parenDepth - 1);
-    } else if (
-      braceDepth === 0 &&
-      bracketDepth === 0 &&
-      parenDepth === 0 &&
-      leftRightDepth === 0
-    ) {
+    } else if (atTopLevel()) {
       if (ch === "=" || ch === "<" || ch === ">") {
         relationPositions.push(i);
       } else if (ch === "," || ch === ";") {
