@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Awaitable, Callable
 import shutil
+import subprocess
 import sys
 from typing import Any
 
@@ -250,11 +251,17 @@ async def run_subproc(
     stdin_bytes: bytes | None = None,
     timeout: float = 5.0,
 ) -> tuple[int, str, str]:
+    win_extra = (
+        {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0)}
+        if sys.platform == "win32"
+        else {}
+    )
     proc = await asyncio.create_subprocess_exec(
         *cmd,
         stdin=asyncio.subprocess.PIPE if stdin_bytes is not None else asyncio.subprocess.DEVNULL,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
+        **win_extra,
     )
     try:
         async with asyncio.timeout(timeout):

@@ -51,6 +51,9 @@ class AuthResolution:
         return f"AuthResolution(ok={self.ok}, host={self.host!r}, method={self.method!r}, status={self.status!r}, token=<{tok_hint}>)"
 
 
+from interviewbuddy_cli.win_proc import subprocess_no_window_kwargs
+
+
 def _default_runner(argv: list[str], *, input_text: str | None = None, timeout: float = 8.0) -> tuple[int, str, str]:
     try:
         proc = subprocess.run(
@@ -61,6 +64,7 @@ def _default_runner(argv: list[str], *, input_text: str | None = None, timeout: 
             timeout=timeout,
             shell=False,
             check=False,
+            **subprocess_no_window_kwargs(subprocess),
         )
         return proc.returncode, proc.stdout or "", proc.stderr or ""
     except (OSError, subprocess.SubprocessError) as exc:

@@ -232,6 +232,103 @@
   gap: 16px;
 }
 
+/* ==================== ONE-CLICK WAKE & SHORT RECONNECT STRIP ==================== */
+.interview-app .ib-wake-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.interview-app .ib-wake-strip.is-compact {
+  margin-top: 8px;
+  gap: 8px;
+}
+
+.interview-app .ib-wake-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.interview-app .ib-wake-feedback {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 11px;
+  border-radius: 8px;
+  font-size: 12px;
+  line-height: 1.45;
+  border: 1px solid var(--border-hairline, #ddd7c8);
+}
+
+.interview-app .ib-wake-feedback.is-waking {
+  background-color: var(--ia-tint, #e6eff2);
+  color: var(--ia-accent, #2a5568);
+}
+
+.interview-app .ib-wake-feedback.is-fallback {
+  background-color: var(--ia-sand, #f6ecd8);
+  color: var(--ia-amber, #7a4e14);
+}
+
+.interview-app .ib-short-cmd {
+  border-radius: 10px;
+  background-color: var(--bg-code, #191815);
+  border: 1px solid var(--border-hairline, #ddd7c8);
+  color: #f2efe9;
+  overflow: hidden;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.interview-app .ib-short-cmd-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px 7px 12px;
+  background-color: rgba(255, 255, 255, 0.04);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.interview-app .ib-short-cmd-label {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: #a7a095;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.interview-app .ib-short-cmd-pre {
+  margin: 0;
+  padding: 10px 13px;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: #f2efe9;
+  overflow-x: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.interview-app .cp-device-item.is-offline-paired {
+  align-items: flex-start;
+}
+
+@media (max-width: 768px), (pointer: coarse) and (max-width: 1120px) and (max-height: 500px) {
+  .interview-app .ib-short-cmd-bar {
+    flex-wrap: wrap;
+  }
+  .interview-app .ib-short-cmd-label {
+    white-space: normal;
+  }
+}
+
 /* ==================== CROSS-DEVICE ASK PERMISSION CONFIRMATION CARD ==================== */
 .interview-app .ib-v5-ask-stack {
   position: fixed;

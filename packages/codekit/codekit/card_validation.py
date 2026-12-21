@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
 from collections.abc import Mapping, Sequence
@@ -34,6 +35,7 @@ def _utc_now() -> str:
 def _detect_git_head(repo_root: Path) -> tuple[str, str | None]:
     if not (repo_root / ".git").exists():
         return "workspace-local", None
+    win_extra = {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0)} if os.name == "nt" else {}
     try:
         sha_proc = subprocess.run(
             ["git", "-C", str(repo_root), "rev-parse", "HEAD"],
@@ -42,6 +44,7 @@ def _detect_git_head(repo_root: Path) -> tuple[str, str | None]:
             text=True,
             timeout=10,
             shell=False,
+            **win_extra,
         )
         branch_proc = subprocess.run(
             ["git", "-C", str(repo_root), "rev-parse", "--abbrev-ref", "HEAD"],
@@ -50,6 +53,7 @@ def _detect_git_head(repo_root: Path) -> tuple[str, str | None]:
             text=True,
             timeout=10,
             shell=False,
+            **win_extra,
         )
         sha = sha_proc.stdout.strip() if sha_proc.returncode == 0 and sha_proc.stdout.strip() else "workspace-local"
         branch = branch_proc.stdout.strip() if branch_proc.returncode == 0 and branch_proc.stdout.strip() else None

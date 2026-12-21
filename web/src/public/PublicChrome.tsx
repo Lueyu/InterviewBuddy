@@ -29,24 +29,46 @@ export function enterFeynmanWorkspace(navigate: (to: string) => void): void {
 export function OsCommandTerminal({
   powershell,
   posix,
+  npx,
+  uvx,
   title,
   testIdPrefix = 'ib-os-cmd',
 }: {
   powershell: string;
   posix: string;
+  npx?: string;
+  uvx?: string;
   title?: string;
   testIdPrefix?: string;
 }) {
   const english = useLocale() === 'en';
   const [osTab, setOsTab] = usePersistedOsTab();
+  const [registryTab, setRegistryTab] = useState<'npx' | 'uvx' | null>(
+    npx ? 'npx' : uvx ? 'uvx' : null,
+  );
   const [copied, setCopied] = useState(false);
   const [copyFailed, setCopyFailed] = useState(false);
   const [lastCopiedText, setLastCopiedText] = useState('');
 
+  useEffect(() => {
+    if (registryTab === 'npx' && !npx) setRegistryTab(uvx ? 'uvx' : null);
+    if (registryTab === 'uvx' && !uvx) setRegistryTab(npx ? 'npx' : null);
+  }, [npx, uvx, registryTab]);
+
   const origin = resolveServerOrigin();
   const resolvedPs = powershell.replace(/\{ORIGIN\}/g, origin);
   const resolvedPosix = posix.replace(/\{ORIGIN\}/g, origin);
-  const activeCommand = osTab === 'powershell' ? resolvedPs : resolvedPosix;
+  const resolvedNpx = npx ? npx.replace(/\{ORIGIN\}/g, origin) : '';
+  const resolvedUvx = uvx ? uvx.replace(/\{ORIGIN\}/g, origin) : '';
+  const activeTabKey = registryTab ?? osTab;
+  const activeCommand =
+    registryTab === 'npx' && resolvedNpx
+      ? resolvedNpx
+      : registryTab === 'uvx' && resolvedUvx
+        ? resolvedUvx
+        : osTab === 'powershell'
+          ? resolvedPs
+          : resolvedPosix;
 
   const handleCopy = async () => {
     setCopyFailed(false);
@@ -67,18 +89,49 @@ export function OsCommandTerminal({
     <div
       className="ib-os-terminal"
       data-testid={testIdPrefix}
-      data-active-os={osTab}
+      data-active-os={activeTabKey}
       data-copied-text={lastCopiedText}
     >
       <div className="ib-os-terminal-bar">
         <div className="ib-os-tabs" role="tablist" aria-label={title || (english ? 'OS shell syntax' : '操作系统终端语法')}>
+          {resolvedNpx ? (
+            <button
+              type="button"
+              role="tab"
+              aria-selected={registryTab === 'npx'}
+              data-testid={`${testIdPrefix}-tab-npx`}
+              className={`ib-os-tab-btn ${registryTab === 'npx' ? 'is-active' : ''}`}
+              onClick={() => {
+                setRegistryTab('npx');
+                setCopied(false);
+              }}
+            >
+              npx (Node)
+            </button>
+          ) : null}
+          {resolvedUvx ? (
+            <button
+              type="button"
+              role="tab"
+              aria-selected={registryTab === 'uvx'}
+              data-testid={`${testIdPrefix}-tab-uvx`}
+              className={`ib-os-tab-btn ${registryTab === 'uvx' ? 'is-active' : ''}`}
+              onClick={() => {
+                setRegistryTab('uvx');
+                setCopied(false);
+              }}
+            >
+              uv (Python)
+            </button>
+          ) : null}
           <button
             type="button"
             role="tab"
-            aria-selected={osTab === 'powershell'}
+            aria-selected={registryTab === null && osTab === 'powershell'}
             data-testid={`${testIdPrefix}-tab-powershell`}
-            className={`ib-os-tab-btn ${osTab === 'powershell' ? 'is-active' : ''}`}
+            className={`ib-os-tab-btn ${registryTab === null && osTab === 'powershell' ? 'is-active' : ''}`}
             onClick={() => {
+              setRegistryTab(null);
               setOsTab('powershell');
               setCopied(false);
             }}
@@ -88,10 +141,11 @@ export function OsCommandTerminal({
           <button
             type="button"
             role="tab"
-            aria-selected={osTab === 'posix'}
+            aria-selected={registryTab === null && osTab === 'posix'}
             data-testid={`${testIdPrefix}-tab-posix`}
-            className={`ib-os-tab-btn ${osTab === 'posix' ? 'is-active' : ''}`}
+            className={`ib-os-tab-btn ${registryTab === null && osTab === 'posix' ? 'is-active' : ''}`}
             onClick={() => {
+              setRegistryTab(null);
               setOsTab('posix');
               setCopied(false);
             }}

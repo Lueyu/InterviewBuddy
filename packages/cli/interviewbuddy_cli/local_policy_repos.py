@@ -164,6 +164,8 @@ def _read_git_origin_url(repo_path: Path) -> str | None:
             url = _parse_origin_from_git_config(cfg_file)
             if url:
                 return url
+        from interviewbuddy_cli.win_proc import subprocess_no_window_kwargs
+
         proc = subprocess.run(
             ["git", "-C", str(resolved), "remote", "get-url", "origin"],
             capture_output=True,
@@ -171,6 +173,7 @@ def _read_git_origin_url(repo_path: Path) -> str | None:
             timeout=3.0,
             shell=False,
             check=False,
+            **subprocess_no_window_kwargs(subprocess),
         )
         if proc.returncode == 0:
             out = (proc.stdout or "").strip()

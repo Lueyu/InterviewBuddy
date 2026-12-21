@@ -6,11 +6,24 @@ build-backend = "setuptools.build_meta"
 name = "interviewbuddy-codekit"
 version = "0.1.0"
 description = "Local repository zero-index source primitives, thoroughness scoring, autopilot DAG, and ProjectCard v1 builder."
+license = { text = "MIT" }
 requires-python = ">=3.12"
+keywords = ["interviewbuddy", "codekit", "ast", "developer-tools", "ai-agent"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+]
 dependencies = [
     "pydantic>=2.0",
     "httpx>=0.28",
 ]
+
+[project.urls]
+Homepage = "https://interview-buddy.com"
+Repository = "https://github.com/Lueyu/InterviewBuddy"
 
 [tool.setuptools.packages.find]
 where = ["."]

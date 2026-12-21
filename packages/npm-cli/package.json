@@ -1,0 +1,33 @@
+{
+  "name": "interviewbuddy",
+  "version": "0.1.0",
+  "description": "InterviewBuddy host-native Edge CLI launcher (silent daemon, one-click reconnect, local repo research).",
+  "type": "module",
+  "license": "MIT",
+  "bin": {
+    "interviewbuddy": "./bin/interviewbuddy.mjs"
+  },
+  "files": [
+    "bin/",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Lueyu/InterviewBuddy.git",
+    "directory": "packages/npm-cli"
+  },
+  "homepage": "https://interview-buddy.com",
+  "keywords": [
+    "interviewbuddy",
+    "cli",
+    "edge-daemon",
+    "ai-agent",
+    "developer-tools"
+  ]
+}
