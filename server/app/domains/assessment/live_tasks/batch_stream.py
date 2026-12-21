@@ -24,8 +24,8 @@ from app.domains.assessment.exams import (
     InterviewExamConfig,
     LiveExamPaperSchema,
     QuestionFormat,
-    _resolve_live_skill,
     build_live_exam_system_prompt,
+    resolve_live_skill_for_pack,
 )
 from app.domains.assessment.live_tasks.state import _IncrementalQuestionScanner
 from app.domains.bank.taxonomy import get_industry_meta, seniority_label
@@ -62,6 +62,8 @@ async def resolve_live_exam_grounding(
     db: Any,
     workspace_id: int,
     topic: str,
+    *,
+    skill_key: str | None = None,
 ) -> dict[str, Any]:
     """Read workspace pack/industry/role/skills grounding without mutating DB state."""
     ws = await db.get(Workspace, workspace_id)
@@ -74,8 +76,15 @@ async def resolve_live_exam_grounding(
             )
         ).all()
     )
-    skill = _resolve_live_skill(ws_skills, topic)
     active_pack_id = resolve_pack_id_for_workspace(ws) if ws is not None else "ai-engineering"
+    clean_skill_key = _sanitize_grounding_label(skill_key, max_len=64)
+    clean_topic = _sanitize_grounding_label(topic, max_len=120)
+    skill = resolve_live_skill_for_pack(
+        ws_skills,
+        pack_id=active_pack_id,
+        skill_key=clean_skill_key,
+        topic=clean_topic,
+    )
     ind_meta = get_industry_meta(industry_key_for_pack(active_pack_id))
     lang = request_language()
     raw_role = _sanitize_grounding_label(ws.target_role if ws is not None else None)
@@ -126,8 +135,18 @@ async def _stream_single_batch(
     """Run one streaming LLM call for a bounded batch of questions (with schema/non-stream fallbacks)."""
     batch_total = sum(batch_mix.values())
     g = grounding or {}
+    clean_topic = _sanitize_grounding_label(config.topic, max_len=120)
+    clean_skill_key = _sanitize_grounding_label(config.skill_key, max_len=64)
+    resolved_skill_matched = g.get("skill_id") is not None if grounding is not None else True
+    requested_focus = (
+        (skill_name if resolved_skill_matched else (clean_topic or clean_skill_key))
+        if clean_skill_key
+        else (clean_topic or None)
+    )
     user_payload: dict[str, Any] = {
-        "topic": config.topic.strip() or skill_name,
+        "topic": clean_topic or requested_focus or skill_name,
+        **({"focus_domain": requested_focus} if requested_focus else {}),
+        **({"skill_key": clean_skill_key} if clean_skill_key else {}),
         "mode": config.mode,
         "difficulty": config.difficulty or 3,
         "total_questions": batch_total,
@@ -144,12 +163,14 @@ async def _stream_single_batch(
     if repair_feedback:
         user_payload["previous_validation_issues_to_fix"] = repair_feedback[-8:]
 
+    effective_focus_domains = [requested_focus] if requested_focus else g.get("focus_domains")
     sys_prompt = build_live_exam_system_prompt(
         batch_mix,
         industry_label=g.get("industry_label"),
         target_role=g.get("target_role"),
         target_level=g.get("target_level"),
-        focus_domains=g.get("focus_domains"),
+        focus_domains=effective_focus_domains,
+        focus_topic=requested_focus,
     )
     if repair_feedback:
         sys_prompt += (
