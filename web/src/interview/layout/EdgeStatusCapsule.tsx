@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
-import { normalizeError } from "../../api/client";
+import { ApiError, normalizeError } from "../../api/client";
 import { useAppQuery, useOptionalQueryClient } from "../../query/client";
 import { devicesListQuery } from "../../query/keys";
 import {
@@ -494,13 +494,19 @@ export function EdgePairingDrawer({
   );
 }
 
+const APPROVAL_POLL_ONLINE_MS = 5_000;
+const APPROVAL_POLL_OFFLINE_MS = 30_000;
+const APPROVAL_POLL_MAX_BACKOFF_MS = 60_000;
+
 export function CrossDeviceAskCard({
   isDemo = false,
   enabled = true,
+  hasOnlineDevice = true,
   initialApprovals,
 }: {
   isDemo?: boolean;
   enabled?: boolean;
+  hasOnlineDevice?: boolean;
   initialApprovals?: PendingAskApprovalItem[];
 }) {
   const english = useLocale() === "en";
@@ -508,18 +514,8 @@ export function CrossDeviceAskCard({
   const [approvals, setApprovals] = useState<PendingAskApprovalItem[]>(initialApprovals ?? []);
   const [decidingId, setDecidingId] = useState<string | null>(null);
   const [decisionError, setDecisionError] = useState<string | null>(null);
-
-  const pollPending = useCallback(async (signal?: AbortSignal) => {
-    if (isDemo || !enabled) return;
-    try {
-      const res = await devicesApi.listPendingApprovals(signal);
-      if (signal?.aborted) return;
-      const pendingOnly = (res?.items ?? []).filter((it) => !it.status || it.status === "pending");
-      setApprovals(pendingOnly);
-    } catch {
-      /* fail silently when offline or unauthenticated */
-    }
-  }, [enabled, isDemo]);
+  const triggerPollRef = useRef<() => Promise<void>>(async () => {});
+  const pollPending = useCallback(() => triggerPollRef.current(), []);
 
   useEffect(() => {
     if (initialApprovals !== undefined) {
@@ -529,30 +525,156 @@ export function CrossDeviceAskCard({
 
   useEffect(() => {
     if (isDemo || !enabled || initialApprovals !== undefined) return;
-    const ac = typeof AbortController !== "undefined" ? new AbortController() : undefined;
-    void pollPending(ac?.signal);
+    let disposed = false;
+    let inFlight = false;
+    let authPaused = false;
+    let pollEpoch = 0;
+    let rateLimitHits = 0;
+    let errorStreak = 0;
+    let lastBackoffDelayMs = 0;
+    let timerId: ReturnType<typeof setTimeout> | null = null;
+    let activeController: AbortController | null = null;
 
-    const onDevicesChanged = () => {
-      void pollPending();
-    };
-    const timer =
-      typeof window !== "undefined" && typeof window.setInterval === "function"
-        ? window.setInterval(() => {
-            void pollPending();
-          }, 5000)
-        : null;
-    (timer as unknown as { unref?: () => void } | null)?.unref?.();
-    if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
-      window.addEventListener(DEVICES_CHANGED_EVENT, onDevicesChanged);
-    }
-    return () => {
-      ac?.abort();
-      if (timer !== null && typeof window !== "undefined") window.clearInterval(timer);
-      if (typeof window !== "undefined" && typeof window.removeEventListener === "function") {
-        window.removeEventListener(DEVICES_CHANGED_EVENT, onDevicesChanged);
+    const clearTimer = () => {
+      if (timerId !== null && typeof window !== "undefined") {
+        window.clearTimeout(timerId);
+        timerId = null;
       }
     };
-  }, [enabled, initialApprovals, isDemo, pollPending]);
+
+    const isTabHidden = () =>
+      typeof document !== "undefined" && document.visibilityState === "hidden";
+
+    const scheduleNext = (delayMs: number) => {
+      if (disposed || authPaused || isTabHidden()) return;
+      if (typeof window === "undefined" || typeof window.setTimeout !== "function") return;
+      clearTimer();
+      timerId = window.setTimeout(() => {
+        timerId = null;
+        void runPoll();
+      }, delayMs);
+      (timerId as unknown as { unref?: () => void } | null)?.unref?.();
+    };
+
+    const runPoll = async () => {
+      if (disposed || authPaused || inFlight || isTabHidden()) return;
+      clearTimer();
+      inFlight = true;
+      const myEpoch = pollEpoch;
+      const reqAc = typeof AbortController !== "undefined" ? new AbortController() : null;
+      activeController = reqAc;
+      let nextDelay: number;
+      try {
+        const res = await devicesApi.listPendingApprovals(reqAc?.signal);
+        if (disposed || myEpoch !== pollEpoch || reqAc?.signal.aborted) return;
+        const pendingOnly = (res?.items ?? []).filter((it) => !it.status || it.status === "pending");
+        setApprovals(pendingOnly);
+        rateLimitHits = 0;
+        errorStreak = 0;
+        lastBackoffDelayMs = 0;
+        nextDelay =
+          hasOnlineDevice || pendingOnly.length > 0 ? APPROVAL_POLL_ONLINE_MS : APPROVAL_POLL_OFFLINE_MS;
+      } catch (err) {
+        if (disposed || myEpoch !== pollEpoch || reqAc?.signal.aborted) return;
+        const isAuthFailure =
+          (err instanceof ApiError && (err.status === 401 || err.status === 403)) ||
+          (err instanceof Error && /重新登录|账号已变更/.test(err.message));
+        if (isAuthFailure) {
+          authPaused = true;
+          clearTimer();
+          return;
+        }
+        const isRateLimited =
+          err instanceof ApiError &&
+          (err.status === 429 || err.code === "AUTH_RATE_LIMITED" || err.code === "API_RATE_LIMITED");
+        if (isRateLimited) {
+          rateLimitHits += 1;
+          const retrySec =
+            typeof err.retryAfter === "number" && Number.isFinite(err.retryAfter) && err.retryAfter > 0
+              ? err.retryAfter
+              : 6;
+          nextDelay = Math.min(
+            APPROVAL_POLL_MAX_BACKOFF_MS,
+            Math.max((retrySec + 2) * 1000, 15_000 * 2 ** Math.min(rateLimitHits - 1, 2)),
+          );
+          lastBackoffDelayMs = Math.max(lastBackoffDelayMs, nextDelay);
+        } else {
+          errorStreak += 1;
+          nextDelay = Math.min(
+            APPROVAL_POLL_MAX_BACKOFF_MS,
+            Math.max(
+              rateLimitHits > 0 ? lastBackoffDelayMs : 0,
+              APPROVAL_POLL_ONLINE_MS * 2 ** Math.min(errorStreak, 4),
+            ),
+          );
+          lastBackoffDelayMs = Math.max(lastBackoffDelayMs, nextDelay);
+        }
+      } finally {
+        if (myEpoch === pollEpoch) {
+          inFlight = false;
+          if (activeController === reqAc) {
+            activeController = null;
+          }
+        }
+      }
+      if (disposed || myEpoch !== pollEpoch) return;
+      scheduleNext(nextDelay);
+    };
+
+    const resumeAndPoll = () => {
+      if (disposed) return;
+      pollEpoch += 1;
+      authPaused = false;
+      rateLimitHits = 0;
+      errorStreak = 0;
+      lastBackoffDelayMs = 0;
+      clearTimer();
+      activeController?.abort();
+      activeController = null;
+      inFlight = false;
+      void runPoll();
+    };
+
+    const onVisibilityChange = () => {
+      if (disposed) return;
+      if (isTabHidden()) {
+        clearTimer();
+      } else if (!authPaused) {
+        clearTimer();
+        if ((rateLimitHits > 0 || errorStreak > 0) && lastBackoffDelayMs > 0) {
+          scheduleNext(lastBackoffDelayMs);
+        } else {
+          void runPoll();
+        }
+      }
+    };
+
+    triggerPollRef.current = runPoll;
+    void runPoll();
+
+    if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+      window.addEventListener(DEVICES_CHANGED_EVENT, resumeAndPoll);
+      window.addEventListener("cp-session-changed", resumeAndPoll);
+    }
+    if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
+      document.addEventListener("visibilitychange", onVisibilityChange);
+    }
+    return () => {
+      disposed = true;
+      pollEpoch += 1;
+      triggerPollRef.current = async () => {};
+      activeController?.abort();
+      activeController = null;
+      clearTimer();
+      if (typeof window !== "undefined" && typeof window.removeEventListener === "function") {
+        window.removeEventListener(DEVICES_CHANGED_EVENT, resumeAndPoll);
+        window.removeEventListener("cp-session-changed", resumeAndPoll);
+      }
+      if (typeof document !== "undefined" && typeof document.removeEventListener === "function") {
+        document.removeEventListener("visibilitychange", onVisibilityChange);
+      }
+    };
+  }, [enabled, hasOnlineDevice, initialApprovals, isDemo]);
 
   async function handleDecision(approvalId: string, decision: AskApprovalDecision) {
     if (decidingId) return;
@@ -782,6 +904,7 @@ export function EdgeStatusCapsule({
             <CrossDeviceAskCard
               isDemo={isDemo}
               enabled={activeDevices.length > 0 || initialApprovals !== undefined}
+              hasOnlineDevice={isOnline}
               initialApprovals={initialApprovals}
             />
           </>
