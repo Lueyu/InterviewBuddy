@@ -8,6 +8,7 @@ import {
 import { api, type ExamHistoryPage, type ExamsData } from "../../api/client";
 import { masteryStatusLabel, type MasteryStatus } from "../../api/curriculum";
 import { CurriculumImportModal } from "./CurriculumImportModal";
+import { MaterialsCurriculumPanel } from "./MaterialsCurriculumPanel";
 
 type ProjectProfile = Partial<
   Record<
@@ -1277,14 +1278,21 @@ function NoteEditor({
   );
 }
 
-export type MaterialsTab = "docs" | "projects" | "jds" | "notes" | "podcasts";
+export type MaterialsTab = "curriculum" | "docs" | "projects" | "jds" | "notes" | "podcasts";
 
 function resolveMaterialsTabFromParams(
   params: URLSearchParams,
   initialTab: MaterialsTab,
 ): MaterialsTab {
   const raw = params.get("tab");
-  if (raw === "docs" || raw === "projects" || raw === "jds" || raw === "notes" || raw === "podcasts") {
+  if (
+    raw === "curriculum" ||
+    raw === "docs" ||
+    raw === "projects" ||
+    raw === "jds" ||
+    raw === "notes" ||
+    raw === "podcasts"
+  ) {
     return raw;
   }
   if (params.has("episode") || params.has("questions")) return "podcasts";
@@ -1315,6 +1323,7 @@ export function Materials({ initialTab = "notes" }: { initialTab?: MaterialsTab 
 
   useEffect(() => {
     if (
+      urlTabParam === "curriculum" ||
       urlTabParam === "docs" ||
       urlTabParam === "projects" ||
       urlTabParam === "jds" ||
@@ -1376,6 +1385,18 @@ export function Materials({ initialTab = "notes" }: { initialTab?: MaterialsTab 
         <div className="cp-subhub-head-left">
           <h1>{consultingMaterials ? "商业资料" : "资料库"}</h1>
           <div className="cp-materials-tabs" role="tablist" aria-label="资料库视图切换">
+            {!consultingMaterials && (
+              <button
+                type="button"
+                role="tab"
+                aria-selected={tab === "curriculum"}
+                data-testid="materials-tab-curriculum"
+                className={`cp-segment-tab${tab === "curriculum" ? " is-active" : ""}`}
+                onClick={() => selectTab("curriculum")}
+              >
+                系统精讲
+              </button>
+            )}
             <button
               type="button"
               role="tab"
@@ -1429,7 +1450,9 @@ export function Materials({ initialTab = "notes" }: { initialTab?: MaterialsTab 
         }}
       />
 
-      {tab === "docs" ? (
+      {tab === "curriculum" && !consultingMaterials ? (
+        <MaterialsCurriculumPanel />
+      ) : tab === "docs" ? (
         <KnowledgeBaseWorkspace />
       ) : tab === "projects" ? (
         <Projects embedded />

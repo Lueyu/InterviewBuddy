@@ -53,7 +53,6 @@ import {
   AnswerQuestion,
   ChatGithubConnectedNotice,
   ChatGuidedImportBar,
-  ChatHeroStudyCapsule,
   ChatMasteryGateBanner,
   ChatOverlays,
   ChatRetestTaskBanner,
@@ -416,10 +415,11 @@ function Conversation({
     ...devicesListQuery(),
     enabled: caps.hydrated && repoScanAllowed,
   });
-  const liveDeviceOnline = useMemo(
-    () => (repoScanAllowed ? (devicesQuery.data?.items ?? []).some(isLiveDevice) : false),
+  const liveDevices = useMemo(
+    () => (repoScanAllowed ? (devicesQuery.data?.items ?? []).filter(isLiveDevice) : []),
     [devicesQuery.data?.items, repoScanAllowed],
   );
+  const liveDeviceOnline = liveDevices.length > 0;
 
   const chatTts = useSentenceTts({ speed: pressure === "stress" ? 1.12 : 1.0 });
   const speakingMessageId = chatTts.state.active ? audioMessageId : null;
@@ -520,8 +520,6 @@ function Conversation({
     loadedStudyNote,
     pendingStudyQuote,
     setPendingStudyQuote,
-    heroCurriculum,
-    heroProgress,
     masteryGateBusy,
     setMasteryGateBusy,
     workspaceSplitRef,
@@ -549,7 +547,6 @@ function Conversation({
     sessionId,
     isMobileViewport,
     isSplitExamOpen,
-    isMinimalEmpty,
     canRepoScan: caps.hydrated && caps.canRepoScan,
     inspectorOpen,
     setInspectorOpen,
@@ -1859,13 +1856,6 @@ function Conversation({
                           </button>
                         )
                       )}
-                      {isMobileViewport && (
-                        <ChatHeroStudyCapsule
-                          heroCurriculum={heroCurriculum}
-                          heroProgress={heroProgress}
-                          english={english}
-                        />
-                      )}
                     </section>
                   );
                 })()}
@@ -2270,16 +2260,13 @@ function Conversation({
                 canRepoScan={caps.canRepoScan}
                 canCaseExhibit={caps.canCaseExhibit}
                 canPptxRedaction={caps.canPptxRedaction}
+                liveDevices={liveDevices}
+                onOpenStudyPane={caps.canRepoScan ? openStudyPane : undefined}
               />
             );
           })()}
           {isMinimalEmpty && !isMobileViewport && (
             <div className="cp-hero-below-stack">
-              <ChatHeroStudyCapsule
-                heroCurriculum={heroCurriculum}
-                heroProgress={heroProgress}
-                english={english}
-              />
               {caps.isConsulting ? (
                 <div
                   className="ib-v32-empty-pills ib-v32-below-composer-pills"

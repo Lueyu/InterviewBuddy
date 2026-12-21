@@ -399,10 +399,8 @@ test("AddContextPopover embeds opaque AI Auto-Search Scope strip and closes on n
 
   const scopeBar = view.root.findByProps({ "data-testid": "chat-knowledge-scope-bar" });
   const barText = collectText(scopeBar);
-  assert.match(barText, /AI 自动查证范围/);
-  assert.match(barText, /共 18 份/);
-  assert.match(barText, /参考文档.*3/);
-  assert.match(barText, /收藏 JD.*1/);
+  assert.match(barText, /资料库 18 份已自动查证/);
+  assert.match(barText, /管理资料库/);
 
   const manageLink = view.root.findByProps({ "data-testid": "chat-scope-manage-link" });
   await act(async () => {

@@ -1,4 +1,4 @@
-import type { MutableRefObject, RefObject } from "react";
+import { useEffect, useState, type MutableRefObject, type RefObject } from "react";
 import {
   BookOpen,
   Briefcase,
@@ -15,10 +15,13 @@ import {
   Target,
   X,
 } from "lucide-react";
+import { curriculumApi } from "../../api/curriculum";
 import { useLocale, useT } from "../../i18n";
 import { Icon as KitIcon } from "../kit/Icon";
 import type { BuiltinSkillIconKey, BuiltinSkillSpec } from "./builtinSkills";
 import type { Role, roles } from "./model";
+import { usePopoverPlacement } from "./usePopoverPlacement";
+import "./composerPopovers.css";
 
 export function SkillIcon({
   icon,
@@ -60,6 +63,11 @@ export function SkillIcon({
   }
 }
 
+export interface StudySummonRequest {
+  tab?: "read" | "srs";
+  srsFilter?: "due" | "weak" | "lesson";
+}
+
 export interface SkillLauncherPopoverProps {
   open: boolean;
   query: string;
@@ -71,9 +79,12 @@ export interface SkillLauncherPopoverProps {
   onSelectSkill: (skill: BuiltinSkillSpec) => void;
   onClearAllSkills?: () => void;
   onSelectRole?: (role: Role) => void;
+  onOpenStudyPane?: (opts?: StudySummonRequest) => void;
+  showStudySummon?: boolean;
   onClose: () => void;
   disabled?: boolean;
   popoverRef?: RefObject<HTMLElement>;
+  anchorRef?: RefObject<HTMLElement | null>;
   optionRefs?: MutableRefObject<Array<HTMLButtonElement | null>>;
 }
 
@@ -88,153 +99,265 @@ export function SkillLauncherPopover({
   onSelectSkill,
   onClearAllSkills,
   onSelectRole,
+  onOpenStudyPane,
+  showStudySummon = true,
   onClose,
   disabled = false,
   popoverRef,
+  anchorRef,
   optionRefs,
 }: SkillLauncherPopoverProps) {
   const t = useT();
   const english = useLocale() === "en";
   const label = (zh: string, en: string) => (english ? en : zh);
+  const { placement, maxHeight } = usePopoverPlacement(open, anchorRef);
+
+  const [studyMeta, setStudyMeta] = useState<{
+    total: number;
+    mastered: number;
+    due: number;
+  } | null>(null);
+
+  const studyMatchesQuery =
+    showStudySummon &&
+    Boolean(onOpenStudyPane) &&
+    (!query ||
+      "study".startsWith(query) ||
+      "curriculum".startsWith(query) ||
+      "精讲".includes(query) ||
+      "抽查".includes(query));
+
+  useEffect(() => {
+    if (!open || !studyMatchesQuery) return;
+    let cancelled = false;
+    void Promise.all([
+      curriculumApi.listLessons().catch(() => null),
+      typeof curriculumApi.getProgress === "function"
+        ? curriculumApi.getProgress().catch(() => null)
+        : Promise.resolve(null),
+    ]).then(([listRes, progRes]) => {
+      if (cancelled) return;
+      const total = progRes?.summary?.total_lessons ?? listRes?.items?.length ?? 0;
+      const mastered =
+        progRes?.summary?.mastered_lessons ??
+        (listRes?.items ?? []).filter((l) => l.mastery_status === "MASTERED").length;
+      const due = progRes?.summary?.due_cards ?? listRes?.total_due_cards ?? 0;
+      setStudyMeta({ total, mastered, due });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, studyMatchesQuery]);
 
   if (!open) return null;
 
-  const totalCount = skills.length + matchingRoles.length;
+  const totalCount = skills.length + matchingRoles.length + (studyMatchesQuery ? 1 : 0);
   const safeIndex = totalCount > 0 ? Math.min(activeIndex, totalCount - 1) : 0;
   const selectedCount = selectedSkillIds?.size ?? 0;
   let cursor = 0;
 
+  const studySubtitle =
+    studyMeta && studyMeta.total > 0
+      ? studyMeta.due > 0
+        ? label(
+            `${studyMeta.mastered}/${studyMeta.total} 讲 · ${studyMeta.due} 张待抽查 · 零延迟滑出`,
+            `${studyMeta.mastered}/${studyMeta.total} lessons · ${studyMeta.due} due · Instant pane`,
+          )
+        : label(
+            `${studyMeta.mastered}/${studyMeta.total} 讲 · 即刻打开右侧精读分屏`,
+            `${studyMeta.mastered}/${studyMeta.total} lessons · Instant split reader`,
+          )
+      : label("即刻打开右侧精读分屏与抽查卡片", "Open split curriculum reader & SRS cards");
+
   return (
-    <section
-      ref={popoverRef}
-      className="ia-chat-palette ia-minimal-popover cp-skill-popover"
-      aria-label={label("内置面试技能与斜杠命令", "Built-in interview skills & slash commands")}
-      data-testid="composer-trigger-popover"
-    >
-      <header className="ia-chat-card-head cp-popover-head">
-        <div className="cp-popover-title-group">
-          <h3>{label("面试与备战技能", "Interview & Prep Skills")}</h3>
-          <span className="cp-popover-count cp-tabular">
-            {selectedCount > 0
-              ? label(`已选 ${selectedCount} 项 · 可多选`, `${selectedCount} selected`)
-              : query
-                ? `${totalCount}`
-                : label(`${skills.length} 项技能 · 支持多选`, `${skills.length} skills · multi-select`)}
-          </span>
-        </div>
-        <div className="cp-popover-head-actions">
-          {selectedCount > 0 && onClearAllSkills && (
-            <button
-              type="button"
-              className="cp-popover-text-btn"
-              data-testid="skill-popover-clear-all"
-              onClick={onClearAllSkills}
-            >
-              {label("清空", "Clear")}
-            </button>
-          )}
-          {selectedCount > 0 && (
-            <button
-              type="button"
-              className="cp-popover-text-btn is-primary"
-              data-testid="skill-popover-done"
-              onClick={onClose}
-            >
-              {label("完成", "Done")}
-            </button>
-          )}
-          <button
-            type="button"
-            className="cp-popover-close-btn"
-            onClick={onClose}
-            aria-label={t("interview.palette.close")}
-          >
-            <X size={14} aria-hidden="true" />
-          </button>
-        </div>
-      </header>
-
-      <div
-        className="ia-chat-palette-options cp-skill-list-scroll"
-        role="listbox"
-        aria-multiselectable="true"
-        aria-label={label("内置技能列表", "Built-in skill options")}
+    <>
+      <div className="cp-pop-backdrop" aria-hidden="true" onClick={onClose} />
+      <section
+        ref={popoverRef}
+        className="ia-chat-palette ia-minimal-popover cp-skill-popover cp-pop-shell is-skill"
+        data-placement={placement}
+        style={{ ["--cp-pop-max-h" as string]: `${maxHeight}px` }}
+        aria-label={label("内置面试技能与斜杠命令", "Built-in interview skills & slash commands")}
+        data-testid="composer-trigger-popover"
       >
-        <div className="ia-minimal-tool-list cp-skill-bar-list">
-          {skills.map((skill) => {
-            const idx = cursor++;
-            const isHighlighted = idx === safeIndex;
-            const isSelected = Boolean(selectedSkillIds?.has(skill.id));
-            return (
-              <button
-                ref={(el) => {
-                  if (optionRefs) optionRefs.current[idx] = el;
-                }}
-                key={skill.id}
-                type="button"
-                role="option"
-                aria-selected={isHighlighted}
-                data-selected={isSelected ? "true" : "false"}
-                className={`ia-minimal-tool-item cp-skill-bar-item${isHighlighted ? " is-active" : ""}${isSelected ? " is-selected" : ""}`}
-                data-testid={`composer-tool-${skill.id}`}
-                data-skill-id={skill.id}
-                disabled={disabled}
-                onMouseEnter={() => onActiveIndexChange(idx)}
-                onClick={() => onSelectSkill(skill)}
-              >
-                <span className="ia-minimal-tool-icon" aria-hidden="true">
-                  <SkillIcon icon={skill.icon} size={15} />
-                </span>
-                <span className="ia-minimal-tool-copy">
-                  <strong>{label(skill.titleZh, skill.titleEn)}</strong>
-                  <small>{label(skill.descriptionZh, skill.descriptionEn)}</small>
-                </span>
-                {isSelected && (
-                  <span className="cp-skill-selected-check" aria-hidden="true">
-                    <Check size={11} strokeWidth={2.4} />
-                  </span>
-                )}
-                <code className="cp-skill-cmd-badge">{skill.command}</code>
-              </button>
-            );
-          })}
+        <span className="cp-pop-handle" aria-hidden="true" />
 
-          {matchingRoles.map((item) => {
+        <header className="cp-pop-head">
+          <div className="cp-pop-title-group">
+            <h3>{label("面试技能", "Interview Skills")}</h3>
+            <span className="cp-pop-subtitle cp-tabular">
+              {selectedCount > 0
+                ? label(`已选 ${selectedCount} 项`, `${selectedCount} selected`)
+                : label("支持多选", "Multi-select")}
+            </span>
+          </div>
+          <div className="cp-pop-head-right">
+            {selectedCount > 0 && onClearAllSkills && (
+              <button
+                type="button"
+                className="cp-pop-head-btn"
+                data-testid="skill-popover-clear-all"
+                onClick={onClearAllSkills}
+              >
+                {label("清空", "Clear")}
+              </button>
+            )}
+            {selectedCount > 0 && (
+              <button
+                type="button"
+                className="cp-pop-head-btn is-primary"
+                data-testid="skill-popover-done"
+                onClick={onClose}
+              >
+                {label("完成", "Done")}
+              </button>
+            )}
+            <button
+              type="button"
+              className="cp-pop-close-btn"
+              onClick={onClose}
+              aria-label={t("interview.palette.close")}
+            >
+              <X size={14} aria-hidden="true" />
+            </button>
+          </div>
+        </header>
+
+        <div
+          className="cp-pop-scroll"
+          role="listbox"
+          aria-multiselectable="true"
+          aria-label={label("内置技能列表", "Built-in skill options")}
+        >
+          <div className="cp-pop-item-list">
+            {skills.map((skill) => {
+              const idx = cursor++;
+              const isHighlighted = idx === safeIndex;
+              const isSelected = Boolean(selectedSkillIds?.has(skill.id));
+              return (
+                <button
+                  ref={(el) => {
+                    if (optionRefs) optionRefs.current[idx] = el;
+                  }}
+                  key={skill.id}
+                  type="button"
+                  role="option"
+                  aria-selected={isHighlighted}
+                  data-selected={isSelected ? "true" : "false"}
+                  className={`cp-pop-row${isHighlighted ? " is-active" : ""}${isSelected ? " is-selected" : ""}`}
+                  data-testid={`composer-tool-${skill.id}`}
+                  data-skill-id={skill.id}
+                  disabled={disabled}
+                  onMouseEnter={() => onActiveIndexChange(idx)}
+                  onClick={() => onSelectSkill(skill)}
+                >
+                  <span className="cp-pop-row-icon" aria-hidden="true">
+                    <SkillIcon icon={skill.icon} size={15} />
+                  </span>
+                  <span className="cp-pop-row-copy">
+                    <strong>{label(skill.titleZh, skill.titleEn)}</strong>
+                    <small>{label(skill.descriptionZh, skill.descriptionEn)}</small>
+                  </span>
+                  {isSelected && (
+                    <span className="cp-pop-check" aria-hidden="true">
+                      <Check size={14} strokeWidth={2.3} />
+                    </span>
+                  )}
+                  <code className="cp-pop-cmd">{skill.command}</code>
+                </button>
+              );
+            })}
+
+            {matchingRoles.map((item) => {
+              const idx = cursor++;
+              const isHighlighted = idx === safeIndex;
+              return (
+                <button
+                  ref={(el) => {
+                    if (optionRefs) optionRefs.current[idx] = el;
+                  }}
+                  key={`role:${item.id}`}
+                  type="button"
+                  role="option"
+                  aria-selected={isHighlighted}
+                  className={`cp-pop-row${isHighlighted ? " is-active" : ""}`}
+                  data-testid={`composer-role-${item.id}`}
+                  disabled={disabled}
+                  onMouseEnter={() => onActiveIndexChange(idx)}
+                  onClick={() => onSelectRole?.(item.id)}
+                >
+                  <span className="cp-pop-row-icon" aria-hidden="true">
+                    <KitIcon name="user" size={14} />
+                  </span>
+                  <span className="cp-pop-row-copy">
+                    <strong>{t("interview.role." + item.id)}</strong>
+                    <small>{t("interview.role." + item.id + ".detail")}</small>
+                  </span>
+                  <code className="cp-pop-cmd">/{item.id}</code>
+                </button>
+              );
+            })}
+          </div>
+
+          {studyMatchesQuery && onOpenStudyPane && (() => {
             const idx = cursor++;
             const isHighlighted = idx === safeIndex;
             return (
-              <button
-                ref={(el) => {
-                  if (optionRefs) optionRefs.current[idx] = el;
-                }}
-                key={`role:${item.id}`}
-                type="button"
-                role="option"
-                aria-selected={isHighlighted}
-                className={`ia-minimal-tool-item cp-skill-bar-item${isHighlighted ? " is-active" : ""}`}
-                data-testid={`composer-role-${item.id}`}
-                disabled={disabled}
-                onMouseEnter={() => onActiveIndexChange(idx)}
-                onClick={() => onSelectRole?.(item.id)}
-              >
-                <span className="ia-minimal-tool-icon" aria-hidden="true">
-                  <KitIcon name="user" size={14} />
-                </span>
-                <span className="ia-minimal-tool-copy">
-                  <strong>{t("interview.role." + item.id)}</strong>
-                  <small>{t("interview.role." + item.id + ".detail")}</small>
-                </span>
-                <code className="cp-skill-cmd-badge">/{item.id}</code>
-              </button>
+              <>
+                {skills.length + matchingRoles.length > 0 && <div className="cp-pop-divider" />}
+                <div className="cp-pop-summon-head">
+                  {label("工作台召唤 · 即刻打开右侧分屏", "Workspace Summon · Instant Split Pane")}
+                </div>
+                <div className="cp-pop-study-group">
+                  <button
+                    ref={(el) => {
+                      if (optionRefs) optionRefs.current[idx] = el;
+                    }}
+                    type="button"
+                    role="option"
+                    aria-selected={isHighlighted}
+                    className={`cp-pop-row is-bordered${isHighlighted ? " is-active" : ""}`}
+                    data-testid="composer-tool-study"
+                    disabled={disabled}
+                    onMouseEnter={() => onActiveIndexChange(idx)}
+                    onClick={() => {
+                      onClose();
+                      onOpenStudyPane({ tab: "read" });
+                    }}
+                  >
+                    <span className="cp-pop-row-icon" style={{ color: "var(--text-online)" }} aria-hidden="true">
+                      <BookOpen size={15} />
+                    </span>
+                    <span className="cp-pop-row-copy">
+                      <strong>{label("系统精讲与到期抽查", "Curriculum & SRS Review")}</strong>
+                      <small>{studySubtitle}</small>
+                    </span>
+                    <code className="cp-pop-cmd is-online">/study</code>
+                  </button>
+                  {studyMeta && studyMeta.due > 0 && (
+                    <button
+                      type="button"
+                      className="cp-pop-study-due-pill cp-tabular"
+                      data-testid="composer-tool-study-due"
+                      disabled={disabled}
+                      onClick={() => {
+                        onClose();
+                        onOpenStudyPane({ tab: "srs", srsFilter: "due" });
+                      }}
+                    >
+                      {label(`抽查 ${studyMeta.due}`, `Due ${studyMeta.due}`)}
+                    </button>
+                  )}
+                </div>
+              </>
             );
-          })}
+          })()}
 
           {totalCount === 0 && (
-            <p className="ia-minimal-tool-empty">{t("interview.roles.empty")}</p>
+            <p className="cp-pop-empty-note">{t("interview.roles.empty")}</p>
           )}
         </div>
-      </div>
-    </section>
+      </section>
+    </>
   );
 }
-

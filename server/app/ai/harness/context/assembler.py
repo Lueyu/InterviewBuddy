@@ -166,6 +166,8 @@ def _apply_staging_and_exam_directives(
             "never fabricate unrecorded answers and respect `NOT_EXECUTED` boundaries; use `render_visual` when helpful."
         )
     study_ctx = turn.get("study_context") if isinstance(turn.get("study_context"), dict) else None
+    turn_sid = turn.get("session_id")
+    chat_base = f"/chat/{turn_sid}" if isinstance(turn_sid, int) and turn_sid > 0 else "/chat"
     if study_ctx and study_ctx.get("note_id"):
         nid = study_ctx.get("note_id")
         ntitle = str(study_ctx.get("note_title") or "")[:160]
@@ -185,7 +187,7 @@ def _apply_staging_and_exam_directives(
         guidance = (
             "The user has the interactive curriculum split pane open on this lesson. "
             f"Do NOT assume unread sections; fetch any needed section on demand via `get_resource(kind='note', id='{nid}#<section_id>')`. "
-            f"To scroll/highlight another section on the right pane, call `ui_navigate(target='/chat?study_note={nid}&section=<section_id>&tab=read', highlight='<section_id>')`."
+            f"To scroll/highlight another section on the right pane, call `ui_navigate(target='{chat_base}?study_note={nid}&section=<section_id>&tab=read', highlight='<section_id>')`."
         )
         if action_kind == "explain_with_live_source" and code_ref:
             sym = code_ref.get("symbol")
@@ -199,6 +201,20 @@ def _apply_staging_and_exam_directives(
                 + ". If source access is offline or unauthorized, explain honestly from the lesson excerpt without fabricating live code."
             )
         turn_directives["study_pane_context"] = {"lesson": payload, "guidance": guidance}
+    else:
+        curr_summary = turn.get("curriculum_summary") if isinstance(turn.get("curriculum_summary"), dict) else None
+        if pack_allows_code and curr_summary and int(curr_summary.get("total_lessons") or 0) > 0:
+            request_data["curriculum_available"] = curr_summary
+            nid_next = curr_summary.get("next_lesson_id")
+            turn_directives["curriculum_summon_hint"] = (
+                f"Workspace has {curr_summary['total_lessons']} imported curriculum lessons "
+                f"({curr_summary.get('mastered_lessons', 0)} mastered, {curr_summary.get('due_cards', 0)} due SRS cards; "
+                f"next lesson id={nid_next}). When the user asks to open/read a curriculum lesson, continue studying, "
+                "or start due SRS review, resolve the target lesson via `query_resources(kind='note', filters={'kind': 'curriculum'})` "
+                f"(or use note_id={nid_next} to resume) and call `ui_navigate(target='{chat_base}?study_note=<note_id>&tab=read')` "
+                f"(or `target='{chat_base}?study_note={nid_next}&tab=srs&srs_filter=due'` for due SRS review) "
+                "to slide open the right-side study split pane in place without leaving this chat."
+            )
     mastery_gate = context.get("study_mastery")
     if isinstance(mastery_gate, dict) and mastery_gate.get("active"):
         req_dims = [
@@ -453,7 +469,22 @@ def compose_context_request(
             "note": "Read-only local folder granted; inspect via `code_list_tree`, `code_search_text`, and `code_read_slices`.",
         }
     if isinstance(coach.get("context_attachments"), list) and coach["context_attachments"]:
-        request_data["explicit_contexts"] = coach["context_attachments"][:16]
+        explicit_ctxs = coach["context_attachments"][:16]
+        request_data["explicit_contexts"] = explicit_ctxs
+        local_folders = [
+            c for c in explicit_ctxs
+            if isinstance(c, dict) and c.get("kind") == "local_folder" and (c.get("ref_id") or c.get("label"))
+        ]
+        if local_folders and source_allowed:
+            folder_refs = ", ".join(
+                f"{str(c.get('label') or c.get('ref_id'))[:60]} ({str(c.get('ref_id') or '')[:140]})"
+                for c in local_folders[:6]
+            )
+            turn_directives["attached_local_folders"] = (
+                f"User explicitly attached local computer folder(s): {folder_refs}. "
+                "Inspect them on demand via `code_list_tree`, `code_read_skeletons`, `code_search_text`, and `code_read_slices` over Edge WSS. "
+                "If the device is offline or the folder is unauthorized, report that honestly without inventing code."
+            )
 
     nl_pid, nl_pname = turn.get("nl_bound_project_id"), turn.get("nl_bound_project_name")
     if nl_pid and nl_pname:

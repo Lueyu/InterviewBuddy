@@ -1,12 +1,7 @@
 import { useState, type FormEvent, type RefObject } from "react";
 import { Link } from "react-router-dom";
-import type {
-  CurriculumListResponse,
-  CurriculumProgressResponse,
-  StudyMasteryState,
-} from "../../api/curriculum";
+import type { StudyMasteryState } from "../../api/curriculum";
 import { useT } from "../../i18n";
-import { Icon as KitIcon } from "../kit/Icon";
 import { VoiceCallPod } from "../voice/VoiceCallPod";
 import type { ChatQuestion } from "./chatWorkspaceHelpers";
 import { DebriefPanel } from "./DebriefPanel";
@@ -326,91 +321,6 @@ export function ChatGuidedImportBar({
           </button>
         </>
       )}
-    </div>
-  );
-}
-
-export function ChatHeroStudyCapsule({
-  heroCurriculum,
-  heroProgress,
-  english,
-}: {
-  heroCurriculum: CurriculumListResponse | null;
-  heroProgress: CurriculumProgressResponse | null;
-  english: boolean;
-}) {
-  if (!heroCurriculum || !Array.isArray(heroCurriculum.items) || heroCurriculum.items.length === 0) {
-    return null;
-  }
-  const validLessons = heroCurriculum.items.filter(
-    (item) =>
-      item &&
-      typeof item.id === "number" &&
-      typeof item.title === "string" &&
-      item.title.trim().length > 0,
-  );
-  if (validLessons.length === 0) return null;
-
-  const label = (zh: string, en: string) => (english ? en : zh);
-  const nextLesson =
-    validLessons.find((item) => item.mastery_status === "IN_PROGRESS") ?? validLessons[0];
-  const cleanTitle = nextLesson.title.trim();
-  const hasPrefix = /^(?:第\s*\d+\s*讲|Lesson\s*\d+|L\d+)/i.test(cleanTitle);
-  const displayTitle =
-    !hasPrefix && nextLesson.order_no != null
-      ? `第 ${nextLesson.order_no} 讲 · ${cleanTitle}`
-      : cleanTitle;
-  const basePath = nextLesson.last_study_session_id
-    ? `/chat/${nextLesson.last_study_session_id}`
-    : "/chat";
-  const readHref = `${basePath}?study_note=${nextLesson.id}&tab=read`;
-  const srsDueHref = `${basePath}?study_note=${nextLesson.id}&tab=srs&srs_filter=due`;
-  const srsWeakHref = `${basePath}?study_note=${nextLesson.id}&tab=srs&srs_filter=weak`;
-  const progSummary = heroProgress?.summary;
-  const dueCount = progSummary?.due_cards ?? heroCurriculum.total_due_cards ?? 0;
-  const weakCount = progSummary?.weak_cards_count ?? 0;
-  const masteredCount =
-    progSummary?.mastered_lessons ??
-    validLessons.filter((l) => l.mastery_status === "MASTERED").length;
-  const totalLessonsCount = progSummary?.total_lessons ?? validLessons.length;
-
-  return (
-    <div className="cp-hero-study-capsule" data-testid="hero-study-capsule">
-      <div className="cp-hero-study-left">
-        <span
-          className="cp-hero-study-progress-pill cp-tabular"
-          data-testid="hero-study-progress-pill"
-        >
-          {label(
-            `精讲 ${masteredCount}/${totalLessonsCount}`,
-            `${masteredCount}/${totalLessonsCount} mastered`,
-          )}
-        </span>
-        <Link to={readHref} className="cp-hero-study-main" data-testid="hero-continue-study-btn">
-          <KitIcon name="book" size={15} />
-          <span>{label(`继续精读：${displayTitle}`, `Continue Study: ${nextLesson.title}`)}</span>
-        </Link>
-      </div>
-      <div className="cp-hero-study-right">
-        {dueCount > 0 ? (
-          <Link
-            to={srsDueHref}
-            className="cp-hero-study-srs-btn is-due cp-tabular"
-            data-testid="hero-due-srs-btn"
-          >
-            {label(`今日到期抽查 · ${dueCount} 张 →`, `Due SRS · ${dueCount} →`)}
-          </Link>
-        ) : null}
-        {weakCount > 0 ? (
-          <Link
-            to={srsWeakHref}
-            className="cp-hero-study-srs-btn is-weak cp-tabular"
-            data-testid="hero-weak-srs-btn"
-          >
-            {label(`薄弱项 · ${weakCount}`, `Weak · ${weakCount}`)}
-          </Link>
-        ) : null}
-      </div>
     </div>
   );
 }

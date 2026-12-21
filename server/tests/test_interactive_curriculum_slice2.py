@@ -643,3 +643,83 @@ async def test_slice2_release_audit_regressions(db_session, test_workspace, monk
     with pytest.raises(HTTPException) as exc_409:
         await notes_api.peek_session_mastery_gate(chat_id, body=MasteryPeekArgs(), ws=test_workspace, db=db_session)
     assert exc_409.value.status_code == 409
+
+
+def test_assembler_emits_curriculum_summon_hint_and_local_folder_directive():
+    """Verify dynamic tail curriculum summon hint (session-preserving) and local_folder directive."""
+    bootstrap_all_plugins()
+
+    from app.ai.harness.context.assembler import ContextDomainHooks
+
+    def _allow_source(_turn, request_data, _directives):
+        request_data["device_status"] = {"online_wss": True, "source_transfer_allowed": True}
+
+    hooks = ContextDomainHooks(apply_device_status_context_fn=_allow_source)
+
+    base_row = SimpleNamespace(id=77, workspace_id=1, context={"pack_id": "ai-engineering"})
+    turn_with_curr = {
+        "row": base_row,
+        "session_id": 77,
+        "pack_id": "ai-engineering",
+        "action": "explain",
+        "question": "帮我打开精讲总作战计划并结合本机源码分析",
+        "history": [],
+        "sources": [],
+        "coach": {
+            "context_attachments": [
+                {"kind": "local_folder", "ref_id": r"D:\agent-interview", "label": "agent-interview"},
+            ]
+        },
+        "curriculum_summary": {
+            "total_lessons": 33,
+            "mastered_lessons": 2,
+            "due_cards": 18,
+            "next_lesson_id": 99,
+            "next_lesson_title": "00 · 总作战计划",
+            "next_lesson_order_no": 0,
+        },
+        "study_context": None,
+        "online_wss": True,
+    }
+    trace_curr: dict = {}
+    compose_context_request(turn_with_curr, trace_curr, language="zh-CN", hooks=hooks)
+    req_data = turn_with_curr["request_data"]
+    directives = req_data.get("turn_directives") or {}
+    assert req_data["curriculum_available"]["total_lessons"] == 33
+    assert req_data["curriculum_available"]["due_cards"] == 18
+    assert "/chat/77?study_note=" in directives["curriculum_summon_hint"]
+    assert "query_resources" in directives["curriculum_summon_hint"]
+    assert "attached_local_folders" in directives
+    assert "agent-interview" in directives["attached_local_folders"]
+
+    # Zero-lesson workspace omits curriculum_available & curriculum_summon_hint completely
+    turn_empty = {
+        "row": base_row,
+        "session_id": 77,
+        "pack_id": "ai-engineering",
+        "action": "explain",
+        "question": "聊聊项目",
+        "history": [],
+        "sources": [],
+        "coach": {},
+        "curriculum_summary": None,
+        "study_context": None,
+    }
+    compose_context_request(turn_empty, {}, language="zh-CN", hooks=hooks)
+    assert "curriculum_available" not in turn_empty["request_data"]
+    assert "curriculum_summon_hint" not in (turn_empty["request_data"].get("turn_directives") or {})
+
+    # Consulting pack suppresses local_folder source directive even if passed
+    mc_row = SimpleNamespace(id=78, workspace_id=2, context={"pack_id": "management-consulting"})
+    turn_mc = {
+        "row": mc_row,
+        "session_id": 78,
+        "pack_id": "management-consulting",
+        "action": "explain",
+        "question": "分析商业案例",
+        "history": [],
+        "sources": [],
+        "coach": {"context_attachments": [{"kind": "local_folder", "ref_id": r"D:\secret", "label": "secret"}]},
+    }
+    compose_context_request(turn_mc, {}, language="zh-CN", hooks=hooks)
+    assert "attached_local_folders" not in (turn_mc["request_data"].get("turn_directives") or {})

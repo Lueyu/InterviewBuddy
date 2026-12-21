@@ -1,0 +1,816 @@
+/* ==========================================================================
+ * Unified Responsive Composer Popovers (AddContextPopover & SkillLauncherPopover)
+ * Desktop/Tablet: Anchored ABOVE the composer with dynamic viewport clearance
+ * Mobile / Touch Landscape: 100% Opaque Bottom Sheet with scrim & >=44px targets
+ * Single source of truth — replaces legacy fragmented popover rules.
+ * ========================================================================== */
+
+.interview-app .cp-composer-anchor {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+}
+
+.interview-app .cp-pop-backdrop {
+  display: none;
+}
+
+.interview-app .cp-pop-handle {
+  display: none;
+}
+
+/* ---------- Desktop & Tablet Anchored Popover (Default: ABOVE Composer) ---------- */
+.interview-app .ia-chat .cp-pop-shell {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 10px);
+  top: auto;
+  z-index: 42;
+  display: flex;
+  flex-direction: column;
+  width: min(460px, calc(100vw - 32px));
+  max-width: 100%;
+  max-height: min(460px, var(--cp-pop-max-h, 58vh));
+  padding: 12px 14px 10px;
+  gap: 10px;
+  border-radius: 14px;
+  border: 1px solid var(--cp-border-strong, #c5bda9);
+  background-color: var(--bg-surface, #fffefa) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  color: var(--cp-text-primary, #1c1a17);
+  box-shadow: var(--cp-shadow-popover, 0 18px 44px -12px rgba(20, 18, 15, 0.22));
+  overflow: hidden;
+  box-sizing: border-box;
+  isolation: isolate;
+}
+
+.interview-app .ia-chat .cp-pop-shell.is-skill {
+  width: min(430px, calc(100vw - 32px));
+  padding: 9px 12px 9px;
+  gap: 6px;
+}
+
+.interview-app .ia-chat .cp-pop-shell.is-skill .cp-pop-scroll {
+  gap: 7px;
+}
+
+.interview-app .ia-chat .cp-pop-shell.is-skill .cp-pop-item-list {
+  gap: 2px;
+}
+
+.interview-app .ia-chat .cp-pop-shell.is-skill button.cp-pop-row {
+  padding: 5px 9px;
+}
+
+.interview-app .ia-chat .cp-pop-shell[data-placement="bottom"] {
+  bottom: auto;
+  top: calc(100% + 10px);
+}
+
+.interview-app .ia-chat .cp-pop-shell[data-placement="floating"] {
+  position: fixed;
+  left: 0;
+  right: 0;
+  margin-inline: auto;
+  transform: none;
+  top: auto;
+  bottom: 12px;
+  width: min(460px, calc(100vw - 24px));
+  z-index: 88;
+}
+
+/* Sticky Header */
+.interview-app .cp-pop-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-shrink: 0;
+  min-height: 28px;
+}
+
+.interview-app .cp-pop-title-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.interview-app .cp-pop-title-group h3 {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 650;
+  line-height: 1.3;
+  color: var(--cp-text-primary, #1c1a17);
+  white-space: nowrap;
+}
+
+.interview-app .cp-pop-subtitle {
+  font-size: 11.5px;
+  color: var(--cp-text-muted, #666057);
+  white-space: nowrap;
+}
+
+.interview-app .cp-pop-head-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
+/* Compact Multimodal / Text-only Capability Pill inside Header */
+.interview-app .cp-pop-cap-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 550;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+
+.interview-app .cp-pop-cap-pill.is-multimodal {
+  background: var(--text-online-bg, #e6f2ec);
+  color: var(--text-online, #216e4e);
+}
+
+.interview-app .cp-pop-cap-pill.is-text-only {
+  background: var(--text-amber-bg, #f6ecd8);
+  color: var(--text-amber, #7a4e14);
+}
+
+.interview-app .cp-pop-cap-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  flex-shrink: 0;
+}
+
+.interview-app .cp-pop-cap-link {
+  color: inherit;
+  font-weight: 650;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  margin-left: 2px;
+}
+
+.interview-app .ia-chat button.cp-pop-head-btn {
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--cp-border-default, #ddd7c8);
+  background: var(--cp-bg-surface, #faf8f3);
+  color: var(--cp-text-secondary, #57524a);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.interview-app .ia-chat button.cp-pop-head-btn.is-primary {
+  background: var(--bg-cta-primary, #1c1a17);
+  border-color: transparent;
+  color: var(--text-on-primary, #fffefa);
+  font-weight: 600;
+}
+
+.interview-app .ia-chat button.cp-pop-close-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--cp-text-muted, #666057);
+  cursor: pointer;
+}
+
+.interview-app .ia-chat button.cp-pop-close-btn:hover {
+  background: var(--cp-bg-hover, rgba(28, 26, 23, 0.05));
+  color: var(--cp-text-primary, #1c1a17);
+}
+
+/* Scrollable Middle Body */
+.interview-app .cp-pop-scroll {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  min-height: 0;
+  flex: 1 1 auto;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding-right: 2px;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(148, 163, 184, 0.34) transparent;
+}
+
+/* Section 1: Antigravity-Style 2-Column Upload Files & Images */
+.interview-app .cp-pop-upload-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.interview-app .ia-chat button.cp-pop-upload-tile {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+  padding: 10px 11px;
+  border-radius: 10px;
+  border: 1px solid var(--cp-border-default, #ddd7c8);
+  background: var(--cp-bg-surface, #faf8f3);
+  color: var(--cp-text-primary, #1c1a17);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.interview-app[data-interview-theme="dark"] .ia-chat button.cp-pop-upload-tile {
+  background: var(--cp-bg-well, #181714);
+}
+
+.interview-app .ia-chat button.cp-pop-upload-tile:not(:disabled):hover {
+  border-color: var(--cp-border-active, rgba(42, 85, 104, 0.45));
+  background: var(--cp-accent-tint, #e6eff2);
+}
+
+.interview-app .ia-chat button.cp-pop-upload-tile.is-dim {
+  opacity: 0.56;
+  cursor: not-allowed;
+}
+
+.interview-app .cp-pop-tile-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  flex-shrink: 0;
+}
+
+.interview-app .cp-pop-tile-icon.is-accent {
+  background: var(--text-accent-bg, #e6eff2);
+  color: var(--text-accent, #2a5568);
+}
+
+.interview-app .cp-pop-tile-icon.is-online {
+  background: var(--text-online-bg, #e6f2ec);
+  color: var(--text-online, #216e4e);
+}
+
+.interview-app .cp-pop-tile-icon.is-muted {
+  background: var(--cp-bg-subtle, #eae4d7);
+  color: var(--cp-text-muted, #666057);
+}
+
+.interview-app .cp-pop-tile-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.interview-app .cp-pop-tile-copy strong {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--cp-text-primary, #1c1a17);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.interview-app .cp-pop-tile-copy small {
+  font-size: 10.5px;
+  color: var(--cp-text-muted, #666057);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Section Headers */
+.interview-app .cp-pop-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.interview-app .cp-pop-sec-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.interview-app .cp-pop-sec-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--cp-text-secondary, #57524a);
+}
+
+.interview-app .cp-pop-sec-count {
+  font-family: var(--cp-font-mono, monospace);
+  font-size: 11px;
+  color: var(--cp-text-muted, #666057);
+}
+
+.interview-app .cp-pop-device-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--text-online-bg, #e6f2ec);
+  color: var(--text-online, #216e4e);
+  font-family: var(--cp-font-mono, monospace);
+  font-size: 10.5px;
+  font-weight: 500;
+}
+
+.interview-app .cp-pop-sec-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.interview-app .ia-chat button.cp-pop-inline-link {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--text-accent, #2a5568);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.interview-app .ia-chat button.cp-pop-inline-link:hover {
+  text-decoration: underline;
+}
+
+/* Local Computer Folder Rows & Offline Card */
+.interview-app .cp-pop-offline-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 11px;
+  border-radius: 10px;
+  border: 1px solid var(--cp-border-default, #ddd7c8);
+  background: var(--cp-bg-surface, #faf8f3);
+}
+
+.interview-app[data-interview-theme="dark"] .cp-pop-offline-card {
+  background: var(--cp-bg-well, #181714);
+}
+
+.interview-app .cp-pop-offline-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.interview-app .cp-pop-offline-copy strong {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--cp-text-primary, #1c1a17);
+}
+
+.interview-app .cp-pop-offline-copy small {
+  font-size: 11px;
+  color: var(--cp-text-muted, #666057);
+  line-height: 1.35;
+}
+
+.interview-app .cp-pop-offline-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.interview-app .ia-chat button.cp-pop-connect-btn {
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--cp-accent-border, rgba(42, 85, 104, 0.34));
+  background: var(--text-accent-bg, #e6eff2);
+  color: var(--text-accent, #2a5568);
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.interview-app .cp-pop-path-form {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Styled Search / Path Input (Replaces raw unstyled <input>) */
+.interview-app .cp-pop-search-wrap {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 10px;
+  height: 32px;
+  border-radius: 8px;
+  border: 1px solid var(--cp-border-default, #ddd7c8);
+  background: var(--cp-bg-surface, #faf8f3);
+  color: var(--cp-text-muted, #666057);
+  box-sizing: border-box;
+  flex: 1;
+  min-width: 0;
+}
+
+.interview-app[data-interview-theme="dark"] .cp-pop-search-wrap {
+  background: var(--cp-bg-well, #181714);
+}
+
+.interview-app .cp-pop-search-wrap:focus-within {
+  border-color: var(--cp-border-active, rgba(42, 85, 104, 0.55));
+}
+
+.interview-app input.cp-pop-search-input {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  border: 0 !important;
+  padding: 0 !important;
+  background: transparent !important;
+  color: var(--cp-text-primary, #1c1a17);
+  font-size: 12px;
+  outline: none;
+  box-shadow: none !important;
+}
+
+/* Compact Single-Column Lists (Local Folders, Projects, Skills) */
+.interview-app .cp-pop-item-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.interview-app .cp-pop-item-list.is-scrollable {
+  max-height: 136px;
+  overflow-y: auto;
+  padding-right: 2px;
+  scrollbar-width: thin;
+}
+
+.interview-app .ia-chat button.cp-pop-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-width: 0;
+  padding: 7px 9px;
+  border-radius: 9px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--cp-text-primary, #1c1a17);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.interview-app .ia-chat button.cp-pop-row.is-bordered {
+  border-color: var(--cp-border-default, #ddd7c8);
+  background: var(--cp-bg-surface, #faf8f3);
+}
+
+.interview-app[data-interview-theme="dark"] .ia-chat button.cp-pop-row.is-bordered {
+  background: var(--cp-bg-well, #181714);
+}
+
+.interview-app .ia-chat button.cp-pop-row:not(:disabled):hover,
+.interview-app .ia-chat button.cp-pop-row.is-active {
+  background: var(--cp-accent-tint, #e6eff2);
+  border-color: var(--cp-accent-border, rgba(42, 85, 104, 0.34));
+}
+
+.interview-app .ia-chat button.cp-pop-row.is-selected {
+  background: var(--cp-accent-tint, #e6eff2);
+  border-color: var(--cp-accent-border, rgba(42, 85, 104, 0.38));
+}
+
+.interview-app .ia-chat button.cp-pop-row.is-online-selected {
+  background: var(--text-online-bg, #e6f2ec);
+  border-color: var(--cp-status-pass-border, rgba(33, 110, 78, 0.38));
+}
+
+.interview-app .cp-pop-row-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: var(--cp-text-secondary, #57524a);
+}
+
+.interview-app .cp-pop-row.is-selected .cp-pop-row-icon,
+.interview-app .cp-pop-row.is-active .cp-pop-row-icon {
+  color: var(--text-accent, #2a5568);
+}
+
+.interview-app .cp-pop-row.is-online-selected .cp-pop-row-icon {
+  color: var(--text-online, #216e4e);
+}
+
+.interview-app .cp-pop-row-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.interview-app .cp-pop-row-copy strong {
+  font-size: 12.5px;
+  font-weight: 550;
+  line-height: 1.35;
+  color: var(--cp-text-primary, #1c1a17);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.interview-app .cp-pop-row-copy small {
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--cp-text-muted, #666057);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.interview-app .cp-pop-check {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-online, #216e4e);
+  flex-shrink: 0;
+}
+
+.interview-app .cp-pop-cmd {
+  flex-shrink: 0;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: var(--cp-bg-subtle, #eae4d7);
+  color: var(--cp-text-secondary, #57524a);
+  font-family: var(--cp-font-mono, monospace);
+  font-size: 10.5px;
+  font-weight: 500;
+}
+
+.interview-app .cp-pop-cmd.is-online {
+  background: var(--text-online-bg, #e6f2ec);
+  color: var(--text-online, #216e4e);
+}
+
+/* Skill Popover Workbench Summon Group (/study) */
+.interview-app .cp-pop-divider {
+  height: 1px;
+  background: var(--cp-border-default, #ddd7c8);
+  margin: 2px 0;
+  flex-shrink: 0;
+}
+
+.interview-app .cp-pop-summon-head {
+  font-size: 11px;
+  font-weight: 550;
+  color: var(--cp-text-muted, #666057);
+  padding: 0 4px;
+}
+
+.interview-app .cp-pop-study-group {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+}
+
+.interview-app .ia-chat button.cp-pop-study-due-pill {
+  flex-shrink: 0;
+  padding: 0 10px;
+  border-radius: 9px;
+  border: 1px solid var(--cp-status-gap-border, rgba(168, 56, 43, 0.34));
+  background: var(--text-seal-bg, #f7eae7);
+  color: var(--text-seal, #a8382b);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+/* Quiet 1-Line Footer (Replaces 5-tile KnowledgeScopeSummaryBar + NL hint box) */
+.interview-app .cp-pop-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--cp-border-default, #ddd7c8);
+  flex-shrink: 0;
+  font-size: 11.5px;
+  color: var(--cp-text-secondary, #57524a);
+}
+
+.interview-app .cp-pop-foot-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.interview-app .cp-pop-foot-left > span:last-child {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.interview-app .cp-pop-foot-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--text-online, #216e4e);
+  flex-shrink: 0;
+}
+
+.interview-app .cp-pop-foot-link {
+  color: var(--text-accent, #2a5568);
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.interview-app .cp-pop-foot-link:hover {
+  text-decoration: underline;
+}
+
+.interview-app .cp-pop-empty-note {
+  margin: 0;
+  padding: 8px 4px;
+  font-size: 12px;
+  color: var(--cp-text-muted, #666057);
+  line-height: 1.45;
+}
+
+.interview-app .cp-pop-empty-note a {
+  color: var(--text-accent, #2a5568);
+  font-weight: 600;
+}
+
+/* Composer Attached Local-Folder Context Chip Tint & Folder Warning */
+.interview-app .cp-context-chip.is-local-folder {
+  background: var(--text-online-bg, #e6f2ec);
+  border-color: var(--cp-status-pass-border, rgba(33, 110, 78, 0.34));
+  color: var(--text-online, #216e4e);
+}
+
+.interview-app .cp-ctx-nl-hint {
+  margin: 0;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: var(--cp-bg-well, #efece3);
+  border: 1px solid var(--cp-border-default, #ddd7c8);
+  color: var(--cp-text-secondary, #57524a);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+/* ---------- Mobile & Coarse Landscape: Unified 100% Opaque Bottom Sheet ---------- */
+@media (max-width: 768px), (pointer: coarse) and (max-width: 1120px) and (max-height: 500px) {
+  .interview-app .cp-pop-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 86;
+    background: rgba(20, 18, 15, 0.38);
+  }
+
+  .interview-app[data-interview-theme="dark"] .cp-pop-backdrop {
+    background: rgba(8, 7, 6, 0.62);
+  }
+
+  .interview-app .ia-chat .cp-pop-shell,
+  .interview-app .ia-chat .cp-pop-shell.is-skill,
+  .interview-app .ia-chat .cp-pop-shell[data-placement="bottom"],
+  .interview-app .ia-chat .cp-pop-shell[data-placement="floating"] {
+    position: fixed;
+    left: 0;
+    right: 0;
+    transform: none;
+    top: auto;
+    bottom: calc(100dvh - var(--cp-visual-height, 100dvh) - var(--cp-visual-top, 0px));
+    width: 100%;
+    max-width: 100%;
+    max-height: min(78dvh, calc(var(--cp-visual-height, 100dvh) - 24px));
+    border-radius: 22px 22px 0 0;
+    border: 0;
+    border-top: 1px solid var(--cp-border-default, #ddd7c8);
+    padding: 8px 16px calc(16px + env(safe-area-inset-bottom, 0px));
+    gap: 11px;
+    z-index: 88;
+    box-shadow: 0 -10px 36px rgba(24, 24, 27, 0.24);
+  }
+
+  .interview-app .cp-pop-handle {
+    display: block;
+    width: 36px;
+    height: 4px;
+    border-radius: 999px;
+    background: var(--cp-border-strong, #c5bda9);
+    margin: 0 auto 2px;
+    flex-shrink: 0;
+  }
+
+  .interview-app .cp-pop-title-group h3 {
+    font-size: 15px;
+  }
+
+  .interview-app .ia-chat button.cp-pop-close-btn {
+    width: 40px;
+    height: 40px;
+  }
+
+  .interview-app .ia-chat button.cp-pop-head-btn {
+    min-height: 36px;
+    padding: 6px 12px;
+    font-size: 12.5px;
+  }
+
+  .interview-app .ia-chat button.cp-pop-upload-tile {
+    min-height: 54px;
+    padding: 10px 11px;
+    border-radius: 12px;
+  }
+
+  .interview-app .cp-pop-search-wrap {
+    height: 40px;
+    border-radius: 10px;
+  }
+
+  .interview-app input.cp-pop-search-input {
+    font-size: 15px;
+  }
+
+  .interview-app .ia-chat button.cp-pop-row {
+    min-height: 46px;
+    padding: 9px 11px;
+    border-radius: 11px;
+  }
+
+  .interview-app .cp-pop-row-copy strong {
+    font-size: 13.5px;
+  }
+
+  .interview-app .cp-pop-row-copy small {
+    font-size: 11.5px;
+  }
+
+  .interview-app .cp-pop-item-list.is-scrollable {
+    max-height: none;
+  }
+
+  .interview-app .cp-pop-offline-card {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .interview-app .cp-pop-offline-actions {
+    width: 100%;
+    justify-content: flex-start;
+  }
+
+  .interview-app .ia-chat button.cp-pop-connect-btn {
+    min-height: 38px;
+    padding: 6px 12px;
+  }
+
+  .interview-app .cp-pop-foot {
+    padding-top: 10px;
+    font-size: 12px;
+  }
+}
+
+@media (max-width: 360px) {
+  .interview-app .cp-pop-upload-pair {
+    grid-template-columns: 1fr;
+  }
+}

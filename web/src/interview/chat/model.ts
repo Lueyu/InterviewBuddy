@@ -264,6 +264,7 @@ export interface ModelOption {
 
 type ContextAttachmentKind =
   | "file"
+  | "local_folder"
   | "url"
   | "question"
   | "project"

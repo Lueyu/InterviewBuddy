@@ -27,6 +27,7 @@ import {
   Zap,
 } from "lucide-react";
 import { normalizeError } from "../../api/client";
+import type { PairedDeviceItem } from "../../api/devices";
 import { useLocale, useT } from "../../i18n";
 import { ComposerSwallowDoodle } from "../kit/ConsoleArtwork";
 import { Icon as KitIcon } from "../kit/Icon";
@@ -52,7 +53,7 @@ import {
   type ThinkingMode,
   type Workflow,
 } from "./model";
-import { SkillIcon, SkillLauncherPopover } from "./SkillLauncherPopover";
+import { SkillIcon, SkillLauncherPopover, type StudySummonRequest } from "./SkillLauncherPopover";
 
 export type ComposerMode = "chat" | "practice" | "mock";
 
@@ -93,6 +94,8 @@ function renderContextIcon(kind: ContextAttachment["kind"]) {
       return <Sparkles size={12} aria-hidden="true" />;
     case "project":
       return <FolderGit2 size={12} aria-hidden="true" />;
+    case "local_folder":
+      return <FolderOpen size={12} aria-hidden="true" />;
     case "exam":
       return <ClipboardCheck size={12} aria-hidden="true" />;
     case "jd":
@@ -160,6 +163,8 @@ export default function Composer({
   canRepoScan,
   canCaseExhibit,
   canPptxRedaction,
+  liveDevices = [],
+  onOpenStudyPane,
 }: {
   input: string;
   put: (text: string) => void;
@@ -224,6 +229,8 @@ export default function Composer({
   canRepoScan?: boolean;
   canCaseExhibit?: boolean;
   canPptxRedaction?: boolean;
+  liveDevices?: readonly PairedDeviceItem[];
+  onOpenStudyPane?: (opts?: StudySummonRequest) => void;
 }) {
   const t = useT();
   const english = useLocale() === "en";
@@ -237,6 +244,7 @@ export default function Composer({
   const localTextarea = useRef<HTMLTextAreaElement | null>(null);
   const localFileInput = useRef<HTMLInputElement | null>(null);
   const localFolderInput = useRef<HTMLInputElement | null>(null);
+  const composerAnchorRef = useRef<HTMLDivElement>(null);
   const skillPopoverRef = useRef<HTMLElement>(null);
   const skillsTriggerRef = useRef<HTMLButtonElement>(null);
   const addContextPopoverRef = useRef<HTMLElement>(null);
@@ -250,6 +258,7 @@ export default function Composer({
   const [navigated, setNavigated] = useState(false);
   const [dragActive, setDragActive] = useState(false);
   const [addContextOpen, setAddContextOpen] = useState(false);
+  const [mentionMode, setMentionMode] = useState(false);
   const [slashDismissed, setSlashDismissed] = useState(false);
   const [localSkills, setLocalSkills] = useState<BuiltinSkillSpec[]>([]);
   const [localSkillParamsById, setLocalSkillParamsById] = useState<Record<string, Record<string, string>>>({});
@@ -264,6 +273,10 @@ export default function Composer({
   }, [controlledSkills, controlledSkill, localSkills]);
   const activeSkill = activeSkills[0] ?? null;
   const activeSkillIdSet = useMemo(() => new Set(activeSkills.map((s) => s.id)), [activeSkills]);
+  const attachedContextIdSet = useMemo(
+    () => new Set(contextAttachments.map((c) => c.id)),
+    [contextAttachments],
+  );
   const skillParamsById = useMemo(() => {
     if (controlledSkillParamsById !== undefined) return controlledSkillParamsById;
     if (controlledSkillParams !== undefined && activeSkill) {
@@ -342,11 +355,20 @@ export default function Composer({
     }
   }
 
-  const slash = /^\/([a-z]*)$/i.exec(input.trim());
+  const slash = /^\/([a-z\u4e00-\u9fff]*)$/i.exec(input.trim());
   const slashQuery = slash?.[1].toLowerCase() ?? "";
   const slashActive = Boolean(slash) && !slashDismissed;
   const skillOpen = palette || slashActive;
   const contextOpen = addContextOpen;
+
+  const studySummonVisible =
+    effectiveRepoScan &&
+    Boolean(onOpenStudyPane) &&
+    (!slashQuery ||
+      "study".startsWith(slashQuery) ||
+      "curriculum".startsWith(slashQuery) ||
+      "精讲".includes(slashQuery) ||
+      "抽查".includes(slashQuery));
 
   const skillCatalog = availableSkillsProp ?? BUILTIN_SKILLS;
   const visibleSkills = useMemo(() => {
@@ -468,6 +490,7 @@ export default function Composer({
         !isInside(plusTriggerRef.current)
       ) {
         setAddContextOpen(false);
+        setMentionMode(false);
       }
     };
     document.addEventListener("pointerdown", onPointerDown);
@@ -495,6 +518,7 @@ export default function Composer({
       }
       if (contextOpen) {
         setAddContextOpen(false);
+        setMentionMode(false);
       }
       localTextarea.current?.focus?.();
     };
@@ -514,6 +538,7 @@ export default function Composer({
 
   function closeContextPopover() {
     setAddContextOpen(false);
+    setMentionMode(false);
   }
 
   function updateMention(value: string, cursor: number | null) {
@@ -523,6 +548,7 @@ export default function Composer({
     if (cursor < value.length && !/\s/.test(value[cursor])) return;
     mentionRange.current = { start: cursor - 1, end: cursor };
     togglePalette(false);
+    setMentionMode(true);
     setAddContextOpen(true);
   }
 
@@ -533,8 +559,11 @@ export default function Composer({
       put(input.slice(0, range.start) + input.slice(range.end));
     }
     mentionRange.current = null;
-    closeContextPopover();
-    focusTextarea();
+    setMentionMode(false);
+    if (item.kind !== "local_folder") {
+      closeContextPopover();
+      focusTextarea();
+    }
   }
 
   function mountSkill(skill: BuiltinSkillSpec) {
@@ -603,6 +632,22 @@ export default function Composer({
     focusTextarea();
   }
 
+  function launchStudyPane(opts?: StudySummonRequest) {
+    if (slash || /^\/(study|curriculum|精讲)\s*$/i.test(input.trim())) {
+      put("");
+    }
+    closeSkillPopover();
+    onOpenStudyPane?.(opts ?? { tab: "read" });
+  }
+
+  function isDirectStudyCommand(rawText: string): boolean {
+    return (
+      effectiveRepoScan &&
+      Boolean(onOpenStudyPane) &&
+      /^\/(study|curriculum|精讲)\s*$/i.test(rawText.trim())
+    );
+  }
+
   const paletteActions: PaletteAction[] = [
     ...visibleSkills.map((skill) => ({
       key: `skill:${skill.id}`,
@@ -612,6 +657,14 @@ export default function Composer({
       key: `role:${item.id}`,
       run: () => pickRole(item.id),
     })),
+    ...(studySummonVisible
+      ? [
+          {
+            key: "workbench:study",
+            run: () => launchStudyPane({ tab: "read" }),
+          },
+        ]
+      : []),
   ];
 
   const safeIndex =
@@ -660,6 +713,11 @@ export default function Composer({
     event.preventDefault();
     if (disabled || running) return;
 
+    if (isDirectStudyCommand(input)) {
+      launchStudyPane({ tab: "read" });
+      return;
+    }
+
     if (
       skillOpen &&
       paletteActions.length > 0 &&
@@ -670,7 +728,7 @@ export default function Composer({
     }
     if (!slashActive || !paletteActions.length) {
       if (skillOpen) togglePalette(false);
-      if (contextOpen) setAddContextOpen(false);
+      if (contextOpen) closeContextPopover();
       send();
     }
   }
@@ -683,59 +741,71 @@ export default function Composer({
       className="ia-chat-composer ia-chat-composer--minimal"
       data-voice-recording={voiceRecording ? "true" : undefined}
     >
-      <SkillLauncherPopover
-        open={skillOpen}
-        query={slashQuery}
-        skills={visibleSkills}
-        selectedSkillIds={activeSkillIdSet}
-        matchingRoles={matchingRoles}
-        activeIndex={safeIndex}
-        onActiveIndexChange={setActiveIndex}
-        onSelectSkill={mountSkill}
-        onClearAllSkills={clearAllMountedSkills}
-        onSelectRole={pickRole}
-        onClose={closeSkillPopover}
-        disabled={disabled || running}
-        popoverRef={skillPopoverRef}
-        optionRefs={optionRefs}
-      />
+      <div className="cp-composer-anchor" ref={composerAnchorRef}>
+        <SkillLauncherPopover
+          open={skillOpen}
+          query={slashQuery}
+          skills={visibleSkills}
+          selectedSkillIds={activeSkillIdSet}
+          matchingRoles={matchingRoles}
+          activeIndex={safeIndex}
+          onActiveIndexChange={setActiveIndex}
+          onSelectSkill={mountSkill}
+          onClearAllSkills={clearAllMountedSkills}
+          onSelectRole={pickRole}
+          onOpenStudyPane={onOpenStudyPane ? launchStudyPane : undefined}
+          showStudySummon={effectiveRepoScan}
+          onClose={closeSkillPopover}
+          disabled={disabled || running}
+          popoverRef={skillPopoverRef}
+          anchorRef={composerAnchorRef}
+          optionRefs={optionRefs}
+        />
 
-      <AddContextPopover
-        open={contextOpen}
-        selectedModel={selectedModel}
-        hasAuthorizedFolder={Boolean(authorizedFolder)}
-        authorizedFolderName={authorizedFolder?.folder_name ?? null}
-        repoScanEnabled={effectiveRepoScan}
-        caseExhibitEnabled={effectiveCaseExhibit}
-        pptxRedactionEnabled={effectivePptxRedaction}
-        onPickDocFiles={() =>
-          effectiveRepoScan
-            ? triggerFilePicker(".pdf,.docx,.pptx,.md,.txt,.zip")
-            : triggerFilePicker(".pdf,.docx,.pptx,.md,.txt")
-        }
-        onPickFolder={triggerFolderPicker}
-        onPickImageFiles={() => triggerFilePicker(".png,.jpg,.jpeg,.webp,.gif")}
-        onClose={closeContextPopover}
-        disabled={disabled || running || folderAuthorizing}
-        popoverRef={addContextPopoverRef}
-        onAddContext={onAddContext ? mountProject : undefined}
-      />
+        <AddContextPopover
+          open={contextOpen}
+          selectedModel={selectedModel}
+          hasAuthorizedFolder={Boolean(authorizedFolder)}
+          authorizedFolderName={authorizedFolder?.folder_name ?? null}
+          repoScanEnabled={effectiveRepoScan}
+          caseExhibitEnabled={effectiveCaseExhibit}
+          pptxRedactionEnabled={effectivePptxRedaction}
+          liveDevices={liveDevices}
+          attachedContextIds={attachedContextIdSet}
+          onPickDocFiles={() =>
+            effectiveRepoScan
+              ? triggerFilePicker(".pdf,.docx,.pptx,.md,.txt,.zip")
+              : triggerFilePicker(".pdf,.docx,.pptx,.md,.txt")
+          }
+          onPickFolder={triggerFolderPicker}
+          onPickImageFiles={() => triggerFilePicker(".png,.jpg,.jpeg,.webp,.gif")}
+          onClose={closeContextPopover}
+          disabled={disabled || running || folderAuthorizing}
+          popoverRef={addContextPopoverRef}
+          anchorRef={composerAnchorRef}
+          onAddContext={onAddContext ? mountProject : undefined}
+          onRemoveContext={!mentionMode ? onRemoveContext : undefined}
+        />
 
-      {topSlot}
+        {topSlot}
 
-      <form
-        data-tour-id="composer"
-        className={`ia-chat-composer-box${mockMode?.active ? " is-mock-answer" : ""}${dragActive ? " is-drag-active" : ""}`}
-        data-airy-empty={!mobile && showPaperSwallow ? "true" : undefined}
-        data-idle-mobile={idleMobile || undefined}
-        onDragOver={handleDragOver}
-        onDragLeave={handleDragLeave}
-        onDrop={handleDrop}
-        onSubmit={(event) => {
-          event.preventDefault();
-          send();
-        }}
-      >
+        <form
+          data-tour-id="composer"
+          className={`ia-chat-composer-box${mockMode?.active ? " is-mock-answer" : ""}${dragActive ? " is-drag-active" : ""}`}
+          data-airy-empty={!mobile && showPaperSwallow ? "true" : undefined}
+          data-idle-mobile={idleMobile || undefined}
+          onDragOver={handleDragOver}
+          onDragLeave={handleDragLeave}
+          onDrop={handleDrop}
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (isDirectStudyCommand(input)) {
+              launchStudyPane({ tab: "read" });
+              return;
+            }
+            send();
+          }}
+        >
         {!mobile && showPaperSwallow ? <ComposerSwallowDoodle /> : null}
         {onAddFiles && (
           <input
@@ -999,7 +1069,7 @@ export default function Composer({
               return (
                 <span
                   key={chip.id}
-                  className={`cp-composer-attach-chip cp-context-chip${isPinned ? " is-pinned" : ""}`}
+                  className={`cp-composer-attach-chip cp-context-chip${isPinned ? " is-pinned" : ""}${chip.kind === "local_folder" ? " is-local-folder" : ""}`}
                   data-testid={`composer-context-chip-${chip.id}`}
                 >
                   {renderContextIcon(chip.kind)}
@@ -1162,6 +1232,7 @@ export default function Composer({
               disabled={disabled || running}
               onClick={() => {
                 mentionRange.current = null;
+                setMentionMode(false);
                 const next = !contextOpen;
                 if (next) {
                   togglePalette(false);
@@ -1173,7 +1244,7 @@ export default function Composer({
               <KitIcon name="plus" size={14} />
               <span className="ia-composer-toolbar-label">
                 {effectiveRepoScan
-                  ? label("挂载简历或代码", "Attach Resume or Code")
+                  ? label("挂载资料", "Attach")
                   : label("挂载案例或简历", "Attach Case or Resume")}
               </span>
             </button>
@@ -1330,6 +1401,7 @@ export default function Composer({
           </div>
         </div>
       </form>
+      </div>
     </footer>
   );
 }

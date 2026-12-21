@@ -12,9 +12,7 @@ import {
   curriculumApi,
   type CloudSourcePolicyState,
   type CurriculumLessonSummary,
-  type CurriculumListResponse,
   type CurriculumNoteDetail,
-  type CurriculumProgressResponse,
 } from "../../api/curriculum";
 import { loadSavedChatSplitRatio } from "../study-pane/SplitResizeHandle";
 import type { StudyPaneAskRequest } from "../study-pane/StudyCurriculumReader";
@@ -29,7 +27,6 @@ interface UseStudyPaneControllerOptions {
   sessionId?: number;
   isMobileViewport: boolean;
   isSplitExamOpen: boolean;
-  isMinimalEmpty: boolean;
   canRepoScan?: boolean;
   inspectorOpen: boolean;
   setInspectorOpen: Dispatch<SetStateAction<boolean>>;
@@ -43,7 +40,6 @@ export function useStudyPaneController({
   sessionId,
   isMobileViewport,
   isSplitExamOpen,
-  isMinimalEmpty,
   canRepoScan = true,
   inspectorOpen,
   setInspectorOpen,
@@ -56,9 +52,6 @@ export function useStudyPaneController({
   const [draggingStudySplit, setDraggingStudySplit] = useState(false);
   const [loadedStudyNote, setLoadedStudyNote] = useState<CurriculumNoteDetail | null>(null);
   const [pendingStudyQuote, setPendingStudyQuote] = useState<StudyPaneAskRequest | null>(null);
-  const [heroCurriculum, setHeroCurriculum] = useState<CurriculumListResponse | null>(null);
-  const [heroProgress, setHeroProgress] = useState<CurriculumProgressResponse | null>(null);
-  const [heroProgressTick, setHeroProgressTick] = useState(0);
   const [masteryGateBusy, setMasteryGateBusy] = useState(false);
   const [cloudSourcePolicy, setCloudSourcePolicy] = useState<CloudSourcePolicyState | null>(null);
   const workspaceSplitRef = useRef<HTMLDivElement>(null);
@@ -97,28 +90,6 @@ export function useStudyPaneController({
       window.removeEventListener("interview-context-changed", refreshPolicy);
     };
   }, [canRepoScan]);
-
-  useEffect(() => {
-    if (!isMinimalEmpty) return;
-    let cancelled = false;
-    curriculumApi
-      .listLessons()
-      .then((res) => {
-        if (!cancelled) setHeroCurriculum(res);
-      })
-      .catch(() => {});
-    if (typeof curriculumApi.getProgress === "function") {
-      curriculumApi
-        .getProgress()
-        .then((prog) => {
-          if (!cancelled) setHeroProgress(prog);
-        })
-        .catch(() => {});
-    }
-    return () => {
-      cancelled = true;
-    };
-  }, [heroProgressTick, isMinimalEmpty]);
 
   useEffect(() => {
     if (isStudySplitOpen && inspectorOpen) {
@@ -235,7 +206,7 @@ export function useStudyPaneController({
   }, []);
 
   const handleStudyProgressChanged = useCallback(() => {
-    setHeroProgressTick((t) => t + 1);
+    window.dispatchEvent(new Event("interview-context-changed"));
   }, []);
 
   const handleStartFreshStudySession = useCallback(() => {
@@ -256,8 +227,6 @@ export function useStudyPaneController({
     loadedStudyNote,
     pendingStudyQuote,
     setPendingStudyQuote,
-    heroCurriculum,
-    heroProgress,
     masteryGateBusy,
     setMasteryGateBusy,
     workspaceSplitRef,

@@ -29,8 +29,8 @@ jobs:
           node-version: "22"
       - name: Build Python wheels & sdists
         run: |
-          uv build packages/codekit --out-dir dist/pypi
-          uv build packages/cli --out-dir dist/pypi
+          uv build packages/codekit --out-dir dist/pypi-codekit
+          uv build packages/cli --out-dir dist/pypi-cli
       - name: Test npm launcher package
         working-directory: packages/npm-cli
         run: |
@@ -38,10 +38,14 @@ jobs:
           npm pack --dry-run
       - uses: actions/upload-artifact@v4
         with:
-          name: pypi-dist
-          path: dist/pypi/*
+          name: pypi-codekit-dist
+          path: dist/pypi-codekit/*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pypi-cli-dist
+          path: dist/pypi-cli/*
 
-  publish-pypi:
+  publish-pypi-codekit:
     needs: build-and-verify
     if: github.event_name == 'push' || inputs.publish_pypi
     runs-on: ubuntu-latest
@@ -51,16 +55,35 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: pypi-dist
-          path: dist/pypi
-      - name: Publish to PyPI via OIDC Trusted Publishing
+          name: pypi-codekit-dist
+          path: dist/pypi-codekit
+      - name: Publish interviewbuddy-codekit to PyPI via OIDC
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
-          packages-dir: dist/pypi
+          packages-dir: dist/pypi-codekit
+          skip-existing: true
+
+  publish-pypi-cli:
+    needs: [build-and-verify, publish-pypi-codekit]
+    if: github.event_name == 'push' || inputs.publish_pypi
+    runs-on: ubuntu-latest
+    environment: pypi-cli
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: pypi-cli-dist
+          path: dist/pypi-cli
+      - name: Publish interviewbuddy-cli to PyPI via OIDC
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: dist/pypi-cli
+          skip-existing: true
 
   publish-npm:
-    needs: [build-and-verify, publish-pypi]
-    if: always() && needs.build-and-verify.result == 'success' && (needs.publish-pypi.result == 'success' || needs.publish-pypi.result == 'skipped') && (github.event_name == 'push' || inputs.publish_npm)
+    needs: [build-and-verify, publish-pypi-codekit, publish-pypi-cli]
+    if: always() && needs.build-and-verify.result == 'success' && (needs.publish-pypi-codekit.result == 'success' || needs.publish-pypi-codekit.result == 'skipped') && (needs.publish-pypi-cli.result == 'success' || needs.publish-pypi-cli.result == 'skipped') && (github.event_name == 'push' || inputs.publish_npm)
     runs-on: ubuntu-latest
     environment: npm
     permissions:
