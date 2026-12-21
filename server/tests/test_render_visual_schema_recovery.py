@@ -382,26 +382,56 @@ def test_visual_rejection_redacts_secrets_and_respects_secret_error_codes():
     from app.ai.harness.tools.generic.visual_tool import build_visual_rejection
 
     secret_val = "sk-proj-1234567890abcdef1234567890abcdef"
-    err_code, _warn, _rej, _vf, arg_prev, res_prev = build_visual_rejection(
+    err_code, warn, rej, _vf, arg_prev, res_prev = build_visual_rejection(
         "render_visual",
         {"kind": "diagram", "spec": {"title": secret_val}},
-        {"error_code": "RAW_SECRET_REJECTED", "message": f"blocked secret {secret_val}"},
+        {
+            "error_code": "RAW_SECRET_REJECTED",
+            "message": f"blocked secret {secret_val}",
+            "suggestions": [f"remove {secret_val} from payload"],
+        },
         exhausted=False,
     )
     assert err_code == "invalid_visual_schema"
+    assert warn == "secret_rejected:render_visual"
+    assert rej["reason"] == "secret_rejected:render_visual"
+    assert "suggestions" not in rej
+    assert secret_val not in warn
+    assert secret_val not in json.dumps(rej, ensure_ascii=False)
     assert arg_prev == ""
     assert res_prev == ""
 
-    # Even on normal error codes, any secret in arguments or fallback warning must be redacted.
-    _ec2, _w2, _r2, _vf2, arg_prev2, res_prev2 = build_visual_rejection(
+    # Even on normal error codes, any secret/PII in fallback warning, reason, or arguments must be redacted.
+    _ec2, warn2, rej2, _vf2, arg_prev2, res_prev2 = build_visual_rejection(
         "render_diagram",
         json.dumps({"title": f"Bearer {secret_val}"}),
         f"validation_failed with email test.user@example.com and token={secret_val}",
         exhausted=False,
     )
+    rej2_json = json.dumps(rej2, ensure_ascii=False)
+    assert secret_val not in warn2
+    assert secret_val not in rej2_json
+    assert "test.user@example.com" not in warn2
+    assert "test.user@example.com" not in rej2_json
     assert secret_val not in arg_prev2
     assert secret_val not in res_prev2
     assert "test.user@example.com" not in res_prev2
+
+    # Structured suggestions on non-secret errors are also scrubbed for secrets/PII.
+    _ec2b, warn2b, rej2b, _vf2b, _a2b, _r2b = build_visual_rejection(
+        "render_visual",
+        {"kind": "diagram", "spec": {}},
+        {
+            "error_code": "INVALID_VISUAL_SPEC",
+            "message": f"bad diagram for test.user@example.com token={secret_val}",
+            "suggestions": [f"do not send test.user@example.com or {secret_val}"],
+        },
+        exhausted=False,
+    )
+    rej2b_json = json.dumps(rej2b, ensure_ascii=False)
+    assert secret_val not in warn2b and "test.user@example.com" not in warn2b
+    assert secret_val not in rej2b_json and "test.user@example.com" not in rej2b_json
+    assert isinstance(rej2b.get("suggestions"), list) and len(rej2b["suggestions"]) == 1
 
     # Oversized expected_schema is compactly bounded instead of bloating ReAct prompt context.
     huge_schema = {

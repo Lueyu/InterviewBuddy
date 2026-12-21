@@ -205,11 +205,16 @@ def build_visual_rejection(
     exhausted: bool,
 ) -> tuple[str, str, dict[str, Any], list[str], str, str]:
     """Build bounded LLM rejection payload and redacted telemetry fields for visual schema errors."""
-    warn_text = str(warn.get("message") if isinstance(warn, Mapping) else warn or f"validation_failed:{tc_name}")
+    raw_warn_text = str(warn.get("message") if isinstance(warn, Mapping) else warn or f"validation_failed:{tc_name}")
     err_code = "visual_schema_retry_exhausted" if exhausted else "invalid_visual_schema"
     inner_code = str(warn.get("error_code") or "").strip().upper() if isinstance(warn, Mapping) else ""
     is_secret = inner_code in SECRET_ERROR_CODES or err_code.upper() in SECRET_ERROR_CODES
     validation_fields = extract_validation_fields(warn) if isinstance(warn, Mapping) else []
+    warn_text = (
+        f"secret_rejected:{tc_name}"
+        if is_secret
+        else (redact_telemetry_text(raw_warn_text, max_len=640) or f"validation_failed:{tc_name}")
+    )
 
     if exhausted:
         rej_payload: dict[str, Any] = {
@@ -227,11 +232,16 @@ def build_visual_rejection(
             bounded_schema = _bound_expected_schema(warn.get("expected_schema"))
             if bounded_schema is not None:
                 rej_payload["expected_schema"] = bounded_schema
-            raw_sugg = warn.get("suggestions")
-            if isinstance(raw_sugg, Sequence) and not isinstance(raw_sugg, (str, bytes)):
-                sugg = [str(s)[:200] for s in raw_sugg if str(s).strip()][:8]
-                if sugg:
-                    rej_payload["suggestions"] = sugg
+            if not is_secret:
+                raw_sugg = warn.get("suggestions")
+                if isinstance(raw_sugg, Sequence) and not isinstance(raw_sugg, (str, bytes)):
+                    sugg = [
+                        clean
+                        for s in raw_sugg
+                        if (clean := redact_telemetry_text(str(s), max_len=200))
+                    ][:8]
+                    if sugg:
+                        rej_payload["suggestions"] = sugg
             if validation_fields:
                 rej_payload["validation_fields"] = validation_fields
 
