@@ -645,7 +645,7 @@ export function Projects({
           )}
           {deviceRequired && (
             <p className="cp-proj-recovery">
-              请在<Link to="/settings?tab=devices">设备设置</Link>中完成配对，在本机终端运行 <code>interviewbuddy daemon start</code> 后重试。
+              请在<Link to="/settings?tab=devices">设备设置</Link>中配对或一键唤醒本机（或在终端运行 <code>interviewbuddy up</code>）后重试。
             </p>
           )}
         </div>

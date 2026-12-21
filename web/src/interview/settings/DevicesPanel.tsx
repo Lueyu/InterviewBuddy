@@ -286,12 +286,12 @@ export function DevicesPanel() {
             <p>
               {hasPairedDevices
                 ? label(
-                    "仅在首次接入新设备时需要生成 6 位配对码；配对完成后自动启用无窗开机常驻。",
-                    "Only needed when adding another computer. Silent autostart is enabled automatically.",
+                    "仅在首次接入新电脑时需要生成 6 位配对码；支持 npx / uv 官方源一步安装并自动启用无窗开机常驻。",
+                    "Only needed when adding another computer. Supports official npx / uv one-step pairing with automatic silent autostart.",
                   )
                 : label(
-                    "在存放项目的电脑上运行配对命令。配对后自动注册无窗开机常驻并建立实时连接。",
-                    "Run the pairing command on your computer to register silent autostart and connect.",
+                    "在存放项目的电脑上运行 npx / uv 官方命令或站点脚本完成配对，自动注册无窗开机常驻与一键唤醒。",
+                    "Run the official npx / uv command (or site script) on your computer to register silent autostart and one-click wake.",
                   )}
             </p>
           </div>
@@ -327,7 +327,7 @@ export function DevicesPanel() {
           <div className="cp-device-code-box" data-testid="devices-pairing-box">
             <div className="cp-device-code-header">
               <span className="cp-device-code-label">
-                {label("6 位配对码（10 分钟内有效 · 自动匹配 OS 终端语法）", "6-digit pairing code (valid 10m · OS-verified syntax)")}
+                {label("6 位配对码（10 分钟内有效 · 推荐 npx / uv 官方源，兼容 OS 脚本）", "6-digit pairing code (valid 10m · official npx / uv & OS scripts)")}
               </span>
               <strong className="cp-device-code-value cp-tabular" data-testid="devices-pairing-code">
                 {pairing.pairing_code}

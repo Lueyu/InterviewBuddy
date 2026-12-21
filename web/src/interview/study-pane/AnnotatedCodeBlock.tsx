@@ -114,7 +114,7 @@ export function AnnotatedCodeBlock({
 
   const canReadLiveSource = Boolean(spec.code_ref && repoScanAllowed && liveDeviceOnline && cloudSourceAllowed);
   const liveDisabledReason = !liveDeviceOnline
-    ? copy("本地电脑未连接，将先基于讲义片段讲解（如需读取本地源码请运行 interviewbuddy daemon start）", "Local computer offline; explaining from lesson excerpt.")
+    ? copy("本地电脑未连接，将先基于讲义片段讲解（可在设备设置一键唤醒或运行 interviewbuddy up）", "Local computer offline; explaining from lesson excerpt (wake in Settings or run interviewbuddy up).")
     : !cloudSourceAllowed
       ? copy("请在「设置 → 设备与隐私」开启本机源码联动授权", "Enable local source transfer in Settings → Devices.")
       : "";

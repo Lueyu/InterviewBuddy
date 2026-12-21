@@ -13,6 +13,8 @@ export interface LocalizedText {
 interface DocCommandSnippet {
   id: string;
   title: LocalizedText;
+  npx?: string;
+  uvx?: string;
   powershell: string;
   posix: string;
 }
@@ -89,8 +91,8 @@ export const DOC_GUIDES: ReadonlyArray<DocGuide> = [
         ],
         diagram: 'edge-cloud-arch',
         callout: {
-          zh: '配对电脑离线时，仍可查看已同步的项目材料。导入仓库和核对最新代码需要重新连接。在电脑上运行 interviewbuddy daemon start，再到「设置与设备」查看在线状态和授权范围。',
-          en: 'You can still review saved material when the paired computer is offline. Importing repositories or checking current code requires a live connection. Run interviewbuddy daemon start on that computer and check the device status and permissions in Settings.',
+          zh: '配对电脑离线时，仍可查看已同步的项目材料。导入仓库和核对最新代码需要重新连接。在「设置与设备」点击一键唤醒本机，或在电脑终端运行 interviewbuddy up（等价于 interviewbuddy daemon start），再查看在线状态和授权范围。',
+          en: 'You can still review saved material when the paired computer is offline. Importing repositories or checking current code requires a live connection. Click Wake This Computer in Settings, or run interviewbuddy up (alias of interviewbuddy daemon start) on that computer and check device status and permissions.',
         },
         keywords: ['2c2g', 'websocket', 'wss', 'devices/ws', 'docker', 'architecture'],
       },
@@ -140,17 +142,19 @@ export const DOC_GUIDES: ReadonlyArray<DocGuide> = [
         },
         paragraphs: [
           {
-            zh: '先按「命令行」一章安装客户端。在「设置与设备」的本地设备页生成一次性配对码。在这台电脑的终端运行下方命令，按提示输入当前六位配对码。过期后请回网页重新生成。',
-            en: 'Install the client using the CLI guide. Generate a single-use code on the devices page in Settings. Run the command on that computer and enter the current six-digit code when prompted. Generate a new one if it expires.',
+            zh: '推荐使用官方包源（npm 的 npx -y interviewbuddy 或 PyPI 的 uv tool install interviewbuddy-cli）一步配对；无需手工下载脚本。在「设置与设备」的本地设备页生成 6 位配对码后，在这台电脑的终端运行下方命令即可。首次配对会自动注册无窗开机常驻与一键唤醒协议；过期后请回网页重新生成。',
+            en: 'Pair directly via the official registries (npx -y interviewbuddy on npm or uv tool install interviewbuddy-cli on PyPI) — no manual install script required. Generate a 6-digit code in Settings → Devices and run the command below on that computer. First pairing automatically registers silent background autostart and one-click wake; generate a new code if it expires.',
           },
         ],
         command: {
           id: 'quickstart-pair',
-          title: { zh: '配对成功后启动连接', en: 'Pair and start the connection' },
-          powershell: `$code = Read-Host 'Pairing code'; interviewbuddy pair $code --server '{ORIGIN}'; if ($LASTEXITCODE -eq 0) { interviewbuddy daemon start }`,
-          posix: `printf 'Pairing code ' && IFS= read -r code && interviewbuddy pair "$code" --server '{ORIGIN}' && interviewbuddy daemon start`,
+          title: { zh: '一步配对并开启静默常驻', en: 'Pair and start silent background daemon' },
+          npx: `npx -y interviewbuddy pair <CODE> --server '{ORIGIN}'\nnpx -y interviewbuddy up`,
+          uvx: `uv tool install --upgrade interviewbuddy-cli\ninterviewbuddy pair <CODE> --server '{ORIGIN}'\ninterviewbuddy up`,
+          powershell: `$code = Read-Host 'Pairing code'; interviewbuddy pair $code --server '{ORIGIN}'; if ($LASTEXITCODE -eq 0) { interviewbuddy up }`,
+          posix: `printf 'Pairing code ' && IFS= read -r code && interviewbuddy pair "$code" --server '{ORIGIN}' && interviewbuddy up`,
         },
-        keywords: ['install.ps1', 'install.sh', 'pair', 'daemon', 'quickstart'],
+        keywords: ['npx', 'npm', 'uv', 'pypi', 'install.ps1', 'install.sh', 'pair', 'daemon', 'up', 'autostart', 'reconnect', 'quickstart'],
       },
     ],
   },
@@ -179,17 +183,19 @@ export const DOC_GUIDES: ReadonlyArray<DocGuide> = [
         },
         paragraphs: [
           {
-            zh: '选择你的终端，检查命令中的站点地址。安装后如果找不到命令，重新打开终端，再运行 interviewbuddy --help。设备尚未配对时，状态检查可能显示未连接。',
-            en: 'Choose your shell and check the address in the command. If the client is missing after installation, reopen your terminal and try interviewbuddy --help. Status can show a disconnected device until pairing.',
+            zh: '推荐直接通过 npm（npx -y interviewbuddy）或 PyPI（uv tool install --upgrade interviewbuddy-cli）安装官方包；内网或自托管环境也可切换到 PowerShell 5.1 / macOS & Linux 站点安装脚本。设备尚未配对时，状态检查会显示未连接。',
+            en: 'Install from the official registries via npm (npx -y interviewbuddy) or PyPI (uv tool install --upgrade interviewbuddy-cli), or switch to the PowerShell 5.1 / macOS & Linux site script tabs for self-hosted or offline environments. Status shows disconnected until pairing.',
           },
         ],
         command: {
           id: 'cli-install',
-          title: { zh: '从当前站点安装并检查状态', en: 'Install from this site and check status' },
+          title: { zh: '通过官方 npm / PyPI 安装并检查状态（含站点脚本兜底）', en: 'Install via official npm / PyPI (with site script fallback)' },
+          npx: `npx -y interviewbuddy --version\nnpx -y interviewbuddy daemon status`,
+          uvx: `uv tool install --upgrade interviewbuddy-cli\ninterviewbuddy --version\ninterviewbuddy daemon status`,
           powershell: `Invoke-RestMethod '{ORIGIN}/install.ps1' | Invoke-Expression; if ($?) { interviewbuddy --help; if ($LASTEXITCODE -eq 0) { interviewbuddy daemon status } }`,
           posix: `curl -fsSL '{ORIGIN}/install.sh' | sh && interviewbuddy --help && interviewbuddy daemon status`,
         },
-        keywords: ['install.ps1', 'install.sh', 'powershell 5.1', 'LASTEXITCODE', 'pip'],
+        keywords: ['npx', 'npm', 'uv', 'pypi', 'install.ps1', 'install.sh', 'powershell 5.1', 'LASTEXITCODE', 'pip'],
       },
       {
         id: 'eight-commands',
@@ -213,12 +219,12 @@ export const DOC_GUIDES: ReadonlyArray<DocGuide> = [
             [
               { zh: 'pair', en: 'pair' },
               { zh: 'pair <配对码> --server <地址>', en: 'pair <code> --server <url>' },
-              { zh: '把当前电脑绑定到生成配对码的账号。', en: 'Connect this computer to the account that issued the code.' },
+              { zh: '把当前电脑绑定到账号，并自动注册无窗开机常驻与 interviewbuddy:// 一键唤醒。', en: 'Bind this computer to your account and auto-register silent autostart and interviewbuddy:// one-click wake.' },
             ],
             [
               { zh: 'daemon', en: 'daemon' },
-              { zh: 'daemon status', en: 'daemon status' },
-              { zh: '检查连接。也可用 start、stop 或 restart 管理进程。', en: 'Check the connection. Use start, stop or restart to manage it.' },
+              { zh: 'up / daemon status / daemon install-autostart', en: 'up / daemon status / daemon install-autostart' },
+              { zh: '静默后台常驻与快速重连（up 等价于 daemon start；另含 stop、restart、install-uri-handler）。', en: 'Silent background daemon and quick reconnect (up aliases daemon start; plus stop, restart, install-uri-handler).' },
             ],
             [
               { zh: 'model', en: 'model' },
