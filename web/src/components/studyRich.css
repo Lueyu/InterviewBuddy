@@ -41,17 +41,17 @@
 .study-prose .study-table-scroll table {
   display: table;
   border-collapse: collapse;
-  min-width: 55%;
-  width: max-content;
-  max-width: none;
+  width: 100%;
+  table-layout: auto;
 }
 
 .study-prose td,
 .study-prose th {
   border: 1px solid var(--border);
   padding: 0.38em 0.7em;
-  max-width: 36ch;
+  overflow-wrap: anywhere;
   text-align: start;
+  vertical-align: top;
 }
 
 .study-prose th {

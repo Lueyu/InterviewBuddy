@@ -2,6 +2,7 @@ import { useId, useMemo, useState } from "react";
 import { triggerTactile } from "../kit/tactileFeedback";
 import { computeCausalPath, computeDiagramLayout } from "./diagramLayout";
 import { VisualCanvasViewport } from "./VisualCanvasViewport";
+import { measureVisualCharUnits, truncateVisualText } from "./viewportMath";
 import type { DiagramBlock, DiagramNodeRole } from "./teachingTypes";
 
 export interface DiagramAskNodePayload {
@@ -274,9 +275,27 @@ export function DiagramCanvas({
                   </tspan>
                 ))}
               </text>
-              {node.subtitle ? (
+              {node.subtitle && node.height > 46 ? (
                 <text x={left + 12} y={top + node.height - 10} className="cp-tb-node-sub">
-                  {node.subtitle.slice(0, 24)}
+                  {truncateVisualText(
+                    node.subtitle,
+                    Math.max(
+                      5,
+                      (node.width -
+                        26 -
+                        (node.metric
+                          ? Math.round(
+                              Array.from(node.metric).reduce(
+                                (sum, ch) => sum + measureVisualCharUnits(ch),
+                                0,
+                              ) *
+                                11.5 +
+                                22,
+                            )
+                          : 0)) /
+                        11,
+                    ),
+                  )}
                 </text>
               ) : null}
               {node.metric ? (
