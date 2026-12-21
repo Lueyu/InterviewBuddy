@@ -419,7 +419,7 @@ export function TwinOverviewTab({
                 : domain.name_zh || domain.name_en || domain.key;
               const dueCount = dueCountByDomain.get(domain.key) ?? 0;
               const evText = evidenceSummaryText(domain, visual, dueCount, isEn);
-              const actionTo = `/exam?skill=${encodeURIComponent(domain.key)}`;
+              const actionTo = `/exam?skill=${encodeURIComponent(domain.key)}&topic=${encodeURIComponent(displayName)}`;
 
               return (
                 <Fragment key={domain.key}>

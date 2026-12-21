@@ -358,7 +358,7 @@ async def create_live_exam_task(
     mix = config.target_mix(question_count)
     total = sum(mix.values())
     timeout_sec = dynamic_timeout_seconds(total)
-    topic_label = config.topic.strip() or ("AI Engineering" if english else "综合能力")
+    topic_label = config.topic.strip() or (config.skill_key or "").strip() or ("AI Engineering" if english else "综合能力")
     title = (
         f"AI Live Exam · {topic_label} ({total} Q)"
         if english

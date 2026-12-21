@@ -93,6 +93,7 @@ class InterviewExamConfig(BaseModel):
     difficulty: int | None = Field(default=None, ge=1, le=5)
     duration_minutes: int | None = Field(default=None, ge=1, le=240)
     topic: str = Field(default="", max_length=120)
+    skill_key: str | None = Field(default=None, max_length=64)
     interview_set_id: str | None = Field(default=None, min_length=1, max_length=120)
     practical_format: Literal["code", "case_proposal"] | None = None
 
@@ -395,6 +396,7 @@ def build_live_exam_system_prompt(
     target_role: str | None = None,
     target_level: str | None = None,
     focus_domains: list[str] | None = None,
+    focus_topic: str | None = None,
 ) -> str:
     """Append role/industry grounding and concise valid JSON examples for requested formats.
 
@@ -411,6 +413,11 @@ def build_live_exam_system_prompt(
             "- Additional supported format `case_proposal` (structured business/policy/clinical/domain case analysis & proposal writing): "
             "`format`=\"case_proposal\", realistic case prompt in `title`, optional case exhibit/data in `code_snippet` (or null), "
             "`options`: null, `answer_index`: null, `answer_indices`: null, `blanks`: null, 2-4 concrete `rubric_points`, and thorough `reference_answer`."
+        )
+    if focus_topic and (clean_focus := " ".join(focus_topic.split())[:120]):
+        extra_sections.append(
+            f"FOCUSED DOMAIN REQUIREMENT: Every single question in `questions` MUST strictly test `{clean_focus}`. "
+            "Do NOT drift to unrelated domains or topics."
         )
     formats = [fmt for fmt, qty in batch_mix.items() if qty > 0 and fmt in LIVE_EXAM_FORMAT_EXAMPLES]
     if formats:

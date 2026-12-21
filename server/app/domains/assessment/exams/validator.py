@@ -9,6 +9,8 @@ from uuid import uuid4
 from fastapi import HTTPException
 from pydantic import ValidationError
 
+from app.ai.harness.registry import get_harness_registry
+from app.ai.packs import LoadedPack, load_pack_dir, resolve_packs_root
 from app.domains.assessment.exams.normalizer import normalize_live_question_item
 from app.domains.assessment.exams.schemas import (
     GeneratedExamQuestion,
@@ -30,6 +32,79 @@ class LiveValidationOutcome:
     repairs_applied: list[str] = field(default_factory=list)
 
 
+# Legacy seed Skill keys map to ai-engineering pack domains ONLY when pack_id == "ai-engineering".
+_AI_LEGACY_SEED_SKILL_TO_PACK_DOMAIN: dict[str, str] = {
+    "rag": "rag_retrieval",
+    "agent": "agent_orchestration",
+    "tools": "agent_orchestration",
+    "memory": "memory_long_context",
+    "eval": "eval_observability",
+    "deploy": "eval_observability",
+    "backend": "system_architecture",
+    "code_implementation": "system_architecture",
+    "reliability": "reliability_troubleshooting",
+}
+
+
+def _load_pack_by_id(pack_id: str) -> LoadedPack | None:
+    """Resolve one LoadedPack strictly by pack_id without falling back across career packs."""
+    if not pack_id:
+        return None
+    packs_reg = get_harness_registry().packs
+    if not packs_reg.all():
+        try:
+            packs_reg.load_default_packs()
+        except Exception:
+            pass
+    loaded = packs_reg.get_loaded(pack_id)
+    if loaded is not None:
+        return loaded
+    pack_dir = resolve_packs_root() / pack_id
+    if pack_dir.is_dir():
+        try:
+            return load_pack_dir(pack_dir)
+        except Exception:
+            return None
+    return None
+
+
+def resolve_pack_skill_aliases(
+    pack_id: str | None,
+    skill_key: str,
+) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """Map a pack domain key (or legacy AI seed key) to candidate (keys_lower, names_lower) within pack_id."""
+    clean_key = " ".join(str(skill_key or "").split()).strip().lower()
+    if not clean_key:
+        return (), ()
+
+    norm_pack = (pack_id or "").strip().lower()
+    candidate_keys: list[str] = [clean_key]
+    pack_domain_keys: set[str] = {clean_key}
+
+    if norm_pack == "ai-engineering":
+        for legacy_k, dom_k in _AI_LEGACY_SEED_SKILL_TO_PACK_DOMAIN.items():
+            if dom_k == clean_key:
+                candidate_keys.append(legacy_k)
+        mapped_dom = _AI_LEGACY_SEED_SKILL_TO_PACK_DOMAIN.get(clean_key)
+        if mapped_dom:
+            candidate_keys.append(mapped_dom)
+            pack_domain_keys.add(mapped_dom)
+
+    candidate_names: list[str] = []
+    loaded = _load_pack_by_id(norm_pack)
+    if loaded is not None:
+        for dom in loaded.competencies.domains:
+            dom_keys = {str(k).strip().lower() for k in (dom.key, dom.id) if k and str(k).strip()}
+            if dom_keys & pack_domain_keys:
+                candidate_keys.extend(sorted(dom_keys))
+                for nm in (dom.name, dom.name_zh, dom.name_en):
+                    clean_nm = " ".join(str(nm or "").split()).strip().lower()
+                    if clean_nm:
+                        candidate_names.append(clean_nm)
+
+    return tuple(dict.fromkeys(candidate_keys)), tuple(dict.fromkeys(candidate_names))
+
+
 def _resolve_live_skill(skills: list[WorkspaceSkill], topic: str) -> Skill | None:
     """Only attribute a timed paper to one unambiguous workspace skill."""
     clean = topic.strip().casefold()
@@ -40,6 +115,36 @@ def _resolve_live_skill(skills: list[WorkspaceSkill], topic: str) -> Skill | Non
         return exact[0].skill if len(exact) == 1 else None
     matches = [row for row in skills if clean in row.name.casefold()]
     return matches[0].skill if len(clean) >= 2 and len(matches) == 1 else None
+
+
+def resolve_live_skill_for_pack(
+    skills: list[WorkspaceSkill],
+    *,
+    pack_id: str | None,
+    skill_key: str | None = None,
+    topic: str = "",
+) -> Skill | None:
+    """Resolve one workspace Skill via pack domain aliases before falling back to topic matching."""
+    clean_key = " ".join(str(skill_key or "").split()).strip()
+    if clean_key:
+        candidate_keys, candidate_names = resolve_pack_skill_aliases(pack_id, clean_key)
+        for ck in candidate_keys:
+            matched = [
+                row for row in skills
+                if str(getattr(row, "key", "") or "").strip().lower() == ck
+                or str(getattr(getattr(row, "skill", None), "key", "") or "").strip().lower() == ck
+            ]
+            if len(matched) == 1:
+                return matched[0].skill
+        for cn in candidate_names:
+            matched = [
+                row for row in skills
+                if " ".join(str(getattr(row, "name", "") or "").split()).lower() == cn
+                or " ".join(str(getattr(getattr(row, "skill", None), "name", "") or "").split()).lower() == cn
+            ]
+            if len(matched) == 1:
+                return matched[0].skill
+    return _resolve_live_skill(skills, topic)
 
 
 def _build_question_from_live_item(

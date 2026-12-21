@@ -165,6 +165,7 @@ const BANK_MIX: Record<CanonicalQuestionFormat, number> = {
 export function ExamConfiguration({
   sessionId,
   topic = "",
+  skillKey,
   embedded = false,
   onDismiss,
   onLiveExamStarted,
@@ -172,6 +173,7 @@ export function ExamConfiguration({
 }: {
   sessionId?: number;
   topic?: string;
+  skillKey?: string;
   embedded?: boolean;
   onDismiss?: () => void;
   onLiveExamStarted?: (task: BackgroundTaskItem) => void;
@@ -211,7 +213,12 @@ export function ExamConfiguration({
   });
   const [difficulty, setDifficulty] = useState(0);
   const [durationStep, setDurationStep] = useState(() => minutesToStep(30));
-  const [query, setQuery] = useState(topic.slice(0, 120));
+  const initialTopic = (topic || skillKey || "").slice(0, 120);
+  const [query, setQuery] = useState(initialTopic);
+  const [boundSkillKey, setBoundSkillKey] = useState<string | null>(() => {
+    const clean = (skillKey || "").trim();
+    return clean ? clean : null;
+  });
   const queryClient = useOptionalQueryClient();
   const [setId, setSetId] = useState("");
   const setsQuery = useAppQuery({
@@ -325,6 +332,7 @@ export function ExamConfiguration({
         difficulty: difficulty || null,
         origin_session_id: positiveId(sessionId) ?? null,
         topic: query.trim(),
+        skill_key: boundSkillKey,
         interview_set_id: selectedSet && source === "interview_set" ? selectedSet.id : null,
       },
     };
@@ -424,6 +432,7 @@ export function ExamConfiguration({
         difficulty: null,
         origin_session_id: positiveId(sessionId) ?? null,
         topic: query.trim(),
+        skill_key: boundSkillKey,
         interview_set_id: null,
       },
     };
@@ -462,7 +471,13 @@ export function ExamConfiguration({
             : copy("如：盈利能力拆解、Market Sizing、商业尽调…", "e.g. Profitability case, Market Sizing, Commercial DD…")
         }
         value={query}
-        onChange={(event) => setQuery(event.target.value)}
+        onChange={(event) => {
+          const nextVal = event.target.value;
+          setQuery(nextVal);
+          if (boundSkillKey && nextVal.trim() !== initialTopic.trim()) {
+            setBoundSkillKey(null);
+          }
+        }}
       />
     </div>
   );
@@ -599,7 +614,7 @@ export function ExamConfiguration({
 
         {mobileExamMode === "cards" ? (
           <>
-            {topic.trim() && focusField}
+            {(topic.trim() || (skillKey || "").trim()) && focusField}
             <SwipeCardDeck
               count={quickDecks.length}
               heading={copy("左右滑动选题", "Swipe to pick a deck")}
