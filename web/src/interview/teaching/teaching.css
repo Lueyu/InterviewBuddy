@@ -518,6 +518,10 @@
   justify-content: safe center;
 }
 
+.interview-app .cp-tb-svg-scroll[data-fit-mode="fit"] > * {
+  flex-shrink: 0;
+}
+
 .interview-app .cp-tb-svg-scroll[data-fit-mode="manual"] {
   display: block;
   overflow-x: auto;
@@ -1986,6 +1990,7 @@
 
 .interview-app .cp-vp-css-fit-box {
   position: relative;
+  flex-shrink: 0;
   margin: 0 auto;
   overflow: hidden;
 }

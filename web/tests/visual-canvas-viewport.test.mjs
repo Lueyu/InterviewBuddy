@@ -387,6 +387,7 @@ test("teaching.css visual viewport contract: 100vw x 100dvh fullscreen, dark dot
   assert.match(css, /@container\s*\(max-width:\s*560px\)/);
   assert.match(css, /\.cp-tb-dialog-body\s*\{[\s\S]{0,120}container-type:\s*inline-size/);
   assert.match(css, /\.cp-tb-svg-scroll\[data-fit-mode="fit"\]\s*\{[\s\S]{0,120}justify-content:\s*safe center/);
+  assert.match(css, /\.cp-tb-svg-scroll\[data-fit-mode="fit"\]\s*>\s*\*\s*\{[\s\S]{0,60}flex-shrink:\s*0/);
   assert.doesNotMatch(css, /word-break:\s*keep-all/);
   assert.doesNotMatch(proseCss, /word-break:\s*keep-all/);
   assert.match(studyPaneCss, /\.cp-study-reader-scroll\s*\{[\s\S]{0,120}overflow-x:\s*hidden/);
