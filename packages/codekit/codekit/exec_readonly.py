@@ -289,6 +289,7 @@ def run_readonly_command(
     safe_env["PAGER"] = "cat"
     safe_env["GIT_TERMINAL_PROMPT"] = "0"
 
+    win_extra = {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0)} if os.name == "nt" else {}
     try:
         proc = subprocess.run(
             list(argv),
@@ -297,6 +298,7 @@ def run_readonly_command(
             capture_output=True,
             timeout=clamped_timeout,
             env=safe_env,
+            **win_extra,
         )
     except subprocess.TimeoutExpired as exc:
         out_s, out_trunc = _truncate_utf8_bytes(_decode_and_scrub(exc.stdout), clamped_output)

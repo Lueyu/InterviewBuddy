@@ -20,11 +20,14 @@ import { humanizeInternalEnum } from "../kit/EditorialProvenance";
 import { ErrorNotice, type ErrorLike } from "../kit/ErrorNotice";
 import { Icon } from "../kit/Icon";
 import { TactileButton } from "../kit/TactileControls";
+import { useIsMobile } from "../mobile/useMobileViewport";
 import { usePackCapabilities } from "../packCapabilities";
+import { OfflineReconnectStrip } from "./OfflineReconnectStrip";
 
 export function DevicesPanel() {
   const english = useLocale() === "en";
   const label = (zh: string, en: string) => (english ? en : zh);
+  const isMobile = useIsMobile();
   const caps = usePackCapabilities();
 
   const queryClient = useOptionalQueryClient();
@@ -114,6 +117,8 @@ export function DevicesPanel() {
 
   const origin = resolveServerOrigin();
   const cmdPair = pairing ? buildVerifiedPairingCommands(pairing, origin) : null;
+  const activeDevices = devices.filter((dev) => !dev.revoked_at);
+  const hasPairedDevices = activeDevices.length > 0;
 
   if (!caps.canRepoScan) {
     return (
@@ -133,8 +138,142 @@ export function DevicesPanel() {
     );
   }
 
-  return (
-    <div className="ia-settings-panel-stack cp-device-panel" data-testid="devices-panel">
+  const pairedDevicesSection = (
+      <section className="ia-settings-card" data-section="paired-devices-list">
+        <header className="ia-settings-card-head">
+          <span className="ia-settings-icon" aria-hidden="true">
+            <Icon name="laptop" size={18} />
+          </span>
+          <div className="ia-settings-card-title">
+            <div className="ia-settings-card-title-row">
+              <h2>{label("已配对的本地电脑", "Paired Computers")}</h2>
+            </div>
+            <p>
+              {label(
+                "配对一次即开启无窗开机常驻；离线时可直接一键唤醒，无需重新生成配对码。",
+                "Silent background autostart is registered on pairing; wake an offline computer in one click without re-pairing.",
+              )}
+            </p>
+          </div>
+          <div className="ia-settings-card-actions">
+            <TactileButton variant="secondary" disabled={loading || busy} onClick={() => void loadAll()}>
+              {label("刷新列表", "Refresh")}
+            </TactileButton>
+          </div>
+        </header>
+
+        {loading && devices.length === 0 ? (
+          <p role="status" className="ia-diag-muted">
+            {label("正在加载设备列表…", "Loading devices…")}
+          </p>
+        ) : devices.length === 0 ? (
+          <p className="ia-diag-muted">
+            {label("暂未配对本地设备。纯云端练习与手机刷题不受影响。", "No paired devices yet. Cloud practice works without a CLI device.")}
+          </p>
+        ) : (
+          <ul className="cp-device-list">
+            {devices.map((dev) => {
+              const revoked = Boolean(dev.revoked_at);
+              const connected = isLiveDevice(dev);
+              return (
+                <li
+                  key={dev.id}
+                  className={`cp-device-item${revoked ? " is-revoked" : ""}${!revoked && !connected ? " is-offline-paired" : ""}`}
+                  data-testid={`device-item-${dev.id}`}
+                >
+                  <div className="cp-device-item-main">
+                    <div className="cp-device-item-title">
+                      <strong>{dev.name}</strong>
+                      <span
+                        className={`cp-device-badge ${revoked ? "is-revoked" : connected ? "is-online" : "is-offline"}`}
+                      >
+                        {revoked
+                          ? label("已吊销", "Revoked")
+                          : connected
+                            ? label(
+                                `在线${deviceLatency(dev)}`,
+                                `Online${deviceLatency(dev)}`,
+                              )
+                            : label("已配对，未连接", "Paired, offline")}
+                      </span>
+                      {dev.policy_mode && connected && (
+                        <span
+                          className="cp-device-cap-pill"
+                          title={label("权限档位仅限在本机通过 interviewbuddy policy mode 切换", "Switch policy mode locally via interviewbuddy policy mode")}
+                        >
+                          {humanizeInternalEnum(dev.policy_mode, english)}
+                        </span>
+                      )}
+                    </div>
+                    {!revoked && <div className="cp-device-caps">
+                      {(dev.capabilities ?? []).map((cap) => (
+                        <span key={cap} className="cp-device-cap-pill">
+                          {humanizeInternalEnum(cap, english)}
+                        </span>
+                      ))}
+                      {typeof dev.plugins_count === "number" && dev.plugins_count > 0 && (
+                        <span className="cp-device-cap-pill">
+                          {label(`${dev.plugins_count} 个本地插件`, `${dev.plugins_count} local plugins`)}
+                        </span>
+                      )}
+                      {dev.repos?.length > 0 && (
+                        <span className="cp-device-cap-pill">
+                          {label(`${dev.repos.length} 个仓库`, `${dev.repos.length} repos`)}
+                        </span>
+                      )}
+                    </div>}
+                    {!revoked && !connected && (
+                      <OfflineReconnectStrip
+                        testIdPrefix={`device-reconnect-${dev.id}`}
+                        compact
+                        showWakeButton={!isMobile}
+                        disabled={busy}
+                        isOnline={connected}
+                        onRefresh={() => void loadAll()}
+                      />
+                    )}
+                  </div>
+                  {!revoked && (
+                    <div className="cp-device-item-actions">
+                      {pendingRevokeId === dev.id ? (
+                        <div className="cp-device-confirm-row">
+                          <TactileButton
+                            variant="danger"
+                            data-testid={`device-revoke-confirm-${dev.id}`}
+                            disabled={busy}
+                            onClick={() => void handleRevoke(dev.id)}
+                          >
+                            {label("确认吊销", "Confirm revoke")}
+                          </TactileButton>
+                          <TactileButton
+                            variant="ghost"
+                            disabled={busy}
+                            onClick={() => setPendingRevokeId(null)}
+                          >
+                            {label("取消", "Cancel")}
+                          </TactileButton>
+                        </div>
+                      ) : (
+                        <TactileButton
+                          variant="ghost"
+                          data-testid={`device-revoke-btn-${dev.id}`}
+                          disabled={busy}
+                          onClick={() => setPendingRevokeId(dev.id)}
+                        >
+                          {label("吊销", "Revoke")}
+                        </TactileButton>
+                      )}
+                    </div>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
+  );
+
+  const pairNewComputerSection = (
       <section className="ia-settings-card" data-section="devices">
         <header className="ia-settings-card-head">
           <span className="ia-settings-icon" aria-hidden="true">
@@ -142,18 +281,23 @@ export function DevicesPanel() {
           </span>
           <div className="ia-settings-card-title">
             <div className="ia-settings-card-title-row">
-              <h2>{label("连接本地电脑", "Connect a computer")}</h2>
+              <h2>{hasPairedDevices ? label("配对一台新电脑", "Pair a New Computer") : label("连接本地电脑", "Connect a computer")}</h2>
             </div>
             <p>
-              {label(
-                "在存放项目的电脑上运行配对命令。配对后启动本地设备服务，即可导入仓库。",
-                "Run the pairing command on your computer, then start the local service to import a repository.",
-              )}
+              {hasPairedDevices
+                ? label(
+                    "仅在首次接入新设备时需要生成 6 位配对码；配对完成后自动启用无窗开机常驻。",
+                    "Only needed when adding another computer. Silent autostart is enabled automatically.",
+                  )
+                : label(
+                    "在存放项目的电脑上运行配对命令。配对后自动注册无窗开机常驻并建立实时连接。",
+                    "Run the pairing command on your computer to register silent autostart and connect.",
+                  )}
             </p>
           </div>
           <div className="ia-settings-card-actions">
             <TactileButton
-              variant="primary"
+              variant={hasPairedDevices ? "secondary" : "primary"}
               data-testid="devices-generate-pair-btn"
               disabled={busy}
               onClick={() => void handleStartPairing()}
@@ -191,12 +335,17 @@ export function DevicesPanel() {
             </div>
             <OsCommandTerminal
               testIdPrefix="devices-os-cmd"
-              powershell={cmdPair.powershell}
-              posix={cmdPair.posix}
+              {...cmdPair}
             />
           </div>
         )}
       </section>
+  );
+
+  return (
+    <div className="ia-settings-panel-stack cp-device-panel" data-testid="devices-panel">
+      {hasPairedDevices ? pairedDevicesSection : pairNewComputerSection}
+      {hasPairedDevices ? pairNewComputerSection : pairedDevicesSection}
 
       <section className="ia-settings-card" data-section="cloud-source-opt-in" data-testid="cloud-source-policy-card">
         <header className="ia-settings-card-head">
@@ -283,133 +432,10 @@ export function DevicesPanel() {
           </div>
           <OsCommandTerminal
             testIdPrefix="source-policy-os-cmd"
-            powershell={`interviewbuddy policy grant-repository <repo_url> --scope source --yes\ninterviewbuddy daemon start`}
-            posix={`interviewbuddy policy grant-repository <repo_url> --scope source --yes\ninterviewbuddy daemon start`}
+            powershell={`interviewbuddy policy grant-repository <repo_url> --scope source --yes\ninterviewbuddy up`}
+            posix={`interviewbuddy policy grant-repository <repo_url> --scope source --yes\ninterviewbuddy up`}
           />
         </div>
-      </section>
-
-      <section className="ia-settings-card" data-section="paired-devices-list">
-        <header className="ia-settings-card-head">
-          <span className="ia-settings-icon" aria-hidden="true">
-            <Icon name="layers" size={18} />
-          </span>
-          <div className="ia-settings-card-title">
-            <div className="ia-settings-card-title-row">
-              <h2>{label("已配对设备", "Paired Devices")}</h2>
-            </div>
-            <p>
-              {label(
-                "电脑与此账号建立实时连接后才显示在线。离线时仍可用已有的项目摘要练习。",
-                "Online means a live connection. Saved summaries remain available offline.",
-              )}
-            </p>
-          </div>
-          <div className="ia-settings-card-actions">
-            <TactileButton variant="secondary" disabled={loading || busy} onClick={() => void loadAll()}>
-              {label("刷新列表", "Refresh")}
-            </TactileButton>
-          </div>
-        </header>
-
-        {loading && devices.length === 0 ? (
-          <p role="status" className="ia-diag-muted">
-            {label("正在加载设备列表…", "Loading devices…")}
-          </p>
-        ) : devices.length === 0 ? (
-          <p className="ia-diag-muted">
-            {label("暂未配对本地设备。纯云端练习与手机刷题不受影响。", "No paired devices yet. Cloud practice works without a CLI device.")}
-          </p>
-        ) : (
-          <ul className="cp-device-list">
-            {devices.map((dev) => {
-              const revoked = Boolean(dev.revoked_at);
-              const connected = isLiveDevice(dev);
-              return (
-                <li
-                  key={dev.id}
-                  className={`cp-device-item${revoked ? " is-revoked" : ""}`}
-                  data-testid={`device-item-${dev.id}`}
-                >
-                  <div className="cp-device-item-main">
-                    <div className="cp-device-item-title">
-                      <strong>{dev.name}</strong>
-                      <span
-                        className={`cp-device-badge ${revoked ? "is-revoked" : connected ? "is-online" : "is-offline"}`}
-                      >
-                        {revoked
-                          ? label("已吊销", "Revoked")
-                          : connected
-                            ? label(
-                                `在线${deviceLatency(dev)}`,
-                                `Online${deviceLatency(dev)}`,
-                              )
-                            : label("已配对，未连接", "Paired, offline")}
-                      </span>
-                      {dev.policy_mode && connected && (
-                        <span
-                          className="cp-device-cap-pill"
-                          title={label("权限档位仅限在本机通过 interviewbuddy policy mode 切换", "Switch policy mode locally via interviewbuddy policy mode")}
-                        >
-                          {humanizeInternalEnum(dev.policy_mode, english)}
-                        </span>
-                      )}
-                    </div>
-                    {!revoked && <div className="cp-device-caps">
-                      {(dev.capabilities ?? []).map((cap) => (
-                        <span key={cap} className="cp-device-cap-pill">
-                          {humanizeInternalEnum(cap, english)}
-                        </span>
-                      ))}
-                      {typeof dev.plugins_count === "number" && dev.plugins_count > 0 && (
-                        <span className="cp-device-cap-pill">
-                          {label(`${dev.plugins_count} 个本地插件`, `${dev.plugins_count} local plugins`)}
-                        </span>
-                      )}
-                      {dev.repos?.length > 0 && (
-                        <span className="cp-device-cap-pill">
-                          {label(`${dev.repos.length} 个仓库`, `${dev.repos.length} repos`)}
-                        </span>
-                      )}
-                    </div>}
-                  </div>
-                  {!revoked && (
-                    <div className="cp-device-item-actions">
-                      {pendingRevokeId === dev.id ? (
-                        <div className="cp-device-confirm-row">
-                          <TactileButton
-                            variant="danger"
-                            data-testid={`device-revoke-confirm-${dev.id}`}
-                            disabled={busy}
-                            onClick={() => void handleRevoke(dev.id)}
-                          >
-                            {label("确认吊销", "Confirm revoke")}
-                          </TactileButton>
-                          <TactileButton
-                            variant="ghost"
-                            disabled={busy}
-                            onClick={() => setPendingRevokeId(null)}
-                          >
-                            {label("取消", "Cancel")}
-                          </TactileButton>
-                        </div>
-                      ) : (
-                        <TactileButton
-                          variant="ghost"
-                          data-testid={`device-revoke-btn-${dev.id}`}
-                          disabled={busy}
-                          onClick={() => setPendingRevokeId(dev.id)}
-                        >
-                          {label("吊销", "Revoke")}
-                        </TactileButton>
-                      )}
-                    </div>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        )}
       </section>
     </div>
   );

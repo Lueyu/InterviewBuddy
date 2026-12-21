@@ -82,6 +82,8 @@ def build_ephemeral_llm_caller(
 def _run_git_lines(repo_root: Path, *args: str) -> list[str] | None:
     if not (repo_root / ".git").exists():
         return None
+    from interviewbuddy_cli.win_proc import subprocess_no_window_kwargs
+
     try:
         proc = subprocess.run(
             ["git", "-C", str(repo_root), *args],
@@ -89,6 +91,7 @@ def _run_git_lines(repo_root: Path, *args: str) -> list[str] | None:
             text=True,
             timeout=10.0,
             shell=False,
+            **subprocess_no_window_kwargs(subprocess),
         )
         if proc.returncode != 0:
             return None

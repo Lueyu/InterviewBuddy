@@ -171,12 +171,15 @@ def _handle_project_git_digest(task: dict[str, Any], decision: LocalPolicyDecisi
         }
     if not (repo_path / ".git").exists():
         return {"latest_sha": "workspace-local", "summary": "Directory is not a git repository.", "changed_files": [], "behind": False}
-    head = subprocess.run(["git", "-C", str(repo_path), "rev-parse", "HEAD"], capture_output=True, text=True, timeout=10, shell=False)
+    from interviewbuddy_cli.win_proc import subprocess_no_window_kwargs
+
+    no_win = subprocess_no_window_kwargs(subprocess)
+    head = subprocess.run(["git", "-C", str(repo_path), "rev-parse", "HEAD"], capture_output=True, text=True, timeout=10, shell=False, **no_win)
     latest_sha = head.stdout.strip() if head.returncode == 0 else ""
     since_sha = str(params.get("since_sha") or "").strip()
     args = ["git", "-C", str(repo_path), "log", "--oneline", "--name-only"]
     args.extend([f"{since_sha}..HEAD"] if since_sha else ["-n", "10"])
-    log_proc = subprocess.run(args, capture_output=True, text=True, timeout=15, shell=False)
+    log_proc = subprocess.run(args, capture_output=True, text=True, timeout=15, shell=False, **no_win)
     changed = sorted({ln.strip() for ln in log_proc.stdout.splitlines() if "/" in ln or "." in ln})[:40]
     behind = bool(since_sha and latest_sha and since_sha != latest_sha)
     return {

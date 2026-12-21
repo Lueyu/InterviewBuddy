@@ -5,6 +5,7 @@ import argparse
 from importlib import metadata as importlib_metadata
 import json
 from pathlib import Path
+import sys
 from typing import Sequence
 
 import httpx
@@ -67,6 +68,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_pair.add_argument("--code", dest="code_opt", default=None)
     p_pair.add_argument("--server", default=None)
     p_pair.add_argument("--name", default=None)
+    p_pair.add_argument(
+        "--no-autostart",
+        action="store_true",
+        help="Skip registering user-level silent autostart and one-click wake URI handler",
+    )
 
     # 2. daemon
     p_daemon = sub.add_parser("daemon", help="Manage outbound persistent Edge WebSocket daemon")
@@ -81,7 +87,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_d_up.add_argument("--force", action="store_true", help="Force reinstall even if fingerprints match or cooldown active")
     p_d_up.add_argument("--no-restart", action="store_true", help="Skip automatic daemon restart after upgrade")
     daemon_sub.add_parser("status", help="Inspect Edge WebSocket daemon status")
-    daemon_sub.add_parser("install-autostart", help="Generate user-level OS autostart script")
+    daemon_sub.add_parser("install-autostart", help="Register user-level silent OS autostart (no admin required)")
+    daemon_sub.add_parser("uninstall-autostart", help="Remove user-level OS autostart registration")
+    daemon_sub.add_parser("install-uri-handler", help="Register user-level interviewbuddy:// one-click reconnect handler")
+    p_d_uri = daemon_sub.add_parser("uri-dispatch", help="Handle an allowlisted interviewbuddy:// URI invocation")
+    p_d_uri.add_argument("uri", help="URI to dispatch (only reconnect and status are permitted)")
 
     # 2b. model (guided local-only model setup)
     p_model = sub.add_parser("model", help="Guided local-only AI model setup (OS Keychain, never uploaded to cloud)")
@@ -201,7 +211,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def _normalize_legacy_argv(raw_argv: Sequence[str]) -> tuple[list[str], str | None]:
-    """Rewrite internal legacy `grill` / `push` invocations while keeping `--help` strictly 8 commands."""
+    """Rewrite ergonomic short aliases (`up`, `reconnect`) & legacy (`grill`, `push`) while preserving CLI command groups."""
     tokens = list(raw_argv)
     idx = 0
     while idx < len(tokens):
@@ -215,6 +225,8 @@ def _normalize_legacy_argv(raw_argv: Sequence[str]) -> tuple[list[str], str | No
         if tok.startswith("-"):
             idx += 1
             continue
+        if tok in {"up", "reconnect"}:
+            return tokens[:idx] + ["daemon", "start"] + tokens[idx + 1 :], None
         if tok == "grill":
             tokens[idx] = "research"
             return tokens, None
@@ -246,20 +258,17 @@ def _run_legacy_push(rest_tokens: list[str], ib_home: Path) -> int:
 
 
 def main(argv: Sequence[str] | None = None, *, http_client: httpx.Client | None = None) -> int:
-    raw_list = list(argv) if argv is not None else None
-    if raw_list is not None:
-        norm_argv, mode = _normalize_legacy_argv(raw_list)
-        if mode == "legacy_push":
-            # Resolve --ib-home if passed before `push`
-            ib_override: str | None = None
-            for i, tok in enumerate(raw_list):
-                if tok == "--ib-home" and i + 1 < len(raw_list):
-                    ib_override = raw_list[i + 1]
-                elif tok.startswith("--ib-home="):
-                    ib_override = tok.split("=", 1)[1]
-            return _run_legacy_push(norm_argv, ensure_ib_layout(ib_override))
-    else:
-        norm_argv = None
+    raw_list = list(argv) if argv is not None else list(sys.argv[1:])
+    norm_argv, mode = _normalize_legacy_argv(raw_list)
+    if mode == "legacy_push":
+        # Resolve --ib-home if passed before `push`
+        ib_override: str | None = None
+        for i, tok in enumerate(raw_list):
+            if tok == "--ib-home" and i + 1 < len(raw_list):
+                ib_override = raw_list[i + 1]
+            elif tok.startswith("--ib-home="):
+                ib_override = tok.split("=", 1)[1]
+        return _run_legacy_push(norm_argv, ensure_ib_layout(ib_override))
 
     parser = build_parser()
     args = parser.parse_args(norm_argv)

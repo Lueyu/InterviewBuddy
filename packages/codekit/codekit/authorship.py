@@ -4,10 +4,12 @@ from __future__ import annotations
 from collections import Counter
 from pathlib import Path
 import subprocess
+import sys
 from typing import Any
 
 
 def _run_git(repo_root: Path, *args: str, git_bin: str = "git") -> subprocess.CompletedProcess[str]:
+    win_extra = {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0)} if sys.platform == "win32" else {}
     return subprocess.run(
         [git_bin, "-C", str(repo_root), *args],
         capture_output=True,
@@ -16,6 +18,7 @@ def _run_git(repo_root: Path, *args: str, git_bin: str = "git") -> subprocess.Co
         errors="replace",
         timeout=15,
         shell=False,
+        **win_extra,
     )
 
 

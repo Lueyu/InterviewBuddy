@@ -190,6 +190,8 @@ def _run_subprocess(
     merged_env = dict(os.environ)
     if env:
         merged_env.update(env)
+    from interviewbuddy_cli.win_proc import subprocess_no_window_kwargs
+
     proc = subprocess.run(
         argv,
         cwd=str(cwd) if cwd else None,
@@ -197,6 +199,7 @@ def _run_subprocess(
         capture_output=True,
         text=True,
         shell=False,
+        **subprocess_no_window_kwargs(subprocess),
     )
     return proc.returncode, proc.stdout, proc.stderr
 
@@ -204,18 +207,24 @@ def _run_subprocess(
 def _spawn_detached_agent(ib_home: Path, _server_url: str) -> int:
     log_path = ib_home / "logs" / "agent.log"
     log_path.parent.mkdir(parents=True, exist_ok=True)
-    cmd = [sys.executable, "-m", "interviewbuddy_cli.main", "--ib-home", str(ib_home), "daemon", "start", "--foreground"]
+    from interviewbuddy_cli.win_proc import (
+        resolve_silent_python_executable,
+        win_background_daemon_flags,
+        win_hidden_startupinfo,
+    )
+
+    silent_exe = resolve_silent_python_executable(sys.executable)
+    cmd = [silent_exe, "-m", "interviewbuddy_cli.main", "--ib-home", str(ib_home), "daemon", "start", "--foreground"]
     kwargs: dict[str, Any] = {
         "stdin": subprocess.DEVNULL,
         "shell": False,
         "close_fds": True,
     }
     if sys.platform == "win32":
-        kwargs["creationflags"] = (
-            getattr(subprocess, "DETACHED_PROCESS", 0)
-            | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
-            | getattr(subprocess, "CREATE_NO_WINDOW", 0)
-        )
+        kwargs["creationflags"] = win_background_daemon_flags(subprocess)
+        hidden_si = win_hidden_startupinfo(subprocess)
+        if hidden_si is not None:
+            kwargs["startupinfo"] = hidden_si
     else:
         kwargs["start_new_session"] = True
     with log_path.open("a", encoding="utf-8") as log_handle:

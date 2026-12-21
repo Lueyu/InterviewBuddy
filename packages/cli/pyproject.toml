@@ -5,10 +5,20 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "interviewbuddy-cli"
 version = "0.1.0"
-description = "Host-native InterviewBuddy CLI device agent, local policy evaluator, keychain BYOK sync, and ProjectCard grill."
+description = "Host-native InterviewBuddy CLI device agent, silent background daemon, local policy evaluator, keychain BYOK sync, and ProjectCard research."
+license = { text = "MIT" }
 requires-python = ">=3.12"
+keywords = ["interviewbuddy", "cli", "edge-daemon", "websocket", "ai-agent"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+]
 dependencies = [
-    "interviewbuddy-codekit",
+    "interviewbuddy-codekit>=0.1.0",
     "httpx>=0.28",
     "rich>=13",
     "tree-sitter>=0.25,<0.27",
@@ -19,6 +29,10 @@ dependencies = [
     "pydantic>=2",
     "websockets>=12.0",
 ]
+
+[project.urls]
+Homepage = "https://interview-buddy.com"
+Repository = "https://github.com/Lueyu/InterviewBuddy"
 
 [project.scripts]
 interviewbuddy = "interviewbuddy_cli.main:main"
