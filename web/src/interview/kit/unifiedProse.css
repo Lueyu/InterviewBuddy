@@ -435,6 +435,7 @@
 
 .cp-prose .cp-prose-table {
   width: 100%;
+  table-layout: auto;
   border-collapse: collapse;
   font-size: 13.5px;
   line-height: 1.55;
@@ -450,7 +451,9 @@
   padding: 9px 13px;
   border: 0;
   border-bottom: 1px solid var(--cp-border-default);
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: break-word;
+  word-break: keep-all;
 }
 
 .cp-prose .cp-prose-table tbody td {
@@ -459,6 +462,13 @@
   border-bottom: 1px solid var(--cp-border-subtle);
   color: var(--cp-prose-body, #27272a);
   vertical-align: top;
+  overflow-wrap: anywhere;
+  word-break: normal;
+}
+
+.cp-prose .cp-prose-table :is(th, td) code {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .cp-prose .cp-prose-table tbody tr:last-child td {
@@ -479,6 +489,12 @@
   overflow-x: auto;
   overflow-y: hidden;
   overscroll-behavior-inline: contain;
+  text-align: center;
+}
+
+.cp-prose .katex-display > .katex {
+  display: inline-block;
+  max-width: none;
 }
 
 /* Figure Canvas & Lightbox */
@@ -573,7 +589,7 @@
 .cp-figure-stage {
   display: flex;
   align-items: center;
-  justify-content: center;
+  justify-content: safe center;
   padding: 18px;
   background-color: var(--cp-bg-well);
   background-image: radial-gradient(var(--cp-border-default) 1px, transparent 1px);
@@ -690,8 +706,8 @@
   overflow: auto;
   padding: 24px;
   display: flex;
-  align-items: center;
-  justify-content: center;
+  align-items: safe center;
+  justify-content: safe center;
   background-color: var(--cp-bg-well);
   background-image: radial-gradient(var(--cp-border-default) 1px, transparent 1px);
   background-size: 18px 18px;
@@ -764,7 +780,8 @@
   }
 
   .cp-prose .cp-prose-table thead th {
-    white-space: nowrap;
+    white-space: normal;
+    overflow-wrap: break-word;
   }
 
   .cp-prose .cp-prose-table tbody td {

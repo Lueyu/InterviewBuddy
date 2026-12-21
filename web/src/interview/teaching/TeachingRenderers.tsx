@@ -1,7 +1,5 @@
 import { createRequestId } from "../../lib/requestId";
 import { useLocalSpeech } from "../voice/useLocalSpeech";
-import katex from "katex";
-import "katex/dist/katex.min.css";
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { Link, useInRouterContext } from "react-router-dom";
 import { api, getWorkspace, normalizeError } from "../../api/client";
@@ -22,13 +20,15 @@ import { VernierSlider } from "../kit/PrecisionControls";
 import { HardwareToggle, LiquidSegmented, TactileButton } from "../kit/TactileControls";
 import { triggerTactile } from "../kit/tactileFeedback";
 import { DiagramCanvas, type DiagramAskNodePayload } from "./DiagramCanvas";
+import { FormulaBreakdownView } from "./FormulaBreakdownView";
+import { InlineCodeText } from "./InlineCodeText";
 import { VisualCanvasViewport } from "./VisualCanvasViewport";
+import { truncateVisualText } from "./viewportMath";
 import type {
   AnalogyCardBlock,
   CodeBlock,
   DemoBlock,
   DiagramBlock,
-  FormulaBreakdownBlock,
   InteractiveLabBlock,
   InterviewPlaybookBlock,
   MetricChartBlock,
@@ -51,13 +51,19 @@ function AnalogyCardView({ block, copy }: { block: AnalogyCardBlock; copy: CopyF
     <div className="cp-tb-analogy">
       <div className="cp-tb-intuition-box">
         <span className="cp-tb-kicker">{copy("核心直觉", "Core intuition")}</span>
-        <p>{block.core_intuition}</p>
+        <p>
+          <InlineCodeText text={block.core_intuition} />
+        </p>
       </div>
       <p className="cp-tb-analogy-line">
         <strong>{copy("生活类比：", "Analogy: ")}</strong>
-        {block.analogy}
+        <InlineCodeText text={block.analogy} />
       </p>
-      {block.takeaway ? <p className="cp-tb-takeaway">{block.takeaway}</p> : null}
+      {block.takeaway ? (
+        <p className="cp-tb-takeaway">
+          <InlineCodeText text={block.takeaway} />
+        </p>
+      ) : null}
       {block.tags && block.tags.length > 0 ? (
         <div className="cp-tb-tag-row">
           {block.tags.map((tag, idx) => (
@@ -238,6 +244,8 @@ function DiagramSources({
 /* -------------------------------------------------------------------------- */
 
 function TableView({ block, copy }: { block: TableBlock; copy: CopyFn }) {
+  const columns = block.columns ?? [];
+  const colCount = columns.length;
   const badgeMap = useMemo(() => {
     const map = new Map<string, string>();
     for (const b of block.badges ?? []) {
@@ -249,11 +257,17 @@ function TableView({ block, copy }: { block: TableBlock; copy: CopyFn }) {
   return (
     <div className="cp-tb-table-wrap">
       <div className="cp-tb-table-scroll">
-        <table className="cp-tb-table">
+        <table
+          className="cp-tb-table"
+          data-wide-table={colCount >= 6 ? "true" : undefined}
+          data-many-cols={colCount >= 4 ? "true" : undefined}
+        >
           <thead>
             <tr>
-              {(block.columns ?? []).map((col, idx) => (
-                <th key={`${col}-${idx}`}>{col}</th>
+              {columns.map((col, idx) => (
+                <th key={`${col}-${idx}`}>
+                  <InlineCodeText text={col} />
+                </th>
               ))}
             </tr>
           </thead>
@@ -273,7 +287,7 @@ function TableView({ block, copy }: { block: TableBlock; copy: CopyFn }) {
                           <span className={`cp-tb-badge cp-tb-badge-${tone}`}>{cell}</span>
                         ) : (
                           <span>
-                            {cell}
+                            <InlineCodeText text={cell} />
                             {isHighlighted && cIdx === 0 ? (
                               <span className="cp-tb-rec-pill">{copy("推荐", "Rec")}</span>
                             ) : null}
@@ -291,7 +305,9 @@ function TableView({ block, copy }: { block: TableBlock; copy: CopyFn }) {
       {block.verdict ? (
         <div className="cp-tb-callout">
           <strong>{copy("决策备注：", "Verdict: ")}</strong>
-          <span>{block.verdict}</span>
+          <span>
+            <InlineCodeText text={block.verdict} />
+          </span>
         </div>
       ) : null}
     </div>
@@ -365,7 +381,9 @@ function StepStepperView({ block, copy }: { block: StepStepperBlock; copy: CopyF
               ))}
             </div>
           ) : null}
-          <p className="cp-tb-step-note">{step.note}</p>
+          <p className="cp-tb-step-note">
+            <InlineCodeText text={step.note} />
+          </p>
         </div>
       ) : null}
 
@@ -836,7 +854,11 @@ function CodeBlockView({ block, copy }: { block: CodeBlock; copy: CopyFn }) {
           })}
         </div>
       </div>
-      {block.footnote ? <p className="cp-tb-footnote">{block.footnote}</p> : null}
+      {block.footnote ? (
+        <p className="cp-tb-footnote">
+          <InlineCodeText text={block.footnote} />
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -893,30 +915,35 @@ function MetricChartView({
           const minVal = Math.min(0, ...series.map((p) => p.value));
           const maxPos = Math.max(0, ...series.map((p) => p.value));
           const span = Math.max(1e-6, maxPos - minVal);
-          const toY = (v: number) => 122 - ((v - minVal) / span) * 92;
+          const toY = (v: number) => 126 - ((v - minVal) / span) * 94;
           const zeroY = toY(0);
+          const chartW = 520;
+          const padX = 56;
+          const stepX = (chartW - padX * 2) / Math.max(1, series.length - 1);
+          const maxLabelUnits = Math.max(4.5, Math.min(10, Math.floor((stepX - 8) / 10.5)));
           return (
-            <div className="cp-tb-svg-scroll">
+            <div className="cp-tb-line-wrap">
               <svg
                 className="cp-tb-line-svg"
                 role="img"
                 aria-label={block.title}
-                viewBox="0 0 460 156"
-                width={460}
-                height={156}
-                style={{ width: "100%", maxWidth: 520, height: "auto" }}
+                viewBox={`0 0 ${chartW} 164`}
+                width={chartW}
+                height={164}
+                style={{ width: "100%", maxWidth: 560, height: "auto" }}
               >
                 {minVal < 0 ? (
-                  <line x1={32} y1={zeroY} x2={428} y2={zeroY} className="cp-tb-line-zero" />
+                  <line x1={32} y1={zeroY} x2={chartW - 32} y2={zeroY} className="cp-tb-line-zero" />
                 ) : null}
                 {series.map((pt, i) => {
-                  const x = 44 + (i * 372) / Math.max(1, series.length - 1);
+                  const x = padX + i * stepX;
                   const y = toY(pt.value);
                   const next = series[i + 1];
-                  const nx = next ? 44 + ((i + 1) * 372) / Math.max(1, series.length - 1) : x;
+                  const nx = next ? padX + (i + 1) * stepX : x;
                   const ny = next ? toY(next.value) : y;
                   return (
                     <g key={i}>
+                      <title>{`${pt.label}: ${pt.value} ${block.unit}`}</title>
                       {next ? (
                         <line x1={x} y1={y} x2={nx} y2={ny} className="cp-tb-line-seg" />
                       ) : null}
@@ -929,8 +956,8 @@ function MetricChartView({
                       >
                         {pt.value}
                       </text>
-                      <text x={x} y={144} textAnchor="middle" className="cp-tb-line-lbl">
-                        {pt.label.length > 10 ? pt.label.slice(0, 9) + "…" : pt.label}
+                      <text x={x} y={148} textAnchor="middle" className="cp-tb-line-lbl">
+                        {truncateVisualText(pt.label, maxLabelUnits)}
                       </text>
                     </g>
                   );
@@ -970,7 +997,11 @@ function MetricChartView({
         </div>
       )}
 
-      {block.footnote ? <p className="cp-tb-footnote">{block.footnote}</p> : null}
+      {block.footnote ? (
+        <p className="cp-tb-footnote">
+          <InlineCodeText text={block.footnote} />
+        </p>
+      ) : null}
       {isObserved ? <DiagramSources refs={sourceRefs} sources={sources} copy={copy} /> : null}
     </div>
   );
@@ -1088,7 +1119,9 @@ function MicroCheckView({
               ? copy("答对了！概念已掌握", "Correct!")
               : copy("还差一点，对照解析复盘：", "Not quite — review the key point:")}
           </strong>
-          <p>{block.explanation}</p>
+          <p>
+            <InlineCodeText text={block.explanation} />
+          </p>
         </div>
       ) : null}
 
@@ -1302,7 +1335,9 @@ function InterviewPlaybookView({ block, copy }: { block: InterviewPlaybookBlock;
         {(block.answer_layers ?? []).map((layer, idx) => (
           <li key={`${layer.tag}-${idx}`}>
             <span className="cp-tb-layer-tag">{layer.tag}</span>
-            <span>{layer.content}</span>
+            <span>
+              <InlineCodeText text={layer.content} />
+            </span>
           </li>
         ))}
       </ol>
@@ -1312,8 +1347,12 @@ function InterviewPlaybookView({ block, copy }: { block: InterviewPlaybookBlock;
           <span className="cp-tb-kicker">{copy("高频追问防线", "Follow-up Defense")}</span>
           {block.follow_ups.map((fu, idx) => (
             <details key={idx} className="cp-tb-followup-item">
-              <summary>{fu.question}</summary>
-              <p>{fu.key_point}</p>
+              <summary>
+                <InlineCodeText text={fu.question} />
+              </summary>
+              <p>
+                <InlineCodeText text={fu.key_point} />
+              </p>
             </details>
           ))}
         </div>
@@ -1324,7 +1363,9 @@ function InterviewPlaybookView({ block, copy }: { block: InterviewPlaybookBlock;
           <span className="cp-tb-redflag-badge">{copy("避坑红线", "Red Flags")}</span>
           <ul>
             {block.red_flags.map((rf, idx) => (
-              <li key={idx}>{rf}</li>
+              <li key={idx}>
+                <InlineCodeText text={rf} />
+              </li>
             ))}
           </ul>
         </div>
@@ -1334,87 +1375,7 @@ function InterviewPlaybookView({ block, copy }: { block: InterviewPlaybookBlock;
 }
 
 /* -------------------------------------------------------------------------- */
-/* 10. KaTeX Formula Breakdown (Bidirectional Interactive Term Highlight)     */
-/* -------------------------------------------------------------------------- */
-
-function FormulaBreakdownView({ block, copy }: { block: FormulaBreakdownBlock; copy: CopyFn }) {
-  const [activeIdx, setActiveIdx] = useState<number>(0);
-
-  const renderedHtml = useMemo(() => {
-    try {
-      return katex.renderToString(block.latex, {
-        displayMode: true,
-        throwOnError: false,
-        trust: false,
-        strict: "ignore",
-        maxExpand: 100,
-        maxSize: 12,
-      });
-    } catch {
-      return null;
-    }
-  }, [block.latex]);
-
-  return (
-    <div className="cp-tb-formula">
-      <div className="cp-tb-formula-stage">
-        {renderedHtml ? (
-          <div className="cp-tb-katex-box" dangerouslySetInnerHTML={{ __html: renderedHtml }} />
-        ) : (
-          <code className="cp-tb-formula-fallback">{block.latex}</code>
-        )}
-        <div
-          className="cp-tb-term-pills"
-          role="tablist"
-          aria-label={copy("公式符号", "Formula terms")}
-        >
-          {(block.terms ?? []).map((term, idx) => (
-            <button
-              key={`${term.symbol}-${idx}`}
-              type="button"
-              role="tab"
-              aria-selected={idx === activeIdx}
-              className={`cp-tb-term-pill cp-tb-tone-${term.tone ?? "accent"}${idx === activeIdx ? " is-active" : ""}`}
-              onClick={() => {
-                triggerTactile("tick");
-                setActiveIdx(idx);
-              }}
-              onMouseEnter={() => setActiveIdx(idx)}
-            >
-              <span className="cp-tabular">{term.symbol}</span>
-            </button>
-          ))}
-        </div>
-      </div>
-
-      <div className="cp-tb-term-grid">
-        {(block.terms ?? []).map((term, idx) => (
-          <button
-            key={`${term.symbol}-${idx}`}
-            type="button"
-            className={`cp-tb-term-card cp-tb-tone-${term.tone ?? "accent"}${idx === activeIdx ? " is-active" : ""}`}
-            aria-pressed={idx === activeIdx}
-            onMouseEnter={() => setActiveIdx(idx)}
-            onClick={() => {
-              triggerTactile("tick");
-              setActiveIdx(idx);
-            }}
-          >
-            <div className="cp-tb-term-head">
-              <span className="cp-tb-term-sym cp-tabular">{term.symbol}</span>
-              <strong>{term.title}</strong>
-            </div>
-            <p>{term.explanation}</p>
-          </button>
-        ))}
-      </div>
-      {block.footnote ? <p className="cp-tb-footnote">{block.footnote}</p> : null}
-    </div>
-  );
-}
-
-/* -------------------------------------------------------------------------- */
-/* 11. Deterministic Collapsible SVG Mindmap                                  */
+/* 10. Deterministic Collapsible SVG Mindmap                                  */
 /* -------------------------------------------------------------------------- */
 
 function MindmapView({
@@ -1458,7 +1419,7 @@ function MindmapView({
   }, [block.branches, collapsed]);
 
   const rootY = rows.totalHeight / 2;
-  const width = 740;
+  const width = 760;
   const allCollapsed =
     block.branches.length > 0 && block.branches.every((_, idx) => Boolean(collapsed[idx]));
 
@@ -1523,7 +1484,7 @@ function MindmapView({
               <rect x={240} y={yCenter - 16} width={172} height={32} rx={10} />
               <text x={326} y={yCenter + 4.5} textAnchor="middle">
                 {collapsed[bIdx] ? "▸ " : "▾ "}
-                {branch.label.length > 14 ? branch.label.slice(0, 13) + "…" : branch.label}
+                {truncateVisualText(branch.label, 10.5)}
               </text>
             </g>
             {leaves.map((leaf, lIdx) => (
@@ -1545,9 +1506,9 @@ function MindmapView({
                 }}
               >
                 <title>{leaf.label}</title>
-                <rect x={470} y={leaf.y - 14} width={254} height={28} rx={7} />
+                <rect x={470} y={leaf.y - 14} width={274} height={28} rx={7} />
                 <text x={482} y={leaf.y + 4}>
-                  {leaf.label.length > 24 ? leaf.label.slice(0, 23) + "…" : leaf.label}
+                  {truncateVisualText(leaf.label, 20.5)}
                 </text>
               </g>
             ))}
@@ -1576,7 +1537,7 @@ function MindmapView({
           <title>{block.root.label}</title>
           <rect x={12} y={rootY - 20} width={152} height={40} rx={12} />
           <text x={88} y={rootY + 5} textAnchor="middle">
-            {block.root.label.length > 14 ? block.root.label.slice(0, 13) + "…" : block.root.label}
+            {truncateVisualText(block.root.label, 10.2)}
           </text>
         </g>
       </svg>
@@ -1669,7 +1630,7 @@ export function TeachingBlockBody({
     case "interview_playbook":
       return <InterviewPlaybookView key={resetKey} block={block} copy={copy} />;
     case "formula_breakdown":
-      return <FormulaBreakdownView key={resetKey} block={block} copy={copy} />;
+      return <FormulaBreakdownView key={resetKey} block={block} copy={copy} english={english} />;
     case "mindmap":
       return <MindmapView key={resetKey} block={block} copy={copy} english={english} />;
     case "coach_retake_card":

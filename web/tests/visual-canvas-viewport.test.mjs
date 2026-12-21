@@ -7,10 +7,13 @@ import {
   computeCenteredTransform,
   computeFitTransform,
   computeInlineFitScale,
+  formatDisplayLatex,
   parseSvgIntrinsicSize,
+  truncateVisualText,
   zoomAroundPoint,
 } from "../src/interview/teaching/viewportMath.ts";
 import { DiagramCanvas } from "../src/interview/teaching/DiagramCanvas.tsx";
+import { TeachingLayoutComposer } from "../src/interview/teaching/TeachingLayoutComposer.tsx";
 import { TeachingBlockBody } from "../src/interview/teaching/TeachingRenderers.tsx";
 
 const h = React.createElement;
@@ -366,9 +369,179 @@ test("fullscreen gesture machine clears panning on 1->2 pinch, hands off 2->1 sm
 });
 
 test("teaching.css visual viewport contract: 100vw x 100dvh fullscreen, dark dot-grid, zero undefined --cp-accent", async () => {
-  const css = await readFile(new URL("../src/interview/teaching/teaching.css", import.meta.url), "utf8");
+  const [css, studyPaneCss, proseCss] = await Promise.all([
+    readFile(new URL("../src/interview/teaching/teaching.css", import.meta.url), "utf8"),
+    readFile(new URL("../src/interview/study-pane/studyPane.css", import.meta.url), "utf8"),
+    readFile(new URL("../src/interview/kit/unifiedProse.css", import.meta.url), "utf8"),
+  ]);
   assert.match(css, /\.cp-tb-dagre-dialog\s*\{[\s\S]{0,140}100dvh/);
   assert.match(css, /\.cp-vp-stage\s*\{[\s\S]*touch-action:\s*none/);
   assert.match(css, /\[data-interview-theme="dark"\]\s+\.cp-vp-stage/);
   assert.doesNotMatch(css, /var\(--cp-accent\)/);
+  assert.doesNotMatch(studyPaneCss, /var\(--cp-accent\)/);
+  // Retired legacy flexbox formula trap; table fits 100% by default unless wide
+  assert.doesNotMatch(css, /\.cp-tb-formula-stage\s*\{/);
+  assert.match(css, /\.cp-tb-table\s*\{[\s\S]{0,80}width:\s*100%/);
+  assert.match(css, /\.cp-tb-table\[data-wide-table="true"\]\s*\{[\s\S]{0,80}width:\s*max-content/);
+  assert.match(css, /\.cp-tb-code-line\s*\{[\s\S]{0,120}width:\s*max-content/);
+  assert.match(css, /@container\s*\(max-width:\s*560px\)/);
+  assert.match(studyPaneCss, /\.cp-study-reader-scroll\s*\{[\s\S]{0,120}overflow-x:\s*hidden/);
+  assert.match(studyPaneCss, /@container\s*\(max-width:\s*660px\)/);
+  assert.match(proseCss, /\.cp-figure-stage\s*\{[\s\S]{0,120}justify-content:\s*safe center/);
+});
+
+test("viewportMath: formatDisplayLatex stacks multi-equation lines and preserves nested delimiters", () => {
+  const ragLatex =
+    "\\text{BM25}(q, d) = \\sum_{t \\in q} \\ln\\left(1 + \\frac{N - df_t + 0.5}{df_t + 0.5}\\right) \\cdot \\frac{tf \\cdot (k_1 + 1)}{tf + k_1\\left(1 - b + b\\frac{dl}{\\text{avgdl}}\\right)}, \\quad S_{\\text{RRF}} = \\frac{w_b}{k + r_b^{(d)} + 0.25i} + \\frac{w_d}{k + r_d^{(d)} + 0.25i}, \\quad S_{\\text{final}} = p_{\\text{eff}} + 0.10 \\cdot \\text{rrf\\_norm}";
+  const formatted = formatDisplayLatex(ragLatex);
+  assert.ok(formatted.startsWith("\\begin{gathered}"));
+  assert.ok(formatted.endsWith("\\end{gathered}"));
+  assert.equal(formatted.split("\\\\[10pt]").length, 3);
+
+  // Nested commas inside parentheses and half-open \left[...\right) must never split
+  const nested = "P(A, B) = \\frac{P(A \\cap B)}{P(B)} \\cdot \\mathbb{I}\\left[x \\in [0, 1)\\right]";
+  assert.equal(formatDisplayLatex(nested), nested);
+
+  // Short parameter pair stays single-line; explicit \\ or \begin{} stays untouched
+  assert.equal(formatDisplayLatex("k_1 = 1.2, b = 0.75"), "k_1 = 1.2, b = 0.75");
+  const alreadyAligned = "\\begin{aligned} a &= b \\\\ c &= d \\end{aligned}";
+  assert.equal(formatDisplayLatex(alreadyAligned), alreadyAligned);
+
+  // CJK-aware visual text truncation
+  assert.equal(truncateVisualText("短标题", 10), "短标题");
+  assert.ok(truncateVisualText("超长中文标题在思维导图节点内不应溢出边界", 10).endsWith("…"));
+});
+
+test("FormulaBreakdownView uses VisualCanvasViewport, formats inline code chips, and avoids duplicate composer zoom button", () => {
+  const formulaBlock = {
+    id: "rag-formula",
+    type: "formula_breakdown",
+    layout: "wide",
+    title: "Hybrid RAG v2 三段核心打分公式",
+    summary: "BM25 + RRF + Rerank",
+    latex:
+      "\\text{BM25}(q, d) = \\sum_{t \\in q} \\ln\\left(1 + \\frac{N - df_t + 0.5}{df_t + 0.5}\\right) \\cdot \\frac{tf \\cdot (k_1 + 1)}{tf + k_1(1 - b + b\\frac{dl}{\\text{avgdl}})}, \\quad S_{\\text{RRF}} = \\frac{w_b}{k + r_b^{(d)} + 0.25i} + \\frac{w_d}{k + r_d^{(d)} + 0.25i}, \\quad S_{\\text{final}} = p_{\\text{eff}} + 0.10 \\cdot \\text{rrf\\_norm}",
+    terms: [
+      {
+        symbol: "k1 = 1.2, b = 0.75",
+        title: "词频饱和度与长度归一化",
+        explanation: "`k1=1.2` 让同一词出现 10 次收益趋近上限，`b=0.75` 对超长子块施加惩罚。",
+        tone: "accent",
+      },
+      {
+        symbol: "p_eff + 0.10 * rrf_norm",
+        title: "交叉编码器校准分与拒答门槛",
+        explanation: "主排序由 `Qwen3-Reranker-4B` 主导，若 `max(p_eff) < 0.50` 直接拒答。",
+        tone: "pass",
+      },
+    ],
+    footnote: "参数出处：`server/app/ai/rag/bm25_and_hnsw.py:24-53`",
+  };
+
+  let view;
+  act(() => {
+    view = create(h(TeachingLayoutComposer, { messageId: 91, blocks: [formulaBlock] }), {
+      createNodeMock: (el) => {
+        if (el.props.className === "cp-tb-svg-scroll") return { clientWidth: 620 };
+        if (el.props.className === "cp-tb-katex-box") {
+          return { scrollWidth: 740, offsetWidth: 740, scrollHeight: 220, offsetHeight: 220 };
+        }
+        if (el.type === "dialog") {
+          return { open: false, showModal() { this.open = true; }, close() { this.open = false; } };
+        }
+        if (el.props["data-testid"] === "viewport-fullscreen-stage") {
+          return {
+            clientWidth: 1280,
+            clientHeight: 720,
+            addEventListener() {},
+            removeEventListener() {},
+            getBoundingClientRect: () => ({ left: 0, top: 0, width: 1280, height: 720 }),
+          };
+        }
+        return null;
+      },
+    });
+  });
+
+  try {
+    assert.ok(view.root.findByProps({ "data-testid": "formula-canvas" }));
+    // Composer suppresses legacy "放大" button when built-in viewport handles fullscreen
+    assert.equal(view.root.findAllByProps({ className: "cp-tb-zoom-btn" }).length, 0);
+
+    // Inline backtick code spans rendered as <code> chips without raw backticks
+    const codeChips = view.root.findAllByProps({ className: "cp-tb-inline-code" });
+    assert.ok(codeChips.some((c) => c.children.join("") === "k1=1.2"));
+    assert.ok(codeChips.some((c) => c.children.join("") === "Qwen3-Reranker-4B"));
+    assert.ok(codeChips.some((c) => c.children.join("") === "server/app/ai/rag/bm25_and_hnsw.py:24-53"));
+
+    // Open fullscreen -> active term detail renders in docked footer and updates on pill click
+    act(() => {
+      view.root.findByProps({ "data-testid": "formula-fullscreen-btn" }).props.onClick();
+    });
+    const collectText = (node) => {
+      if (typeof node === "string" || typeof node === "number") return String(node);
+      if (!node || typeof node !== "object") return "";
+      if (Array.isArray(node.children)) return node.children.map(collectText).join(" ");
+      return "";
+    };
+    const detailText = () =>
+      collectText(view.root.findByProps({ className: "cp-vp-formula-detail" }));
+    assert.match(detailText(), /词频饱和度与长度归一化/);
+    const fsTabs = view.root
+      .findByProps({ className: "cp-vp-dialog-foot" })
+      .findAllByProps({ role: "tab" });
+    act(() => {
+      fsTabs[1].props.onClick();
+    });
+    assert.match(detailText(), /交叉编码器校准分与拒答门槛/);
+  } finally {
+    act(() => view.unmount());
+  }
+});
+
+test("TableView keeps <=5-column tables fluid without data-wide-table and flags >=6-column tables wide", () => {
+  const fourCol = {
+    id: "tbl-4",
+    type: "table",
+    layout: "wide",
+    title: "四列对比",
+    summary: "桌面端无需左右滚动",
+    columns: ["方案", "检索延迟", "召回率", "适用场景"],
+    rows: [["Hybrid RAG v2", "38 ms", "94.2%", "配合 `bm25_and_hnsw.py` 双路融合"]],
+    highlight_row: 0,
+    verdict: "优先开启 `RRF` 融合。",
+  };
+  const sixCol = {
+    id: "tbl-6",
+    type: "table",
+    layout: "wide",
+    title: "六列全指标",
+    summary: "超宽对比表允许横向滚动",
+    columns: ["版本", "P50", "P95", "Recall@5", "MRR", "备注"],
+    rows: [["v2", "32 ms", "78 ms", "0.94", "0.88", "生产默认"]],
+  };
+
+  let v4;
+  let v6;
+  act(() => {
+    v4 = create(h(TeachingBlockBody, { block: fourCol, sources: [] }));
+    v6 = create(h(TeachingBlockBody, { block: sixCol, sources: [] }));
+  });
+  try {
+    const t4 = v4.root.findByProps({ className: "cp-tb-table" });
+    assert.equal(t4.props["data-wide-table"], undefined);
+    assert.equal(t4.props["data-many-cols"], "true");
+    const chips4 = v4.root.findAllByProps({ className: "cp-tb-inline-code" });
+    assert.ok(chips4.some((c) => c.children.join("") === "bm25_and_hnsw.py"));
+    assert.ok(chips4.some((c) => c.children.join("") === "RRF"));
+
+    const t6 = v6.root.findByProps({ className: "cp-tb-table" });
+    assert.equal(t6.props["data-wide-table"], "true");
+    assert.equal(t6.props["data-many-cols"], "true");
+  } finally {
+    act(() => {
+      v4.unmount();
+      v6.unmount();
+    });
+  }
 });

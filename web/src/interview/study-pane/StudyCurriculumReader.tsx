@@ -3,6 +3,7 @@ import { masteryStatusLabel, type CurriculumNoteDetail, type StudyCodeRef, type 
 import { Icon } from "../kit/Icon";
 import { UnifiedProse } from "../kit/UnifiedProse";
 import type { DiagramAskNodePayload } from "../teaching/DiagramCanvas";
+import { InlineCodeText } from "../teaching/InlineCodeText";
 import { TeachingBlockBody } from "../teaching/TeachingRenderers";
 import "../teaching/teaching.css";
 import { AnnotatedCodeBlock, type LiveSourceAskPayload } from "./AnnotatedCodeBlock";
@@ -61,7 +62,12 @@ function SelfCheckCard({
       </div>
 
       <p className="cp-sc-prompt">{spec.prompt}</p>
-      {spec.hint ? <p className="cp-sc-hint">{copy("提示：", "Hint: ")}{spec.hint}</p> : null}
+      {spec.hint ? (
+        <p className="cp-sc-hint">
+          {copy("提示：", "Hint: ")}
+          <InlineCodeText text={spec.hint} />
+        </p>
+      ) : null}
 
       <div
         className={`cp-sc-answer-box${revealed ? " is-revealed" : " is-masked"}`}
@@ -82,7 +88,9 @@ function SelfCheckCard({
           {spec.key_points && spec.key_points.length > 0 ? (
             <ul className="cp-sc-keypoints">
               {spec.key_points.map((pt, idx) => (
-                <li key={idx}>{pt}</li>
+                <li key={idx}>
+                  <InlineCodeText text={pt} />
+                </li>
               ))}
             </ul>
           ) : null}
@@ -302,7 +310,7 @@ export function StudyCurriculumReader({
                   data-section={seg.section_id ?? undefined}
                   className="cp-study-visual-seg"
                 >
-                  <div className="cp-tb-card">
+                  <div className="cp-tb-card" data-block-type={seg.block.type}>
                     <div className="cp-tb-card-head">
                       <strong>{seg.block.title}</strong>
                     </div>

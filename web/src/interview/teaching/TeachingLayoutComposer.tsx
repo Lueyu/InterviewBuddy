@@ -97,7 +97,9 @@ function TeachingCard({
     Array.isArray(block.layers) &&
     block.layers.length > 0;
   const hasBuiltInViewport =
-    block.type === "mindmap" || (block.type === "diagram" && !isLayeredArchitecture);
+    block.type === "mindmap" ||
+    block.type === "formula_breakdown" ||
+    (block.type === "diagram" && !isLayeredArchitecture);
 
   return (
     <section
