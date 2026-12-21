@@ -282,7 +282,10 @@ def serialize_background_task(row: BackgroundTask) -> dict[str, Any]:
             {**stage, "detail": ""} if stage.get("key") == "persisting" else stage
             for stage in stages if isinstance(stage, dict)
         ]
-    result_url = f"/exam/{row.result_exam_id}" if row.result_exam_id else None
+    if row.kind == "import_interview_notes" and row.status == BackgroundTask.STATUS_COMPLETED:
+        result_url = "/library/notes"
+    else:
+        result_url = f"/exam/{row.result_exam_id}" if row.result_exam_id else None
     return {
         "id": row.id,
         "source": "background_task",

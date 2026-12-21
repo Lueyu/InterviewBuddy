@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
-import { api, normalizeError } from "../../api/client";
+import { api, normalizeError, type BackgroundTaskItem } from "../../api/client";
+import { useTaskCenter } from "../tasks/TaskCenterContext";
 import { findPresetById } from "../settings/modelPresets";
 import { inferLocalModelCapabilities, makeLocalModelId, saveLocalAsr, saveLocalLlm } from "../settings/localByokVault";
 import { useLocale } from "../../i18n";
@@ -131,6 +132,7 @@ export function PolicyDecisionCard({
 }: PolicyDecisionCardProps) {
   const english = useLocale() === "en";
   const copy = (zh: string, en: string) => (english ? en : zh);
+  const taskCenter = useTaskCenter();
   const initialProposal: ToolProposalBlock | null = proposal ?? (
     card?.invocation_id
       ? {
@@ -431,7 +433,13 @@ export function PolicyDecisionCard({
         form.append("files", files[i]);
       }
       if (target === "interview_notes") {
-        await api.upload("/tasks/import-interview-notes", form);
+        const created = await api.upload<Partial<BackgroundTaskItem> & { id?: string; kind?: string }>(
+          "/tasks/import-interview-notes",
+          form,
+        );
+        if (created?.id) {
+          taskCenter.trackTask({ ...created, id: created.id, kind: created.kind || "import_interview_notes" });
+        }
         setStatusMsg(copy("已导入面经文件。", "Interview notes imported."));
       } else {
         await api.upload("/knowledge/documents", form);
