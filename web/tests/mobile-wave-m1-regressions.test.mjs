@@ -347,6 +347,7 @@ test("M1 static CSS & layout invariants: study split flex, dark contrast tokens,
     auth,
     bento,
     knowledge,
+    composerPopovers,
     publicCss,
     tasks,
     kit,
@@ -363,6 +364,7 @@ test("M1 static CSS & layout invariants: study split flex, dark contrast tokens,
     readFile(SRC("interview/auth/auth.css"), "utf8"),
     readFile(SRC("interview/library/library-v3-bento.css"), "utf8"),
     readFile(SRC("interview/library/knowledge.css"), "utf8"),
+    readFile(SRC("interview/chat/composerPopovers.css"), "utf8"),
     readFile(SRC("public/public.css"), "utf8"),
     readFile(SRC("interview/tasks/tasks.css"), "utf8"),
     readFile(SRC("interview/kit/kit.css"), "utf8"),
@@ -406,7 +408,8 @@ test("M1 static CSS & layout invariants: study split flex, dark contrast tokens,
   assert.match(bento, /\.cp-wb-skill-select[\s\S]{0,80}font-size:\s*16px/);
   assert.match(bento, /\[data-interview-theme="dark"\]\s+\.cp-lib-pillar-pill\.is-active[\s\S]{0,120}--cp-bg-elevated/);
 
-  assert.match(knowledge, /@media\s*\(min-width:\s*769px\)\s*and\s*\(min-height:\s*501px\)[\s\S]{0,160}\.cp-add-context-popover/);
+  assert.match(composerPopovers, /\.cp-pop-shell\s*\{[\s\S]{0,260}bottom:\s*calc\(100%\s*\+\s*10px\)/);
+  assert.match(composerPopovers, /@media\s*\(max-width:\s*768px\),\s*\(pointer:\s*coarse\)\s*and\s*\(max-width:\s*1120px\)\s*and\s*\(max-height:\s*500px\)[\s\S]{0,520}\.cp-pop-shell/);
   assert.match(knowledge, /\.cp-jd-textarea[\s\S]{0,60}font-size:\s*16px/);
 
   assert.match(publicCss, /\.ib-ed-theme-btn\s*\{[\s\S]{0,120}justify-content:\s*center/);

@@ -2072,7 +2072,7 @@
   .ia-chat-main[data-minimal-empty="true"] .ia-chat-composer {
     width: min(calc(100% - 40px), 680px);
     padding: clamp(16px, 5dvh - 13px, 32px) 0 8px;
-    position: static;
+    position: relative;
   }
 
   .ia-chat-composer .ia-chat-composer-box[data-airy-empty="true"] {
@@ -2082,18 +2082,6 @@
   .ia-chat .ia-chat-composer .ia-chat-composer-box[data-airy-empty="true"] textarea.ia-composer-input {
     min-height: 52px;
     max-height: clamp(84px, 50dvh - 118px, 200px);
-  }
-
-  /* End at the composer row, leaving the toolbar and active line reachable.
-     A long draft must not squeeze either list into the shrinking hero row. */
-  .ia-chat-main[data-minimal-empty="true"] .ia-chat-palette {
-    --composer-clearance: min(144px, 25dvh);
-    grid-row-end: 3;
-    inset: auto 0 var(--composer-clearance);
-    margin-inline: auto;
-    width: calc(100% - 40px);
-    max-height: calc(100% - var(--composer-clearance) - 12px);
-    overflow-y: auto;
   }
 
   .ia-chat-main[data-minimal-empty="true"] .cp-model-picker-menu {

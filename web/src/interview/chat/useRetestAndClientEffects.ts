@@ -132,6 +132,7 @@ export function useRetestAndClientEffects({
     refreshSession,
     refresh,
     navigate,
+    sessionId,
   });
   handlersRef.current = {
     setThemePreference,
@@ -141,6 +142,7 @@ export function useRetestAndClientEffects({
     refreshSession,
     refresh,
     navigate,
+    sessionId,
   };
 
   const dispatchChatClientEffects = useCallback(
@@ -162,13 +164,26 @@ export function useRetestAndClientEffects({
             void h.refresh().catch(() => {});
           },
           navigate: (target, hl) => {
-            h.navigate(target);
+            let resolvedTarget = target;
+            if (
+              typeof h.sessionId === "number" &&
+              h.sessionId > 0 &&
+              /^\/chat(?:\?|$)/.test(target)
+            ) {
+              const qIdx = target.indexOf("?");
+              const qs = qIdx >= 0 ? target.slice(qIdx + 1) : "";
+              const sp = new URLSearchParams(qs);
+              if (sp.has("study_note")) {
+                resolvedTarget = `/chat/${h.sessionId}?${sp.toString()}`;
+              }
+            }
+            h.navigate(resolvedTarget);
             if (hl) {
               setTimeout(() => {
                 applyClientEffects(
                   [{ type: "highlight", target: hl }],
                   {},
-                  `nav-hl:${target}:${hl}:${Date.now()}`,
+                  `nav-hl:${resolvedTarget}:${hl}:${Date.now()}`,
                 );
               }, 180);
             }

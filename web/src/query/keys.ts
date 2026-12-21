@@ -21,6 +21,7 @@ interface LibrarySummaryCounts {
   interview_sets: number;
   notes: number;
   study_notes: number;
+  curriculum_lessons?: number;
   podcasts_previewable: number;
   materials: number;
   history: number;
@@ -35,8 +36,21 @@ interface LibrarySummarySourceItem {
   to?: string;
 }
 
+export interface LibraryCurriculumSummary {
+  total_lessons: number;
+  mastered_lessons: number;
+  in_progress_lessons?: number;
+  due_cards: number;
+  weak_cards?: number;
+  next_lesson_id: number;
+  next_lesson_title: string;
+  next_lesson_order_no?: number | null;
+  last_study_session_id?: number | null;
+}
+
 export interface LibrarySummaryResponse {
   counts: LibrarySummaryCounts;
+  curriculum?: LibraryCurriculumSummary | null;
   latest_memory_preview?: string | null;
   dream_last_date?: string | null;
   recent_note_titles: string[];

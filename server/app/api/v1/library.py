@@ -1,6 +1,8 @@
 """Aggregated workspace library summary endpoint for single-request Library home loading."""
 from __future__ import annotations
 
+from datetime import datetime, timezone
+
 from fastapi import APIRouter, Depends, Response
 from sqlalchemy import func, select
 from sqlalchemy.exc import SQLAlchemyError
@@ -23,7 +25,7 @@ from app.models import (
 )
 from app.models.curation_trace import CurationDecisionTrace
 from app.models.podcast import PodcastEpisode
-from app.models.study_notes import StudyNote, StudyNoteVersion
+from app.models.study_notes import StudyCard, StudyNote, StudyNoteVersion
 from app.platform.asr import resolve_asr_config
 from app.platform.auth.secret_storage import SecretStorageError
 from app.platform.tts import resolve_workspace_tts_config
@@ -87,6 +89,71 @@ async def _safe_audio_capabilities(session: AsyncSession, ws: Workspace) -> dict
     return {
         "tts_configured": tts_configured,
         "asr_configured": asr_configured,
+    }
+
+
+async def _build_library_curriculum_summary(
+    session: AsyncSession, workspace_id: int
+) -> dict | None:
+    """Return lightweight interactive curriculum summary for /library Bento card."""
+    rows = (
+        await session.execute(
+            select(
+                StudyNote.id,
+                StudyNote.title,
+                StudyNote.order_no,
+                StudyNote.mastery_status,
+                StudyNote.last_study_session_id,
+            )
+            .where(
+                StudyNote.workspace_id == workspace_id,
+                StudyNote.kind == "curriculum",
+                StudyNote.current_version_id.is_not(None),
+            )
+            .order_by(StudyNote.order_no.asc().nulls_last(), StudyNote.id.asc())
+        )
+    ).all()
+    if not rows:
+        return None
+
+    total_lessons = len(rows)
+    mastered_lessons = sum(1 for r in rows if r.mastery_status == "MASTERED")
+    in_progress_lessons = sum(1 for r in rows if r.mastery_status == "IN_PROGRESS")
+    next_row = next((r for r in rows if r.mastery_status == "IN_PROGRESS"), None) or next(
+        (r for r in rows if r.mastery_status != "MASTERED"), rows[0]
+    )
+
+    now_utc = datetime.now(timezone.utc)
+    note_ids = [r.id for r in rows]
+    card_rows = (
+        await session.execute(
+            select(StudyCard.note_id, StudyCard.next_review_at, StudyCard.lapses).where(
+                StudyCard.workspace_id == workspace_id,
+                StudyCard.note_id.in_(note_ids),
+                StudyCard.status == "ACTIVE",
+            )
+        )
+    ).all()
+    due_cards = 0
+    weak_cards = 0
+    for _nid, next_rev, lapses in card_rows:
+        if next_rev is not None:
+            nr = next_rev if next_rev.tzinfo is not None else next_rev.replace(tzinfo=timezone.utc)
+            if nr <= now_utc:
+                due_cards += 1
+        if (lapses or 0) > 0:
+            weak_cards += 1
+
+    return {
+        "total_lessons": int(total_lessons),
+        "mastered_lessons": int(mastered_lessons),
+        "in_progress_lessons": int(in_progress_lessons),
+        "due_cards": int(due_cards),
+        "weak_cards": int(weak_cards),
+        "next_lesson_id": int(next_row.id),
+        "next_lesson_title": str(next_row.title or ""),
+        "next_lesson_order_no": next_row.order_no,
+        "last_study_session_id": next_row.last_study_session_id,
     }
 
 
@@ -299,6 +366,7 @@ async def get_library_summary(
                 dream_pending_count = len(dream_report["proposed_items"])
 
     audio_capabilities = await _safe_audio_capabilities(session, ws)
+    curriculum_summary = await _build_library_curriculum_summary(session, ws.id)
 
     response.headers.update(PRIVATE_HEADERS)
     return {
@@ -312,11 +380,13 @@ async def get_library_summary(
             "interview_sets": int(interview_sets_count),
             "notes": int(admitted_notes_count + interview_sets_count),
             "study_notes": int(study_notes_count),
+            "curriculum_lessons": int((curriculum_summary or {}).get("total_lessons", 0)),
             "podcasts_previewable": int(podcasts_previewable_count),
             "materials": int(study_notes_count + podcasts_previewable_count),
             "history": int(history_count),
             "dream_pending": int(dream_pending_count),
         },
+        "curriculum": curriculum_summary,
         "latest_memory_preview": latest_memory_preview,
         "dream_last_date": dream_last_date,
         "recent_note_titles": recent_note_titles,

@@ -320,6 +320,53 @@ async def _load_turn(session, message_id, attempt, coach, trace):
     from app.domains.study.plugin import resolve_voice_daily_mock_policy
 
     voice_policy = await resolve_voice_daily_mock_policy(session, row.workspace_id, ws=ws_row)
+    curriculum_summary: dict | None = None
+    try:
+        from sqlalchemy import func as _sa_func
+        from app.models.study_notes import StudyCard as _StudyCard, StudyNote as _StudyNote
+
+        c_rows = (
+            await session.execute(
+                select(_StudyNote.id, _StudyNote.title, _StudyNote.order_no, _StudyNote.mastery_status)
+                .where(
+                    _StudyNote.workspace_id == row.workspace_id,
+                    _StudyNote.kind == "curriculum",
+                    _StudyNote.current_version_id.is_not(None),
+                )
+                .order_by(_StudyNote.order_no.asc().nullslast(), _StudyNote.id.asc())
+            )
+        ).all()
+        if c_rows:
+            total_l = len(c_rows)
+            mastered_l = sum(1 for r in c_rows if r.mastery_status == "MASTERED")
+            next_row = next((r for r in c_rows if r.mastery_status == "IN_PROGRESS"), None) or next(
+                (r for r in c_rows if r.mastery_status != "MASTERED"), c_rows[0]
+            )
+            c_note_ids = [r.id for r in c_rows]
+            due_c = int(
+                (
+                    await session.scalar(
+                        select(_sa_func.count(_StudyCard.id)).where(
+                            _StudyCard.workspace_id == row.workspace_id,
+                            _StudyCard.note_id.in_(c_note_ids),
+                            _StudyCard.status == "ACTIVE",
+                            _StudyCard.next_review_at.is_not(None),
+                            _StudyCard.next_review_at <= _sa_func.now(),
+                        )
+                    )
+                )
+                or 0
+            )
+            curriculum_summary = {
+                "total_lessons": total_l,
+                "mastered_lessons": mastered_l,
+                "due_cards": due_c,
+                "next_lesson_id": int(next_row.id),
+                "next_lesson_title": str(next_row.title or "")[:120],
+                "next_lesson_order_no": next_row.order_no,
+            }
+    except Exception:
+        curriculum_summary = None
     settings_values = {
         "memory.edit_approval": str(mem_prefs.get("edit_approval") or "required").strip().lower(),
         "session.write_mode": session_write_mode,
@@ -330,6 +377,7 @@ async def _load_turn(session, message_id, attempt, coach, trace):
         **({"voice.daily_mock_limit": voice_policy["effective_limit"]} if voice_policy["effective_limit"] is not None else {}),
     }
     return {"message_id": message_id, "attempt": attempt, "reply": reply, "row": row,
+            "session_id": row.id, "curriculum_summary": curriculum_summary,
             "history": history, "question": question, "action": action, "prior": prior,
             "project_id": resolved_project_id, "has_bound_project": has_bound_project,
             "has_unarchived_projects": has_unarchived_projects, "project_relevant": project_relevant,

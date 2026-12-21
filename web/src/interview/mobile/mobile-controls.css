@@ -87,7 +87,6 @@
      have their own targets. The chat composer, sliders and editors stay native. */
   .interview-app :is(
     .cp-debrief-panel__meta-row input[type="text"],
-    .cp-add-context-popover .cp-ctx-section > input,
     .feedback-form input,
     .cp-auth-field .cp-auth-input,
     .cp-ob-section input.cp-auth-input,

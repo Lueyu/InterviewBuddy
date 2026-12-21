@@ -173,12 +173,13 @@ test("All 5 Core built-in skills render in bar launcher with zero clutter, mount
       await new Promise((r) => setTimeout(r, 25));
     });
 
-    // Open [/ 技能] launcher -> all 5 Core skills, zero .ia-minimal-secondary-row
+    // Open [/ 技能] launcher -> all 5 Core skills + /study workbench summon, zero .ia-minimal-secondary-row
     await act(async () => {
       view.root.findByProps({ "data-testid": "composer-skills-trigger" }).props.onClick();
     });
     const popover = view.root.findByProps({ "data-testid": "composer-trigger-popover" });
-    assert.equal(popover.findAllByProps({ role: "option" }).length, 5);
+    assert.equal(popover.findAll((n) => Boolean(n.props?.["data-skill-id"])).length, 5);
+    assert.equal(popover.findAllByProps({ "data-testid": "composer-tool-study" }).length, 1);
     assert.equal(
       popover.findAll((n) => String(n.props?.className ?? "").includes("ia-minimal-secondary-row")).length,
       0,
@@ -188,7 +189,7 @@ test("All 5 Core built-in skills render in bar launcher with zero clutter, mount
     await act(async () => {
       view.root.findByProps({ "data-testid": "composer-tool-grill" }).props.onClick();
     });
-    assert.match(textContent(view.root.findByProps({ "data-testid": "composer-active-skill-pill" })), /极限追问拷打/);
+    assert.match(textContent(view.root.findByProps({ "data-testid": "composer-active-skill-pill" })), /项目深度追问/);
 
     const targetSelect = view.root.findByProps({ "data-testid": "skill-param-target" });
     const intensitySelect = view.root.findByProps({ "data-testid": "skill-param-intensity" });
@@ -284,10 +285,11 @@ test("Add Context reflects live multimodal status bar, offers local docs/folder/
       await new Promise((r) => setTimeout(r, 25));
     });
     const greenBar = view.root.findByProps({ "data-testid": "add-context-multimodal-bar" });
-    assert.match(textContent(greenBar), /Gemini 2\.5 Pro.*支持多模态/);
+    assert.match(textContent(greenBar), /文档与图片就绪/);
+    assert.match(String(greenBar.props.title ?? ""), /Gemini 2\.5 Pro.*支持多模态/);
     assert.equal(view.root.findByProps({ "data-testid": "add-context-image-btn" }).props.disabled, false);
     assert.equal(view.root.findAllByProps({ "data-testid": "ctx-pick-folder" }).length, 1);
-    assert.equal(view.root.findAllByProps({ "data-testid": "add-context-nl-hint" }).length, 1);
+    assert.equal(view.root.findAllByProps({ "data-testid": "chat-knowledge-scope-bar" }).length, 1);
     // URL input and station asset tabs must NOT exist in Add Context popover
     assert.equal(view.root.findAllByProps({ "data-testid": "add-context-url-input" }).length, 0);
 
@@ -349,7 +351,8 @@ test("Add Context reflects live multimodal status bar, offers local docs/folder/
       view.root.findByProps({ "data-testid": "composer-plus-trigger" }).props.onClick();
     });
     const yellowBar = view.root.findByProps({ "data-testid": "add-context-multimodal-bar" });
-    assert.match(textContent(yellowBar), /DeepSeek Chat.*仅支持纯文本/);
+    assert.match(textContent(yellowBar), /DeepSeek Chat.*仅文本/);
+    assert.match(String(yellowBar.props.title ?? ""), /DeepSeek Chat.*仅支持纯文本/);
     assert.equal(view.root.findByProps({ "data-testid": "add-context-image-btn" }).props.disabled, true);
     const modelsLink = view.root
       .findAllByType("a")
@@ -838,7 +841,7 @@ test("Dynamic Empty-State Hero adapts between cold-start /profile CTA and person
     await act(async () => {
       capsule.props.onClick();
     });
-    assert.match(textContent(warmView.root.findByProps({ "data-testid": "composer-active-skill-pill" })), /制定备战计划/);
+    assert.match(textContent(warmView.root.findByProps({ "data-testid": "composer-active-skill-pill" })), /备战排期与 JD 校准/);
   } finally {
     if (warmView) await act(async () => warmView.unmount());
     warmRouter.dispose();

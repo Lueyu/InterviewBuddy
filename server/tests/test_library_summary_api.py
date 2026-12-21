@@ -309,6 +309,19 @@ async def test_library_summary_endpoint_unit_payload_shape(monkeypatch):
                     (21, "Agent Gateway", None, None),
                 ]),
                 _FakeResult([("row1",), ("row2",)]),
+                _FakeResult([
+                    SimpleNamespace(
+                        id=101,
+                        title="00 · AI Agent 作战计划",
+                        order_no=0,
+                        mastery_status="IN_PROGRESS",
+                        last_study_session_id=9,
+                    ),
+                ]),
+                _FakeResult([
+                    (101, lib_mod.datetime(2020, 1, 1, tzinfo=lib_mod.timezone.utc), 1),
+                    (101, None, 0),
+                ]),
             ]
             self._scalar_calls = [2, 15, 3, 4]
             self._scalars_calls = [
@@ -385,10 +398,22 @@ async def test_library_summary_endpoint_unit_payload_shape(monkeypatch):
         "interview_sets": 2,
         "notes": 4,
         "study_notes": 3,
+        "curriculum_lessons": 1,
         "podcasts_previewable": 1,
         "materials": 4,
         "history": 4,
         "dream_pending": 2,
+    }
+    assert out["curriculum"] == {
+        "total_lessons": 1,
+        "mastered_lessons": 0,
+        "in_progress_lessons": 1,
+        "due_cards": 1,
+        "weak_cards": 1,
+        "next_lesson_id": 101,
+        "next_lesson_title": "00 · AI Agent 作战计划",
+        "next_lesson_order_no": 0,
+        "last_study_session_id": 9,
     }
     assert out["latest_memory_preview"] == "目标上海 AI Agent 社招"
     assert out["dream_last_date"] == "2026-12-18"

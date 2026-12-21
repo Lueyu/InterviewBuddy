@@ -230,7 +230,7 @@ test("Phone chat keeps three actions together and expands the composer for a dra
     assert.equal(compact(), true);
     await act(async () => get("hero-skill-grill").props.onClick());
     assert.equal(compact(), undefined);
-    assert.match(textContent(get("composer-active-skill-pill")), /极限追问拷打|Grill/);
+    assert.match(textContent(get("composer-active-skill-pill")), /项目深度追问|Grill/);
   } finally {
     if (view) await act(async () => view.unmount());
     router.dispose();
@@ -270,7 +270,7 @@ test("Blank /chat hides MockInterviewGuide by default and reveals it via Compose
     await act(async () => {
       grillBar.props.onClick();
     });
-    assert.match(textContent(view.root.findByProps({ "data-testid": "composer-active-skill-pill" })), /极限追问拷打|Grill/);
+    assert.match(textContent(view.root.findByProps({ "data-testid": "composer-active-skill-pill" })), /项目深度追问|Grill/);
     assert.equal(view.root.findAllByProps({ "data-testid": "skill-param-mode" }).length, 1);
     assert.equal(view.root.findAllByType("textarea").length, 1, "Mounting /grill skill must keep only one textarea");
   } finally {
@@ -349,7 +349,16 @@ test("Composer v5 separates [+ Add Context] and [/ 技能] 11-Skill bar launcher
     });
     assert.equal(view.root.findAllByProps({ "data-testid": "composer-add-context-popover" }).length, 0);
     const skillPopover = view.root.findByProps({ "data-testid": "composer-trigger-popover" });
-    assert.equal(skillPopover.findAllByProps({ role: "option" }).length, 5, "Skill launcher must display Core 5 built-in skills");
+    assert.equal(
+      skillPopover.findAll((n) => Boolean(n.props?.["data-skill-id"])).length,
+      5,
+      "Skill launcher must display Core 5 built-in skills",
+    );
+    assert.equal(
+      skillPopover.findAllByProps({ "data-testid": "composer-tool-study" }).length,
+      1,
+      "Skill launcher must offer zero-latency /study workbench summon",
+    );
     assert.equal(findAllByClass(skillPopover, "ia-minimal-secondary-row").length, 0, "Zero bottom secondary clutter row");
 
     // Pick /exam -> mounts active skill pill + quick params, and exam form button toggles inline Exam Config
@@ -730,7 +739,7 @@ test("Composer slash menu supports ArrowDown/ArrowUp/Enter/Escape keyboard navig
     });
     assert.equal(inputEl().props.value, "");
     assert.equal(findAllByClass(view.root, "ia-chat-palette").length, 0);
-    assert.match(textContent(view.root.findByProps({ "data-testid": "composer-active-skill-pill" })), /极限追问拷打/);
+    assert.match(textContent(view.root.findByProps({ "data-testid": "composer-active-skill-pill" })), /项目深度追问/);
 
     // Reopen with "/" and close with Escape
     await act(async () => {
