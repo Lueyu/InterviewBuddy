@@ -25,7 +25,8 @@ from app.domains.assessment.exams.schemas import (
 )
 from app.domains.assessment.exams.validator import (
     _build_question_from_live_item,
-    _resolve_live_skill,
+    resolve_live_skill_for_pack,
+    resolve_pack_skill_aliases,
 )
 from app.domains.assessment.versions import question_snapshot
 from app.domains.bank.experienced_pack import owned_question_clause
@@ -37,6 +38,15 @@ from app.platform.i18n.generation import with_output_language
 
 def _pkg():
     return sys.modules[__package__]
+
+
+def _skill_match_clause(pack_id: str | None, skill_key: str):
+    """Build SQL filter matching a pack domain key, its legacy AI seed aliases, or canonical pack domain names."""
+    candidate_keys, candidate_names = resolve_pack_skill_aliases(pack_id, skill_key)
+    preds = [func.lower(Skill.key).in_(candidate_keys)]
+    if candidate_names:
+        preds.append(func.lower(Skill.name).in_(candidate_names))
+    return Question.skill.has(or_(*preds))
 
 async def fill_missing_live_questions_from_bank(
     session,
@@ -87,13 +97,15 @@ async def fill_missing_live_questions_from_bank(
         excluded_ids.update(prior)
 
     ws_row = await session.get(Workspace, workspace_id)
+    active_pack_id = resolve_pack_id_for_workspace(ws_row) if ws_row is not None else None
     allow_code_ide = True if ws_row is None else pack_allows_capability(ws_row, "code_ide")
 
     used_titles = set(exclude_titles_norm or set())
     used_families: set[int] = set()
     chosen: list[Question] = []
     target_diff = config.difficulty or 3
-    topic = config.topic.strip()
+    topic = " ".join((config.topic or "").split())[:120]
+    skill_key = " ".join((config.skill_key or "").split())[:64].lower()
 
     async def _scan_tier(query, *, match_exact_format: bool, tier_key: str) -> None:
         nonlocal total_needed
@@ -143,19 +155,24 @@ async def fill_missing_live_questions_from_bank(
             levels[tier_key] += 1
 
     # L1: same topic/skill + exact missing format
-    if topic and total_needed > 0:
+    if (skill_key or topic) and total_needed > 0:
         missing_fmts = [f for f, qty in needed.items() if qty > 0]
-        l1_query = select(Question).where(
-            base_source,
-            Question.qtype.in_(_stored_qtypes_for_formats(missing_fmts)),
-            or_(
+        l1_filter = (
+            _skill_match_clause(active_pack_id, skill_key)
+            if skill_key
+            else or_(
                 Question.title.icontains(topic, autoescape=True),
                 Question.topic.icontains(topic, autoescape=True),
                 cast(Question.keywords, Text).icontains(topic, autoescape=True),
                 cast(Question.tags, Text).icontains(topic, autoescape=True),
                 Question.skill.has(Skill.key == topic.lower()),
                 Question.skill.has(Skill.name.icontains(topic, autoescape=True)),
-            ),
+            )
+        )
+        l1_query = select(Question).where(
+            base_source,
+            Question.qtype.in_(_stored_qtypes_for_formats(missing_fmts)),
+            l1_filter,
         )
         await _scan_tier(l1_query, match_exact_format=True, tier_key="L1")
 
@@ -215,18 +232,31 @@ async def generate_ai_live_paper(
     total = sum(mix.values())
     ws = await session.get(Workspace, workspace_id)
     ws_skills = await ensure_workspace_skills(session, ws) if ws is not None else []
-    skill = _resolve_live_skill(ws_skills, config.topic)
-
     active_pack_id = resolve_pack_id_for_workspace(ws) if ws is not None else None
+    clean_skill_key = " ".join((config.skill_key or "").split())[:64]
+    clean_topic = " ".join((config.topic or "").split())[:120]
+    skill = resolve_live_skill_for_pack(
+        ws_skills,
+        pack_id=active_pack_id,
+        skill_key=clean_skill_key,
+        topic=clean_topic,
+    )
+
     ind_meta = get_industry_meta(industry_key_for_pack(active_pack_id) if active_pack_id else None)
     role_name = ((ws.target_role or "").strip() if ws else "") or ind_meta["role_suggestions"][0]["zh"]
     lvl_name = seniority_label(ws.target_level if ws else None)
-    focus_list = [r.name for r in ws_skills] if ws_skills else None
+    requested_focus = (
+        " ".join(skill.name.split())[:120] if (skill and (clean_skill_key or clean_topic))
+        else (clean_topic or clean_skill_key or None)
+    )
+    focus_list = [requested_focus] if requested_focus else ([r.name for r in ws_skills] if ws_skills else None)
     user_payload = {
         "industry": ind_meta["zh_name"],
         "target_role": role_name,
         "seniority": lvl_name,
-        "topic": config.topic.strip() or (skill.name if skill else role_name),
+        "topic": clean_topic or requested_focus or (skill.name if skill else role_name),
+        **({"focus_domain": requested_focus} if requested_focus else {}),
+        **({"skill_key": clean_skill_key} if clean_skill_key else {}),
         "mode": config.mode,
         "difficulty": config.difficulty or 3,
         "total_questions": total,
@@ -240,6 +270,7 @@ async def generate_ai_live_paper(
                 target_role=role_name,
                 target_level=lvl_name,
                 focus_domains=focus_list,
+                focus_topic=requested_focus,
             )
         ),
         json.dumps(user_payload, ensure_ascii=False),
@@ -398,6 +429,7 @@ async def select_interview_paper(
             )
 
     ws_row = await session.get(Workspace, workspace_id)
+    active_pack_id = resolve_pack_id_for_workspace(ws_row) if ws_row is not None else None
     allow_code_ide = True if ws_row is None else pack_allows_capability(ws_row, "code_ide")
     allowed_formats = config.normalized_types()
     if not allow_code_ide:
@@ -406,8 +438,11 @@ async def select_interview_paper(
     query = select(Question).where(source, Question.qtype.in_(stored_types))
     if config.difficulty is not None:
         query = query.where(Question.difficulty == config.difficulty)
-    topic = config.topic.strip()
-    if topic:
+    topic = " ".join((config.topic or "").split())[:120]
+    skill_key = " ".join((config.skill_key or "").split())[:64].lower()
+    if skill_key:
+        query = query.where(_skill_match_clause(active_pack_id, skill_key))
+    elif topic:
         query = query.where(
             or_(
                 Question.title.icontains(topic, autoescape=True),

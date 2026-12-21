@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { api } from "../../api/client";
+import { api, type BackgroundTaskItem } from "../../api/client";
 import { UnifiedProse } from "../kit/UnifiedProse";
 import { useTaskCenter } from "../tasks/TaskCenterContext";
 import {
@@ -113,14 +113,14 @@ const sourceLabels: Record<string, string> = {
   text: "粘贴文本", file: "文件", url: "网页", chat: "对话",
 };
 
-type ImportReceipt = { id: string; kind: string };
+type ImportReceipt = Partial<BackgroundTaskItem> & { id: string; kind: string };
 
 function AsyncImportModal({
   onClose,
   onSubmitted,
 }: {
   onClose: () => void;
-  onSubmitted: (taskId: string) => void;
+  onSubmitted: (task: ImportReceipt) => void;
 }) {
   const [pastedText, setPastedText] = useState("");
   const [url, setUrl] = useState("");
@@ -169,7 +169,7 @@ function AsyncImportModal({
         });
       }
       if (!task?.id || task.kind !== "import_interview_notes") throw new Error("未收到面经导入任务，请查看任务中心后重试。");
-      onSubmitted(task.id);
+      onSubmitted(task);
     });
   }
 
@@ -476,9 +476,10 @@ export default function InterviewNotes({ embedded = false }: { embedded?: boolea
     }
   }
 
-  function handleImportSubmitted(taskId: string) {
-    pending.current.add(taskId);
-    setLastImport(taskId);
+  function handleImportSubmitted(task: ImportReceipt) {
+    pending.current.add(task.id);
+    setLastImport(task.id);
+    taskCenter.trackTask(task);
     closeImport();
     setToast("已加入后台异步解析 · 进度实时同步至右上角任务与消息中心");
     void taskCenter.refresh();

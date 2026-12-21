@@ -28,7 +28,7 @@ function paperTitle(attempt: ExamAttemptSummary, english: boolean) {
   return [attempt.title, paperTime(attempt, english)].filter(Boolean).join(" · ");
 }
 
-function ConfigurationPage({ sessionId, topic }: { sessionId?: number; topic?: string }) {
+function ConfigurationPage({ sessionId, topic, skillKey }: { sessionId?: number; topic?: string; skillKey?: string }) {
   const copy = useCopy();
   const isMobile = useIsMobile();
   const english = useLocale() === 'en';
@@ -216,6 +216,7 @@ function ConfigurationPage({ sessionId, topic }: { sessionId?: number; topic?: s
     <ExamConfiguration
       sessionId={sessionId}
       topic={topic}
+      skillKey={skillKey}
       onOpenVoiceMock={(minutes) => { setVoiceMinutes(minutes); setVoicePodOpen(true); }}
     />
     {isMobile ? (
@@ -346,12 +347,13 @@ export default function ExamWorkspace() {
   const { pathname } = useLocation();
   const [search] = useSearchParams();
   const sessionId = positiveId(search.get('session'));
-  const topic = search.get('topic') ?? undefined;
+  const skillKey = search.get('skill')?.trim() || undefined;
+  const topic = search.get('topic')?.trim() || skillKey || undefined;
   const id = positiveId(attemptId);
   return <div className="ia-exam ia-exam-workspace">
     {attemptId && !id ? <Navigate replace to={examHref(undefined, false, sessionId)} />
       : id ? <AttemptPage key={`${id}${/\/report\/?$/.test(pathname) ? '/report' : ''}`} id={id}
           reportRoute={/\/report\/?$/.test(pathname)} session={sessionId} />
-        : <ConfigurationPage key={sessionId + ':' + topic} sessionId={sessionId} topic={topic} />}
+        : <ConfigurationPage key={`${sessionId ?? ''}:${skillKey ?? ''}:${topic ?? ''}`} sessionId={sessionId} topic={topic} skillKey={skillKey} />}
   </div>;
 }

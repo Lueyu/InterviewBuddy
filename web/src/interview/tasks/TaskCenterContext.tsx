@@ -75,6 +75,7 @@ export interface TaskCenterContextValue {
   setDrawerTab: (tab: TaskCenterTab) => void;
   selectTask: (taskId: string | null) => void;
   refresh: () => Promise<void>;
+  trackTask: (task: Partial<BackgroundTaskItem> & { id: string; kind: string }) => void;
   launchLiveExamTask: (payload: CreateLiveExamTaskPayload) => Promise<BackgroundTaskItem>;
   cancelTaskById: (taskId: string) => Promise<BackgroundTaskItem | null>;
   retryTaskById: (taskId: string) => Promise<BackgroundTaskItem | null>;
@@ -131,6 +132,47 @@ function upsertTask(list: BackgroundTaskItem[], next: BackgroundTaskItem): Backg
   return [...active, ...inactive];
 }
 
+function normalizeTrackedTask(
+  task: Partial<BackgroundTaskItem> & { id: string; kind: string },
+): BackgroundTaskItem {
+  const now = new Date().toISOString();
+  const status = task.status ?? "queued";
+  const active = isActiveStatus(status);
+  return {
+    id: task.id,
+    source: task.source ?? "background_task",
+    kind: task.kind,
+    status,
+    title:
+      task.title ??
+      (task.kind === "import_interview_notes" ? "面经智能导入与筛选" : "后台任务"),
+    stage: task.stage ?? status,
+    progress_pct: typeof task.progress_pct === "number" ? task.progress_pct : active ? 5 : 100,
+    target_count: typeof task.target_count === "number" ? task.target_count : 0,
+    completed_count: typeof task.completed_count === "number" ? task.completed_count : 0,
+    retry_round: typeof task.retry_round === "number" ? task.retry_round : 0,
+    max_retry_rounds: typeof task.max_retry_rounds === "number" ? task.max_retry_rounds : 1,
+    timeout_seconds: typeof task.timeout_seconds === "number" ? task.timeout_seconds : 180,
+    elapsed_ms: typeof task.elapsed_ms === "number" ? task.elapsed_ms : 0,
+    model_name: task.model_name ?? null,
+    origin_session_id: task.origin_session_id ?? null,
+    result_exam_id: task.result_exam_id ?? null,
+    result_url: task.result_url ?? null,
+    stages: Array.isArray(task.stages) ? task.stages : [],
+    thinking_log: Array.isArray(task.thinking_log) ? task.thinking_log : [],
+    error_detail: task.error_detail ?? null,
+    can_cancel: typeof task.can_cancel === "boolean" ? task.can_cancel : active,
+    can_retry: typeof task.can_retry === "boolean" ? task.can_retry : false,
+    can_fallback_bank: typeof task.can_fallback_bank === "boolean" ? task.can_fallback_bank : false,
+    config: task.config && typeof task.config === "object" ? task.config : {},
+    replaced_task_id: task.replaced_task_id ?? null,
+    created_at: task.created_at ?? now,
+    started_at: task.started_at ?? null,
+    updated_at: task.updated_at ?? now,
+    finished_at: task.finished_at ?? null,
+  };
+}
+
 const FALLBACK_CONTEXT: TaskCenterContextValue = {
   tasks: [],
   concurrency: { active: 0, limit: 3 },
@@ -152,6 +194,7 @@ const FALLBACK_CONTEXT: TaskCenterContextValue = {
   setDrawerTab: () => {},
   selectTask: () => {},
   refresh: async () => {},
+  trackTask: () => {},
   launchLiveExamTask: (payload) => startLiveExamTask(payload),
   cancelTaskById: async (taskId) => cancelTask(taskId),
   retryTaskById: async (taskId) => retryTask(taskId),
@@ -455,10 +498,12 @@ export function TaskCenterProvider({ children }: { children: ReactNode }) {
             }
             if (!isActiveStatus(snapshot.status)) {
               reachedTerminal = true;
-              setConcurrency((prev) => ({
-                ...prev,
-                active: Math.max(0, prev.active - 1),
-              }));
+              if (snapshot.kind === "ai_live_exam") {
+                setConcurrency((prev) => ({
+                  ...prev,
+                  active: Math.max(0, prev.active - 1),
+                }));
+              }
               void refresh();
             }
           });
@@ -522,6 +567,21 @@ export function TaskCenterProvider({ children }: { children: ReactNode }) {
     setDrawerOpen(false);
     setSelectedTaskId(null);
   }, []);
+
+  const trackTask = useCallback(
+    (task: Partial<BackgroundTaskItem> & { id: string; kind: string }) => {
+      if (!mountedRef.current || !task?.id) return;
+      const normalized = normalizeTrackedTask(task);
+      setTasks((prev) => upsertTask(prev, normalized));
+      if (normalized.kind === "ai_live_exam" && isActiveStatus(normalized.status)) {
+        setConcurrency((prev) => ({
+          ...prev,
+          active: Math.min(prev.limit, prev.active + 1),
+        }));
+      }
+    },
+    [],
+  );
 
   const launchLiveExamTask = useCallback(
     async (payload: CreateLiveExamTaskPayload): Promise<BackgroundTaskItem> => {
@@ -816,6 +876,7 @@ export function TaskCenterProvider({ children }: { children: ReactNode }) {
       setDrawerTab,
       selectTask: setSelectedTaskId,
       refresh,
+      trackTask,
       launchLiveExamTask,
       cancelTaskById,
       retryTaskById,
@@ -847,6 +908,7 @@ export function TaskCenterProvider({ children }: { children: ReactNode }) {
       openDrawer,
       closeDrawer,
       refresh,
+      trackTask,
       launchLiveExamTask,
       cancelTaskById,
       retryTaskById,

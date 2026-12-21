@@ -41,6 +41,7 @@ from app.ai.harness.loop.react_helpers import (
     _strip_transient_reasoning, execute_single_agent_tool, execute_visual_render_call,
 )
 from app.ai.harness.tools import AgentToolContext, get_agent_tool_registry, get_visual_tools_runtime
+from app.ai.harness.tools.validation import extract_tool_target
 from app.ai.llm.adapter.types import LLMCallResult
 from app.ai.llm.stream import strip_dsml_markup
 
@@ -216,24 +217,26 @@ async def run_bounded_react_loop(
             # Handle UI visual teaching tools (`render_*`) deterministically in-memory
             if tc.name.startswith("render_"):
                 v_key = _extract_visual_dedup_key(tc.name, tc.arguments)
+                v_target = extract_tool_target(tc.name, tc.arguments)
                 if v_key in seen_visual_keys:
                     tool_calls_executed += 1
                     _append_synthetic_observation(
                         tool_wire_msgs=tool_wire_msgs, steps=steps, step_observations=step_observations,
                         round_no=rounds_used, tc_id=tc.id, tc_name=tc.name, side_effect_level="UI_RENDER",
-                        step_status="rendered", obs_status="duplicate_skipped", on_step=on_step,
+                        step_status="rendered", obs_status="duplicate_skipped", on_step=on_step, tool_target=v_target,
                         payload={"status": "duplicate_skipped", "tool": tc.name, "message": "Visual block already rendered; deliver prose explanation directly."},
                     )
                     continue
                 if visual_schema_errors_by_tool.get(tc.name, 0) > budget.max_visual_schema_retries:
                     round_visual_exhausted = True
                     visual_warnings.append(f"visual_schema_retry_exhausted:{tc.name}")
+                    hint = "Visual schema retry limit reached; deliver prose explanation directly without calling this visual tool again."
                     _append_synthetic_observation(
                         tool_wire_msgs=tool_wire_msgs, steps=steps, step_observations=step_observations,
                         round_no=rounds_used, tc_id=tc.id, tc_name=tc.name, side_effect_level="UI_RENDER",
-                        step_status="error", obs_status="error", error_code="visual_schema_retry_exhausted", on_step=on_step,
-                        payload={"status": "rejected", "error_code": "visual_schema_retry_exhausted", "tool": tc.name,
-                                 "recovery_hint": "Visual schema retry limit reached; deliver prose explanation directly without calling this visual tool again."},
+                        step_status="error", obs_status="error", error_code="visual_schema_retry_exhausted",
+                        on_step=on_step, tool_target=v_target, result_preview=hint,
+                        payload={"status": "rejected", "error_code": "visual_schema_retry_exhausted", "tool": tc.name, "recovery_hint": hint},
                     )
                     continue
                 if allow_visual_tools and (tc.name == "render_visual" or visual_validator is not None) and len(visual_blocks) < max_visual_blocks:
@@ -252,27 +255,29 @@ async def run_bounded_react_loop(
                         _append_synthetic_observation(
                             tool_wire_msgs=tool_wire_msgs, steps=steps, step_observations=step_observations,
                             round_no=rounds_used, tc_id=tc.id, tc_name=tc.name, side_effect_level="UI_RENDER",
-                            step_status="rendered", obs_status="rendered", elapsed_ms=0.1, on_step=on_step,
+                            step_status="rendered", obs_status="rendered", elapsed_ms=0.1, on_step=on_step, tool_target=v_target,
                             payload={"status": "rendered", "card_id": block["id"], "type": block["type"]},
                         )
                     else:
+                        from app.ai.harness.tools.generic.visual_tool import build_visual_rejection
+
                         visual_schema_errors_by_tool[tc.name] = visual_schema_errors_by_tool.get(tc.name, 0) + 1
-                        warn_text = str(warn.get("message") if isinstance(warn, Mapping) else warn or f"validation_failed:{tc.name}")
-                        if visual_schema_errors_by_tool[tc.name] <= budget.max_visual_schema_retries:
-                            round_recoverable_visual_retry = True
-                            err_code = "invalid_visual_schema"
-                            visual_warnings.append(warn_text)
-                            rej_payload = {"status": "rejected", "error_code": err_code, "reason": warn_text}
-                        else:
+                        exhausted = visual_schema_errors_by_tool[tc.name] > budget.max_visual_schema_retries
+                        err_code, warn_text, rej_payload, v_fields, arg_prev, res_prev = build_visual_rejection(
+                            tc.name, tc.arguments, warn, exhausted=exhausted,
+                        )
+                        if exhausted:
                             round_visual_exhausted = True
-                            err_code = "visual_schema_retry_exhausted"
                             visual_warnings.append(f"visual_schema_retry_exhausted:{tc.name}")
-                            rej_payload = {"status": "rejected", "error_code": err_code, "tool": tc.name,
-                                           "recovery_hint": "Visual schema retry limit reached; deliver prose explanation directly without calling this visual tool again."}
+                        else:
+                            round_recoverable_visual_retry = True
+                            visual_warnings.append(warn_text)
                         _append_synthetic_observation(
                             tool_wire_msgs=tool_wire_msgs, steps=steps, step_observations=step_observations,
                             round_no=rounds_used, tc_id=tc.id, tc_name=tc.name, side_effect_level="UI_RENDER",
-                            step_status="error", obs_status="error", error_code=err_code, elapsed_ms=0.1, payload=rej_payload,
+                            step_status="error", obs_status="error", error_code=err_code, elapsed_ms=0.1,
+                            payload=rej_payload, tool_target=v_target, validation_fields=v_fields,
+                            arguments_preview=arg_prev, result_preview=res_prev,
                         )
                 else:
                     _append_synthetic_observation(

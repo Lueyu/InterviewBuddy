@@ -13,7 +13,7 @@ cffi==2.1.1; python_full_version >= "3.9" and platform_python_implementation != 
 charset-normalizer==3.5.3  # via markitdown, pdfminer.six, requests
 click==8.5.1  # via magika, uvicorn
 cobble==0.1.4  # via mammoth
-cryptography==46.0.7  # via PyJWT, pdfminer.six, requirements
+cryptography==51.0.1  # via PyJWT, pdfminer.six, requirements
 defusedxml==0.7.1  # via markitdown
 et_xmlfile==2.0.0  # via openpyxl
 fastapi==0.168.3  # via requirements

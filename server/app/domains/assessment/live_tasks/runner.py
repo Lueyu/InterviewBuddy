@@ -111,7 +111,7 @@ async def _run_live_exam_task(
 
         model_name = str(cfg.get("model") or "")
         async with app_db.SessionLocal() as db:
-            grounding = await resolve_live_exam_grounding(db, workspace_id, interview_cfg.topic)
+            grounding = await resolve_live_exam_grounding(db, workspace_id, interview_cfg.topic, skill_key=interview_cfg.skill_key)
             skill_id = grounding["skill_id"]
             skill_key = grounding["skill_key"]
             skill_name = grounding["skill_name"]

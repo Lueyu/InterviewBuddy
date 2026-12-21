@@ -32,6 +32,8 @@ from app.domains.assessment.exams.validator import (
     LiveValidationOutcome,
     _build_question_from_live_item,
     _resolve_live_skill,
+    resolve_live_skill_for_pack,
+    resolve_pack_skill_aliases,
     validate_and_build_live_question,
     validate_and_build_live_question_detailed,
 )
@@ -64,6 +66,8 @@ __all__ = [
     "normalize_live_question_item",
     "require_exam_pack_capabilities",
     "resolve_live_exam_llm_config",
+    "resolve_live_skill_for_pack",
+    "resolve_pack_skill_aliases",
     "select_interview_paper",
     "validate_and_build_live_question",
     "validate_and_build_live_question_detailed"

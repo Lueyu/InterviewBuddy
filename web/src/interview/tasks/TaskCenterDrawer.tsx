@@ -13,6 +13,17 @@ function isActive(status: string): boolean {
   return status === "queued" || status === "running";
 }
 
+function completedActionLabel(task: BackgroundTaskItem, english: boolean): string {
+  if (task.source === "background_task") {
+    if (task.kind === "import_interview_notes") return english ? "View notes →" : "查看面经 →";
+    if (task.kind === "edge_deep_scan") return english ? "View scan →" : "查看扫描结果 →";
+    if (task.kind === "ai_live_exam") return english ? "Open paper →" : "打开试卷 →";
+    return english ? "Open →" : "打开结果 →";
+  }
+  if (task.source === "exam_scoring") return english ? "View report →" : "查看评分报告 →";
+  return english ? "Open →" : "打开结果 →";
+}
+
 function sourceLabel({ source, kind }: BackgroundTaskItem, english: boolean): string {
   switch (source) {
     case "background_task":
@@ -199,7 +210,9 @@ export function TaskCenterDrawer() {
     const running = isActive(task.status);
     const pct = Math.max(running ? 4 : 0, Math.min(100, task.progress_pct || (task.status === "completed" ? 100 : 0)));
     const importing = task.kind === "import_interview_notes";
-    const examLink = task.result_url || (task.result_exam_id ? `/exam/${task.result_exam_id}` : null);
+    const resultLink = importing
+      ? null
+      : task.result_url || (task.result_exam_id ? `/exam/${task.result_exam_id}` : null);
 
     return (
       <div className="cp-tc-detail" data-testid="task-center-detail">
@@ -366,13 +379,13 @@ export function TaskCenterDrawer() {
               {task.status === "completed" ? label("查看面经", "View questions") : label("重新提交材料", "Resubmit materials")}
             </button>
           )}
-          {task.status === "completed" && examLink ? (
+          {task.status === "completed" && resultLink ? (
             <button
               type="button"
               className="cp-btn cp-btn--primary cp-btn--sm"
-              onClick={() => openDestination(examLink)}
+              onClick={() => openDestination(resultLink)}
             >
-              {label("打开试卷", "Open paper")} →
+              {completedActionLabel(task, english)}
             </button>
           ) : null}
 
@@ -433,6 +446,15 @@ export function TaskCenterDrawer() {
     const running = isActive(task.status);
     const pct = Math.max(running ? 4 : 0, Math.min(100, task.progress_pct || 0));
     const canDrill = task.source === "background_task";
+    const rowResultUrl =
+      task.status === "completed"
+        ? task.result_url ||
+          (task.kind === "import_interview_notes"
+            ? "/library/notes"
+            : task.result_exam_id
+              ? `/exam/${task.result_exam_id}`
+              : null)
+        : null;
     return (
       <article
         key={task.id}
@@ -489,17 +511,13 @@ export function TaskCenterDrawer() {
             </button>
           )}
 
-          {task.status === "completed" && task.result_url && (
+          {rowResultUrl && (
             <button
               type="button"
               className="cp-task-link-btn is-accent"
-              onClick={() => openDestination(task.result_url)}
+              onClick={() => openDestination(rowResultUrl)}
             >
-              {task.source === "background_task"
-                ? label("打开试卷 →", "Open paper →")
-                : task.source === "exam_scoring"
-                  ? label("查看评分报告 →", "View report →")
-                  : label("打开结果 →", "Open →")}
+              {completedActionLabel(task, english)}
             </button>
           )}
 
