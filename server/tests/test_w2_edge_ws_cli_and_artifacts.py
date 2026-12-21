@@ -678,3 +678,41 @@ def test_ib26_cli_honest_docker_and_git_capability_probing(
     assert "sandbox_run" in hello_with_docker["rpc_methods"]
     assert "docker" in hello_with_docker["capabilities"]
     assert "git" in hello_with_docker["capabilities"]
+
+
+def test_build_pairing_commands_granular_pypi_and_npm_flags(monkeypatch) -> None:
+    from app.domains.devices.install_scripts import build_pairing_commands
+
+    for var in ("IB_CLI_REGISTRY_PUBLISHED", "IB_CLI_PYPI_PUBLISHED", "IB_CLI_NPM_PUBLISHED"):
+        monkeypatch.delenv(var, raising=False)
+
+    # Default: no unpublished registry tabs advertised
+    default_cmds = build_pairing_commands(pairing_code="112233", server_origin="https://interview-buddy.com")
+    assert default_cmds["registry_published"] is False
+    assert "cli_command_uvx" not in default_cmds
+    assert "cli_command_npx" not in default_cmds
+
+    # PyPI only: advertises uv (Python) with shell-portable newlines (no PowerShell 5.1-breaking &&), omits npx
+    monkeypatch.setenv("IB_CLI_PYPI_PUBLISHED", "1")
+    pypi_only = build_pairing_commands(pairing_code="112233", server_origin="https://interview-buddy.com")
+    assert pypi_only["registry_published"] is True
+    assert "cli_command_uvx" in pypi_only
+    assert "cli_command_npx" not in pypi_only
+    assert "uv tool install --upgrade interviewbuddy-cli" in pypi_only["cli_command_uvx"]
+    assert "&&" not in pypi_only["cli_command_uvx"] and "||" not in pypi_only["cli_command_uvx"]
+
+    # npm only: advertises npx, omits uv
+    monkeypatch.delenv("IB_CLI_PYPI_PUBLISHED", raising=False)
+    monkeypatch.setenv("IB_CLI_NPM_PUBLISHED", "1")
+    npm_only = build_pairing_commands(pairing_code="112233", server_origin="https://interview-buddy.com")
+    assert npm_only["registry_published"] is True
+    assert "cli_command_npx" in npm_only
+    assert "cli_command_uvx" not in npm_only
+    assert "&&" not in npm_only["cli_command_npx"] and "||" not in npm_only["cli_command_npx"]
+
+    # Legacy combined switch enables both
+    monkeypatch.delenv("IB_CLI_NPM_PUBLISHED", raising=False)
+    monkeypatch.setenv("IB_CLI_REGISTRY_PUBLISHED", "1")
+    both = build_pairing_commands(pairing_code="112233", server_origin="https://interview-buddy.com")
+    assert both["registry_published"] is True
+    assert "cli_command_uvx" in both and "cli_command_npx" in both

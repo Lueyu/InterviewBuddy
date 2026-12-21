@@ -43,11 +43,27 @@ DEFAULT_PUBLIC_ORIGIN = "http://127.0.0.1:8000"
 EDGE_RECONNECT_COMMAND = "interviewbuddy up"
 EDGE_WAKE_URI = "interviewbuddy://reconnect"
 CLI_REGISTRY_PUBLISHED_ENV_VAR = "IB_CLI_REGISTRY_PUBLISHED"
+CLI_PYPI_PUBLISHED_ENV_VAR = "IB_CLI_PYPI_PUBLISHED"
+CLI_NPM_PUBLISHED_ENV_VAR = "IB_CLI_NPM_PUBLISHED"
+
+
+def _is_truthy_env(var_name: str) -> bool:
+    return os.environ.get(var_name, "").strip().lower() in {"1", "true", "yes"}
+
+
+def is_cli_pypi_published() -> bool:
+    """Only advertise PyPI/uv install commands after the PyPI packages are verified live."""
+    return _is_truthy_env(CLI_PYPI_PUBLISHED_ENV_VAR) or _is_truthy_env(CLI_REGISTRY_PUBLISHED_ENV_VAR)
+
+
+def is_cli_npm_published() -> bool:
+    """Only advertise npm/npx install commands after the npm launcher is verified live."""
+    return _is_truthy_env(CLI_NPM_PUBLISHED_ENV_VAR) or _is_truthy_env(CLI_REGISTRY_PUBLISHED_ENV_VAR)
 
 
 def is_cli_registry_published() -> bool:
     """Only advertise public npm/PyPI commands after the packages are verified live."""
-    return os.environ.get(CLI_REGISTRY_PUBLISHED_ENV_VAR, "").strip().lower() in {"1", "true", "yes"}
+    return is_cli_pypi_published() or is_cli_npm_published()
 
 
 def normalize_server_origin(raw_origin: str | None) -> str:
@@ -80,7 +96,8 @@ def build_pairing_commands(*, pairing_code: str, server_origin: str | None = Non
         f'"${{IB_BIN_DIR:-$HOME/.local/bin}}"/interviewbuddy pair {code} --server {origin} && '
         f'"${{IB_BIN_DIR:-$HOME/.local/bin}}"/interviewbuddy daemon start'
     )
-    registry_live = is_cli_registry_published()
+    pypi_live = is_cli_pypi_published()
+    npm_live = is_cli_npm_published()
     out: dict[str, Any] = {
         "server_url": origin,
         "cli_command": cli_pair,
@@ -88,16 +105,17 @@ def build_pairing_commands(*, pairing_code: str, server_origin: str | None = Non
         "cli_command_posix": cli_posix,
         "cli_reconnect_command": EDGE_RECONNECT_COMMAND,
         "wake_uri": EDGE_WAKE_URI,
-        "registry_published": registry_live,
+        "registry_published": pypi_live or npm_live,
     }
-    if registry_live:
+    if npm_live:
         out["cli_command_npx"] = (
-            f"npx -y interviewbuddy pair {code} --server {origin} && "
+            f"npx -y interviewbuddy pair {code} --server {origin}\n"
             f"npx -y interviewbuddy up"
         )
+    if pypi_live:
         out["cli_command_uvx"] = (
-            f"uv tool install --upgrade interviewbuddy-cli && "
-            f"interviewbuddy pair {code} --server {origin} && "
+            f"uv tool install --upgrade interviewbuddy-cli\n"
+            f"interviewbuddy pair {code} --server {origin}\n"
             f"interviewbuddy up"
         )
     return out
@@ -399,6 +417,8 @@ fi
 __all__ = [
     "ARTIFACT_FILENAMES",
     "CLI_ARTIFACTS_ENV_VAR",
+    "CLI_NPM_PUBLISHED_ENV_VAR",
+    "CLI_PYPI_PUBLISHED_ENV_VAR",
     "CLI_REGISTRY_PUBLISHED_ENV_VAR",
     "DEFAULT_CONTAINER_ARTIFACTS_DIR",
     "DEFAULT_PUBLIC_ORIGIN",
@@ -411,6 +431,8 @@ __all__ = [
     "clear_artifact_caches",
     "compute_package_source_fingerprint",
     "get_edge_bundle_manifest",
+    "is_cli_npm_published",
+    "is_cli_pypi_published",
     "is_cli_registry_published",
     "load_verified_artifacts_from_dir",
     "normalize_server_origin",
