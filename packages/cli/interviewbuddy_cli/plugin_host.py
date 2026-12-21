@@ -255,6 +255,8 @@ class LocalPluginHost:
             },
         ]
         stdin_text = "\n".join(json.dumps(f, ensure_ascii=False) for f in frames) + "\n"
+        from interviewbuddy_cli.win_proc import subprocess_no_window_kwargs
+
         proc = subprocess.run(
             mcp_command,
             input=stdin_text,
@@ -263,6 +265,7 @@ class LocalPluginHost:
             cwd=str(plugin_dir),
             timeout=30.0,
             shell=False,
+            **subprocess_no_window_kwargs(subprocess),
         )
         for line in reversed(proc.stdout.splitlines()):
             clean = line.strip()

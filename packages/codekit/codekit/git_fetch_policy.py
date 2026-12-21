@@ -6,6 +6,7 @@ import os
 import re
 import socket
 import subprocess
+import sys
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
@@ -74,6 +75,7 @@ class GitFetchResult:
 
 
 def _default_runner(argv: list[str], *, env: dict[str, str], cwd: str | None, timeout: float) -> tuple[int, str, str]:
+    extra = {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0)} if sys.platform == "win32" else {}
     proc = subprocess.run(
         argv,
         env=env,
@@ -83,6 +85,7 @@ def _default_runner(argv: list[str], *, env: dict[str, str], cwd: str | None, ti
         timeout=timeout,
         shell=False,
         check=False,
+        **extra,
     )
     return proc.returncode, proc.stdout or "", proc.stderr or ""
 

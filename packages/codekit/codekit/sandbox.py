@@ -8,6 +8,8 @@ import os
 from pathlib import Path
 import re
 import shutil
+import subprocess
+import sys
 import tempfile
 import time
 from typing import Any
@@ -347,11 +349,17 @@ class DockerSandbox:
             async with self._semaphore:
                 exec_t0 = time.perf_counter()
                 acquire_ms = (exec_t0 - t0) * 1000.0
+                win_extra = (
+                    {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0)}
+                    if sys.platform == "win32"
+                    else {}
+                )
                 proc = await asyncio.create_subprocess_exec(
                     *cmd,
                     stdin=asyncio.subprocess.DEVNULL,
                     stdout=asyncio.subprocess.PIPE,
                     stderr=asyncio.subprocess.PIPE,
+                    **win_extra,
                 )
                 try:
                     async with asyncio.timeout(effective_timeout):

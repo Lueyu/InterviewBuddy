@@ -23,11 +23,14 @@ from interviewbuddy_cli.byok_sync import (
 from interviewbuddy_cli.curriculum import load_curriculum_items_from_path, push_curriculum_items
 from interviewbuddy_cli.daemon_ws import (
     EdgeDaemonWsClient,
+    dispatch_uri_action,
     install_daemon_autostart,
+    install_uri_handler,
     read_daemon_state,
     restart_daemon,
     start_daemon_background,
     stop_daemon,
+    uninstall_daemon_autostart,
 )
 from interviewbuddy_cli.grill import push_project_card, run_research
 from interviewbuddy_cli.keychain import KeychainStore
@@ -116,6 +119,15 @@ def _cmd_pair(args: argparse.Namespace, ib_home: Path, *, http_client: httpx.Cli
     finally:
         if own_client:
             client.close()
+    if not bool(getattr(args, "no_autostart", False)):
+        try:
+            install_daemon_autostart(ib_home)
+        except Exception:
+            pass
+        try:
+            install_uri_handler(ib_home)
+        except Exception:
+            pass
     console.print(f"[green]Paired device #{data['device_id']} ({data['name']}) with {server_url}[/green]")
     return 0
 
@@ -157,6 +169,18 @@ def _cmd_daemon(args: argparse.Namespace, ib_home: Path, *, http_client: httpx.C
         res = install_daemon_autostart(ib_home)
         console.print_json(data=res)
         return 0
+    if act == "uninstall-autostart":
+        res = uninstall_daemon_autostart(ib_home)
+        console.print_json(data=res)
+        return 0
+    if act == "install-uri-handler":
+        res = install_uri_handler(ib_home)
+        console.print_json(data=res)
+        return 0
+    if act == "uri-dispatch":
+        res = dispatch_uri_action(str(getattr(args, "uri", "")), ib_home)
+        console.print_json(data=res)
+        return 0 if res.get("ok") else 1
 
     server_url, tok, _kc = _load_auth(ib_home)
     if not tok:

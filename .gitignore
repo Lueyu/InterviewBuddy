@@ -7,6 +7,8 @@
 # Python
 __pycache__/
 *.egg-info/
+packages/*/build/
+packages/*/dist/
 
 # 浏览器自动化测试产物
 .playwright-mcp/

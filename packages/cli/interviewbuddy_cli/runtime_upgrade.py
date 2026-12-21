@@ -313,8 +313,15 @@ def spawn_detached_daemon_process(ib_home: Path) -> dict[str, Any]:
     resolved_home = ensure_ib_layout(ib_home)
     log_path = resolved_home / "logs" / "daemon.log"
     log_path.parent.mkdir(parents=True, exist_ok=True)
+    from interviewbuddy_cli.win_proc import (
+        resolve_silent_python_executable,
+        win_background_daemon_flags,
+        win_hidden_startupinfo,
+    )
+
+    silent_exe = resolve_silent_python_executable(sys.executable)
     cmd = [
-        sys.executable,
+        silent_exe,
         "-m",
         "interviewbuddy_cli.main",
         "--ib-home",
@@ -325,18 +332,17 @@ def spawn_detached_daemon_process(ib_home: Path) -> dict[str, Any]:
     ]
     kwargs: dict[str, Any] = {"stdin": subprocess.DEVNULL, "shell": False, "close_fds": True}
     if sys.platform == "win32":
-        kwargs["creationflags"] = (
-            getattr(subprocess, "DETACHED_PROCESS", 0)
-            | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
-            | getattr(subprocess, "CREATE_NO_WINDOW", 0)
-        )
+        kwargs["creationflags"] = win_background_daemon_flags(subprocess)
+        hidden_si = win_hidden_startupinfo(subprocess)
+        if hidden_si is not None:
+            kwargs["startupinfo"] = hidden_si
     else:
         kwargs["start_new_session"] = True
     with log_path.open("a", encoding="utf-8") as log_fh:
         kwargs["stdout"] = log_fh
         kwargs["stderr"] = log_fh
         proc = subprocess.Popen(cmd, **kwargs)
-    return {"ok": True, "pid": int(proc.pid), "python": sys.executable, "ib_home": str(resolved_home)}
+    return {"ok": True, "pid": int(proc.pid), "python": silent_exe, "ib_home": str(resolved_home)}
 
 
 __all__ = [
