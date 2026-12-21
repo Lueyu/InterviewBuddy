@@ -203,7 +203,7 @@ def _apply_staging_and_exam_directives(
         turn_directives["study_pane_context"] = {"lesson": payload, "guidance": guidance}
     else:
         curr_summary = turn.get("curriculum_summary") if isinstance(turn.get("curriculum_summary"), dict) else None
-        if curr_summary and int(curr_summary.get("total_lessons") or 0) > 0:
+        if pack_allows_code and curr_summary and int(curr_summary.get("total_lessons") or 0) > 0:
             request_data["curriculum_available"] = curr_summary
             nid_next = curr_summary.get("next_lesson_id")
             turn_directives["curriculum_summon_hint"] = (

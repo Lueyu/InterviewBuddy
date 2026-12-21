@@ -108,6 +108,7 @@ async def _build_library_curriculum_summary(
             .where(
                 StudyNote.workspace_id == workspace_id,
                 StudyNote.kind == "curriculum",
+                StudyNote.current_version_id.is_not(None),
             )
             .order_by(StudyNote.order_no.asc().nulls_last(), StudyNote.id.asc())
         )
@@ -136,9 +137,7 @@ async def _build_library_curriculum_summary(
     due_cards = 0
     weak_cards = 0
     for _nid, next_rev, lapses in card_rows:
-        if next_rev is None:
-            due_cards += 1
-        else:
+        if next_rev is not None:
             nr = next_rev if next_rev.tzinfo is not None else next_rev.replace(tzinfo=timezone.utc)
             if nr <= now_utc:
                 due_cards += 1

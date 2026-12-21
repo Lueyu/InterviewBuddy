@@ -71,7 +71,11 @@ export function MaterialsCurriculumPanel() {
   const dueCards = summary?.due_cards ?? listData?.total_due_cards ?? 0;
   const weakCards = summary?.weak_cards_count ?? 0;
   const nextLesson = useMemo(
-    () => lessons.find((l) => l.mastery_status === "IN_PROGRESS") ?? lessons[0] ?? null,
+    () =>
+      lessons.find((l) => l.mastery_status === "IN_PROGRESS") ??
+      lessons.find((l) => l.mastery_status !== "MASTERED") ??
+      lessons[0] ??
+      null,
     [lessons],
   );
   const progressPct = totalLessons > 0 ? Math.min(100, Math.round((masteredLessons / totalLessons) * 100)) : 0;

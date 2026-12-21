@@ -559,6 +559,7 @@ export default function Composer({
       put(input.slice(0, range.start) + input.slice(range.end));
     }
     mentionRange.current = null;
+    setMentionMode(false);
     if (item.kind !== "local_folder") {
       closeContextPopover();
       focusTextarea();

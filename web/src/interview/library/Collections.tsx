@@ -1450,7 +1450,7 @@ export function Materials({ initialTab = "notes" }: { initialTab?: MaterialsTab 
         }}
       />
 
-      {tab === "curriculum" ? (
+      {tab === "curriculum" && !consultingMaterials ? (
         <MaterialsCurriculumPanel />
       ) : tab === "docs" ? (
         <KnowledgeBaseWorkspace />
