@@ -28,6 +28,7 @@ import {
   Headphones,
   History,
   HousePlus,
+  Laptop,
   Layers,
   LayoutGrid,
   LogOut,
@@ -61,6 +62,7 @@ import {
   VolumeX,
   Wand2,
   X,
+  Zap,
   type LucideIcon,
 } from "lucide-react";
 
@@ -92,6 +94,7 @@ const iconRegistry = {
   headphones: Headphones,
   history: History,
   "home-plus": HousePlus,
+  laptop: Laptop,
   maximize: Maximize,
   minimize: Minimize,
   layers: Layers,
@@ -125,6 +128,7 @@ const iconRegistry = {
   "volume-off": VolumeX,
   wand: Wand2,
   close: X,
+  zap: Zap,
   chart: ChartColumn,
   memory: Database,
 } as const satisfies Record<string, LucideIcon>;

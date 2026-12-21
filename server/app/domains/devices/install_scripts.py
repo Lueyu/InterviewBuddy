@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import importlib.util
+import os
 from pathlib import Path
+from typing import Any
 
 try:
     from app.domains.devices.cli_artifacts import (
@@ -38,6 +40,14 @@ except ImportError:
     resolve_cli_artifacts_dir = _mod.resolve_cli_artifacts_dir
 
 DEFAULT_PUBLIC_ORIGIN = "http://127.0.0.1:8000"
+EDGE_RECONNECT_COMMAND = "interviewbuddy up"
+EDGE_WAKE_URI = "interviewbuddy://reconnect"
+CLI_REGISTRY_PUBLISHED_ENV_VAR = "IB_CLI_REGISTRY_PUBLISHED"
+
+
+def is_cli_registry_published() -> bool:
+    """Only advertise public npm/PyPI commands after the packages are verified live."""
+    return os.environ.get(CLI_REGISTRY_PUBLISHED_ENV_VAR, "").strip().lower() in {"1", "true", "yes"}
 
 
 def normalize_server_origin(raw_origin: str | None) -> str:
@@ -45,7 +55,7 @@ def normalize_server_origin(raw_origin: str | None) -> str:
     return cleaned or DEFAULT_PUBLIC_ORIGIN
 
 
-def build_pairing_commands(*, pairing_code: str, server_origin: str | None = None) -> dict[str, str]:
+def build_pairing_commands(*, pairing_code: str, server_origin: str | None = None) -> dict[str, Any]:
     """Build verified Windows PowerShell 5.1 (`;`) and POSIX (`&&`) install + pair + daemon commands.
 
     Both one-liners invoke the explicitly located installed executable path so a clean shell whose
@@ -70,12 +80,27 @@ def build_pairing_commands(*, pairing_code: str, server_origin: str | None = Non
         f'"${{IB_BIN_DIR:-$HOME/.local/bin}}"/interviewbuddy pair {code} --server {origin} && '
         f'"${{IB_BIN_DIR:-$HOME/.local/bin}}"/interviewbuddy daemon start'
     )
-    return {
+    registry_live = is_cli_registry_published()
+    out: dict[str, Any] = {
         "server_url": origin,
         "cli_command": cli_pair,
         "cli_command_powershell": cli_powershell,
         "cli_command_posix": cli_posix,
+        "cli_reconnect_command": EDGE_RECONNECT_COMMAND,
+        "wake_uri": EDGE_WAKE_URI,
+        "registry_published": registry_live,
     }
+    if registry_live:
+        out["cli_command_npx"] = (
+            f"npx -y interviewbuddy pair {code} --server {origin} && "
+            f"npx -y interviewbuddy up"
+        )
+        out["cli_command_uvx"] = (
+            f"uv tool install --upgrade interviewbuddy-cli && "
+            f"interviewbuddy pair {code} --server {origin} && "
+            f"interviewbuddy up"
+        )
+    return out
 
 
 def render_install_ps1(*, server_origin: str | None = None) -> str:
@@ -225,6 +250,37 @@ $FilteredPath = ($env:PATH -split ';') | Where-Object {{ $_ -ne '' -and $_ -ne $
 $env:PATH = (@($BinDir) + @($FilteredPath)) -join ';'
 Set-Alias -Name interviewbuddy -Value $ShimCmd
 
+if ($env:IB_SKIP_USER_PATH -ne '1' -and -not $env:PYTEST_CURRENT_TEST) {{
+    $PrevEap = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {{
+        $UserPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+        $UserParts = @()
+        if ($UserPath) {{
+            $UserParts = @($UserPath -split ';' | Where-Object {{ $_ -ne '' }})
+        }}
+        $HasBin = $false
+        foreach ($Part in $UserParts) {{
+            if ($Part.TrimEnd('\\').ToLowerInvariant() -eq $BinDir.TrimEnd('\\').ToLowerInvariant()) {{
+                $HasBin = $true
+                break
+            }}
+        }}
+        if (-not $HasBin) {{
+            $NextUserPath = (@($BinDir) + $UserParts) -join ';'
+            [Environment]::SetEnvironmentVariable('Path', $NextUserPath, 'User')
+        }}
+    }} catch {{
+        # Non-fatal if restricted enterprise policy blocks User PATH updates
+    }}
+    $ErrorActionPreference = $PrevEap
+}}
+
+$PrevEap = $ErrorActionPreference
+$ErrorActionPreference = 'Continue'
+& $ShimCmd daemon install-uri-handler *> $null
+$ErrorActionPreference = $PrevEap
+
 Write-Host "[InterviewBuddy] Installed CLI -> $ShimCmd (server: $ServerUrl)" -ForegroundColor Green
 
 if ($env:IB_PAIR_CODE) {{
@@ -323,6 +379,7 @@ if [ ! -x "$INSTALLED_BIN" ]; then
 fi
 
 printf '[InterviewBuddy] Installed CLI -> %s (server: %s)\\n' "$INSTALLED_BIN" "$SERVER_URL"
+"$INSTALLED_BIN" daemon install-uri-handler >/dev/null 2>&1 || true
 case ":${{PATH:-}}:" in
     *":$BIN_DIR:"*) ;;
     *) printf '[InterviewBuddy] Tip: add %s to your shell PATH, or invoke "%s" directly.\\n' "$BIN_DIR" "$INSTALLED_BIN" ;;
@@ -342,8 +399,11 @@ fi
 __all__ = [
     "ARTIFACT_FILENAMES",
     "CLI_ARTIFACTS_ENV_VAR",
+    "CLI_REGISTRY_PUBLISHED_ENV_VAR",
     "DEFAULT_CONTAINER_ARTIFACTS_DIR",
     "DEFAULT_PUBLIC_ORIGIN",
+    "EDGE_RECONNECT_COMMAND",
+    "EDGE_WAKE_URI",
     "MANIFEST_FILENAME",
     "build_cli_artifacts_dir",
     "build_local_package_tarball",
@@ -351,6 +411,7 @@ __all__ = [
     "clear_artifact_caches",
     "compute_package_source_fingerprint",
     "get_edge_bundle_manifest",
+    "is_cli_registry_published",
     "load_verified_artifacts_from_dir",
     "normalize_server_origin",
     "render_install_ps1",

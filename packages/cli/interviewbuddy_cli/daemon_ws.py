@@ -55,13 +55,17 @@ from interviewbuddy_cli.daemon_lifecycle import (
     _ws_connect_attempts,
     _ws_connect_extra_kwargs,
     derive_ws_url,
+    dispatch_uri_action,
     install_daemon_autostart,
+    install_uri_handler,
+    parse_safe_uri,
     probe_docker_available,
     probe_git_available,
     read_daemon_state,
     restart_daemon,
     start_daemon_background,
     stop_daemon,
+    uninstall_daemon_autostart,
     write_daemon_state,
 )
 from interviewbuddy_cli.daemon_llm_proxy import execute_local_llm_rpc, list_local_model_descriptors  # noqa: F401
@@ -411,8 +415,8 @@ class EdgeDaemonWsClient(
                 self.ws_url,
                 additional_headers=headers,
                 open_timeout=timeout_s,
-                ping_interval=20.0,
-                ping_timeout=20.0,
+                ping_interval=15.0,
+                ping_timeout=15.0,
                 **extra,
             )
             try:
@@ -499,10 +503,14 @@ __all__ = [
     "PROTOCOL_VERSION",
     "SUPPORTED_RPC_METHODS",
     "derive_ws_url",
+    "dispatch_uri_action",
     "install_daemon_autostart",
+    "install_uri_handler",
+    "parse_safe_uri",
     "read_daemon_state",
     "restart_daemon",
     "start_daemon_background",
     "stop_daemon",
+    "uninstall_daemon_autostart",
     "write_daemon_state",
 ]

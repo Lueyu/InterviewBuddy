@@ -259,6 +259,9 @@ class DaemonRepoRpcMixin:
                     env = os.environ.copy()
                     env["GIT_TERMINAL_PROMPT"] = "0"
                     env["GIT_LFS_SKIP_SMUDGE"] = "1"
+                    from interviewbuddy_cli.win_proc import subprocess_no_window_kwargs
+
+                    no_win = subprocess_no_window_kwargs(subprocess_mod)
                     with suppress(Exception):
                         subprocess_mod.run(
                             ["git", "-C", str(repo_root), "fetch", "--depth", "1", "origin"],
@@ -268,6 +271,7 @@ class DaemonRepoRpcMixin:
                             timeout=15.0,
                             shell=False,
                             check=False,
+                            **no_win,
                         )
                         subprocess_mod.run(
                             ["git", "-C", str(repo_root), "pull", "--ff-only"],
@@ -277,6 +281,7 @@ class DaemonRepoRpcMixin:
                             timeout=15.0,
                             shell=False,
                             check=False,
+                            **no_win,
                         )
 
                 await asyncio.to_thread(_nonfatal_refresh)

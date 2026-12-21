@@ -30,6 +30,7 @@ import { TactileButton } from "../kit/TactileControls";
 import { useDialogFocusTrap } from "../kit/useDialogFocusTrap";
 import { MobileBottomSheet } from "../mobile/MobileBottomSheet";
 import { useIsMobile } from "../mobile/useMobileViewport";
+import { OfflineReconnectStrip } from "../settings/OfflineReconnectStrip";
 
 function formatPolicyShort(mode: string | null | undefined, english: boolean): string {
   const norm = (mode || "workspace").trim().toLowerCase();
@@ -103,6 +104,8 @@ export function EdgePairingDrawer({
   const cmdPair = pairing ? buildVerifiedPairingCommands(pairing, origin) : null;
   const activeDevices = devices.filter((d) => !d.revoked_at);
   const onlineDevice = activeDevices.find(isLiveDevice) ?? null;
+  const offlineDevices = activeDevices.filter((d) => !isLiveDevice(d));
+  const primaryOfflineDevice = offlineDevices[0] ?? null;
   const latest = activeDevices.map((d) => d.last_seen_at).filter((at): at is string => Boolean(at && Number.isFinite(Date.parse(at))))
     .sort((a, b) => Date.parse(b) - Date.parse(a))[0];
   const lastActivity = formatLastActivity(onlineDevice?.last_seen_at ?? latest, english);
@@ -159,6 +162,17 @@ export function EdgePairingDrawer({
             <p className="ib-v33-mob-edge-desc" data-testid="mobile-edge-last-sync">
               {label(`设备最近活动：${lastActivity}`, `Last device activity: ${lastActivity}`)}
             </p>
+            {!onlineDevice && primaryOfflineDevice && !isDemo ? (
+              <OfflineReconnectStrip
+                testIdPrefix="mobile-edge-reconnect"
+                compact
+                showWakeButton={false}
+                caption={label(
+                  `已配对（${primaryOfflineDevice.name}）· 电脑终端一行重连`,
+                  `Paired (${primaryOfflineDevice.name}) · One-line terminal reconnect`,
+                )}
+              />
+            ) : null}
             <div className="ib-v33-mob-edge-desc" data-testid="mobile-edge-local-guidance">
               <strong>{label("本机发起项目更新指引", "Run on your local computer")}</strong>
               <p>
@@ -270,11 +284,11 @@ export function EdgePairingDrawer({
       >
         <header className="ib-v5-edge-drawer-head">
           <div>
-            <h2>{label("连接本地电脑", "Connect Local Computer")}</h2>
+            <h2>{label("本地电脑连接", "Local Computer Connection")}</h2>
             <p>
               {label(
-                "配对后请在本机单独授权仓库。离线时可用已有项目摘要练习。",
-                "Authorize each repository locally after pairing. Saved summaries remain available offline.",
+                "源码留在本地。已配对设备默认后台静默常驻，离线时可直接一键唤醒，无需重复配对。",
+                "Source stays local. Paired computers auto-reconnect silently in the background.",
               )}
             </p>
           </div>
@@ -293,81 +307,49 @@ export function EdgePairingDrawer({
         <div className="ib-v5-edge-drawer-body">
           <ErrorNotice error={error} />
 
-          <section className="ib-v5-card is-sand">
-            <div className="ib-v5-plugin-top">
-              <strong className="ib-v32-drawer-sec-title">
-                {label("一键配对命令（10 分钟有效）", "One-Command Pairing (10-min code)")}
-              </strong>
-              <span className="ib-v5-prov-badge is-code">
-                {label("源码留在本地", "Source Stays Local")}
-              </span>
-            </div>
-
-            <div className="cp-tactile-pref-row">
-              <div className="cp-tactile-pref-copy">
-                <strong>
-                  {label("电脑助手直接从本机系统钥匙串读取密钥", "Desktop helper reads keys from your OS keychain")}
+          {primaryOfflineDevice ? (
+            <section className="ib-v5-card is-sand" data-testid="edge-drawer-reconnect-card">
+              <div className="ib-v5-plugin-top">
+                <strong className="ib-v32-drawer-sec-title">
+                  {label("重连已配对电脑", "Reconnect Paired Computer")}
                 </strong>
-                <p>
-                  {english ? (
-                    <>
-                      After pairing, run <code>interviewbuddy model setup</code> locally to save model keys in your OS keychain.
-                    </>
-                  ) : (
-                    <>
-                      配对后可在本机终端执行 <code>interviewbuddy model setup</code>，把模型密钥保存在系统钥匙串中。
-                    </>
-                  )}
-                </p>
+                <span className="ib-v5-prov-badge is-oral">
+                  {label(`${primaryOfflineDevice.name} · 未连接`, `${primaryOfflineDevice.name} · Offline`)}
+                </span>
               </div>
-            </div>
-
-            <div className="ib-v5-plugin-top">
-              <TactileButton
-                variant="primary"
-                data-testid="edge-drawer-generate-code-btn"
-                disabled={busy || isDemo}
-                onClick={() => void handleGeneratePairingCode()}
-              >
-                {pairing
-                  ? label(`重新生成配对码 (当前 ${pairing.pairing_code})`, `Regenerate (${pairing.pairing_code})`)
-                  : label("生成 6 位配对码并填入命令", "Generate 6-digit pairing code")}
-              </TactileButton>
-              {pairing ? (
-                <strong className="cp-tabular" data-testid="edge-drawer-pairing-code">
-                  {pairing.pairing_code}
-                </strong>
-              ) : null}
-            </div>
-
-            {cmdPair && <OsCommandTerminal testIdPrefix="edge-drawer-os-cmd" {...cmdPair} />}
-          </section>
-
-          <section className="ib-v5-card">
-            <div className="ib-v5-plugin-top">
-              <strong className="ib-v32-drawer-sec-title">
-                {label(`已连接本地电脑 (${activeDevices.length})`, `Connected Local Computers (${activeDevices.length})`)}
-              </strong>
-              {onRefreshDevices ? (
-                <TactileButton
-                  variant="ghost"
-                  size="sm"
-                  data-testid="edge-drawer-refresh-btn"
-                  onClick={onRefreshDevices}
-                >
-                  {label("刷新心跳", "Refresh")}
-                </TactileButton>
-              ) : null}
-            </div>
-
-            {activeDevices.length === 0 ? (
-              <p className="ia-diag-muted">
+              <p className="ia-diag-muted" style={{ margin: 0 }}>
                 {label(
-                  "尚未配对电脑。请在本机终端运行上方配对命令，再启动连接。",
-                  "Run the pairing command on your computer, then start the local connection.",
+                  "点击下方按钮将静默唤醒本机守护进程（无黑窗弹窗），连接建立后自动恢复绿灯。",
+                  "Click below to silently wake your local daemon (zero popup windows) and restore live sync.",
                 )}
               </p>
-            ) : (
+              <OfflineReconnectStrip
+                testIdPrefix="edge-drawer-reconnect"
+                disabled={isDemo}
+                isOnline={Boolean(onlineDevice) && offlineDevices.length === 0}
+                onRefresh={onRefreshDevices}
+              />
+            </section>
+          ) : null}
+
+          {activeDevices.length > 0 ? (
+            <section className="ib-v5-card">
+              <div className="ib-v5-plugin-top">
+                <strong className="ib-v32-drawer-sec-title">
+                  {label(`已配对电脑 (${activeDevices.length})`, `Paired Computers (${activeDevices.length})`)}
+                </strong>
+                {onRefreshDevices ? (
+                  <TactileButton
+                    variant="ghost"
+                    size="sm"
+                    data-testid="edge-drawer-refresh-btn"
+                    onClick={onRefreshDevices}
+                  >
+                    {label("刷新状态", "Refresh")}
+                  </TactileButton>
+                ) : null}
+              </div>
+
               <ul className="ib-v5-plugin-list">
                 {activeDevices.map((dev) => (
                   <li key={dev.id} className="ib-v5-plugin-row" data-testid={`edge-drawer-device-${dev.id}`}>
@@ -396,19 +378,116 @@ export function EdgePairingDrawer({
                   </li>
                 ))}
               </ul>
+
+              <div className="ib-v5-plugin-top">
+                <Link
+                  to="/plugins"
+                  className="ib-v5-degraded-link"
+                  data-testid="edge-drawer-open-plugins-link"
+                  onClick={onClose}
+                >
+                  {label("管理能力包与本地插件 →", "Manage Packs & Local Plugins →")}
+                </Link>
+              </div>
+            </section>
+          ) : null}
+
+          <section className={`ib-v5-card${activeDevices.length === 0 ? " is-sand" : ""}`}>
+            <div className="ib-v5-plugin-top">
+              <strong className="ib-v32-drawer-sec-title">
+                {activeDevices.length > 0
+                  ? label("配对一台新电脑", "Pair a New Computer")
+                  : label("一键配对命令（10 分钟有效）", "One-Command Pairing (10-min code)")}
+              </strong>
+              <span className="ib-v5-prov-badge is-code">
+                {label("源码留在本地", "Source Stays Local")}
+              </span>
+            </div>
+
+            {activeDevices.length === 0 ? (
+              <div className="cp-tactile-pref-row">
+                <div className="cp-tactile-pref-copy">
+                  <strong>
+                    {label("首次配对自动开启无窗开机常驻", "Silent background autostart enabled on first pairing")}
+                  </strong>
+                  <p>
+                    {english ? (
+                      <>
+                        After pairing, run <code>interviewbuddy model setup</code> locally to save model keys in your OS keychain.
+                      </>
+                    ) : (
+                      <>
+                        配对完成后自动注册无窗开机常驻与一键唤醒协议；如需直连个人模型，可再执行 <code>interviewbuddy model setup</code>。
+                      </>
+                    )}
+                  </p>
+                </div>
+              </div>
+            ) : (
+              <p className="ia-diag-muted" style={{ margin: 0 }}>
+                {label(
+                  "仅在首次接入新电脑时需要生成 6 位配对码；配对后自动开启无窗开机常驻与一键唤醒。",
+                  "Only needed when adding a new computer. Silent autostart and one-click wake are registered automatically.",
+                )}
+              </p>
             )}
 
             <div className="ib-v5-plugin-top">
-              <Link
-                to="/plugins"
-                className="ib-v5-degraded-link"
-                data-testid="edge-drawer-open-plugins-link"
-                onClick={onClose}
+              <TactileButton
+                variant={activeDevices.length === 0 ? "primary" : "secondary"}
+                data-testid="edge-drawer-generate-code-btn"
+                disabled={busy || isDemo}
+                onClick={() => void handleGeneratePairingCode()}
               >
-                {label("管理能力包与本地插件 →", "Manage Packs & Local Plugins →")}
-              </Link>
+                {pairing
+                  ? label(`重新生成配对码 (当前 ${pairing.pairing_code})`, `Regenerate (${pairing.pairing_code})`)
+                  : label("生成 6 位配对码", "Generate 6-digit code")}
+              </TactileButton>
+              {pairing ? (
+                <strong className="cp-tabular" data-testid="edge-drawer-pairing-code">
+                  {pairing.pairing_code}
+                </strong>
+              ) : null}
             </div>
+
+            {cmdPair && <OsCommandTerminal testIdPrefix="edge-drawer-os-cmd" {...cmdPair} />}
           </section>
+
+          {activeDevices.length === 0 ? (
+            <section className="ib-v5-card">
+              <div className="ib-v5-plugin-top">
+                <strong className="ib-v32-drawer-sec-title">
+                  {label("已配对电脑 (0)", "Paired Computers (0)")}
+                </strong>
+                {onRefreshDevices ? (
+                  <TactileButton
+                    variant="ghost"
+                    size="sm"
+                    data-testid="edge-drawer-refresh-btn"
+                    onClick={onRefreshDevices}
+                  >
+                    {label("刷新状态", "Refresh")}
+                  </TactileButton>
+                ) : null}
+              </div>
+              <p className="ia-diag-muted">
+                {label(
+                  "尚未配对电脑。请在本机终端运行上方配对命令，配对后自动常驻并保持连接。",
+                  "Run the pairing command on your computer to pair and enable silent background reconnect.",
+                )}
+              </p>
+              <div className="ib-v5-plugin-top">
+                <Link
+                  to="/plugins"
+                  className="ib-v5-degraded-link"
+                  data-testid="edge-drawer-open-plugins-link"
+                  onClick={onClose}
+                >
+                  {label("管理能力包与本地插件 →", "Manage Packs & Local Plugins →")}
+                </Link>
+              </div>
+            </section>
+          ) : null}
         </div>
       </aside>
     </div>

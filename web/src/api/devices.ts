@@ -57,6 +57,11 @@ export interface StartPairingResponse {
   cli_command: string;
   cli_command_powershell?: string;
   cli_command_posix?: string;
+  cli_command_npx?: string;
+  cli_command_uvx?: string;
+  cli_reconnect_command?: string;
+  wake_uri?: string;
+  registry_published?: boolean;
 }
 
 export type AskApprovalDecision = "allow_once" | "deny";
@@ -147,6 +152,34 @@ export interface DevicePluginsListResponse {
 
 export const DEVICES_CHANGED_EVENT = "interview-devices-changed";
 export const EDGE_PAIRING_DRAWER_OPEN_EVENT = "interview-edge-pairing-open";
+export const EDGE_WAKE_URI = "interviewbuddy://reconnect";
+export const EDGE_RECONNECT_COMMAND = "interviewbuddy up";
+
+export function triggerLocalDaemonWake(uri: string = EDGE_WAKE_URI): boolean {
+  if (typeof window === "undefined") return false;
+  const trimmed = (uri || "").trim();
+  if (!/^interviewbuddy:\/\/(reconnect|status)\/?$/i.test(trimmed)) {
+    return false;
+  }
+  try {
+    if (typeof document !== "undefined" && typeof document.createElement === "function" && document.body?.appendChild) {
+      const link = document.createElement("a");
+      link.href = trimmed;
+      link.style.display = "none";
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      return true;
+    }
+    if (window.location && typeof window.location.assign === "function") {
+      window.location.assign(trimmed);
+      return true;
+    }
+  } catch {
+    return false;
+  }
+  return false;
+}
 
 export function notifyDevicesChanged(): void {
   if (typeof window !== "undefined" && typeof window.dispatchEvent === "function") {
@@ -163,7 +196,7 @@ export function openEdgePairingDrawer(): void {
 export function buildVerifiedPairingCommands(
   pairing: StartPairingResponse,
   fallbackOrigin = "https://interview-buddy.com",
-): { powershell: string; posix: string } {
+): { powershell: string; posix: string; npx?: string; uvx?: string } {
   const origin = (pairing.server_url || fallbackOrigin).replace(/\/+$/, "");
   const code = pairing.pairing_code;
   const ps =
@@ -172,7 +205,14 @@ export function buildVerifiedPairingCommands(
   const posix =
     pairing.cli_command_posix ||
     `curl -fsSL ${origin}/install.sh | sh && "\${IB_BIN_DIR:-$HOME/.local/bin}"/interviewbuddy pair ${code} --server ${origin} && "\${IB_BIN_DIR:-$HOME/.local/bin}"/interviewbuddy daemon start`;
-  return { powershell: ps, posix };
+  const result: { powershell: string; posix: string; npx?: string; uvx?: string } = { powershell: ps, posix };
+  if (pairing.registry_published && pairing.cli_command_npx) {
+    result.npx = pairing.cli_command_npx;
+  }
+  if (pairing.registry_published && pairing.cli_command_uvx) {
+    result.uvx = pairing.cli_command_uvx;
+  }
+  return result;
 }
 
 export const devicesApi = {

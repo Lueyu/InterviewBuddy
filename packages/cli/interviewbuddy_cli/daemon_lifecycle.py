@@ -19,8 +19,20 @@ from urllib.parse import urlsplit, urlunsplit
 
 import websockets
 
+from interviewbuddy_cli.host_integration import (
+    dispatch_uri_action,
+    install_daemon_autostart,
+    install_uri_handler,
+    parse_safe_uri,
+    uninstall_daemon_autostart,
+)
 from interviewbuddy_cli.runtime_upgrade import compute_installed_bundle_fingerprints
 from interviewbuddy_cli.state_db import load_config
+from interviewbuddy_cli.win_proc import (
+    resolve_silent_python_executable,
+    win_background_daemon_flags,
+    win_hidden_startupinfo,
+)
 
 REMOTE_LOCAL_ONLY_METHODS = frozenset(
     {"self_upgrade", "local_repair", "local_agent_run", "run_local_command", "deep_research"}
@@ -220,14 +232,14 @@ def start_daemon_background(ib_home: Path, *, force_restart: bool = False) -> di
         stop_fn(ib_home)
     log_path = ib_home / "logs" / "daemon.log"
     log_path.parent.mkdir(parents=True, exist_ok=True)
-    cmd = [sys.executable, "-m", "interviewbuddy_cli.main", "--ib-home", str(ib_home), "daemon", "start", "--foreground"]
+    silent_exe = resolve_silent_python_executable(sys.executable)
+    cmd = [silent_exe, "-m", "interviewbuddy_cli.main", "--ib-home", str(ib_home), "daemon", "start", "--foreground"]
     kwargs: dict[str, Any] = {"stdin": subprocess_mod.DEVNULL, "shell": False, "close_fds": True}
     if sys.platform == "win32":
-        kwargs["creationflags"] = (
-            getattr(subprocess_mod, "DETACHED_PROCESS", 0)
-            | getattr(subprocess_mod, "CREATE_NEW_PROCESS_GROUP", 0)
-            | getattr(subprocess_mod, "CREATE_NO_WINDOW", 0)
-        )
+        kwargs["creationflags"] = win_background_daemon_flags(subprocess_mod)
+        hidden_si = win_hidden_startupinfo(subprocess_mod)
+        if hidden_si is not None:
+            kwargs["startupinfo"] = hidden_si
     else:
         kwargs["start_new_session"] = True
     with log_path.open("a", encoding="utf-8") as log_fh:
@@ -246,6 +258,7 @@ def start_daemon_background(ib_home: Path, *, force_restart: bool = False) -> di
         "code_fingerprint": disk_fp,
         "server_url": server_url,
         "ws_url": derive_url_fn(server_url),
+        "silent_executable": silent_exe,
         "process_started_at": now_iso,
         "started_at": now_iso,
         "updated_at": now_iso,
@@ -288,47 +301,21 @@ def restart_daemon(ib_home: Path) -> dict[str, Any]:
     return start_fn(ib_home, force_restart=True)
 
 
-def install_daemon_autostart(ib_home: Path) -> dict[str, Any]:
-    autostart_dir = ib_home / "autostart"
-    autostart_dir.mkdir(parents=True, exist_ok=True)
-    if sys.platform == "win32":
-        script_path = autostart_dir / "start-interviewbuddy-daemon.ps1"
-        body = (
-            "$ErrorActionPreference = 'Stop'\n"
-            f"& '{sys.executable}' -m interviewbuddy_cli.main --ib-home '{ib_home}' daemon start\n"
-        )
-        script_path.write_text(body, encoding="utf-8")
-        return {"ok": True, "platform": "windows", "artifact_path": str(script_path)}
-    if sys.platform == "darwin":
-        plist_path = autostart_dir / "com.interviewbuddy.daemon.plist"
-        plist_path.write_text(
-            f"""<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict>
-  <key>Label</key><string>com.interviewbuddy.daemon</string>
-  <key>ProgramArguments</key><array>
-    <string>{sys.executable}</string><string>-m</string><string>interviewbuddy_cli.main</string>
-    <string>--ib-home</string><string>{ib_home}</string><string>daemon</string><string>start</string><string>--foreground</string>
-  </array>
-  <key>RunAtLoad</key><true/><key>KeepAlive</key><true/>
-</dict></plist>
-""",
-            encoding="utf-8",
-        )
-        return {"ok": True, "platform": "macos", "artifact_path": str(plist_path)}
-    unit_path = autostart_dir / "interviewbuddy-daemon.service"
-    unit_path.write_text(
-        f"""[Unit]
-Description=InterviewBuddy Outbound Edge WebSocket Daemon
-
-[Service]
-ExecStart={sys.executable} -m interviewbuddy_cli.main --ib-home {ib_home} daemon start --foreground
-Restart=always
-RestartSec=3
-
-[Install]
-WantedBy=default.target
-""",
-        encoding="utf-8",
-    )
-    return {"ok": True, "platform": "linux", "artifact_path": str(unit_path)}
+__all__ = [
+    "PROTOCOL_VERSION",
+    "REMOTE_LOCAL_ONLY_METHODS",
+    "SUPPORTED_RPC_METHODS",
+    "derive_ws_url",
+    "dispatch_uri_action",
+    "install_daemon_autostart",
+    "install_uri_handler",
+    "parse_safe_uri",
+    "probe_docker_available",
+    "probe_git_available",
+    "read_daemon_state",
+    "restart_daemon",
+    "start_daemon_background",
+    "stop_daemon",
+    "uninstall_daemon_autostart",
+    "write_daemon_state",
+]

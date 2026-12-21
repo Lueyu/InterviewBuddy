@@ -6,6 +6,8 @@ from collections import deque
 from collections.abc import Iterable, Mapping
 import json
 from pathlib import Path
+import subprocess
+import sys
 import time
 from typing import Any
 from uuid import uuid4
@@ -164,11 +166,17 @@ class DockerWarmPool:
         try:
             async with self.sandbox._semaphore:
                 exec_t0 = time.perf_counter()
+                win_extra = (
+                    {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0)}
+                    if sys.platform == "win32"
+                    else {}
+                )
                 proc = await asyncio.create_subprocess_exec(
                     *self.sandbox.docker_cmd(*exec_args),
                     stdin=asyncio.subprocess.PIPE,
                     stdout=asyncio.subprocess.PIPE,
                     stderr=asyncio.subprocess.PIPE,
+                    **win_extra,
                 )
                 try:
                     async with asyncio.timeout(effective_timeout):
