@@ -1153,7 +1153,7 @@
   display: inline-flex;
 }
 
-/* Empty Hero Curriculum Capsule */
+/* Empty Hero Below-Composer Stack */
 .interview-app .cp-hero-below-stack {
   display: flex;
   flex-direction: column;
@@ -1161,59 +1161,6 @@
   width: 100%;
   position: relative;
   z-index: 3;
-}
-
-.interview-app .cp-hero-study-capsule {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 10px;
-  width: min(680px, calc(100% - 24px));
-  padding: 10px 14px;
-  margin: 6px auto 10px;
-  border-radius: var(--cp-radius-md);
-  border: 1px solid var(--cp-accent-border);
-  background: var(--cp-bg-surface);
-  position: relative;
-  z-index: 3;
-}
-
-.interview-app .cp-hero-study-main {
-  display: inline-flex;
-  align-items: center;
-  gap: 9px;
-  border: 0;
-  background: transparent;
-  color: var(--cp-text-primary);
-  font-size: 13.5px;
-  font-weight: 600;
-  cursor: pointer;
-  padding: 0;
-  text-align: left;
-  text-decoration: none;
-}
-
-.interview-app .cp-hero-study-main:hover {
-  color: var(--cp-accent-text);
-}
-
-.interview-app .cp-hero-study-srs-btn {
-  padding: 4px 11px;
-  border-radius: var(--cp-radius-full);
-  border: 1px solid var(--cp-accent-border);
-  background: var(--cp-accent-tint);
-  color: var(--cp-accent-text);
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-  text-decoration: none;
-}
-
-.interview-app .cp-hero-study-srs-btn:hover {
-  background: var(--cp-accent-solid);
-  border-color: var(--cp-accent-solid);
-  color: var(--cp-text-on-accent);
 }
 
 /* Mobile Split Mode Switcher */
@@ -1378,15 +1325,6 @@
   .interview-app .cp-sel-btn {
     min-height: 40px;
     padding: 6px 12px;
-  }
-  .interview-app .cp-hero-study-capsule {
-    width: 100%;
-    margin: 12px 0 0;
-  }
-  .interview-app .cp-hero-study-srs-btn {
-    min-height: 40px;
-    display: inline-flex;
-    align-items: center;
   }
 }
 
@@ -1958,35 +1896,4 @@
 .interview-app .cp-study-reveal-btn.is-warn {
   border-color: var(--cp-status-gap-border);
   color: var(--cp-status-gap-fg);
-}
-
-/* Empty Hero Global Progress Capsule (Slice 2) */
-.interview-app .cp-hero-study-left,
-.interview-app .cp-hero-study-right {
-  display: inline-flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.interview-app .cp-hero-study-progress-pill {
-  padding: 3px 9px;
-  border-radius: var(--cp-radius-full);
-  background: var(--cp-status-pass-bg);
-  color: var(--cp-status-pass-fg);
-  border: 1px solid var(--cp-status-pass-border);
-  font-size: 11.5px;
-  font-weight: 600;
-}
-
-.interview-app .cp-hero-study-srs-btn.is-due {
-  background: var(--cp-status-gap-bg);
-  border-color: var(--cp-status-gap-border);
-  color: var(--cp-status-gap-fg);
-}
-
-.interview-app .cp-hero-study-srs-btn.is-due:hover {
-  background: var(--cp-status-gap-fg);
-  border-color: var(--cp-status-gap-fg);
-  color: var(--cp-text-on-accent);
 }

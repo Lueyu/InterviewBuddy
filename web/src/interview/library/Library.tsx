@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, Navigate, useParams, useSearchParams } from "react-router-dom";
 import { authApi } from "../../api/auth";
 import { api, getWorkspace } from "../../api/client";
+import { cleanCurriculumLessonTitle } from "../../api/curriculum";
 import {
   knowledgeApi,
   subscribeKnowledgeScopeChanged,
@@ -204,6 +205,13 @@ function LibraryHome() {
   const latestMemoryPreview = summary?.latest_memory_preview ?? null;
   const recentNoteTitle = summary?.recent_note_titles?.[0] ?? null;
   const ttsConfigured = Boolean(summary?.audio_capabilities?.tts_configured);
+  const curriculumSummary =
+    !consulting && summary?.curriculum && summary.curriculum.total_lessons > 0
+      ? summary.curriculum
+      : null;
+  const curriculumTotal = curriculumSummary?.total_lessons ?? 0;
+  const curriculumMastered = curriculumSummary?.mastered_lessons ?? 0;
+  const curriculumDueCards = curriculumSummary?.due_cards ?? 0;
 
   async function handlePreviewFeaturedScript(ep: PodcastEpisode) {
     if (loadingScriptId === ep.id) return;
@@ -368,6 +376,71 @@ function LibraryHome() {
                       "Docs, project dossiers, shortlisted JDs, and study notes — automatically retrieved in chat.",
                     )}
               </p>
+
+              {curriculumSummary ? (
+                <div
+                  className="cp-bento-curriculum-strip"
+                  data-testid="library-curriculum-resume-strip"
+                >
+                  <Link
+                    to="/library/materials?tab=curriculum"
+                    className="cp-bento-curriculum-main"
+                    data-testid="library-curriculum-open-tab"
+                    onMouseEnter={() => prefetchRoute("/library/materials")}
+                  >
+                    <span className="cp-bento-icon is-online">
+                      <BentoIcon name="book" />
+                    </span>
+                    <div className="cp-bento-curriculum-copy">
+                      <div className="cp-bento-curriculum-title-line">
+                        <strong>{text("系统精讲", "Curriculum")}</strong>
+                        <span className="cp-bento-pill is-pass cp-tabular">
+                          {english
+                            ? `${curriculumMastered}/${curriculumTotal} lessons`
+                            : `${curriculumMastered}/${curriculumTotal} 讲`}
+                        </span>
+                      </div>
+                      <span className="cp-bento-curriculum-sub">
+                        {curriculumSummary.next_lesson_order_no != null
+                          ? text(
+                              `继续第 ${curriculumSummary.next_lesson_order_no} 讲 · ${cleanCurriculumLessonTitle(curriculumSummary.next_lesson_title)}`,
+                              `Resume L${curriculumSummary.next_lesson_order_no} · ${cleanCurriculumLessonTitle(curriculumSummary.next_lesson_title)}`,
+                            )
+                          : text(
+                              `继续精读 · ${cleanCurriculumLessonTitle(curriculumSummary.next_lesson_title)}`,
+                              `Resume · ${cleanCurriculumLessonTitle(curriculumSummary.next_lesson_title)}`,
+                            )}
+                      </span>
+                    </div>
+                  </Link>
+                  <div className="cp-bento-curriculum-actions">
+                    {curriculumDueCards > 0 ? (
+                      <Link
+                        to={`${
+                          curriculumSummary.last_study_session_id
+                            ? `/chat/${curriculumSummary.last_study_session_id}`
+                            : "/chat"
+                        }?study_note=${curriculumSummary.next_lesson_id}&tab=srs&srs_filter=due`}
+                        className="cp-bento-curriculum-due-btn"
+                        data-testid="library-curriculum-due-btn"
+                      >
+                        {text(`到期抽查 · ${curriculumDueCards} →`, `Due SRS · ${curriculumDueCards} →`)}
+                      </Link>
+                    ) : (
+                      <Link
+                        to={`${
+                          curriculumSummary.last_study_session_id
+                            ? `/chat/${curriculumSummary.last_study_session_id}`
+                            : "/chat"
+                        }?study_note=${curriculumSummary.next_lesson_id}&tab=read`}
+                        className="cp-bento-curriculum-read-btn"
+                      >
+                        {text("进入精读 →", "Study →")}
+                      </Link>
+                    )}
+                  </div>
+                </div>
+              ) : null}
 
               <div className="cp-bento-asset-grid">
                 <Link

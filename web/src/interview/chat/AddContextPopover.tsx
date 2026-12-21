@@ -1,18 +1,35 @@
-import { useEffect, useState, type RefObject } from "react";
+import { useEffect, useMemo, useState, type RefObject } from "react";
 import { Link } from "react-router-dom";
-import { FileArchive, FolderOpen, Image as ImageIcon, X } from "lucide-react";
+import {
+  Check,
+  FileArchive,
+  FolderOpen,
+  Image as ImageIcon,
+  Laptop,
+  Search,
+  X,
+} from "lucide-react";
 import {
   authApi,
   fetchDomainPacksCatalog,
   resolveActivePack,
   type PackUiCapabilities,
 } from "../../api/auth";
-import { useLocale } from "../../i18n";
-import { KnowledgeScopeSummaryBar } from "../library/KnowledgeScopeSummaryBar";
-import { useIsMobile } from "../mobile/useMobileViewport";
-import type { ModelOption } from "./model";
-import type { ContextAttachment } from "./model";
 import { api } from "../../api/client";
+import {
+  deviceLatency,
+  openEdgePairingDrawer,
+  type PairedDeviceItem,
+} from "../../api/devices";
+import {
+  knowledgeApi,
+  subscribeKnowledgeScopeChanged,
+} from "../../api/knowledge";
+import { useLocale } from "../../i18n";
+import { useIsMobile } from "../mobile/useMobileViewport";
+import type { ContextAttachment, ModelOption } from "./model";
+import { usePopoverPlacement } from "./usePopoverPlacement";
+import "./composerPopovers.css";
 
 export interface AddContextPopoverProps {
   open: boolean;
@@ -22,13 +39,24 @@ export interface AddContextPopoverProps {
   repoScanEnabled?: boolean;
   pptxRedactionEnabled?: boolean;
   caseExhibitEnabled?: boolean;
+  liveDevices?: readonly PairedDeviceItem[];
+  attachedContextIds?: ReadonlySet<string>;
   onPickDocFiles: () => void;
   onPickFolder: () => void;
   onPickImageFiles: () => void;
   onClose: () => void;
   disabled?: boolean;
   popoverRef?: RefObject<HTMLElement>;
+  anchorRef?: RefObject<HTMLElement | null>;
   onAddContext?: (item: ContextAttachment) => void;
+  onRemoveContext?: (id: string) => void;
+}
+
+function folderBasename(rawPath: string): string {
+  const cleaned = rawPath.trim().replace(/[\\/]+$/, "");
+  if (!cleaned) return rawPath.trim();
+  const parts = cleaned.split(/[\\/]/).filter(Boolean);
+  return parts[parts.length - 1] || cleaned;
 }
 
 export function AddContextPopover({
@@ -39,28 +67,39 @@ export function AddContextPopover({
   repoScanEnabled,
   pptxRedactionEnabled,
   caseExhibitEnabled,
+  liveDevices = [],
+  attachedContextIds,
   onPickDocFiles,
   onPickFolder,
   onPickImageFiles,
   onClose,
   disabled = false,
   popoverRef,
+  anchorRef,
   onAddContext,
+  onRemoveContext,
 }: AddContextPopoverProps) {
   const english = useLocale() === "en";
   const label = (zh: string, en: string) => (english ? en : zh);
   const isMobile = useIsMobile();
+  const { placement, maxHeight } = usePopoverPlacement(open, anchorRef);
+
   const [resolvedCaps, setResolvedCaps] = useState<PackUiCapabilities | null>(null);
   const [projects, setProjects] = useState<Array<{ id: number; name: string }>>([]);
   const [projectQuery, setProjectQuery] = useState("");
   const [projectStatus, setProjectStatus] = useState<"loading" | "ready" | "error">("loading");
-  const readOnly = false;
+  const [kbTotalReady, setKbTotalReady] = useState<number | null>(null);
+  const [customPathOpen, setCustomPathOpen] = useState(false);
+  const [customPathDraft, setCustomPathDraft] = useState("");
+
   const canAttach = Boolean(onAddContext);
 
   useEffect(() => {
-    if (!open || !canAttach || readOnly) return;
+    if (!open || !canAttach) return;
     const controller = new AbortController();
     setProjectQuery("");
+    setCustomPathOpen(false);
+    setCustomPathDraft("");
     setProjects([]);
     setProjectStatus("loading");
     void api
@@ -74,7 +113,39 @@ export function AddContextPopover({
         if (!controller.signal.aborted) setProjectStatus("error");
       });
     return () => controller.abort();
-  }, [open, canAttach, readOnly]);
+  }, [open, canAttach]);
+
+  useEffect(() => {
+    if (!open) return;
+    let active = true;
+    const loadScope = () => {
+      void knowledgeApi
+        .getSummary()
+        .then((res) => {
+          if (!active || !res) return;
+          if (typeof res.total_ready === "number") {
+            setKbTotalReady(res.total_ready);
+          } else if (res.counts_by_kind) {
+            const c = res.counts_by_kind;
+            setKbTotalReady(
+              (c.uploaded_file ?? 0) +
+                (c.library_note ?? 0) +
+                (c.project_dossier ?? 0) +
+                (c.jd_source ?? 0) +
+                (c.library_question ?? 0) +
+                (c.library_interview_set ?? 0),
+            );
+          }
+        })
+        .catch(() => {});
+    };
+    loadScope();
+    const unsub = subscribeKnowledgeScopeChanged(loadScope);
+    return () => {
+      active = false;
+      unsub();
+    };
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -107,6 +178,27 @@ export function AddContextPopover({
     };
   }, [open, repoScanEnabled, pptxRedactionEnabled, caseExhibitEnabled]);
 
+  const localFolderEntries = useMemo(() => {
+    const seen = new Set<string>();
+    const out: Array<{ path: string; name: string; deviceName: string; id: string }> = [];
+    for (const dev of liveDevices) {
+      for (const raw of dev.authorized_roots ?? []) {
+        const cleaned = String(raw || "").trim();
+        if (!cleaned) continue;
+        const norm = cleaned.toLocaleLowerCase();
+        if (seen.has(norm)) continue;
+        seen.add(norm);
+        out.push({
+          path: cleaned,
+          name: folderBasename(cleaned),
+          deviceName: dev.name,
+          id: `local-folder:${cleaned}`,
+        });
+      }
+    }
+    return out;
+  }, [liveDevices]);
+
   if (!open) return null;
 
   const isTouchMobileNoFs =
@@ -115,196 +207,117 @@ export function AddContextPopover({
     typeof window.matchMedia === "function" &&
     window.matchMedia("(pointer: coarse)").matches &&
     !("showDirectoryPicker" in window);
+
   const effectiveRepoScan = repoScanEnabled ?? resolvedCaps?.repo_scan ?? true;
   const effectivePptxRedaction = pptxRedactionEnabled ?? resolvedCaps?.pptx_redaction ?? false;
   const effectiveCaseExhibit = caseExhibitEnabled ?? resolvedCaps?.case_exhibit ?? false;
 
   const visionSupported = Boolean(selectedModel?.capabilities?.vision);
   const rawModelName = (selectedModel?.label || selectedModel?.model || "").trim();
-  const zhModelPrefix = rawModelName ? `当前模型 ${rawModelName}` : "当前模型";
-  const enModelPrefix = rawModelName || "Current model";
+  const primaryDevice = liveDevices[0] ?? null;
+  const deviceOnline = Boolean(primaryDevice);
+
+  const filteredProjects = projects.filter((p) =>
+    p.name.toLocaleLowerCase().includes(projectQuery.trim().toLocaleLowerCase()),
+  );
+
+  function toggleContextItem(item: ContextAttachment) {
+    if (!onAddContext) return;
+    if (attachedContextIds?.has(item.id) && onRemoveContext) {
+      onRemoveContext(item.id);
+    } else {
+      onAddContext(item);
+    }
+  }
+
+  function handleMountCustomPath() {
+    const trimmed = customPathDraft.trim();
+    if (!trimmed || !onAddContext) return;
+    const devLabel = primaryDevice?.name || label("本机", "Local PC");
+    onAddContext({
+      id: `local-folder:${trimmed}`,
+      kind: "local_folder",
+      ref_id: trimmed,
+      label: folderBasename(trimmed),
+      subtitle: `${trimmed} · ${devLabel}`,
+    });
+    setCustomPathDraft("");
+    setCustomPathOpen(false);
+  }
 
   return (
-    <section
-      ref={popoverRef}
-      className="ia-chat-palette ia-minimal-popover cp-add-context-popover"
-      aria-label={label("添加本地文件与文件夹上下文", "Add local files & folder context")}
-      data-testid="composer-add-context-popover"
-    >
-      <header className="ia-chat-card-head cp-popover-head">
-        <div className="cp-popover-title-group">
-          <h3>
-            {effectiveRepoScan
-              ? label("添加本地上下文", "Add Local Context")
-              : label("添加案例资料与图片上下文", "Add Case Deck & Image Context")}
-          </h3>
-        </div>
-        <button
-          type="button"
-          className="cp-popover-close-btn"
-          onClick={onClose}
-          aria-label={label("关闭添加上下文面板", "Close Add Context popover")}
-        >
-          <X size={14} aria-hidden="true" />
-        </button>
-      </header>
-
-      <div
-        className={`cp-ctx-capability-bar ${visionSupported ? "is-multimodal" : "is-text-only"}`}
-        data-testid="add-context-multimodal-bar"
+    <>
+      <div className="cp-pop-backdrop" aria-hidden="true" onClick={onClose} />
+      <section
+        ref={popoverRef}
+        className="ia-chat-palette ia-minimal-popover cp-add-context-popover cp-pop-shell"
+        data-placement={placement}
+        style={{ ["--cp-pop-max-h" as string]: `${maxHeight}px` }}
+        aria-label={label("挂载资料与上下文", "Attach materials & context")}
+        data-testid="composer-add-context-popover"
       >
-        <span>
-          {visionSupported
-            ? label(
-                `${zhModelPrefix} 支持多模态视觉理解（可上传图表/Exhibit 截图与文档）`,
-                `${enModelPrefix} supports multimodal vision (charts, exhibits, docs ready)`,
-              )
-            : label(
-                effectiveRepoScan
-                  ? `${zhModelPrefix} 仅支持纯文本：支持文档，不支持图片理解`
-                  : `${zhModelPrefix} 仅支持纯文本：PPTX/PDF 案例文档可用，Exhibit 图片视觉理解不可用`,
-                effectiveRepoScan
-                  ? `${enModelPrefix} is text-only: documents supported, no image vision`
-                  : `${enModelPrefix} is text-only: PPTX/PDF decks work; exhibit image vision unavailable`,
-              )}
-        </span>
-        {!visionSupported && (
-          <Link
-            to="/settings?tab=models"
-            className="cp-ctx-settings-link"
-            data-testid="add-context-models-link"
-            onClick={onClose}
-          >
-            {label("切换模型 →", "Switch model →")}
-          </Link>
-        )}
-      </div>
+        <span className="cp-pop-handle" aria-hidden="true" />
 
-      <div className="cp-ctx-body">
-        {onAddContext && (
-          <div className="cp-ctx-section" data-testid="ctx-existing-projects">
-            <strong>
-              {repoScanEnabled
-                ? label("已有项目", "Workspace projects")
-                : label("已有商业案例", "Workspace cases")}
-            </strong>
-            {readOnly ? (
-              <p>
-                {repoScanEnabled
+        <header className="cp-pop-head">
+          <div className="cp-pop-title-group">
+            <h3>{label("挂载资料", "Attach Context")}</h3>
+          </div>
+          <div className="cp-pop-head-right">
+            <span
+              className={`cp-pop-cap-pill ${visionSupported ? "is-multimodal" : "is-text-only"}`}
+              data-testid="add-context-multimodal-bar"
+              title={
+                visionSupported
                   ? label(
-                      "演示空间只读，请进入个人空间挂载项目。",
-                      "Demo is read-only. Open your personal workspace to attach a project.",
+                      `${rawModelName || "当前模型"} 支持多模态视觉与文档理解`,
+                      `${rawModelName || "Current model"} supports multimodal vision & documents`,
                     )
                   : label(
-                      "演示空间只读，请进入个人空间挂载案例。",
-                      "Demo is read-only. Open your personal workspace to attach a case.",
-                    )}
-              </p>
-            ) : (
-              <>
-                <input
-                  aria-label={
-                    repoScanEnabled
-                      ? label("搜索已有项目", "Search workspace projects")
-                      : label("搜索已有案例", "Search workspace cases")
-                  }
-                  placeholder={
-                    repoScanEnabled
-                      ? label("按项目名称搜索", "Search by project name")
-                      : label("按案例名称搜索", "Search by case name")
-                  }
-                  value={projectQuery}
-                  onChange={(event) => setProjectQuery(event.target.value)}
-                />
-                {projectStatus === "loading" && (
-                  <p role="status">
-                    {repoScanEnabled
-                      ? label("正在加载项目…", "Loading projects…")
-                      : label("正在加载案例…", "Loading cases…")}
-                  </p>
-                )}
-                {projectStatus === "error" && (
-                  <p role="alert">
-                    {repoScanEnabled
-                      ? label(
-                          "项目加载失败，请关闭面板后重试。",
-                          "Could not load projects. Close and reopen to retry.",
-                        )
-                      : label(
-                          "案例加载失败，请关闭面板后重试。",
-                          "Could not load cases. Close and reopen to retry.",
-                        )}
-                  </p>
-                )}
-                {projectStatus === "ready" && projects.length === 0 && (
-                  <p>
-                    {repoScanEnabled
-                      ? label(
-                          "还没有项目，先到资料库添加项目素材。",
-                          "No projects yet. Add project material in your library first.",
-                        )
-                      : label(
-                          "还没有商业案例，先到案例库添加经历材料。",
-                          "No business cases yet. Add case material in your library first.",
-                        )}{" "}
-                    <Link to="/library/projects" onClick={onClose}>
-                      {repoScanEnabled
-                        ? label("打开项目库 →", "Open project library →")
-                        : label("打开案例库 →", "Open case library →")}
-                    </Link>
-                  </p>
-                )}
-                {projectStatus === "ready" && projects.length > 0 && (
-                  <div className="cp-ctx-local-grid" style={{ maxHeight: 160, overflowY: "auto" }}>
-                    {projects
-                      .filter((p) =>
-                        p.name.toLocaleLowerCase().includes(projectQuery.toLocaleLowerCase()),
-                      )
-                      .map((project) => (
-                        <button
-                          key={project.id}
-                          type="button"
-                          className="cp-ctx-upload-btn"
-                          data-testid={`ctx-project-${project.id}`}
-                          disabled={disabled}
-                          onClick={() =>
-                            onAddContext({
-                              id: `project-${project.id}`,
-                              kind: "project",
-                              ref_id: project.id,
-                              label: project.name,
-                            })
-                          }
-                        >
-                          {project.name}
-                        </button>
-                      ))}
-                    {!projects.some((p) =>
-                      p.name.toLocaleLowerCase().includes(projectQuery.toLocaleLowerCase()),
-                    ) && <p>{label("没有匹配的项目。", "No matching projects.")}</p>}
-                  </div>
-                )}
-              </>
-            )}
-          </div>
-        )}
-        <div className="cp-ctx-section">
-          <div className="cp-ctx-section-head">
-            <strong>
-              {effectiveRepoScan
-                ? label("本地文件 · 文件夹授权 · 图片", "Local Files · Folder Access · Images")
-                : label(
-                    "案例文稿 · PPTX / PDF · Exhibit 截图",
-                    "Case Decks · PPTX / PDF · Exhibit Screenshots",
-                  )}
-            </strong>
-            <small>{label("仅会话只读访问", "Session-scoped read-only")}</small>
-          </div>
-
-          <div className="cp-ctx-local-grid">
+                      `${rawModelName || "当前模型"} 仅支持纯文本，不支持图片视觉理解`,
+                      `${rawModelName || "Current model"} is text-only (no image vision)`,
+                    )
+              }
+            >
+              <span className="cp-pop-cap-dot" aria-hidden="true" />
+              {visionSupported ? (
+                <span>
+                  {label("文档与图片就绪", "Docs & images ready")}
+                </span>
+              ) : (
+                <>
+                  <span>
+                    {rawModelName
+                      ? label(`${rawModelName} 仅文本`, `${rawModelName} text-only`)
+                      : label("仅文本模型", "Text-only")}
+                  </span>
+                  <Link
+                    to="/settings?tab=models"
+                    className="cp-pop-cap-link"
+                    data-testid="add-context-models-link"
+                    onClick={onClose}
+                  >
+                    {label("切换 ↗", "Switch ↗")}
+                  </Link>
+                </>
+              )}
+            </span>
             <button
               type="button"
-              className="cp-ctx-upload-btn"
+              className="cp-pop-close-btn"
+              onClick={onClose}
+              aria-label={label("关闭挂载资料面板", "Close Attach Context popover")}
+            >
+              <X size={14} aria-hidden="true" />
+            </button>
+          </div>
+        </header>
+
+        <div className="cp-pop-scroll">
+          {/* Section 1: Side-by-Side Upload Files & Upload Images */}
+          <div className="cp-pop-upload-pair">
+            <button
+              type="button"
+              className="cp-pop-upload-tile"
               data-testid="ctx-pick-docs"
               disabled={disabled}
               onClick={() => {
@@ -312,54 +325,26 @@ export function AddContextPopover({
                 onPickDocFiles();
               }}
             >
-              <FileArchive size={16} aria-hidden="true" />
-              <span>
+              <span className="cp-pop-tile-icon is-accent" aria-hidden="true">
+                <FileArchive size={16} />
+              </span>
+              <span className="cp-pop-tile-copy">
                 <strong>
                   {effectivePptxRedaction || effectiveCaseExhibit
-                    ? label("选择案例文档 / PPTX", "Case Docs / PPTX")
-                    : label("选择文档 / 压缩包", "Docs / Archive")}
+                    ? label("上传案例文档", "Upload Case Docs")
+                    : label("上传文件", "Upload Files")}
                 </strong>
                 <small>
                   {effectivePptxRedaction || effectiveCaseExhibit
-                    ? label(
-                        "PPTX · PDF · DOCX · MD（选择后直接解析）",
-                        "PPTX · PDF · DOCX · MD (Direct upload)",
-                      )
-                    : "PDF · DOCX · MD · TXT · ZIP"}
+                    ? "PPTX · PDF · DOCX · MD"
+                    : "PDF · DOCX · MD · ZIP"}
                 </small>
               </span>
             </button>
 
-            {effectiveRepoScan && !isTouchMobileNoFs && (
-              <button
-                type="button"
-                className="cp-ctx-upload-btn"
-                data-testid="ctx-pick-folder"
-                disabled={disabled}
-                onClick={() => {
-                  onClose();
-                  onPickFolder();
-                }}
-              >
-                <FolderOpen size={16} aria-hidden="true" />
-                <span>
-                  <strong>
-                    {hasAuthorizedFolder
-                      ? label("更换授权文件夹", "Change Folder")
-                      : label("选择本地文件夹", "Authorize Folder")}
-                  </strong>
-                  <small>
-                    {hasAuthorizedFolder && authorizedFolderName
-                      ? label(`已授权：${authorizedFolderName}`, `Active: ${authorizedFolderName}`)
-                      : label("仅本机自托管，所选模型可读取片段", "Self-hosted only. Your model can read excerpts.")}
-                  </small>
-                </span>
-              </button>
-            )}
-
             <button
               type="button"
-              className={`cp-ctx-upload-btn${visionSupported ? "" : " is-dim"}`}
+              className={`cp-pop-upload-tile${visionSupported ? "" : " is-dim"}`}
               data-testid="add-context-image-btn"
               disabled={disabled || !visionSupported}
               onClick={() => {
@@ -367,38 +352,304 @@ export function AddContextPopover({
                 onPickImageFiles();
               }}
             >
-              <ImageIcon size={16} aria-hidden="true" />
-              <span>
+              <span
+                className={`cp-pop-tile-icon ${visionSupported ? "is-online" : "is-muted"}`}
+                aria-hidden="true"
+              >
+                <ImageIcon size={16} />
+              </span>
+              <span className="cp-pop-tile-copy">
                 <strong>
                   {effectiveCaseExhibit
-                    ? label("选择 Exhibit / 图表截图", "Exhibit / Chart Images")
-                    : label("选择图片截图", "Images / Screenshots")}
+                    ? label("上传图表截图", "Upload Exhibits")
+                    : label("上传图片", "Upload Images")}
                 </strong>
                 <small>
                   {visionSupported
-                    ? label("PNG · JPG · WEBP", "PNG · JPG · WEBP")
-                    : label("需多模态模型", "Requires vision model")}
+                    ? label("PNG · JPG · 截图粘贴", "PNG · JPG · Paste")
+                    : label("需多模态视觉模型", "Requires vision model")}
                 </small>
               </span>
             </button>
           </div>
+
+          {/* Section 2: Local Computer Folders (Edge WSS Live vs Offline + Self-hosted Picker) */}
+          {effectiveRepoScan && (
+            <div className="cp-pop-section" data-testid="ctx-local-folders-section">
+              <div className="cp-pop-sec-head">
+                <span className="cp-pop-sec-label">
+                  <Laptop size={13} aria-hidden="true" />
+                  <span>{label("本地电脑文件夹", "Local Computer Folders")}</span>
+                </span>
+                {deviceOnline && primaryDevice ? (
+                  <span className="cp-pop-device-pill" data-testid="ctx-live-device-badge">
+                    <span className="cp-pop-cap-dot" aria-hidden="true" />
+                    <span>
+                      {primaryDevice.name}
+                      {deviceLatency(primaryDevice)}
+                    </span>
+                  </span>
+                ) : null}
+                <div className="cp-pop-sec-actions">
+                  {deviceOnline && canAttach ? (
+                    <button
+                      type="button"
+                      className="cp-pop-inline-link"
+                      data-testid="ctx-add-local-path-toggle"
+                      onClick={() => setCustomPathOpen((v) => !v)}
+                    >
+                      {customPathOpen ? label("取消", "Cancel") : label("+ 关联目录", "+ Link folder")}
+                    </button>
+                  ) : null}
+                  {!isTouchMobileNoFs ? (
+                    <button
+                      type="button"
+                      className="cp-pop-inline-link"
+                      data-testid="ctx-pick-folder"
+                      disabled={disabled}
+                      onClick={() => {
+                        onClose();
+                        onPickFolder();
+                      }}
+                    >
+                      {hasAuthorizedFolder && authorizedFolderName
+                        ? label(`已选：${authorizedFolderName}`, `Folder: ${authorizedFolderName}`)
+                        : label("本机浏览", "Browse local")}
+                    </button>
+                  ) : null}
+                </div>
+              </div>
+
+              {deviceOnline ? (
+                <>
+                  {localFolderEntries.length > 0 && (
+                    <div className="cp-pop-item-list">
+                      {localFolderEntries.map((entry) => {
+                        const attached = Boolean(attachedContextIds?.has(entry.id));
+                        return (
+                          <button
+                            key={entry.id}
+                            type="button"
+                            className={`cp-pop-row is-bordered${attached ? " is-online-selected" : ""}`}
+                            data-testid={`ctx-local-folder-${entry.name}`}
+                            disabled={disabled || !canAttach}
+                            onClick={() =>
+                              toggleContextItem({
+                                id: entry.id,
+                                kind: "local_folder",
+                                ref_id: entry.path,
+                                label: entry.name,
+                                subtitle: `${entry.path} · ${entry.deviceName}`,
+                              })
+                            }
+                          >
+                            <span className="cp-pop-row-icon" aria-hidden="true">
+                              <FolderOpen size={14} />
+                            </span>
+                            <span className="cp-pop-row-copy">
+                              <strong>{entry.name}</strong>
+                              <small>
+                                {entry.path} · {label("本机只读", "Local read-only")}
+                              </small>
+                            </span>
+                            {attached ? (
+                              <span className="cp-pop-check" aria-hidden="true">
+                                <Check size={14} strokeWidth={2.3} />
+                              </span>
+                            ) : null}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {(customPathOpen || localFolderEntries.length === 0) && canAttach && (
+                    <div className="cp-pop-path-form" data-testid="ctx-custom-local-path-form">
+                      <label className="cp-pop-search-wrap">
+                        <FolderOpen size={13} aria-hidden="true" />
+                        <input
+                          type="text"
+                          className="cp-pop-search-input"
+                          value={customPathDraft}
+                          onChange={(e) => setCustomPathDraft(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              e.preventDefault();
+                              handleMountCustomPath();
+                            }
+                          }}
+                          placeholder={label(
+                            "输入本机目录路径，如 D:\\my-project",
+                            "Local folder path, e.g. ~/projects/app",
+                          )}
+                          aria-label={label("关联本机文件夹路径", "Link local folder path")}
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        className="cp-pop-connect-btn"
+                        disabled={!customPathDraft.trim() || disabled}
+                        onClick={handleMountCustomPath}
+                      >
+                        {label("挂载", "Attach")}
+                      </button>
+                    </div>
+                  )}
+                </>
+              ) : (
+                <div className="cp-pop-offline-card" data-testid="ctx-local-device-offline">
+                  <div className="cp-pop-offline-copy">
+                    <strong>{label("本地电脑未连接", "Local computer offline")}</strong>
+                    <small>
+                      {label(
+                        "连接后可直接关联本机代码目录，源码不上传云端",
+                        "Pair your computer to attach local folders without uploading source code",
+                      )}
+                    </small>
+                  </div>
+                  <div className="cp-pop-offline-actions">
+                    <button
+                      type="button"
+                      className="cp-pop-connect-btn"
+                      data-testid="ctx-connect-device-btn"
+                      onClick={() => {
+                        onClose();
+                        openEdgePairingDrawer();
+                      }}
+                    >
+                      {label("连接电脑 →", "Connect →")}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Section 3: Existing Workspace Projects (Clean Search + Single-Column List) */}
+          {canAttach && (
+            <div className="cp-pop-section" data-testid="ctx-existing-projects">
+              <div className="cp-pop-sec-head">
+                <span className="cp-pop-sec-label">
+                  {effectiveRepoScan
+                    ? label("已有项目档案", "Workspace Projects")
+                    : label("已有商业案例", "Workspace Cases")}
+                </span>
+                {projectStatus === "ready" ? (
+                  <span className="cp-pop-sec-count">{projects.length}</span>
+                ) : null}
+              </div>
+
+              <label className="cp-pop-search-wrap">
+                <Search size={13} aria-hidden="true" />
+                <input
+                  type="search"
+                  className="cp-pop-search-input"
+                  aria-label={
+                    effectiveRepoScan
+                      ? label("搜索已有项目", "Search workspace projects")
+                      : label("搜索已有案例", "Search workspace cases")
+                  }
+                  placeholder={
+                    effectiveRepoScan
+                      ? label("搜索项目名称…", "Search project name…")
+                      : label("搜索案例名称…", "Search case name…")
+                  }
+                  value={projectQuery}
+                  onChange={(event) => setProjectQuery(event.target.value)}
+                />
+              </label>
+
+              {projectStatus === "loading" && (
+                <p className="cp-pop-empty-note" role="status">
+                  {effectiveRepoScan ? label("正在加载项目…", "Loading projects…") : label("正在加载案例…", "Loading cases…")}
+                </p>
+              )}
+              {projectStatus === "error" && (
+                <p className="cp-pop-empty-note" role="alert">
+                  {effectiveRepoScan
+                    ? label("项目加载失败，请关闭后重试。", "Could not load projects.")
+                    : label("案例加载失败，请关闭后重试。", "Could not load cases.")}
+                </p>
+              )}
+              {projectStatus === "ready" && projects.length === 0 && (
+                <p className="cp-pop-empty-note">
+                  {effectiveRepoScan
+                    ? label("还没有项目档案。", "No workspace projects yet.")
+                    : label("还没有商业案例。", "No workspace cases yet.")}{" "}
+                  <Link to="/library/projects" onClick={onClose}>
+                    {effectiveRepoScan ? label("去资料库添加 →", "Open Library →") : label("打开案例库 →", "Open Cases →")}
+                  </Link>
+                </p>
+              )}
+              {projectStatus === "ready" && projects.length > 0 && (
+                <div className="cp-pop-item-list is-scrollable">
+                  {filteredProjects.map((project) => {
+                    const ctxId = `project-${project.id}`;
+                    const attached = Boolean(attachedContextIds?.has(ctxId));
+                    return (
+                      <button
+                        key={project.id}
+                        type="button"
+                        className={`cp-pop-row${attached ? " is-selected" : ""}`}
+                        data-testid={`ctx-project-${project.id}`}
+                        disabled={disabled}
+                        onClick={() =>
+                          toggleContextItem({
+                            id: ctxId,
+                            kind: "project",
+                            ref_id: project.id,
+                            label: project.name,
+                          })
+                        }
+                      >
+                        <span className="cp-pop-row-icon" aria-hidden="true">
+                          <FolderOpen size={13.5} />
+                        </span>
+                        <span className="cp-pop-row-copy">
+                          <strong>{project.name}</strong>
+                        </span>
+                        {attached ? (
+                          <span className="cp-pop-check" aria-hidden="true">
+                            <Check size={14} strokeWidth={2.3} />
+                          </span>
+                        ) : null}
+                      </button>
+                    );
+                  })}
+                  {filteredProjects.length === 0 && (
+                    <p className="cp-pop-empty-note">
+                      {label("没有匹配的项目。", "No matching projects.")}
+                    </p>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
-        <KnowledgeScopeSummaryBar variant="popover" onNavigate={onClose} />
-
-        <p className="cp-ctx-nl-hint" data-testid="add-context-nl-hint">
-          {effectiveRepoScan
-            ? label(
-                "提示：输入独立的 @ 或点击挂载按钮可选择已有项目；也可直接描述项目、粘贴网页链接或目标 JD。",
-                "Tip: Type a standalone @ or use Attach to select a workspace project, or describe projects and paste web links or target JDs directly.",
-              )
-            : label(
-                "提示：直接粘贴 Case 背景、财务 Exhibit 数字、网页链接或站内案例档案，直接用自然语言发在聊天框即可自动关联分析。",
-                "Tip: Paste case briefs, exhibit metrics, web links, or workspace case records directly in chat — they resolve automatically.",
-              )}
-        </p>
-      </div>
-    </section>
+        {/* Quiet 1-Line Footer (Replaces bloated 5-tile KnowledgeScopeSummaryBar + NL prose hint) */}
+        <footer className="cp-pop-foot" data-testid="chat-knowledge-scope-bar">
+          <span className="cp-pop-foot-left">
+            <span className="cp-pop-foot-dot" aria-hidden="true" />
+            <span>
+              {kbTotalReady !== null
+                ? label(
+                    `资料库 ${kbTotalReady} 份已自动查证`,
+                    `${kbTotalReady} library items auto-searched`,
+                  )
+                : label("资料库已开启自动查证", "Library auto-search enabled")}
+            </span>
+          </span>
+          <Link
+            to="/library/materials?tab=docs"
+            className="cp-pop-foot-link"
+            data-testid="chat-scope-manage-link"
+            onClick={onClose}
+          >
+            {label("管理资料库 →", "Manage Library →")}
+          </Link>
+        </footer>
+      </section>
+    </>
   );
 }
-

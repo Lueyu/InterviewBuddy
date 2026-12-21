@@ -365,12 +365,39 @@ export const curriculumApi = {
   },
 };
 
+export function cleanCurriculumLessonTitle(title: string): string {
+  const trimmed = (title || "").trim();
+  if (!trimmed) return "";
+  return trimmed
+    .replace(/^(?:第\s*\d+\s*讲|Lesson\s*\d+|L\d+)\s*[·:：\-–—]\s*/i, "")
+    .replace(/^\d{1,3}\s*[·:：\-–—]\s*/, "")
+    .trim();
+}
+
+export function formatCurriculumOrderCode(orderNo: number | null | undefined, fallbackIdx?: number): string {
+  const n = typeof orderNo === "number" && Number.isFinite(orderNo) ? orderNo : fallbackIdx;
+  if (typeof n !== "number" || !Number.isFinite(n)) return "—";
+  return n >= 0 && n < 10 ? `0${n}` : String(n);
+}
+
+export function formatCurriculumLessonHeading(
+  title: string,
+  orderNo: number | null | undefined,
+  english: boolean,
+): string {
+  const clean = cleanCurriculumLessonTitle(title);
+  if (typeof orderNo === "number" && Number.isFinite(orderNo)) {
+    return english ? `Lesson ${orderNo} · ${clean}` : `第 ${orderNo} 讲 · ${clean}`;
+  }
+  return clean || title.trim();
+}
+
 export function masteryStatusLabel(status: MasteryStatus | undefined, english: boolean): string {
   switch (status) {
     case "MASTERED":
       return english ? "Mastered" : "已通关";
     case "IN_PROGRESS":
-      return english ? "In Progress" : "精读中";
+      return english ? "In Progress" : "学习中";
     case "NEEDS_REVIEW":
       return english ? "Needs Review" : "待复习";
     default:
