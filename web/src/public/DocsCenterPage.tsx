@@ -229,6 +229,8 @@ export default function DocsCenterPage() {
                 <OsCommandTerminal
                   testIdPrefix={`ib-doc-cmd-${sec.command.id}`}
                   title={pick(sec.command.title)}
+                  npx={sec.command.npx}
+                  uvx={sec.command.uvx}
                   powershell={sec.command.powershell}
                   posix={sec.command.posix}
                 />

@@ -698,8 +698,8 @@ export function IngestProgressCard({
         <div className="cp-ingest-card__offline-box">
           <p className="cp-ingest-card__hint">
             {copy(
-              "电脑已离线。请在该电脑运行 interviewbuddy daemon start，连接后刷新任务状态。",
-              "Your computer is offline. Run interviewbuddy daemon start there, then refresh the task status.",
+              "电脑已离线。可在「设置 → 本地设备」一键唤醒本机，或在该电脑终端运行 interviewbuddy up 后刷新任务状态。",
+              "Your computer is offline. Click Wake This Computer in Settings → Devices, or run interviewbuddy up there and refresh the task status.",
             )}
           </p>
           {card.task_id ? (

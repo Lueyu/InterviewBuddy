@@ -1177,11 +1177,11 @@ export function LocalModelSetupPanel({
               <span className="lms-action-hint">
                 {isEn ? (
                   <>
-                    Run <code>interviewbuddy daemon start</code> after setup to keep your computer connected with the web app.
+                    Run <code>interviewbuddy up</code> after setup (or use one-click wake in Devices) to keep your computer connected silently.
                   </>
                 ) : (
                   <>
-                    配置完成后运行 <code>interviewbuddy daemon start</code> 即可保持本机实时连接并同步给网页端。
+                    配置完成后运行 <code>interviewbuddy up</code>（首次配对后默认无窗常驻）即可保持本机实时连接并同步给网页端。
                   </>
                 )}
               </span>

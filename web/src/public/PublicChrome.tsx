@@ -106,7 +106,7 @@ export function OsCommandTerminal({
                 setCopied(false);
               }}
             >
-              npx (Node)
+              npx<span className="ib-os-tab-extra"> (Node)</span>
             </button>
           ) : null}
           {resolvedUvx ? (
@@ -121,7 +121,7 @@ export function OsCommandTerminal({
                 setCopied(false);
               }}
             >
-              uv (Python)
+              uv<span className="ib-os-tab-extra"> (Python)</span>
             </button>
           ) : null}
           <button
