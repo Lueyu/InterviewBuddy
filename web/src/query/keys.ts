@@ -36,7 +36,7 @@ interface LibrarySummarySourceItem {
   to?: string;
 }
 
-export interface LibraryCurriculumSummary {
+interface LibraryCurriculumSummary {
   total_lessons: number;
   mastered_lessons: number;
   in_progress_lessons?: number;
