@@ -124,7 +124,14 @@ export function VisualCanvasViewport({
     const measure = () => {
       const w = box.clientWidth;
       if (!Number.isFinite(w) || w <= 0) return;
-      const avail = Math.max(220, w - 8);
+      let padX = 16;
+      if (typeof window !== "undefined" && typeof Element !== "undefined" && box instanceof Element) {
+        const cs = window.getComputedStyle(box);
+        const pl = Number.parseFloat(cs.paddingLeft) || 0;
+        const pr = Number.parseFloat(cs.paddingRight) || 0;
+        padX = Math.max(16, Math.ceil(pl + pr));
+      }
+      const avail = Math.max(200, w - padX - 4);
       setMeasuredInlineW(avail);
       onInlineWidthChangeRef.current?.(avail);
     };

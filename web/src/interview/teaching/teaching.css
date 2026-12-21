@@ -128,7 +128,12 @@
 .interview-app .cp-tb-card {
   display: flex;
   flex-direction: column;
+  width: 100%;
   min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  container-type: inline-size;
+  overflow-wrap: anywhere;
   padding: 16px;
   border-radius: var(--cp-radius-lg);
   border: 1px solid var(--cp-border-default);
@@ -149,7 +154,13 @@
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 10px;
+}
+
+.interview-app .cp-tb-card-head strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .interview-app .cp-tb-card-title-wrap {
@@ -202,6 +213,7 @@
   font-weight: 600;
   line-height: 1.35;
   color: var(--cp-text-primary);
+  overflow-wrap: anywhere;
 }
 
 .interview-app .cp-tb-zoom-btn,
@@ -347,6 +359,8 @@
   border: 1px solid var(--cp-border-subtle);
   font-size: 12.5px;
   color: var(--cp-text-secondary);
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .interview-app .cp-tb-inspector-tag {
@@ -357,7 +371,20 @@
 .interview-app .cp-tb-footnote {
   margin: 0;
   font-size: 12px;
+  line-height: 1.5;
   color: var(--cp-text-muted);
+  overflow-wrap: anywhere;
+}
+
+.interview-app .cp-tb-inline-code {
+  font-family: var(--cp-font-mono);
+  font-size: 0.9em;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--cp-bg-code);
+  border: 1px solid var(--cp-border-subtle);
+  color: var(--cp-text-code);
+  overflow-wrap: anywhere;
 }
 
 /* 1. Analogy Card */
@@ -453,6 +480,8 @@
 
 .interview-app .cp-tb-layer-node {
   flex: 1 1 120px;
+  min-width: 0;
+  overflow-wrap: anywhere;
   padding: 7px 10px;
   border-radius: var(--cp-radius-sm);
   border: 1px solid var(--cp-border-default);
@@ -483,10 +512,24 @@
 }
 
 .interview-app .cp-tb-svg-scroll[data-fit-mode="fit"] {
-  overflow-x: hidden;
+  overflow-x: auto;
   display: flex;
   align-items: center;
-  justify-content: center;
+  justify-content: safe center;
+}
+
+.interview-app .cp-tb-svg-scroll[data-fit-mode="fit"] > * {
+  flex-shrink: 0;
+}
+
+.interview-app .cp-tb-svg-scroll[data-fit-mode="manual"] {
+  display: block;
+  overflow-x: auto;
+  text-align: left;
+}
+
+.interview-app .cp-tb-svg-scroll[data-fit-mode="manual"] > .cp-vp-css-fit-box {
+  margin: 0;
 }
 
 .interview-app .cp-tb-dagre-shell > .cp-tb-svg-scroll,
@@ -494,6 +537,10 @@
   border: 0;
   border-radius: 0;
   background: var(--cp-bg-surface);
+}
+
+.interview-app .cp-tb-formula-shell > .cp-tb-svg-scroll {
+  padding: 14px 10px;
 }
 
 .interview-app .cp-tb-svg {
@@ -578,30 +625,58 @@
 }
 
 /* 3. Trade-off Table */
+.interview-app .cp-tb-table-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+}
+
 .interview-app .cp-tb-table-scroll {
   overflow-x: auto;
   max-width: 100%;
   -webkit-overflow-scrolling: touch;
+  overscroll-behavior-inline: contain;
   border-radius: var(--cp-radius-md);
   border: 1px solid var(--cp-border-subtle);
 }
 
 .interview-app .cp-tb-table {
-  width: max-content;
-  min-width: 100%;
+  width: 100%;
+  table-layout: auto;
   border-collapse: collapse;
   font-size: 12.5px;
+  line-height: 1.5;
 }
 
 .interview-app .cp-tb-table th,
 .interview-app .cp-tb-table td {
-  min-width: 96px;
-  max-width: 260px;
-  overflow-wrap: break-word;
+  min-width: 0;
+  max-width: none;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: normal;
+  vertical-align: top;
   text-align: left;
   padding: 9px 11px;
   border-bottom: 1px solid var(--cp-border-subtle);
   color: var(--cp-text-primary);
+}
+
+.interview-app .cp-tb-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.interview-app .cp-tb-table[data-wide-table="true"] {
+  width: max-content;
+  min-width: 100%;
+}
+
+.interview-app .cp-tb-table[data-wide-table="true"] th,
+.interview-app .cp-tb-table[data-wide-table="true"] td {
+  min-width: 112px;
+  max-width: 240px;
 }
 
 .interview-app .cp-tb-table th {
@@ -609,6 +684,7 @@
   font-weight: 600;
   color: var(--cp-text-muted);
   background: var(--cp-bg-well);
+  text-wrap: balance;
 }
 
 .interview-app .cp-tb-table tr.is-highlight td {
@@ -616,6 +692,8 @@
 }
 
 .interview-app .cp-tb-rec-pill {
+  display: inline-block;
+  white-space: nowrap;
   margin-left: 6px;
   padding: 1px 6px;
   border-radius: var(--cp-radius-full);
@@ -631,7 +709,9 @@
   background: var(--cp-bg-well);
   border: 1px solid var(--cp-border-subtle);
   font-size: 12.5px;
+  line-height: 1.55;
   color: var(--cp-text-secondary);
+  overflow-wrap: anywhere;
 }
 
 /* 4. Step Stepper */
@@ -719,6 +799,7 @@
   font-size: 13px;
   line-height: 1.5;
   color: var(--cp-text-primary);
+  overflow-wrap: anywhere;
 }
 
 .interview-app .cp-tb-step-footer {
@@ -832,6 +913,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
@@ -859,6 +941,9 @@
 .interview-app .cp-tb-code-line {
   display: flex;
   align-items: baseline;
+  width: max-content;
+  min-width: 100%;
+  box-sizing: border-box;
   gap: 10px;
   padding: 2px 12px;
   white-space: pre;
@@ -936,8 +1021,14 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 6px 8px;
   font-size: 12.5px;
+}
+
+.interview-app .cp-tb-bar-label {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .interview-app .cp-tb-bar-vals {
@@ -971,6 +1062,14 @@
 
 .interview-app .cp-tb-bar-gap {
   background: var(--cp-status-gap-fg);
+}
+
+.interview-app .cp-tb-line-wrap {
+  overflow: hidden;
+  padding: 10px 8px;
+  border-radius: var(--cp-radius-md);
+  background: var(--cp-bg-well);
+  border: 1px solid var(--cp-border-subtle);
 }
 
 .interview-app .cp-tb-line-svg {
@@ -1146,10 +1245,13 @@
 .interview-app .cp-tb-layers-list li {
   display: flex;
   align-items: baseline;
-  gap: 9px;
+  flex-wrap: wrap;
+  gap: 6px 9px;
   font-size: 13px;
   line-height: 1.5;
   color: var(--cp-text-primary);
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .interview-app .cp-tb-layer-tag {
@@ -1175,6 +1277,7 @@
   border: 1px solid var(--cp-border-subtle);
   background: var(--cp-bg-well);
   font-size: 12.5px;
+  overflow-wrap: anywhere;
 }
 
 .interview-app .cp-tb-followup-item summary {
@@ -1194,6 +1297,7 @@
   background: var(--cp-status-gap-bg);
   border: 1px solid var(--cp-status-gap-border);
   font-size: 12.5px;
+  overflow-wrap: anywhere;
 }
 
 .interview-app .cp-tb-redflag-badge {
@@ -1210,28 +1314,67 @@
   color: var(--cp-text-primary);
 }
 
-/* 10. Formula Breakdown */
+/* 10. Formula Breakdown (Unified Viewport Fit + Fullscreen Pan/Zoom) */
 .interview-app .cp-tb-formula {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-}
-
-.interview-app .cp-tb-formula-stage {
-  padding: 14px 12px;
-  border-radius: var(--cp-radius-md);
-  background: var(--cp-bg-well);
-  border: 1px solid var(--cp-border-subtle);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 10px;
-  overflow-x: auto;
+  gap: 12px;
+  min-width: 0;
 }
 
 .interview-app .cp-tb-katex-box {
+  display: inline-block;
+  width: max-content;
+  box-sizing: border-box;
+  padding: 10px 16px;
   color: var(--cp-text-primary);
   font-size: 15px;
+  line-height: 1.5;
+}
+
+.interview-app .cp-tb-katex-box .katex-display {
+  margin: 0;
+}
+
+.interview-app .cp-tb-formula-fallback {
+  display: inline-block;
+  max-width: 680px;
+  padding: 8px 12px;
+  font-family: var(--cp-font-mono);
+  font-size: 13px;
+  color: var(--cp-text-primary);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.interview-app .cp-vp-formula-footer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-top: 1px solid var(--cp-border-subtle);
+  background: var(--cp-bg-well);
+}
+
+.interview-app .cp-vp-dialog-foot .cp-vp-formula-footer {
+  border-top: 0;
+  padding: 10px 18px;
+}
+
+.interview-app .cp-vp-formula-detail {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: center;
+  gap: 6px 10px;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--cp-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.interview-app .cp-vp-formula-detail strong {
+  color: var(--cp-text-primary);
 }
 
 .interview-app .cp-tb-term-pills {
@@ -1242,13 +1385,18 @@
 }
 
 .interview-app .cp-tb-term-pill {
-  padding: 3px 10px;
+  max-width: 100%;
+  padding: 4px 10px;
   border-radius: var(--cp-radius-full);
   border: 1px solid var(--cp-border-default);
   background: var(--cp-bg-elevated);
   color: var(--cp-text-primary);
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 600;
+  line-height: 1.35;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
   cursor: pointer;
 }
 
@@ -1260,20 +1408,22 @@
 
 .interview-app .cp-tb-term-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-  gap: 8px;
+  grid-template-columns: repeat(auto-fit, minmax(236px, 1fr));
+  gap: 10px;
 }
 
 .interview-app .cp-tb-term-card {
+  min-width: 0;
   text-align: left;
-  padding: 9px 11px;
+  padding: 11px 12px;
   border-radius: var(--cp-radius-sm);
   border: 1px solid var(--cp-border-subtle);
   background: var(--cp-bg-well);
   cursor: pointer;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 6px;
+  overflow-wrap: anywhere;
 }
 
 .interview-app .cp-tb-term-card.is-active {
@@ -1283,25 +1433,34 @@
 
 .interview-app .cp-tb-term-head {
   display: flex;
-  align-items: center;
+  flex-direction: column;
+  align-items: flex-start;
   gap: 6px;
-  font-size: 12.5px;
+  min-width: 0;
+  font-size: 13px;
+  line-height: 1.4;
   color: var(--cp-text-primary);
 }
 
 .interview-app .cp-tb-term-sym {
-  padding: 1px 6px;
+  display: inline-block;
+  max-width: 100%;
+  padding: 2px 7px;
   border-radius: var(--cp-radius-xs);
   background: var(--cp-bg-elevated);
   border: 1px solid var(--cp-border-default);
   color: var(--cp-accent-text);
+  font-family: var(--cp-font-mono);
   font-size: 11.5px;
+  line-height: 1.4;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .interview-app .cp-tb-term-card p {
   margin: 0;
-  font-size: 12px;
-  line-height: 1.45;
+  font-size: 12.5px;
+  line-height: 1.55;
   color: var(--cp-text-secondary);
 }
 
@@ -1409,6 +1568,7 @@
 .interview-app .cp-tb-dialog-body {
   display: flex;
   flex-direction: column;
+  container-type: inline-size;
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
@@ -1463,6 +1623,32 @@
   .interview-app .cp-tb-grid,
   .interview-app .cp-tb-lab {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Container Queries: adapt split-pane desktop cards cleanly without relying on viewport width */
+@container (max-width: 560px) {
+  .interview-app .cp-tb-lab {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@container (max-width: 480px) {
+  .interview-app .cp-tb-term-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@container (max-width: 380px) {
+  .interview-app .cp-tb-table[data-many-cols="true"] {
+    width: max-content;
+    min-width: 100%;
+  }
+
+  .interview-app .cp-tb-table[data-many-cols="true"] th,
+  .interview-app .cp-tb-table[data-many-cols="true"] td {
+    min-width: 104px;
+    max-width: 220px;
   }
 }
 
@@ -1804,6 +1990,7 @@
 
 .interview-app .cp-vp-css-fit-box {
   position: relative;
+  flex-shrink: 0;
   margin: 0 auto;
   overflow: hidden;
 }

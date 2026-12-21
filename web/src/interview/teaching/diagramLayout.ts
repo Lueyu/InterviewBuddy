@@ -1,5 +1,6 @@
 import dagre from "@dagrejs/dagre";
 import type { DiagramBlock, PaletteTone } from "./teachingTypes";
+import { measureVisualCharUnits } from "./viewportMath";
 
 interface LayoutNode {
   index: number;
@@ -50,11 +51,8 @@ export interface CausalPathSet {
   edges: Set<number>;
 }
 
-function measureCharUnits(ch: string): number {
-  if (/[il.,:;|!\s]/.test(ch)) return 0.36;
-  if (/[a-z0-9_()/=-]/.test(ch)) return 0.6;
-  if (/[A-LN-VX-Z]/.test(ch)) return 0.76;
-  return 1.02;
+function measureTextUnits(s: string): number {
+  return Array.from(s).reduce((sum, c) => sum + measureVisualCharUnits(c), 0);
 }
 
 function wrapLabel(label: string, maxPx: number, fontSize: number, maxLines: number): string[] {
@@ -66,14 +64,12 @@ function wrapLabel(label: string, maxPx: number, fontSize: number, maxLines: num
   let row = "";
   let used = 0;
 
-  const unitsOf = (s: string) => Array.from(s).reduce((sum, c) => sum + measureCharUnits(c), 0);
-
-  for (const token of words.flatMap((w) => (unitsOf(w) > budget ? Array.from(w) : [w]))) {
-    const u = unitsOf(token);
+  for (const token of words.flatMap((w) => (measureTextUnits(w) > budget ? Array.from(w) : [w]))) {
+    const u = measureTextUnits(token);
     if (used + u > budget && row) {
       if (out.length === maxLines - 1) {
         const chars = Array.from(row.trimEnd());
-        while (chars.length > 1 && unitsOf(chars.join("")) + 1.1 > budget) chars.pop();
+        while (chars.length > 1 && measureTextUnits(chars.join("")) + 1.1 > budget) chars.pop();
         row = `${chars.join("")}…`;
         break;
       }
@@ -89,8 +85,7 @@ function wrapLabel(label: string, maxPx: number, fontSize: number, maxLines: num
 }
 
 function estimatePillWidth(label: string): number {
-  const units = Array.from(label).reduce((s, c) => s + measureCharUnits(c), 0);
-  return Math.max(38, Math.min(180, Math.round(units * 10.5 + 18)));
+  return Math.max(38, Math.min(184, Math.round(measureTextUnits(label) * 10.5 + 18)));
 }
 
 function buildSmoothEdgePath(points: Array<{ x: number; y: number }>): string {
@@ -413,15 +408,19 @@ export function computeDiagramLayout(block: DiagramBlock, available: number): Di
   const preparedMeta = block.nodes.map((raw, i) => {
     const det = block.node_details?.[i];
     const hasSub = Boolean(det?.subtitle || det?.metric);
+    const titleWidth = Math.round(measureTextUnits(raw) * 12.5 + (det?.role ? 44 : 32));
+    const subUnits = det?.subtitle ? measureTextUnits(det.subtitle) : 0;
+    const metricUnits = det?.metric ? measureTextUnits(det.metric) : 0;
     const subMetricWidth =
       det?.subtitle && det?.metric
-        ? Math.round((det.subtitle.length + det.metric.length) * 7.2 + 34)
-        : 0;
-    const width = Math.max(
-      142,
-      Math.min(248, Math.max(Math.round(raw.length * 11 + (det?.metric ? 54 : 38)), subMetricWidth)),
-    );
-    const titleLines = wrapLabel(raw, width - 34, 12.5, 2);
+        ? Math.round(subUnits * 11 + metricUnits * 11.5 + 48)
+        : det?.subtitle
+          ? Math.round(subUnits * 11 + 28)
+          : det?.metric
+            ? Math.round(metricUnits * 11.5 + 28)
+            : 0;
+    const width = Math.max(146, Math.min(264, Math.max(titleWidth, subMetricWidth)));
+    const titleLines = wrapLabel(raw, width - (det?.role ? 38 : 28), 12.5, 2);
     const height = Math.max(54, titleLines.length * 17 + (hasSub ? 28 : 22));
     return { width, height, titleLines, subtitle: det?.subtitle, metric: det?.metric };
   });
@@ -569,9 +568,24 @@ export function computeDiagramLayout(block: DiagramBlock, available: number): Di
     });
   });
 
+  let finalW = width;
+  let finalH = height;
+  for (const edge of edges) {
+    if (edge.pillWidth > 0) {
+      edge.labelX = Math.max(edge.pillWidth / 2 + 8, edge.labelX);
+      edge.labelY = Math.max(16, edge.labelY);
+      finalW = Math.max(finalW, Math.ceil(edge.labelX + edge.pillWidth / 2 + 14));
+      finalH = Math.max(finalH, Math.ceil(edge.labelY + 20));
+    }
+  }
+  for (const n of nodes) {
+    finalW = Math.max(finalW, Math.ceil(n.x + n.width / 2 + 18));
+    finalH = Math.max(finalH, Math.ceil(n.y + n.height / 2 + 18));
+  }
+
   return {
-    width,
-    height,
+    width: finalW,
+    height: finalH,
     direction,
     isSequence: false,
     nodes,

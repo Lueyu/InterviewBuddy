@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState } from "react";
 import { triggerTactile } from "../kit/tactileFeedback";
+import { InlineCodeText } from "../teaching/InlineCodeText";
 import { normalizeWalkthroughAnnotations } from "./sections";
 
 export interface WalkthroughCodeRef {
@@ -276,7 +277,11 @@ export function AnnotatedCodeBlock({
                     {lineBadge ? <span className="cp-ac-note-range cp-tabular">{lineBadge}</span> : null}
                     <strong>{ann.title}</strong>
                   </div>
-                  {ann.body ? <p>{ann.body}</p> : null}
+                  {ann.body ? (
+                    <p>
+                      <InlineCodeText text={ann.body} />
+                    </p>
+                  ) : null}
                 </button>
               );
             })}
