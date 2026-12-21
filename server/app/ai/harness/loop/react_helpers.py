@@ -394,7 +394,13 @@ def _extract_visual_dedup_key(tc_name: str, tc_arguments: str | Mapping[str, Any
     if args_dict is not None:
         if tc_name == "render_visual":
             kind = str(args_dict.get("kind") or "").strip()
-            spec = args_dict.get("spec") if isinstance(args_dict.get("spec"), Mapping) else {}
+            raw_spec = args_dict.get("spec")
+            if isinstance(raw_spec, str):
+                try:
+                    raw_spec = json.loads(raw_spec)
+                except Exception:
+                    raw_spec = None
+            spec = raw_spec if isinstance(raw_spec, Mapping) else args_dict
             norm_title = _normalize_visual_title(spec.get("title") if isinstance(spec, Mapping) else "")
             if norm_title:
                 return (f"render_visual:{kind}", norm_title)
@@ -415,30 +421,10 @@ def execute_visual_render_call(
 ) -> tuple[dict[str, Any] | None, dict[str, Any] | str | None]:
     """Validate and materialize either generic `render_visual(kind, spec)` or legacy `render_*` calls."""
     if tc_name == "render_visual":
-        from app.ai.harness.tools.generic.visual_tool import validate_render_visual_call
+        from app.ai.harness.tools.generic.visual_tool import execute_render_visual_arguments
 
-        parsed: Mapping[str, Any] | None = None
-        if isinstance(tc_arguments, Mapping):
-            parsed = tc_arguments
-        elif isinstance(tc_arguments, str):
-            try:
-                loaded = json.loads(tc_arguments)
-                if isinstance(loaded, Mapping):
-                    parsed = loaded
-            except Exception:
-                return None, "invalid_json_arguments"
-        if not isinstance(parsed, Mapping):
-            return None, "invalid_visual_arguments"
-        kind = str(parsed.get("kind") or "").strip()
-        raw_spec = parsed.get("spec")
-        if not isinstance(raw_spec, Mapping):
-            return None, "spec must be an object"
-        return validate_render_visual_call(
-            kind,
-            raw_spec,
-            list(sources),
-            position,
-            fallback_validator=fallback_validator,
+        return execute_render_visual_arguments(
+            tc_arguments, sources, position, fallback_validator=fallback_validator,
         )
     if fallback_validator is None:
         return None, f"visual_validator_unavailable:{tc_name}"
@@ -473,6 +459,10 @@ def _append_synthetic_observation(
     error_code: str | None = None,
     elapsed_ms: float = 0.0,
     on_step: Callable[[ReActStepRecord], None] | None = None,
+    tool_target: str = "",
+    validation_fields: Sequence[str] = (),
+    arguments_preview: str = "",
+    result_preview: str = "",
 ) -> None:
     content = json.dumps(dict(payload), ensure_ascii=False)
     tool_wire_msgs.append({"role": "tool", "tool_call_id": tc_id, "content": content})
@@ -482,10 +472,14 @@ def _append_synthetic_observation(
             round_no=round_no,
             tool_call_id=tc_id,
             tool_name=tc_name,
+            tool_target=tool_target,
             side_effect_level=side_effect_level,
             status=step_status,
             elapsed_ms=elapsed_ms,
             error_code=error_code,
+            validation_fields=list(validation_fields),
+            arguments_preview=arguments_preview,
+            result_preview=result_preview,
         )
         steps.append(step_rec)
     step_observations.append(
