@@ -102,6 +102,7 @@ def test_install_daemon_autostart_windows_xml_and_schtasks_registration(
 
     monkeypatch.setattr(host_integration.sys, "platform", "win32")
     monkeypatch.setattr(win_proc.sys, "platform", "win32")
+    monkeypatch.setattr(host_integration.shutil, "which", lambda cmd: cmd)
     res = install_daemon_autostart(ib_home, register_os=True, subprocess_mod=SimpleNamespace(run=_fake_run, CREATE_NO_WINDOW=0x08000000))
 
     assert res["ok"] is True
