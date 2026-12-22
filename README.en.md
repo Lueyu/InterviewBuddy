@@ -163,7 +163,7 @@ flowchart LR
 - ⚡ **Prefix-cache friendly & 2C2G-ready**: Intra-session system prefixes and tool schemas stay 100% byte-constant, hitting up to **94.9% provider Prefix KV Cache** (~50% warm-turn cost cut). Stripping heavy local ONNX runtimes keeps the cloud container steady at **~145 MiB RSS**.
 - ⚖️ **Deterministic guardrails over LLM guesswork**: Frozen exam snapshots, exact quote verification, tiered policy checks (`T0–T3`), and competency state transitions are enforced in deterministic code — immune to verbosity gaming or hallucinated citations.
 
-Dive into the 4-layer acyclic architecture and all 22 ADRs in [ARCHITECTURE.md](ARCHITECTURE.md) and [docs/adr/README.md](docs/adr/README.md).
+Dive into the 4-layer acyclic architecture and Architecture Decision Records in [ARCHITECTURE.md](ARCHITECTURE.md) and [docs/adr/README.md](docs/adr/README.md).
 
 ---
 
@@ -175,10 +175,10 @@ Dive into the 4-layer acyclic architecture and all 22 ADRs in [ARCHITECTURE.md](
 | Benchmark | Measured Result | Setup & Sample Size | Receipt |
 |---|---|---|---|
 | 📚 **End-to-End RAG v3** | Faithfulness **100% (`69/69`)** · Citation Accuracy **98.5% (`67/68`)** · OOD Abstention **100% (`10/10`)** · End-to-End Perfect **29/30** | `Qwen3-4B` Embed/Rerank + `DeepSeek-V3.2` Gen / `Qwen2.5-72B` Judge (30 stratified blind queries) | [Report](docs/benchmarks/rag-v3-e2e-generation-eval-20261215.md) |
-| 🧠 **Multi-Hop Memory (Zero Neo4j)** | **LongMemEval-S** QA **81.0%** (`AllEv@5 96.2%`, **100%** OOD abstention) · **LoCoMo** **72.5%** · In-Domain Blind **100%** | 240 locked held-out items (`0 ms` trigger tax on normal queries) | [Report](docs/benchmarks/slice2c-multihop-report-20261219.md) |
+| 🧠 **Multi-Hop Memory (Zero Neo4j)** | Flagship QA: **LongMemEval-S** **81.0%** (`AllEv@5 96.2%`, **100%** OOD abstention) · **LoCoMo** **72.5%** · In-Domain Blind **100%** | 240 locked held-out items (`0 ms` trigger tax on normal queries) | [Report](docs/benchmarks/slice2c-multihop-report-20261219.md) |
 | 🔍 **Cross-Language Edge Grounding** | Flagship **28/28 (100%)** · Economy **26/28 (92.9%)** · Disk-Verified Citations **100%** · All traps refused | 28 live tasks across Python, TS, Go (`hashicorp/raft`) & Rust (`mini-redis`) | [Report](docs/benchmarks/edge-crosslang-a5-20261219.md) |
 | 🤖 **Agent Harness Generality** | Completion **41.7% → 96.0% (`72/75`)** · Unauthorized writes **`1 → 0`** · Median tool schema **-60%** | `deepseek-v4-flash` live calls across 75 multi-domain tasks | [Receipt](docs/benchmarks/generality-wave5-20261211.json) |
-| ⚖️ **Judge-v2 Meta-Eval** | Expert agreement **κ = 0.963** (`deepseek-chat`) / **0.949** (`qwen4-max`) · Length bias **0.0%** · Counterfactuals **4/4** | 36 frozen cases / 108 criteria + 8 length pairs + 3x variance (`0.0`) | [Receipt](docs/benchmarks/w4-judge-recheck-20261214.json) |
+| ⚖️ **Judge-v2 Meta-Eval** | Expert agreement **κ = 0.963** (`deepseek-chat`) / **0.949** (`qwen4-max`) · Length bias **0.0%** · Counterfactuals **4/4** | 36 frozen cases / 108 criteria + 8 length pairs + 3x variance (`0.0`) | [V4](docs/benchmarks/judge-meta-eval-20261201.json) · [W4](docs/benchmarks/w4-judge-recheck-20261214.json) |
 | ⚡ **Cost, Footprint & Self-Heal** | Prefix Cache **94.9%** (**~50%** warm cost cut) · 2C2G container **144.5–148.8 MiB** RSS · RSI Watchdog **5/5** | `qwen4-max` / `deepseek-v4-flash` + 2C2G Docker load + isolated PG drill | [Summary](docs/benchmarks/latest-summary.md) |
 
 <details>
@@ -218,7 +218,7 @@ All runtime gates and UI surfaces share the single source of truth in [`server/a
 |---|---|
 | 🚀 60s self-host, CLI pairing & Windows dev | [`docs/getting-started.md`](docs/getting-started.md) · [`docs/getting-started-windows.md`](docs/getting-started-windows.md) |
 | 🏗️ System architecture (4-layer DAG, Harness, Memory, Storage) | [`ARCHITECTURE.md`](ARCHITECTURE.md) |
-| 📐 Architecture Decision Records (`0001`–`0022`) | [`docs/adr/README.md`](docs/adr/README.md) |
+| 📐 Architecture Decision Records (`0001`–`0025`) | [`docs/adr/README.md`](docs/adr/README.md) |
 | 📊 Public benchmark summary & runner | [`docs/benchmarks/latest-summary.md`](docs/benchmarks/latest-summary.md) · [`run_public_benchmarks.py`](server/scripts/run_public_benchmarks.py) |
 | 🔌 Claude Code / Cursor MCP integration | [`docs/mcp/claude-code-setup.md`](docs/mcp/claude-code-setup.md) |
 | 📦 Declarative Domain Pack schema reference | [`packs/CONTRIBUTING_PACK.md`](packs/CONTRIBUTING_PACK.md) |

@@ -163,7 +163,7 @@ flowchart LR
 - ⚡ **高缓存命中 + 低配友好**：会话内系统前缀与固定工具 Schema 100% 字节恒定，实测命中厂商 Prefix KV Cache 最高 **94.9%**、热轮成本降 **~50%**；云端剥离全部重型本地 ONNX 依赖，在 **2C2G** 容器下稳态仅占 **~145 MiB** 内存。
 - ⚖️ **确定性护栏兜底，不让模型“嘴硬”**：考试冻结快照、逐句原答引用验真、越权拦截策略引擎（`T0–T3`）与能力状态机全由确定性代码掌控，异常一律 fail-closed，绝不靠堆字数骗高分。
 
-深入四层单向无环架构、请求生命周期与全部 22 份架构决策记录，见 [架构说明](ARCHITECTURE.md) 与 [ADR 决策目录](docs/adr/README.md)。
+深入四层单向无环架构、请求生命周期与全部架构决策记录，见 [架构说明](ARCHITECTURE.md) 与 [ADR 决策目录](docs/adr/README.md)。
 
 ---
 
@@ -175,10 +175,10 @@ flowchart LR
 | 评测维度 | 核心实测结果 | 评测基准与规模 | 凭证 |
 |---|---|---|---|
 | 📚 **端到端 RAG v3** | 忠实度 **100% (`69/69`)** · 引用准确 **98.5% (`67/68`)** · 超纲拒答 **100% (`10/10`)** · 全流程零瑕疵 **29/30** | `Qwen3-4B` 检索/精排 + `DeepSeek-V3.2` 生成 / `Qwen2.5-72B` 异构裁判（30 题分层盲测） | [报告](docs/benchmarks/rag-v3-e2e-generation-eval-20261215.md) |
-| 🧠 **多跳长记忆（零 Neo4j）** | **LongMemEval-S** QA **81.0%**（`AllEv@5 96.2%` / OOD 拒答 **100%**）· **LoCoMo** **72.5%** · 内域盲测 **100%** | 锁定 240 题国际公开集 + 内域盲测（常规题 0ms 触发延迟税） | [报告](docs/benchmarks/slice2c-multihop-report-20261219.md) |
+| 🧠 **多跳长记忆（零 Neo4j）** | Flagship QA：**LongMemEval-S** **81.0%**（`AllEv@5 96.2%` / OOD 拒答 **100%**）· **LoCoMo** **72.5%** · 内域盲测 **100%** | 锁定 240 题国际公开集 + 内域盲测（常规题 0ms 触发延迟税） | [报告](docs/benchmarks/slice2c-multihop-report-20261219.md) |
 | 🔍 **跨语言零索引取证** | Flagship **28/28 (100%)** · Economy **26/28 (92.9%)** · 磁盘行号核验 **100%** · 反事实陷阱全拦 | Python / TS / Go / Rust 28 个真实仓库任务（含 `hashicorp/raft`、`mini-redis`） | [报告](docs/benchmarks/edge-crosslang-a5-20261219.md) |
 | 🤖 **通用 Agent 完成率** | 任务完成率 **41.7% → 96.0% (`72/75`)** · 越权写入 **`1 → 0`** · 工具 Schema 瘦身 **60%** | `deepseek-v4-flash` 真实调用（75 条跨场景用例） | [凭证](docs/benchmarks/generality-wave5-20261211.json) |
-| ⚖️ **Judge-v2 评分校准** | 与专家一致度 **κ = 0.963** (`deepseek-chat`) / **0.949** (`qwen4-max`) · 长度注水膨胀 **0.0%** · 反事实 **4/4** | 36 题 / 108 准则 + 8 组长短对抗 + 3x 重复方差（`0.0`） | [凭证](docs/benchmarks/w4-judge-recheck-20261214.json) |
+| ⚖️ **Judge-v2 评分校准** | 与专家一致度 **κ = 0.963** (`deepseek-chat`) / **0.949** (`qwen4-max`) · 长度注水膨胀 **0.0%** · 反事实 **4/4** | 36 题 / 108 准则 + 8 组长短对抗 + 3x 重复方差（`0.0`） | [V4](docs/benchmarks/judge-meta-eval-20261201.json) · [W4](docs/benchmarks/w4-judge-recheck-20261214.json) |
 | ⚡ **成本、轻量与自愈** | Prefix Cache 命中 **94.9%**（热轮省 **~50%**）· 2C2G 容器稳态 **144.5–148.8 MiB** · RSI 自动回滚 **5/5** | `qwen4-max` / `deepseek-v4-flash` + 2C2G Docker 压测 + 隔离 PG 演练 | [汇总](docs/benchmarks/latest-summary.md) |
 
 <details>
@@ -218,7 +218,7 @@ python server/scripts/run_public_benchmarks.py
 |---|---|
 | 🚀 60 秒部署、CLI 配对与 Windows 本地源码直跑 | [`docs/getting-started.md`](docs/getting-started.md) · [`docs/getting-started-windows.md`](docs/getting-started-windows.md) |
 | 🏗️ 完整系统架构（四层 DAG、Agent Harness、记忆与存储） | [`ARCHITECTURE.md`](ARCHITECTURE.md) |
-| 📐 架构决策记录（ADR `0001`–`0022`） | [`docs/adr/README.md`](docs/adr/README.md) |
+| 📐 架构决策记录（ADR `0001`–`0025`） | [`docs/adr/README.md`](docs/adr/README.md) |
 | 📊 公开基准评测报告与复现脚本 | [`docs/benchmarks/latest-summary.md`](docs/benchmarks/latest-summary.md) · [`run_public_benchmarks.py`](server/scripts/run_public_benchmarks.py) |
 | 🔌 将备战档案接入 Claude Code / Cursor（MCP） | [`docs/mcp/claude-code-setup.md`](docs/mcp/claude-code-setup.md) |
 | 📦 声明式行业能力包结构参考 | [`packs/CONTRIBUTING_PACK.md`](packs/CONTRIBUTING_PACK.md) |
