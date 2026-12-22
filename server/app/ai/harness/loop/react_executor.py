@@ -2,11 +2,12 @@
 from __future__ import annotations
 
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 from app.ai.harness.context import messages_tokens as default_messages_tokens
-from app.ai.harness.loop.process_timeline import ProcessTimelineCollector
+from app.ai.harness.loop.process_timeline import ProcessTimelineCollector, use_timeline_progress_hook
 from app.ai.harness.loop.react import run_bounded_react_loop
 from app.ai.harness.loop.react_helpers import BoundedReActBudget
 from app.ai.harness.loop.stream_runner import (
@@ -201,7 +202,10 @@ async def execute_react_turn(
             "process_timeline": live_timeline.snapshot(),
         })
 
+    active_round = [1]
+
     def _publish_tool_start(round_no: int, tc_id: str, tool_name: str, raw_args: Any) -> None:
+        active_round[0] = max(1, int(round_no or 1))
         live_timeline.start_tool(round_no, tc_id, tool_name, raw_args)
         _push_timeline_snapshot()
 
@@ -213,13 +217,37 @@ async def execute_react_turn(
         live_timeline.finish_tool(step_rec)
         _push_timeline_snapshot()
 
-    react_outcome = await run_bounded_react_loop(
-        initial_result=result, base_messages=messages, tools=call_tools, llm_caller=_react_llm_caller,
-        session_factory=ports.build_tool_session_factory(), ctx=tool_ctx, sources=sources,
-        allow_visual_tools=not text_only_request, budget=effective_react_budget, wall_deadline=deadline,
-        cancel_check=turn_cancel_check, on_step=_publish_tool_step, on_tool_start=_publish_tool_start,
-        trajectory_capture=trajectory_capture,
-    )
+    def _handle_sub_progress(event: Mapping[str, Any]) -> None:
+        kind = str(event.get("kind") or "")
+        rno = int(event.get("round") or active_round[0] or 1)
+        if kind == "tool_start":
+            live_timeline.start_tool(rno, str(event.get("tc_id") or ""), str(event.get("tool") or "tool"), event.get("args"))
+            _push_timeline_snapshot()
+        elif kind == "tool_done" and event.get("step") is not None:
+            step_obj = event["step"]
+            tc_override = str(event.get("tc_id") or "")
+            if tc_override and getattr(step_obj, "tool_call_id", "") != tc_override:
+                try:
+                    step_obj = replace(step_obj, tool_call_id=tc_override, round_no=rno)
+                except Exception:
+                    pass
+            live_timeline.finish_tool(step_obj)
+            _push_timeline_snapshot()
+        elif kind == "progress_note":
+            detail = str(event.get("detail") or "").strip()
+            raw_key = event.get("key")
+            key_str = str(raw_key).strip() if isinstance(raw_key, str) and raw_key.strip() else None
+            if detail and live_timeline.record_progress_note(rno, detail, key=key_str) is not None:
+                _push_timeline_snapshot()
+
+    with use_timeline_progress_hook(_handle_sub_progress):
+        react_outcome = await run_bounded_react_loop(
+            initial_result=result, base_messages=messages, tools=call_tools, llm_caller=_react_llm_caller,
+            session_factory=ports.build_tool_session_factory(), ctx=tool_ctx, sources=sources,
+            allow_visual_tools=not text_only_request, budget=effective_react_budget, wall_deadline=deadline,
+            cancel_check=turn_cancel_check, on_step=_publish_tool_step, on_tool_start=_publish_tool_start,
+            trajectory_capture=trajectory_capture,
+        )
     if react_outcome.stop_reason == "cancelled":
         raise InterruptedError
     tool_blocks = [] if text_only_request else react_outcome.visual_blocks

@@ -28,12 +28,7 @@ _READ_ONLY_REPEAT_CAPPED_TOOLS = frozenset({
     "code_search_text", "search_bank", "get_user_memory", "search_code", "read_file_lines",
 })
 
-PER_TOOL_OUTPUT_BUDGET = ToolOutputBudget(
-    max_chars=8_000,
-    max_lines=220,
-    head_lines=160,
-    tail_lines=45,
-)
+PER_TOOL_OUTPUT_BUDGET = ToolOutputBudget(max_chars=8_000, max_lines=220, head_lines=160, tail_lines=45)
 
 
 @dataclass(frozen=True)
@@ -96,6 +91,7 @@ class BoundedReActOutcome:
     evidence_sources: list[dict[str, Any]] = field(default_factory=list)
     messages_history: list[dict[str, Any]] = field(default_factory=list)
     non_visual_tool_calls_executed: int = 0
+    budget_tokens_used: int = 0
 
 
 LLMCaller = Callable[
@@ -332,21 +328,37 @@ async def execute_single_agent_tool(
 
 
 def _estimate_turn_tokens(
-    res: LLMCallResult,
-    msgs: Sequence[Mapping[str, Any]],
-    tools: Sequence[Mapping[str, Any]] | None,
+    res: LLMCallResult, msgs: Sequence[Mapping[str, Any]], tools: Sequence[Mapping[str, Any]] | None,
 ) -> int:
     usage = res.usage or {}
     tot = int(usage.get("total_tokens") or 0)
     if tot > 0:
         return tot
-    pt = int(usage.get("prompt_tokens") or 0)
-    ct = int(usage.get("completion_tokens") or 0)
+    pt, ct = int(usage.get("prompt_tokens") or 0), int(usage.get("completion_tokens") or 0)
     if pt + ct > 0:
         return pt + ct
     est_in = DEFAULT_TOKEN_COUNTER.count_messages(list(msgs), tools=tools).tokens
     est_out = max(1, len(res.content or "") // 4) + sum(len(tc.arguments or "") // 4 for tc in (res.tool_calls or ()))
     return est_in + est_out
+
+
+def _estimate_round_budget_tokens(
+    res: LLMCallResult, msgs: Sequence[Mapping[str, Any]], tools: Sequence[Mapping[str, Any]] | None, *, base_prompt_tokens: int = 0,
+) -> tuple[int, int, int]:
+    """Return `(raw_turn_tokens, incremental_budget_tokens, prompt_tokens)` without double-counting cached prefixes."""
+    raw, usage = _estimate_turn_tokens(res, msgs, tools), (res.usage or {})
+    pt, ct, tot = int(usage.get("prompt_tokens") or 0), int(usage.get("completion_tokens") or 0), int(usage.get("total_tokens") or 0)
+    if pt <= 0 and ct <= 0 and tot > 0:
+        return raw, raw, base_prompt_tokens
+    if pt <= 0:
+        pt = DEFAULT_TOKEN_COUNTER.count_messages(list(msgs), tools=tools).tokens
+        ct = ct if ct > 0 else max(0, raw - pt)
+    elif ct <= 0 and tot > pt:
+        ct = tot - pt
+    cached = max(int(usage.get("cached_tokens") or 0), int((res.meta or {}).get("cached_tokens") or 0))
+    cache_explicit = ("cached_tokens" in usage) or bool((res.meta or {}).get("cache_reported")) or (cached > 0)
+    overlap = min(pt, max(0, cached)) if cache_explicit else min(pt, max(0, base_prompt_tokens))
+    return raw, max(0, pt - overlap) + max(0, ct), pt
 
 
 def _normalize_visual_title(title: Any) -> str:

@@ -130,8 +130,10 @@ async def execute_local_llm_rpc(
     }
 
     content_parts: list[str] = []
+    reasoning_parts: list[str] = []
     tool_calls_acc: dict[int, dict[str, Any]] = {}
     usage_out: dict[str, Any] | None = None
+    finish_reason: str | None = None
 
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(timeout, connect=20.0)) as client:
@@ -149,7 +151,16 @@ async def execute_local_llm_rpc(
                 content = str((msg or {}).get("content") or "")
                 tcs = (msg or {}).get("tool_calls") or []
                 usage_out = data.get("usage") if isinstance(data, Mapping) else None
-                return {"content": content, "tool_calls": tcs, "usage": usage_out}
+                raw_fr = choice.get("finish_reason") if isinstance(choice, Mapping) else None
+                resolved_fr = str(raw_fr).strip() if isinstance(raw_fr, str) and raw_fr.strip() else ("tool_calls" if tcs else "stop")
+                raw_rc = (msg or {}).get("reasoning_content") or (msg or {}).get("reasoning")
+                return {
+                    "content": content,
+                    "tool_calls": tcs,
+                    "usage": usage_out,
+                    "finish_reason": resolved_fr,
+                    **({"reasoning_content": raw_rc} if isinstance(raw_rc, str) and raw_rc else {}),
+                }
 
             async with client.stream("POST", url, headers=headers, json=wire_payload) as resp:
                 if resp.status_code >= 400:
@@ -177,6 +188,9 @@ async def execute_local_llm_rpc(
                     choices = evt.get("choices") or []
                     if not choices or not isinstance(choices[0], Mapping):
                         continue
+                    raw_fr = choices[0].get("finish_reason")
+                    if isinstance(raw_fr, str) and raw_fr.strip():
+                        finish_reason = raw_fr.strip()
                     delta = choices[0].get("delta") or {}
                     if not isinstance(delta, Mapping):
                         continue
@@ -184,6 +198,8 @@ async def execute_local_llm_rpc(
                     r_text = delta.get("reasoning_content") or delta.get("reasoning")
                     if isinstance(c_text, str) and c_text:
                         content_parts.append(c_text)
+                    if isinstance(r_text, str) and r_text:
+                        reasoning_parts.append(r_text)
                     if (isinstance(c_text, str) and c_text) or (isinstance(r_text, str) and r_text):
                         await send_stream_delta(
                             {
@@ -213,7 +229,15 @@ async def execute_local_llm_rpc(
         return {"_rpc_error": True, "error_code": "LOCAL_LLM_ERROR", "message": f"本机调用模型失败：{type(exc).__name__}: {str(exc)[:220]}"}
 
     tcs_out = [tool_calls_acc[i] for i in sorted(tool_calls_acc)]
-    return {"content": "".join(content_parts), "tool_calls": tcs_out, "usage": usage_out}
+    resolved_fr = finish_reason or ("tool_calls" if tcs_out else "stop")
+    rc_out = "".join(reasoning_parts)
+    return {
+        "content": "".join(content_parts),
+        "tool_calls": tcs_out,
+        "usage": usage_out,
+        "finish_reason": resolved_fr,
+        **({"reasoning_content": rc_out} if rc_out else {}),
+    }
 
 
 __all__ = ["execute_local_llm_rpc", "list_local_model_descriptors"]

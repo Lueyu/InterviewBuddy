@@ -136,13 +136,13 @@ async def execute_transport_call(
             if edge_res.get("ok"):
                 ok = True
                 content_out = edge_res.get("content") or ""
+                if edge_res.get("first_reasoning_ms") is not None:
+                    call_meta["first_reasoning_ms"] = int(edge_res["first_reasoning_ms"])
                 if edge_res.get("first_content_ms") is not None:
                     call_meta["first_content_ms"] = int(edge_res["first_content_ms"])
                     call_meta["response_headers_ms"] = int(edge_res["first_content_ms"])
                 elif edge_res.get("elapsed_ms") is not None:
                     call_meta["response_headers_ms"] = int(edge_res["elapsed_ms"])
-                if edge_res.get("finish_reason"):
-                    call_meta["finish_reason"] = str(edge_res["finish_reason"])[:32]
                 raw_tcs = edge_res.get("tool_calls") or []
                 if isinstance(raw_tcs, list) and raw_tcs:
                     tool_calls_out = tuple(
@@ -154,6 +154,11 @@ async def execute_transport_call(
                         for idx, tc in enumerate(raw_tcs)
                         if isinstance(tc, Mapping)
                     )
+                edge_finish = edge_res.get("finish_reason") or ("tool_calls" if tool_calls_out else "stop")
+                call_meta["finish_reason"] = str(edge_finish)[:32]
+                edge_rc = edge_res.get("reasoning_content")
+                if isinstance(edge_rc, str) and edge_rc and tool_calls_out:
+                    call_meta["_transient_reasoning_content"] = edge_rc
                 raw_usage = edge_res.get("usage")
                 if isinstance(raw_usage, Mapping):
                     b_usage, s_usage, parsed_cache = extract_usage_metrics(raw_usage)
@@ -222,7 +227,7 @@ async def execute_transport_call(
                 if call_meta.get("finish_reason") == "tool_calls" and not tool_calls_out:
                     raise ValueError("finish_reason=tool_calls without tool_calls")
                 stream_rc = stream_result.get("reasoning_content")
-                if isinstance(stream_rc, str) and stream_rc and call_meta.get("finish_reason") == "tool_calls":
+                if isinstance(stream_rc, str) and stream_rc and (tool_calls_out or call_meta.get("finish_reason") == "tool_calls"):
                     call_meta["_transient_reasoning_content"] = stream_rc
                 ok = True
             finally:
@@ -276,8 +281,8 @@ async def execute_transport_call(
                         tool_calls_out = _parse_response_tool_calls(raw_msg_tools)
                 if finish == "tool_calls" and not tool_calls_out:
                     raise ValueError("finish_reason=tool_calls without tool_calls")
-                msg_rc = message_obj.get("reasoning_content")
-                if isinstance(msg_rc, str) and msg_rc and finish == "tool_calls":
+                msg_rc = message_obj.get("reasoning_content") or message_obj.get("reasoning")
+                if isinstance(msg_rc, str) and msg_rc and (tool_calls_out or finish == "tool_calls"):
                     call_meta["_transient_reasoning_content"] = msg_rc
                 content = message_obj.get("content")
                 if isinstance(content, str):
