@@ -9,12 +9,14 @@ import json
 import re
 import time
 from typing import TYPE_CHECKING, Any, Literal
+from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.ai.harness.context.token_counter import DEFAULT_TOKEN_COUNTER
+from app.ai.harness.loop.process_timeline import emit_timeline_progress
 from app.ai.harness.subagents.tree_budget import (
     SubagentBudgetError, TreeBudget, allocate_child_budget,
     deduct_from_parent, get_active_tree_budget, use_tree_budget,
@@ -349,10 +351,26 @@ async def run_project_deep_dive_subagent(
                 web_search_enabled=False,
             )
             subagent_tools = _subagent_tools()
-            active_caller = (
+            base_caller = (
                 llm_caller or get_active_subagent_llm_caller()
                 or _default_llm_caller_for_ctx(sub_ctx, child_budget.wall_deadline)
             )
+            sub_run_id = uuid4().hex[:6]
+            sub_call_seq = [0]
+
+            async def active_caller(msgs, tools, tool_choice, round_no):
+                res = await base_caller(msgs, tools, tool_choice, round_no)
+                sub_call_seq[0] += 1
+                rc = getattr(res, "reasoning_content", None) or (
+                    res.meta.get("_transient_reasoning_content") if isinstance(getattr(res, "meta", None), Mapping) else None
+                )
+                if isinstance(rc, str) and rc.strip():
+                    emit_timeline_progress({
+                        "kind": "progress_note",
+                        "key": f"sub:{sub_run_id}:t{sub_call_seq[0]}",
+                        "detail": rc.strip(),
+                    })
+                return res
             hint_part = f"\nEntry hint: {entry_hint.strip()}" if entry_hint and entry_hint.strip() else ""
             pid_part = f"\nTarget project_id: {effective_pid}" if effective_pid is not None else ""
             private_messages: list[dict[str, Any]] = [
@@ -375,8 +393,21 @@ async def run_project_deep_dive_subagent(
                     )
                     child_budget.used_rounds = 1
 
+                    def _track_child_start(round_no: int, tc_id: str, tc_name: str, tc_args: Any) -> None:
+                        emit_timeline_progress({
+                            "kind": "tool_start",
+                            "tc_id": f"sub:{sub_run_id}:r{round_no}:{tc_id or 'anon'}",
+                            "tool": tc_name,
+                            "args": tc_args,
+                        })
+
                     def _track_child_step(_step: Any) -> None:
                         child_budget.used_tool_calls = min(child_budget.max_tool_calls, child_budget.used_tool_calls + 1)
+                        emit_timeline_progress({
+                            "kind": "tool_done",
+                            "tc_id": f"sub:{sub_run_id}:r{getattr(_step, 'round_no', 1)}:{getattr(_step, 'tool_call_id', '') or 'anon'}",
+                            "step": _step,
+                        })
 
                     react_budget = BoundedReActBudget(
                         max_rounds=child_budget.max_rounds, max_tool_calls=child_budget.max_tool_calls,
@@ -387,9 +418,9 @@ async def run_project_deep_dive_subagent(
                         llm_caller=active_caller, session_factory=session_factory, ctx=sub_ctx,
                         allow_visual_tools=False, include_proposal_tools=False,
                         budget=react_budget, wall_deadline=child_budget.wall_deadline,
-                        on_step=_track_child_step,
+                        on_step=_track_child_step, on_tool_start=_track_child_start,
                     )
-                    child_budget.used_tokens = min(child_budget.max_tokens, int(outcome.total_tokens_used))
+                    child_budget.used_tokens = min(child_budget.max_tokens, int(outcome.budget_tokens_used or outcome.total_tokens_used))
                     child_budget.used_rounds = int(outcome.rounds_used)
                     child_budget.used_tool_calls = int(outcome.non_visual_tool_calls_executed)
                     final_text = outcome.final_text

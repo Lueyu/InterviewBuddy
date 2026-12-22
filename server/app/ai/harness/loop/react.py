@@ -36,7 +36,7 @@ from app.ai.harness.loop.react_helpers import (
     _BUDGET_EXHAUSTED_GUIDANCE, _VISUAL_FOLLOWUP_GUIDANCE,
     DEFAULT_REACT_BUDGET, PER_TOOL_OUTPUT_BUDGET, BoundedReActBudget, BoundedReActOutcome,
     LLMCaller, ReActStepRecord, _append_synthetic_observation, _canonical_tool_signature,
-    _estimate_turn_tokens, _extract_allowed_tool_names, _extract_visual_dedup_key,
+    _estimate_round_budget_tokens, _extract_allowed_tool_names, _extract_visual_dedup_key,
     _normalize_visual_title, _sanitize_tool_call_wire,
     _strip_transient_reasoning, execute_single_agent_tool, execute_visual_render_call,
 )
@@ -111,7 +111,7 @@ async def run_bounded_react_loop(
     tool_calls_executed = 0
     non_visual_tool_calls_executed = 0
     visual_followup_retries = 0
-    total_tokens = _estimate_turn_tokens(initial_result, working_messages, tools)
+    total_tokens, budget_tokens, base_prompt_tokens = _estimate_round_budget_tokens(initial_result, working_messages, tools)
     steps: list[ReActStepRecord] = []
     visual_blocks: list[dict[str, Any]] = []
     visual_warnings: list[str] = []
@@ -175,12 +175,13 @@ async def run_bounded_react_loop(
                 seen_tool_signatures=seen_tool_signatures,
                 non_visual_tool_calls_executed=non_visual_tool_calls_executed,
                 tool_name_counts=tool_name_counts, readonly_violation_seen=readonly_violation_seen,
-                denied_sources=denied_sources, total_tokens=total_tokens,
+                denied_sources=denied_sources, total_tokens=budget_tokens,
                 on_tool_start=on_tool_start, on_step=on_step,
             )
             tool_calls_executed += p_res["tool_calls_delta"]
             non_visual_tool_calls_executed += p_res["non_visual_delta"]
             total_tokens += p_res["tokens_delta"]
+            budget_tokens += p_res["tokens_delta"]
             round_new_info_count += p_res["round_new_info_count"]
             budget_hit_mid_round = budget_hit_mid_round or p_res["budget_hit_mid_round"]
             round_repeat_cap_hit = round_repeat_cap_hit or p_res["round_repeat_cap_hit"]
@@ -318,7 +319,7 @@ async def run_bounded_react_loop(
             if existing_tb is None:
                 active_tb = TreeBudget(
                     max_tokens=budget.max_total_tokens,
-                    used_tokens=total_tokens,
+                    used_tokens=budget_tokens,
                     max_rounds=budget.max_rounds,
                     used_rounds=rounds_used,
                     max_tool_calls=budget.max_tool_calls,
@@ -355,7 +356,9 @@ async def run_bounded_react_loop(
             if wall_expired:
                 abort_reason = "wall_time_exhausted"
                 stop_reason = "wall_time_exhausted"
-            total_tokens += max(0, int(active_tb.used_tokens) - tokens_before)
+            sub_tokens_delta = max(0, int(active_tb.used_tokens) - tokens_before)
+            total_tokens += sub_tokens_delta
+            budget_tokens += sub_tokens_delta
             non_visual_tool_calls_executed += max(0, int(active_tb.used_tool_calls) - calls_before)
             content = wire_msg.get("content")
             if (
@@ -430,7 +433,7 @@ async def run_bounded_react_loop(
         elif budget_hit_mid_round or non_visual_tool_calls_executed >= budget.max_tool_calls:
             stop_reason = "tool_budget_exhausted"
             hard_budget_stop = True
-        elif total_tokens >= budget.max_total_tokens:
+        elif budget_tokens >= budget.max_total_tokens:
             stop_reason = "token_budget_exhausted"
             hard_budget_stop = True
         elif round_new_info_count == 0 and not round_recoverable_visual_retry:
@@ -467,7 +470,11 @@ async def run_bounded_react_loop(
                 tool_choice=next_tool_choice,
                 result=next_result,
             )
-        total_tokens += _estimate_turn_tokens(next_result, masked_for_llm, tools)
+        round_raw_tok, round_budget_tok, _ = _estimate_round_budget_tokens(
+            next_result, masked_for_llm, tools, base_prompt_tokens=base_prompt_tokens,
+        )
+        total_tokens += round_raw_tok
+        budget_tokens += round_budget_tok
         current_result = next_result
 
         if not current_result.ok:
@@ -480,15 +487,19 @@ async def run_bounded_react_loop(
                 break
             if round_recoverable_visual_retry:
                 continue
-            has_non_duplicate = any(
-                (
-                    _extract_visual_dedup_key(tc.name, tc.arguments) not in seen_visual_keys
-                    if tc.name.startswith("render_")
-                    else _canonical_tool_signature(tc.name, tc.arguments) not in seen_tool_signatures
-                )
+            has_new_non_visual = any(
+                not tc.name.startswith("render_")
+                and _canonical_tool_signature(tc.name, tc.arguments) not in seen_tool_signatures
                 for tc in current_result.tool_calls
             )
-            if not has_non_duplicate or visual_followup_retries >= budget.max_visual_followup_retries:
+            if has_new_non_visual:
+                continue
+            has_new_visual = any(
+                tc.name.startswith("render_")
+                and _extract_visual_dedup_key(tc.name, tc.arguments) not in seen_visual_keys
+                for tc in current_result.tool_calls
+            )
+            if not has_new_visual or visual_followup_retries >= budget.max_visual_followup_retries:
                 break
             visual_followup_retries += 1
 
@@ -533,4 +544,5 @@ async def run_bounded_react_loop(
         evidence_sources=evidence_sources,
         messages_history=_strip_transient_reasoning(masker.mask_messages(working_messages)),
         non_visual_tool_calls_executed=non_visual_tool_calls_executed,
+        budget_tokens_used=budget_tokens,
     )

@@ -9,6 +9,7 @@ import time
 from typing import Any
 from uuid import uuid4
 
+from app.domains.devices.task_kinds import scrub_payload_secrets
 from app.domains.devices.ws_protocol import EdgeWsConnection, PendingRpc, offline_error
 from app.platform.runtime.edge_llm_bridge import register_edge_llm_provider
 
@@ -127,10 +128,12 @@ async def dispatch_edge_llm_via_hub(
     )
 
     first_content_ms: int | None = None
+    first_reasoning_ms: int | None = None
+    streamed_reasoning: list[str] = []
     started = time.perf_counter()
 
     async def _drain_deltas() -> None:
-        nonlocal first_content_ms
+        nonlocal first_content_ms, first_reasoning_ms
         while True:
             item = await delta_queue.get()
             if item is None:
@@ -144,10 +147,14 @@ async def dispatch_edge_llm_via_hub(
                     res = on_content(content_chunk)
                     if inspect.isawaitable(res):
                         await res
-            if isinstance(reasoning_chunk, str) and reasoning_chunk and on_reasoning is not None:
-                res = on_reasoning(reasoning_chunk)
-                if inspect.isawaitable(res):
-                    await res
+            if isinstance(reasoning_chunk, str) and reasoning_chunk:
+                if first_reasoning_ms is None:
+                    first_reasoning_ms = max(1, int((time.perf_counter() - started) * 1000))
+                streamed_reasoning.append(reasoning_chunk)
+                if on_reasoning is not None:
+                    res = on_reasoning(reasoning_chunk)
+                    if inspect.isawaitable(res):
+                        await res
 
     drain_task = asyncio.create_task(_drain_deltas())
     rpc_params = {
@@ -232,12 +239,21 @@ async def dispatch_edge_llm_via_hub(
             "elapsed_ms": elapsed_ms,
         }
     res = outcome.get("result") if isinstance(outcome.get("result"), dict) else {}
+    raw_tcs = res.get("tool_calls") or []
+    raw_rc = res.get("reasoning_content")
+    reasoning_content = (
+        raw_rc
+        if isinstance(raw_rc, str) and raw_rc
+        else (scrub_payload_secrets("".join(streamed_reasoning)) if streamed_reasoning else None)
+    )
     return {
         "ok": True,
         "content": str(res.get("content") or ""),
-        "tool_calls": res.get("tool_calls") or [],
+        "tool_calls": raw_tcs,
         "usage": res.get("usage"),
-        "finish_reason": res.get("finish_reason") or "stop",
+        "finish_reason": res.get("finish_reason") or ("tool_calls" if raw_tcs else "stop"),
+        **({"reasoning_content": reasoning_content} if reasoning_content else {}),
+        **({"first_reasoning_ms": first_reasoning_ms} if first_reasoning_ms is not None else {}),
         "first_content_ms": first_content_ms if first_content_ms is not None else elapsed_ms,
         "elapsed_ms": elapsed_ms,
     }

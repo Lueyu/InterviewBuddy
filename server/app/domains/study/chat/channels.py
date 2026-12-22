@@ -208,6 +208,7 @@ async def publish(message_id, attempt, **values):
     } or (isinstance(stage, str) and stage.startswith("parsing_"))
     if "error" in values and isinstance(values["error"], str):
         values["error"] = _truncate_message_error(values["error"])
+    raw_coach = values.get("coach") if isinstance(values.get("coach"), dict) else None
     if terminal and "coach" in values:
         values["coach"] = func.jsonb_set(
             literal(values["coach"], type_=JSONB),
@@ -228,12 +229,11 @@ async def publish(message_id, attempt, **values):
         await session.commit()
     if row is not None:
         live_payload = {**row._mapping, "stage": stage or row.status, "reasoning": None}
-        coach_val = values.get("coach")
-        if isinstance(coach_val, dict):
-            if coach_val.get("process_timeline"):
-                live_payload["process_timeline"] = coach_val["process_timeline"]
-            if coach_val.get("process_meta"):
-                live_payload["process_meta"] = coach_val["process_meta"]
+        if isinstance(raw_coach, dict):
+            if raw_coach.get("process_timeline"):
+                live_payload["process_timeline"] = raw_coach["process_timeline"]
+            if raw_coach.get("process_meta"):
+                live_payload["process_meta"] = raw_coach["process_meta"]
         _publish_live(message_id, live_payload)
     return saved
 

@@ -9,7 +9,9 @@ from __future__ import annotations
 import json
 import re
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import Any
 
 from app.platform.security.chat_secret_guard import scrub_chat_secrets
@@ -75,6 +77,29 @@ _WORKFLOW_ZH: dict[str, str] = {
 
 _INTERNAL_ID_RE = re.compile(r"\b(?:card|mem|doc|chunk|src)_[0-9a-f]{8,}\b", re.I)
 _WHITESPACE_RE = re.compile(r"\s+")
+_ACTIVE_TIMELINE_PROGRESS_HOOK: ContextVar[Callable[[Mapping[str, Any]], None] | None] = ContextVar("cp_active_timeline_progress_hook", default=None)
+
+
+@contextmanager
+def use_timeline_progress_hook(hook: Callable[[Mapping[str, Any]], None]) -> Iterator[None]:
+    token = _ACTIVE_TIMELINE_PROGRESS_HOOK.set(hook)
+    try:
+        yield
+    finally:
+        _ACTIVE_TIMELINE_PROGRESS_HOOK.reset(token)
+
+
+def get_active_timeline_progress_hook() -> Callable[[Mapping[str, Any]], None] | None:
+    return _ACTIVE_TIMELINE_PROGRESS_HOOK.get()
+
+
+def emit_timeline_progress(event: Mapping[str, Any]) -> None:
+    hook = _ACTIVE_TIMELINE_PROGRESS_HOOK.get()
+    if hook is not None:
+        try:
+            hook(event)
+        except Exception:
+            pass
 
 
 def tool_display_titles(tool_name: str) -> tuple[str, str]:
@@ -371,6 +396,26 @@ class ProcessTimelineCollector:
         self._by_id[item_id] = entry
         self._items.append(entry)
 
+    def record_progress_note(self, round_no: int, text: str, *, key: str | None = None) -> dict[str, Any] | None:
+        """Append or update a scrubbed subagent/edge progress note without duplicating consecutive notes."""
+        cleaned = _clean_line(text, 320)
+        if not cleaned:
+            return None
+        item_id = f"subprog:{key}" if key else f"subprog:{round_no}:{len(self._items)}"
+        if item_id in self._by_id:
+            if self._by_id[item_id].get("text") == cleaned:
+                return None
+            self._by_id[item_id]["text"] = cleaned
+            return self._by_id[item_id]
+        if len(self._items) >= MAX_TIMELINE_ITEMS:
+            return None
+        if self._items and self._items[-1].get("kind") == "thought" and self._items[-1].get("text") == cleaned:
+            return None
+        entry = {"id": item_id, "kind": "thought", "round": int(round_no), "status": "done", "text": cleaned, "elapsed_ms": 0}
+        self._by_id[item_id] = entry
+        self._items.append(entry)
+        return entry
+
     def start_tool(self, round_no: int, tc_id: str, tool_name: str, raw_args: Any) -> dict[str, Any]:
         item_id = f"tool:{tc_id or f'{round_no}:{len(self._items)}'}"
         zh_title, en_title = tool_display_titles(tool_name)
@@ -494,10 +539,7 @@ class ProcessTimelineCollector:
 
 
 __all__ = [
-    "MAX_TIMELINE_BYTES",
-    "ProcessTimelineCollector",
-    "TOOL_DISPLAY_META",
-    "summarize_tool_args",
-    "summarize_tool_result",
-    "tool_display_titles",
+    "MAX_TIMELINE_BYTES", "ProcessTimelineCollector", "TOOL_DISPLAY_META",
+    "emit_timeline_progress", "get_active_timeline_progress_hook",
+    "summarize_tool_args", "summarize_tool_result", "tool_display_titles", "use_timeline_progress_hook",
 ]
