@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.ai.harness.context.masking import ToolOutputBudget, bound_tool_output
 from app.ai.harness.context.token_counter import DEFAULT_TOKEN_COUNTER
 from app.ai.harness.context.untrusted_envelope import source_json
+from app.ai.harness.loop.evidence_sync import extract_tool_evidence_sources
 from app.ai.harness.loop.process_timeline import summarize_tool_args, summarize_tool_result
 from app.ai.harness.loop.trajectory import build_tool_observation_entry
 from app.ai.harness.tools import AgentToolContext, AgentToolSpec, validate_tool_arguments
@@ -21,25 +22,11 @@ from app.ai.harness.tools.generic.errors import source_read_error
 from app.ai.llm.adapter.types import LLMCallResult
 from app.platform.security.chat_secret_guard import redact_telemetry_text, scrub_chat_secrets
 
-_READ_ONLY_REPEAT_CAPPED_TOOLS = frozenset(
-    {
-        "describe_capabilities",
-        "get_settings",
-        "query_resources",
-        "get_resource",
-        "load_skill",
-        "search_knowledge",
-        "web_search",
-        "code_list_tree",
-        "code_read_skeletons",
-        "code_read_slices",
-        "code_search_text",
-        "search_bank",
-        "get_user_memory",
-        "search_code",
-        "read_file_lines",
-    }
-)
+_READ_ONLY_REPEAT_CAPPED_TOOLS = frozenset({
+    "describe_capabilities", "get_settings", "query_resources", "get_resource", "load_skill",
+    "search_knowledge", "web_search", "code_list_tree", "code_read_skeletons", "code_read_slices",
+    "code_search_text", "search_bank", "get_user_memory", "search_code", "read_file_lines",
+})
 
 PER_TOOL_OUTPUT_BUDGET = ToolOutputBudget(
     max_chars=8_000,
@@ -87,6 +74,7 @@ class ReActStepRecord:
     config_cards: list[dict[str, Any]] = field(default_factory=list)
     client_effects: list[dict[str, Any]] = field(default_factory=list)
     visual_blocks: list[dict[str, Any]] = field(default_factory=list)
+    evidence_sources: list[dict[str, Any]] = field(default_factory=list)
 
 
 @dataclass
@@ -105,6 +93,7 @@ class BoundedReActOutcome:
     project_import: dict[str, Any] | None = None
     config_cards: list[dict[str, Any]] = field(default_factory=list)
     client_effects: list[dict[str, Any]] = field(default_factory=list)
+    evidence_sources: list[dict[str, Any]] = field(default_factory=list)
     messages_history: list[dict[str, Any]] = field(default_factory=list)
     non_visual_tool_calls_executed: int = 0
 
@@ -336,6 +325,7 @@ async def execute_single_agent_tool(
             config_cards=cfg_cards,
             client_effects=client_effects,
             visual_blocks=visual_blocks,
+            evidence_sources=extract_tool_evidence_sources(tc_name, raw_out, project_id=call_ctx.project_id),
         ),
         proposal_block,
     )

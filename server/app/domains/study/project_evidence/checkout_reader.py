@@ -88,7 +88,7 @@ def _source(kind, identifier, label, text, provenance, *, revision=None, path=No
 
 
 def _gap(project_id, key, text, revision=None):
-    return _source("scope_gap", f"P{project_id}:{key}", "Project evidence scope", text,
+    return _source("scope_gap", f"P{project_id}:{key}", "核验范围说明", text,
                    "scope_limitation", revision=revision)
 
 

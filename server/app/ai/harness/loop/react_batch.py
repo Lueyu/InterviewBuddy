@@ -339,6 +339,7 @@ def fold_parallel_round_results(
     client_effects: list[dict[str, Any]],
     visual_blocks: list[dict[str, Any]],
     on_step: Callable[[ReActStepRecord], None] | None,
+    evidence_sources: list[dict[str, Any]] | None = None,
 ) -> tuple[AgentToolContext, int, bool, dict[str, Any] | None]:
     """Fold ordered parallel execution slots back into loop accumulators."""
     from app.ai.harness.loop.budget_guard import append_unexecuted_gate_observation, sync_ctx_after_step
@@ -396,6 +397,8 @@ def fold_parallel_round_results(
             readonly_seen = True
         if step_rec.visual_blocks:
             visual_blocks.extend(step_rec.visual_blocks)
+        if evidence_sources is not None and step_rec.evidence_sources:
+            evidence_sources.extend(step_rec.evidence_sources)
     return ctx, read_chars_left, readonly_seen, imported_payload
 
 

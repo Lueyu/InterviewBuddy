@@ -323,6 +323,7 @@ async def run_turn(
 
             if result.ok and (bool(clean_initial_content.strip()) or has_tool_calls):
                 tool_blocks, proposal_blocks, tool_warnings, raw_text = [], [], [], clean_initial_content
+                sources_updated = False
                 if has_tool_calls:
                     budget_ref = [budget]
                     react_outcome, tool_blocks, proposal_blocks, tool_warnings, raw_text = await react_turn_fn(
@@ -336,6 +337,19 @@ async def run_turn(
                         **react_tl_kw,
                     )
                     budget = budget_ref[0]
+                    react_ev = getattr(react_outcome, "evidence_sources", None) if react_outcome is not None else None
+                    if react_ev:
+                        from app.ai.harness.loop.evidence_sync import (
+                            merge_react_evidence_sources,
+                            update_evidence_telemetry,
+                        )
+                        merged_sources, sources_updated = merge_react_evidence_sources(
+                            sources, react_ev, project_id=turn.get("project_id"),
+                        )
+                        if sources_updated:
+                            sources = merged_sources
+                            turn["sources"] = merged_sources
+                            update_evidence_telemetry(trace, merged_sources)
                 if tool_warnings:
                     trace["visual_tool_warnings"] = tool_warnings
                     logging.getLogger(__name__).warning("visual teaching tool validation warnings for message %s: %s", message_id, tool_warnings)
@@ -425,7 +439,8 @@ async def run_turn(
                         coach["process_timeline"] = tl_items
                         coach["process_meta"] = timeline.summary_meta()
                     trace["stop_reason"] = stop_reason.value
-                    await save("completed", status="completed", content=final_content, error=None, expires_at=None)
+                    completed_extra = {"sources": sources} if sources_updated else {}
+                    await save("completed", status="completed", content=final_content, error=None, expires_at=None, **completed_extra)
                     if has_auto_retake and hooks.record_auto_retake_fn is not None:
                         turn["auto_retake_cards_count"], _ = await hooks.record_auto_retake_fn(
                             ports.build_tool_session_factory(), session_id=turn["row"].id, message_id=message_id,

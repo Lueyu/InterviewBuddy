@@ -1,5 +1,10 @@
 """有界 ReAct 推理-行动主循环、流式运行器、显式终止契约与回合编排门面（B1 + Wave 2）。"""
 from app.ai.harness.loop.budget_guard import make_db_turn_cancel_check
+from app.ai.harness.loop.evidence_sync import (
+    extract_tool_evidence_sources,
+    merge_react_evidence_sources,
+    update_evidence_telemetry,
+)
 from app.ai.harness.loop.react import (
     DEFAULT_REACT_BUDGET,
     PER_TOOL_OUTPUT_BUDGET,
@@ -41,8 +46,10 @@ __all__ = [
     "classify_attempt_outcome",
     "execute_react_turn",
     "execute_single_agent_tool",
+    "extract_tool_evidence_sources",
     "finalize_study_trajectory",
     "make_db_turn_cancel_check",
+    "merge_react_evidence_sources",
     "persist_study_chat_trajectory_safe",
     "record_call_telemetry",
     "record_study_step0",
@@ -52,4 +59,5 @@ __all__ = [
     "salvage_truncated_stream_result",
     "should_fallback_without_tools",
     "should_retry_with_compaction",
+    "update_evidence_telemetry",
 ]

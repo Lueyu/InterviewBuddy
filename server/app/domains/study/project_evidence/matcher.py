@@ -331,7 +331,17 @@ def snapshot_excerpts(analysis, project, terms):
     return _select_sources(project.id, files, search, analysis.id)[0] if files else []
 
 
-async def collect_project_evidence(session, workspace_id, skill_ids, project_id, question):
+def _is_edge_deep_card_project(project) -> bool:
+    meta = project.meta if isinstance(getattr(project, "meta", None), dict) else {}
+    return bool(
+        meta.get("source_kind") == "edge_wss_deep_card"
+        or meta.get("fetch_mode") == "edge_wss_deep"
+        or meta.get("kind") == "local_edge"
+        or meta.get("latest_card_id")
+    )
+
+
+async def collect_project_evidence(session, workspace_id, skill_ids, project_id, question, *, online_wss: bool = False):
     """Collect scoped, revision-labeled sources and coverage gaps for a project turn."""
     if project_id is None:
         return []
@@ -360,17 +370,33 @@ async def collect_project_evidence(session, workspace_id, skill_ids, project_id,
         skills = [value for row in rows for value in row]
     search = Search.from_question(question or "", skills)
     root = await asyncio.to_thread(_checkout, workspace_id, project_id)
-    context, hints = _analysis_context(project, analysis, root is not None, search)
-
-    if root is not None:
-        records = await asyncio.to_thread(_local_sources, root, project_id, search, hints)
-    elif search:
-        records = await asyncio.to_thread(_snapshot_sources, project, analysis, search)
+    is_edge_project = _is_edge_deep_card_project(project)
+    if root is None and is_edge_project and analysis is None:
+        context, hints = [], set()
+        if online_wss:
+            records = []
+        else:
+            records = [
+                _gap(
+                    project_id,
+                    "edge-offline",
+                    "该项目为本机授权仓库（已有脱敏项目档案），但本地电脑当前离线，本次无法读取实时源码；"
+                    "请在本机终端运行 `interviewbuddy daemon start` 后重试。",
+                    _revision(getattr(project, "last_commit_sha", None)),
+                )
+            ]
     else:
-        records = [_gap(project_id, "no-search-terms", "提问缺少可用于定位源码的术语、标识符或路径。")]
-    if root is None:
-        scope = "已保存分析的固定版本"
-        records.append(_gap(project_id, "no-checkout", f"未绑定本地目录。本次检索范围为{scope}，未读取仓库最新改动。"))
+        context, hints = _analysis_context(project, analysis, root is not None, search)
+
+        if root is not None:
+            records = await asyncio.to_thread(_local_sources, root, project_id, search, hints)
+        elif search:
+            records = await asyncio.to_thread(_snapshot_sources, project, analysis, search)
+        else:
+            records = [_gap(project_id, "no-search-terms", "提问缺少可用于定位源码的术语、标识符或路径。")]
+        if root is None and not (is_edge_project and online_wss):
+            scope = "已保存分析的固定版本"
+            records.append(_gap(project_id, "no-checkout", f"未绑定本地目录。本次检索范围为{scope}，未读取仓库最新改动。"))
 
     # Group the profile so a full set of fields uses one material slot. It remains
     # a user statement even alongside source code and reports.
