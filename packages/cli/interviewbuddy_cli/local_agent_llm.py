@@ -64,11 +64,11 @@ class AgentBudgetFuse:
         return None
 
     def resolve_finalize_timeout(self) -> float:
-        """Compute path-appropriate finalization timeout (fast evidence 20-45s; deep scan up to 120s)."""
+        """Compute path-appropriate finalization timeout (fast evidence 30-50s; deep scan up to 120s)."""
         if self.finalize_timeout_seconds is not None:
             return max(5.0, float(self.finalize_timeout_seconds))
         if self.max_wall_seconds <= 90.0:
-            return min(45.0, max(20.0, self.max_wall_seconds * 0.5))
+            return min(50.0, max(30.0, round(self.max_wall_seconds * 0.85, 1)))
         return 120.0
 
     def record_read_range(self, path: str, start_line: int, end_line: int) -> None:

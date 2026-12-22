@@ -70,8 +70,9 @@ async def _gather_sources(session, turn, timeout, save):
 
     async def _fetch_project():
         async with _readonly_gather_session(session, force_independent=use_parallel) as sub:
+            edge_kwargs = {"online_wss": True} if turn.get("online_wss") else {}
             return await asyncio.wait_for(
-                collect_project_evidence(sub, row.workspace_id, skill_ids, project_id, subject),
+                collect_project_evidence(sub, row.workspace_id, skill_ids, project_id, subject, **edge_kwargs),
                 timeout=min(PROJECT_EVIDENCE_TIMEOUT_SECONDS, timeout),
             )
 

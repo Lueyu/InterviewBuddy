@@ -366,9 +366,9 @@ def test_compute_incremental_scope_rejects_git_flag_injection(tmp_path: Path):
 
 
 def test_path_aware_finalize_timeout_and_subagent_budget_reserve():
-    # Fast live evidence path keeps 30s combined finalize+repair (60s + 15s turn + 30s = 105s < 135s WSS RPC < 165s workflow)
+    # Fast live evidence path gets 50s combined finalize+repair (60s + 15s turn + 50s = 125s < 135s WSS RPC < 165s workflow)
     ev_fuse = AgentBudgetFuse(max_wall_seconds=60.0, max_total_tokens=60_000)
-    assert ev_fuse.resolve_finalize_timeout() == 30.0
+    assert ev_fuse.resolve_finalize_timeout() == 50.0
 
     # Deep scan path gets full 120s finalize (never strangled to 20s!)
     deep_fuse = AgentBudgetFuse(max_wall_seconds=900.0, max_total_tokens=900_000)
