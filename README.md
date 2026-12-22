@@ -198,15 +198,15 @@ python server/scripts/run_public_benchmarks.py
 <details>
 <summary>📋 当前产品能力边界与只读 MCP 说明（单一真值表）</summary>
 
-全部运行时门禁与前端入口共用 [`server/app/platform/runtime/product_boundary.py`](server/app/platform/runtime/product_boundary.py)：
+全部运行时门禁与前端入口共用 [`server/app/platform/runtime/product_boundary.py`](server/app/platform/runtime/product_boundary.py)（状态枚举：`active_new` / `historical_readonly` / `manual_only` / `frozen`）：
 
 | 能力项 | 状态 | 说明 |
 |---|---|---|
-| `ai-engineering`（AI 工程主线） | ✅ 开放新建 | 伴学、模考、本地源码核验、备战档案 `/twin` 全面开放 |
-| `management-consulting`（管理咨询主线） | ✅ 开放新建 | Case 实战、Exhibit 图表推演、PEI 深挖与方案写作全面开放 |
-| 记忆编辑与事实纠错 | 🖐️ 仅手动触发 | 用户显式确认修改，后台不静默改写你的个人事实 |
+| `ai-engineering`（AI 工程主线） | ✅ 开放新建 (`active_new`) | 伴学、模考、本地源码核验、备战档案 `/twin` 全面开放 |
+| `management-consulting`（管理咨询主线） | ✅ 开放新建 (`active_new`) | Case 实战、Exhibit 图表推演、PEI 深挖与方案写作全面开放 |
+| 记忆编辑与事实纠错 | 🖐️ 仅手动触发 (`manual_only`) | 用户显式确认修改，后台不静默改写你的个人事实 |
 | MCP 外部接入（Claude Code / Cursor） | 📖 只读开放 (`mcp:read`) | 支持本地 `stdio` 与远程 Streamable HTTP `/mcp`，详见 [MCP 配置指南](docs/mcp/claude-code-setup.md) |
-| 自定义 Domain Pack / 本地动态插件 / 浏览器扩展 / 夜间自动记忆整理 | 🧊 当前冻结 | 聚焦双旗舰主线体验，已有历史数据与配置保留只读与导出 |
+| 自定义 Domain Pack / 本地动态插件 / 浏览器扩展 / 夜间自动记忆整理 | 🧊 当前冻结 (`frozen`) | 聚焦双旗舰主线体验，已有历史记录保留只读（`historical_readonly`）与导出 |
 
 </details>
 

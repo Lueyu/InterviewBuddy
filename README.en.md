@@ -198,15 +198,15 @@ python server/scripts/run_public_benchmarks.py
 <details>
 <summary>📋 Product Capability Boundary & Read-Only MCP Matrix</summary>
 
-All runtime gates and UI surfaces share the single source of truth in [`server/app/platform/runtime/product_boundary.py`](server/app/platform/runtime/product_boundary.py):
+All runtime gates and UI surfaces share the single source of truth in [`server/app/platform/runtime/product_boundary.py`](server/app/platform/runtime/product_boundary.py) (status tiers: `active_new` / `historical_readonly` / `manual_only` / `frozen`):
 
 | Capability | Status | Policy |
 |---|---|---|
 | `ai-engineering` track | ✅ Open (`active_new`) | Full study, mock exams, local code checks, and `/twin` dossier |
 | `management-consulting` track | ✅ Open (`active_new`) | Case drills, Exhibit analysis, PEI coaching, and case-proposal exams |
-| Memory & factual edits | 🖐️ Manual only | Explicit user edits and retractions only — never silently rewritten |
+| Memory & factual edits | 🖐️ Manual only (`manual_only`) | Explicit user edits and retractions only — never silently rewritten |
 | External MCP (Claude Code / Cursor) | 📖 Read-only (`mcp:read`) | Local `stdio` and Streamable HTTP `/mcp` — see [MCP Setup](docs/mcp/claude-code-setup.md) |
-| Custom packs / local dynamic plugins / browser extension / nightly auto-dreaming | 🧊 Frozen | Focused on the two flagship tracks; existing historical records remain readable & exportable |
+| Custom packs / local dynamic plugins / browser extension / nightly auto-dreaming | 🧊 Frozen (`frozen`) | Focused on the two flagship tracks; existing historical records stay read-only (`historical_readonly`) & exportable |
 
 </details>
 
