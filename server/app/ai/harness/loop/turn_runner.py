@@ -194,7 +194,7 @@ async def run_turn(
     timing["routing_finished_ms"] = round((time.monotonic() - turn["submitted_at"]) * 1000, 2)
     repair_draft: str | None = None
     retry_kind: str | None = None
-    tools_fallback_used = context_shrink_used = False
+    tools_fallback_used = context_shrink_used = sources_updated = False
     stream_attempt_fn = hooks.run_stream_attempt_fn or run_stream_attempt
     react_turn_fn = hooks.execute_react_turn_fn or execute_react_turn
 
@@ -323,7 +323,8 @@ async def run_turn(
 
             if result.ok and (bool(clean_initial_content.strip()) or has_tool_calls):
                 tool_blocks, proposal_blocks, tool_warnings, raw_text = [], [], [], clean_initial_content
-                sources_updated = False
+                pre_merge_sources = list(sources)
+                source_index_map: dict[int, int] | None = None
                 if has_tool_calls:
                     budget_ref = [budget]
                     react_outcome, tool_blocks, proposal_blocks, tool_warnings, raw_text = await react_turn_fn(
@@ -340,23 +341,36 @@ async def run_turn(
                     react_ev = getattr(react_outcome, "evidence_sources", None) if react_outcome is not None else None
                     if react_ev:
                         from app.ai.harness.loop.evidence_sync import (
-                            merge_react_evidence_sources,
+                            merge_react_evidence_with_index_map,
+                            remap_block_source_indices,
                             update_evidence_telemetry,
                         )
-                        merged_sources, sources_updated = merge_react_evidence_sources(
+                        merged_sources, changed, idx_map = merge_react_evidence_with_index_map(
                             sources, react_ev, project_id=turn.get("project_id"),
                         )
-                        if sources_updated:
+                        if changed:
                             sources = merged_sources
                             turn["sources"] = merged_sources
+                            sources_updated = True
+                            source_index_map = idx_map
+                            tool_blocks = remap_block_source_indices(tool_blocks, idx_map)
                             update_evidence_telemetry(trace, merged_sources)
                 if tool_warnings:
                     trace["visual_tool_warnings"] = tool_warnings
                     logging.getLogger(__name__).warning("visual teaching tool validation warnings for message %s: %s", message_id, tool_warnings)
+                effective_extract_blocks = hooks.extract_blocks_fn
+                if source_index_map is not None:
+                    from app.ai.harness.loop.evidence_sync import remap_block_source_indices as _remap_blocks
+
+                    def _extract_and_remap(text: str, _s: list) -> tuple[str, list[dict]]:
+                        txt, fblocks = hooks.extract_blocks_fn(text, pre_merge_sources)
+                        return txt, _remap_blocks(fblocks, source_index_map)
+
+                    effective_extract_blocks = _extract_and_remap
                 raw_text, content, blocks = assemble_study_blocks_and_prose(
                     raw_text=raw_text, sources=sources, tool_blocks=tool_blocks, proposal_blocks=proposal_blocks,
                     text_only_request=text_only_request or clarification_active, max_blocks=hooks.max_visual_blocks,
-                    extract_blocks_fn=hooks.extract_blocks_fn, strip_dsml_fn=strip_dsml_markup, trace=trace,
+                    extract_blocks_fn=effective_extract_blocks, strip_dsml_fn=strip_dsml_markup, trace=trace,
                     initial_dsml_stripped=initial_dsml_stripped, meta=meta, react_outcome=react_outcome,
                     validate_retake_card_fn=hooks.validate_retake_card_fn,
                     sanitize_block_provenance_fn=hooks.sanitize_block_provenance_fn,
