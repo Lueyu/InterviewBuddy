@@ -362,9 +362,16 @@ async def run_turn(
                 if source_index_map is not None:
                     from app.ai.harness.loop.evidence_sync import remap_block_source_indices as _remap_blocks
 
-                    def _extract_and_remap(text: str, _s: list) -> tuple[str, list[dict]]:
-                        txt, fblocks = hooks.extract_blocks_fn(text, pre_merge_sources)
-                        return txt, _remap_blocks(fblocks, source_index_map)
+                    def _extract_and_remap(
+                        text: str,
+                        _s: list,
+                        *,
+                        _pre: list = pre_merge_sources,
+                        _imap: dict[int, int] = source_index_map,
+                        _remap: Any = _remap_blocks,
+                    ) -> tuple[str, list[dict]]:
+                        txt, fblocks = hooks.extract_blocks_fn(text, _pre)
+                        return txt, _remap(fblocks, _imap)
 
                     effective_extract_blocks = _extract_and_remap
                 raw_text, content, blocks = assemble_study_blocks_and_prose(
