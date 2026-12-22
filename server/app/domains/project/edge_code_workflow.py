@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.harness.contracts import OpSpec, WorkflowSpec
+from app.ai.harness.loop.process_timeline import get_active_timeline_progress_hook
 from app.domains.devices.task_kinds import scrub_payload_secrets
 from app.domains.devices.ws_hub import get_edge_ws_hub
 from app.domains.project.card_schema import MAX_EXCERPT_LINES
@@ -313,6 +314,27 @@ async def edge_query_evidence_wf(session: AsyncSession, ctx: Any, params: Any) -
     if byok is None:
         return _byok_required_error("本机实时代码取证")
 
+    progress_hook = get_active_timeline_progress_hook()
+    run_id = uuid4().hex[:6]
+    prog_seq = [0]
+
+    def _forward_edge_progress(prog: Mapping[str, Any]) -> None:
+        if progress_hook is None:
+            return
+        detail = str(prog.get("detail") or "").strip()
+        if not detail:
+            return
+        prog_seq[0] += 1
+        try:
+            progress_hook({
+                "kind": "progress_note",
+                "source": "edge_code",
+                "key": f"edge:{run_id}:{prog_seq[0]}",
+                "detail": detail,
+            })
+        except Exception:
+            pass
+
     rpc = await hub.dispatch_rpc(
         workspace_id=ws_id,
         device_id=args.device_id,
@@ -324,6 +346,7 @@ async def edge_query_evidence_wf(session: AsyncSession, ctx: Any, params: Any) -
             "llm_config": byok,
         },
         timeout_ms=135_000,
+        on_progress=_forward_edge_progress,
     )
     if not rpc.get("ok"):
         return rpc

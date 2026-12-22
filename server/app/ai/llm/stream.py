@@ -444,7 +444,7 @@ class ChatCompletionStream:
                             out: dict[str, Any] = {"content": content if (content or not assembled_tools) else None}
                             if assembled_tools:
                                 out["tool_calls"] = assembled_tools
-                                if self.finish == "tool_calls" and self.reasoning_parts:
+                                if self.reasoning_parts:
                                     out["reasoning_content"] = "".join(self.reasoning_parts)
                             if self.usage:
                                 out["usage"] = self.usage
