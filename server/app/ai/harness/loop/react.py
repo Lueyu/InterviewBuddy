@@ -120,6 +120,7 @@ async def run_bounded_react_loop(
     project_import_payload: dict[str, Any] | None = None
     config_cards: list[dict[str, Any]] = []
     client_effects: list[dict[str, Any]] = []
+    evidence_sources: list[dict[str, Any]] = []
     seen_visual_keys: set[tuple[str, str]] = set()
     seen_tool_signatures: set[tuple[str, str]] = set()
     tool_name_counts: dict[str, int] = {}
@@ -191,6 +192,7 @@ async def run_bounded_react_loop(
                 tool_wire_msgs=tool_wire_msgs, steps=steps, step_observations=step_observations,
                 recent_reads=recent_reads, proposal_blocks=proposal_blocks, memory_events=memory_events,
                 config_cards=config_cards, client_effects=client_effects, visual_blocks=visual_blocks, on_step=on_step,
+                evidence_sources=evidence_sources,
             )
             if p_imp is not None:
                 project_import_payload = p_imp
@@ -398,6 +400,8 @@ async def run_bounded_react_loop(
                 readonly_violation_seen = True
             if step_rec.visual_blocks:
                 visual_blocks.extend(step_rec.visual_blocks)
+            if step_rec.evidence_sources:
+                evidence_sources.extend(step_rec.evidence_sources)
 
         working_messages.extend(tool_wire_msgs)
         if trajectory_capture is not None:
@@ -526,6 +530,7 @@ async def run_bounded_react_loop(
         project_import=project_import_payload,
         config_cards=config_cards,
         client_effects=client_effects,
+        evidence_sources=evidence_sources,
         messages_history=_strip_transient_reasoning(masker.mask_messages(working_messages)),
         non_visual_tool_calls_executed=non_visual_tool_calls_executed,
     )
