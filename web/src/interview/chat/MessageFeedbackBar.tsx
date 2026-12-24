@@ -61,9 +61,11 @@ export function MessageFeedbackBar({
   const [saved, setSaved] = useState<MessageFeedbackData | null>(initial);
   const [draftOpen, setDraftOpen] = useState<boolean>(false);
   const [draftReason, setDraftReason] = useState<MessageFeedbackNegativeReason | null>(
-    toNegativeReason(initial?.reason_tag),
+    initial?.rating === "down" ? toNegativeReason(initial.reason_tag) : null,
   );
-  const [draftNote, setDraftNote] = useState<string>(initial?.note ?? "");
+  const [draftNote, setDraftNote] = useState<string>(
+    initial?.rating === "down" ? (initial.note ?? "") : "",
+  );
   const [busy, setBusy] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -97,16 +99,17 @@ export function MessageFeedbackBar({
   initialRef.current = initial;
   const draftOpenRef = useRef(draftOpen);
   draftOpenRef.current = draftOpen;
+  const initialRating = initial?.rating ?? null;
   const initialReason = initial?.reason_tag ?? null;
   const initialNote = initial?.note ?? "";
 
   useEffect(() => {
     setSaved(initialRef.current);
     if (!draftOpenRef.current) {
-      setDraftReason(toNegativeReason(initialReason));
-      setDraftNote(initialNote);
+      setDraftReason(initialRating === "down" ? toNegativeReason(initialReason) : null);
+      setDraftNote(initialRating === "down" ? initialNote : "");
     }
-  }, [initialReason, initialNote, messageId]);
+  }, [initialRating, initialReason, initialNote, messageId]);
 
   const label = (zh: string, en: string) => (english ? en : zh);
 
