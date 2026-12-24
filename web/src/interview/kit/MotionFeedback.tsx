@@ -239,6 +239,7 @@ type ConfirmDialogProps = {
   danger?: boolean;
   busy?: boolean;
   error?: string | null;
+  returnFocusTo?: { current: { focus?: () => void } | null };
   onConfirm: () => void;
   onCancel: () => void;
 };
@@ -258,6 +259,7 @@ export function ConfirmDialog({
   danger = false,
   busy = false,
   error = null,
+  returnFocusTo,
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
@@ -270,6 +272,8 @@ export function ConfirmDialog({
   onCancelRef.current = onCancel;
   const busyRef = useRef(busy);
   busyRef.current = busy;
+  const returnFocusToRef = useRef(returnFocusTo);
+  returnFocusToRef.current = returnFocusTo;
 
   useEffect(() => {
     if (!open) return;
@@ -302,7 +306,11 @@ export function ConfirmDialog({
 
       if (event.key === "Tab" && panel && typeof panel.querySelectorAll === "function") {
         const items = Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR));
-        if (items.length === 0) return;
+        if (items.length === 0) {
+          event.preventDefault?.();
+          panel.focus?.();
+          return;
+        }
         const first = items[0];
         const last = items[items.length - 1];
         const active = typeof document !== "undefined" ? document.activeElement : null;
@@ -337,7 +345,13 @@ export function ConfirmDialog({
       if (canListenWindow) {
         window.removeEventListener?.("keydown", handleKeyDown);
       }
-      prevFocused?.focus?.();
+      const prevEl = prevFocused as ({ focus?: () => void; isConnected?: boolean } | null);
+      const isBody = typeof document !== "undefined" && prevEl === (document.body as unknown);
+      if (prevEl && !isBody && prevEl.isConnected !== false) {
+        prevEl.focus?.();
+      } else {
+        returnFocusToRef.current?.current?.focus?.();
+      }
     };
   }, [open]);
 

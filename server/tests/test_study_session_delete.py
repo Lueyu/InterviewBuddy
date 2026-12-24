@@ -16,7 +16,7 @@ from app.api.v1 import study_chat
 from app.api.v1 import study_chat_sessions as chat_sessions_api
 from app.db import get_session
 from app.main import app
-from app.models import Question, Workspace
+from app.models import Exam, Question, Workspace
 from app.models.study_chat import StudyInterviewQuestion, StudyMessage, StudySession
 from app.models.study_notes import StudyNote
 from app.models.tool_invocation import ToolInvocation
@@ -25,7 +25,7 @@ from app.models.tool_invocation import ToolInvocation
 @pytest_asyncio.fixture
 async def delete_client(db_session, test_workspace, monkeypatch):
     other = Workspace(slug=f"other-{uuid4().hex[:10]}", name="Other tenant")
-    demo = Workspace(slug="demo", name="Demo Workspace")
+    demo = Workspace(slug=f"demo-{uuid4().hex[:8]}", name="Demo Workspace", is_demo=True)
     db_session.add_all([other, demo])
     await db_session.commit()
     other_id, demo_id = other.id, demo.id
@@ -61,7 +61,7 @@ async def delete_client(db_session, test_workspace, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_delete_session_soft_hides_preserves_notes_and_questions(delete_client, test_workspace):
+async def test_delete_session_soft_hides_preserves_notes_questions_and_exams(delete_client, test_workspace):
     client, owner_h, _, _, _, _, factory = delete_client
 
     create_res = await client.post("/study/sessions", json={"title": "RAG 混合检索排障"}, headers=owner_h)
@@ -86,7 +86,14 @@ async def test_delete_session_soft_hides_preserves_notes_and_questions(delete_cl
             rubric=[],
             tags=["rag"],
         )
-        db.add_all([note, question])
+        exam = Exam(
+            workspace_id=test_workspace.id,
+            title="RAG 专项模考报告",
+            kind=Exam.KIND_FOCUSED,
+            status=Exam.STATUS_COMPLETED,
+            interview_config={"origin_session_id": sid},
+        )
+        db.add_all([note, question, exam])
         await db.flush()
         q_row = StudyInterviewQuestion(
             question_id=question.id,
@@ -95,7 +102,7 @@ async def test_delete_session_soft_hides_preserves_notes_and_questions(delete_cl
         )
         db.add(q_row)
         await db.commit()
-        note_id, question_id = note.id, question.id
+        note_id, question_id, exam_id = note.id, question.id, exam.id
 
     del_res = await client.delete(f"/study/sessions/{sid}", headers=owner_h)
     assert del_res.status_code == 200
@@ -123,12 +130,15 @@ async def test_delete_session_soft_hides_preserves_notes_and_questions(delete_cl
         persisted_q = await db.get(StudyInterviewQuestion, question_id)
         assert persisted_q is not None
 
+        persisted_exam = await db.get(Exam, exam_id)
+        assert persisted_exam is not None
+
 
 @pytest.mark.asyncio
 async def test_delete_working_session_interrupts_notifies_stream_and_rejects_pending_hitl(
     delete_client, test_workspace, monkeypatch
 ):
-    client, owner_h, _, _, _, _, factory = delete_client
+    client, owner_h, _, _, other_ws, _, factory = delete_client
 
     notified_ids: list[int] = []
     orig_notify = study_chat.notify_stream
@@ -183,11 +193,23 @@ async def test_delete_working_session_interrupts_notifies_stream_and_rejects_pen
             arguments_json={"title": "已执行笔记"},
             summary_json={"label": "已执行"},
         )
-        db.add_all([pending_inv, executed_inv])
+        other_ws_inv = ToolInvocation(
+            workspace_id=other_ws.id,
+            session_id=None,
+            message_id=None,
+            tool_call_id="call_other_1",
+            tool_name="save_study_note",
+            idempotency_key=f"idem-other-{uuid4().hex[:8]}",
+            status=ToolInvocation.STATUS_PENDING,
+            arguments_json={"title": "其他工作区待审批"},
+            summary_json={"label": "其他工作区"},
+        )
+        db.add_all([pending_inv, executed_inv, other_ws_inv])
         await db.commit()
         gen_msg_id = gen_msg.id
         pending_inv_id = pending_inv.id
         executed_inv_id = executed_inv.id
+        other_ws_inv_id = other_ws_inv.id
 
     del_res = await client.delete(f"/study/sessions/{sid}", headers=owner_h)
     assert del_res.status_code == 200
@@ -210,10 +232,15 @@ async def test_delete_working_session_interrupts_notifies_stream_and_rejects_pen
         assert p_inv.status == ToolInvocation.STATUS_REJECTED
         assert p_inv.reject_reason == "会话已移除"
         assert p_inv.rejected_at is not None
+        assert p_inv.revision == 2
 
         e_inv = await db.get(ToolInvocation, executed_inv_id)
         assert e_inv is not None
         assert e_inv.status == ToolInvocation.STATUS_EXECUTED
+
+        o_inv = await db.get(ToolInvocation, other_ws_inv_id)
+        assert o_inv is not None
+        assert o_inv.status == ToolInvocation.STATUS_PENDING
 
 
 @pytest.mark.asyncio
@@ -242,14 +269,20 @@ async def test_delete_session_blocks_demo_workspace_and_cross_tenant_idor(delete
         await db.commit()
         demo_sid = demo_session.id
 
-    # HTTP route with Demo workspace fails closed at workspace dependency or handler (403/404)
+    # HTTP route with is_demo=True workspace fails closed (403/404)
     demo_del = await client.delete(f"/study/sessions/{demo_sid}", headers=demo_h)
     assert demo_del.status_code in (403, 404)
 
-    # Direct handler invocation with Demo workspace must also fail-closed with 403
+    # Direct handler invocation with is_demo=True OR slug="demo" must both fail-closed with 403
     async with factory() as db:
         with pytest.raises(HTTPException) as exc:
             await chat_sessions_api.archive(demo_sid, db, demo_ws)
         assert exc.value.status_code == 403
+
+        slug_demo_ws = Workspace(id=demo_ws.id, slug="demo", name="Slug Demo", is_demo=False)
+        with pytest.raises(HTTPException) as slug_exc:
+            await chat_sessions_api.archive(demo_sid, db, slug_demo_ws)
+        assert slug_exc.value.status_code == 403
+
         demo_row = await db.scalar(select(StudySession).where(StudySession.id == demo_sid))
         assert demo_row is not None and demo_row.hidden_at is None

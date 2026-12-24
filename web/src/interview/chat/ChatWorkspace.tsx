@@ -1613,7 +1613,10 @@ function Conversation({
                     navigate(sessionId ? `/voice?session=${sessionId}` : "/voice")
                   }
                   onDeleteSession={
-                    sessionId && (workspaceSession.activeWorkspace || getWorkspace()) !== "demo"
+                    sessionId &&
+                    (workspaceSession.activeWorkspace || getWorkspace()) !== "demo" &&
+                    !workspaceSession.demoReadonly &&
+                    !onboardWs?.is_demo
                       ? () =>
                           requestSessionDelete({
                             sessionId,

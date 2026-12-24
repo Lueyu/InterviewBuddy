@@ -127,6 +127,8 @@ function InterviewShellInner() {
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const deleteInFlightRef = useRef(false);
+  const deleteReturnFocusRef = useRef<Focusable | null>(null);
+  const newChatLinkRef = useRef<HTMLAnchorElement>(null);
   const railResizeCleanupRef = useRef<(() => void) | null>(null);
   const [railPreference, setRailPreference] = useState<boolean | null>(() =>
     readRailCollapsed(railStorageKey),
@@ -328,12 +330,17 @@ function InterviewShellInner() {
   const openDeleteSession = useCallback(
     (detail: SessionDeleteRequestDetail) => {
       if (isDemoWorkspace || deleteInFlightRef.current) return;
-      drawerSkipFocusRestoreRef.current = true;
-      setMobileDrawerOpen(false);
+      if (mobileDrawerOpen) {
+        deleteReturnFocusRef.current = drawerPrevFocusRef.current ?? mobileMenuBtnRef.current;
+        drawerSkipFocusRestoreRef.current = true;
+        setMobileDrawerOpen(false);
+      } else {
+        deleteReturnFocusRef.current = newChatLinkRef.current ?? mobileMenuBtnRef.current;
+      }
       setDeleteError(null);
       setDeletingSession(detail);
     },
-    [isDemoWorkspace],
+    [isDemoWorkspace, mobileDrawerOpen],
   );
 
   useEffect(() => {
@@ -364,7 +371,7 @@ function InterviewShellInner() {
         return next;
       });
       if (queryClient) {
-        queryClient.removeQueries({ queryKey: queryKeys.chatSession(target.sessionId), exact: true });
+        queryClient.removeQueries({ queryKey: queryKeys.chatSession(target.sessionId) });
         void queryClient.invalidateQueries({ queryKey: ["study", "sessions"] });
         void queryClient.invalidateQueries({ queryKey: queryKeys.chatHero() });
       } else {
@@ -809,6 +816,7 @@ function InterviewShellInner() {
 
         <div className="ia-rail-scroll">
           <Link
+            ref={newChatLinkRef}
             className="ia-new"
             to="/chat?new=1"
             title={label("新对话", "New conversation")}
@@ -1488,6 +1496,7 @@ function InterviewShellInner() {
         danger
         busy={deleteBusy}
         error={deleteError}
+        returnFocusTo={deleteReturnFocusRef}
         onCancel={() => {
           if (!deleteBusy) {
             setDeletingSession(null);

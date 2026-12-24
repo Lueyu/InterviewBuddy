@@ -60,9 +60,10 @@ export function requestSessionDelete(detail: SessionDeleteRequestDetail) {
 }
 
 export function notifySessionDeleted(sessionId: number) {
+  if (typeof window !== "undefined" && typeof window.dispatchEvent === "function") {
+    window.dispatchEvent(new CustomEvent<{ sessionId: number }>(sessionDeletedEvent, { detail: { sessionId } }));
+  }
   deletingSessionIds.delete(sessionId);
-  if (typeof window === "undefined" || typeof window.dispatchEvent !== "function") return;
-  window.dispatchEvent(new CustomEvent<{ sessionId: number }>(sessionDeletedEvent, { detail: { sessionId } }));
 }
 
 function notifySessionActivity(detail: SessionActivityDetail) {
@@ -130,7 +131,7 @@ export function useConversation(sessionId?: number) {
   const completedTracesRef = useRef<Map<number, CachedMessageTrace>>(new Map());
 
   const refresh = useCallback(async (options?: { preferCache?: boolean }): Promise<Session | undefined> => {
-    if (!sessionId) return undefined;
+    if (!sessionId || isSessionDeleting(sessionId)) return undefined;
     const version = ++sequence.current;
     try {
       const data =
@@ -344,7 +345,7 @@ export function useConversation(sessionId?: number) {
     };
 
     const recordEvent = (event: MessageStreamEvent) => {
-      if (controller.signal.aborted || event.id !== messageId || event.attempt !== attempt) return;
+      if (controller.signal.aborted || isSessionDeleting(sessionId) || event.id !== messageId || event.attempt !== attempt) return;
       const now = Date.now();
       const prev =
         trackerRef.current &&
@@ -448,6 +449,16 @@ export function useConversation(sessionId?: number) {
       setStream(nextSnapshot);
     };
 
+    const onDeletedAbort = (event: Event) => {
+      const detail = (event as CustomEvent<{ sessionId?: number }>).detail;
+      if (detail?.sessionId !== sessionId) return;
+      controller.abort();
+      clearPendingTimer();
+    };
+    if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+      window.addEventListener(sessionDeletedEvent, onDeletedAbort);
+    }
+
     void readMessageStream(
       sessionPath(sessionId) + "/messages/" + messageId + "/stream",
       controller.signal,
@@ -455,6 +466,9 @@ export function useConversation(sessionId?: number) {
     ).then(reconcileAfterStream, reconcileAfterStream);
 
     return () => {
+      if (typeof window !== "undefined" && typeof window.removeEventListener === "function") {
+        window.removeEventListener(sessionDeletedEvent, onDeletedAbort);
+      }
       controller.abort();
       clearPendingTimer();
     };

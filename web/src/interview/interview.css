@@ -398,8 +398,8 @@
   padding-right: 32px;
 }
 
-.ia-recent-row:hover .ia-recent-working-badge,
-.ia-recent-row:focus-within .ia-recent-working-badge {
+.ia-recent-row:not(.ia-drawer-recent-row):hover .ia-recent-working-badge,
+.ia-recent-row:not(.ia-drawer-recent-row):focus-within .ia-recent-working-badge {
   opacity: 0;
   pointer-events: none;
 }
@@ -452,7 +452,7 @@
 }
 
 @media (pointer: coarse) {
-  .ia-recent-row > a {
+  .ia-recent .ia-recent-row > a {
     padding-right: 36px;
   }
 

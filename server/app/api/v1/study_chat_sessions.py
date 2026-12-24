@@ -402,14 +402,17 @@ async def archive(session_id: int, session: Db, ws: Owner):
     row = await _parent_attr("owned", owned)(session, ws.id, session_id, lock=True)
     row.hidden_at = now
     row.status = "ended"
-    delete_authorized_folder(ws.id, row.id)
 
     generating_rows = (
         await session.scalars(
-            select(StudyMessage).where(
+            select(StudyMessage)
+            .where(
                 StudyMessage.session_id == row.id,
                 StudyMessage.status == "generating",
             )
+            .order_by(StudyMessage.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
         )
     ).all()
     for reply in generating_rows:
@@ -440,6 +443,7 @@ async def archive(session_id: int, session: Db, ws: Owner):
             status=ToolInvocation.STATUS_REJECTED,
             reject_reason="会话已移除",
             rejected_at=now,
+            revision=ToolInvocation.revision + 1,
         )
     )
     await session.execute(
@@ -448,6 +452,7 @@ async def archive(session_id: int, session: Db, ws: Owner):
         .values(last_study_session_id=None)
     )
     await session.commit()
+    delete_authorized_folder(ws.id, row.id)
     for reply in generating_rows:
         notify_fn(reply)
     return {"id": row.id}

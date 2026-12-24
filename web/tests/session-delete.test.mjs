@@ -93,7 +93,8 @@ test("Session Delete CSS enforces hover reveal on desktop, 44px visible mobile d
 
   assert.match(interviewCss, /\.ia-recent-delete\s*\{[\s\S]*opacity:\s*0/);
   assert.match(interviewCss, /\.ia-recent-row:hover\s+\.ia-recent-delete/);
-  assert.match(mobileCss, /\.ia-drawer-recent-delete\s*\{[\s\S]*opacity:\s*1[\s\S]*min-height:\s*var\(--cp-touch,\s*44px\)/);
+  assert.match(interviewCss, /\.ia-recent\s+\.ia-recent-row\s*>\s*a\s*\{\s*padding-right:\s*36px;/);
+  assert.match(mobileCss, /\.ia-drawer-recent-row\s+\.ia-drawer-recent-delete\s*\{[\s\S]*opacity:\s*1[\s\S]*min-height:\s*var\(--cp-touch,\s*44px\)/);
   assert.match(chatCss, /\.ia-session-delete-btn:hover/);
   assert.match(kitCss, /\.cp-dialog-error\s*\{/);
 });
@@ -140,27 +141,37 @@ test("ChatSessionHeader renders 5th icon-only trash button only when onDeleteSes
   await act(async () => withDel.unmount());
 });
 
-test("ConfirmDialog locks dismissal while busy and renders inline error alert without auto-closing", async () => {
+test("ConfirmDialog locks Escape & backdrop dismissal while busy, traps Tab, restores fallback focus, and renders inline error alert", async (t) => {
+  setupShellEnv(t, { mobile: false });
   let cancelled = 0;
   let confirmed = 0;
-  const view = create(
-    h(ConfirmDialog, {
-      open: true,
-      title: "删除这段对话？",
-      description: "测试说明",
-      confirmLabel: "确认删除",
-      busyLabel: "删除中…",
-      danger: true,
-      busy: true,
-      error: "网络超时，请重试",
-      onCancel: () => {
-        cancelled += 1;
-      },
-      onConfirm: () => {
-        confirmed += 1;
-      },
-    }),
-  );
+  let fallbackFocused = 0;
+  const fallbackRef = { current: { focus: () => { fallbackFocused += 1; } } };
+  globalThis.document.activeElement = globalThis.document.body;
+
+  let view;
+  await act(async () => {
+    view = create(
+      h(ConfirmDialog, {
+        open: true,
+        title: "删除这段对话？",
+        description: "测试说明",
+        confirmLabel: "确认删除",
+        busyLabel: "删除中…",
+        danger: true,
+        busy: true,
+        error: "网络超时，请重试",
+        returnFocusTo: fallbackRef,
+        onCancel: () => {
+          cancelled += 1;
+        },
+        onConfirm: () => {
+          confirmed += 1;
+        },
+      }),
+    );
+    await flush();
+  });
 
   const errNode = view.root.find((n) => n.props?.["data-testid"] === "confirm-dialog-error");
   assert.match(collectText(errNode.children), /网络超时/);
@@ -173,9 +184,18 @@ test("ConfirmDialog locks dismissal while busy and renders inline error alert wi
     backdrop.props.onMouseDown({ target: fakeTarget, currentTarget: fakeTarget });
     backdrop.props.onClick({ target: fakeTarget, currentTarget: fakeTarget });
   });
+  // Escape key while busy must not dismiss
+  await act(async () => {
+    const esc = new Event("keydown");
+    Object.defineProperty(esc, "key", { value: "Escape" });
+    globalThis.window.dispatchEvent(esc);
+  });
   assert.equal(cancelled, 0);
   assert.equal(confirmed, 0);
+
+  // Unmounting when prevFocused was document.body must restore focus to returnFocusTo fallback
   await act(async () => view.unmount());
+  assert.equal(fallbackFocused, 1);
 });
 
 test("InterviewShell deletes active session -> redirects to /chat?new=1, handles working copy + error recovery, and hides delete buttons in Demo", async (t) => {
@@ -329,6 +349,13 @@ test("InterviewShell deletes active session -> redirects to /chat?new=1, handles
       (n) => typeof n.props?.["data-testid"] === "string" && n.props["data-testid"].includes("delete-session"),
     );
     assert.equal(demoDeleteBtns.length, 0, "Demo workspace must render zero session delete buttons");
+
+    // Programmatic requestSessionDelete event must also be ignored in Demo workspace
+    await act(async () => {
+      requestSessionDelete({ sessionId: 102, title: "演示对话", working: false });
+      await flush();
+    });
+    assert.equal(demoView.root.findAll((n) => n.props?.role === "dialog").length, 0);
   } finally {
     await act(async () => demoView.unmount());
   }
