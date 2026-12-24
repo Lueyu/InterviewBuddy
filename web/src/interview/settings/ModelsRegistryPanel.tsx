@@ -25,6 +25,7 @@ import {
 import {
   buildLegacyByokSyncMarker,
   claimLegacyByokSyncMarker,
+  isValidAsciiApiKey,
   syncLocalModelToCloudAccount,
 } from "./cloudByokSync";
 import {
@@ -185,6 +186,7 @@ export function LocalModelSetupPanel({
   const [copiedCmd, setCopiedCmd] = useState<boolean>(false);
   const [copyCmdFailed, setCopyCmdFailed] = useState<boolean>(false);
   const [promotingModelId, setPromotingModelId] = useState<string | null>(null);
+  const [switchingCloudModelId, setSwitchingCloudModelId] = useState<string | null>(null);
   const [cleaningCloud, setCleaningCloud] = useState<boolean>(false);
   const [sharingOverride, setSharingOverride] = useState<boolean | null>(null);
   const sharingEnabled = sharingOverride ?? Boolean(sharingQuery.data?.enabled);
@@ -275,14 +277,14 @@ export function LocalModelSetupPanel({
   useEffect(() => {
     if (isDemo || !cloudByokEnabled || hasCloudByok) return;
     const localLlm = vault.llm;
-    if (!localLlm || !localLlm.api_key || localLlm.verified === false) return;
+    if (!localLlm || !localLlm.api_key || localLlm.verified === false || !isValidAsciiApiKey(localLlm.api_key)) return;
     const scope = currentLocalByokScope();
     if (!scope || scope.stale()) return;
     const syncMarker = buildLegacyByokSyncMarker(scope.key, localLlm);
     if (!claimLegacyByokSyncMarker(syncMarker)) return;
     void (async () => {
       const synced = await syncModelToCloudAccount(localLlm);
-      if (!mountedRef.current || scope.stale()) return;
+      if (!mountedRef.current || scope.stale() || currentLocalByokScope() !== scope) return;
       if (synced) {
         void loadRemote();
       }
@@ -433,6 +435,16 @@ export function LocalModelSetupPanel({
               "Use the console link above to create an API key.",
             )
           : undefined,
+      });
+      return null;
+    }
+    if (!isValidAsciiApiKey(cleanKey)) {
+      setFeedback({
+        ok: false,
+        message: text(
+          "API Key 包含无效字符（如空格、换行、省略号或中文），请粘贴完整原始密钥。",
+          "API key contains invalid characters (spaces, ellipsis, or non-ASCII). Please paste the raw key.",
+        ),
       });
       return null;
     }
@@ -1025,6 +1037,90 @@ export function LocalModelSetupPanel({
               </div>
             </div>
 
+            {!compact && hasCloudByok && serverModels.length > 0 && (
+              <div className="lms-field" data-testid="saved-cloud-models-list">
+                <label>{text("云端账号已同步模型（手机与电脑通用）", "Cloud-Synced Account Models (Shared Across Devices)")}</label>
+                <div className="lms-daemon-list">
+                  {serverModels.map((m) => {
+                    const localShadowKey = vault.llm
+                      ? `${vault.llm.provider_id || vault.llm.provider}::${vault.llm.model}`
+                      : null;
+                    const isPrimary = localShadowKey
+                      ? localShadowKey === m.id
+                      : remote?.default_model_id === m.id;
+                    return (
+                      <div
+                        key={m.id}
+                        data-testid={`saved-cloud-model-row-${m.id}`}
+                        className={`lms-daemon-row${isPrimary ? " is-default" : ""}`}
+                      >
+                        <div>
+                          <div className="lms-daemon-name lms-daemon-name-row">
+                            <span>{m.label || `${m.provider_name || m.provider} · ${m.model}`}</span>
+                            <span className="lms-pill-online">{text("云端已同步", "Synced")}</span>
+                          </div>
+                          <div className="lms-daemon-host">
+                            {m.provider_name || m.provider} · {m.model}
+                          </div>
+                        </div>
+                        <div className="lms-btn-row">
+                          {isPrimary ? (
+                            <span className="lms-pill-online">{text("当前主力", "Primary")}</span>
+                          ) : (
+                            <button
+                              type="button"
+                              data-testid={`cloud-model-set-default-${m.id}`}
+                              className="lms-secondary-btn"
+                              disabled={isDemo || testing || switchingCloudModelId !== null}
+                              onClick={async () => {
+                                const scope = currentLocalByokScope();
+                                setSwitchingCloudModelId(m.id);
+                                try {
+                                  await api.put("/settings/models/routing", { default_model_id: m.id });
+                                  if (scope !== currentLocalByokScope()) return;
+                                  const curVault = readLocalByokVault();
+                                  if (curVault.llm) {
+                                    const matchingLocal = curVault.extra_models.find(
+                                      (item) =>
+                                        item.verified !== false &&
+                                        `${item.provider_id || item.provider}::${item.model}` === m.id,
+                                    );
+                                    if (matchingLocal) {
+                                      setVault(saveLocalLlm(matchingLocal));
+                                    } else {
+                                      setVault(removeLocalLlmModel());
+                                    }
+                                  }
+                                  await loadRemote();
+                                  setFeedback({
+                                    ok: true,
+                                    message: isEn
+                                      ? `Switched cloud default model to ${m.model}.`
+                                      : `已将主力默认模型切换为 ${m.model}（手机与电脑同步生效）。`,
+                                  });
+                                } catch {
+                                  setFeedback({
+                                    ok: false,
+                                    message: text("切换默认模型失败，请稍后重试。", "Could not switch default model."),
+                                  });
+                                } finally {
+                                  setSwitchingCloudModelId(null);
+                                }
+                              }}
+                            >
+                              {switchingCloudModelId === m.id
+                                ? text("切换中…", "Switching…")
+                                : text("设为主力", "Set Default")}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
             {!compact && vault.extra_models.length > 0 && (
               <div className="lms-field" data-testid="saved-browser-models-list">
                 <label>{text("本机浏览器候选与已校验模型", "Saved Browser-Local Candidates & Models")}</label>
@@ -1226,10 +1322,15 @@ export function LocalModelSetupPanel({
                     : text("语音朗读与口述转写设置", "Voice Playback & Speech Input")}
                 </span>
                 <span className="lms-disclosure-sub">
-                  {text(
-                    "可选 · 同样仅存于本机浏览器，未配时自动使用浏览器内置免费语音",
-                    "Optional · Stored locally only; uses built-in browser speech when unset",
-                  )}
+                  {cloudByokEnabled
+                    ? text(
+                        "可选 · 加密保存于云端账号，手机与电脑自动同步；未配时自动使用浏览器语音",
+                        "Optional · Encrypted in your cloud account & synced across devices; browser speech fallback when unset",
+                      )
+                    : text(
+                        "可选 · 同样仅存于本机浏览器，未配时自动使用浏览器内置免费语音",
+                        "Optional · Stored locally only; uses built-in browser speech when unset",
+                      )}
                 </span>
               </span>
               <span className="lms-disclosure-chevron">
@@ -1239,6 +1340,7 @@ export function LocalModelSetupPanel({
             {voiceOpen && (
               <VoiceModelSection
                 isDemo={isDemo}
+                cloudByokEnabled={remote ? remote.local_byok_only === false : undefined}
                 defaultFocus={asrDefaultOpen ? "asr" : ttsDefaultOpen ? "tts" : null}
               />
             )}

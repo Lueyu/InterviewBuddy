@@ -184,6 +184,8 @@ async def reset_asr_settings(
     ws: Workspace = Depends(get_workspace),
     session: AsyncSession = Depends(get_session),
 ):
+    if ws.is_demo or ws.slug == "demo":
+        raise HTTPException(403, {"code": "DEMO_READ_ONLY", "message": "演示工作区仅支持只读浏览。"})
     from app.platform.asr import reset_workspace_asr_settings
 
     return await reset_workspace_asr_settings(session, ws.id)
@@ -195,18 +197,24 @@ async def test_asr_settings(
     ws: Workspace = Depends(get_workspace),
     session: AsyncSession = Depends(get_session),
 ):
-    from app.platform.asr import AsrError, resolve_asr_config, test_asr_connection
+    if ws.is_demo or ws.slug == "demo":
+        raise HTTPException(403, {"code": "DEMO_READ_ONLY", "message": "演示工作区不支持外部语音测试。"})
+    from app.platform.asr import AsrError, resolve_asr_config, resolve_reused_asr_key, test_asr_connection
 
     cfg = await resolve_asr_config(session, ws.id)
-    if body is not None:
-        cfg = {
-            **cfg,
-            "provider": body.provider or cfg.get("provider"),
-            "base_url": body.base_url or cfg.get("base_url"),
-            "model": body.model or cfg.get("model"),
-            "api_key": (body.api_key or "").strip() or cfg.get("api_key"),
-        }
     try:
+        if body is not None:
+            fields = body.model_fields_set
+            next_provider = body.provider if ("provider" in fields and body.provider) else str(cfg.get("provider") or "")
+            next_url = body.base_url if ("base_url" in fields and body.base_url) else str(cfg.get("base_url") or "")
+            eff_key = resolve_reused_asr_key(cfg, provider=next_provider, base_url=next_url, supplied_key=body.api_key)
+            cfg = {
+                **cfg,
+                "provider": next_provider,
+                "base_url": next_url,
+                "model": body.model if ("model" in fields and body.model) else cfg.get("model"),
+                "api_key": eff_key,
+            }
         return await test_asr_connection(cfg)
     except AsrError as exc:
         raise HTTPException(exc.status_code, {"code": exc.code, "message": exc.message}) from exc
@@ -289,27 +297,33 @@ async def test_tts_settings(
 ):
     if ws.is_demo or ws.slug == "demo":
         raise HTTPException(403, {"code": "DEMO_READ_ONLY", "message": "演示工作区不支持试听或外部调用。"})
-    from app.platform.tts import TtsError, resolve_workspace_tts_config, test_tts_connection
+    from app.platform.tts import TtsError, resolve_reused_tts_key, resolve_workspace_tts_config, test_tts_connection
 
     cfg = await resolve_workspace_tts_config(session, ws.id)
     sample_text = "你好，这是 InterviewBuddy 真人播客音色试听，祝你面试顺利。"
     voice_override: str | None = None
-    if body is not None:
-        cfg = {
-            **cfg,
-            "provider": body.provider or cfg.get("provider"),
-            "base_url": body.base_url or cfg.get("base_url"),
-            "model": body.model or cfg.get("model"),
-            "voice": body.voice or cfg.get("voice"),
-            "voice_secondary": body.voice_secondary or cfg.get("voice_secondary"),
-            "instructions": body.instructions if body.instructions is not None else cfg.get("instructions", ""),
-            "api_key": (body.api_key or "").strip() or cfg.get("api_key"),
-        }
-        if body.sample_text and body.sample_text.strip():
-            sample_text = body.sample_text.strip()[:120]
-        if body.voice and body.voice.strip():
-            voice_override = body.voice.strip()
     try:
+        if body is not None:
+            fields = body.model_fields_set
+            next_provider = body.provider if ("provider" in fields and body.provider) else str(cfg.get("provider") or "")
+            next_url = body.base_url if ("base_url" in fields and body.base_url) else str(cfg.get("base_url") or "")
+            eff_key = resolve_reused_tts_key(cfg, provider=next_provider, base_url=next_url, supplied_key=body.api_key)
+            cfg = {
+                **cfg,
+                "provider": next_provider,
+                "base_url": next_url,
+                "model": body.model if ("model" in fields and body.model) else cfg.get("model"),
+                "voice": body.voice if ("voice" in fields and body.voice) else cfg.get("voice"),
+                "voice_secondary": (
+                    body.voice_secondary if ("voice_secondary" in fields and body.voice_secondary) else cfg.get("voice_secondary")
+                ),
+                "instructions": body.instructions if "instructions" in fields else cfg.get("instructions", ""),
+                "api_key": eff_key,
+            }
+            if body.sample_text and body.sample_text.strip():
+                sample_text = body.sample_text.strip()[:120]
+            if "voice" in fields and body.voice and body.voice.strip():
+                voice_override = body.voice.strip()
         return await test_tts_connection(cfg, sample_text=sample_text, voice=voice_override)
     except TtsError as exc:
         raise HTTPException(exc.status_code, {"code": exc.code, "message": exc.message}) from exc

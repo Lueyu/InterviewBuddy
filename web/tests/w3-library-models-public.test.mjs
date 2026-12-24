@@ -1,4 +1,4 @@
-import { beginCookieWorkspace, clearLocalSession } from "../src/api/localTransport.ts";
+import { beginCookieWorkspace, clearLocalSession, switchLocalWorkspace } from "../src/api/localTransport.ts";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -7,6 +7,7 @@ import { createElement as h, StrictMode } from "react";
 import { act, create } from "react-test-renderer";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { api } from "../src/api/client.ts";
+import { authApi } from "../src/api/auth.ts";
 import { knowledgeApi } from "../src/api/knowledge.ts";
 import { setLocale } from "../src/i18n.ts";
 import { WorkspaceSessionProviderForTest } from "../src/interview/auth/AuthGate.tsx";
@@ -17,8 +18,10 @@ import {
   clearLocalByokVault,
   encodeLocalByokHeader,
   readLocalByokVault,
+  saveLocalAsr,
   saveLocalLlm,
   saveLocalLlmCandidate,
+  saveLocalTts,
 } from "../src/interview/settings/localByokVault.ts";
 import {
   resetLegacyByokSyncMarkersForTest,
@@ -591,6 +594,7 @@ test("IB-18: ModelsRegistryPanel decouples candidate save from verified default,
 
   let testResult = { ok: false, error: "401 Invalid API key" };
   const testPosts = [];
+  t.mock.method(authApi, "llmSharing", async () => ({ enabled: false }));
   t.mock.method(api, "get", async (reqPath) => {
     if (reqPath === "/settings/models") {
       return {
@@ -739,6 +743,7 @@ test("Cloud BYOK auto-syncs legacy verified browser-local key once when has_clou
 
   let syncedOnServer = false;
   const putCalls = [];
+  t.mock.method(authApi, "llmSharing", async () => ({ enabled: false }));
   t.mock.method(api, "get", async (reqPath) => {
     if (reqPath === "/settings/models") {
       return {
@@ -793,6 +798,7 @@ test("Cloud BYOK fresh browser omits dead Retest button and failed auto-sync nev
   clearLocalByokVault();
 
   // Case 1: Fresh browser (vault.llm === null) with cloud BYOK shows synced status and omits dead Retest button
+  t.mock.method(authApi, "llmSharing", async () => ({ enabled: false }));
   t.mock.method(api, "get", async (reqPath) => {
     if (reqPath === "/settings/models") {
       return {
@@ -842,6 +848,7 @@ test("Cloud BYOK fresh browser omits dead Retest button and failed auto-sync nev
     latency_ms: 88,
   });
   let putAttempts = 0;
+  t.mock.method(authApi, "llmSharing", async () => ({ enabled: false }));
   t.mock.method(api, "get", async (reqPath) => {
     if (reqPath === "/settings/models") {
       return {
@@ -895,6 +902,7 @@ test("Cloud BYOK fresh browser omits dead Retest button and failed auto-sync nev
 
 test("IB-18: VoiceModelSection respects defaultFocus (tts and asr)", async (t) => {
   setupBrowserEnv(t);
+  t.mock.method(api, "get", async () => ({ configured: false, has_cloud_key: false, local_byok_only: false }));
   let focusedId = null;
   let view;
   await act(async () => {
@@ -1240,4 +1248,408 @@ test("Global useAutoSyncLegacyByokToCloud syncs verified legacy vault on any rou
   await flush();
   trackView(t, secondView);
   assert.equal(putCalls.length, 2);
+});
+
+test("Global useAutoSyncLegacyByokToCloud migrates desktop browser ASR and TTS even when cloud LLM is already synced", async (t) => {
+  setupBrowserEnv(t);
+  resetLegacyByokSyncMarkersForTest();
+  beginCookieWorkspace("personal", 203);
+  clearLocalByokVault();
+
+  saveLocalLlm({
+    provider: "custom",
+    provider_id: "custom",
+    label: "Doubao",
+    base_url: "https://ark.cn-beijing.volces.com/api/v3",
+    model: "doubao-seed-2.1-pro",
+    api_key: "sk-doubao-already-synced",
+    capabilities: { vision: false, native_pdf: false, reasoning: true },
+    verified: true,
+  });
+  saveLocalAsr({
+    provider: "siliconflow",
+    base_url: "https://api.siliconflow.cn/v1/audio/transcriptions",
+    model: "FunAudioLLM/SenseVoiceSmall",
+    api_key: "sk-sf-desktop-asr-555",
+  });
+  saveLocalTts({
+    provider: "siliconflow",
+    base_url: "https://api.siliconflow.cn/v1/audio/speech",
+    model: "FunAudioLLM/CosyVoice2-0.5B",
+    voice: "FunAudioLLM/CosyVoice2-0.5B:alex",
+    api_key: "sk-sf-desktop-tts-666",
+  });
+
+  const putCalls = [];
+  t.mock.method(authApi, "llmSharing", async () => ({ enabled: false }));
+  t.mock.method(api, "get", async (reqPath) => {
+    if (reqPath === "/settings/models") {
+      return {
+        default_model_id: "custom::doubao-seed-2.1-pro",
+        models: [{ id: "custom::doubao-seed-2.1-pro", provider: "custom", model: "doubao-seed-2.1-pro" }],
+        local_byok_only: false,
+        has_cloud_byok: true,
+      };
+    }
+    if (reqPath === "/settings/asr") {
+      return { configured: true, source: "local_byok", has_cloud_key: false, local_byok_only: false };
+    }
+    if (reqPath === "/settings/tts") {
+      return { configured: true, source: "local_byok", has_cloud_key: false, local_byok_only: false };
+    }
+    return {};
+  });
+  t.mock.method(api, "put", async (reqPath, body) => {
+    putCalls.push({ reqPath, body });
+    return { ok: true, has_cloud_key: true };
+  });
+
+  function ShellProbe() {
+    useAutoSyncLegacyByokToCloud({ enabled: true, workspace: "personal" });
+    return null;
+  }
+
+  let view;
+  await act(async () => {
+    view = create(h(StrictMode, null, h(ShellProbe)));
+  });
+  await flush();
+  await flush();
+  trackView(t, view);
+
+  // LLM was already synced -> only ASR and TTS should be PUT to cloud, and local copies cleared to avoid split-brain
+  assert.deepEqual(
+    putCalls.map((c) => c.reqPath).sort(),
+    ["/settings/asr", "/settings/tts"],
+  );
+  assert.equal(putCalls.find((c) => c.reqPath === "/settings/asr").body.api_key, "sk-sf-desktop-asr-555");
+  assert.equal(putCalls.find((c) => c.reqPath === "/settings/tts").body.api_key, "sk-sf-desktop-tts-666");
+  assert.equal(readLocalByokVault().asr, null);
+  assert.equal(readLocalByokVault().tts, null);
+});
+
+test("VoiceModelSection displays cloud-synced voice keys on fresh mobile browser, persists to cloud, clears cloud, and rejects non-ASCII keys", async (t) => {
+  setupBrowserEnv(t, { mobile: true });
+  beginCookieWorkspace("personal", 204);
+  clearLocalByokVault();
+
+  let cloudAsr = {
+    configured: true,
+    has_cloud_key: true,
+    local_byok_only: false,
+    provider: "siliconflow",
+    base_url: "https://api.siliconflow.cn/v1/audio/transcriptions",
+    model: "FunAudioLLM/SenseVoiceSmall",
+    key_masked: "sk-s…9988",
+    source: "workspace",
+  };
+  let cloudTts = {
+    configured: true,
+    has_cloud_key: false,
+    inherited_from_asr: true,
+    local_byok_only: false,
+    provider: "siliconflow",
+    base_url: "https://api.siliconflow.cn/v1",
+    model: "FunAudioLLM/CosyVoice2-0.5B",
+    voice: "FunAudioLLM/CosyVoice2-0.5B:alex",
+    voice_secondary: "FunAudioLLM/CosyVoice2-0.5B:anna",
+    key_masked: "sk-s…9988",
+    source: "workspace",
+  };
+
+  const calls = [];
+  t.mock.method(api, "get", async (reqPath) => {
+    if (reqPath === "/settings/asr") return cloudAsr;
+    if (reqPath === "/settings/tts") return cloudTts;
+    return {};
+  });
+  t.mock.method(api, "post", async (reqPath, body) => {
+    calls.push({ method: "POST", reqPath, body });
+    return { ok: true, latency_ms: 42 };
+  });
+  t.mock.method(api, "put", async (reqPath, body) => {
+    calls.push({ method: "PUT", reqPath, body });
+    if (reqPath === "/settings/asr") {
+      cloudAsr = { ...cloudAsr, configured: true, has_cloud_key: true, model: body.model, key_masked: "sk-n…1111" };
+      return cloudAsr;
+    }
+    if (reqPath === "/settings/tts") {
+      cloudTts = { ...cloudTts, configured: true, has_cloud_key: true, inherited_from_asr: false, provider: body.provider, key_masked: "mm-k…2222" };
+      return cloudTts;
+    }
+    return {};
+  });
+  t.mock.method(api, "del", async (reqPath) => {
+    calls.push({ method: "DELETE", reqPath });
+    if (reqPath === "/settings/asr") {
+      cloudAsr = { ...cloudAsr, configured: false, has_cloud_key: false, key_masked: "", source: "none" };
+    }
+    return { configured: false };
+  });
+
+  let view;
+  await act(async () => {
+    view = create(h(VoiceModelSection, { isDemo: false, cloudByokEnabled: true }));
+  });
+  await flush();
+  trackView(t, view);
+
+  // Fresh phone immediately sees synced ASR + auto-reused SiliconFlow TTS
+  assert.match(collectText(view.root.findByProps({ "data-testid": "voice-asr-sync-status" })), /已云端加密同步.*sk-s…9988/);
+  assert.match(collectText(view.root.findByProps({ "data-testid": "voice-tts-sync-status" })), /已自动复用云端硅基流动语音密钥/);
+
+  // Non-ASCII pasted key is rejected client-side without hitting /settings/local-byok/test
+  await act(async () => {
+    view.root.findByProps({ id: "lms-asr-key" }).props.onChange({ target: { value: "sk-bad…中文" } });
+  });
+  await act(async () => {
+    await view.root.findByProps({ "data-testid": "voice-asr-save-btn" }).props.onClick();
+  });
+  assert.equal(calls.length, 0);
+  assert.match(collectText(view.root.findByProps({ "data-testid": "voice-asr-block" })), /无效字符/);
+
+  // Valid key tests and persists encrypted to cloud DB (and keeps local vault clean)
+  await act(async () => {
+    view.root.findByProps({ id: "lms-asr-key" }).props.onChange({ target: { value: "sk-new-valid-1111" } });
+  });
+  await act(async () => {
+    await view.root.findByProps({ "data-testid": "voice-asr-save-btn" }).props.onClick();
+  });
+  await flush();
+  assert.equal(calls.filter((c) => c.method === "POST" && c.reqPath === "/settings/local-byok/test").length, 1);
+  assert.equal(calls.filter((c) => c.method === "PUT" && c.reqPath === "/settings/asr").length, 1);
+  assert.equal(readLocalByokVault().asr, null);
+
+  // Clearing ASR deletes cloud copy too
+  await act(async () => {
+    await view.root.findByProps({ "data-testid": "voice-asr-clear-btn" }).props.onClick();
+  });
+  await flush();
+  assert.equal(calls.filter((c) => c.method === "DELETE" && c.reqPath === "/settings/asr").length, 1);
+});
+
+test("ModelsRegistryPanel lists cloud-synced account models on fresh mobile browser when localStorage is empty", async (t) => {
+  setupBrowserEnv(t, { mobile: true });
+  beginCookieWorkspace("personal", 205);
+  clearLocalByokVault();
+
+  t.mock.method(authApi, "llmSharing", async () => ({ enabled: false }));
+  t.mock.method(api, "get", async (reqPath) => {
+    if (reqPath === "/settings/models") {
+      return {
+        default_model_id: "custom::doubao-seed-2.1-pro",
+        fast_model_id: null,
+        models: [{ id: "custom::doubao-seed-2.1-pro", provider: "custom", model: "doubao-seed-2.1-pro", label: "Doubao 2.1 Pro" }],
+        browser_models: [],
+        edge_models: [],
+        server_models: [{ id: "custom::doubao-seed-2.1-pro", provider: "custom", model: "doubao-seed-2.1-pro", label: "Doubao 2.1 Pro" }],
+        local_byok_only: false,
+        has_cloud_byok: true,
+        scope: "global",
+      };
+    }
+    return {};
+  });
+
+  let view;
+  await act(async () => {
+    view = create(
+      h(
+        MemoryRouter,
+        { initialEntries: ["/settings?tab=models"] },
+        h(WorkspaceSessionProviderForTest, { isOwner: true }, h(LocalModelSetupPanel)),
+      ),
+    );
+  });
+  await flush();
+  trackView(t, view);
+
+  const cloudList = view.root.findByProps({ "data-testid": "saved-cloud-models-list" });
+  assert.match(collectText(cloudList), /Doubao 2\.1 Pro/);
+  assert.match(collectText(cloudList), /云端已同步/);
+  assert.match(collectText(cloudList), /当前主力/);
+});
+
+test("P1 guards: workspace switch cancels in-flight voice sync, preset switch blocks blank key reuse, cloud default clears local shadow, and early save probes cloud", async (t) => {
+  setupBrowserEnv(t);
+  resetLegacyByokSyncMarkersForTest();
+
+  // 1. P1-1: Workspace switch mid-flight must NOT PUT workspace A key into B or wipe B's local key
+  beginCookieWorkspace("ws-a", 301);
+  clearLocalByokVault();
+  saveLocalAsr({
+    provider: "siliconflow",
+    base_url: "https://api.siliconflow.cn/v1/audio/transcriptions",
+    model: "FunAudioLLM/SenseVoiceSmall",
+    api_key: "sk-ws-a-secret-111",
+  });
+  switchLocalWorkspace("ws-b");
+  saveLocalAsr({
+    provider: "siliconflow",
+    base_url: "https://api.siliconflow.cn/v1/audio/transcriptions",
+    model: "FunAudioLLM/SenseVoiceSmall",
+    api_key: "sk-ws-b-secret-222",
+  });
+  switchLocalWorkspace("ws-a");
+
+  let releaseProbe;
+  const probeDone = new Promise((resolve) => {
+    releaseProbe = resolve;
+  });
+  const wsPutCalls = [];
+  const getMock = t.mock.method(api, "get", async (reqPath) => {
+    if (reqPath === "/settings/asr") {
+      await probeDone;
+      return { configured: true, source: "local_byok", has_cloud_key: false, local_byok_only: false };
+    }
+    return {};
+  });
+  const putMock = t.mock.method(api, "put", async (reqPath, body) => {
+    wsPutCalls.push({ reqPath, body });
+    return { ok: true };
+  });
+
+  function SwitchProbe({ ws }) {
+    useAutoSyncLegacyByokToCloud({ enabled: true, workspace: ws });
+    return null;
+  }
+
+  let swView;
+  await act(async () => {
+    swView = create(h(SwitchProbe, { ws: "ws-a" }));
+  });
+  // Switch workspace while GET /settings/asr is still in flight
+  switchLocalWorkspace("ws-b");
+  releaseProbe();
+  await flush();
+  await flush();
+  await act(async () => swView.unmount());
+  assert.equal(wsPutCalls.length, 0);
+  assert.equal(readLocalByokVault().asr?.api_key, "sk-ws-b-secret-222");
+  getMock.mock.restore();
+  putMock.mock.restore();
+
+  // 2. P1-2 + P1-5: VoiceModelSection blocks blank key after provider change AND probes cloud if saved before mount GET completes
+  beginCookieWorkspace("personal", 302);
+  clearLocalByokVault();
+  const voiceCalls = [];
+  t.mock.method(api, "get", async (reqPath) => {
+    if (reqPath === "/settings/tts") {
+      return {
+        configured: true,
+        has_cloud_key: true,
+        local_byok_only: false,
+        provider: "siliconflow",
+        base_url: "https://api.siliconflow.cn/v1/audio/speech",
+        model: "FunAudioLLM/CosyVoice2-0.5B",
+        voice: "FunAudioLLM/CosyVoice2-0.5B:alex",
+        key_masked: "sk-s…9999",
+        source: "workspace",
+      };
+    }
+    if (reqPath === "/settings/asr") {
+      return { configured: false, has_cloud_key: false, local_byok_only: false };
+    }
+    return {};
+  });
+  t.mock.method(api, "post", async (reqPath, body) => {
+    voiceCalls.push({ method: "POST", reqPath, body });
+    return { ok: true };
+  });
+  t.mock.method(api, "put", async (reqPath, body) => {
+    voiceCalls.push({ method: "PUT", reqPath, body });
+    return { configured: true, has_cloud_key: true, local_byok_only: false, ...body };
+  });
+
+  // Mount with cloudByokEnabled=undefined and save ASR immediately (before flush) -> probes and saves to cloud
+  let vView;
+  await act(async () => {
+    vView = create(h(VoiceModelSection, { isDemo: false }));
+  });
+  await act(async () => {
+    vView.root.findByProps({ id: "lms-asr-key" }).props.onChange({ target: { value: "sk-early-save-777" } });
+  });
+  await act(async () => {
+    await vView.root.findByProps({ "data-testid": "voice-asr-save-btn" }).props.onClick();
+  });
+  await flush();
+  assert.equal(voiceCalls.filter((c) => c.method === "PUT" && c.reqPath === "/settings/asr").length, 1);
+  assert.equal(readLocalByokVault().asr, null);
+
+  // Switch TTS preset from synced SiliconFlow to MiniMax -> blank key must be blocked (zero POST/PUT)
+  const beforeSwitchCount = voiceCalls.length;
+  await act(async () => {
+    vView.root.findByProps({ "data-testid": "tts-preset-minimax" }).props.onClick();
+  });
+  await act(async () => {
+    await vView.root.findByProps({ "data-testid": "voice-tts-save-btn" }).props.onClick();
+  });
+  assert.equal(voiceCalls.length, beforeSwitchCount);
+  assert.match(collectText(vView.root.findByProps({ "data-testid": "voice-tts-block" })), /新端点对应的 API Key/);
+  await act(async () => vView.unmount());
+
+  // 3. P1-3: Switching cloud default in ModelsRegistryPanel clears shadowing local vault.llm
+  beginCookieWorkspace("personal", 303);
+  clearLocalByokVault();
+  saveLocalLlm({
+    provider: "deepseek",
+    provider_id: "deepseek",
+    label: "DeepSeek Chat",
+    base_url: "https://api.deepseek.com/v1",
+    model: "deepseek-chat",
+    api_key: "sk-local-shadow-123",
+    capabilities: { vision: false, native_pdf: false, reasoning: true },
+    verified: true,
+  });
+  let cloudDefault = "deepseek::deepseek-chat";
+  t.mock.method(authApi, "llmSharing", async () => ({ enabled: false }));
+  t.mock.method(api, "get", async (reqPath) => {
+    if (reqPath === "/settings/models") {
+      return {
+        default_model_id: readLocalByokVault().llm ? readLocalByokVault().llm.model_id : cloudDefault,
+        fast_model_id: null,
+        models: [
+          { id: "deepseek::deepseek-chat", provider: "deepseek", model: "deepseek-chat", label: "DeepSeek" },
+          { id: "qwen::qwen-plus", provider: "qwen", model: "qwen-plus", label: "Qwen Plus" },
+        ],
+        browser_models: [],
+        edge_models: [],
+        server_models: [
+          { id: "deepseek::deepseek-chat", provider: "deepseek", model: "deepseek-chat", label: "DeepSeek" },
+          { id: "qwen::qwen-plus", provider: "qwen", model: "qwen-plus", label: "Qwen Plus" },
+        ],
+        local_byok_only: false,
+        has_cloud_byok: true,
+        scope: "workspace",
+      };
+    }
+    return {};
+  });
+  t.mock.method(api, "put", async (reqPath, body) => {
+    if (reqPath === "/settings/models/routing") {
+      cloudDefault = body.default_model_id;
+    }
+    return { ok: true };
+  });
+
+  let mView;
+  await act(async () => {
+    mView = create(
+      h(
+        MemoryRouter,
+        { initialEntries: ["/settings?tab=models"] },
+        h(WorkspaceSessionProviderForTest, { isOwner: false }, h(LocalModelSetupPanel)),
+      ),
+    );
+  });
+  await flush();
+  trackView(t, mView);
+
+  await act(async () => {
+    await mView.root.findByProps({ "data-testid": "cloud-model-set-default-qwen::qwen-plus" }).props.onClick();
+  });
+  await flush();
+  assert.equal(cloudDefault, "qwen::qwen-plus");
+  assert.equal(readLocalByokVault().llm, null);
+  assert.match(collectText(mView.root.findByProps({ "data-testid": "local-byok-feedback" })), /qwen-plus/);
 });

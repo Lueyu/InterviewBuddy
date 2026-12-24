@@ -181,7 +181,7 @@ class AgentAdapter:
                 on_content=on_content,
             )
 
-        if not (cfg.get("provider") and cfg.get("api_key") and cfg.get("base_url")):
+        if not (cfg.get("provider") and str(cfg.get("api_key") or "").strip() and cfg.get("base_url")):
             return LLMCallResult(ok=False, error={"kind": "configuration"}, meta=call_meta)
         if total_timeout is not None and (
             not stream
@@ -208,7 +208,10 @@ class AgentAdapter:
         ):
             return LLMCallResult(ok=False, error={"kind": "configuration"}, meta=call_meta)
 
-        headers = {"Authorization": f"Bearer {cfg['api_key']}"}
+        raw_api_key = str(cfg.get("api_key") or "").strip()
+        if any(not 33 <= ord(ch) <= 126 for ch in raw_api_key):
+            return LLMCallResult(ok=False, error={"kind": "http", "status": 401, "upstream_code": "invalid_api_key", "upstream_message": "Invalid non-ASCII API key"}, meta=call_meta)
+        headers = {"Authorization": f"Bearer {raw_api_key}"}
         payload: dict[str, Any] = {
             "model": cfg.get("model") or "",
             "messages": wire_messages,
@@ -241,7 +244,6 @@ class AgentAdapter:
             cache_prefix=cache_prefix,
             prompt_cache_key=effective_pck,
         )
-
 
         try:
             _fp_fn = _pkg().resolve_call_fingerprint

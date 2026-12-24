@@ -239,6 +239,11 @@ async def upsert_model_provider(
     existing = next((p for p in providers if p["id"] == pid), None)
 
     incoming_key = (body.api_key or "").strip()
+    if incoming_key and any(not 33 <= ord(ch) <= 126 for ch in incoming_key):
+        raise HTTPException(
+            status_code=422,
+            detail="API Key 包含无效字符（如空格、换行、省略号或中文），请粘贴完整原始密钥。",
+        )
     effective_key = incoming_key if incoming_key else (existing["api_key"] if existing else "")
     effective_provider = (body.provider or (existing["provider"] if existing else pid)).strip().lower()
     effective_name = (body.name or body.label or (existing["name"] if existing else effective_provider)).strip()
