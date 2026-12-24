@@ -331,7 +331,7 @@ async def test_r3_tree_budget_subagent_isolation_and_timeout_override(db_session
     # 2. Only ONE subagent tool registered, opt-in via include_deep_dive_subagent=True (default False preserves constant generic toolset)
     assert {"code_search_text", "code_read_slices", "get_resource"} <= SUBAGENT_READ_ONLY_TOOL_NAMES
     assert PROJECT_DEEP_DIVE_TOOL_SPEC.side_effect_level == "READ_ONLY"
-    assert PROJECT_DEEP_DIVE_TOOL_SPEC.timeout_seconds == 95.0
+    assert PROJECT_DEEP_DIVE_TOOL_SPEC.timeout_seconds is not None and PROJECT_DEEP_DIVE_TOOL_SPEC.timeout_seconds >= 95.0
 
     reg_default = get_agent_tool_registry(include_project_tools=True)
     assert "deep_dive_project_source" not in reg_default

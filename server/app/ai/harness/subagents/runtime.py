@@ -1,0 +1,184 @@
+"""Heterogeneous model routing & cross-sibling Prefix KV-Cache helpers for read-only subagents (G3)."""
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import time
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any
+
+from app.ai.harness.tools.registry import AgentToolContext
+from app.ai.llm.adapter.types import LLMCallResult
+from app.ai.llm.billing import BillingScope
+from app.platform.auth.secret_storage import SecretStorageError
+
+if TYPE_CHECKING:
+    from app.ai.harness.loop.react_helpers import LLMCaller
+
+log = logging.getLogger(__name__)
+_BLOCKED_CFG: dict[str, Any] = {"provider": "", "base_url": "", "model": "", "api_key": "", "source": "none"}
+
+
+@dataclass
+class SubagentCallTelemetry:
+    """Real LLM usage, model tier, and Prefix KV-Cache telemetry captured for one subagent run."""
+
+    model: str = ""
+    model_slot: str = "default"
+    prompt_cache_key: str = ""
+    http_calls: int = 0
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+    cached_tokens: int = 0
+
+    def record(self, res: LLMCallResult) -> None:
+        self.http_calls += 1
+        meta = res.meta if isinstance(getattr(res, "meta", None), Mapping) else {}
+        if not self.model:
+            reported = str(meta.get("reported_model") or meta.get("model") or "").strip()
+            if reported:
+                self.model = reported
+        usage = res.usage if isinstance(getattr(res, "usage", None), Mapping) else {}
+        self.prompt_tokens += max(0, int(usage.get("prompt_tokens") or 0))
+        self.completion_tokens += max(0, int(usage.get("completion_tokens") or 0))
+        cached = int(
+            usage.get("cached_tokens")
+            or (usage.get("prompt_tokens_details") or {}).get("cached_tokens", 0)
+            or usage.get("cache_read_input_tokens")
+            or 0
+        )
+        self.cached_tokens += max(0, cached)
+
+    @property
+    def cache_hit_rate(self) -> float:
+        if self.prompt_tokens <= 0:
+            return 0.0
+        return round(min(1.0, self.cached_tokens / self.prompt_tokens), 4)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "model": self.model or None,
+            "model_slot": self.model_slot,
+            "prompt_cache_key": self.prompt_cache_key or None,
+            "http_calls": self.http_calls,
+            "prompt_tokens": self.prompt_tokens,
+            "completion_tokens": self.completion_tokens,
+            "cached_tokens": self.cached_tokens,
+            "cache_hit_rate": self.cache_hit_rate,
+        }
+
+
+def build_subagent_prompt_cache_key(
+    *,
+    subagent_name: str,
+    workspace_id: int | None,
+    system_prompt: str,
+    tools: Sequence[Mapping[str, Any]],
+) -> str:
+    """Build a <=64-char `ws:{id}:sub:...` key shared across rounds & parallel siblings without truncation."""
+    canonical = json.dumps(
+        {"subagent": subagent_name, "system": system_prompt, "tools": list(tools)},
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+    digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:16]
+    ws_part = int(workspace_id) if workspace_id is not None else 0
+    short_name = (subagent_name or "sub")[:20]
+    return f"ws:{ws_part}:sub:{short_name}:{digest}"[:64]
+
+
+def _cfg_is_ready(cfg: Mapping[str, Any] | None) -> bool:
+    return isinstance(cfg, Mapping) and bool(cfg.get("provider")) and bool(cfg.get("api_key")) and bool(cfg.get("model"))
+
+
+async def resolve_subagent_llm_config(ctx: AgentToolContext) -> tuple[dict[str, Any], str]:
+    """Resolve Economy/Flash (`fast`) slot with fail-closed tenant/demo isolation & single-path lookup."""
+    if ctx.is_demo or (ctx.workspace_id is None and not ctx.is_owner):
+        return dict(_BLOCKED_CFG), "blocked"
+    try:
+        from app.ai.llm.adapter.config_store import resolve_model_for_slot
+
+        fast_cfg = await resolve_model_for_slot(
+            "fast",
+            workspace_id=ctx.workspace_id,
+            is_owner=ctx.is_owner,
+        )
+        if _cfg_is_ready(fast_cfg):
+            return dict(fast_cfg), "fast"
+        primary_cfg = await resolve_model_for_slot(
+            "primary",
+            workspace_id=ctx.workspace_id,
+            is_owner=ctx.is_owner,
+        )
+        if _cfg_is_ready(primary_cfg):
+            return dict(primary_cfg), "primary_fallback"
+        return dict(_BLOCKED_CFG), "unconfigured"
+    except SecretStorageError:
+        raise
+    except Exception as exc:
+        log.warning("subagent model slot resolution failed (%s)", type(exc).__name__)
+        return dict(_BLOCKED_CFG), "error"
+
+
+def build_subagent_llm_caller(
+    ctx: AgentToolContext,
+    wall_deadline_getter: Any,
+    *,
+    subagent_name: str,
+    system_prompt: str,
+    tools: Sequence[Mapping[str, Any]],
+    telemetry: SubagentCallTelemetry,
+) -> LLMCaller:
+    """Create a default LLMCaller routing read-only subagents to `fast` tier with shared Prefix KV-Cache."""
+    from app.ai.llm.adapter import AgentAdapter
+
+    adapter = AgentAdapter()
+    cache_key = build_subagent_prompt_cache_key(
+        subagent_name=subagent_name,
+        workspace_id=ctx.workspace_id,
+        system_prompt=system_prompt,
+        tools=tools,
+    )
+    telemetry.prompt_cache_key = cache_key
+    resolved_state: dict[str, Any] = {"loaded": False, "cfg": None}
+
+    async def _caller(
+        msgs: list[dict[str, Any]],
+        call_tools: Sequence[Mapping[str, Any]] | None,
+        tool_choice: str | None,
+        _round_no: int,
+    ) -> LLMCallResult:
+        if not resolved_state["loaded"]:
+            cfg, slot_label = await resolve_subagent_llm_config(ctx)
+            resolved_state["loaded"] = True
+            resolved_state["cfg"] = cfg
+            telemetry.model_slot = slot_label
+            if isinstance(cfg, Mapping) and cfg.get("model"):
+                telemetry.model = str(cfg["model"])
+        dl = wall_deadline_getter() if callable(wall_deadline_getter) else wall_deadline_getter
+        rem = (float(dl) - time.monotonic()) if dl is not None else 180.0
+        if rem < 0.5:
+            return LLMCallResult(ok=False, error={"kind": "timeout"})
+        return await adapter.complete(
+            msgs,
+            cfg=resolved_state["cfg"],
+            tools=call_tools,
+            tool_choice=tool_choice,
+            timeout=max(0.5, rem),
+            billing_scope=BillingScope(ctx.workspace_id, f"subagent:{subagent_name}:{ctx.session_id or 0}"),
+            cache_prefix=True,
+            prompt_cache_key=cache_key,
+        )
+
+    return _caller
+
+
+__all__ = [
+    "SubagentCallTelemetry",
+    "build_subagent_llm_caller",
+    "build_subagent_prompt_cache_key",
+    "resolve_subagent_llm_config",
+]

@@ -1,17 +1,4 @@
-"""Bounded ReAct Loop with Triple Hard Budgets, Error Self-Healing & Observation Masking (B1).
-
-Architectural Contract ("Deterministic Workflow 保评价公正, Bounded Agent 保探索灵活"):
-- Enforces 3 hard budgets simultaneously:
-  1. `max_rounds` (default 5): caps iterative tool-calling turns; forces final synthesis
-     with `tool_choice="none"` (while pinning static `tools` list for Prefix KV-Cache).
-  2. `max_tool_calls` (default 12): caps cumulative tool executions across rounds.
-  3. `max_total_tokens` & `wall_time_deadline`: prevents token or wall-clock runaway.
-- Converts malformed JSON, Pydantic validation errors, unknown/disallowed tools, and
-  per-tool timeouts into structured `error observation` messages (`status="error"`) so
-  the model self-heals on the next step instead of crashing with HTTP 500.
-- Bounds individual tool outputs via `bound_tool_output` and folds older rounds via
-  `ObservationMasker` (preserving `tool_call_id`, `status=ok|error`, and fixed `round=k`).
-"""
+"""Outer-Fuse Bounded ReAct Loop with Error Self-Healing, Observation Masking & Durable Checkpoints."""
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Mapping, Sequence
@@ -21,34 +8,33 @@ from typing import Any
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.ai.harness.context.masking import ObservationMasker
-from app.ai.harness.loop.budget_guard import (
-    CancelCheck,
-    append_unexecuted_gate_observation,
-    check_before_action,
-    check_non_visual_dispatch_gates,
-    execute_guarded_tool_call,
-    source_read_scope,
-    sync_ctx_after_step,
+from app.ai.harness.loop import budget_guard as _bg
+from app.ai.harness.loop import react_batch as _rb
+from app.ai.harness.loop import react_helpers as _rh
+from app.ai.harness.loop.checkpointer import (
+    check_resume_budget_preconditions,
+    emit_react_checkpoint,
+    init_react_counters_from_resume,
 )
-from app.ai.harness.loop.react_batch import can_parallelize_round, execute_parallel_readonly_round, fold_parallel_round_results
 from app.ai.harness.loop.trajectory import TrajectoryCapture, build_tool_observation_entry
-from app.ai.harness.loop.react_helpers import (
-    _BUDGET_EXHAUSTED_GUIDANCE, _VISUAL_FOLLOWUP_GUIDANCE,
-    DEFAULT_REACT_BUDGET, PER_TOOL_OUTPUT_BUDGET, BoundedReActBudget, BoundedReActOutcome,
-    LLMCaller, ReActStepRecord, _append_synthetic_observation, _canonical_tool_signature,
-    _estimate_round_budget_tokens, _extract_allowed_tool_names, _extract_visual_dedup_key,
-    _normalize_visual_title, _sanitize_tool_call_wire,
-    _strip_transient_reasoning, execute_single_agent_tool, execute_visual_render_call,
-)
 from app.ai.harness.tools import AgentToolContext, get_agent_tool_registry, get_visual_tools_runtime
 from app.ai.harness.tools.validation import extract_tool_target
 from app.ai.llm.adapter.types import LLMCallResult
 from app.ai.llm.stream import strip_dsml_markup
 
+CancelCheck = _bg.CancelCheck
+DEFAULT_REACT_BUDGET = _rh.DEFAULT_REACT_BUDGET
+PER_TOOL_OUTPUT_BUDGET = _rh.PER_TOOL_OUTPUT_BUDGET
+BoundedReActBudget = _rh.BoundedReActBudget
+BoundedReActOutcome = _rh.BoundedReActOutcome
+LLMCaller = _rh.LLMCaller
+ReActStepRecord = _rh.ReActStepRecord
+execute_single_agent_tool = _rh.execute_single_agent_tool
+
 
 async def run_bounded_react_loop(
     *,
-    initial_result: LLMCallResult,
+    initial_result: LLMCallResult | None,
     base_messages: Sequence[Mapping[str, Any]],
     tools: Sequence[Mapping[str, Any]] | None,
     llm_caller: LLMCaller,
@@ -65,6 +51,8 @@ async def run_bounded_react_loop(
     trajectory_capture: TrajectoryCapture | None = None,
     step_index_offset: int = 0,
     tool_executor: Callable[..., Awaitable[tuple[dict[str, Any], ReActStepRecord, dict[str, Any] | None]]] | None = None,
+    on_checkpoint: Callable[..., Awaitable[str | None]] | None = None,
+    resume_state: Mapping[str, Any] | None = None,
 ) -> BoundedReActOutcome:
     """Drive up to `budget.max_rounds` of tool execution + ObservationMasking from `initial_result`."""
     from app.ai.harness.subagents import (
@@ -74,7 +62,7 @@ async def run_bounded_react_loop(
         use_tree_budget,
     )
 
-    allowed_tool_names = _extract_allowed_tool_names(tools) if tools is not None else None
+    allowed_tool_names = _rh._extract_allowed_tool_names(tools) if tools is not None else None
     registry = get_agent_tool_registry(
         include_proposal_tools=include_proposal_tools,
         include_deep_dive_subagent=bool(allowed_tool_names and "deep_dive_project_source" in allowed_tool_names),
@@ -95,43 +83,55 @@ async def run_bounded_react_loop(
     )
     effective_tool_executor = tool_executor or execute_single_agent_tool
 
-    working_messages: list[dict[str, Any]] = [dict(m) for m in base_messages]
-    current_result = initial_result
+    if resume_state is not None:
+        rs = init_react_counters_from_resume(resume_state)
+        working_messages = rs["working_messages"] or [dict(m) for m in base_messages]
+        rounds_used, tool_calls_executed, non_visual_tool_calls_executed = rs["rounds_used"], rs["tool_calls_executed"], rs["non_visual_tool_calls_executed"]
+        total_tokens, budget_tokens, base_prompt_tokens = rs["total_tokens"], rs["budget_tokens"], rs["base_prompt_tokens"]
+        seen_tool_signatures, tool_name_counts = rs["seen_tool_signatures"], rs["tool_name_counts"]
+        evidence_sources, visual_blocks, proposal_blocks, seen_visual_keys = rs["evidence_sources"], rs["visual_blocks"], rs["proposal_blocks"], rs["seen_visual_keys"]
+        resume_stop: str | None = None
+        if initial_result is None:
+            pre_stop, rem_res = await _bg.check_before_action(wall_deadline=wall_deadline, cancel_check=cancel_check)
+            resume_stop = pre_stop or check_resume_budget_preconditions(
+                rem_wall=rem_res, min_remaining_wall_seconds=budget.min_remaining_wall_seconds,
+                rounds_used=rounds_used, non_visual_tool_calls_executed=non_visual_tool_calls_executed,
+                budget_tokens=budget_tokens, max_rounds=budget.max_rounds,
+                max_tool_calls=budget.max_tool_calls, max_total_tokens=budget.max_total_tokens,
+            )
+            if resume_stop is not None:
+                current_result = LLMCallResult(ok=False, error={"kind": resume_stop})
+            else:
+                resumed_masked = masker.mask_messages(working_messages)
+                current_result = await llm_caller(resumed_masked, tools, "auto" if tools else None, rounds_used)
+                r_raw, r_bud, _ = _rh._estimate_round_budget_tokens(current_result, resumed_masked, tools, base_prompt_tokens=base_prompt_tokens)
+                total_tokens, budget_tokens = total_tokens + r_raw, budget_tokens + r_bud
+        else:
+            current_result = initial_result
+    else:
+        working_messages = [dict(m) for m in base_messages]
+        current_result = initial_result if initial_result is not None else LLMCallResult(ok=False, error={"kind": "missing_initial_result"})
+        rounds_used = tool_calls_executed = non_visual_tool_calls_executed = 0
+        total_tokens, budget_tokens, base_prompt_tokens = _rh._estimate_round_budget_tokens(current_result, working_messages, tools)
+        seen_tool_signatures, tool_name_counts, evidence_sources, visual_blocks, proposal_blocks, seen_visual_keys = set(), {}, [], [], [], set()
+        resume_stop = None
     current_step_index = int(step_index_offset)
     if trajectory_capture is not None and current_step_index not in trajectory_capture.steps_by_index:
         trajectory_capture.record_step(
-            step_index=current_step_index,
-            round_no=current_step_index + 1,
-            messages=working_messages,
-            tools=tools,
-            tool_choice="auto" if tools else None,
-            result=initial_result,
+            step_index=current_step_index, round_no=current_step_index + 1, messages=working_messages,
+            tools=tools, tool_choice="auto" if tools else None, result=current_result,
         )
-    rounds_used = 0
-    tool_calls_executed = 0
-    non_visual_tool_calls_executed = 0
     visual_followup_retries = 0
-    total_tokens, budget_tokens, base_prompt_tokens = _estimate_round_budget_tokens(initial_result, working_messages, tools)
-    steps: list[ReActStepRecord] = []
-    visual_blocks: list[dict[str, Any]] = []
-    visual_warnings: list[str] = []
-    proposal_blocks: list[dict[str, Any]] = []
-    memory_events: list[dict[str, Any]] = []
+    steps, visual_warnings, memory_events, config_cards, client_effects = [], [], [], [], []
     project_import_payload: dict[str, Any] | None = None
-    config_cards: list[dict[str, Any]] = []
-    client_effects: list[dict[str, Any]] = []
-    evidence_sources: list[dict[str, Any]] = []
-    seen_visual_keys: set[tuple[str, str]] = set()
-    seen_tool_signatures: set[tuple[str, str]] = set()
-    tool_name_counts: dict[str, int] = {}
     visual_schema_errors_by_tool: dict[str, int] = {}
     visual_round_prose_parts: list[str] = []
     recent_reads: set[int] = set()
     readonly_violation_seen = False
-    stop_reason = "completed"
+    stop_reason = resume_stop or ("completed" if current_result.ok else "llm_error")
 
     while current_result.ok and current_result.tool_calls:
-        pre_round_stop, _ = await check_before_action(wall_deadline=wall_deadline, cancel_check=cancel_check)
+        pre_round_stop, _ = await _bg.check_before_action(wall_deadline=wall_deadline, cancel_check=cancel_check)
         if pre_round_stop is not None:
             stop_reason = pre_round_stop
             break
@@ -140,7 +140,7 @@ async def run_bounded_react_loop(
         assistant_wire: dict[str, Any] = {
             "role": "assistant",
             "content": clean_assistant_content,
-            "tool_calls": [_sanitize_tool_call_wire(tc) for tc in current_result.tool_calls],
+            "tool_calls": [_rh._sanitize_tool_call_wire(tc) for tc in current_result.tool_calls],
         }
         rc = getattr(current_result, "reasoning_content", None)
         if not rc and isinstance(getattr(current_result, "meta", None), Mapping):
@@ -167,8 +167,8 @@ async def run_bounded_react_loop(
                for tc in current_result.tool_calls):
             recent_reads.clear()
         read_chars_left = PER_TOOL_OUTPUT_BUDGET.max_chars
-        if can_parallelize_round(current_result.tool_calls, registry, wall_deadline=wall_deadline):
-            p_res = await execute_parallel_readonly_round(
+        if _rb.can_parallelize_round(current_result.tool_calls, registry, wall_deadline=wall_deadline):
+            p_res = await _rb.execute_parallel_readonly_round(
                 tool_calls=current_result.tool_calls, effective_tool_executor=effective_tool_executor,
                 session_factory=session_factory, ctx=ctx, rounds_used=rounds_used, registry=registry,
                 budget=budget, wall_deadline=wall_deadline, cancel_check=cancel_check,
@@ -187,7 +187,7 @@ async def run_bounded_react_loop(
             round_repeat_cap_hit = round_repeat_cap_hit or p_res["round_repeat_cap_hit"]
             abort_reason = p_res["abort_reason"] or abort_reason
             stop_reason = p_res["stop_reason"] or stop_reason
-            ctx, read_chars_left, readonly_violation_seen, p_imp = fold_parallel_round_results(
+            ctx, read_chars_left, readonly_violation_seen, p_imp = _rb.fold_parallel_round_results(
                 tool_calls=current_result.tool_calls, p_res=p_res, rounds_used=rounds_used, ctx=ctx,
                 masker=masker, working_messages=working_messages, read_chars_left=read_chars_left,
                 tool_wire_msgs=tool_wire_msgs, steps=steps, step_observations=step_observations,
@@ -202,28 +202,28 @@ async def run_bounded_react_loop(
             iter_calls = current_result.tool_calls
         for tc in iter_calls:
             if abort_reason is not None:
-                append_unexecuted_gate_observation(
+                _bg.append_unexecuted_gate_observation(
                     reason=abort_reason, tool_wire_msgs=tool_wire_msgs, steps=steps,
                     step_observations=step_observations, round_no=rounds_used, tc_id=tc.id, tc_name=tc.name, on_step=on_step,
                 )
                 continue
-            gate_stop, rem_wall = await check_before_action(wall_deadline=wall_deadline, cancel_check=cancel_check)
+            gate_stop, rem_wall = await _bg.check_before_action(wall_deadline=wall_deadline, cancel_check=cancel_check)
             if gate_stop is not None:
                 abort_reason = gate_stop
                 stop_reason = gate_stop
-                append_unexecuted_gate_observation(
+                _bg.append_unexecuted_gate_observation(
                     reason=gate_stop, tool_wire_msgs=tool_wire_msgs, steps=steps,
                     step_observations=step_observations, round_no=rounds_used, tc_id=tc.id, tc_name=tc.name, on_step=on_step,
                 )
                 continue
-            tc_sig = _canonical_tool_signature(tc.name, tc.arguments)
+            tc_sig = _rh._canonical_tool_signature(tc.name, tc.arguments)
             # Handle UI visual teaching tools (`render_*`) deterministically in-memory
             if tc.name.startswith("render_"):
-                v_key = _extract_visual_dedup_key(tc.name, tc.arguments)
+                v_key = _rh._extract_visual_dedup_key(tc.name, tc.arguments)
                 v_target = extract_tool_target(tc.name, tc.arguments)
                 if v_key in seen_visual_keys:
                     tool_calls_executed += 1
-                    _append_synthetic_observation(
+                    _rh._append_synthetic_observation(
                         tool_wire_msgs=tool_wire_msgs, steps=steps, step_observations=step_observations,
                         round_no=rounds_used, tc_id=tc.id, tc_name=tc.name, side_effect_level="UI_RENDER",
                         step_status="rendered", obs_status="duplicate_skipped", on_step=on_step, tool_target=v_target,
@@ -234,7 +234,7 @@ async def run_bounded_react_loop(
                     round_visual_exhausted = True
                     visual_warnings.append(f"visual_schema_retry_exhausted:{tc.name}")
                     hint = "Visual schema retry limit reached; deliver prose explanation directly without calling this visual tool again."
-                    _append_synthetic_observation(
+                    _rh._append_synthetic_observation(
                         tool_wire_msgs=tool_wire_msgs, steps=steps, step_observations=step_observations,
                         round_no=rounds_used, tc_id=tc.id, tc_name=tc.name, side_effect_level="UI_RENDER",
                         step_status="error", obs_status="error", error_code="visual_schema_retry_exhausted",
@@ -244,18 +244,18 @@ async def run_bounded_react_loop(
                     continue
                 if allow_visual_tools and (tc.name == "render_visual" or visual_validator is not None) and len(visual_blocks) < max_visual_blocks:
                     tool_calls_executed += 1
-                    block, warn = execute_visual_render_call(
+                    block, warn = _rh.execute_visual_render_call(
                         tc.name, tc.arguments, sources=list(sources), position=len(visual_blocks), fallback_validator=visual_validator,
                     )
                     if block is not None:
                         round_new_info_count += 1
                         seen_visual_keys.add(v_key)
                         seen_tool_signatures.add(tc_sig)
-                        block_title_key = _normalize_visual_title(block.get("title"))
+                        block_title_key = _rh._normalize_visual_title(block.get("title"))
                         if block_title_key:
                             seen_visual_keys.add((str(block.get("type") or tc.name), block_title_key))
                         visual_blocks.append(block)
-                        _append_synthetic_observation(
+                        _rh._append_synthetic_observation(
                             tool_wire_msgs=tool_wire_msgs, steps=steps, step_observations=step_observations,
                             round_no=rounds_used, tc_id=tc.id, tc_name=tc.name, side_effect_level="UI_RENDER",
                             step_status="rendered", obs_status="rendered", elapsed_ms=0.1, on_step=on_step, tool_target=v_target,
@@ -275,7 +275,7 @@ async def run_bounded_react_loop(
                         else:
                             round_recoverable_visual_retry = True
                             visual_warnings.append(warn_text)
-                        _append_synthetic_observation(
+                        _rh._append_synthetic_observation(
                             tool_wire_msgs=tool_wire_msgs, steps=steps, step_observations=step_observations,
                             round_no=rounds_used, tc_id=tc.id, tc_name=tc.name, side_effect_level="UI_RENDER",
                             step_status="error", obs_status="error", error_code=err_code, elapsed_ms=0.1,
@@ -283,15 +283,15 @@ async def run_bounded_react_loop(
                             arguments_preview=arg_prev, result_preview=res_prev,
                         )
                 else:
-                    _append_synthetic_observation(
+                    _rh._append_synthetic_observation(
                         tool_wire_msgs=tool_wire_msgs, steps=steps, step_observations=step_observations,
                         round_no=rounds_used, tc_id=tc.id, tc_name=tc.name, side_effect_level="UI_RENDER",
                         step_status=None, obs_status="skipped", payload={"status": "skipped", "reason": "visual_tools_disabled_or_full"},
                     )
                 continue
 
-            scope = source_read_scope(ctx, tc_sig) if len(current_result.tool_calls) > 1 else None
-            gate_hit = check_non_visual_dispatch_gates(
+            scope = _bg.source_read_scope(ctx, tc_sig) if len(current_result.tool_calls) > 1 else None
+            gate_hit = _bg.check_non_visual_dispatch_gates(
                 source_denied=scope is not None and scope in denied_sources,
                 ctx=ctx, tc_id=tc.id, tc_name=tc.name, tc_arguments=tc.arguments, tc_sig=tc_sig,
                 seen_tool_signatures=seen_tool_signatures, non_visual_tool_calls_executed=non_visual_tool_calls_executed,
@@ -318,13 +318,10 @@ async def run_bounded_react_loop(
             existing_tb = get_active_tree_budget()
             if existing_tb is None:
                 active_tb = TreeBudget(
-                    max_tokens=budget.max_total_tokens,
-                    used_tokens=budget_tokens,
-                    max_rounds=budget.max_rounds,
-                    used_rounds=rounds_used,
-                    max_tool_calls=budget.max_tool_calls,
-                    used_tool_calls=non_visual_tool_calls_executed,
-                    wall_deadline=wall_deadline,
+                    max_tokens=budget.max_total_tokens, used_tokens=budget_tokens, max_rounds=budget.max_rounds,
+                    used_rounds=rounds_used, max_tool_calls=budget.max_tool_calls,
+                    used_tool_calls=non_visual_tool_calls_executed, wall_deadline=wall_deadline,
+                    max_concurrent_children=budget.max_concurrent_subagents,
                 )
                 tb_cm = use_tree_budget(active_tb)
                 sf_cm = use_subagent_session_factory(session_factory)
@@ -338,7 +335,7 @@ async def run_bounded_react_loop(
             if on_tool_start is not None:
                 on_tool_start(rounds_used, tc.id, tc.name, tc.arguments)
             with tb_cm, sf_cm:
-                wire_msg, step_rec, prop_blk, wall_expired = await execute_guarded_tool_call(
+                wire_msg, step_rec, prop_blk, wall_expired = await _bg.execute_guarded_tool_call(
                     effective_tool_executor,
                     session_factory,
                     ctx,
@@ -392,7 +389,7 @@ async def run_bounded_react_loop(
                 memory_events.append(step_rec.memory_event)
             if step_rec.project_import is not None:
                 project_import_payload = step_rec.project_import
-            ctx = sync_ctx_after_step(ctx, step_rec)
+            ctx = _bg.sync_ctx_after_step(ctx, step_rec)
             for card in step_rec.config_cards:
                 if card.get("reason_code") == "SOURCE_DISCLOSURE_NOT_AUTHORIZED" and card in config_cards:
                     continue
@@ -409,6 +406,16 @@ async def run_bounded_react_loop(
         working_messages.extend(tool_wire_msgs)
         if trajectory_capture is not None:
             trajectory_capture.attach_observations(current_step_index, step_observations)
+        if on_checkpoint is not None:
+            await emit_react_checkpoint(
+                on_checkpoint, working_messages=working_messages, rounds_used=rounds_used, tool_calls_executed=tool_calls_executed,
+                non_visual_tool_calls_executed=non_visual_tool_calls_executed, total_tokens=total_tokens, budget_tokens=budget_tokens,
+                base_prompt_tokens=base_prompt_tokens, seen_tool_signatures=seen_tool_signatures, tool_name_counts=tool_name_counts,
+                evidence_sources=evidence_sources, proposal_blocks=proposal_blocks, visual_blocks=visual_blocks,
+                node_kind="hitl_interrupt" if proposal_blocks else "react_round",
+                status="WAITING_APPROVAL" if proposal_blocks else ("INTERRUPTED" if abort_reason else "ACTIVE"),
+                step_no=rounds_used, stop_reason=abort_reason,
+            )
         if abort_reason is not None:
             stop_reason = abort_reason
             break
@@ -418,7 +425,7 @@ async def run_bounded_react_loop(
             break
 
         # Check cancellation and triple budgets before issuing next LLM call
-        pre_llm_stop, rem_after = await check_before_action(wall_deadline=wall_deadline, cancel_check=cancel_check)
+        pre_llm_stop, rem_after = await _bg.check_before_action(wall_deadline=wall_deadline, cancel_check=cancel_check)
         if pre_llm_stop is not None:
             stop_reason = pre_llm_stop
             break
@@ -427,10 +434,10 @@ async def run_bounded_react_loop(
             break
 
         hard_budget_stop = False
-        if rounds_used >= budget.max_rounds:
+        if budget.max_rounds is not None and rounds_used >= budget.max_rounds:
             stop_reason = "max_rounds_reached"
             hard_budget_stop = True
-        elif budget_hit_mid_round or non_visual_tool_calls_executed >= budget.max_tool_calls:
+        elif budget_hit_mid_round or (budget.max_tool_calls is not None and non_visual_tool_calls_executed >= budget.max_tool_calls):
             stop_reason = "tool_budget_exhausted"
             hard_budget_stop = True
         elif budget_tokens >= budget.max_total_tokens:
@@ -446,9 +453,9 @@ async def run_bounded_react_loop(
             hard_budget_stop = True
 
         if hard_budget_stop:
-            working_messages.append({"role": "user", "content": _BUDGET_EXHAUSTED_GUIDANCE})
+            working_messages.append({"role": "user", "content": _rh._BUDGET_EXHAUSTED_GUIDANCE})
         elif only_visual_calls and not round_recoverable_visual_retry:
-            working_messages.append({"role": "user", "content": _VISUAL_FOLLOWUP_GUIDANCE})
+            working_messages.append({"role": "user", "content": _rh._VISUAL_FOLLOWUP_GUIDANCE})
 
         if (only_visual_calls or round_recoverable_visual_retry) and clean_assistant_content.strip():
             visual_round_prose_parts.append(clean_assistant_content.strip())
@@ -465,12 +472,12 @@ async def run_bounded_react_loop(
             trajectory_capture.record_step(
                 step_index=current_step_index,
                 round_no=current_step_index + 1,
-                messages=_strip_transient_reasoning(masked_for_llm),
+                messages=_rh._strip_transient_reasoning(masked_for_llm),
                 tools=tools,
                 tool_choice=next_tool_choice,
                 result=next_result,
             )
-        round_raw_tok, round_budget_tok, _ = _estimate_round_budget_tokens(
+        round_raw_tok, round_budget_tok, _ = _rh._estimate_round_budget_tokens(
             next_result, masked_for_llm, tools, base_prompt_tokens=base_prompt_tokens,
         )
         total_tokens += round_raw_tok
@@ -489,14 +496,14 @@ async def run_bounded_react_loop(
                 continue
             has_new_non_visual = any(
                 not tc.name.startswith("render_")
-                and _canonical_tool_signature(tc.name, tc.arguments) not in seen_tool_signatures
+                and _rh._canonical_tool_signature(tc.name, tc.arguments) not in seen_tool_signatures
                 for tc in current_result.tool_calls
             )
             if has_new_non_visual:
                 continue
             has_new_visual = any(
                 tc.name.startswith("render_")
-                and _extract_visual_dedup_key(tc.name, tc.arguments) not in seen_visual_keys
+                and _rh._extract_visual_dedup_key(tc.name, tc.arguments) not in seen_visual_keys
                 for tc in current_result.tool_calls
             )
             if not has_new_visual or visual_followup_retries >= budget.max_visual_followup_retries:
@@ -517,32 +524,25 @@ async def run_bounded_react_loop(
         final_text = tail_text
 
     if trajectory_capture is not None:
-        trajectory_capture.stop_reason = stop_reason
-        trajectory_capture.final_text = final_text
-        trajectory_capture.total_tokens = total_tokens
-
-    # A recovery link must not take the user away from the failure explanation.
-    # The navigation card is still actionable. Keep any other successful effects.
+        trajectory_capture.stop_reason, trajectory_capture.final_text, trajectory_capture.total_tokens = stop_reason, final_text, total_tokens
     if any(step.status == "error" for step in steps):
         client_effects = [effect for effect in client_effects if effect.get("type") != "navigate"]
 
+    if on_checkpoint is not None:
+        term_kind = "hitl_interrupt" if proposal_blocks else ("turn_complete" if stop_reason == "completed" else "turn_interrupted")
+        term_status = "WAITING_APPROVAL" if proposal_blocks else ("COMPLETED" if stop_reason == "completed" else "INTERRUPTED")
+        await emit_react_checkpoint(
+            on_checkpoint, working_messages=working_messages, rounds_used=rounds_used, tool_calls_executed=tool_calls_executed,
+            non_visual_tool_calls_executed=non_visual_tool_calls_executed, total_tokens=total_tokens, budget_tokens=budget_tokens,
+            base_prompt_tokens=base_prompt_tokens, seen_tool_signatures=seen_tool_signatures, tool_name_counts=tool_name_counts,
+            evidence_sources=evidence_sources, proposal_blocks=proposal_blocks, visual_blocks=visual_blocks,
+            node_kind=term_kind, status=term_status, step_no=rounds_used + 1, stop_reason=stop_reason, final_text=final_text,
+        )
     return BoundedReActOutcome(
-        final_result=current_result,
-        final_text=final_text,
-        rounds_used=rounds_used,
-        tool_calls_executed=tool_calls_executed,
-        total_tokens_used=total_tokens,
-        stop_reason=stop_reason,
-        steps=steps,
-        visual_blocks=visual_blocks,
-        visual_warnings=visual_warnings,
-        proposal_blocks=proposal_blocks,
-        memory_events=memory_events,
-        project_import=project_import_payload,
-        config_cards=config_cards,
-        client_effects=client_effects,
-        evidence_sources=evidence_sources,
-        messages_history=_strip_transient_reasoning(masker.mask_messages(working_messages)),
-        non_visual_tool_calls_executed=non_visual_tool_calls_executed,
-        budget_tokens_used=budget_tokens,
+        final_result=current_result, final_text=final_text, rounds_used=rounds_used, tool_calls_executed=tool_calls_executed,
+        total_tokens_used=total_tokens, stop_reason=stop_reason, steps=steps, visual_blocks=visual_blocks,
+        visual_warnings=visual_warnings, proposal_blocks=proposal_blocks, memory_events=memory_events,
+        project_import=project_import_payload, config_cards=config_cards, client_effects=client_effects,
+        evidence_sources=evidence_sources, messages_history=_rh._strip_transient_reasoning(masker.mask_messages(working_messages)),
+        non_visual_tool_calls_executed=non_visual_tool_calls_executed, budget_tokens_used=budget_tokens,
     )

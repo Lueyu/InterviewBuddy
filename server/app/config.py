@@ -150,7 +150,8 @@ class Settings(BaseSettings):
     mcp_tool_timeout_seconds: float = Field(default=20.0, ge=1.0, le=60.0)
     mcp_circuit_failure_threshold: int = Field(default=5, ge=1, le=20)
     mcp_circuit_recovery_seconds: float = Field(default=15.0, ge=1.0, le=300.0)
-    subagent_deep_dive_timeout_seconds: float = Field(default=90.0, ge=5.0, le=300.0)
+    subagent_deep_dive_timeout_seconds: float | None = Field(default=None, ge=5.0, le=MAX_STUDY_TIMEOUT_SECONDS)
+    subagent_max_concurrent: int = Field(default=3, ge=1, le=16)
 
     # RSI 100% 异步在线评判引擎 (M2/M5): 独立异构裁判配置与异常防刷三闸保险丝
     rsi_online_judge_enabled: bool = True

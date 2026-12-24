@@ -52,6 +52,9 @@ class FakeTurnRuntimePorts:
 
         return _check
 
+    def get_checkpoint_store(self) -> Any:
+        return None
+
 
 class FakeTraceSink:
     """Zero-ORM in-memory implementation of TraceSinkPort."""

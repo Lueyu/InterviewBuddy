@@ -6,13 +6,14 @@ from collections.abc import Callable
 from contextlib import asynccontextmanager
 from typing import Any
 
+from sqlalchemy import func, literal, select, update
+from sqlalchemy.dialects.postgresql import JSONB, array
+
 from app.ai.llm.billing import BillingScope
 from app.ai.memory.long_term import consolidate_turn_memories
 from app.domains.study.chat.auto_recall_port import SqlAlchemyAutoRecallStore
 from app.models.study_chat import StudyMessage, StudySession
 from app.platform.i18n.core import Locale
-from sqlalchemy import func, literal, select, update
-from sqlalchemy.dialects.postgresql import JSONB, array
 
 
 def _pkg() -> Any:
@@ -374,6 +375,14 @@ class StudyTurnRuntimePorts:
             message_id=message_id,
             attempt=attempt,
         )
+
+    def get_checkpoint_store(self) -> Any:
+        sf = getattr(self._pkg, "SessionLocal", None)
+        if sf is None:
+            return None
+        from app.domains.study.chat.checkpoint_store import PgCheckpointStore
+
+        return PgCheckpointStore(sf)
 
 
 def build_study_turn_hooks(

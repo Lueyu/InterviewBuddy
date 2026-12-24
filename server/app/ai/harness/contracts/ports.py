@@ -38,6 +38,9 @@ class TurnRuntimePorts(Protocol):
     def make_cancel_check(self, *, message_id: int, attempt: int) -> Callable[[], Awaitable[bool]]:
         """Build an async predicate returning True when this turn attempt was cancelled."""
 
+    def get_checkpoint_store(self) -> CheckpointStorePort | None:
+        """Return optional durable `CheckpointStorePort` for mid-turn persistence."""
+
 
 @runtime_checkable
 class TraceSinkPort(Protocol):
@@ -79,8 +82,45 @@ class AutoRecallStorePort(Protocol):
         """Return recent non-assisted exam misses (`{title, verdict}`) since `since`."""
 
 
+@runtime_checkable
+class CheckpointStorePort(Protocol):
+    """Zero-ORM persistence port for durable mid-turn/workflow AgentCheckpoints (G2)."""
+
+    async def save_checkpoint(
+        self,
+        *,
+        workspace_id: int,
+        thread_key: str,
+        step_no: int,
+        node_kind: str,
+        status: str,
+        state_json: dict[str, Any],
+        parent_checkpoint_id: str | None = None,
+        session_id: int | None = None,
+        message_id: int | None = None,
+        attempt: int = 1,
+        pending_approval_ids: list[int] | None = None,
+        metadata_json: dict[str, Any] | None = None,
+    ) -> str:
+        """Persist an immutable SHA-256-verified checkpoint and return its `checkpoint_id`."""
+
+    async def get_checkpoint(self, workspace_id: int, checkpoint_id: str) -> dict[str, Any] | None:
+        """Fetch a tenant-scoped checkpoint and verify its `state_sha256` fail-closed."""
+
+    async def get_latest_resumable(
+        self,
+        workspace_id: int,
+        *,
+        thread_key: str | None = None,
+        message_id: int | None = None,
+        session_id: int | None = None,
+    ) -> dict[str, Any] | None:
+        """Fetch the latest verifiable resumable checkpoint (`ACTIVE` / `WAITING_APPROVAL` / `FORKED`)."""
+
+
 __all__ = [
     "AutoRecallStorePort",
+    "CheckpointStorePort",
     "TraceSinkPort",
     "TurnRuntimePorts",
 ]
