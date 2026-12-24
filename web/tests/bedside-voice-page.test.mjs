@@ -422,5 +422,35 @@ test("BedsideVoicePage forwards ?session=ID to POST /voice-companion/sessions an
   assert.equal(startBodies[0].resume_latest, true);
   assert.doesNotMatch(textOf(view.toJSON()), /床头语音/);
 
+  const freshBtn = view.root.findByProps({ "data-testid": "bedside-fresh-session-btn" });
+  await act(async () => {
+    freshBtn.props.onClick();
+    await new Promise((r) => setTimeout(r, 30));
+  });
+  assert.equal(startBodies.length, 2);
+  assert.equal(startBodies[1].session_id, undefined);
+  assert.equal(startBodies[1].resume_latest, false);
+
+  await act(async () => view.unmount());
+});
+
+test("BedsideVoicePage clears rejected ?session=ID when bootstrap fails so turns cannot target a stale session", async (t) => {
+  setupBedsideEnv(t);
+  t.mock.method(api, "post", async (path) => {
+    if (path === "/voice-companion/sessions") {
+      throw new Error("指定的学习会话不存在或不属于当前工作区。");
+    }
+    return {};
+  });
+  t.mock.method(api, "get", async () => ({ tts_configured: true, asr_configured: true }));
+
+  let view;
+  await act(async () => {
+    view = renderBedside("personal", "/voice?session=99999");
+    await new Promise((r) => setTimeout(r, 30));
+  });
+
+  const finishBtn = view.root.findByProps({ "data-testid": "bedside-finish-note-btn" });
+  assert.equal(finishBtn.props.disabled, true, "Finish note button must remain disabled after rejected session bootstrap");
   await act(async () => view.unmount());
 });

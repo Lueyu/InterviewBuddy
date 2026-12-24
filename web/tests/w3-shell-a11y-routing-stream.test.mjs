@@ -849,7 +849,7 @@ test("IB-34: tokens-v4.css --cp-border-control meets >= 3.0 WCAG contrast in Lig
   assert.match(libraryCss, /\.cp-kb-search-input[\s\S]*border:\s*1px\s+solid\s+var\(--cp-border-control\)/);
   assert.match(libraryCss, /\.cp-kb-search-input:focus-visible[\s\S]*var\(--cp-focus-ring\)/);
   assert.match(interviewCss, /\.ia-skip-link:focus-visible/);
-  assert.match(interviewCss, /\.cp-m-topbar-settings-btn/);
+  assert.doesNotMatch(interviewCss, /\.cp-m-topbar-settings-btn/);
 });
 
 /* -------------------------------------------------------------------------- */

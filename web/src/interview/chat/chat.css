@@ -1982,13 +1982,13 @@
     font-size: 11.5px;
   }
 
-  .ia-chat button.cp-voice-trigger--bar {
+  .ia-chat button:is(.cp-voice-trigger--bar, .cp-voice-trigger--compact) {
     height: 36px;
     min-width: 36px;
     padding: 0 9px;
   }
 
-  .ia-chat button.cp-voice-trigger--bar:not(.is-transcribing) > span {
+  .ia-chat button:is(.cp-voice-trigger--bar, .cp-voice-trigger--compact):not(.is-transcribing) > span {
     display: none;
   }
 
@@ -6768,6 +6768,14 @@
 }
 
 /* Adaptive composer right-edge Voice Companion CTA (shown only on empty chat before first message) */
+.ia-composer-minimal-right .cp-voice-trigger--compact {
+  width: 34px;
+  min-width: 34px;
+  height: 34px;
+  padding: 0;
+  justify-content: center;
+}
+
 .ia-chat-voice-companion-cta {
   display: inline-flex;
   align-items: center;

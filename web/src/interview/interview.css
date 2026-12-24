@@ -3942,16 +3942,6 @@
   box-shadow: var(--cp-shadow-popover);
 }
 
-.interview-app .cp-m-topbar-settings-btn.is-active {
-  color: var(--cp-accent-text);
-  background-color: var(--cp-accent-tint);
-}
-
-.interview-app .cp-m-topbar-settings-btn:focus-visible {
-  outline: 2px solid var(--cp-focus-ring);
-  outline-offset: 2px;
-}
-
 /* ========================================================================== */
 /* Left Sidebar Live Working Indicator & Horizontal Drag-to-Resize            */
 /* ========================================================================== */

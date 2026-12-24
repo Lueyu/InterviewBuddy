@@ -164,7 +164,7 @@ async def _bind_workspace_live_byok(session, workspace_id: int, api_key: str) ->
     )
 
 
-async def _seed_project_a_edge_wss(session) -> tuple[Workspace, int, int]:
+async def _seed_project_a_edge_wss(session) -> tuple[Workspace, int]:
     ws = Workspace(
         slug=f"ws-edge-wss-{uuid4().hex[:8]}",
         name="EdgeWssWorkspace",

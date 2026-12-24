@@ -1742,7 +1742,7 @@
   }
 
   /* Voice always visible independently next to Send (Q8 B) — Codex 34px painted / 44px hit */
-  .interview-app.interview-app .ia-composer-minimal-right .cp-voice-trigger--bar {
+  .interview-app.interview-app .ia-composer-minimal-right :is(.cp-voice-trigger--bar, .cp-voice-trigger--compact) {
     width: 44px;
     height: 44px;
     min-width: 44px;
@@ -1756,7 +1756,7 @@
     color: var(--cp-accent-text);
   }
 
-  .interview-app.interview-app .ia-composer-minimal-right .cp-voice-trigger--bar > span {
+  .interview-app.interview-app .ia-composer-minimal-right :is(.cp-voice-trigger--bar, .cp-voice-trigger--compact) > span {
     display: none;
   }
 
@@ -1837,7 +1837,7 @@
   }
 
   @media (min-width: 360px) {
-    .interview-app.interview-app .ia-chat .ia-chat-workspace:not([data-split-exam="true"]) .ia-chat-composer-box[data-idle-mobile]:not(:has(.ia-chat-voice-companion-cta)) button.ia-composer-thinking-pill {
+    .interview-app.interview-app .ia-chat .ia-chat-workspace:not([data-split-exam="true"]) .ia-chat-composer-box[data-idle-mobile] button.ia-composer-thinking-pill {
       width: auto;
       min-width: 44px;
       padding: 0 9px;
@@ -1849,7 +1849,7 @@
       font-weight: 500;
     }
 
-    .interview-app.interview-app .ia-chat .ia-chat-workspace:not([data-split-exam="true"]) .ia-chat-composer-box[data-idle-mobile]:not(:has(.ia-chat-voice-companion-cta)) button.ia-composer-thinking-pill .ia-composer-toolbar-label {
+    .interview-app.interview-app .ia-chat .ia-chat-workspace:not([data-split-exam="true"]) .ia-chat-composer-box[data-idle-mobile] button.ia-composer-thinking-pill .ia-composer-toolbar-label {
       display: inline;
       line-height: 1.3;
       white-space: nowrap;
@@ -1860,7 +1860,7 @@
     display: none;
   }
 
-  .interview-app.interview-app .ia-chat-composer-box[data-idle-mobile] .ia-composer-minimal-right .cp-voice-trigger--bar {
+  .interview-app.interview-app .ia-chat-composer-box[data-idle-mobile] .ia-composer-minimal-right :is(.cp-voice-trigger--bar, .cp-voice-trigger--compact) {
     width: 44px;
     height: 44px;
     min-width: 44px;
@@ -1873,6 +1873,7 @@
 
   /* When empty-chat Composer renders the right-edge Voice Companion CTA on mobile, keep Thinking
      icon-only and compact adjacent controls so 390px fits all items with zero overlap or model truncation. */
+  .interview-app.interview-app .ia-chat .ia-chat-workspace:not([data-split-exam="true"]) .ia-chat-composer-box[data-idle-mobile]:has(.ia-chat-voice-companion-cta) button.ia-composer-thinking-pill,
   .interview-app.interview-app .ia-chat .ia-chat-workspace .ia-chat-composer-box:has(.ia-chat-voice-companion-cta) button.ia-composer-thinking-pill {
     width: 36px;
     min-width: 36px;
@@ -1880,6 +1881,7 @@
     gap: 0;
   }
 
+  .interview-app.interview-app .ia-chat .ia-chat-workspace:not([data-split-exam="true"]) .ia-chat-composer-box[data-idle-mobile]:has(.ia-chat-voice-companion-cta) button.ia-composer-thinking-pill .ia-composer-toolbar-label,
   .interview-app.interview-app .ia-chat .ia-chat-workspace .ia-chat-composer-box:has(.ia-chat-voice-companion-cta) button.ia-composer-thinking-pill .ia-composer-toolbar-label {
     display: none;
   }

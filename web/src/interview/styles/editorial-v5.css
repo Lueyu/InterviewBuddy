@@ -3369,16 +3369,6 @@
   .interview-app .ib-v5-retest-cta {
     width: 100%;
   }
-
-  .interview-app .cp-m-topbar-settings-btn {
-    flex-shrink: 0;
-    color: var(--cp-text-secondary);
-  }
-
-  .interview-app .cp-m-topbar-settings-btn.is-active {
-    color: var(--cp-accent-text);
-    background-color: var(--cp-accent-tint);
-  }
 }
 
 .interview-app .ia-skip-link:focus,

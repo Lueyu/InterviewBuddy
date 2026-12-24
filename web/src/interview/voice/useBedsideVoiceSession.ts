@@ -75,7 +75,7 @@ export function useBedsideVoiceSession({
 }: UseBedsideVoiceOptions) {
   const [phase, setPhase] = useState<BedsidePhase>(isDemo ? "demo_readonly" : "booting");
   const [sessionMeta, setSessionMeta] = useState<VoiceCompanionSessionResponse | null>(null);
-  const [sessionId, setSessionId] = useState<number | null>(initialSessionId ?? null);
+  const [sessionId, setSessionId] = useState<number | null>(null);
   const [recordSeconds, setRecordSeconds] = useState(0);
   const [stageText, setStageText] = useState("");
   const [lastUserText, setLastUserText] = useState("");
@@ -146,6 +146,9 @@ export function useBedsideVoiceSession({
         return res;
       } catch (err) {
         if (!mountedRef.current) return null;
+        setSessionMeta(null);
+        setSessionId(null);
+        sessionIdRef.current = null;
         const msg =
           err instanceof Error && err.message
             ? err.message

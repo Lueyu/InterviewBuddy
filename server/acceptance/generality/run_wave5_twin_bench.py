@@ -6,7 +6,7 @@ real LLM credentials, seeds a grounded engineering project, and verifies:
 2. 1/3/10-min narratives + 30-Q follow-up bank answerability >= 0.90.
 3. Multi-turn intra-session `messages[0]` + tool schema `prefix_sha256` invariance.
 4. Fact correction superseding in `/twin/profile` and live next-session LLM replies.
-5. Coach retake + session mute + VoiceMock director + Debrief + MCP Streamable HTTP + Dreaming budget.
+5. Coach retake + session mute + VoiceMock director + MCP Streamable HTTP + Dreaming budget.
 """
 from __future__ import annotations
 

@@ -112,7 +112,7 @@ async def start_or_resume_voice_companion_session(
                 {"code": "SESSION_NOT_FOUND", "message": "指定的学习会话不存在或不属于当前工作区。"},
             )
         ectx = explicit.context if isinstance(explicit.context, dict) else {}
-        if explicit.status == "active" and not ectx.get("voice_mock"):
+        if explicit.status == "active" and explicit.active_mode != "voice_mock" and not ectx.get("voice_mock"):
             row = explicit
             resumed = True
     elif body.resume_latest:

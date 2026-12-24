@@ -67,7 +67,7 @@ Generic AI chat windows flatter your answers, forget where you struggled last we
 | 🎙️ **Feynman Study & Voice Mock** | Realistic multi-turn probing with mobile-friendly voice calls; stuck mid-answer? Reveal a 90-second coached retake script (strictly isolated as assisted practice so your skill score stays honest). |
 | 💻 **Zero-Index Local Code Grounding** | Connect your machine in one command for on-demand AST skeletons & line-verified slices across **Python, TypeScript, Go, and Rust**, plus an optional networkless local Docker sandbox. |
 | 🧠 **Inspectable Long-Term Memory** | Remembers your projects, recurring gaps, and delivery habits across sessions; inspect every source and edit or revoke any fact manually in `/twin`. |
-| 📝 **Post-Interview Debrief & Blind Retests** | Talk through a real interview right after it ends — automatically sort what went solid, missed flexes, and true blind spots into scheduled variant retests. |
+| 🎙️ **Voice Companion & Study Notes** | Chat hands-free on mobile or desktop about your real projects, core concepts, and interview prep with natural barge-in; turn the whole talk into a structured study note in one tap. |
 | 🧭 **Two Flagship Career Tracks** | Built-in rubrics, workflows, and banks for **AI Engineering** (Agents, RAG, Distributed Backend, Full-Stack) and **Management Consulting** (MBB Cases, Exhibits, PEI). |
 | 🔌 **Web × Native CLI × MCP** | Use the exact same core from your browser, terminal, or **Claude Code / Cursor** via read-only MCP (`stdio` or Streamable HTTP). |
 
@@ -80,7 +80,7 @@ Pick the path that matches how you want to start:
 
 ### Option 1 · Try Online Instantly (10 Seconds, Zero Install)
 
-Open **[interview-buddy.com](https://interview-buddy.com)** on desktop or mobile to start studying, taking mock exams, and logging post-interview debriefs immediately.
+Open **[interview-buddy.com](https://interview-buddy.com)** on desktop or mobile to start studying, chatting with Voice Companion, and taking mock exams immediately.
 
 ---
 
@@ -154,7 +154,7 @@ InterviewBuddy splits **lightweight cloud orchestration** from **local-first cod
 
 ```mermaid
 flowchart LR
-    U["📱 Browser / Mobile UI<br/>Study · Voice Mock · Twin · Debrief"] -->|"HTTPS / SSE"| C["☁️ Lightweight Cloud API & Worker<br/>Agent Harness · RAG · Memory · Rubric Judge<br/>PostgreSQL 16 (pgvector)"]
+    U["📱 Browser / Mobile UI<br/>Study · Voice Companion · Exam · Twin"] -->|"HTTPS / SSE"| C["☁️ Lightweight Cloud API & Worker<br/>Agent Harness · RAG · Memory · Rubric Judge<br/>PostgreSQL 16 (pgvector)"]
     L["💻 Your Machine (Host Edge CLI)<br/>Private Git Repos · Tree-sitter AST<br/>OS Keychain · Networkless Docker Sandbox"] -->|"Outbound Encrypted WSS Tunnel<br/>Authorized Read-Only Slices / Redacted Cards"| C
     M["🔌 Claude Code / Cursor"] -.->|"Read-Only MCP (stdio / HTTP)"| C
 ```

@@ -652,6 +652,38 @@ async def test_voice_companion_attaches_explicit_session_id_with_idor_isolation_
         )
         assert r_idor.status_code == 404
 
+        # Active voice_mock session must NOT be attached (creates fresh session with resumed=False)
+        vm_sess = StudySession(
+            workspace_id=ws.id,
+            title="Voice Mock",
+            status="active",
+            active_mode="voice_mock",
+            context={"voice_mock": True},
+        )
+        db_session.add(vm_sess)
+        await db_session.commit()
+        r_vm = await client.post(
+            "/api/v1/voice-companion/sessions",
+            headers=headers,
+            json={"session_id": vm_sess.id, "resume_latest": True},
+        )
+        assert r_vm.status_code == 200, r_vm.text
+        assert r_vm.json()["resumed"] is False
+        assert r_vm.json()["session_id"] != vm_sess.id
+
+        # Demo workspace must still fail closed even when session_id is supplied
+        demo_ws = await db_session.scalar(select(Workspace).where(Workspace.slug == "demo"))
+        if demo_ws is None:
+            demo_ws = Workspace(slug="demo", name="Demo WS", is_demo=True)
+            db_session.add(demo_ws)
+            await db_session.commit()
+        r_demo = await client.post(
+            "/api/v1/voice-companion/sessions",
+            headers={"X-Workspace": "demo", "Authorization": f"Bearer {enrolled_default_owner}"},
+            json={"session_id": text_sess.id},
+        )
+        assert r_demo.status_code in (403, 404)
+
         # Fresh session uses renamed default title "语音伴学" (never "床头语音")
         r_new = await client.post(
             "/api/v1/voice-companion/sessions",

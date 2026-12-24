@@ -1270,7 +1270,7 @@ function InterviewShellInner() {
               </div>
               <button
                 type="button"
-                className="ia-account-switch"
+                className={`ia-account-switch${location.pathname.startsWith("/settings") || location.pathname.startsWith("/plugins") ? " is-active" : ""}`}
                 data-testid="mobile-drawer-account-settings-trigger"
                 onClick={() => {
                   drawerSkipFocusRestoreRef.current = true;
