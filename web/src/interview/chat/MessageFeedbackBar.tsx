@@ -7,8 +7,6 @@ import {
 import type {
   MessageFeedbackData,
   MessageFeedbackNegativeReason,
-  MessageFeedbackPositiveReason,
-  MessageFeedbackReason,
 } from "./model";
 import { sessionPath } from "./useConversation";
 
@@ -36,27 +34,17 @@ const NEGATIVE_REASON_OPTIONS: readonly {
   { id: "bad_format", zh: "格式问题", en: "Formatting" },
 ];
 
-const POSITIVE_REASON_OPTIONS: readonly {
-  id: MessageFeedbackPositiveReason;
-  zh: string;
-  en: string;
-}[] = [
-  { id: "clear_explanation", zh: "讲解清晰", en: "Clear explanation" },
-  { id: "accurate_review", zh: "复盘准确", en: "Accurate review" },
-  { id: "great_visual", zh: "图表直观", en: "Great visuals" },
-  { id: "practical_script", zh: "话术实用", en: "Practical script" },
-];
-
 const NEGATIVE_TAG_SET = new Set<string>(NEGATIVE_REASON_OPTIONS.map((o) => o.id));
 const MAX_NOTE_LEN = 1000;
 
-function reasonLabel(tag: MessageFeedbackReason | null | undefined, english: boolean): string {
+function toNegativeReason(tag: string | null | undefined): MessageFeedbackNegativeReason | null {
+  return tag && NEGATIVE_TAG_SET.has(tag) ? (tag as MessageFeedbackNegativeReason) : null;
+}
+
+function negativeReasonLabel(tag: string | null | undefined, english: boolean): string {
   if (!tag) return "";
-  const hit =
-    NEGATIVE_REASON_OPTIONS.find((o) => o.id === tag) ??
-    POSITIVE_REASON_OPTIONS.find((o) => o.id === tag);
-  if (!hit) return tag;
-  return english ? hit.en : hit.zh;
+  const hit = NEGATIVE_REASON_OPTIONS.find((o) => o.id === tag);
+  return hit ? (english ? hit.en : hit.zh) : "";
 }
 
 export function MessageFeedbackBar({
@@ -72,9 +60,8 @@ export function MessageFeedbackBar({
   const feedbackRoot = useRef<HTMLDivElement>(null);
   const [saved, setSaved] = useState<MessageFeedbackData | null>(initial);
   const [draftOpen, setDraftOpen] = useState<boolean>(false);
-  const [draftRating, setDraftRating] = useState<"up" | "down" | null>(initial?.rating ?? null);
-  const [draftReason, setDraftReason] = useState<MessageFeedbackReason | null>(
-    initial?.reason_tag ?? null,
+  const [draftReason, setDraftReason] = useState<MessageFeedbackNegativeReason | null>(
+    toNegativeReason(initial?.reason_tag),
   );
   const [draftNote, setDraftNote] = useState<string>(initial?.note ?? "");
   const [busy, setBusy] = useState<boolean>(false);
@@ -89,14 +76,16 @@ export function MessageFeedbackBar({
       const active = root.ownerDocument.activeElement;
       const focused = root.contains(active) ? active : null;
       const available = scroll?.clientHeight ?? Infinity;
-      // Prefer the entire form. Under a tall keyboard keep the field and submit together.
-      const sections = [root, root.querySelector(".ia-msg-feedback-drawer"), focused?.closest(".ia-msg-feedback-note-wrap")];
+      const sections = [
+        root,
+        root.querySelector(".ia-msg-feedback-drawer"),
+        focused?.closest(".ia-msg-feedback-note-wrap"),
+      ];
       const target = sections.find((part) => part && part.clientHeight <= available) ?? focused ?? root;
       target.scrollIntoView({ block: "nearest" });
     };
     reveal();
     if (!scroll || typeof ResizeObserver === "undefined") return;
-    // The composer and the keyboard both change the actual scrollable area.
     const observer = new ResizeObserver(() => {
       if (root.contains(root.ownerDocument.activeElement)) reveal();
     });
@@ -108,25 +97,20 @@ export function MessageFeedbackBar({
   initialRef.current = initial;
   const draftOpenRef = useRef(draftOpen);
   draftOpenRef.current = draftOpen;
-  const initialRating = initial?.rating ?? null;
   const initialReason = initial?.reason_tag ?? null;
   const initialNote = initial?.note ?? "";
 
   useEffect(() => {
     setSaved(initialRef.current);
     if (!draftOpenRef.current) {
-      setDraftRating(initialRating);
-      setDraftReason(initialReason);
+      setDraftReason(toNegativeReason(initialReason));
       setDraftNote(initialNote);
     }
-  }, [initialRating, initialReason, initialNote, messageId]);
+  }, [initialReason, initialNote, messageId]);
 
   const label = (zh: string, en: string) => (english ? en : zh);
 
-  /**
-   * Thumbs-up submits immediately in one click (clicking again toggles off).
-   * Thumbs-down opens the lightweight reason drawer so negative feedback stays actionable.
-   */
+  /** Thumbs-up submits immediately in one click (clicking again toggles off). */
   async function handleThumbsUpClick() {
     if (busy) return;
     setError(null);
@@ -159,7 +143,6 @@ export function MessageFeedbackBar({
         updated_at: res.updated_at ?? null,
       };
       setSaved(committed);
-      setDraftRating(committed.rating);
       setDraftReason(null);
       setDraftNote("");
       onUpdated?.(committed);
@@ -170,56 +153,33 @@ export function MessageFeedbackBar({
     }
   }
 
-  function openOrSwitchDraft(nextRating: "up" | "down") {
+  function toggleDownDrawer() {
     if (busy) return;
-    if (nextRating === "up") {
-      void handleThumbsUpClick();
-      return;
-    }
     setError(null);
-    if (!draftOpen) {
-      const baseReason = saved?.reason_tag ?? null;
-      const validForNext =
-        baseReason && NEGATIVE_TAG_SET.has(baseReason) ? baseReason : null;
-      setDraftRating("down");
-      setDraftReason(validForNext);
-      setDraftNote(saved?.note ?? "");
-      setDraftOpen(true);
-      return;
-    }
-    if (draftRating === "down") {
+    if (draftOpen) {
       cancelDraft();
       return;
     }
-    setDraftRating("down");
-    setDraftReason((prev) => (prev && NEGATIVE_TAG_SET.has(prev) ? prev : null));
+    setDraftReason(toNegativeReason(saved?.reason_tag));
+    setDraftNote(saved?.rating === "down" ? (saved.note ?? "") : "");
+    setDraftOpen(true);
   }
 
   function cancelDraft() {
     if (busy) return;
     setDraftOpen(false);
-    setDraftRating(saved?.rating ?? null);
-    setDraftReason(saved?.reason_tag ?? null);
-    setDraftNote(saved?.note ?? "");
+    setDraftReason(toNegativeReason(saved?.reason_tag));
+    setDraftNote(saved?.rating === "down" ? (saved.note ?? "") : "");
     setError(null);
   }
 
-  function startEditSaved() {
-    if (busy || !saved) return;
-    setDraftRating(saved.rating);
-    setDraftReason(saved.reason_tag ?? null);
-    setDraftNote(saved.note ?? "");
-    setDraftOpen(true);
-    setError(null);
-  }
-
-  async function confirmSubmit() {
-    if (busy || !draftRating) return;
+  async function confirmDownSubmit() {
+    if (busy) return;
     setBusy(true);
     setError(null);
     const trimmedNote = draftNote.trim().slice(0, MAX_NOTE_LEN);
     const payload: Record<string, unknown> = {
-      rating: draftRating,
+      rating: "down",
       reason_tag: draftReason,
       note: trimmedNote || null,
       route: currentFeedbackRoute(),
@@ -241,8 +201,7 @@ export function MessageFeedbackBar({
         updated_at: res.updated_at ?? null,
       };
       setSaved(committed);
-      setDraftRating(committed.rating);
-      setDraftReason(committed.reason_tag ?? null);
+      setDraftReason(toNegativeReason(committed.reason_tag));
       setDraftNote(committed.note ?? "");
       setDraftOpen(false);
       onUpdated?.(committed);
@@ -260,7 +219,6 @@ export function MessageFeedbackBar({
     try {
       await api.del(`${sessionPath(sessionId)}/messages/${messageId}/feedback`);
       setSaved(null);
-      setDraftRating(null);
       setDraftReason(null);
       setDraftNote("");
       setDraftOpen(false);
@@ -278,14 +236,13 @@ export function MessageFeedbackBar({
       cancelDraft();
     } else if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
       event.preventDefault();
-      void confirmSubmit();
+      void confirmDownSubmit();
     }
   }
 
-  const activeVisualRating = draftOpen ? draftRating : saved?.rating ?? null;
-  const reasonOptions =
-    draftRating === "down" ? NEGATIVE_REASON_OPTIONS : POSITIVE_REASON_OPTIONS;
-  const savedReasonText = reasonLabel(saved?.reason_tag, english);
+  const activeVisualRating = draftOpen ? "down" : saved?.rating ?? null;
+  const savedReasonText =
+    saved?.rating === "down" ? negativeReasonLabel(saved.reason_tag, english) : "";
 
   return (
     <div
@@ -305,7 +262,7 @@ export function MessageFeedbackBar({
           aria-label={label("有帮助", "Helpful")}
           title={label("有帮助", "Helpful")}
           disabled={busy}
-          onClick={() => openOrSwitchDraft("up")}
+          onClick={() => void handleThumbsUpClick()}
         >
           <svg
             width="13"
@@ -329,7 +286,7 @@ export function MessageFeedbackBar({
           aria-label={label("待改进", "Needs work")}
           title={label("待改进", "Needs work")}
           disabled={busy}
-          onClick={() => openOrSwitchDraft("down")}
+          onClick={toggleDownDrawer}
         >
           <svg
             width="13"
@@ -343,17 +300,13 @@ export function MessageFeedbackBar({
             <path d="M17 14V2" />
             <path d="M9 18.12 10 14H4.17a2 2 0 0 1-1.92-2.56l2.33-8A2 2 0 0 1 6.5 2H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.76a2 2 0 0 0-1.79 1.11L12 22a3.13 3.13 0 0 1-3-3.88Z" />
           </svg>
-          {(activeVisualRating === "down" || (draftOpen && draftRating === "down")) && (
-            <span>{label("待改进", "Needs work")}</span>
-          )}
+          {activeVisualRating === "down" && <span>{label("待改进", "Needs work")}</span>}
         </button>
 
         {draftOpen && (
           <div className="ia-msg-feedback-drawer-head">
             <span className="ia-msg-feedback-draft-hint">
-              {draftRating === "down"
-                ? label("待改进 · 确认后提交", "Needs work · Confirm to send")
-                : label("有帮助 · 确认后提交", "Helpful · Confirm to send")}
+              {label("待改进 · 确认后提交", "Needs work · Confirm to send")}
             </span>
             {traceId && (
               <span className="ia-msg-feedback-count" data-testid={`msg-feedback-snapshot-badge-${messageId}`}>
@@ -371,14 +324,16 @@ export function MessageFeedbackBar({
             {saved.rating === "up" ? label("有帮助", "Helpful") : label("待改进", "Needs work")}
             {savedReasonText ? ` · ${savedReasonText}` : ""}
           </span>
-          <button
-            type="button"
-            className="ia-msg-receipt-link"
-            disabled={busy}
-            onClick={startEditSaved}
-          >
-            {label("修改/改选", "Edit")}
-          </button>
+          {saved.rating === "down" && (
+            <button
+              type="button"
+              className="ia-msg-receipt-link"
+              disabled={busy}
+              onClick={toggleDownDrawer}
+            >
+              {label("修改", "Edit")}
+            </button>
+          )}
           <button
             type="button"
             className="ia-msg-receipt-link is-revoke"
@@ -390,9 +345,9 @@ export function MessageFeedbackBar({
         </div>
       )}
 
-      {draftOpen && draftRating && (
+      {draftOpen && (
         <div
-          className={`ia-msg-feedback-drawer is-${draftRating}`}
+          className="ia-msg-feedback-drawer is-down"
           data-testid={`msg-feedback-drawer-${messageId}`}
           role="region"
           aria-label={label("反馈详情草稿", "Feedback draft")}
@@ -400,13 +355,9 @@ export function MessageFeedbackBar({
           <div
             className="ia-msg-feedback-reasons"
             role="group"
-            aria-label={
-              draftRating === "down"
-                ? label("选择主要问题", "Select main issue")
-                : label("选择做得好的地方", "Select highlight")
-            }
+            aria-label={label("选择主要问题", "Select main issue")}
           >
-            {reasonOptions.map((opt) => (
+            {NEGATIVE_REASON_OPTIONS.map((opt) => (
               <button
                 key={opt.id}
                 type="button"
@@ -427,17 +378,10 @@ export function MessageFeedbackBar({
               maxLength={MAX_NOTE_LEN}
               disabled={busy}
               aria-label={label("补充具体原因或改进建议", "Add specific details or suggestions")}
-              placeholder={
-                draftRating === "down"
-                  ? label(
-                      "哪里不合适？可以写个例子（选填）",
-                      "What could improve? (optional)",
-                    )
-                  : label(
-                      "哪一点最有帮助？（选填）",
-                      "What helped most? (optional)",
-                    )
-              }
+              placeholder={label(
+                "哪里不合适？可以写个例子（选填）",
+                "What could improve? (optional)",
+              )}
               value={draftNote}
               onChange={(event) => setDraftNote(event.target.value)}
               onKeyDown={onTextareaKeyDown}
@@ -467,7 +411,7 @@ export function MessageFeedbackBar({
                   type="button"
                   className="ia-msg-fb-confirm"
                   disabled={busy}
-                  onClick={() => void confirmSubmit()}
+                  onClick={() => void confirmDownSubmit()}
                 >
                   {busy ? label("提交中…", "Saving…") : label("确认提交", "Confirm submit")}
                 </button>
