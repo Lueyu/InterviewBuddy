@@ -454,6 +454,21 @@ EXPECTED_OPENAPI_ROUTES: dict[str, list[str]] = {
     "/api/v1/ops/alerts": [
         "GET"
     ],
+    "/api/v1/ops/checkpoints": [
+        "GET"
+    ],
+    "/api/v1/ops/checkpoints/": [
+        "GET"
+    ],
+    "/api/v1/ops/checkpoints/{checkpoint_id}": [
+        "GET"
+    ],
+    "/api/v1/ops/checkpoints/{checkpoint_id}/fork": [
+        "POST"
+    ],
+    "/api/v1/ops/checkpoints/{checkpoint_id}/resume": [
+        "POST"
+    ],
     "/api/v1/ops/diagnostics": [
         "GET"
     ],

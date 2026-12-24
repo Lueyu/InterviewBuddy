@@ -36,6 +36,7 @@ from app.ai.harness.tools.registry import (
     StrictToolArgs,
     get_agent_openai_tools,
 )
+from app.config import MAX_STUDY_TIMEOUT_SECONDS
 from app.models import Project
 
 if TYPE_CHECKING:
@@ -330,8 +331,9 @@ async def run_project_deep_dive_subagent(
             max_concurrent_children=_read_subagent_max_concurrent(),
         )
     parent_rem_before = active_parent.remaining_tokens
+    cap_wall = _read_subagent_wall_seconds()
     try:
-        child_budget = allocate_child_budget(active_parent, cap_wall_seconds=_read_subagent_wall_seconds())
+        child_budget = allocate_child_budget(active_parent, cap_wall_seconds=cap_wall)
     except SubagentBudgetError as exc:
         return ProjectDeepDiveSummary(
             schema_version=1, status="error",
@@ -359,6 +361,12 @@ async def run_project_deep_dive_subagent(
     )
     try:
         async with active_parent.acquire_child_slot():
+            try:
+                child_budget.wall_deadline = active_parent.compute_child_wall_deadline(cap_wall_seconds=cap_wall)
+            except SubagentBudgetError as exc:
+                default_status, final_text = "error", f"Parent wall-clock budget exhausted while queued: {exc.error_code}."
+                unknowns_extra.append(exc.error_code)
+                raise
             if not await _has_resolvable_project(session_factory, ctx, project_id):
                 default_status = "no_project"
                 final_text = json.dumps({
@@ -381,7 +389,7 @@ async def run_project_deep_dive_subagent(
                 else:
                     base_caller = _default_llm_caller_for_ctx(
                         sub_ctx,
-                        child_budget.wall_deadline,
+                        lambda: child_budget.wall_deadline,
                         tools=subagent_tools,
                         telemetry=telemetry,
                     )
@@ -465,31 +473,26 @@ async def run_project_deep_dive_subagent(
                         child_budget.used_rounds = 1
                         child_budget.used_tool_calls = 0
                         final_text = (initial_res.content or "").strip()
+    except SubagentBudgetError:
+        pass
     finally:
         deduct_from_parent(active_parent, child_budget)
 
     budget_dict = {
-        "parent_remaining_tokens_before": parent_rem_before,
-        "child_allocated_tokens": child_budget.max_tokens,
+        "parent_remaining_tokens_before": parent_rem_before, "child_allocated_tokens": child_budget.max_tokens,
         "child_used_tokens": min(child_budget.used_tokens, child_budget.max_tokens),
         "parent_remaining_tokens_after": active_parent.remaining_tokens,
-        "tool_calls_used": (
-            min(child_budget.used_tool_calls, child_budget.max_tool_calls)
-            if child_budget.max_tool_calls is not None
-            else child_budget.used_tool_calls
-        ),
+        "tool_calls_used": min(child_budget.used_tool_calls, child_budget.max_tool_calls) if child_budget.max_tool_calls is not None else child_budget.used_tool_calls,
         "rounds_used": child_budget.used_rounds,
     }
     summary_model = _build_summary_from_output(
         final_text=final_text, outcome=outcome, budget_dict=budget_dict, default_status=default_status,
     )
-    summary_model = summary_model.model_copy(update={"telemetry": telemetry.to_dict()})
-    if unknowns_extra:
-        merged_unknowns = list(dict.fromkeys([*summary_model.unknowns, *unknowns_extra]))[:8]
-        summary_model = _enforce_summary_token_budget(
-            summary_model.model_copy(update={"unknowns": merged_unknowns}), max_tokens=MAX_SUMMARY_TOKENS,
-        )
-    return summary_model
+    merged_unknowns = list(dict.fromkeys([*summary_model.unknowns, *unknowns_extra]))[:8] if unknowns_extra else summary_model.unknowns
+    return _enforce_summary_token_budget(
+        summary_model.model_copy(update={"telemetry": telemetry.to_dict(), "unknowns": merged_unknowns}),
+        max_tokens=MAX_SUMMARY_TOKENS,
+    )
 
 
 async def _exec_deep_dive_project_source(
@@ -539,5 +542,5 @@ PROJECT_DEEP_DIVE_TOOL_SPEC = AgentToolSpec(
     args_model=DeepDiveProjectSourceArgs,
     side_effect_level="READ_ONLY",
     handler=_exec_deep_dive_project_source,
-    timeout_seconds=180.0,
+    timeout_seconds=float(MAX_STUDY_TIMEOUT_SECONDS),
 )

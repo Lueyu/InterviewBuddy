@@ -44,10 +44,12 @@ class TreeBudget:
     max_depth: int = 1
     parent_reserve_ratio: float = DEFAULT_SUBAGENT_RESERVE_RATIO
     reserved_tokens: int = 0
+    reserved_tool_calls: int = 0
     active_children: int = 0
     pending_fanout_count: int = 1
     max_concurrent_children: int = DEFAULT_MAX_CONCURRENT_CHILDREN
     _reserved_from_parent: int = field(default=0, repr=False, compare=False)
+    _reserved_calls_from_parent: int = field(default=0, repr=False, compare=False)
     _settled_to_parent: bool = field(default=False, repr=False, compare=False)
     _child_semaphore: asyncio.Semaphore | None = field(default=None, repr=False, compare=False)
     _child_semaphore_loop: asyncio.AbstractEventLoop | None = field(default=None, repr=False, compare=False)
@@ -76,13 +78,37 @@ class TreeBudget:
     def remaining_tool_calls(self) -> int | None:
         if self.max_tool_calls is None:
             return None
-        return max(0, int(self.max_tool_calls) - int(self.used_tool_calls))
+        return max(0, int(self.max_tool_calls) - int(self.used_tool_calls) - int(self.reserved_tool_calls))
 
     @property
     def remaining_wall_seconds(self) -> float | None:
         if self.wall_deadline is None:
             return None
         return max(0.0, float(self.wall_deadline) - time.monotonic())
+
+    def compute_child_wall_deadline(
+        self,
+        *,
+        cap_wall_seconds: float | None = None,
+        now: float | None = None,
+    ) -> float | None:
+        """Compute child wall deadline right as execution starts (after any semaphore queue wait)."""
+        reserve = min(0.5, max(0.0, float(self.parent_reserve_ratio)))
+        ref = time.monotonic() if now is None else float(now)
+        if self.wall_deadline is not None:
+            rem_wall = float(self.wall_deadline) - ref
+            usable_wall = rem_wall * (1.0 - reserve)
+            if usable_wall < 2.0:
+                raise SubagentBudgetError(
+                    "parent_budget_exhausted",
+                    "Parent wall-clock budget has less than 2.0s usable after synthesis reserve.",
+                )
+            if cap_wall_seconds is not None:
+                return ref + min(usable_wall, max(1.0, float(cap_wall_seconds)))
+            return ref + usable_wall
+        if cap_wall_seconds is not None:
+            return ref + max(1.0, float(cap_wall_seconds))
+        return None
 
     def _get_child_semaphore(self) -> asyncio.Semaphore:
         loop = asyncio.get_running_loop()
@@ -114,9 +140,9 @@ def allocate_child_budget(
 ) -> TreeBudget:
     """Atomically reserve a bounded child TreeBudget from `parent` without arbitrary default micro-caps.
 
-    When multiple sibling subagents fan out in parallel (`fanout_count > 1` or `parent.pending_fanout_count > 1`),
-    each sibling atomically reserves a fair slice of `parent.available_child_tokens` so combined
-    in-flight allocations can never breach `parent.synthesis_reserve_floor` (25% default).
+    When `fanout_count > 1` (explicit or via `parent.pending_fanout_count`), splits the wave's total
+    child pool equally (`base_pool // fanout_count`, clamped to current `available_child_tokens`) so
+    there is zero geometric decay and combined allocations never breach `parent.synthesis_reserve_floor`.
     """
     if parent.depth >= parent.max_depth:
         raise SubagentBudgetError(
@@ -125,14 +151,18 @@ def allocate_child_budget(
         )
     reserve = min(0.5, max(0.0, float(getattr(parent, "parent_reserve_ratio", DEFAULT_SUBAGENT_RESERVE_RATIO))))
     pool_tokens = parent.available_child_tokens
-    effective_fanout = max(1, int(fanout_count if fanout_count is not None else getattr(parent, "pending_fanout_count", 1)))
-    if effective_fanout > 1:
-        # Divide remaining unallocated pool across remaining siblings launching in this parallel wave.
-        # Reserve atomically using floor division against current remaining pool & pending slots.
-        share_tokens = max(512, pool_tokens // effective_fanout) if pool_tokens >= 512 else pool_tokens
+    if fanout_count is not None:
+        effective_fanout = max(1, int(fanout_count))
+        base_pool = max(0, int(parent.max_tokens) - parent.synthesis_reserve_floor - int(parent.used_tokens))
+        share_tokens = max(512, base_pool // effective_fanout) if base_pool >= 512 else base_pool
         usable_tokens = min(pool_tokens, share_tokens)
     else:
-        usable_tokens = pool_tokens
+        effective_fanout = max(1, int(getattr(parent, "pending_fanout_count", 1)))
+        if effective_fanout > 1:
+            share_tokens = max(512, pool_tokens // effective_fanout) if pool_tokens >= 512 else pool_tokens
+            usable_tokens = min(pool_tokens, share_tokens)
+        else:
+            usable_tokens = pool_tokens
 
     rem_rounds = parent.remaining_rounds
     if rem_rounds is not None:
@@ -142,7 +172,8 @@ def allocate_child_budget(
 
     rem_calls = parent.remaining_tool_calls
     if rem_calls is not None:
-        usable_calls: int | None = max(1, int(rem_calls * (1.0 - reserve))) if rem_calls >= 2 else rem_calls
+        base_calls = max(1, int(rem_calls * (1.0 - reserve))) if rem_calls >= 2 else rem_calls
+        usable_calls: int | None = max(1, base_calls // effective_fanout) if (effective_fanout > 1 and base_calls >= effective_fanout) else base_calls
     else:
         usable_calls = None
 
@@ -152,25 +183,7 @@ def allocate_child_budget(
             "Parent TreeBudget has insufficient remaining tokens, rounds, or tool calls after synthesis reserve.",
         )
 
-    now = time.monotonic()
-    child_deadline: float | None
-    if parent.wall_deadline is not None:
-        rem_wall = parent.wall_deadline - now
-        usable_wall = rem_wall * (1.0 - reserve)
-        if usable_wall < 2.0:
-            raise SubagentBudgetError(
-                "parent_budget_exhausted",
-                "Parent wall-clock budget has less than 2.0s usable after synthesis reserve.",
-            )
-        if cap_wall_seconds is not None:
-            child_deadline = now + min(usable_wall, max(1.0, float(cap_wall_seconds)))
-        else:
-            child_deadline = now + usable_wall
-    elif cap_wall_seconds is not None:
-        child_deadline = now + max(1.0, float(cap_wall_seconds))
-    else:
-        child_deadline = None
-
+    child_deadline = parent.compute_child_wall_deadline(cap_wall_seconds=cap_wall_seconds)
     child_max_tokens = min(usable_tokens, max(512, int(cap_tokens))) if cap_tokens is not None else usable_tokens
     if usable_rounds is not None and cap_rounds is not None:
         child_max_rounds: int | None = min(usable_rounds, max(1, int(cap_rounds)))
@@ -187,7 +200,9 @@ def allocate_child_budget(
         child_max_calls = usable_calls
 
     parent.reserved_tokens += child_max_tokens
-    if effective_fanout > 1 and fanout_count is None and parent.pending_fanout_count > 1:
+    reserved_calls = int(child_max_calls) if (parent.max_tool_calls is not None and child_max_calls is not None) else 0
+    parent.reserved_tool_calls += reserved_calls
+    if fanout_count is None and parent.pending_fanout_count > 1:
         parent.pending_fanout_count = max(1, parent.pending_fanout_count - 1)
 
     return TreeBudget(
@@ -203,6 +218,7 @@ def allocate_child_budget(
         parent_reserve_ratio=reserve,
         max_concurrent_children=parent.max_concurrent_children,
         _reserved_from_parent=child_max_tokens,
+        _reserved_calls_from_parent=reserved_calls,
     )
 
 
@@ -213,6 +229,8 @@ def deduct_from_parent(parent: TreeBudget, child: TreeBudget) -> None:
     child._settled_to_parent = True
     if child._reserved_from_parent > 0:
         parent.reserved_tokens = max(0, int(parent.reserved_tokens) - int(child._reserved_from_parent))
+    if child._reserved_calls_from_parent > 0:
+        parent.reserved_tool_calls = max(0, int(parent.reserved_tool_calls) - int(child._reserved_calls_from_parent))
     clamped_tokens = min(max(0, int(child.used_tokens)), max(0, int(child.max_tokens)))
     clamped_calls = max(0, int(child.used_tool_calls))
     if child.max_tool_calls is not None:

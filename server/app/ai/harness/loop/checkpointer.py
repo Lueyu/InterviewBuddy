@@ -1,18 +1,44 @@
-"""Zero-ORM durable checkpoint serialization, SHA-256 integrity, HITL resume, and Time-Travel diffing (G2)."""
+"""Zero-ORM durable checkpoint serialization, JSONB-canonical SHA-256, HITL resume, and Time-Travel diffing (G2)."""
 from __future__ import annotations
 
 import hashlib
 import json
+import math
 from collections.abc import Mapping, Sequence
 from copy import deepcopy
+from decimal import Decimal
 from typing import Any
 from uuid import uuid4
 
-from app.ai.telemetry.diagnostics import redact_sensitive_payload, redact_sensitive_text
+from app.ai.telemetry.diagnostics import redact_sensitive_text
 
 CHECKPOINT_STATE_SCHEMA_VERSION = 1
-_REDACT_MAX_ITEMS = 512
-_REDACT_MAX_DEPTH = 16
+
+# Only genuine secret/credential keys are redacted — never domain identifiers like `session_id`
+# or protocol counters like `fencing_token` / `token_budget`.
+_EXACT_SECRET_KEYS = frozenset(
+    {
+        "api_key",
+        "apikey",
+        "authorization",
+        "proxy_authorization",
+        "password",
+        "passwd",
+        "secret",
+        "client_secret",
+        "private_key",
+        "cookie",
+        "set_cookie",
+        "access_token",
+        "refresh_token",
+        "id_token",
+        "session_token",
+        "auth_token",
+        "bearer_token",
+        "github_token",
+        "pat",
+    }
+)
 
 
 class CheckpointIntegrityError(ValueError):
@@ -23,46 +49,114 @@ def new_checkpoint_id() -> str:
     return f"ckpt_{uuid4().hex[:24]}"
 
 
+def _is_secret_key(key: str) -> bool:
+    low = key.strip().lower().replace("-", "_")
+    if low in _EXACT_SECRET_KEYS:
+        return True
+    if low.endswith(("_api_key", "_secret", "_password", "_private_key", "_access_token", "_refresh_token")):
+        return True
+    return False
+
+
 def _strip_transient_fields(messages: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
     cleaned: list[dict[str, Any]] = []
     for msg in messages:
         if not isinstance(msg, Mapping):
             continue
-        item = {k: v for k, v in msg.items() if k != "reasoning_content"}
-        cleaned.append(item)
+        cleaned.append({k: v for k, v in msg.items() if k != "reasoning_content"})
     return cleaned
 
 
-def sanitize_checkpoint_value(value: Any) -> Any:
-    """Redact secrets from checkpoint payloads without truncating normal ReAct structures."""
-    if value is None:
+def _canonicalize_number(val: int | float | Decimal) -> int | float | None:
+    """Normalize numbers so Python -> PostgreSQL JSONB -> Python round-trips byte-identically."""
+    if isinstance(val, bool):
+        return val
+    if isinstance(val, int):
+        return val
+    if isinstance(val, Decimal):
+        if not val.is_finite():
+            return None
+        dec = val.normalize()
+        if dec == 0:
+            return 0
+        if dec == dec.to_integral_value():
+            return int(dec)
+        return float(dec)
+    if not math.isfinite(val):
         return None
+    if val == 0.0:
+        return 0
+    if val.is_integer():
+        return int(val)
+    return float(val)
+
+
+def _scrub_and_canonicalize(value: Any, *, key_name: str | None = None) -> Any:
+    """Scrub secrets & NUL bytes and canonicalize JSONB types without mutating typed collections."""
+    if key_name is not None and _is_secret_key(key_name):
+        return "[REDACTED]" if value not in (None, "") else value
+    if value is None or isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float, Decimal)):
+        return _canonicalize_number(value)
     if isinstance(value, str):
-        return redact_sensitive_text(value)
-    return redact_sensitive_payload(
-        value,
-        max_items=_REDACT_MAX_ITEMS,
-        max_depth=_REDACT_MAX_DEPTH,
-    )
+        return redact_sensitive_text(value.replace("\x00", ""))
+    if isinstance(value, Mapping):
+        return {
+            str(k).replace("\x00", ""): _scrub_and_canonicalize(v, key_name=str(k))
+            for k, v in value.items()
+        }
+    if isinstance(value, (list, tuple)):
+        return [_scrub_and_canonicalize(item) for item in value]
+    return redact_sensitive_text(str(value).replace("\x00", ""))
+
+
+def sanitize_checkpoint_value(value: Any) -> Any:
+    """Redact secrets & NUL bytes and canonicalize JSONB-safe primitives."""
+    return _scrub_and_canonicalize(value)
 
 
 def sanitize_checkpoint_state(state_json: Mapping[str, Any]) -> dict[str, Any]:
-    """Produce a redacted, deterministic JSON-safe copy of `state_json`."""
+    """Produce a redacted, PG-JSONB-safe, deterministic copy of `state_json`."""
     raw = dict(state_json or {})
     if isinstance(raw.get("messages_history"), list):
         raw["messages_history"] = _strip_transient_fields(raw["messages_history"])
-    sanitized = sanitize_checkpoint_value(raw)
+    sanitized = _scrub_and_canonicalize(raw)
     return sanitized if isinstance(sanitized, dict) else {}
 
 
+def _hash_normalize(value: Any) -> Any:
+    """Normalize numeric representations for byte-identical SHA-256 across PG JSONB round-trips."""
+    if value is None or isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float, Decimal)):
+        norm = _canonicalize_number(value)
+        if norm is None:
+            return None
+        if isinstance(norm, int):
+            return norm
+        dec = Decimal(str(norm)).normalize()
+        if dec == dec.to_integral_value():
+            return int(dec)
+        return float(dec)
+    if isinstance(value, str):
+        return value.replace("\x00", "")
+    if isinstance(value, Mapping):
+        return {str(k): _hash_normalize(v) for k, v in sorted(value.items(), key=lambda kv: str(kv[0]))}
+    if isinstance(value, (list, tuple)):
+        return [_hash_normalize(item) for item in value]
+    return str(value)
+
+
 def compute_checkpoint_sha256(state_json: Mapping[str, Any]) -> str:
-    """Compute canonical SHA-256 digest of `state_json` for tamper-evident verification."""
+    """Compute canonical SHA-256 digest invariant across PostgreSQL JSONB encode/decode."""
+    normalized = _hash_normalize(state_json)
     canonical = json.dumps(
-        state_json,
+        normalized,
         ensure_ascii=False,
         sort_keys=True,
         separators=(",", ":"),
-        default=str,
+        allow_nan=False,
     )
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
@@ -99,13 +193,20 @@ def build_react_checkpoint_state(
     proposal_blocks: Sequence[Mapping[str, Any]] = (),
     visual_blocks: Sequence[Mapping[str, Any]] = (),
     stop_reason: str | None = None,
+    final_text: str | None = None,
     workflow_snapshot: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Capture minimal deterministic ReAct execution state required to resume cleanly without re-running prior rounds."""
+    """Capture minimal deterministic ReAct execution state required to resume without re-running prior rounds."""
     sorted_sigs = sorted([list(sig) for sig in seen_tool_signatures])
+    msgs_copy = _strip_transient_fields(working_messages)
+    clean_final = (final_text or "").strip()
+    if clean_final:
+        last_msg = msgs_copy[-1] if msgs_copy else None
+        if not (isinstance(last_msg, Mapping) and last_msg.get("role") == "assistant" and str(last_msg.get("content") or "").strip() == clean_final):
+            msgs_copy.append({"role": "assistant", "content": clean_final})
     payload: dict[str, Any] = {
         "schema_version": CHECKPOINT_STATE_SCHEMA_VERSION,
-        "messages_history": _strip_transient_fields(working_messages),
+        "messages_history": msgs_copy,
         "rounds_used": max(0, int(rounds_used)),
         "tool_calls_executed": max(0, int(tool_calls_executed)),
         "non_visual_tool_calls_executed": max(0, int(non_visual_tool_calls_executed)),
@@ -119,6 +220,8 @@ def build_react_checkpoint_state(
         "visual_blocks": [dict(v) for v in visual_blocks if isinstance(v, Mapping)],
         "stop_reason": stop_reason,
     }
+    if clean_final:
+        payload["final_text"] = clean_final
     if workflow_snapshot is not None:
         payload["workflow_snapshot"] = dict(workflow_snapshot)
     return sanitize_checkpoint_state(payload)
@@ -137,10 +240,8 @@ def extract_pending_approval_ids(proposal_blocks: Sequence[Mapping[str, Any]]) -
     return out
 
 
-def init_react_counters_from_resume(
-    resume_state: Mapping[str, Any],
-) -> dict[str, Any]:
-    """Hydrate ReAct loop accumulators from a verified checkpoint `state_json`."""
+def init_react_counters_from_resume(resume_state: Mapping[str, Any]) -> dict[str, Any]:
+    """Hydrate ReAct loop accumulators (including visual dedup keys & proposals) from verified checkpoint."""
     raw_msgs = resume_state.get("messages_history")
     working_messages = [dict(m) for m in raw_msgs if isinstance(m, Mapping)] if isinstance(raw_msgs, list) else []
     raw_sigs = resume_state.get("seen_tool_signatures") or []
@@ -149,11 +250,19 @@ def init_react_counters_from_resume(
         if isinstance(item, (list, tuple)) and len(item) == 2:
             seen_sigs.add((str(item[0]), str(item[1])))
     raw_counts = resume_state.get("tool_name_counts") or {}
-    counts = {str(k): max(0, int(v)) for k, v in raw_counts.items()} if isinstance(raw_counts, Mapping) else {}
+    counts = {str(k): max(0, int(v)) for k, v in raw_counts.items() if isinstance(v, int) and not isinstance(v, bool)} if isinstance(raw_counts, Mapping) else {}
     raw_ev = resume_state.get("evidence_sources") or []
     ev_sources = [dict(e) for e in raw_ev if isinstance(e, Mapping)] if isinstance(raw_ev, list) else []
     raw_vis = resume_state.get("visual_blocks") or []
     vis_blocks = [dict(v) for v in raw_vis if isinstance(v, Mapping)] if isinstance(raw_vis, list) else []
+    raw_props = resume_state.get("proposal_blocks") or []
+    prop_blocks = [dict(p) for p in raw_props if isinstance(p, Mapping)] if isinstance(raw_props, list) else []
+    seen_visual_keys: set[tuple[str, str]] = set()
+    for blk in vis_blocks:
+        btype = str(blk.get("type") or "").strip()
+        title = str(blk.get("title") or "").strip().lower()
+        if btype and title:
+            seen_visual_keys.add((btype, title))
     return {
         "working_messages": working_messages,
         "rounds_used": max(0, int(resume_state.get("rounds_used") or 0)),
@@ -166,6 +275,8 @@ def init_react_counters_from_resume(
         "tool_name_counts": counts,
         "evidence_sources": ev_sources,
         "visual_blocks": vis_blocks,
+        "proposal_blocks": prop_blocks,
+        "seen_visual_keys": seen_visual_keys,
     }
 
 
@@ -177,7 +288,7 @@ def apply_hitl_resolution_to_state(
     decision: str,
     result_payload: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Append an approved/rejected HITL resolution into a checkpoint copy so resume continues seamlessly."""
+    """Append a DB-verified approved/rejected HITL resolution into a checkpoint copy for clean resume."""
     updated = deepcopy(dict(state_json))
     msgs = list(updated.get("messages_history") or [])
     summary = {
@@ -244,6 +355,7 @@ async def emit_react_checkpoint(
     status: str,
     step_no: int,
     stop_reason: str | None = None,
+    final_text: str | None = None,
 ) -> str | None:
     """Build and emit a redacted checkpoint snapshot to `on_checkpoint` when configured."""
     if on_checkpoint is None:
@@ -262,6 +374,7 @@ async def emit_react_checkpoint(
         proposal_blocks=proposal_blocks,
         visual_blocks=visual_blocks,
         stop_reason=stop_reason,
+        final_text=final_text,
     )
     approvals = extract_pending_approval_ids(proposal_blocks)
     return await on_checkpoint(
@@ -273,11 +386,35 @@ async def emit_react_checkpoint(
     )
 
 
+def check_resume_budget_preconditions(
+    *,
+    rem_wall: float | None,
+    min_remaining_wall_seconds: float,
+    rounds_used: int,
+    non_visual_tool_calls_executed: int,
+    budget_tokens: int,
+    max_rounds: int | None,
+    max_tool_calls: int | None,
+    max_total_tokens: int,
+) -> str | None:
+    """Return a stop reason if a resumed checkpoint has already exhausted outer physical/explicit budgets."""
+    if rem_wall is not None and rem_wall < min_remaining_wall_seconds:
+        return "wall_time_exhausted"
+    if max_rounds is not None and rounds_used >= max_rounds:
+        return "max_rounds_reached"
+    if max_tool_calls is not None and non_visual_tool_calls_executed >= max_tool_calls:
+        return "tool_budget_exhausted"
+    if budget_tokens >= max_total_tokens:
+        return "token_budget_exhausted"
+    return None
+
+
 __all__ = [
     "CHECKPOINT_STATE_SCHEMA_VERSION",
     "CheckpointIntegrityError",
     "apply_hitl_resolution_to_state",
     "build_react_checkpoint_state",
+    "check_resume_budget_preconditions",
     "compute_checkpoint_diff",
     "compute_checkpoint_sha256",
     "emit_react_checkpoint",

@@ -20,6 +20,9 @@ CREATE TABLE IF NOT EXISTS agent_checkpoints (
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+CREATE INDEX IF NOT EXISTS ix_agent_checkpoints_ws_id
+    ON agent_checkpoints (workspace_id, id DESC);
+
 CREATE INDEX IF NOT EXISTS ix_agent_checkpoints_ws_thread_step
     ON agent_checkpoints (workspace_id, thread_key, step_no DESC, id DESC);
 

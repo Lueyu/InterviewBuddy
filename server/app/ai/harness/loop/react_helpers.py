@@ -18,6 +18,7 @@ from app.ai.harness.loop.evidence_sync import extract_tool_evidence_sources
 from app.ai.harness.loop.process_timeline import summarize_tool_args, summarize_tool_result
 from app.ai.harness.loop.trajectory import build_tool_observation_entry
 from app.ai.harness.loop.turn_fuse import (
+    DEFAULT_MAX_CONCURRENT_SUBAGENTS,
     DEFAULT_OUTER_MAX_ROUNDS,
     DEFAULT_OUTER_MAX_TOOL_CALLS,
     DEFAULT_OUTER_MAX_TOTAL_TOKENS,
@@ -44,6 +45,7 @@ class BoundedReActBudget:
     max_web_search_calls_per_turn: int | None = None
     max_visual_schema_retries: int = 2
     max_visual_blocks_per_turn: int = 3
+    max_concurrent_subagents: int = DEFAULT_MAX_CONCURRENT_SUBAGENTS
 
 
 DEFAULT_REACT_BUDGET = BoundedReActBudget()

@@ -38,6 +38,9 @@ class TurnRuntimePorts(Protocol):
     def make_cancel_check(self, *, message_id: int, attempt: int) -> Callable[[], Awaitable[bool]]:
         """Build an async predicate returning True when this turn attempt was cancelled."""
 
+    def get_checkpoint_store(self) -> CheckpointStorePort | None:
+        """Return optional durable `CheckpointStorePort` for mid-turn persistence."""
+
 
 @runtime_checkable
 class TraceSinkPort(Protocol):

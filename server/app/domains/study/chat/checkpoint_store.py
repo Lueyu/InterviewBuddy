@@ -1,12 +1,13 @@
 """PostgreSQL durable AgentCheckpoint store, Time-Travel Fork, and ReAct Resume runtime (G2)."""
 from __future__ import annotations
 
+import hashlib
 import logging
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from copy import deepcopy
 from typing import Any
 
-from sqlalchemy import desc, select
+from sqlalchemy import desc, select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.ai.harness.loop import (
@@ -21,6 +22,7 @@ from app.ai.harness.loop import (
     verify_checkpoint_integrity,
 )
 from app.models.checkpoint import AgentCheckpoint
+from app.platform.security.chat_secret_guard import redact_telemetry_text
 
 log = logging.getLogger(__name__)
 
@@ -30,6 +32,25 @@ RESUMABLE_STATUSES: tuple[str, ...] = (
     AgentCheckpoint.STATUS_INTERRUPTED,
     AgentCheckpoint.STATUS_FORKED,
 )
+
+# Allowlisted mutable keys for Time-Travel `state_patch` (prevents counter corruption or system-prompt injection).
+_ALLOWED_FORK_PATCH_KEYS = frozenset({"workflow_snapshot", "evidence_sources", "custom_notes"})
+
+
+def _validate_fork_state_patch(state_patch: Mapping[str, Any]) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    for raw_k, raw_v in state_patch.items():
+        key = str(raw_k)
+        if key not in _ALLOWED_FORK_PATCH_KEYS:
+            raise ValueError(
+                f"state_patch key {key!r} is forbidden; allowed keys: {sorted(_ALLOWED_FORK_PATCH_KEYS)}"
+            )
+        if key == "workflow_snapshot" and not isinstance(raw_v, Mapping):
+            raise ValueError("workflow_snapshot patch must be an object.")
+        if key == "evidence_sources" and not isinstance(raw_v, list):
+            raise ValueError("evidence_sources patch must be a list.")
+        out[key] = deepcopy(raw_v)
+    return out
 
 
 def serialize_checkpoint_row(row: AgentCheckpoint, *, include_state: bool = True) -> dict[str, Any]:
@@ -84,7 +105,7 @@ class PgCheckpointStore:
         digest = compute_checkpoint_sha256(clean_state)
         ckpt_id = new_checkpoint_id()
         clean_meta = sanitize_checkpoint_value(dict(metadata_json or {}))
-        approvals = [int(x) for x in (pending_approval_ids or []) if isinstance(x, int) and x > 0]
+        approvals = [int(x) for x in (pending_approval_ids or []) if isinstance(x, int) and not isinstance(x, bool) and x > 0]
         row = AgentCheckpoint(
             checkpoint_id=ckpt_id,
             parent_checkpoint_id=parent_checkpoint_id,
@@ -131,10 +152,8 @@ class PgCheckpointStore:
         message_id: int | None = None,
         session_id: int | None = None,
     ) -> dict[str, Any] | None:
-        stmt = select(AgentCheckpoint).where(
-            AgentCheckpoint.workspace_id == int(workspace_id),
-            AgentCheckpoint.status.in_(RESUMABLE_STATUSES),
-        )
+        """Inspect the single latest checkpoint for the thread/message and return it only if still resumable."""
+        stmt = select(AgentCheckpoint).where(AgentCheckpoint.workspace_id == int(workspace_id))
         if thread_key:
             stmt = stmt.where(AgentCheckpoint.thread_key == str(thread_key))
         if message_id is not None:
@@ -144,7 +163,7 @@ class PgCheckpointStore:
         stmt = stmt.order_by(desc(AgentCheckpoint.step_no), desc(AgentCheckpoint.id)).limit(1)
         async with self._session_factory() as db:
             row = (await db.scalars(stmt)).first()
-            if row is None:
+            if row is None or row.status not in RESUMABLE_STATUSES:
                 return None
             data = serialize_checkpoint_row(row, include_state=True)
             if not data["integrity_verified"]:
@@ -216,9 +235,9 @@ class PgCheckpointStore:
             raise LookupError(f"Checkpoint {source_checkpoint_id} not found.")
         parent_state = verify_and_extract_resume_state(source)
         forked_state = deepcopy(parent_state)
-        if isinstance(state_patch, Mapping):
-            for k, v in state_patch.items():
-                forked_state[str(k)] = deepcopy(v)
+        if isinstance(state_patch, Mapping) and state_patch:
+            validated_patch = _validate_fork_state_patch(state_patch)
+            forked_state.update(validated_patch)
         if append_user_message and append_user_message.strip():
             msgs = list(forked_state.get("messages_history") or [])
             msgs.append({"role": "user", "content": append_user_message.strip()})
@@ -255,27 +274,52 @@ async def save_workflow_transition_checkpoint(
     workflow_state: Mapping[str, Any],
     message_id: int | None = None,
 ) -> str | None:
-    """Persist an immutable `workflow_transition` checkpoint chained to the session's previous transition."""
+    """Atomically persist an immutable `workflow_transition` checkpoint chained under a thread advisory lock."""
     try:
-        store = PgCheckpointStore(session_factory)
         thread_key = f"workflow:{workflow_kind}:{int(session_id)}"
-        existing = await store.list_checkpoints(workspace_id, thread_key=thread_key, limit=1)
-        parent_id = existing[0]["checkpoint_id"] if existing else None
-        next_step = (int(existing[0]["step_no"]) + 1) if existing else 1
-        return await store.save_checkpoint(
-            workspace_id=workspace_id,
-            thread_key=thread_key,
-            step_no=next_step,
-            node_kind="workflow_transition",
-            status=AgentCheckpoint.STATUS_ACTIVE,
-            state_json={"workflow_kind": workflow_kind, "workflow_snapshot": dict(workflow_state)},
-            parent_checkpoint_id=parent_id,
-            session_id=session_id,
-            message_id=message_id,
-            metadata_json={"workflow_kind": workflow_kind},
+        lock_key = int.from_bytes(
+            hashlib.blake2b(f"{workspace_id}:{thread_key}".encode(), digest_size=8, person=b"cp-ckpt-wf").digest(),
+            signed=True,
         )
+        clean_state = sanitize_checkpoint_state({"workflow_kind": workflow_kind, "workflow_snapshot": dict(workflow_state)})
+        digest = compute_checkpoint_sha256(clean_state)
+        ckpt_id = new_checkpoint_id()
+        async with session_factory() as db:
+            async with db.begin():
+                if getattr(getattr(db.bind, "dialect", None), "name", "postgresql") == "postgresql":
+                    await db.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": lock_key})
+                prev = (
+                    await db.scalars(
+                        select(AgentCheckpoint)
+                        .where(AgentCheckpoint.workspace_id == int(workspace_id), AgentCheckpoint.thread_key == thread_key)
+                        .order_by(desc(AgentCheckpoint.step_no), desc(AgentCheckpoint.id))
+                        .limit(1)
+                    )
+                ).first()
+                row = AgentCheckpoint(
+                    checkpoint_id=ckpt_id,
+                    parent_checkpoint_id=prev.checkpoint_id if prev is not None else None,
+                    workspace_id=int(workspace_id),
+                    session_id=int(session_id),
+                    message_id=int(message_id) if message_id is not None else None,
+                    thread_key=thread_key[:96],
+                    attempt=1,
+                    step_no=(int(prev.step_no) + 1) if prev is not None else 1,
+                    node_kind="workflow_transition",
+                    status=AgentCheckpoint.STATUS_ACTIVE,
+                    state_json=clean_state,
+                    state_sha256=digest,
+                    pending_approval_ids=[],
+                    metadata_json={"workflow_kind": workflow_kind},
+                )
+                db.add(row)
+        return ckpt_id
     except Exception as exc:
-        log.warning("workflow checkpoint persistence skipped (%s: %s)", type(exc).__name__, str(exc)[:200])
+        log.warning(
+            "workflow checkpoint persistence skipped (%s: %s)",
+            type(exc).__name__,
+            redact_telemetry_text(str(exc), max_len=180),
+        )
         return None
 
 
@@ -291,13 +335,17 @@ async def resume_checkpoint_react(
     wall_deadline: float | None = None,
     hitl_resolution: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Resume ReAct execution from a verified checkpoint without re-running already-completed rounds."""
+    """Resume ReAct execution from a verified resumable checkpoint without re-running prior rounds."""
     from app.ai.harness.loop import DEFAULT_REACT_BUDGET, run_bounded_react_loop
 
     store = PgCheckpointStore(session_factory)
     source = await store.get_checkpoint(workspace_id, checkpoint_id)
     if source is None:
         raise LookupError(f"Checkpoint {checkpoint_id} not found.")
+    if str(source.get("status") or "") not in RESUMABLE_STATUSES:
+        raise ValueError(
+            f"Checkpoint {checkpoint_id} has terminal status {source.get('status')!r}; fork it before resuming."
+        )
     state = verify_and_extract_resume_state(source)
     if isinstance(hitl_resolution, Mapping) and hitl_resolution.get("invocation_id"):
         state = apply_hitl_resolution_to_state(

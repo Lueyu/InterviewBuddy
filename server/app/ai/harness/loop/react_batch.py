@@ -187,12 +187,6 @@ async def execute_parallel_readonly_round(
 
     existing_tb = get_active_tree_budget()
     if existing_tb is None:
-        try:
-            from app.config import get_settings
-
-            max_conc = max(1, int(getattr(get_settings(), "subagent_max_concurrent", 3) or 3))
-        except Exception:
-            max_conc = 3
         active_tb = TreeBudget(
             max_tokens=budget.max_total_tokens,
             used_tokens=total_tokens,
@@ -201,7 +195,7 @@ async def execute_parallel_readonly_round(
             max_tool_calls=budget.max_tool_calls,
             used_tool_calls=non_visual_tool_calls_executed + non_visual_delta,
             wall_deadline=wall_deadline,
-            max_concurrent_children=max_conc,
+            max_concurrent_children=max(1, int(getattr(budget, "max_concurrent_subagents", 3) or 3)),
         )
         tb_cm = use_tree_budget(active_tb)
         sf_cm = use_subagent_session_factory(session_factory)

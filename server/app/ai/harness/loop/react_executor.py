@@ -21,6 +21,7 @@ from app.ai.harness.tools import AgentToolContext
 from app.ai.llm.adapter import LLMCallResult, is_context_length_result
 from app.ai.llm.stream import strip_dsml_markup
 from app.ai.memory.short_term import compact_react_messages_for_retry
+from app.platform.security.chat_secret_guard import redact_telemetry_text
 
 if TYPE_CHECKING:
     from app.ai.harness.contracts import TurnRuntimePorts
@@ -191,8 +192,11 @@ async def execute_react_turn(
         max_total_tokens=max(active_fuse.max_total_tokens, selected.context),
         per_tool_timeout_seconds=None,
         min_remaining_wall_seconds=0.5,
-        max_web_search_calls_per_turn=int(raw_web_cap) if isinstance(raw_web_cap, int) and raw_web_cap > 0 else None,
+        max_web_search_calls_per_turn=(
+            int(raw_web_cap) if isinstance(raw_web_cap, int) and not isinstance(raw_web_cap, bool) and raw_web_cap > 0 else None
+        ),
         max_visual_schema_retries=2,
+        max_concurrent_subagents=active_fuse.max_concurrent_subagents,
     )
     try:
         from app.ai.rsi.overrides import resolve_react_budget
@@ -293,7 +297,9 @@ async def execute_react_turn(
                 return saved_id
             except Exception as ckpt_exc:
                 logging.getLogger(__name__).warning(
-                    "durable checkpoint save skipped (%s: %s)", type(ckpt_exc).__name__, str(ckpt_exc)[:180]
+                    "durable checkpoint save skipped (%s: %s)",
+                    type(ckpt_exc).__name__,
+                    redact_telemetry_text(str(ckpt_exc), max_len=180),
                 )
                 return None
 

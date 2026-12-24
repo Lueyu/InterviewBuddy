@@ -88,12 +88,16 @@
     "subagent_fact_total": 26,
     "subagent_fact_loss_rate": 0.3077,
     "subagent_fact_loss_raw": "8/26",
-    "baseline_failure_count": 4,
-    "baseline_failure_rate": 1.0,
-    "baseline_failure_raw": "4/4",
+    "baseline_failure_count": 1,
+    "baseline_failure_rate": 0.25,
+    "baseline_failure_raw": "1/4",
     "subagent_failure_count": 0,
     "subagent_failure_rate": 0.0,
-    "subagent_failure_raw": "0/4"
+    "subagent_failure_raw": "0/4",
+    "baseline_degraded_or_partial_count": 4,
+    "baseline_degraded_or_partial_rate": 1.0,
+    "subagent_degraded_or_partial_count": 1,
+    "subagent_degraded_or_partial_rate": 0.25
   },
   "tree_budget": {
     "parent_max_tokens": 256000,
@@ -116,7 +120,7 @@
       "baseline": {
         "model": "qwen4-max",
         "status": "degraded:duplicate_or_rejected_round",
-        "failed": true,
+        "failed": false,
         "main_context_peak_tokens": 6959,
         "final_api_prompt_tokens": 2911,
         "total_billed_tokens": 44344,
@@ -138,7 +142,8 @@
           "RRF_K=20",
           "DEGRADED_BM25_ANSWERABLE_SCORE=2.8"
         ],
-        "wall_ms": 28989.5
+        "wall_ms": 28989.5,
+        "degraded": true
       },
       "subagent": {
         "parent_model": "qwen4-max",
@@ -175,8 +180,10 @@
           "RRF_K=20",
           "DEGRADED_BM25_ANSWERABLE_SCORE=2.8"
         ],
-        "wall_ms": 63061.4
-      }
+        "wall_ms": 63061.4,
+        "degraded": false
+      },
+      "fanout_mode": "single_delegation"
     },
     {
       "task_id": "T2_INTENT_ROUTING",
@@ -184,7 +191,7 @@
       "baseline": {
         "model": "qwen4-max",
         "status": "degraded:duplicate_or_rejected_round",
-        "failed": true,
+        "failed": false,
         "main_context_peak_tokens": 10707,
         "final_api_prompt_tokens": 5558,
         "total_billed_tokens": 114024,
@@ -206,7 +213,8 @@
           "600",
           "0.55"
         ],
-        "wall_ms": 51223.6
+        "wall_ms": 51223.6,
+        "degraded": true
       },
       "subagent": {
         "parent_model": "qwen4-max",
@@ -244,8 +252,10 @@
           "600",
           "0.55"
         ],
-        "wall_ms": 41825.8
-      }
+        "wall_ms": 41825.8,
+        "degraded": false
+      },
+      "fanout_mode": "single_delegation"
     },
     {
       "task_id": "T3_SUBAGENT_BUDGET",
@@ -277,7 +287,8 @@
           "allocate_child_budget",
           "subagent_max_depth_exceeded"
         ],
-        "wall_ms": 183833.9
+        "wall_ms": 183833.9,
+        "degraded": true
       },
       "subagent": {
         "parent_model": "qwen4-max",
@@ -315,8 +326,10 @@
           "allocate_child_budget",
           "subagent_max_depth_exceeded"
         ],
-        "wall_ms": 34275.3
-      }
+        "wall_ms": 34275.3,
+        "degraded": true
+      },
+      "fanout_mode": "single_delegation"
     },
     {
       "task_id": "T4_CROSS_MODULE_FANOUT",
@@ -324,7 +337,7 @@
       "baseline": {
         "model": "qwen4-max",
         "status": "degraded:duplicate_or_rejected_round",
-        "failed": true,
+        "failed": false,
         "main_context_peak_tokens": 4684,
         "final_api_prompt_tokens": 2220,
         "total_billed_tokens": 28227,
@@ -346,7 +359,8 @@
           "skip_locked_candidates",
           "grant_fenced_lease"
         ],
-        "wall_ms": 16798.3
+        "wall_ms": 16798.3,
+        "degraded": true
       },
       "subagent": {
         "parent_model": "qwen4-max",
@@ -380,8 +394,10 @@
         "fact_total": 7,
         "fact_loss_rate": 0.0,
         "missing_facts": [],
-        "wall_ms": 12444.7
-      }
+        "wall_ms": 12444.7,
+        "degraded": false
+      },
+      "fanout_mode": "benchmark_harness_parallel_gather"
     }
   ]
 }

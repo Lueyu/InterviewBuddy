@@ -12,15 +12,15 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-from collections.abc import Mapping, Sequence
-from contextlib import asynccontextmanager
-from datetime import datetime, timezone
 import json
 import os
-from pathlib import Path
 import re
 import sys
 import time
+from collections.abc import Mapping, Sequence
+from contextlib import asynccontextmanager
+from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import uuid4
@@ -41,7 +41,6 @@ from app.ai.harness.context.token_counter import DEFAULT_TOKEN_COUNTER  # noqa: 
 from app.ai.harness.loop.react import run_bounded_react_loop  # noqa: E402
 from app.ai.harness.loop.react_helpers import BoundedReActBudget  # noqa: E402
 from app.ai.harness.mcp import MCP_EVIDENCE_TOOL_NAMES, McpEvidenceClient  # noqa: E402
-from app.entrypoints.runtime_assembly import assemble_worker_runtime  # noqa: E402
 from app.ai.harness.subagents import (  # noqa: E402
     SUBAGENT_NAME,
     ProjectDeepDiveSummary,
@@ -57,6 +56,7 @@ from app.ai.llm.adapter.types import LLMCallResult, ToolCallItem, normalize_mess
 from app.ai.llm.billing.pricing import cost_with_cache, money  # noqa: E402
 from app.ai.llm.dialect import resolve_dialect  # noqa: E402
 from app.ai.llm.presets import find_eval_reference_price  # noqa: E402
+from app.entrypoints.runtime_assembly import assemble_worker_runtime  # noqa: E402
 
 DEFAULT_SECRETS_PATH = Path(r"D:\agent-interview\personal\rsi-secrets.local.env")
 _BASELINE_READ_ONLY_TOOLS = frozenset(
@@ -668,8 +668,13 @@ async def run_live_benchmark(
 
             b_hits, b_total, b_missing = _score_fact_hits(base_answer, task["gold_facts"])
             s_hits, s_total, s_missing = _score_fact_hits(sub_answer, task["gold_facts"])
-            sub_failed = any(s.status not in ("ok", "partial") for s in summaries) or (not main_res.ok) or (not sub_answer)
-            base_failed = (base_status != "ok") or (not base_answer)
+            # Symmetric scoring across both arms: distinguish hard failure (no usable answer) from degraded/partial completion.
+            base_hard_failed = (base_status == "failed") or (not base_answer)
+            base_degraded = base_status != "ok"
+            sub_hard_failed = any(s.status not in ("ok", "partial") for s in summaries) or (not main_res.ok) or (not sub_answer)
+            sub_degraded = any(s.status != "ok" for s in summaries) or (not main_res.ok) or (not sub_answer)
+            base_failed = base_hard_failed
+            sub_failed = sub_hard_failed
 
             task_child_usage = {
                 k: sum(int(cc.usage[k]) for cc in child_callers) for k in base_usage_sum
@@ -705,10 +710,12 @@ async def run_live_benchmark(
                 {
                     "task_id": task["id"],
                     "parallel_fanout": len(summaries),
+                    "fanout_mode": "benchmark_harness_parallel_gather" if len(summaries) > 1 else "single_delegation",
                     "baseline": {
                         "model": parent_model,
                         "status": base_status,
                         "failed": base_failed,
+                        "degraded": base_degraded,
                         "main_context_peak_tokens": base_main_tokens,
                         "final_api_prompt_tokens": (base_caller.api_prompt_tokens_per_call[-1] if base_caller.api_prompt_tokens_per_call else 0),
                         "total_billed_tokens": base_billed,
@@ -729,6 +736,7 @@ async def run_live_benchmark(
                         "subagent_status": summary.status if len(summaries) == 1 else ("ok" if all(s.status == "ok" for s in summaries) else "partial"),
                         "main_synth_ok": bool(main_res.ok),
                         "failed": sub_failed,
+                        "degraded": sub_degraded,
                         "summary_tokens": summary_tokens,
                         "main_context_tokens": sub_main_tokens,
                         "child_billed_tokens": child_billed,
@@ -781,6 +789,8 @@ async def run_live_benchmark(
         sub_facts_tot = sum(t["subagent"]["fact_total"] for t in per_task)
         base_failures = sum(1 for t in per_task if t["baseline"]["failed"])
         sub_failures = sum(1 for t in per_task if t["subagent"]["failed"])
+        base_degraded_n = sum(1 for t in per_task if t["baseline"]["degraded"])
+        sub_degraded_n = sum(1 for t in per_task if t["subagent"]["degraded"])
 
         avg_summary_tokens = round(sum(t["subagent"]["summary_tokens"] for t in per_task) / len(per_task), 1)
         invariants_ok = bool(
@@ -849,9 +859,13 @@ async def run_live_benchmark(
                 "baseline_failure_count": base_failures,
                 "baseline_failure_rate": round(base_failures / len(per_task), 4),
                 "baseline_failure_raw": f"{base_failures}/{len(per_task)}",
+                "baseline_degraded_or_partial_count": base_degraded_n,
+                "baseline_degraded_or_partial_rate": round(base_degraded_n / len(per_task), 4),
                 "subagent_failure_count": sub_failures,
                 "subagent_failure_rate": round(sub_failures / len(per_task), 4),
                 "subagent_failure_raw": f"{sub_failures}/{len(per_task)}",
+                "subagent_degraded_or_partial_count": sub_degraded_n,
+                "subagent_degraded_or_partial_rate": round(sub_degraded_n / len(per_task), 4),
             },
             "tree_budget": {
                 **last_budget_snapshot,

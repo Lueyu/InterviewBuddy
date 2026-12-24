@@ -4,7 +4,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, func, text
+from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, desc, func, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -16,10 +16,29 @@ class AgentCheckpoint(Base):
 
     __tablename__ = "agent_checkpoints"
     __table_args__ = (
-        Index("ix_agent_checkpoints_ws_thread_step", "workspace_id", "thread_key", "step_no", "id"),
-        Index("ix_agent_checkpoints_ws_msg_attempt", "workspace_id", "message_id", "attempt", "step_no", "id"),
-        Index("ix_agent_checkpoints_ws_session", "workspace_id", "session_id", "id"),
-        Index("ix_agent_checkpoints_parent", "parent_checkpoint_id"),
+        Index("ix_agent_checkpoints_ws_id", "workspace_id", desc("id")),
+        Index("ix_agent_checkpoints_ws_thread_step", "workspace_id", "thread_key", desc("step_no"), desc("id")),
+        Index(
+            "ix_agent_checkpoints_ws_msg_attempt",
+            "workspace_id",
+            "message_id",
+            "attempt",
+            desc("step_no"),
+            desc("id"),
+            postgresql_where=text("message_id IS NOT NULL"),
+        ),
+        Index(
+            "ix_agent_checkpoints_ws_session",
+            "workspace_id",
+            "session_id",
+            desc("id"),
+            postgresql_where=text("session_id IS NOT NULL"),
+        ),
+        Index(
+            "ix_agent_checkpoints_parent",
+            "parent_checkpoint_id",
+            postgresql_where=text("parent_checkpoint_id IS NOT NULL"),
+        ),
     )
 
     STATUS_ACTIVE = "ACTIVE"

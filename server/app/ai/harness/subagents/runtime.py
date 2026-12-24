@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -11,9 +12,13 @@ from typing import TYPE_CHECKING, Any
 from app.ai.harness.tools.registry import AgentToolContext
 from app.ai.llm.adapter.types import LLMCallResult
 from app.ai.llm.billing import BillingScope
+from app.platform.auth.secret_storage import SecretStorageError
 
 if TYPE_CHECKING:
     from app.ai.harness.loop.react_helpers import LLMCaller
+
+log = logging.getLogger(__name__)
+_BLOCKED_CFG: dict[str, Any] = {"provider": "", "base_url": "", "model": "", "api_key": "", "source": "none"}
 
 
 @dataclass
@@ -72,7 +77,7 @@ def build_subagent_prompt_cache_key(
     system_prompt: str,
     tools: Sequence[Mapping[str, Any]],
 ) -> str:
-    """Build a deterministic cache key shared across rounds AND parallel sibling subagents."""
+    """Build a <=64-char `ws:{id}:sub:...` key shared across rounds & parallel siblings without truncation."""
     canonical = json.dumps(
         {"subagent": subagent_name, "system": system_prompt, "tools": list(tools)},
         ensure_ascii=False,
@@ -81,15 +86,18 @@ def build_subagent_prompt_cache_key(
     )
     digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:16]
     ws_part = int(workspace_id) if workspace_id is not None else 0
-    return f"cp:sub:{subagent_name}:{ws_part}:{digest}"[:64]
+    short_name = (subagent_name or "sub")[:20]
+    return f"ws:{ws_part}:sub:{short_name}:{digest}"[:64]
 
 
 def _cfg_is_ready(cfg: Mapping[str, Any] | None) -> bool:
     return isinstance(cfg, Mapping) and bool(cfg.get("provider")) and bool(cfg.get("api_key")) and bool(cfg.get("model"))
 
 
-async def resolve_subagent_llm_config(ctx: AgentToolContext) -> tuple[dict[str, Any] | None, str]:
-    """Resolve Economy/Flash (`fast`) slot for read-only subagents with transparent primary fallback."""
+async def resolve_subagent_llm_config(ctx: AgentToolContext) -> tuple[dict[str, Any], str]:
+    """Resolve Economy/Flash (`fast`) slot with fail-closed tenant/demo isolation & single-path lookup."""
+    if ctx.is_demo or (ctx.workspace_id is None and not ctx.is_owner):
+        return dict(_BLOCKED_CFG), "blocked"
     try:
         from app.ai.llm.adapter.config_store import resolve_model_for_slot
 
@@ -98,29 +106,26 @@ async def resolve_subagent_llm_config(ctx: AgentToolContext) -> tuple[dict[str, 
             workspace_id=ctx.workspace_id,
             is_owner=ctx.is_owner,
         )
+        if _cfg_is_ready(fast_cfg):
+            return dict(fast_cfg), "fast"
         primary_cfg = await resolve_model_for_slot(
             "primary",
             workspace_id=ctx.workspace_id,
             is_owner=ctx.is_owner,
         )
-        if _cfg_is_ready(fast_cfg):
-            fast_dict = dict(fast_cfg)
-            same_as_primary = (
-                _cfg_is_ready(primary_cfg)
-                and str(fast_dict.get("model") or "") == str(primary_cfg.get("model") or "")
-                and str(fast_dict.get("provider") or "") == str(primary_cfg.get("provider") or "")
-            )
-            return fast_dict, ("primary_same" if same_as_primary else "fast")
         if _cfg_is_ready(primary_cfg):
             return dict(primary_cfg), "primary_fallback"
-    except Exception:
-        return None, "default"
-    return None, "default"
+        return dict(_BLOCKED_CFG), "unconfigured"
+    except SecretStorageError:
+        raise
+    except Exception as exc:
+        log.warning("subagent model slot resolution failed (%s)", type(exc).__name__)
+        return dict(_BLOCKED_CFG), "error"
 
 
 def build_subagent_llm_caller(
     ctx: AgentToolContext,
-    wall_deadline: float | None,
+    wall_deadline_getter: Any,
     *,
     subagent_name: str,
     system_prompt: str,
@@ -153,7 +158,8 @@ def build_subagent_llm_caller(
             telemetry.model_slot = slot_label
             if isinstance(cfg, Mapping) and cfg.get("model"):
                 telemetry.model = str(cfg["model"])
-        rem = (wall_deadline - time.monotonic()) if wall_deadline is not None else 180.0
+        dl = wall_deadline_getter() if callable(wall_deadline_getter) else wall_deadline_getter
+        rem = (float(dl) - time.monotonic()) if dl is not None else 180.0
         if rem < 0.5:
             return LLMCallResult(ok=False, error={"kind": "timeout"})
         return await adapter.complete(
