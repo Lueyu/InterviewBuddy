@@ -325,17 +325,12 @@ async def resolve_asr_config(session: AsyncSession, workspace_id: int) -> dict[s
             "model": DEFAULT_ASR_MODEL, "api_key": "", "source": "none"}
 
 
-
 def _validate_ascii_api_key(api_key: str) -> str:
     clean = (api_key or "").strip()
     if not clean:
         raise AsrError("ASR_API_KEY_REQUIRED", "请填写语音识别 API Key（如硅基流动 SiliconFlow Key）。", 422)
     if any(not 33 <= ord(ch) <= 126 for ch in clean):
-        raise AsrError(
-            "ASR_INVALID_API_KEY",
-            "语音识别 API Key 包含无效字符（如空格、换行、省略号或中文），请粘贴完整原始密钥。",
-            422,
-        )
+        raise AsrError("ASR_INVALID_API_KEY", "语音识别 API Key 包含无效字符（如空格、换行、省略号或中文），请粘贴完整原始密钥。", 422)
     return clean
 
 
@@ -344,11 +339,8 @@ async def _has_cloud_asr_key(session: AsyncSession, workspace_id: int) -> bool:
 
     if not get_profile_defaults().allows_cloud_byok_persistence:
         return False
-    ws_key = f"asr:{workspace_id}"
-    row = await session.get(AppSetting, ws_key)
-    if row is None:
-        return False
-    raw = open_setting(ws_key, row.value)
+    row = await session.get(AppSetting, f"asr:{workspace_id}")
+    raw = open_setting(f"asr:{workspace_id}", row.value) if row is not None else None
     return isinstance(raw, dict) and bool(str(raw.get("api_key") or "").strip())
 
 
@@ -357,12 +349,11 @@ async def serialize_asr_settings(session: AsyncSession, workspace_id: int) -> di
 
     cfg = await resolve_asr_config(session, workspace_id)
     configured = bool(cfg.get("api_key"))
-    has_cloud_key = await _has_cloud_asr_key(session, workspace_id)
     return {
         "configured": configured,
         "active": configured,
         "api_key_set": configured,
-        "has_cloud_key": has_cloud_key,
+        "has_cloud_key": await _has_cloud_asr_key(session, workspace_id),
         "local_byok_only": not get_profile_defaults().allows_cloud_byok_persistence,
         "provider": cfg.get("provider") or DEFAULT_ASR_PROVIDER,
         "base_url": cfg.get("base_url") or DEFAULT_ASR_BASE_URL,
@@ -373,14 +364,20 @@ async def serialize_asr_settings(session: AsyncSession, workspace_id: int) -> di
     }
 
 
+def resolve_reused_asr_key(existing: dict[str, Any], *, provider: str, base_url: str, supplied_key: str | None) -> str:
+    if (clean_key := (supplied_key or "").strip()):
+        return _validate_ascii_api_key(clean_key)
+    prev_key = str(existing.get("api_key") or "").strip()
+    if not prev_key:
+        raise AsrError("ASR_API_KEY_REQUIRED", "请填写语音识别 API Key（如硅基流动 SiliconFlow Key）。", 422)
+    prev_p = str(existing.get("provider") or "").strip().lower()
+    if prev_p != (provider or "").strip().lower() or _normalize_transcribe_url(str(existing.get("base_url") or "")) != _normalize_transcribe_url(base_url):
+        raise AsrError("ASR_ENDPOINT_KEY_REQUIRED", "更改语音服务商或接口地址时，请重新填写新端点对应的 API Key。", 422)
+    return _validate_ascii_api_key(prev_key)
+
+
 async def save_workspace_asr_settings(
-    session: AsyncSession,
-    workspace_id: int,
-    *,
-    provider: str,
-    base_url: str,
-    model: str,
-    api_key: str | None,
+    session: AsyncSession, workspace_id: int, *, provider: str, base_url: str, model: str, api_key: str | None
 ) -> dict[str, Any]:
     clean_url = base_url.strip()
     if not clean_url:
@@ -390,10 +387,11 @@ async def save_workspace_asr_settings(
     ws_key = f"asr:{workspace_id}"
     row = await session.get(AppSetting, ws_key)
     existing = open_setting(ws_key, row.value) if row is not None else {}
-    effective_key = _validate_ascii_api_key((api_key or "").strip() or str(existing.get("api_key") or "").strip())
+    clean_provider = (provider or DEFAULT_ASR_PROVIDER).strip()[:40]
+    effective_key = resolve_reused_asr_key(existing, provider=clean_provider, base_url=clean_url, supplied_key=api_key)
 
     payload = {
-        "provider": (provider or DEFAULT_ASR_PROVIDER).strip()[:40],
+        "provider": clean_provider,
         "base_url": clean_url[:300],
         "model": (model or DEFAULT_ASR_MODEL).strip()[:160],
         "api_key": effective_key[:512],

@@ -81,20 +81,23 @@ async def test_local_byok_ephemeral(
     req_id = getattr(getattr(request, "state", None), "request_id", None) or current_correlation_id()
 
     if body.kind == "tts":
-        from app.platform.tts import TtsError, resolve_workspace_tts_config, test_tts_connection
+        from app.platform.tts import TtsError, resolve_reused_tts_key, resolve_workspace_tts_config, test_tts_connection
 
         base = await resolve_workspace_tts_config(session, ws.id)
-        cfg = {
-            **base,
-            "provider": (body.provider or base.get("provider") or "minimax").strip(),
-            "base_url": (body.base_url or base.get("base_url") or "").strip(),
-            "model": (body.model or base.get("model") or "").strip(),
-            "voice": (body.voice or base.get("voice") or "").strip(),
-            "voice_secondary": (body.voice_secondary or base.get("voice_secondary") or "").strip(),
-            "instructions": body.instructions if body.instructions is not None else base.get("instructions", ""),
-            "api_key": (body.api_key or "").strip() or base.get("api_key", ""),
-        }
+        next_provider = (body.provider or base.get("provider") or "minimax").strip()
+        next_url = (body.base_url or base.get("base_url") or "").strip()
         try:
+            eff_key = resolve_reused_tts_key(base, provider=next_provider, base_url=next_url, supplied_key=body.api_key)
+            cfg = {
+                **base,
+                "provider": next_provider,
+                "base_url": next_url,
+                "model": (body.model or base.get("model") or "").strip(),
+                "voice": (body.voice or base.get("voice") or "").strip(),
+                "voice_secondary": (body.voice_secondary or base.get("voice_secondary") or "").strip(),
+                "instructions": body.instructions if body.instructions is not None else base.get("instructions", ""),
+                "api_key": eff_key,
+            }
             res = await test_tts_connection(
                 cfg,
                 sample_text=(body.sample_text or "你好，这是 InterviewBuddy 语音连接测试。").strip()[:120],
@@ -105,17 +108,20 @@ async def test_local_byok_ephemeral(
             return {"ok": False, "saved_to_cloud": False, "error": exc.message, "code": exc.code}
 
     if body.kind == "asr":
-        from app.platform.asr import AsrError, resolve_asr_config, test_asr_connection
+        from app.platform.asr import AsrError, resolve_asr_config, resolve_reused_asr_key, test_asr_connection
 
         base = await resolve_asr_config(session, ws.id)
-        cfg = {
-            **base,
-            "provider": (body.provider or base.get("provider") or "siliconflow").strip(),
-            "base_url": (body.base_url or base.get("base_url") or "").strip(),
-            "model": (body.model or base.get("model") or "").strip(),
-            "api_key": (body.api_key or "").strip() or base.get("api_key", ""),
-        }
+        next_provider = (body.provider or base.get("provider") or "siliconflow").strip()
+        next_url = (body.base_url or base.get("base_url") or "").strip()
         try:
+            eff_key = resolve_reused_asr_key(base, provider=next_provider, base_url=next_url, supplied_key=body.api_key)
+            cfg = {
+                **base,
+                "provider": next_provider,
+                "base_url": next_url,
+                "model": (body.model or base.get("model") or "").strip(),
+                "api_key": eff_key,
+            }
             res = await test_asr_connection(cfg)
             return {**res, "saved_to_cloud": False, "storage": "browser_local"}
         except AsrError as exc:

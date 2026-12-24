@@ -36,10 +36,42 @@ interface VoiceModelSectionProps {
   cloudByokEnabled?: boolean;
 }
 
-function dispatchVoiceContextChanged(): void {
-  if (typeof window !== "undefined" && typeof window.dispatchEvent === "function") {
-    window.dispatchEvent(new Event("interview-context-changed"));
+function normalizeAsrEndpoint(rawUrl: string): string {
+  const url = rawUrl.trim().replace(/\/+$/, "");
+  if (url.endsWith("/audio/transcriptions")) return url;
+  if (url.endsWith("/v1")) return `${url}/audio/transcriptions`;
+  return url;
+}
+
+function normalizeTtsEndpoint(provider: string, rawUrl: string): string {
+  const p = provider.trim().toLowerCase();
+  const url = rawUrl.trim().replace(/\/+$/, "");
+  const isMinimax = p === "minimax" || url.toLowerCase().includes("minimaxi.com") || url.toLowerCase().includes("minimax.chat") || url.toLowerCase().includes("/t2a_v2");
+  if (isMinimax) {
+    if (url.endsWith("/t2a_v2")) return url;
+    return url.endsWith("/v1") ? `${url}/t2a_v2` : url;
   }
+  if (url.endsWith("/audio/speech")) return url;
+  return url.endsWith("/v1") ? `${url}/audio/speech` : url;
+}
+
+function asrEndpointMatches(remote: RemoteVoiceSettings | null, provider: string, baseUrl: string): boolean {
+  if (!remote?.has_cloud_key) return false;
+  const prevP = (remote.provider || "").trim().toLowerCase();
+  const nextP = provider.trim().toLowerCase();
+  return prevP === nextP && normalizeAsrEndpoint(remote.base_url || "") === normalizeAsrEndpoint(baseUrl);
+}
+
+function ttsEndpointMatches(remote: RemoteVoiceSettings | null, provider: string, baseUrl: string): boolean {
+  if (!remote?.has_cloud_key) return false;
+  const prevP = (remote.provider || "").trim().toLowerCase();
+  const nextP = provider.trim().toLowerCase();
+  return prevP === nextP && normalizeTtsEndpoint(prevP, remote.base_url || "") === normalizeTtsEndpoint(nextP, baseUrl);
+}
+
+function providerDisplayName(presets: readonly { id: string; name: string }[], id?: string): string {
+  const clean = (id || "").trim().toLowerCase();
+  return presets.find((p) => p.id === clean)?.name || id || "";
 }
 
 export function VoiceModelSection({
@@ -57,6 +89,7 @@ export function VoiceModelSection({
   const ttsDirtyRef = useRef(false);
   const asrDirtyRef = useRef(false);
   const mountedRef = useRef(true);
+  const suppressSelfRefreshRef = useRef(false);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -79,6 +112,10 @@ export function VoiceModelSection({
 
   const [remoteTts, setRemoteTts] = useState<RemoteVoiceSettings | null>(null);
   const [remoteAsr, setRemoteAsr] = useState<RemoteVoiceSettings | null>(null);
+  const remoteTtsRef = useRef<RemoteVoiceSettings | null>(null);
+  const remoteAsrRef = useRef<RemoteVoiceSettings | null>(null);
+  remoteTtsRef.current = remoteTts;
+  remoteAsrRef.current = remoteAsr;
 
   const [ttsProvider, setTtsProvider] = useState(initialVault.tts?.provider || "minimax");
   const [ttsBaseUrl, setTtsBaseUrl] = useState(
@@ -109,6 +146,16 @@ export function VoiceModelSection({
   const [asrTesting, setAsrTesting] = useState(false);
   const [asrMsg, setAsrMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
+  const notifyOtherListeners = useCallback(() => {
+    if (typeof window === "undefined" || typeof window.dispatchEvent !== "function") return;
+    suppressSelfRefreshRef.current = true;
+    try {
+      window.dispatchEvent(new Event("interview-context-changed"));
+    } finally {
+      suppressSelfRefreshRef.current = false;
+    }
+  }, []);
+
   const refreshRemoteVoice = useCallback(async () => {
     const scope = currentLocalByokScope();
     try {
@@ -119,6 +166,7 @@ export function VoiceModelSection({
       if (!mountedRef.current || scope !== currentLocalByokScope()) return;
       const curVault = readLocalByokVault();
       if (ttsRes && typeof ttsRes === "object") {
+        remoteTtsRef.current = ttsRes;
         setRemoteTts(ttsRes);
         if (!curVault.tts && !ttsDirtyRef.current && ttsRes.configured) {
           if (ttsRes.provider) setTtsProvider(ttsRes.provider);
@@ -129,6 +177,7 @@ export function VoiceModelSection({
         }
       }
       if (asrRes && typeof asrRes === "object") {
+        remoteAsrRef.current = asrRes;
         setRemoteAsr(asrRes);
         if (!curVault.asr && !asrDirtyRef.current && asrRes.configured) {
           if (asrRes.provider) setAsrProvider(asrRes.provider);
@@ -145,6 +194,7 @@ export function VoiceModelSection({
     void refreshRemoteVoice();
     if (typeof window === "undefined") return;
     const onChanged = () => {
+      if (suppressSelfRefreshRef.current) return;
       void refreshRemoteVoice();
     };
     window.addEventListener("interview-context-changed", onChanged);
@@ -160,9 +210,38 @@ export function VoiceModelSection({
         ? remoteAsr.local_byok_only === false
         : Boolean(cloudByokEnabled);
 
+  const resolveCloudEnabled = useCallback(
+    async (kind: "tts" | "asr"): Promise<boolean> => {
+      if (remoteTtsRef.current?.local_byok_only !== undefined) {
+        return remoteTtsRef.current.local_byok_only === false;
+      }
+      if (remoteAsrRef.current?.local_byok_only !== undefined) {
+        return remoteAsrRef.current.local_byok_only === false;
+      }
+      if (cloudByokEnabled !== undefined) {
+        return cloudByokEnabled;
+      }
+      const probed = await api.get<RemoteVoiceSettings>(`/settings/${kind}`).catch(() => null);
+      if (probed && typeof probed === "object") {
+        if (kind === "tts") {
+          remoteTtsRef.current = probed;
+          if (mountedRef.current) setRemoteTts(probed);
+        } else {
+          remoteAsrRef.current = probed;
+          if (mountedRef.current) setRemoteAsr(probed);
+        }
+        return probed.local_byok_only === false;
+      }
+      return false;
+    },
+    [cloudByokEnabled],
+  );
+
   const hasCloudTts = Boolean(remoteTts?.has_cloud_key);
   const hasCloudAsr = Boolean(remoteAsr?.has_cloud_key);
   const ttsInheritedFromAsr = Boolean(remoteTts?.inherited_from_asr);
+  const canReuseCloudTtsKey = ttsEndpointMatches(remoteTts, ttsProvider, ttsBaseUrl);
+  const canReuseCloudAsrKey = asrEndpointMatches(remoteAsr, asrProvider, asrBaseUrl);
 
   const selectTtsPreset = (id: string) => {
     ttsDirtyRef.current = true;
@@ -191,8 +270,16 @@ export function VoiceModelSection({
   const testAndSaveTts = async () => {
     if (isDemo) return;
     const cleanKey = ttsKey.trim();
-    if (!cleanKey && !hasCloudTts) {
-      setTtsMsg({ ok: false, text: t("请先粘贴语音合成 API Key。", "Please enter a TTS API key.") });
+    if (!cleanKey && !canReuseCloudTtsKey) {
+      setTtsMsg({
+        ok: false,
+        text: hasCloudTts
+          ? t(
+              "更换语音合成服务商或接口地址后，请粘贴新端点对应的 API Key。",
+              "Enter the API key for the new TTS provider or endpoint.",
+            )
+          : t("请先粘贴语音合成 API Key。", "Please enter a TTS API key."),
+      });
       return;
     }
     if (cleanKey && !isValidAsciiApiKey(cleanKey)) {
@@ -238,19 +325,24 @@ export function VoiceModelSection({
         voice_secondary: ttsVoiceSecondary.trim(),
         api_key: cleanKey,
       };
-      if (effectiveCloudEnabled) {
+      const cloudPersist = await resolveCloudEnabled("tts");
+      if (scope !== currentLocalByokScope()) return;
+      if (cloudPersist) {
         const synced = await syncLocalTtsToCloudAccount(next);
         if (scope !== currentLocalByokScope()) return;
         if (synced) {
+          suppressSelfRefreshRef.current = true;
           try {
-            saveLocalTts(null);
+            if (readLocalByokVault().tts) saveLocalTts(null);
           } catch {
             /* ignore */
+          } finally {
+            suppressSelfRefreshRef.current = false;
           }
           ttsDirtyRef.current = false;
           setTtsKey("");
-          dispatchVoiceContextChanged();
           await refreshRemoteVoice();
+          notifyOtherListeners();
           setTtsMsg({
             ok: true,
             text: t(
@@ -295,8 +387,16 @@ export function VoiceModelSection({
   const testAndSaveAsr = async () => {
     if (isDemo) return;
     const cleanKey = asrKey.trim();
-    if (!cleanKey && !hasCloudAsr) {
-      setAsrMsg({ ok: false, text: t("请先粘贴语音转写 API Key。", "Please enter an ASR API key.") });
+    if (!cleanKey && !canReuseCloudAsrKey) {
+      setAsrMsg({
+        ok: false,
+        text: hasCloudAsr
+          ? t(
+              "更换语音识别服务商或接口地址后，请粘贴新端点对应的 API Key。",
+              "Enter the API key for the new ASR provider or endpoint.",
+            )
+          : t("请先粘贴语音转写 API Key。", "Please enter an ASR API key."),
+      });
       return;
     }
     if (cleanKey && !isValidAsciiApiKey(cleanKey)) {
@@ -334,19 +434,24 @@ export function VoiceModelSection({
         model: asrModel.trim(),
         api_key: cleanKey,
       };
-      if (effectiveCloudEnabled) {
+      const cloudPersist = await resolveCloudEnabled("asr");
+      if (scope !== currentLocalByokScope()) return;
+      if (cloudPersist) {
         const synced = await syncLocalAsrToCloudAccount(next);
         if (scope !== currentLocalByokScope()) return;
         if (synced) {
+          suppressSelfRefreshRef.current = true;
           try {
-            saveLocalAsr(null);
+            if (readLocalByokVault().asr) saveLocalAsr(null);
           } catch {
             /* ignore */
+          } finally {
+            suppressSelfRefreshRef.current = false;
           }
           asrDirtyRef.current = false;
           setAsrKey("");
-          dispatchVoiceContextChanged();
           await refreshRemoteVoice();
+          notifyOtherListeners();
           setAsrMsg({
             ok: true,
             text: t(
@@ -389,14 +494,19 @@ export function VoiceModelSection({
   };
 
   const handleClearTts = async () => {
+    const scope = currentLocalByokScope();
     try {
-      if (readLocalByokVault().tts) {
-        saveLocalTts(null);
+      suppressSelfRefreshRef.current = true;
+      try {
+        if (readLocalByokVault().tts) saveLocalTts(null);
+      } finally {
+        suppressSelfRefreshRef.current = false;
       }
       if (hasCloudTts) {
         await api.del("/settings/tts");
-        dispatchVoiceContextChanged();
+        if (scope !== currentLocalByokScope()) return;
         await refreshRemoteVoice();
+        notifyOtherListeners();
       }
       ttsDirtyRef.current = false;
       setTtsKey("");
@@ -419,14 +529,19 @@ export function VoiceModelSection({
   };
 
   const handleClearAsr = async () => {
+    const scope = currentLocalByokScope();
     try {
-      if (readLocalByokVault().asr) {
-        saveLocalAsr(null);
+      suppressSelfRefreshRef.current = true;
+      try {
+        if (readLocalByokVault().asr) saveLocalAsr(null);
+      } finally {
+        suppressSelfRefreshRef.current = false;
       }
       if (hasCloudAsr) {
         await api.del("/settings/asr");
-        dispatchVoiceContextChanged();
+        if (scope !== currentLocalByokScope()) return;
         await refreshRemoteVoice();
+        notifyOtherListeners();
       }
       asrDirtyRef.current = false;
       setAsrKey("");
@@ -446,6 +561,9 @@ export function VoiceModelSection({
       });
     }
   };
+
+  const remoteTtsProviderLabel = providerDisplayName(TTS_PROVIDER_PRESETS, remoteTts?.provider);
+  const remoteAsrProviderLabel = providerDisplayName(ASR_PROVIDER_PRESETS, remoteAsr?.provider);
 
   return (
     <div className="lms-disclosure-body" data-testid="voice-local-byok-section">
@@ -478,8 +596,8 @@ export function VoiceModelSection({
             <strong>
               {hasCloudTts
                 ? isEn
-                  ? `Synced in cloud account · ${remoteTts?.provider} · ${remoteTts?.model}${remoteTts?.key_masked ? ` (${remoteTts.key_masked})` : ""}`
-                  : `已云端加密同步 · ${remoteTts?.provider} · ${remoteTts?.model}${remoteTts?.key_masked ? `（${remoteTts.key_masked}）` : ""}`
+                  ? `Synced in cloud account · ${remoteTtsProviderLabel} · ${remoteTts?.model}${remoteTts?.key_masked ? ` (${remoteTts.key_masked})` : ""}`
+                  : `已云端加密同步 · ${remoteTtsProviderLabel} · ${remoteTts?.model}${remoteTts?.key_masked ? `（${remoteTts.key_masked}）` : ""}`
                 : isEn
                   ? `Reusing synced SiliconFlow voice key · ${remoteTts?.model}${remoteTts?.key_masked ? ` (${remoteTts.key_masked})` : ""}`
                   : `已自动复用云端硅基流动语音密钥 · ${remoteTts?.model}${remoteTts?.key_masked ? `（${remoteTts.key_masked}）` : ""}`}
@@ -487,8 +605,8 @@ export function VoiceModelSection({
             <span>
               {hasCloudTts
                 ? t(
-                    "手机与电脑共用此配置；留空 API Key 直接点测试即可更新音色或模型。",
-                    "Shared across phone and desktop; leave API key blank to test or update voice/model.",
+                    "手机与电脑共用此配置；保持同服务商留空 API Key 直接点测试即可更新音色或模型。",
+                    "Shared across phone and desktop; leave API key blank on the same provider to test or update voice/model.",
                   )
                 : t(
                     "手机与电脑已自动复用硅基流动语音密钥，无需重复配置；如需切换其他音色服务商，粘贴新密钥即可覆盖。",
@@ -502,6 +620,7 @@ export function VoiceModelSection({
             <button
               key={p.id}
               type="button"
+              data-testid={`tts-preset-${p.id}`}
               className={`lms-chip${ttsProvider === p.id ? " is-active" : " is-secondary"}`}
               disabled={isDemo}
               onClick={() => selectTtsPreset(p.id)}
@@ -525,7 +644,7 @@ export function VoiceModelSection({
                 setTtsKey(e.target.value);
               }}
               placeholder={
-                hasCloudTts
+                canReuseCloudTtsKey
                   ? t("已加密保存（留空保持不变，输入新密钥可覆盖）", "Saved encrypted (leave blank to keep)")
                   : "sk-..."
               }
@@ -634,13 +753,13 @@ export function VoiceModelSection({
           <div className="lms-guide-strip" data-testid="voice-asr-sync-status" role="status">
             <strong>
               {isEn
-                ? `Synced in cloud account · ${remoteAsr?.provider} · ${remoteAsr?.model}${remoteAsr?.key_masked ? ` (${remoteAsr.key_masked})` : ""}`
-                : `已云端加密同步 · ${remoteAsr?.provider} · ${remoteAsr?.model}${remoteAsr?.key_masked ? `（${remoteAsr.key_masked}）` : ""}`}
+                ? `Synced in cloud account · ${remoteAsrProviderLabel} · ${remoteAsr?.model}${remoteAsr?.key_masked ? ` (${remoteAsr.key_masked})` : ""}`
+                : `已云端加密同步 · ${remoteAsrProviderLabel} · ${remoteAsr?.model}${remoteAsr?.key_masked ? `（${remoteAsr.key_masked}）` : ""}`}
             </strong>
             <span>
               {t(
-                "手机与电脑共用此配置；留空 API Key 直接点测试即可校验或更新模型。",
-                "Shared across phone and desktop; leave API key blank to test or update model.",
+                "手机与电脑共用此配置；保持同服务商留空 API Key 直接点测试即可校验或更新模型。",
+                "Shared across phone and desktop; leave API key blank on the same provider to test or update model.",
               )}
             </span>
           </div>
@@ -650,6 +769,7 @@ export function VoiceModelSection({
             <button
               key={p.id}
               type="button"
+              data-testid={`asr-preset-${p.id}`}
               className={`lms-chip${asrProvider === p.id ? " is-active" : " is-secondary"}`}
               disabled={isDemo}
               onClick={() => selectAsrPreset(p.id)}
@@ -673,7 +793,7 @@ export function VoiceModelSection({
                 setAsrKey(e.target.value);
               }}
               placeholder={
-                hasCloudAsr
+                canReuseCloudAsrKey
                   ? t("已加密保存（留空保持不变，输入新密钥可覆盖）", "Saved encrypted (leave blank to keep)")
                   : "sk-..."
               }

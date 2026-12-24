@@ -1,4 +1,4 @@
-import { beginCookieWorkspace, clearLocalSession } from "../src/api/localTransport.ts";
+import { beginCookieWorkspace, clearLocalSession, switchLocalWorkspace } from "../src/api/localTransport.ts";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -1468,4 +1468,188 @@ test("ModelsRegistryPanel lists cloud-synced account models on fresh mobile brow
   assert.match(collectText(cloudList), /Doubao 2\.1 Pro/);
   assert.match(collectText(cloudList), /云端已同步/);
   assert.match(collectText(cloudList), /当前主力/);
+});
+
+test("P1 guards: workspace switch cancels in-flight voice sync, preset switch blocks blank key reuse, cloud default clears local shadow, and early save probes cloud", async (t) => {
+  setupBrowserEnv(t);
+  resetLegacyByokSyncMarkersForTest();
+
+  // 1. P1-1: Workspace switch mid-flight must NOT PUT workspace A key into B or wipe B's local key
+  beginCookieWorkspace("ws-a", 301);
+  clearLocalByokVault();
+  saveLocalAsr({
+    provider: "siliconflow",
+    base_url: "https://api.siliconflow.cn/v1/audio/transcriptions",
+    model: "FunAudioLLM/SenseVoiceSmall",
+    api_key: "sk-ws-a-secret-111",
+  });
+  switchLocalWorkspace("ws-b");
+  saveLocalAsr({
+    provider: "siliconflow",
+    base_url: "https://api.siliconflow.cn/v1/audio/transcriptions",
+    model: "FunAudioLLM/SenseVoiceSmall",
+    api_key: "sk-ws-b-secret-222",
+  });
+  switchLocalWorkspace("ws-a");
+
+  let releaseProbe;
+  const probeDone = new Promise((resolve) => {
+    releaseProbe = resolve;
+  });
+  const wsPutCalls = [];
+  const getMock = t.mock.method(api, "get", async (reqPath) => {
+    if (reqPath === "/settings/asr") {
+      await probeDone;
+      return { configured: true, source: "local_byok", has_cloud_key: false, local_byok_only: false };
+    }
+    return {};
+  });
+  const putMock = t.mock.method(api, "put", async (reqPath, body) => {
+    wsPutCalls.push({ reqPath, body });
+    return { ok: true };
+  });
+
+  function SwitchProbe({ ws }) {
+    useAutoSyncLegacyByokToCloud({ enabled: true, workspace: ws });
+    return null;
+  }
+
+  let swView;
+  await act(async () => {
+    swView = create(h(SwitchProbe, { ws: "ws-a" }));
+  });
+  // Switch workspace while GET /settings/asr is still in flight
+  switchLocalWorkspace("ws-b");
+  releaseProbe();
+  await flush();
+  await flush();
+  await act(async () => swView.unmount());
+  assert.equal(wsPutCalls.length, 0);
+  assert.equal(readLocalByokVault().asr?.api_key, "sk-ws-b-secret-222");
+  getMock.mock.restore();
+  putMock.mock.restore();
+
+  // 2. P1-2 + P1-5: VoiceModelSection blocks blank key after provider change AND probes cloud if saved before mount GET completes
+  beginCookieWorkspace("personal", 302);
+  clearLocalByokVault();
+  const voiceCalls = [];
+  t.mock.method(api, "get", async (reqPath) => {
+    if (reqPath === "/settings/tts") {
+      return {
+        configured: true,
+        has_cloud_key: true,
+        local_byok_only: false,
+        provider: "siliconflow",
+        base_url: "https://api.siliconflow.cn/v1/audio/speech",
+        model: "FunAudioLLM/CosyVoice2-0.5B",
+        voice: "FunAudioLLM/CosyVoice2-0.5B:alex",
+        key_masked: "sk-s…9999",
+        source: "workspace",
+      };
+    }
+    if (reqPath === "/settings/asr") {
+      return { configured: false, has_cloud_key: false, local_byok_only: false };
+    }
+    return {};
+  });
+  t.mock.method(api, "post", async (reqPath, body) => {
+    voiceCalls.push({ method: "POST", reqPath, body });
+    return { ok: true };
+  });
+  t.mock.method(api, "put", async (reqPath, body) => {
+    voiceCalls.push({ method: "PUT", reqPath, body });
+    return { configured: true, has_cloud_key: true, local_byok_only: false, ...body };
+  });
+
+  // Mount with cloudByokEnabled=undefined and save ASR immediately (before flush) -> probes and saves to cloud
+  let vView;
+  await act(async () => {
+    vView = create(h(VoiceModelSection, { isDemo: false }));
+  });
+  await act(async () => {
+    vView.root.findByProps({ id: "lms-asr-key" }).props.onChange({ target: { value: "sk-early-save-777" } });
+  });
+  await act(async () => {
+    await vView.root.findByProps({ "data-testid": "voice-asr-save-btn" }).props.onClick();
+  });
+  await flush();
+  assert.equal(voiceCalls.filter((c) => c.method === "PUT" && c.reqPath === "/settings/asr").length, 1);
+  assert.equal(readLocalByokVault().asr, null);
+
+  // Switch TTS preset from synced SiliconFlow to MiniMax -> blank key must be blocked (zero POST/PUT)
+  const beforeSwitchCount = voiceCalls.length;
+  await act(async () => {
+    vView.root.findByProps({ "data-testid": "tts-preset-minimax" }).props.onClick();
+  });
+  await act(async () => {
+    await vView.root.findByProps({ "data-testid": "voice-tts-save-btn" }).props.onClick();
+  });
+  assert.equal(voiceCalls.length, beforeSwitchCount);
+  assert.match(collectText(vView.root.findByProps({ "data-testid": "voice-tts-block" })), /新端点对应的 API Key/);
+  await act(async () => vView.unmount());
+
+  // 3. P1-3: Switching cloud default in ModelsRegistryPanel clears shadowing local vault.llm
+  beginCookieWorkspace("personal", 303);
+  clearLocalByokVault();
+  saveLocalLlm({
+    provider: "deepseek",
+    provider_id: "deepseek",
+    label: "DeepSeek Chat",
+    base_url: "https://api.deepseek.com/v1",
+    model: "deepseek-chat",
+    api_key: "sk-local-shadow-123",
+    capabilities: { vision: false, native_pdf: false, reasoning: true },
+    verified: true,
+  });
+  let cloudDefault = "deepseek::deepseek-chat";
+  t.mock.method(authApi, "llmSharing", async () => ({ enabled: false }));
+  t.mock.method(api, "get", async (reqPath) => {
+    if (reqPath === "/settings/models") {
+      return {
+        default_model_id: readLocalByokVault().llm ? readLocalByokVault().llm.model_id : cloudDefault,
+        fast_model_id: null,
+        models: [
+          { id: "deepseek::deepseek-chat", provider: "deepseek", model: "deepseek-chat", label: "DeepSeek" },
+          { id: "qwen::qwen-plus", provider: "qwen", model: "qwen-plus", label: "Qwen Plus" },
+        ],
+        browser_models: [],
+        edge_models: [],
+        server_models: [
+          { id: "deepseek::deepseek-chat", provider: "deepseek", model: "deepseek-chat", label: "DeepSeek" },
+          { id: "qwen::qwen-plus", provider: "qwen", model: "qwen-plus", label: "Qwen Plus" },
+        ],
+        local_byok_only: false,
+        has_cloud_byok: true,
+        scope: "workspace",
+      };
+    }
+    return {};
+  });
+  t.mock.method(api, "put", async (reqPath, body) => {
+    if (reqPath === "/settings/models/routing") {
+      cloudDefault = body.default_model_id;
+    }
+    return { ok: true };
+  });
+
+  let mView;
+  await act(async () => {
+    mView = create(
+      h(
+        MemoryRouter,
+        { initialEntries: ["/settings?tab=models"] },
+        h(WorkspaceSessionProviderForTest, { isOwner: false }, h(LocalModelSetupPanel)),
+      ),
+    );
+  });
+  await flush();
+  trackView(t, mView);
+
+  await act(async () => {
+    await mView.root.findByProps({ "data-testid": "cloud-model-set-default-qwen::qwen-plus" }).props.onClick();
+  });
+  await flush();
+  assert.equal(cloudDefault, "qwen::qwen-plus");
+  assert.equal(readLocalByokVault().llm, null);
+  assert.match(collectText(mView.root.findByProps({ "data-testid": "local-byok-feedback" })), /qwen-plus/);
 });

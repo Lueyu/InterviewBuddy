@@ -186,6 +186,7 @@ export function LocalModelSetupPanel({
   const [copiedCmd, setCopiedCmd] = useState<boolean>(false);
   const [copyCmdFailed, setCopyCmdFailed] = useState<boolean>(false);
   const [promotingModelId, setPromotingModelId] = useState<string | null>(null);
+  const [switchingCloudModelId, setSwitchingCloudModelId] = useState<string | null>(null);
   const [cleaningCloud, setCleaningCloud] = useState<boolean>(false);
   const [sharingOverride, setSharingOverride] = useState<boolean | null>(null);
   const sharingEnabled = sharingOverride ?? Boolean(sharingQuery.data?.enabled);
@@ -276,14 +277,14 @@ export function LocalModelSetupPanel({
   useEffect(() => {
     if (isDemo || !cloudByokEnabled || hasCloudByok) return;
     const localLlm = vault.llm;
-    if (!localLlm || !localLlm.api_key || localLlm.verified === false) return;
+    if (!localLlm || !localLlm.api_key || localLlm.verified === false || !isValidAsciiApiKey(localLlm.api_key)) return;
     const scope = currentLocalByokScope();
     if (!scope || scope.stale()) return;
     const syncMarker = buildLegacyByokSyncMarker(scope.key, localLlm);
     if (!claimLegacyByokSyncMarker(syncMarker)) return;
     void (async () => {
       const synced = await syncModelToCloudAccount(localLlm);
-      if (!mountedRef.current || scope.stale()) return;
+      if (!mountedRef.current || scope.stale() || currentLocalByokScope() !== scope) return;
       if (synced) {
         void loadRemote();
       }
@@ -1041,7 +1042,12 @@ export function LocalModelSetupPanel({
                 <label>{text("云端账号已同步模型（手机与电脑通用）", "Cloud-Synced Account Models (Shared Across Devices)")}</label>
                 <div className="lms-daemon-list">
                   {serverModels.map((m) => {
-                    const isPrimary = remote?.default_model_id === m.id;
+                    const localShadowKey = vault.llm
+                      ? `${vault.llm.provider_id || vault.llm.provider}::${vault.llm.model}`
+                      : null;
+                    const isPrimary = localShadowKey
+                      ? localShadowKey === m.id
+                      : remote?.default_model_id === m.id;
                     return (
                       <div
                         key={m.id}
@@ -1063,21 +1069,48 @@ export function LocalModelSetupPanel({
                           ) : (
                             <button
                               type="button"
+                              data-testid={`cloud-model-set-default-${m.id}`}
                               className="lms-secondary-btn"
-                              disabled={isDemo || testing}
+                              disabled={isDemo || testing || switchingCloudModelId !== null}
                               onClick={async () => {
+                                const scope = currentLocalByokScope();
+                                setSwitchingCloudModelId(m.id);
                                 try {
                                   await api.put("/settings/models/routing", { default_model_id: m.id });
+                                  if (scope !== currentLocalByokScope()) return;
+                                  const curVault = readLocalByokVault();
+                                  if (curVault.llm) {
+                                    const matchingLocal = curVault.extra_models.find(
+                                      (item) =>
+                                        item.verified !== false &&
+                                        `${item.provider_id || item.provider}::${item.model}` === m.id,
+                                    );
+                                    if (matchingLocal) {
+                                      setVault(saveLocalLlm(matchingLocal));
+                                    } else {
+                                      setVault(removeLocalLlmModel());
+                                    }
+                                  }
                                   await loadRemote();
+                                  setFeedback({
+                                    ok: true,
+                                    message: isEn
+                                      ? `Switched cloud default model to ${m.model}.`
+                                      : `已将主力默认模型切换为 ${m.model}（手机与电脑同步生效）。`,
+                                  });
                                 } catch {
                                   setFeedback({
                                     ok: false,
                                     message: text("切换默认模型失败，请稍后重试。", "Could not switch default model."),
                                   });
+                                } finally {
+                                  setSwitchingCloudModelId(null);
                                 }
                               }}
                             >
-                              {text("设为主力", "Set Default")}
+                              {switchingCloudModelId === m.id
+                                ? text("切换中…", "Switching…")
+                                : text("设为主力", "Set Default")}
                             </button>
                           )}
                         </div>
@@ -1307,7 +1340,7 @@ export function LocalModelSetupPanel({
             {voiceOpen && (
               <VoiceModelSection
                 isDemo={isDemo}
-                cloudByokEnabled={cloudByokEnabled}
+                cloudByokEnabled={remote ? remote.local_byok_only === false : undefined}
                 defaultFocus={asrDefaultOpen ? "asr" : ttsDefaultOpen ? "tts" : null}
               />
             )}

@@ -152,6 +152,7 @@ export function useAutoSyncLegacyByokToCloud({
     if (!enabled) return;
     const scope = currentLocalByokScope();
     if (!scope || scope.stale()) return;
+    const isStale = () => scope.stale() || currentLocalByokScope() !== scope;
     const vault = readLocalByokVault();
 
     const localLlm = vault.llm;
@@ -159,16 +160,16 @@ export function useAutoSyncLegacyByokToCloud({
       const marker = buildLegacyByokSyncMarker(scope.key, localLlm);
       if (claimLegacyByokSyncMarker(marker)) {
         // Intentionally NOT aborted by React StrictMode effect cleanup once claimed:
-        // guarded by `scope.stale()` so workspace/account switches still cancel cleanly.
+        // guarded by `isStale()` so workspace/account switches and logouts still cancel cleanly.
         void (async () => {
           try {
             const probe = queryClient
               ? await queryClient.fetchQuery(settingsModelsQuery<CloudByokProbeResponse>())
               : await api.get<CloudByokProbeResponse>("/settings/models");
-            if (scope.stale()) return;
+            if (isStale()) return;
             if (probe?.local_byok_only !== false || probe?.has_cloud_byok === true) return;
             const synced = await syncLocalModelToCloudAccount(localLlm);
-            if (scope.stale() || !synced) return;
+            if (isStale() || !synced) return;
             notifyCloudByokSynced(queryClient);
           } catch {
             /* Best-effort background sync: never surface a blocking error or retry loop */
@@ -184,16 +185,16 @@ export function useAutoSyncLegacyByokToCloud({
         void (async () => {
           try {
             const probe = await api.get<CloudVoiceProbeResponse>("/settings/asr");
-            if (scope.stale()) return;
+            if (isStale()) return;
             if (probe?.local_byok_only !== false || probe?.has_cloud_key === true) return;
             const synced = await syncLocalAsrToCloudAccount(localAsr);
-            if (scope.stale() || !synced) return;
+            if (isStale() || !synced) return;
             try {
-              saveLocalAsr(null);
+              if (!isStale()) saveLocalAsr(null);
             } catch {
               /* ignore if session changed */
             }
-            notifyCloudByokSynced(queryClient);
+            if (!isStale()) notifyCloudByokSynced(queryClient);
           } catch {
             /* Best-effort background sync: never surface a blocking error or retry loop */
           }
@@ -208,16 +209,16 @@ export function useAutoSyncLegacyByokToCloud({
         void (async () => {
           try {
             const probe = await api.get<CloudVoiceProbeResponse>("/settings/tts");
-            if (scope.stale()) return;
+            if (isStale()) return;
             if (probe?.local_byok_only !== false || probe?.has_cloud_key === true) return;
             const synced = await syncLocalTtsToCloudAccount(localTts);
-            if (scope.stale() || !synced) return;
+            if (isStale() || !synced) return;
             try {
-              saveLocalTts(null);
+              if (!isStale()) saveLocalTts(null);
             } catch {
               /* ignore if session changed */
             }
-            notifyCloudByokSynced(queryClient);
+            if (!isStale()) notifyCloudByokSynced(queryClient);
           } catch {
             /* Best-effort background sync: never surface a blocking error or retry loop */
           }

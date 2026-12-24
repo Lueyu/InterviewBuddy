@@ -340,7 +340,7 @@ export function PolicyDecisionCard({
           model: model.trim() || "FunAudioLLM/SenseVoiceSmall",
           api_key: cleaned,
         });
-        setStatusMsg(copy("语音识别密钥已保存，云端账号将自动同步。", "ASR key saved."));
+        setStatusMsg(copy("语音识别密钥已保存到本机浏览器（如云端尚未配置将自动同步）。", "ASR key saved locally (auto-syncs when cloud is unconfigured)."));
       } else {
         if (!isValidAsciiApiKey(cleaned)) {
           setErrorMsg(copy("API Key 包含无效字符，请粘贴完整原始密钥。", "API key contains invalid characters."));
@@ -359,7 +359,7 @@ export function PolicyDecisionCard({
           api_key: cleaned,
           capabilities: inferLocalModelCapabilities(effModel),
         });
-        setStatusMsg(copy("模型密钥已保存，云端账号将自动同步。", "Model API key saved."));
+        setStatusMsg(copy("模型密钥已保存到本机浏览器（如云端尚未配置将自动同步）。", "Model API key saved locally (auto-syncs when cloud is unconfigured)."));
       }
       setSecretValue("");
       if (typeof window !== "undefined" && typeof window.dispatchEvent === "function") {

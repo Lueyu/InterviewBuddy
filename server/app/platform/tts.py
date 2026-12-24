@@ -239,6 +239,22 @@ async def serialize_tts_settings(session: AsyncSession, workspace_id: int) -> di
     }
 
 
+def resolve_reused_tts_key(existing: dict[str, Any], *, provider: str, base_url: str, supplied_key: str | None) -> str:
+    clean_key = (supplied_key or "").strip()
+    if clean_key:
+        return _validate_ascii_api_key(clean_key)
+    prev_key = str(existing.get("api_key") or "").strip()
+    if not prev_key:
+        raise TtsError("TTS_API_KEY_REQUIRED", "请填写语音合成 API Key（如 MiniMax / OpenAI / 硅基流动 Key）。", 422)
+    prev_p = str(existing.get("provider") or "").strip().lower()
+    next_p = (provider or "").strip().lower()
+    prev_u = _normalize_speech_url(str(existing.get("base_url") or ""), provider=prev_p)
+    next_u = _normalize_speech_url(base_url, provider=next_p)
+    if prev_p != next_p or prev_u != next_u:
+        raise TtsError("TTS_ENDPOINT_KEY_REQUIRED", "更改语音合成服务商或接口地址时，请重新填写新端点对应的 API Key。", 422)
+    return _validate_ascii_api_key(prev_key)
+
+
 async def save_workspace_tts_settings(
     session: AsyncSession,
     workspace_id: int,
@@ -263,7 +279,7 @@ async def save_workspace_tts_settings(
     ws_key = f"tts:{workspace_id}"
     row = await session.get(AppSetting, ws_key)
     existing = open_setting(ws_key, row.value) if row is not None else {}
-    effective_key = _validate_ascii_api_key((api_key or "").strip() or str(existing.get("api_key") or "").strip())
+    effective_key = resolve_reused_tts_key(existing, provider=clean_provider, base_url=clean_url, supplied_key=api_key)
 
     default_v1, default_v2 = _default_voices_for(clean_provider, model)
     payload = {

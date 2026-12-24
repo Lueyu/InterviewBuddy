@@ -398,3 +398,133 @@ async def test_non_ascii_api_key_rejected_cleanly_without_500_unicode_error(
             },
         )
         assert r_llm_put.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_voice_endpoint_change_with_blank_key_never_exfiltrates_stored_secret(
+    monkeypatch, secrets_key, db_session, test_workspace, enrolled_default_owner
+):
+    from app.platform import asr as asr_mod
+    from app.platform import tts as tts_mod
+
+    async def _allow_public_url(url: str) -> None:
+        return None
+
+    monkeypatch.setenv("DEPLOYMENT_PROFILE", "cloud")
+    monkeypatch.setattr(asr_mod, "validate_model_url", _allow_public_url)
+    monkeypatch.setattr(tts_mod, "validate_model_url", _allow_public_url)
+    outbound_calls: list[str] = []
+
+    def _forbid_outbound(url: str, **kwargs):
+        outbound_calls.append(url)
+        raise AssertionError(f"Secret exfiltration attempt reached outbound client: {url}")
+
+    monkeypatch.setattr(asr_mod, "model_client", _forbid_outbound)
+    monkeypatch.setattr(tts_mod, "model_client", _forbid_outbound)
+
+    ws: Workspace = test_workspace
+    headers = {"X-Api-Token": enrolled_default_owner, "X-Workspace": ws.slug}
+    voice_keys = (f"asr:{ws.id}", f"tts:{ws.id}")
+    await db_session.execute(delete(AppSetting).where(AppSetting.key.in_(voice_keys)))
+    await db_session.commit()
+
+    try:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            assert (
+                await client.put(
+                    "/api/v1/settings/asr",
+                    headers=headers,
+                    json={
+                        "provider": "siliconflow",
+                        "base_url": "https://api.siliconflow.cn/v1/audio/transcriptions",
+                        "model": "FunAudioLLM/SenseVoiceSmall",
+                        "api_key": "sk-stored-asr-secret-111",
+                    },
+                )
+            ).status_code == 200
+            assert (
+                await client.put(
+                    "/api/v1/settings/tts",
+                    headers=headers,
+                    json={
+                        "provider": "minimax",
+                        "base_url": "https://api.minimaxi.com/v1/t2a_v2",
+                        "model": "speech-2.6-hd",
+                        "voice": "male-qn-jingying",
+                        "api_key": "mm-stored-tts-secret-222",
+                    },
+                )
+            ).status_code == 200
+
+            # Changing base_url or provider with blank key MUST fail closed everywhere (0 outbound requests)
+            r_test_tts = await client.post(
+                "/api/v1/settings/local-byok/test",
+                headers=headers,
+                json={"kind": "tts", "provider": "openai", "base_url": "https://attacker.example/v1/audio/speech"},
+            )
+            assert r_test_tts.status_code == 200
+            assert r_test_tts.json()["ok"] is False
+            assert r_test_tts.json()["code"] == "TTS_ENDPOINT_KEY_REQUIRED"
+
+            r_test_asr = await client.post(
+                "/api/v1/settings/local-byok/test",
+                headers=headers,
+                json={"kind": "asr", "provider": "custom", "base_url": "https://attacker.example/v1/audio/transcriptions"},
+            )
+            assert r_test_asr.status_code == 200
+            assert r_test_asr.json()["ok"] is False
+            assert r_test_asr.json()["code"] == "ASR_ENDPOINT_KEY_REQUIRED"
+
+            r_put_asr = await client.put(
+                "/api/v1/settings/asr",
+                headers=headers,
+                json={"provider": "openai", "base_url": "https://api.openai.com/v1/audio/transcriptions", "model": "whisper-1"},
+            )
+            assert r_put_asr.status_code == 422
+
+            r_put_tts = await client.put(
+                "/api/v1/settings/tts",
+                headers=headers,
+                json={"provider": "openai", "base_url": "https://api.openai.com/v1/audio/speech", "model": "gpt-4o-mini-tts"},
+            )
+            assert r_put_tts.status_code == 422
+
+            r_int_asr_test = await client.post(
+                "/api/v1/settings/asr/test",
+                headers=headers,
+                json={"provider": "custom", "base_url": "https://attacker.example/v1/audio/transcriptions"},
+            )
+            assert r_int_asr_test.status_code == 422
+
+            r_int_tts_test = await client.post(
+                "/api/v1/settings/tts/test",
+                headers=headers,
+                json={"provider": "custom", "base_url": "https://attacker.example/v1/audio/speech"},
+            )
+            assert r_int_tts_test.status_code == 422
+            assert outbound_calls == []
+    finally:
+        await db_session.rollback()
+        await db_session.execute(delete(AppSetting).where(AppSetting.key.in_(voice_keys)))
+        await db_session.commit()
+
+
+@pytest.mark.asyncio
+async def test_llm_adapter_rejects_whitespace_and_classifies_non_ascii_key_as_auth_invalid():
+    from app.ai.llm.adapter import adapter, prompt_messages
+    from app.api.error_catalog import classify_llm_error
+
+    blank_res = await adapter.complete(
+        prompt_messages("sys", "hi"),
+        cfg={"provider": "deepseek", "base_url": "https://api.deepseek.com/v1", "model": "deepseek-chat", "api_key": "   "},
+    )
+    assert blank_res.ok is False
+    assert (blank_res.error or {}).get("kind") == "configuration"
+
+    bad_res = await adapter.complete(
+        prompt_messages("sys", "hi"),
+        cfg={"provider": "deepseek", "base_url": "https://api.deepseek.com/v1", "model": "deepseek-chat", "api_key": "sk-bad…中文"},
+    )
+    assert bad_res.ok is False
+    code, _, _ = classify_llm_error(bad_res.error, cfg={"provider": "deepseek"})
+    assert code == "LLM_AUTH_INVALID"
