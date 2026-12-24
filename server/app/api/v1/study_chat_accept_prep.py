@@ -262,7 +262,7 @@ async def _fail_inventory_reply_tx(session: AsyncSession, plan: InventoryTurnPla
             reply.status = "failed"
             reply.expires_at = None
             reply.error = (
-                localized_message("errors.request_cancelled", plan.language)
+                localized_message("study.error.interrupted", plan.language)
                 if reason == "cancelled"
                 else reason
             )
