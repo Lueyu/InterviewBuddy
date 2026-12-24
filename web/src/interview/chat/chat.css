@@ -245,6 +245,18 @@
   font-weight: 500;
 }
 
+.ia-chat .ia-session-actions button.ia-session-delete-btn {
+  padding: 4px 9px;
+  color: var(--cp-text-muted);
+}
+
+.ia-chat .ia-session-actions button.ia-session-delete-btn:hover,
+.ia-chat .ia-session-actions button.ia-session-delete-btn:focus-visible {
+  color: var(--cp-status-gap-fg, #a8382b);
+  border-color: var(--cp-status-gap-border, rgba(168, 56, 43, 0.32));
+  background: var(--cp-status-gap-bg, #f7eae7);
+}
+
 .ia-chat-starters {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

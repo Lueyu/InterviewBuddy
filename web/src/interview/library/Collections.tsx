@@ -26,6 +26,7 @@ interface ProjectRecord {
 }
 import { requireProjectReceipt, uploadProjectMaterial } from "../kit/safeMaterialUpload";
 import { UnifiedProse } from "../kit/UnifiedProse";
+import { useIsMobile } from "../mobile/useMobileViewport";
 import { usePackCapabilities } from "../packCapabilities";
 import KnowledgeBaseWorkspace from "./KnowledgeBaseWorkspace";
 import { KnowledgeScopeSummaryBar } from "./KnowledgeScopeSummaryBar";
@@ -203,6 +204,8 @@ export function Projects({
   embedded?: boolean;
 } = {}) {
   const ctxCaps = usePackCapabilities();
+  const isMobile = useIsMobile();
+  const [ingestExpanded, setIngestExpanded] = useState(false);
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState("recent");
   const [ingestTab, setIngestTab] = useState<"url" | "paste">(() =>
@@ -437,6 +440,24 @@ export function Projects({
     });
   }
 
+  const showMobileIngestToggle = isMobile && (resource.data?.items?.length ?? 0) > 0;
+  const showIngestPanel = !showMobileIngestToggle || ingestExpanded;
+  const mobileIngestToggleBtn = showMobileIngestToggle ? (
+    <button
+      type="button"
+      className="ial-button ial-primary"
+      data-testid="project-toggle-ingest-btn"
+      aria-expanded={ingestExpanded}
+      onClick={() => setIngestExpanded((open) => !open)}
+    >
+      {ingestExpanded
+        ? "收起导入"
+        : repoScanEnabled
+          ? "+ 添加项目 / 简历"
+          : "+ 添加商业案例"}
+    </button>
+  ) : null;
+
   return (
     <>
       {embedded ? (
@@ -446,7 +467,10 @@ export function Projects({
               ? "粘贴项目链接、经历文本或上传简历，提取脱敏项目档案供对话与模考查证。"
               : "粘贴已脱敏的咨询经历，或上传 PPTX、PDF 提取案例与个人经历。"}
           </p>
-          {repoScanEnabled && <ButtonLink to="/settings?tab=devices">设备设置</ButtonLink>}
+          <div className="cp-embedded-head-actions">
+            {mobileIngestToggleBtn}
+            {repoScanEnabled && <ButtonLink to="/settings?tab=devices">设备设置</ButtonLink>}
+          </div>
         </div>
       ) : (
         <PageTitle
@@ -457,10 +481,12 @@ export function Projects({
               : "粘贴已脱敏的咨询经历，或上传 PPTX、PDF 提取案例与个人经历。"
           }
         >
+          {mobileIngestToggleBtn}
           {repoScanEnabled && <ButtonLink to="/settings?tab=devices">设备设置</ButtonLink>}
         </PageTitle>
       )}
 
+      {showIngestPanel && (
       <section className="ial-panel cp-proj-ingest-panel" aria-label="导入经历和项目">
         <div className="cp-proj-ingest-grid">
           {repoScanEnabled && ingestTab === "url" ? (
@@ -629,27 +655,28 @@ export function Projects({
             </div>
           </div>
         </div>
-
-        <div ref={feedbackRef}>
-          <QueryState error={scanAction.error} errorDetail={scanAction.errorDetail} />
-          <QueryState error={cardAction.error} errorDetail={cardAction.errorDetail} />
-          {scanWarning && (
-            <p className="cp-status-toast" role="alert" data-testid="project-scan-warning" style={{ color: "var(--cp-warning-text, #b45309)" }}>
-              {scanWarning}
-            </p>
-          )}
-          {scanStatus && (
-            <p className="cp-status-toast" role="status">
-              {scanStatus}
-            </p>
-          )}
-          {deviceRequired && (
-            <p className="cp-proj-recovery">
-              请在<Link to="/settings?tab=devices">设备设置</Link>中配对或一键唤醒本机（或在终端运行 <code>interviewbuddy up</code>）后重试。
-            </p>
-          )}
-        </div>
       </section>
+      )}
+
+      <div ref={feedbackRef} className="cp-proj-feedback">
+        <QueryState error={scanAction.error} errorDetail={scanAction.errorDetail} />
+        <QueryState error={cardAction.error} errorDetail={cardAction.errorDetail} />
+        {scanWarning && (
+          <p className="cp-status-toast" role="alert" data-testid="project-scan-warning" style={{ color: "var(--cp-warning-text, #b45309)" }}>
+            {scanWarning}
+          </p>
+        )}
+        {scanStatus && (
+          <p className="cp-status-toast" role="status">
+            {scanStatus}
+          </p>
+        )}
+        {deviceRequired && (
+          <p className="cp-proj-recovery">
+            请在<Link to="/settings?tab=devices">设备设置</Link>中配对或一键唤醒本机（或在终端运行 <code>interviewbuddy up</code>）后重试。
+          </p>
+        )}
+      </div>
 
       <section className="ial-panel">
         <div className="ial-toolbar">
@@ -1461,15 +1488,15 @@ export function Materials({ initialTab = "notes" }: { initialTab?: MaterialsTab 
       ) : tab === "podcasts" ? (
         <Podcasts />
       ) : (
-        <section className="ial-panel">
-          <div className="ial-toolbar">
-            <div className="cp-materials-tabs" role="tablist" aria-label="笔记类型筛选">
+        <section className="ial-panel cp-notes-panel">
+          <div className="ial-toolbar cp-notes-toolbar">
+            <div className="cp-notes-kind-pills" role="tablist" aria-label="笔记类型筛选">
               <button
                 type="button"
                 role="tab"
                 aria-selected={noteKindFilter === "all"}
                 data-testid="notes-filter-all"
-                className={`cp-segment-tab${noteKindFilter === "all" ? " is-active" : ""}`}
+                className={`cp-notes-kind-pill${noteKindFilter === "all" ? " is-active" : ""}`}
                 onClick={() => setNoteKindFilter("all")}
               >
                 全部
@@ -1479,7 +1506,7 @@ export function Materials({ initialTab = "notes" }: { initialTab?: MaterialsTab 
                 role="tab"
                 aria-selected={noteKindFilter === "curriculum"}
                 data-testid="notes-filter-curriculum"
-                className={`cp-segment-tab${noteKindFilter === "curriculum" ? " is-active" : ""}`}
+                className={`cp-notes-kind-pill${noteKindFilter === "curriculum" ? " is-active" : ""}`}
                 onClick={() => setNoteKindFilter("curriculum")}
               >
                 系统精讲
@@ -1489,7 +1516,7 @@ export function Materials({ initialTab = "notes" }: { initialTab?: MaterialsTab 
                 role="tab"
                 aria-selected={noteKindFilter === "session_note"}
                 data-testid="notes-filter-session"
-                className={`cp-segment-tab${noteKindFilter === "session_note" ? " is-active" : ""}`}
+                className={`cp-notes-kind-pill${noteKindFilter === "session_note" ? " is-active" : ""}`}
                 onClick={() => setNoteKindFilter("session_note")}
               >
                 个人笔记

@@ -212,7 +212,7 @@ export default function WrongBookPanel({
                 去查看未攻克错题 ({unresolvedCount}) →
               </button>
             ) : (
-              <ButtonLink to="/exam?new=1" primary>
+              <ButtonLink to="/exam?new=1">
                 去发起一次专项测评 →
               </ButtonLink>
             )}

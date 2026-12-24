@@ -299,7 +299,7 @@ export default function CommuteSourceSynthesizer({
 
   return (
     <section
-      className="ial-panel cp-commute-synth-panel"
+      className={`ial-panel cp-commute-synth-panel${expanded ? " is-expanded" : ""}`}
       aria-label={text("挑选资料合成通勤播客", "Synthesize commute podcast from sources")}
       data-testid="commute-source-synthesizer"
     >

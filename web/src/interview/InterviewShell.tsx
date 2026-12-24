@@ -6,7 +6,7 @@ import {
   resolveActivePack,
   type DomainPackItem,
 } from "../api/auth";
-import { getWorkspace, sendLocalFeedback, workspaceStorageKey } from "../api/client";
+import { api, getWorkspace, sendLocalFeedback, workspaceStorageKey } from "../api/client";
 import { useAppState } from "../components/AppState";
 import FeedbackDialog from "../components/FeedbackDialog";
 import { canInspectPromptDiagnostics, useWorkspaceSession } from "../components/WorkspaceLogin";
@@ -23,13 +23,19 @@ import {
   type RecentSessionItem,
 } from "../query/keys";
 import {
+  markSessionDeleting,
+  notifyHistory,
+  notifySessionDeleted,
   sessionActivityEvent,
+  sessionDeleteRequestEvent,
+  sessionPath,
   type SessionActivityDetail,
+  type SessionDeleteRequestDetail,
 } from "./chat/useConversation";
 import { prefetchRoute, scheduleWorkspaceWarmup } from "../query/prefetch";
 import CommandPalette from "./CommandPalette";
 import { useInterviewAppearance } from "./appearance";
-import { SkeletonCard } from "./kit/MotionFeedback";
+import { ConfirmDialog, SkeletonCard } from "./kit/MotionFeedback";
 import { BrandEmblem } from "./kit/BrandEmblem";
 import { Icon } from "./kit/Icon";
 import { Keycap } from "./kit/TactileControls";
@@ -112,11 +118,17 @@ function InterviewShellInner() {
   const [packMenuOpen, setPackMenuOpen] = useState(false);
   const [switchingPack, setSwitchingPack] = useState(false);
   const packSwitcherRef = useRef<HTMLDivElement>(null);
-  const recentQuery = useAppQuery(recentSessionsQuery(6));
+  const recentQuery = useAppQuery(recentSessionsQuery(20));
   const recent = useMemo<Recent[]>(() => recentQuery.data ?? [], [recentQuery.data]);
   const [liveWorkingSessions, setLiveWorkingSessions] = useState<
     Record<number, { generating: boolean; stage?: string | null; at: number }>
   >({});
+  const [deletingSession, setDeletingSession] = useState<SessionDeleteRequestDetail | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const deleteInFlightRef = useRef(false);
+  const deleteReturnFocusRef = useRef<Focusable | null>(null);
+  const newChatLinkRef = useRef<HTMLAnchorElement>(null);
   const railResizeCleanupRef = useRef<(() => void) | null>(null);
   const [railPreference, setRailPreference] = useState<boolean | null>(() =>
     readRailCollapsed(railStorageKey),
@@ -217,6 +229,8 @@ function InterviewShellInner() {
   useEffect(() => {
     setRailPreference(readRailCollapsed(railStorageKey));
     setLiveWorkingSessions({});
+    setDeletingSession(null);
+    setDeleteError(null);
   }, [railStorageKey]);
 
   useEffect(() => {
@@ -305,13 +319,86 @@ function InterviewShellInner() {
     if (!anySessionWorking) return;
     const timer = setInterval(() => {
       if (queryClient) {
-        void queryClient.invalidateQueries({ queryKey: queryKeys.recentSessions(6) });
+        void queryClient.invalidateQueries({ queryKey: ["study", "sessions"] });
       } else {
         void recentRefetchRef.current();
       }
     }, 4000);
     return () => clearInterval(timer);
   }, [anySessionWorking, queryClient]);
+
+  const openDeleteSession = useCallback(
+    (detail: SessionDeleteRequestDetail) => {
+      if (isDemoWorkspace || deleteInFlightRef.current) return;
+      if (mobileDrawerOpen) {
+        deleteReturnFocusRef.current = drawerPrevFocusRef.current ?? mobileMenuBtnRef.current;
+        drawerSkipFocusRestoreRef.current = true;
+        setMobileDrawerOpen(false);
+      } else {
+        deleteReturnFocusRef.current = newChatLinkRef.current ?? mobileMenuBtnRef.current;
+      }
+      setDeleteError(null);
+      setDeletingSession(detail);
+    },
+    [isDemoWorkspace, mobileDrawerOpen],
+  );
+
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.addEventListener !== "function") return;
+    const onRequestDelete = (event: Event) => {
+      const detail = (event as CustomEvent<SessionDeleteRequestDetail>).detail;
+      if (!detail || typeof detail.sessionId !== "number") return;
+      openDeleteSession(detail);
+    };
+    window.addEventListener(sessionDeleteRequestEvent, onRequestDelete);
+    return () => window.removeEventListener(sessionDeleteRequestEvent, onRequestDelete);
+  }, [openDeleteSession]);
+
+  const confirmDeleteSession = useCallback(async () => {
+    const target = deletingSession;
+    if (!target || isDemoWorkspace || deleteInFlightRef.current) return;
+    deleteInFlightRef.current = true;
+    setDeleteBusy(true);
+    setDeleteError(null);
+    markSessionDeleting(target.sessionId, true);
+    try {
+      await api.del(sessionPath(target.sessionId));
+      notifySessionDeleted(target.sessionId);
+      setLiveWorkingSessions((prev) => {
+        if (!(target.sessionId in prev)) return prev;
+        const next = { ...prev };
+        delete next[target.sessionId];
+        return next;
+      });
+      if (queryClient) {
+        queryClient.removeQueries({ queryKey: queryKeys.chatSession(target.sessionId) });
+        void queryClient.invalidateQueries({ queryKey: ["study", "sessions"] });
+        void queryClient.invalidateQueries({ queryKey: queryKeys.chatHero() });
+      } else {
+        void recentRefetchRef.current();
+      }
+      notifyHistory();
+      const activePrefix = "/chat/" + target.sessionId;
+      const viewingDeleted =
+        location.pathname === activePrefix || location.pathname.startsWith(activePrefix + "/");
+      setDeletingSession(null);
+      if (viewingDeleted) {
+        navigate("/chat?new=1", { replace: true });
+      }
+    } catch (err) {
+      markSessionDeleting(target.sessionId, false);
+      setDeleteError(
+        err instanceof Error && err.message
+          ? err.message
+          : english
+            ? "Failed to delete conversation. Please try again."
+            : "删除对话失败，请稍后重试。",
+      );
+    } finally {
+      deleteInFlightRef.current = false;
+      setDeleteBusy(false);
+    }
+  }, [deletingSession, english, isDemoWorkspace, location.pathname, navigate, queryClient]);
 
   const persistRailWidth = useCallback(
     (nextWidth: number) => {
@@ -729,6 +816,7 @@ function InterviewShellInner() {
 
         <div className="ia-rail-scroll">
           <Link
+            ref={newChatLinkRef}
             className="ia-new"
             to="/chat?new=1"
             title={label("新对话", "New conversation")}
@@ -760,35 +848,56 @@ function InterviewShellInner() {
                 {recent.map((item) => {
                   const working = isSessionWorking(item);
                   return (
-                    <NavLink
-                      end
+                    <div
                       key={item.id}
-                      to={"/chat/" + item.id}
-                      title={working ? `${item.title} (${label("工作中", "Working")})` : item.title}
+                      className="ia-recent-row"
                       data-working={working ? "true" : undefined}
-                      onMouseEnter={() => handlePrefetchRoute("/chat/" + item.id)}
-                      onFocus={() => handlePrefetchRoute("/chat/" + item.id)}
                     >
-                      {working ? (
-                        <span
-                          className="ia-recent-working-spinner"
-                          aria-hidden="true"
-                          data-testid="recent-session-working-spinner"
-                        />
-                      ) : (
-                        <Icon name="chat" size={14} />
-                      )}
-                      <span className="ia-recent-title">{item.title}</span>
-                      {working && (
-                        <span
-                          className="ia-recent-working-badge"
-                          data-testid="recent-session-working-badge"
-                          aria-label={label("正在生成回复", "Generating reply")}
+                      <NavLink
+                        end
+                        to={"/chat/" + item.id}
+                        title={working ? `${item.title} (${label("工作中", "Working")})` : item.title}
+                        data-working={working ? "true" : undefined}
+                        onMouseEnter={() => handlePrefetchRoute("/chat/" + item.id)}
+                        onFocus={() => handlePrefetchRoute("/chat/" + item.id)}
+                      >
+                        {working ? (
+                          <span
+                            className="ia-recent-working-spinner"
+                            aria-hidden="true"
+                            data-testid="recent-session-working-spinner"
+                          />
+                        ) : (
+                          <Icon name="chat" size={14} />
+                        )}
+                        <span className="ia-recent-title">{item.title}</span>
+                        {working && (
+                          <span
+                            className="ia-recent-working-badge"
+                            data-testid="recent-session-working-badge"
+                            aria-label={label("正在生成回复", "Generating reply")}
+                          >
+                            {label("工作中", "Working")}
+                          </span>
+                        )}
+                      </NavLink>
+                      {!isDemoWorkspace && (
+                        <button
+                          type="button"
+                          className="ia-recent-delete"
+                          data-testid={`sidebar-delete-session-${item.id}`}
+                          aria-label={label(`删除对话：${item.title}`, `Delete conversation: ${item.title}`)}
+                          title={label("删除对话", "Delete conversation")}
+                          onClick={(event) => {
+                            event.preventDefault();
+                            event.stopPropagation();
+                            openDeleteSession({ sessionId: item.id, title: item.title, working });
+                          }}
                         >
-                          {label("工作中", "Working")}
-                        </span>
+                          <Icon name="trash" size={14} />
+                        </button>
                       )}
-                    </NavLink>
+                    </div>
                   );
                 })}
               </section>
@@ -1218,29 +1327,49 @@ function InterviewShellInner() {
               {recent.map((item) => {
                 const working = isSessionWorking(item);
                 return (
-                  <NavLink
-                    end
+                  <div
                     key={item.id}
-                    to={"/chat/" + item.id}
-                    title={working ? `${item.title} (${label("工作中", "Working")})` : item.title}
+                    className="ia-recent-row ia-drawer-recent-row"
                     data-working={working ? "true" : undefined}
-                    onClick={() => setMobileDrawerOpen(false)}
                   >
-                    {working ? (
-                      <span
-                        className="ia-recent-working-spinner"
-                        aria-hidden="true"
-                      />
-                    ) : (
-                      <Icon name="chat" size={14} />
+                    <NavLink
+                      end
+                      to={"/chat/" + item.id}
+                      title={working ? `${item.title} (${label("工作中", "Working")})` : item.title}
+                      data-working={working ? "true" : undefined}
+                      onClick={() => setMobileDrawerOpen(false)}
+                    >
+                      {working ? (
+                        <span
+                          className="ia-recent-working-spinner"
+                          aria-hidden="true"
+                        />
+                      ) : (
+                        <Icon name="chat" size={14} />
+                      )}
+                      <span className="ia-recent-title">{item.title}</span>
+                      {working && (
+                        <span className="ia-recent-working-badge">
+                          {label("工作中", "Working")}
+                        </span>
+                      )}
+                    </NavLink>
+                    {!isDemoWorkspace && (
+                      <button
+                        type="button"
+                        className="ia-recent-delete ia-drawer-recent-delete"
+                        data-testid={`mobile-drawer-delete-session-${item.id}`}
+                        aria-label={label(`删除对话：${item.title}`, `Delete conversation: ${item.title}`)}
+                        onClick={(event) => {
+                          event.preventDefault();
+                          event.stopPropagation();
+                          openDeleteSession({ sessionId: item.id, title: item.title, working });
+                        }}
+                      >
+                        <Icon name="trash" size={16} />
+                      </button>
                     )}
-                    <span className="ia-recent-title">{item.title}</span>
-                    {working && (
-                      <span className="ia-recent-working-badge">
-                        {label("工作中", "Working")}
-                      </span>
-                    )}
-                  </NavLink>
+                  </div>
                 );
               })}
             </section>
@@ -1334,6 +1463,47 @@ function InterviewShellInner() {
         onReplayTour={() => void replayTour()}
         dark={dark}
         caps={caps}
+      />
+
+      <ConfirmDialog
+        open={deletingSession !== null}
+        title={
+          deletingSession?.working
+            ? label("中止并删除进行中的对话？", "Stop and delete this active conversation?")
+            : label("删除这段对话？", "Delete this conversation?")
+        }
+        description={
+          deletingSession
+            ? deletingSession.working
+              ? label(
+                  `「${deletingSession.title}」正在生成回复，删除将立即中止当前生成并取消待审批操作（已沉淀的复习笔记、错题与评估报告不受影响）。`,
+                  `"${deletingSession.title}" is currently generating a reply. Deleting will immediately stop generation and reject pending approvals. Saved notes, wrong-book items, and exam reports remain intact.`,
+                )
+              : label(
+                  `将移除「${deletingSession.title}」的聊天记录（已生成的复习笔记、错题与评估报告不受影响）。`,
+                  `This will remove "${deletingSession.title}" from your conversation history. Saved notes, wrong-book items, and exam reports remain intact.`,
+                )
+            : undefined
+        }
+        confirmLabel={
+          deletingSession?.working
+            ? label("中止并删除", "Stop & Delete")
+            : label("确认删除", "Delete")
+        }
+        busyLabel={label("删除中…", "Deleting…")}
+        cancelLabel={label("取消", "Cancel")}
+        closeLabel={label("关闭", "Close")}
+        danger
+        busy={deleteBusy}
+        error={deleteError}
+        returnFocusTo={deleteReturnFocusRef}
+        onCancel={() => {
+          if (!deleteBusy) {
+            setDeletingSession(null);
+            setDeleteError(null);
+          }
+        }}
+        onConfirm={() => void confirmDeleteSession()}
       />
     </div>
   );

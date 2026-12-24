@@ -226,7 +226,7 @@ test("M2 static CSS invariants: topbar <=430px, StudyPane compact header, Mermai
   assert.match(mobileNative, /\.ib-v33-mob-hero-pills button\.is-active > span/, "preserve Study pill active highlight on mobile");
   assert.match(mobileNative, /\.cp-tc-backdrop[\s\S]{0,120}rgba\(20, 18, 15, 0\.44\)/, "TaskCenterDrawer uses translucent backdrop scrim");
 
-  assert.match(bento, /\.cp-bento-asset-title-line[\s\S]{0,80}flex-direction: column/, "Bento 2x2 sub-cards stack title/count uniformly");
+  assert.match(bento, /\.cp-bento-asset-title-line[\s\S]{0,120}justify-content: space-between/, "Bento 2x2 sub-cards align title and count on a clean single row on mobile");
   assert.match(bento, /\.cp-lib-pillar-back-suffix[\s\S]{0,40}display: none/, "LibraryPillarBar compresses to single row on mobile");
   assert.match(knowledge, /\.cp-subhub-head-left > \.cp-materials-tabs/, "Materials tabs selector matches Wave B subhub header");
   assert.match(knowledge, /\.cp-kb-scope-bar:not\(\.is-expanded\) \.cp-kb-scope-grid/, "KB scope grid collapses on mobile by default");
