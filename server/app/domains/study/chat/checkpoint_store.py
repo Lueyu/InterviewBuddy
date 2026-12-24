@@ -381,6 +381,7 @@ async def resume_checkpoint_react(
         saved_ids.append(new_id)
         return new_id
 
+    allow_proposals = bool(getattr(ctx, "session_write_mode", "readonly") == "normal" and not getattr(ctx, "is_demo", False))
     outcome = await run_bounded_react_loop(
         initial_result=None,
         base_messages=state.get("messages_history") or [],
@@ -388,6 +389,7 @@ async def resume_checkpoint_react(
         llm_caller=llm_caller,
         session_factory=session_factory,
         ctx=ctx,
+        include_proposal_tools=allow_proposals,
         budget=budget or DEFAULT_REACT_BUDGET,
         wall_deadline=wall_deadline,
         resume_state=state,

@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 
 from app.ai.harness.loop import CheckpointIntegrityError, TurnFuse
-from app.ai.harness.tools import AgentToolContext, get_agent_openai_tools
+from app.ai.harness.tools import AgentToolContext, get_agent_openai_tools, get_agent_tool_registry
 from app.ai.llm.adapter import AgentAdapter
 from app.ai.llm.billing import BillingScope, BudgetPolicyError
 from app.api.deps import get_workspace_principal, require_developer_workspace
@@ -185,7 +185,20 @@ async def resume_checkpoint_endpoint(
     fuse = TurnFuse.from_timeout(outer_timeout)
     adapter = AgentAdapter()
     allow_proposals = bool(body.include_tools and session_write_mode == "normal" and not bool(ws.is_demo))
-    tools = get_agent_openai_tools(include_proposal_tools=allow_proposals) if body.include_tools else None
+    if body.include_tools:
+        raw_tools = get_agent_openai_tools(include_proposal_tools=allow_proposals)
+        if allow_proposals:
+            tools = raw_tools
+        else:
+            ro_reg = get_agent_tool_registry(include_proposal_tools=False)
+            tools = [
+                t
+                for t in raw_tools
+                if (spec := ro_reg.get(str((t.get("function") or {}).get("name") or ""))) is not None
+                and spec.side_effect_level == "READ_ONLY"
+            ]
+    else:
+        tools = None
     ctx = AgentToolContext(
         workspace_id=ws.id,
         session_id=source.get("session_id"),
