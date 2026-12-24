@@ -361,13 +361,16 @@ async def run_project_deep_dive_subagent(
     )
     try:
         async with active_parent.acquire_child_slot():
+            wall_budget_ok = True
             try:
                 child_budget.wall_deadline = active_parent.compute_child_wall_deadline(cap_wall_seconds=cap_wall)
             except SubagentBudgetError as exc:
+                wall_budget_ok = False
                 default_status, final_text = "error", f"Parent wall-clock budget exhausted while queued: {exc.error_code}."
                 unknowns_extra.append(exc.error_code)
-                raise
-            if not await _has_resolvable_project(session_factory, ctx, project_id):
+            if not wall_budget_ok:
+                pass
+            elif not await _has_resolvable_project(session_factory, ctx, project_id):
                 default_status = "no_project"
                 final_text = json.dumps({
                     "status": "no_project",
@@ -473,8 +476,6 @@ async def run_project_deep_dive_subagent(
                         child_budget.used_rounds = 1
                         child_budget.used_tool_calls = 0
                         final_text = (initial_res.content or "").strip()
-    except SubagentBudgetError:
-        pass
     finally:
         deduct_from_parent(active_parent, child_budget)
 

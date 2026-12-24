@@ -75,6 +75,26 @@ class TreeBudget:
         return max(0, int(self.max_rounds) - int(self.used_rounds))
 
     @property
+    def tool_calls_reserve_floor(self) -> int:
+        if self.max_tool_calls is None:
+            return 0
+        reserve = min(0.5, max(0.0, float(self.parent_reserve_ratio)))
+        return int(max(0, int(self.max_tool_calls)) * reserve)
+
+    @property
+    def available_child_tool_calls(self) -> int | None:
+        """Tool-call headroom usable by child subagents without breaching parent synthesis reserve."""
+        if self.max_tool_calls is None:
+            return None
+        return max(
+            0,
+            int(self.max_tool_calls)
+            - self.tool_calls_reserve_floor
+            - int(self.used_tool_calls)
+            - int(self.reserved_tool_calls),
+        )
+
+    @property
     def remaining_tool_calls(self) -> int | None:
         if self.max_tool_calls is None:
             return None
@@ -170,10 +190,22 @@ def allocate_child_budget(
     else:
         usable_rounds = None
 
-    rem_calls = parent.remaining_tool_calls
-    if rem_calls is not None:
-        base_calls = max(1, int(rem_calls * (1.0 - reserve))) if rem_calls >= 2 else rem_calls
-        usable_calls: int | None = max(1, base_calls // effective_fanout) if (effective_fanout > 1 and base_calls >= effective_fanout) else base_calls
+    avail_calls = parent.available_child_tool_calls
+    if avail_calls is not None:
+        if avail_calls < 1:
+            usable_calls: int | None = 0
+        elif fanout_count is not None and effective_fanout > 1:
+            base_calls_pool = max(
+                0,
+                int(parent.max_tool_calls or 0) - parent.tool_calls_reserve_floor - int(parent.used_tool_calls),
+            )
+            share_calls = max(1, base_calls_pool // effective_fanout) if base_calls_pool >= 1 else 0
+            usable_calls = min(avail_calls, share_calls)
+        elif effective_fanout > 1:
+            share_calls = max(1, avail_calls // effective_fanout)
+            usable_calls = min(avail_calls, share_calls)
+        else:
+            usable_calls = avail_calls
     else:
         usable_calls = None
 

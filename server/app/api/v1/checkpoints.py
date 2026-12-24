@@ -144,10 +144,11 @@ async def resume_checkpoint_endpoint(
             if sess_row is not None:
                 hydrated_project_id = getattr(sess_row, "project_id", None)
                 sess_ctx = sess_row.context if isinstance(sess_row.context, dict) else {}
-                session_write_mode = "readonly" if sess_ctx.get("session_write_mode") == "readonly" else "normal"
+                is_readonly = sess_ctx.get("write_mode") == "readonly" or sess_ctx.get("session_write_mode") == "readonly"
+                session_write_mode = "readonly" if is_readonly else "normal"
         if body.hitl_invocation_id is not None:
             pending_ids = set(source.get("pending_approval_ids") or [])
-            if pending_ids and body.hitl_invocation_id not in pending_ids:
+            if body.hitl_invocation_id not in pending_ids:
                 raise HTTPException(
                     status_code=409,
                     detail={"code": "HITL_INVOCATION_MISMATCH", "message": "Invocation ID is not referenced by this checkpoint."},
@@ -162,6 +163,11 @@ async def resume_checkpoint_endpoint(
             ).first()
             if inv is None:
                 raise HTTPException(status_code=404, detail={"code": "TOOL_INVOCATION_NOT_FOUND", "message": "Tool invocation not found."})
+            if source.get("session_id") is not None and inv.session_id != int(source["session_id"]):
+                raise HTTPException(
+                    status_code=409,
+                    detail={"code": "HITL_INVOCATION_MISMATCH", "message": "Tool invocation does not belong to checkpoint session."},
+                )
             if str(inv.status or "").upper() not in _DECIDED_INVOCATION_STATUSES:
                 raise HTTPException(
                     status_code=409,
@@ -192,6 +198,7 @@ async def resume_checkpoint_endpoint(
         channel="web",
         is_demo=bool(ws.is_demo),
         session_write_mode=session_write_mode,
+        settings_values={"session.write_mode": session_write_mode},
         spend_fuse_tripped=spend_tripped,
     )
 

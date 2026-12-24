@@ -108,6 +108,8 @@ def _scrub_and_canonicalize(value: Any, *, key_name: str | None = None) -> Any:
         }
     if isinstance(value, (list, tuple)):
         return [_scrub_and_canonicalize(item) for item in value]
+    if isinstance(value, (set, frozenset)):
+        return sorted((_scrub_and_canonicalize(item) for item in value), key=lambda x: json.dumps(x, sort_keys=True, default=str))
     return redact_sensitive_text(str(value).replace("\x00", ""))
 
 
@@ -145,6 +147,8 @@ def _hash_normalize(value: Any) -> Any:
         return {str(k): _hash_normalize(v) for k, v in sorted(value.items(), key=lambda kv: str(kv[0]))}
     if isinstance(value, (list, tuple)):
         return [_hash_normalize(item) for item in value]
+    if isinstance(value, (set, frozenset)):
+        return sorted((_hash_normalize(item) for item in value), key=lambda x: json.dumps(x, sort_keys=True, default=str))
     return str(value)
 
 
@@ -260,7 +264,7 @@ def init_react_counters_from_resume(resume_state: Mapping[str, Any]) -> dict[str
     seen_visual_keys: set[tuple[str, str]] = set()
     for blk in vis_blocks:
         btype = str(blk.get("type") or "").strip()
-        title = str(blk.get("title") or "").strip().lower()
+        title = " ".join(str(blk.get("title") or "").strip().lower().split())
         if btype and title:
             seen_visual_keys.add((btype, title))
     return {

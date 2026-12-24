@@ -23,6 +23,7 @@ from app.ai.harness.loop import (
     sanitize_checkpoint_state,
 )
 from app.ai.harness.subagents import (
+    SubagentBudgetError,
     TreeBudget,
     allocate_child_budget,
     build_subagent_prompt_cache_key,
@@ -40,6 +41,7 @@ from app.domains.study.chat.checkpoint_store import (
 )
 from app.models.checkpoint import AgentCheckpoint
 from app.models.project import Project
+from app.models.study_chat import StudySession
 from app.models.tool_invocation import ToolInvocation
 from app.models.workspace import Workspace
 from app.platform.auth.local_credentials import enroll
@@ -92,6 +94,20 @@ def test_outer_fuse_and_tree_budget_have_no_arbitrary_internal_magic_caps() -> N
     assert explicit_shares == [7500, 7500, 7500, 7500]
     assert explicit_parent.reserved_tokens == 30_000
     assert explicit_parent.available_child_tokens == 0
+
+    # P1-1: Parallel tool-call reservations NEVER breach the 25% parent reserve floor
+    tc_parent = TreeBudget(max_tokens=40_000, max_tool_calls=12, parent_reserve_ratio=0.25, pending_fanout_count=4)
+    tc_shares = [allocate_child_budget(tc_parent).max_tool_calls for _ in range(4)]
+    assert sum(tc_shares) <= 9  # 25% floor = 3 calls preserved for parent
+    assert tc_parent.available_child_tool_calls == 0
+
+    tight_parent = TreeBudget(max_tokens=40_000, max_tool_calls=4, parent_reserve_ratio=0.25, pending_fanout_count=4)
+    tight_shares = [allocate_child_budget(tight_parent).max_tool_calls for _ in range(3)]
+    assert tight_shares == [1, 1, 1]
+    assert tight_parent.available_child_tool_calls == 0
+    with pytest.raises(SubagentBudgetError) as exc_tc:
+        allocate_child_budget(tight_parent)
+    assert exc_tc.value.error_code == "parent_budget_exhausted"
 
     # Cache key stays <=64 chars with single ws:{id}:sub: prefix
     key = build_subagent_prompt_cache_key(
@@ -507,7 +523,7 @@ async def test_g2_checkpoint_migration_and_durable_crash_hitl_resume_and_tamper_
 
     # P1-1: Once a thread terminates COMPLETED, get_latest_resumable MUST NOT resurrect older ACTIVE rows,
     # and resume_checkpoint_react MUST reject resuming a COMPLETED checkpoint.
-    assert await store.get_latest_resumable(ws.id, "study_msg:777") is None
+    assert await store.get_latest_resumable(ws.id, thread_key="study_msg:777") is None
     with pytest.raises(ValueError):
         await resume_checkpoint_react(
             app_db.SessionLocal,
@@ -550,17 +566,19 @@ async def test_g2_checkpoint_migration_and_durable_crash_hitl_resume_and_tamper_
 
 
 @pytest.mark.asyncio
-async def test_g2_checkpoints_api_enforces_developer_role_and_supports_fork(db_session) -> None:
-    ws = Workspace(slug=_uid("g2-api-ws"), name="G2 API WS")
-    db_session.add(ws)
+async def test_g2_checkpoints_api_enforces_developer_role_and_supports_fork(db_session, monkeypatch) -> None:
+    # Owner workspace has NO LocalWorkspaceBoundary; separate tenant workspace holds std_token.
+    owner_ws = Workspace(slug=_uid("g2-own-ws"), name="G2 Owner WS")
+    std_ws = Workspace(slug=_uid("g2-std-ws"), name="G2 Std WS")
+    db_session.add_all([owner_ws, std_ws])
     await db_session.flush()
     owner_token = f"cp_owner_{secrets.token_urlsafe(32)}"
     await enroll(db_session, owner_token, workspace=None, days=7)
     std_token = f"cp_std_{secrets.token_urlsafe(32)}"
-    await enroll(db_session, std_token, workspace=ws.slug, days=7)
+    await enroll(db_session, std_token, workspace=std_ws.slug, days=7)
 
     inv_pending = ToolInvocation(
-        workspace_id=ws.id,
+        workspace_id=owner_ws.id,
         tool_call_id="tc_pend",
         tool_name="propose_study_note",
         idempotency_key=_uid("idem-pend"),
@@ -569,7 +587,7 @@ async def test_g2_checkpoints_api_enforces_developer_role_and_supports_fork(db_s
         summary_json={},
     )
     inv_done = ToolInvocation(
-        workspace_id=ws.id,
+        workspace_id=owner_ws.id,
         tool_call_id="tc_done",
         tool_name="propose_study_note",
         idempotency_key=_uid("idem-done"),
@@ -584,30 +602,42 @@ async def test_g2_checkpoints_api_enforces_developer_role_and_supports_fork(db_s
 
     store = PgCheckpointStore(app_db.SessionLocal)
     ckpt_id = await store.save_checkpoint(
-        workspace_id=ws.id,
+        workspace_id=owner_ws.id,
         thread_key="study_msg:999",
         step_no=1,
         node_kind="react_round",
-        status="AWAITING_HITL",
+        status=AgentCheckpoint.STATUS_WAITING_APPROVAL,
         state_json={"messages_history": [{"role": "user", "content": "Hello"}], "rounds_used": 1},
         session_id=None,
         message_id=999,
         pending_approval_ids=[pending_id, done_id],
     )
+    plain_ckpt_id = await store.save_checkpoint(
+        workspace_id=owner_ws.id,
+        thread_key="study_msg:1000",
+        step_no=1,
+        node_kind="react_round",
+        status=AgentCheckpoint.STATUS_ACTIVE,
+        state_json={"messages_history": [{"role": "user", "content": "Non-HITL"}], "rounds_used": 1},
+        session_id=None,
+        message_id=1000,
+        pending_approval_ids=[],
+    )
 
+    from app.api.v1 import checkpoints as checkpoints_api
     from app.main import app
 
     transport = httpx.ASGITransport(app=app)
-    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+    async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1:8000") as client:
         # Standard non-owner workspace credential MUST get 403
         r_std = await client.get(
             "/api/v1/ops/checkpoints",
-            headers={"X-Api-Token": std_token, "X-Workspace": ws.slug},
+            headers={"X-Api-Token": std_token, "X-Workspace": std_ws.slug},
         )
         assert r_std.status_code == 403
 
         # Owner lists, inspects lineage, and time-travel forks
-        hdrs = {"X-Api-Token": owner_token, "X-Workspace": ws.slug}
+        hdrs = {"X-Api-Token": owner_token, "X-Workspace": owner_ws.slug}
         r_list = await client.get("/api/v1/ops/checkpoints", params={"message_id": 999}, headers=hdrs)
         assert r_list.status_code == 200
         assert any(i["checkpoint_id"] == ckpt_id for i in r_list.json()["items"])
@@ -633,6 +663,14 @@ async def test_g2_checkpoints_api_enforces_developer_role_and_supports_fork(db_s
         r_det = await client.get(f"/api/v1/ops/checkpoints/{fork_id}", headers=hdrs)
         assert r_det.status_code == 200
         assert [n["checkpoint_id"] for n in r_det.json()["lineage"]] == [ckpt_id, fork_id]
+
+        # P0-2: Non-HITL checkpoint (pending_approval_ids=[]) rejects unrelated hitl_invocation_id with 409
+        r_mismatch = await client.post(
+            f"/api/v1/ops/checkpoints/{plain_ckpt_id}/resume",
+            json={"hitl_invocation_id": done_id, "include_tools": False},
+            headers=hdrs,
+        )
+        assert r_mismatch.status_code == 409
 
         # P0-2: /resume rejects undecided PENDING_APPROVAL invocation with 409
         r_pending = await client.post(
@@ -667,3 +705,67 @@ async def test_g2_checkpoints_api_enforces_developer_role_and_supports_fork(db_s
         assert r_res.json()["stop_reason"] == "completed"
         assert "HTTP checkpoint resume verified." in r_res.json()["final_text"]
         assert seen_msgs and any('"note_id": 77' in str(m.get("content", "")) for m in seen_msgs[0])
+
+        # P0-1: Non-owner developer + readonly StudySession (`write_mode: "readonly"`) preserves is_owner=False & readonly
+        tok_resp = await client.post("/api/v1/auth/developer-tokens", headers=hdrs, json={"note": "g2-dev", "days": 7})
+        assert tok_resp.status_code in (200, 201), tok_resp.text
+        dev_tok = tok_resp.json()["token"]
+        async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1:8000") as dev_client:
+            reg = await dev_client.post(
+                "/api/v1/auth/register",
+                json={
+                    "username": _uid("g2dev"),
+                    "password": "DevPassword!2026",
+                    "display_name": "G2 Dev",
+                    "account_tier": "developer",
+                    "developer_token": dev_tok,
+                    "pack_id": "ai-engineering",
+                },
+            )
+            assert reg.status_code in (200, 201), reg.text
+            dev_ws_id = int(reg.json()["workspace"]["id"])
+            dev_slug = str(reg.json()["workspace"]["slug"])
+            async with app_db.SessionLocal() as sdb:
+                ro_sess = StudySession(workspace_id=dev_ws_id, title="RO Session", context={"write_mode": "readonly"})
+                sdb.add(ro_sess)
+                await sdb.commit()
+                ro_sess_id = ro_sess.id
+            dev_ckpt = await store.save_checkpoint(
+                workspace_id=dev_ws_id,
+                thread_key=f"study_msg:{ro_sess_id}",
+                step_no=1,
+                node_kind="react_round",
+                status=AgentCheckpoint.STATUS_ACTIVE,
+                state_json={"messages_history": [{"role": "user", "content": "RO check"}], "rounds_used": 1},
+                session_id=ro_sess_id,
+                message_id=ro_sess_id,
+            )
+            captured: dict = {}
+            orig_resume = checkpoints_api.resume_checkpoint_react
+
+            async def _spy_resume(*args, **kwargs):
+                captured["ctx"] = kwargs.get("ctx")
+                captured["tools"] = kwargs.get("tools")
+                return await orig_resume(*args, **kwargs)
+
+            monkeypatch.setattr(checkpoints_api, "resume_checkpoint_react", _spy_resume)
+            dev_replay = ReplayTransport(
+                mode="frozen_recorded",
+                responder=lambda *_a: LLMCallResult(
+                    ok=True, content="RO dev resumed", tool_calls=(), finish_reason="stop",
+                    usage={"prompt_tokens": 20, "completion_tokens": 10, "total_tokens": 30},
+                ),
+            )
+            with use_replay_transport(dev_replay):
+                r_dev = await dev_client.post(
+                    f"/api/v1/ops/checkpoints/{dev_ckpt}/resume",
+                    json={"include_tools": True},
+                    headers={"X-Workspace": dev_slug, "Origin": "http://127.0.0.1:8000"},
+                )
+            assert r_dev.status_code == 200, r_dev.text
+            assert captured["ctx"].is_owner is False
+            assert captured["ctx"].account_tier == "developer"
+            assert captured["ctx"].session_write_mode == "readonly"
+            assert captured["ctx"].settings_values.get("session.write_mode") == "readonly"
+            tool_names = {t["function"]["name"] for t in (captured["tools"] or [])}
+            assert not any(n.startswith("propose_") for n in tool_names)
