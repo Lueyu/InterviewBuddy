@@ -296,12 +296,12 @@ def test_relaxed_timeout_defaults():
     assert (deadline - datetime.now(timezone.utc)).total_seconds() <= MAX_STUDY_TIMEOUT_SECONDS + 60
 
 
-def test_attempt_deadline_reserves_second_chance():
+def test_attempt_deadline_uses_full_outer_remaining_budget():
     from app.domains.study import chat as worker
 
     settings = get_settings().model_copy(update={"study_attempt_timeout_seconds": 10})
-    assert worker.attempt_deadline(1800, 2, settings) == 10
-    assert worker.attempt_deadline(8, 2, settings) == 5
+    assert worker.attempt_deadline(1800, 2, settings) == 1800
+    assert worker.attempt_deadline(8, 2, settings) == 8
     assert worker.attempt_deadline(8, 1, settings) == 8
     assert worker.attempt_deadline(0, 2, settings) == 0
 

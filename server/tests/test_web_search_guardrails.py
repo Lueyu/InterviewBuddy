@@ -264,7 +264,7 @@ async def test_react_loop_enforces_dedicated_web_search_turn_cap() -> None:
         llm_caller=llm_caller,
         session_factory=lambda: _DummyAsyncSessionCtx(),
         ctx=AgentToolContext(workspace_id=1, session_id=1, message_id=1, web_search_enabled=True),
-        budget=BoundedReActBudget(max_rounds=6, max_tool_calls=12, max_same_tool_calls_per_turn=8, max_web_search_calls_per_turn=2),
+        budget=BoundedReActBudget(max_rounds=6, max_tool_calls=12, max_web_search_calls_per_turn=2),
         tool_executor=fake_executor,
     )
     assert executed_queries == ["web_search:query 1", "web_search:query 2"]
@@ -350,7 +350,7 @@ async def test_react_loop_web_search_cap_does_not_shrink_search_knowledge_cap() 
         llm_caller=llm_caller,
         session_factory=lambda: _DummyAsyncSessionCtx(),
         ctx=AgentToolContext(workspace_id=1, session_id=1, message_id=1, web_search_enabled=True),
-        budget=BoundedReActBudget(max_rounds=6, max_tool_calls=12, max_same_tool_calls_per_turn=4, max_web_search_calls_per_turn=2),
+        budget=BoundedReActBudget(max_rounds=6, max_tool_calls=12, max_web_search_calls_per_turn=2),
         tool_executor=fake_executor,
     )
     assert executed == ["search_knowledge:kb 1", "search_knowledge:kb 2", "search_knowledge:kb 3"]

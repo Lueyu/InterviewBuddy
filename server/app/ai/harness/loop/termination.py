@@ -113,7 +113,11 @@ def classify_attempt_outcome(
         if has_proposals or react_stop_reason == "hitl_paused":
             return TurnStopReason.HITL_PAUSED
         eff_meta = meta if isinstance(meta, Mapping) else (getattr(result, "meta", None) or {})
-        if isinstance(eff_meta, Mapping) and eff_meta.get("salvaged_truncation"):
+        finish_reason = getattr(result, "finish_reason", None)
+        if finish_reason == "length" or (
+            isinstance(eff_meta, Mapping)
+            and (eff_meta.get("output_limit_reached") or eff_meta.get("salvaged_truncation"))
+        ):
             return TurnStopReason.STREAM_SALVAGED
         return TurnStopReason.COMPLETED
 

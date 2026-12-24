@@ -127,6 +127,9 @@ async def propose_question_op(session: AsyncSession, ctx: Any, params: Any) -> d
     )
     session.add(q_row)
     await session.flush()
+    from app.ai.rag.asset_mirrors import schedule_workspace_asset_sync
+
+    schedule_workspace_asset_sync(ws_id)
     return {
         "ok": True,
         "summary": f"已添加练习草稿题 {q_row.short_code}（PRACTICE_ONLY）",
@@ -190,6 +193,9 @@ async def merge_question_op(session: AsyncSession, ctx: Any, params: Any) -> dic
     before = {"question_id": src.id, "prev_canonical_question_id": src.canonical_question_id}
     src.canonical_question_id = tgt.id
     await session.flush()
+    from app.ai.rag.asset_mirrors import schedule_workspace_asset_sync
+
+    schedule_workspace_asset_sync(ws_id)
     return {
         "ok": True,
         "summary": f"已将重复题 {src.short_code} 合并为 {tgt.short_code} 的变体",

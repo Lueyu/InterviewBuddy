@@ -1,11 +1,10 @@
-"""伴学回合并发准入控制、生命周期事件与截断流式回复兜底保存（W2-B 零关键词正则门控）。"""
+"""伴学回合并发准入控制与生命周期事件（W2-B 零关键词正则门控）。"""
 from datetime import datetime, timezone
 
 from fastapi import HTTPException
 from sqlalchemy import func, literal, select
 from sqlalchemy.dialects.postgresql import JSONB
 
-from app.ai.harness.loop import salvage_truncated_stream_result
 from app.config import get_settings
 from app.models.study_chat import StudyMessage, StudySession
 from app.platform.i18n.core import request_language
@@ -62,5 +61,4 @@ __all__ = [
     "admit_generation",
     "generation_event",
     "interrupted_coach",
-    "salvage_truncated_stream_result",
 ]

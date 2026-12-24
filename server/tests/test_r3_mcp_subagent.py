@@ -308,7 +308,7 @@ async def test_r3_tree_budget_subagent_isolation_and_timeout_override(db_session
     parent = TreeBudget(max_tokens=4000, max_rounds=4, max_tool_calls=6, depth=0, max_depth=1)
     child = allocate_child_budget(parent, cap_tokens=6000, cap_rounds=3, cap_tool_calls=4)
     assert child.depth == 1
-    assert child.max_tokens == 4000  # min(parent.remaining, cap_tokens)
+    assert child.max_tokens == 3000  # 25% of parent.remaining reserved for parent synthesis
     assert child.max_rounds == 3
     assert child.max_tool_calls == 4
 

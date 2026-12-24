@@ -139,6 +139,9 @@ async def _persist_static_webpage(
         )
         session.add(jd_row)
         await session.flush()
+        from app.ai.rag.asset_mirrors import schedule_workspace_asset_sync
+
+        schedule_workspace_asset_sync(ws.id)
         res_id, card_title, card_summary = jd_row.id, f"已导入岗位 JD：{jd_row.title}", "已抓取静态网页正文并落为 JD 资源，可用于能力对标与模拟面试。"
     elif target_kind == "profile_experience":
         mem = MemoryItem(

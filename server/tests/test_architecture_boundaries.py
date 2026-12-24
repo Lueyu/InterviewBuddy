@@ -376,6 +376,7 @@ def test_harness_context_and_memory_post_turn_have_no_orm_imports() -> None:
         APP_ROOT / "ai" / "memory" / "recall_gate.py",
         APP_ROOT / "ai" / "harness" / "contracts" / "ports.py",
         APP_ROOT / "ai" / "harness" / "loop" / "termination.py",
+        APP_ROOT / "ai" / "harness" / "loop" / "turn_fuse.py",
         APP_ROOT / "ai" / "harness" / "loop" / "turn_runner.py",
         APP_ROOT / "ai" / "harness" / "loop" / "stream_runner.py",
         APP_ROOT / "ai" / "harness" / "loop" / "react_executor.py",
@@ -389,6 +390,7 @@ def test_harness_context_and_memory_post_turn_have_no_orm_imports() -> None:
         [
             *context_targets,
             APP_ROOT / "ai" / "harness" / "contracts" / "ports.py",
+            APP_ROOT / "ai" / "harness" / "loop" / "turn_fuse.py",
             APP_ROOT / "ai" / "memory" / "recall_gate.py",
         ],
         ("sqlalchemy",),

@@ -52,9 +52,11 @@ async def test_ib15_slow_material_fetch_releases_locks_allows_detail_nowait_othe
 
     slow_entered = asyncio.Event()
     slow_release = asyncio.Event()
+    library_calls: list[str] = []
 
     async def slow_library_sources(session, workspace_id, query, *, inventory=False, response_language=None):
-        if "SLOW_MARKER" in query:
+        library_calls.append(query)
+        if inventory:
             slow_entered.set()
             await slow_release.wait()
             return {
@@ -69,8 +71,24 @@ async def test_ib15_slow_material_fetch_releases_locks_allows_detail_nowait_othe
     monkeypatch.setattr(api, "library_sources", slow_library_sources)
     monkeypatch.setattr(api, "mark_help", noop_help)
 
+    # Regular chat turns return 202 immediately without invoking synchronous library_sources.
+    tasks_fast = BackgroundTasks()
+    async with factory() as s_fast:
+        ticket_fast = await asyncio.wait_for(
+            api.send(sid_b, api.NewMessage(request_id="ib15-fast-b", content="资料库里普通快速问题"), tasks_fast, s_fast, ws),
+            timeout=2.0,
+        )
+        assert ticket_fast["status"] == "generating"
+        assert len(tasks_fast.tasks) == 1
+    assert library_calls == [], "Regular chat send must not block on synchronous library_sources"
+
+    # Inventory candidate releases DB row locks before awaiting library_sources.
     tasks_a = BackgroundTasks()
-    body_a = api.NewMessage(request_id="ib15-slow-1", content="SLOW_MARKER 请解释前缀缓存机制")
+    body_a = api.NewMessage(
+        request_id="ib15-slow-1",
+        agent_role="collect",
+        content="题库里有哪些关于KV Cache的题",
+    )
 
     async def run_slow_send():
         async with factory() as s_a:
@@ -104,17 +122,7 @@ async def test_ib15_slow_material_fetch_releases_locks_allows_detail_nowait_othe
             accepted_reply_id = det["messages"][1]["id"]
             accepted_user_id = det["messages"][0]["id"]
 
-        # 3. Sending on another session in the SAME workspace succeeds immediately without 55P03
-        tasks_b = BackgroundTasks()
-        async with factory() as s_b:
-            ticket_b = await asyncio.wait_for(
-                api.send(sid_b, api.NewMessage(request_id="ib15-fast-b", content="普通快速问题"), tasks_b, s_b, ws),
-                timeout=2.0,
-            )
-            assert ticket_b["status"] == "generating"
-            assert len(tasks_b.tasks) == 1
-
-        # 4. Idempotent retry with SAME request_id + SAME content returns original ticket & 0 tasks
+        # 3. Idempotent retry with SAME request_id + SAME content returns original ticket & 0 tasks
         dup_tasks = BackgroundTasks()
         async with factory() as dup_sess:
             replay = await asyncio.wait_for(api.send(sid_a, body_a, dup_tasks, dup_sess, ws), timeout=2.0)
@@ -126,7 +134,7 @@ async def test_ib15_slow_material_fetch_releases_locks_allows_detail_nowait_othe
             }
             assert not dup_tasks.tasks
 
-        # 5. Same request_id + DIFFERENT content is rejected with 409
+        # 4. Same request_id + DIFFERENT content is rejected with 409
         async with factory() as bad_sess:
             with pytest.raises(HTTPException) as conflict_exc:
                 await api.send(
@@ -138,7 +146,7 @@ async def test_ib15_slow_material_fetch_releases_locks_allows_detail_nowait_othe
                 )
             assert conflict_exc.value.status_code == 409
 
-        # Release slow fetch -> completes Phase 3 cleanly and schedules generation
+        # Release slow fetch -> completes cleanly and schedules generation fallback
         slow_release.set()
         ticket_a = await asyncio.wait_for(slow_task, timeout=5.0)
         assert ticket_a["assistant_message_id"] == accepted_reply_id
@@ -149,7 +157,7 @@ async def test_ib15_slow_material_fetch_releases_locks_allows_detail_nowait_othe
             reply_row = await verify_sess.get(StudyMessage, accepted_reply_id)
             assert any(s.get("label") == "slow-note" for s in (reply_row.sources or []))
             assert (reply_row.coach or {}).get("trace", {}).get("stage") == "queued"
-            assert (reply_row.coach or {}).get("accept_version") == 2
+            assert (reply_row.coach or {}).get("accept_version") == 1
     finally:
         slow_release.set()
         if not slow_task.done():
@@ -167,7 +175,7 @@ async def test_ib15_interrupt_and_newer_retry_fence_stale_slow_writeback(db_sess
 
     monkeypatch.setattr(api, "mark_help", noop_help)
 
-    # Scenario A: Interrupt during slow Phase 2 blocks stale writeback & prevents task scheduling
+    # Scenario A: Interrupt during slow inventory fetch blocks stale writeback & prevents task scheduling
     sid_cancel = (await api.create(api.StartSession(topic="Interrupt Fencing"), db, ws))["id"]
     entered_1, release_1 = asyncio.Event(), asyncio.Event()
 
@@ -181,7 +189,13 @@ async def test_ib15_interrupt_and_newer_retry_fence_stale_slow_writeback(db_sess
 
     async def send_cancel():
         async with factory() as s:
-            return await api.send(sid_cancel, api.NewMessage(request_id="ib15-cancel-1", content="将被中断"), tasks_1, s, ws)
+            return await api.send(
+                sid_cancel,
+                api.NewMessage(request_id="ib15-cancel-1", agent_role="collect", content="题库里有哪些关于中断测试的题"),
+                tasks_1,
+                s,
+                ws,
+            )
 
     t1 = asyncio.create_task(send_cancel())
     try:
@@ -222,7 +236,13 @@ async def test_ib15_interrupt_and_newer_retry_fence_stale_slow_writeback(db_sess
 
     async def send_retry():
         async with factory() as s:
-            return await api.send(sid_retry, api.NewMessage(request_id="ib15-retry-1", content="将被重试覆盖"), tasks_2, s, ws)
+            return await api.send(
+                sid_retry,
+                api.NewMessage(request_id="ib15-retry-1", agent_role="collect", content="题库里有哪些关于重试覆盖的题"),
+                tasks_2,
+                s,
+                ws,
+            )
 
     t2 = asyncio.create_task(send_retry())
     try:
@@ -273,7 +293,13 @@ async def test_ib15_prep_failure_cleans_up_accepted_ticket_without_wedging_sessi
     monkeypatch.setattr(api, "mark_help", noop_help)
 
     with pytest.raises(RuntimeError, match="simulated_library_backend_down"):
-        await api.send(sid, api.NewMessage(request_id="ib15-fail-1", content="触发资料失败"), BackgroundTasks(), db, ws)
+        await api.send(
+            sid,
+            api.NewMessage(request_id="ib15-fail-1", agent_role="collect", content="题库里有哪些关于失败测试的题"),
+            BackgroundTasks(),
+            db,
+            ws,
+        )
 
     det = await api.detail(sid, db, ws)
     assert det["messages"][-1]["status"] == "failed"

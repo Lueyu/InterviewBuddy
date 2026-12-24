@@ -150,6 +150,9 @@ async def create_jd_op(session: AsyncSession, ctx: Any, params: Any) -> dict[str
     )
     session.add(row)
     await session.flush()
+    from app.ai.rag.asset_mirrors import schedule_workspace_asset_sync
+
+    schedule_workspace_asset_sync(_ws_id(ctx))
     return {
         "ok": True,
         "jd_id": row.id,
@@ -181,6 +184,9 @@ async def delete_jd_op(session: AsyncSession, ctx: Any, params: Any) -> dict[str
     snapshot = _serialize_jd(row)
     await session.delete(row)
     await session.flush()
+    from app.ai.rag.asset_mirrors import schedule_workspace_asset_sync
+
+    schedule_workspace_asset_sync(_ws_id(ctx))
     return {
         "ok": True,
         "summary": f"已删除岗位 JD：{snapshot['title']}",

@@ -1,45 +1,32 @@
-"""Three-phase short-transaction study chat acceptance (IB-15 / IB-38).
-
-Phase 1 (`accept_turn_short_tx`):
-  Short DB transaction that validates ownership/permissions, checks/enforces idempotency
-  by `(workspace_id, session_id, request_id)`, enforces generation capacity, persists the
-  accepted `(user, reply)` ticket with `accept_version=1`, and COMMITS to release all
-  PostgreSQL workspace/session row locks BEFORE any slow material fetch or external LLM call.
-
-Phase 2 (`prepare_turn_materials`):
-  Runs slow material retrieval (`library_sources`, skill/topic enrichment) and optional
-  mock semantic signal LLM extraction strictly OUTSIDE any DB row locks.
-
-Phase 3 (`finalize_turn_materials_tx`):
-  Short guarded writeback transaction that locks the reply row and checks
-  `(attempt, accept_version, status == "generating", not cancelled, lease not expired)`
-  so late or stale writes can never overwrite newer attempts, completed replies, or
-  interrupted/cancelled turns.
-"""
+"""Single-transaction fast study chat acceptance (instant 202, zero blocking RAG/LLM in HTTP POST)."""
 from __future__ import annotations
 
+import time
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
 
-from fastapi import HTTPException
-from sqlalchemy import func, select
+from fastapi import BackgroundTasks, HTTPException
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.telemetry.http_middleware import current_correlation_id, current_trace_id
 from app.api.v1.study_chat_accept_prep import (
-    PreparedTurnMaterials,
+    InventoryTurnPlan,
     _build_reply_coach_and_update_context,
-    fail_turn_on_prep_error_tx,
-    finalize_turn_materials_tx,
-    prepare_turn_materials,
+    complete_inventory_turn_tx,
 )
 from app.domains.learning.exposure import record_reference_exposure
 from app.domains.study import mock_interview
 from app.domains.study.chat import expire_generations, lease_deadline, teaching_action
 from app.domains.study.chat.capacity import admit_generation
-from app.domains.study.context_snapshot import excerpt, is_library_inventory, visible_question
+from app.domains.study.context_snapshot import (
+    current_skill_sources,
+    excerpt,
+    is_library_inventory,
+    topic_skills,
+    visible_question,
+)
 from app.domains.study.interview_workflow import normalize_workflow
 from app.models.project import Project
 from app.models.study_chat import StudyMessage, StudySession
@@ -48,68 +35,12 @@ from app.platform.i18n.core import message as localized_message
 from app.platform.i18n.core import request_language
 
 
-@dataclass(frozen=True)
-class AcceptedTurnPlan:
-    ws_id: int
-    ws_is_eval: bool
-    session_id: int
-    user_id: int
-    reply_id: int
-    attempt: int
-    accept_version: int
-    request_id: str
-    content: str
-    action: str
-    agent_role: str | None
-    agent_question_id: int | None
-    purpose: str | None
-    submitted_at: float
-    corr_id: str | None
-    trace_hdr: str | None
-    accept_language: str | None
-    language: str
-    is_owner_caller: bool
-    is_inventory_candidate: bool
-    admission: dict[str, Any] | None
-    base_sources: tuple[dict[str, Any], ...]
-    session_skill_ids: tuple[int, ...]
-    session_topic_empty: bool
-    active_wf: dict[str, Any] | None
-    workflow_binding: dict[str, Any] | None
-    prior_cs: dict[str, Any] | None
-    prior_texts: tuple[str, ...]
-    stage_question: str
-
-
-def is_writeback_fenced(
-    reply: StudyMessage | None,
-    *,
-    expected_attempt: int,
-    expected_version: int,
-    checked_at: datetime,
-) -> bool:
-    """Return True if reply was cancelled, superseded by a newer attempt/version, completed, or expired."""
-    if reply is None:
-        return True
-    coach = reply.coach if isinstance(reply.coach, dict) else {}
-    if reply.attempt != expected_attempt:
-        return True
-    if reply.status != "generating":
-        return True
-    if bool(coach.get("cancelled")):
-        return True
-    if int(coach.get("accept_version") or 0) != expected_version:
-        return True
-    if reply.expires_at is not None and reply.expires_at <= checked_at:
-        return True
-    return False
-
-
 async def accept_turn_short_tx(
     session: AsyncSession,
     ws: Any,
     session_id: int,
     body: Any,
+    tasks: BackgroundTasks,
     *,
     submitted_at: float,
     accept_language: str | None,
@@ -121,9 +52,10 @@ async def accept_turn_short_tx(
     check_project_fn: Callable[..., Awaitable[None]],
     check_exam_fn: Callable[..., Awaitable[None]],
     mark_help_fn: Callable[..., Awaitable[dict[str, Any] | None]],
+    generate_reply_fn: Callable[..., Awaitable[Any]],
     ticket_fn: Callable[[int, StudyMessage], dict[str, Any]],
-) -> tuple[dict[str, Any] | None, AcceptedTurnPlan | None]:
-    """Phase 1: validate, deduplicate, admit capacity, insert ticket, and COMMIT to release row locks."""
+) -> tuple[dict[str, Any] | None, InventoryTurnPlan | None]:
+    """Validate, dedupe, admit capacity, persist `(user, reply)`, schedule background reply, and commit."""
     await workspace_lock_fn(session, ws)
     row = await owned_fn(session, ws.id, session_id, lock=True)
     guard_voice_fn(row)
@@ -165,12 +97,8 @@ async def accept_turn_short_tx(
     from app.ai.harness.workflow import resolve_session_mode_on_send
 
     inferred_action = teaching_action(body.action, body.content)
-    prior_cs: dict[str, Any] | None = None
-    prior_texts: tuple[str, ...] = ()
-    stage_question = ""
+    pending_mock_prep: dict[str, Any] | None = None
     if workflow_binding and body.purpose == "mock_answer" and active_wf:
-        prior_cs = mock_interview.live_conditional_state(active_wf, all_messages)
-        prior_texts = tuple(mock_interview.stage_prior_substantive_answers(active_wf, all_messages))
         step_idx = int(active_wf["current"])
         stage_question = next(
             (
@@ -183,6 +111,15 @@ async def accept_turn_short_tx(
             ),
             "",
         )
+        pending_mock_prep = {
+            "step_idx": step_idx,
+            "step_label": active_wf["steps"][step_idx],
+            "completed_steps_count": len(active_wf.get("completed_steps", [])),
+            "prior_cs": mock_interview.live_conditional_state(active_wf, all_messages),
+            "prior_texts": list(mock_interview.stage_prior_substantive_answers(active_wf, all_messages)),
+            "stage_question": stage_question,
+            "is_owner_caller": principal.is_owner if isinstance(principal, AuthenticatedPrincipal) else True,
+        }
 
     listing = (
         workflow_binding is None
@@ -302,11 +239,15 @@ async def accept_turn_short_tx(
         base_sources.append(guide_source)
 
     session_topic_empty = not bool(row.context.get("topic"))
-    session_skill_ids = tuple(int(s) for s in (row.context.get("skill_ids") or ()) if s is not None)
+    session_skill_ids = [int(s) for s in (row.context.get("skill_ids") or ()) if s is not None]
+    if session_topic_empty and not session_skill_ids:
+        session_skill_ids = await topic_skills(session, body.content)
     if session_topic_empty:
         row.context = {**row.context, "topic": body.content, "skill_ids": list(session_skill_ids)}
         if row.title in {localized_message("session.new", "zh-CN"), localized_message("session.new", "en")}:
             row.title = body.content[:80]
+    skill_sources = await current_skill_sources(session, ws.id, session_skill_ids)
+    all_initial_sources = [*base_sources, *skill_sources]
 
     has_running_mock = bool(active_wf and active_wf.get("status") == "running")
     row.active_mode = resolve_session_mode_on_send(
@@ -361,6 +302,7 @@ async def accept_turn_short_tx(
         admission=admission,
         workflow_binding=workflow_binding,
         exam_review_binding=exam_review_binding,
+        pending_mock_prep=pending_mock_prep,
     )
 
     reply = StudyMessage(
@@ -368,7 +310,7 @@ async def accept_turn_short_tx(
         role="assistant",
         action=body.action,
         content="",
-        sources=base_sources,
+        sources=all_initial_sources,
         project_id=project_id,
         request_id=body.request_id,
         status="generating",
@@ -378,49 +320,51 @@ async def accept_turn_short_tx(
     session.add(reply)
     await session.flush()
 
-    plan = AcceptedTurnPlan(
-        ws_id=int(ws.id),
-        ws_is_eval=ws_is_eval,
-        session_id=int(row.id),
-        user_id=int(user.id),
-        reply_id=int(reply.id),
-        attempt=int(reply.attempt),
-        accept_version=accept_version,
-        request_id=body.request_id,
-        content=body.content,
-        action=body.action,
-        agent_role=body.agent_role,
-        agent_question_id=body.agent_question_id,
-        purpose=body.purpose,
-        submitted_at=submitted_at,
-        corr_id=corr_id or None,
-        trace_hdr=trace_hdr or None,
-        accept_language=accept_language,
-        language=language,
-        is_owner_caller=principal.is_owner if isinstance(principal, AuthenticatedPrincipal) else True,
-        is_inventory_candidate=is_inventory_candidate,
-        admission=admission,
-        base_sources=tuple(base_sources),
-        session_skill_ids=session_skill_ids,
-        session_topic_empty=session_topic_empty,
-        active_wf=dict(active_wf) if active_wf else None,
-        workflow_binding=dict(workflow_binding) if workflow_binding else None,
-        prior_cs=dict(prior_cs) if prior_cs else None,
-        prior_texts=prior_texts,
-        stage_question=stage_question,
-    )
-    # Commit Phase 1 immediately so ALL workspace & session row locks are released
-    # BEFORE slow external LLM calls or library material retrieval begin.
+    if is_inventory_candidate:
+        inv_plan = InventoryTurnPlan(
+            ws_id=int(ws.id),
+            ws_is_eval=ws_is_eval,
+            session_id=int(row.id),
+            user_id=int(user.id),
+            reply_id=int(reply.id),
+            attempt=int(reply.attempt),
+            request_id=body.request_id,
+            content=body.content,
+            submitted_at=submitted_at,
+            corr_id=corr_id or None,
+            trace_hdr=trace_hdr or None,
+            accept_language=accept_language,
+            language=language,
+            base_sources=tuple(all_initial_sources),
+        )
+        await session.commit()
+        return None, inv_plan
+
+    try:
+        tasks.add_task(
+            generate_reply_fn,
+            reply.id,
+            reply.attempt,
+            submitted_at=submitted_at,
+            accepted_at=time.monotonic(),
+            correlation_id=corr_id or None,
+            trace_id=trace_hdr or None,
+        )
+    except Exception:
+        await session.execute(
+            delete(StudyMessage).where(
+                StudyMessage.session_id == row.id,
+                StudyMessage.id.in_((user.id, reply.id)),
+            )
+        )
+        await session.commit()
+        raise
     await session.commit()
-    return None, plan
+    return ticket_fn(user.id, reply), None
 
 
 __all__ = [
-    "AcceptedTurnPlan",
-    "PreparedTurnMaterials",
+    "InventoryTurnPlan",
     "accept_turn_short_tx",
-    "fail_turn_on_prep_error_tx",
-    "finalize_turn_materials_tx",
-    "is_writeback_fenced",
-    "prepare_turn_materials",
+    "complete_inventory_turn_tx",
 ]

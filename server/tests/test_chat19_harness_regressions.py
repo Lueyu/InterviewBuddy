@@ -1753,14 +1753,12 @@ async def test_eval_m2_non_visual_dedup_repeat_cap_and_visual_retry_exhaustion()
     assert llm_choices_dedup == ["auto", "none"]
     assert "直接总结" in outcome_dedup.final_text
 
-    # 2. max_same_tool_calls_per_turn=3 cap triggers tool_repeat_cap_reached and forces synthesis
+    # 2. Distinct calls to search_knowledge are no longer artificially throttled by max_same_tool_calls_per_turn
     exec_calls.clear()
-    llm_choices_cap: list[str | None] = []
 
-    async def cap_caller(msgs, passed_tools, tool_choice, round_no):
-        llm_choices_cap.append(tool_choice)
-        if tool_choice == "none":
-            return LLMCallResult(ok=True, content="达到同名工具上限后直接输出结论。", finish_reason="stop")
+    async def multi_kb_caller(msgs, passed_tools, tool_choice, round_no):
+        if round_no >= 4:
+            return LLMCallResult(ok=True, content="多次不同检索完成后直接输出结论。", finish_reason="stop")
         return LLMCallResult(
             ok=True,
             content="",
@@ -1770,7 +1768,7 @@ async def test_eval_m2_non_visual_dedup_repeat_cap_and_visual_retry_exhaustion()
             ),
         )
 
-    outcome_cap = await run_bounded_react_loop(
+    outcome_multi = await run_bounded_react_loop(
         initial_result=LLMCallResult(
             ok=True,
             content="",
@@ -1779,17 +1777,15 @@ async def test_eval_m2_non_visual_dedup_repeat_cap_and_visual_retry_exhaustion()
         ),
         base_messages=[{"role": "system", "content": "sys"}, {"role": "user", "content": "kb"}],
         tools=tools,
-        llm_caller=cap_caller,
+        llm_caller=multi_kb_caller,
         session_factory=lambda: _DummyAsyncSessionCtx(),
         ctx=AgentToolContext(workspace_id=1, session_id=1, message_id=1),
-        budget=BoundedReActBudget(max_rounds=6, max_tool_calls=12, max_total_tokens=64_000, max_same_tool_calls_per_turn=3),
+        budget=BoundedReActBudget(max_rounds=6, max_tool_calls=12, max_total_tokens=64_000),
         tool_executor=fake_executor,
     )
-    assert len(exec_calls) == 3
-    assert outcome_cap.non_visual_tool_calls_executed == 3
-    assert outcome_cap.steps[-1].error_code == "tool_repeat_cap_reached"
-    assert outcome_cap.stop_reason == "tool_repeat_cap_reached"
-    assert llm_choices_cap[-1] == "none"
+    assert len(exec_calls) == 4
+    assert outcome_multi.non_visual_tool_calls_executed == 4
+    assert outcome_multi.stop_reason == "completed"
 
     # 3. max_visual_schema_retries=1 triggers visual_schema_retry_exhausted and forces synthesis
     vis_choices: list[str | None] = []
@@ -1904,24 +1900,20 @@ async def test_eval_m2_non_visual_dedup_repeat_cap_and_visual_retry_exhaustion()
 
 @pytest.mark.asyncio
 async def test_eval_m2_stream_reasoning_stall_limit_and_timeout_defaults(monkeypatch):
-    from app.ai.llm import stream as stream_mod
+    from app.ai.harness.loop import DEFAULT_STREAM_IDLE_TIMEOUT_SECONDS
 
-    settings = get_settings()
-    assert settings.study_attempt_timeout_seconds == 360
-    assert settings.study_first_content_timeout_seconds == 180
-    assert stream_mod._REASONING_STALL_TIMEOUT_SECONDS == 120.0
+    assert DEFAULT_STREAM_IDLE_TIMEOUT_SECONDS == 90.0
 
-    # When first_content_timeout >= stall constant, stall_limit must use max(...) rather than clamping to _REASONING_STALL_TIMEOUT_SECONDS
-    monkeypatch.setattr(stream_mod, "_REASONING_STALL_TIMEOUT_SECONDS", 0.04)
+    # Activity-based stream_idle_timeout resets on every reasoning/content delta so long active thinking never stalls out
     body_slow_reasoning = _DelayedReasoningBody(
         [
             (0.01, frame(role="assistant", reasoning_content="step 1")),
-            (0.10, frame(reasoning_content="step 2")),  # > 0.04s, < 0.30s
+            (0.10, frame(reasoning_content="step 2")),
             (0.02, frame("最终回复")),
             (0.0, frame(finish="stop") + DONE),
         ]
     )
-    s_ok = ChatCompletionStream(meta={}, started_at=time.monotonic(), first_content_timeout=0.30)
+    s_ok = ChatCompletionStream(meta={}, started_at=time.monotonic(), stream_idle_timeout=0.30)
     resp_ok = httpx.Response(200, headers={"content-type": "text/event-stream"}, stream=body_slow_reasoning)
     out = await s_ok.read(resp_ok)
     assert out["content"] == "最终回复"
