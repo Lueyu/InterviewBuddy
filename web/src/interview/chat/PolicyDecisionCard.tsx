@@ -4,6 +4,7 @@ import { api, normalizeError, type BackgroundTaskItem } from "../../api/client";
 import { useTaskCenter } from "../tasks/TaskCenterContext";
 import { findPresetById } from "../settings/modelPresets";
 import { inferLocalModelCapabilities, makeLocalModelId, saveLocalAsr, saveLocalLlm } from "../settings/localByokVault";
+import { isValidAsciiApiKey } from "../settings/cloudByokSync";
 import { useLocale } from "../../i18n";
 import { requireProjectReceipt, uploadProjectMaterial } from "../kit/safeMaterialUpload";
 import { studyPreview } from "./studyPreview";
@@ -329,14 +330,22 @@ export function PolicyDecisionCard({
         await api.put("/settings/gitcode", { token: cleaned });
         setStatusMsg(copy("GitCode Token 已加密保存。", "GitCode Token saved."));
       } else if (secretTarget === "asr_provider") {
+        if (!isValidAsciiApiKey(cleaned)) {
+          setErrorMsg(copy("API Key 包含无效字符，请粘贴完整原始密钥。", "API key contains invalid characters."));
+          return;
+        }
         saveLocalAsr({
           provider: asrProvider,
           base_url: baseUrl.trim() || "https://api.siliconflow.cn/v1/audio/transcriptions",
           model: model.trim() || "FunAudioLLM/SenseVoiceSmall",
           api_key: cleaned,
         });
-        setStatusMsg(copy("语音识别密钥已保存到本机浏览器（不写入云端）。", "ASR key saved locally in browser."));
+        setStatusMsg(copy("语音识别密钥已保存到本机浏览器（如云端尚未配置将自动同步）。", "ASR key saved locally (auto-syncs when cloud is unconfigured)."));
       } else {
+        if (!isValidAsciiApiKey(cleaned)) {
+          setErrorMsg(copy("API Key 包含无效字符，请粘贴完整原始密钥。", "API key contains invalid characters."));
+          return;
+        }
         const presetMeta = findPresetById(preset);
         const effUrl = baseUrl.trim() || presetMeta.baseUrl;
         const effModel = model.trim() || presetMeta.defaultModel || "deepseek-chat";
@@ -350,7 +359,7 @@ export function PolicyDecisionCard({
           api_key: cleaned,
           capabilities: inferLocalModelCapabilities(effModel),
         });
-        setStatusMsg(copy("模型密钥已保存到本机浏览器（不写入云端）。", "Model API key saved locally in browser."));
+        setStatusMsg(copy("模型密钥已保存到本机浏览器（如云端尚未配置将自动同步）。", "Model API key saved locally (auto-syncs when cloud is unconfigured)."));
       }
       setSecretValue("");
       if (typeof window !== "undefined" && typeof window.dispatchEvent === "function") {
