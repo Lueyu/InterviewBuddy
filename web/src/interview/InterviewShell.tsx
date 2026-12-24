@@ -738,6 +738,17 @@ function InterviewShellInner() {
             {!railCollapsed && <span>{label("新对话", "New conversation")}</span>}
           </Link>
 
+          <Link
+            className="ia-new"
+            to="/voice"
+            data-testid="rail-bedside-voice-link"
+            title={label("床头语音伴学", "Bedside voice companion")}
+            aria-label={label("床头语音伴学", "Bedside voice companion")}
+          >
+            <Icon name="audio" size={17} />
+            {!railCollapsed && <span>{label("床头语音", "Voice study")}</span>}
+          </Link>
+
           {renderNav("ia-nav", { collapsed: railCollapsed, tourId: "sidebar-nav" })}
 
           {railCollapsed && (
@@ -1081,6 +1092,15 @@ function InterviewShellInner() {
               </button>
             )}
             <div data-tour-id="topbar-tasks-account" className="cp-topbar-tour-group">
+              <Link
+                to="/voice"
+                className="cp-m-topbar-icon-btn"
+                data-testid="mobile-topbar-bedside-voice"
+                aria-label={label("床头语音伴学", "Bedside voice companion")}
+                title={label("床头语音伴学", "Bedside voice companion")}
+              >
+                <Icon name="audio" size={18} />
+              </Link>
               {isChat && (
                 <Link
                   to="/chat?new=1"
@@ -1197,6 +1217,16 @@ function InterviewShellInner() {
             <Link className="ia-new" to="/chat?new=1" onClick={() => setMobileDrawerOpen(false)}>
               <Icon name="plus" size={17} />
               <span>{label("新对话", "New conversation")}</span>
+            </Link>
+
+            <Link
+              className="ia-new"
+              to="/voice"
+              data-testid="drawer-bedside-voice-link"
+              onClick={() => setMobileDrawerOpen(false)}
+            >
+              <Icon name="audio" size={17} />
+              <span>{label("床头语音伴学", "Bedside voice")}</span>
             </Link>
 
             {renderNav("ia-nav ia-drawer-nav", {

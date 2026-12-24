@@ -79,6 +79,7 @@ from app.api.v1 import (
     tool_invocations,
     trajectories,
     twin,
+    voice_companion,
     voice_mock,
 )
 from app.config import get_settings
@@ -327,6 +328,7 @@ app.include_router(packs.router, prefix="/api/v1")
 app.include_router(captures.router, prefix="/api/v1")
 app.include_router(twin.router, prefix="/api/v1")
 app.include_router(dreaming.router, prefix="/api/v1")
+app.include_router(voice_companion.router, prefix="/api/v1")
 app.include_router(voice_mock.router, prefix="/api/v1")
 app.include_router(debrief.router, prefix="/api/v1")
 app.include_router(mcp_http.router)

@@ -6,6 +6,7 @@ import type { IconName } from "./kit/Icon";
  */
 export const ALLOWED_ROUTE_PREFIXES = [
   "/chat",
+  "/voice",
   "/exam",
   "/twin",
   "/library",
@@ -175,6 +176,9 @@ export function resolveRouteTitle(
   }
   if (pathname === "/onboarding" || pathname.startsWith("/onboarding/")) {
     return english ? "Setup Wizard" : "就绪向导";
+  }
+  if (pathname === "/voice" || pathname.startsWith("/voice/")) {
+    return english ? "Bedside Voice" : "床头语音伴学";
   }
   const idx = matchSidebarDestinationIndex(pathname);
   if (idx >= 0) {
