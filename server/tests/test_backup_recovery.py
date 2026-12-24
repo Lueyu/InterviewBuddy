@@ -28,11 +28,22 @@ async def owned_setting_rows(db_session):
     from sqlalchemy import delete, select
 
     from app.models import AppSetting
-    before = set(await db_session.scalars(select(AppSetting.key)))
-    yield
-    await db_session.rollback()
-    await db_session.execute(delete(AppSetting).where(AppSetting.key.not_in(before)))
-    await db_session.commit()
+    from app.platform.auth.secret_storage import credential_setting
+
+    existing_rows = (await db_session.scalars(select(AppSetting))).all()
+    before_non_cred = {row.key for row in existing_rows if not credential_setting(row.key)}
+    stashed_creds = [(row.key, row.value) for row in existing_rows if credential_setting(row.key)]
+    if stashed_creds:
+        await db_session.execute(delete(AppSetting).where(AppSetting.key.in_([k for k, _ in stashed_creds])))
+        await db_session.commit()
+    try:
+        yield
+    finally:
+        await db_session.rollback()
+        await db_session.execute(delete(AppSetting).where(AppSetting.key.not_in(before_non_cred)))
+        for key, value in stashed_creds:
+            db_session.add(AppSetting(key=key, value=value))
+        await db_session.commit()
 
 
 def command(args, env=None, ok=True):
