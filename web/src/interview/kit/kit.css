@@ -1227,6 +1227,17 @@
   color: var(--cp-text-secondary);
 }
 
+.interview-app .cp-dialog-error {
+  margin: 12px 0 0;
+  padding: 9px 12px;
+  border-radius: var(--cp-radius-sm, 8px);
+  border: 1px solid var(--cp-status-gap-border, rgba(168, 56, 43, 0.28));
+  background: var(--cp-status-gap-bg, #f7eae7);
+  color: var(--cp-status-gap-fg, #a8382b);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
 .interview-app .cp-dialog-actions {
   display: flex;
   flex-wrap: wrap;

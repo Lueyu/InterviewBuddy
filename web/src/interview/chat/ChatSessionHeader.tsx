@@ -22,6 +22,7 @@ type Props = {
   onIntake: () => void;
   onPodcast: () => void;
   onVoiceCompanion: () => void;
+  onDeleteSession?: () => void;
 };
 
 export function ChatSessionHeader({
@@ -41,6 +42,7 @@ export function ChatSessionHeader({
   onIntake,
   onPodcast,
   onVoiceCompanion,
+  onDeleteSession,
 }: Props) {
   if (studyOpen) {
     return (
@@ -103,6 +105,24 @@ export function ChatSessionHeader({
           >
             {!mobile && <Icon name="book" size={14} />}
             <span>{copy("精读", "Study")}</span>
+          </button>
+        )}
+        {onDeleteSession && (
+          <button
+            type="button"
+            className="ib-v5-skill-pill ia-session-delete-btn"
+            data-testid="header-delete-session-btn"
+            aria-label={copy("删除当前对话", "Delete current conversation")}
+            title={copy("删除当前对话", "Delete current conversation")}
+            onClick={onDeleteSession}
+          >
+            {mobile ? (
+              <span>
+                <Icon name="trash" size={14} />
+              </span>
+            ) : (
+              <Icon name="trash" size={14} />
+            )}
           </button>
         )}
       </div>

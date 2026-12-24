@@ -233,9 +233,13 @@ type ConfirmDialogProps = {
   title: string;
   description?: string;
   confirmLabel?: string;
+  busyLabel?: string;
   cancelLabel?: string;
   closeLabel?: string;
   danger?: boolean;
+  busy?: boolean;
+  error?: string | null;
+  returnFocusTo?: { current: { focus?: () => void } | null };
   onConfirm: () => void;
   onCancel: () => void;
 };
@@ -249,9 +253,13 @@ export function ConfirmDialog({
   title,
   description,
   confirmLabel = "确认",
+  busyLabel,
   cancelLabel = "取消",
   closeLabel = "关闭",
   danger = false,
+  busy = false,
+  error = null,
+  returnFocusTo,
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
@@ -262,6 +270,10 @@ export function ConfirmDialog({
   const backdropPointerDownRef = useRef(false);
   const onCancelRef = useRef(onCancel);
   onCancelRef.current = onCancel;
+  const busyRef = useRef(busy);
+  busyRef.current = busy;
+  const returnFocusToRef = useRef(returnFocusTo);
+  returnFocusToRef.current = returnFocusTo;
 
   useEffect(() => {
     if (!open) return;
@@ -286,7 +298,7 @@ export function ConfirmDialog({
 
     const handleKeyDown = (event: globalThis.KeyboardEvent) => {
       if (event.key === "Escape") {
-        if (event.defaultPrevented || event.isComposing) return;
+        if (event.defaultPrevented || event.isComposing || busyRef.current) return;
         event.preventDefault?.();
         onCancelRef.current();
         return;
@@ -294,7 +306,11 @@ export function ConfirmDialog({
 
       if (event.key === "Tab" && panel && typeof panel.querySelectorAll === "function") {
         const items = Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR));
-        if (items.length === 0) return;
+        if (items.length === 0) {
+          event.preventDefault?.();
+          panel.focus?.();
+          return;
+        }
         const first = items[0];
         const last = items[items.length - 1];
         const active = typeof document !== "undefined" ? document.activeElement : null;
@@ -329,7 +345,13 @@ export function ConfirmDialog({
       if (canListenWindow) {
         window.removeEventListener?.("keydown", handleKeyDown);
       }
-      prevFocused?.focus?.();
+      const prevEl = prevFocused as ({ focus?: () => void; isConnected?: boolean } | null);
+      const isBody = typeof document !== "undefined" && prevEl === (document.body as unknown);
+      if (prevEl && !isBody && prevEl.isConnected !== false) {
+        prevEl.focus?.();
+      } else {
+        returnFocusToRef.current?.current?.focus?.();
+      }
     };
   }, [open]);
 
@@ -344,7 +366,7 @@ export function ConfirmDialog({
         backdropPointerDownRef.current = event.target === event.currentTarget;
       }}
       onClick={(event) => {
-        const shouldClose = backdropPointerDownRef.current && event.target === event.currentTarget;
+        const shouldClose = !busy && backdropPointerDownRef.current && event.target === event.currentTarget;
         backdropPointerDownRef.current = false;
         if (shouldClose) {
           onCancel();
@@ -369,6 +391,7 @@ export function ConfirmDialog({
             type="button"
             className="cp-dialog-close"
             aria-label={closeLabel}
+            disabled={busy}
             onClick={onCancel}
           >
             <Icon name="close" size={16} />
@@ -381,12 +404,23 @@ export function ConfirmDialog({
           </p>
         ) : null}
 
+        {error ? (
+          <p role="alert" className="cp-dialog-error" data-testid="confirm-dialog-error">
+            {error}
+          </p>
+        ) : null}
+
         <div className="cp-dialog-actions">
-          <TactileButton variant="ghost" onClick={onCancel}>
+          <TactileButton variant="ghost" disabled={busy} onClick={onCancel}>
             {cancelLabel}
           </TactileButton>
-          <TactileButton variant={danger ? "danger" : "primary"} onClick={onConfirm}>
-            {confirmLabel}
+          <TactileButton
+            variant={danger ? "danger" : "primary"}
+            disabled={busy}
+            aria-busy={busy || undefined}
+            onClick={onConfirm}
+          >
+            {busy && busyLabel ? busyLabel : confirmLabel}
           </TactileButton>
         </div>
       </div>

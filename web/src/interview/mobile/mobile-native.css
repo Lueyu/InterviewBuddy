@@ -887,6 +887,38 @@
       font-size: var(--cp-control-label);
     }
 
+    & .ia-drawer-recent-row {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      min-width: 0;
+    }
+
+    & .ia-drawer-recent-row > a {
+      flex: 1 1 auto;
+      min-width: 0;
+    }
+
+    & .ia-drawer-recent-row .ia-drawer-recent-delete {
+      position: static;
+      transform: none;
+      opacity: 1;
+      pointer-events: auto;
+      flex: 0 0 var(--cp-touch, 44px);
+      width: var(--cp-touch, 44px);
+      height: var(--cp-touch, 44px);
+      min-width: var(--cp-touch, 44px);
+      min-height: var(--cp-touch, 44px);
+      border-radius: var(--cp-radius-md);
+      color: var(--cp-text-muted);
+    }
+
+    & .ia-drawer-recent-row .ia-drawer-recent-delete:active,
+    & .ia-drawer-recent-row .ia-drawer-recent-delete:focus-visible {
+      color: var(--cp-status-gap-fg, #a8382b);
+      background: var(--cp-status-gap-bg, #f7eae7);
+    }
+
     & a {
       padding: 8px 12px;
       border-radius: var(--cp-radius-md);
@@ -1211,6 +1243,23 @@
 
   .interview-app .ia-chat .ia-session-header .ib-v33-mob-hero-pills::-webkit-scrollbar {
     display: none;
+  }
+
+  .interview-app .ia-chat .ia-session-header .ib-v33-mob-hero-pills button.ia-session-delete-btn {
+    min-width: var(--cp-touch, 44px);
+    min-height: var(--cp-touch, 44px);
+  }
+
+  .interview-app .ia-chat .ia-session-header .ib-v33-mob-hero-pills button.ia-session-delete-btn > span {
+    padding: 6px 10px;
+    color: var(--cp-text-muted);
+  }
+
+  .interview-app .ia-chat .ia-session-header .ib-v33-mob-hero-pills button.ia-session-delete-btn:active > span,
+  .interview-app .ia-chat .ia-session-header .ib-v33-mob-hero-pills button.ia-session-delete-btn:focus-visible > span {
+    color: var(--cp-status-gap-fg, #a8382b);
+    border-color: var(--cp-status-gap-border, rgba(168, 56, 43, 0.32));
+    background: var(--cp-status-gap-bg, #f7eae7);
   }
 
   .interview-app .ia-chat .ia-session-header .ib-v33-mob-hero-pills button {

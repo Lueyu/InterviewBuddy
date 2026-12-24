@@ -357,8 +357,8 @@ test("desktop rail collapse toggles data-rail-collapsed, persists to localStorag
     assert.doesNotMatch(textContent(pack), /Alice/, "The pack name must not be pushed out by a second account name");
     assert.match(textContent(pack), /AI 工程/);
     assert.ok(
-      env1.requests.some((r) => r.path.endsWith("/study/sessions") && r.searchParams.get("limit") === "6"),
-      "Expected rail recent chats request with limit=6",
+      env1.requests.some((r) => r.path.endsWith("/study/sessions") && r.searchParams.get("limit") === "20"),
+      "Expected rail recent chats request with limit=20",
     );
 
     // Collapse rail
