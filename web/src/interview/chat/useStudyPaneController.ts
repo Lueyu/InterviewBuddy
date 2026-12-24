@@ -165,6 +165,7 @@ export function useStudyPaneController({
   const handleSelectStudyLesson = useCallback(
     (lesson: CurriculumLessonSummary) => {
       setPendingStudyQuote(null);
+      setLoadedStudyNote(null);
       if (lesson.last_study_session_id && lesson.last_study_session_id !== sessionId) {
         navigate(`/chat/${lesson.last_study_session_id}?study_note=${lesson.id}&tab=read`);
         return;
@@ -201,21 +202,13 @@ export function useStudyPaneController({
     [composerTextareaRef, isMobileViewport],
   );
 
-  const handleLoadedStudyNoteMeta = useCallback((detail: CurriculumNoteDetail) => {
+  const handleLoadedStudyNoteMeta = useCallback((detail: CurriculumNoteDetail | null) => {
     setLoadedStudyNote(detail);
   }, []);
 
   const handleStudyProgressChanged = useCallback(() => {
     window.dispatchEvent(new Event("interview-context-changed"));
   }, []);
-
-  const handleStartFreshStudySession = useCallback(() => {
-    const targetNoteId = loadedStudyNote?.id ?? studyNoteParamId;
-    const q = new URLSearchParams();
-    q.set("study_note", targetNoteId ? String(targetNoteId) : "open");
-    q.set("tab", studyTabParam);
-    navigate(`/chat?${q.toString()}`);
-  }, [loadedStudyNote?.id, navigate, studyNoteParamId, studyTabParam]);
 
   return {
     mobileStudyTab,
@@ -246,6 +239,5 @@ export function useStudyPaneController({
     handleAskFromStudyPane,
     handleLoadedStudyNoteMeta,
     handleStudyProgressChanged,
-    handleStartFreshStudySession,
   };
 }

@@ -8,13 +8,10 @@ from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import select
 
+from app.ai.llm.billing import BillingScope, BudgetPolicyError
 from app.api.deps import get_workspace, require_auth
 from app.db import get_session
 from app.domains.devices.service import authenticate_device_token, is_device_token
-from app.platform.i18n.core import message as localized_message
-from app.platform.i18n.core import request_language, using_language
-from app.models import Workspace
-from app.models.study_notes import StudyCard, StudyCardEvent, StudyNote, StudyNoteJob
 from app.domains.study import note_store as notebook
 from app.domains.study import notes as service
 from app.domains.study.curriculum import (
@@ -36,7 +33,11 @@ from app.domains.study.curriculum import (
     update_personal_notes,
 )
 from app.domains.study.note_store import EditIn
-from app.ai.llm.billing import BillingScope
+from app.models import Workspace
+from app.models.study_notes import StudyCard, StudyCardEvent, StudyNote, StudyNoteJob
+from app.platform.i18n.core import message as localized_message
+from app.platform.i18n.core import request_language, using_language
+from app.platform.security.outbound import OutboundPolicyError
 
 router = APIRouter(prefix="/study", tags=["study-notes"])
 
@@ -48,6 +49,11 @@ class Input(BaseModel):
 class JobIn(Input):
     focus_message_id: int | None = Field(default=None, gt=0)
     request_id: str = Field(min_length=1, max_length=100)
+    note_id: int | None = Field(default=None, gt=0)
+
+
+class SynthesizeNoteIn(Input):
+    focus_message_id: int | None = Field(default=None, gt=0)
     note_id: int | None = Field(default=None, gt=0)
 
 
@@ -88,6 +94,32 @@ def job_view(job):
 @router.post("/sessions/{session_id}/note-jobs", status_code=202)
 async def enqueue_note(session_id: int, body: JobIn, ws=Depends(get_workspace), db=Depends(get_session)):
     return job_view(await service.enqueue(db, ws.id, session_id, body.request_id, body.note_id, body.focus_message_id))
+
+
+@router.post("/sessions/{session_id}/synthesize-note")
+async def synthesize_note_from_chat(
+    session_id: int,
+    body: SynthesizeNoteIn = Body(default_factory=SynthesizeNoteIn),
+    ws: Workspace = Depends(get_workspace),
+    db=Depends(get_session),
+):
+    if getattr(ws, "is_demo", False) or getattr(ws, "slug", "") == "demo":
+        raise HTTPException(403, "演示工作区为只读模式，无法提炼学习笔记。")
+    try:
+        return await service.synthesize_session_note_draft(
+            db,
+            ws.id,
+            session_id,
+            focus_message_id=body.focus_message_id,
+            note_id=body.note_id,
+            language=request_language(),
+        )
+    except BudgetPolicyError as exc:
+        raise HTTPException(402, str(exc)) from exc
+    except OutboundPolicyError as exc:
+        raise HTTPException(403, str(exc)) from exc
+    except service.GenerationError as exc:
+        raise HTTPException(502, str(exc)) from exc
 
 
 @router.get("/sessions/{session_id}/note-jobs")

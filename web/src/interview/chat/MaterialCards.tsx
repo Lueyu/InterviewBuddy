@@ -347,11 +347,18 @@ export function SaveNote({
   return (
     <span className="ia-chat-note">
       {job?.status === "SUCCEEDED" ? (
-        <Link to={"/library/materials" + (job.note_id ? "?note=" + job.note_id : "")}>
+        <Link
+          className="ia-minimal-action-btn cp-note-saved-pill"
+          to={"/library/materials" + (job.note_id ? "?note=" + job.note_id : "")}
+        >
           {job.conflict ? t("interview.note.draft") : t("interview.note.view")}
         </Link>
       ) : (
-        <button disabled={busy || !!pending} onClick={() => void save()}
+        <button
+          type="button"
+          className="ia-minimal-action-btn"
+          disabled={busy || !!pending}
+          onClick={() => void save()}
           aria-label={pending || busy || job?.status === "FAILED" ? undefined : t("interview.note.save")}
         >
           {pending || busy
@@ -359,7 +366,7 @@ export function SaveNote({
             : job?.status === "FAILED"
               ? t("interview.note.retry")
               : <>
-                  <span className="ia-action-full">{t("interview.note.save")}</span>
+                  <span className="ia-action-full">{shortLabel}</span>
                   <span className="ia-action-short">{shortLabel}</span>
                 </>}
         </button>

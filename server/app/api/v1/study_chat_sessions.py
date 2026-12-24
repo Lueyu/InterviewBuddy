@@ -2,7 +2,7 @@
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import func, select, update
+from sqlalchemy import delete, func, select, update
 
 from app.ai.packs import require_pack_capability
 from app.api.deps import get_workspace_principal
@@ -339,9 +339,56 @@ async def create_interview_question(
     )
 
 
+_TRANSIENT_CHAT_CONTEXT_KEYS = (
+    "archived_summary",
+    "archived_message_count",
+    "messages_archived_at",
+    "grill_state",
+    "retake_attempts",
+    "study_mastery",
+    "interview_workflow",
+    "interview_import",
+    "case_workflow",
+    "project_subagent_state",
+)
+
+
+@router.delete("/{session_id}/messages")
+async def clear_session_messages(session_id: int, session: Db, ws: Owner):
+    if getattr(ws, "is_demo", False) or getattr(ws, "slug", "") == "demo":
+        raise HTTPException(403, "演示工作区为只读模式，无法清空对话。")
+    owned_fn = _parent_attr("owned", owned)
+    guard_voice_fn = _parent_attr("_guard_voice_session", _guard_voice_session)
+    expire_fn = _parent_attr("expire_generations", expire_generations)
+
+    row = await owned_fn(session, ws.id, session_id, lock=True)
+    guard_voice_fn(row)
+    await expire_fn(session, row.id)
+
+    has_generating = await session.scalar(
+        select(StudyMessage.id)
+        .where(StudyMessage.session_id == row.id, StudyMessage.status == "generating")
+        .limit(1)
+    )
+    if has_generating is not None:
+        raise HTTPException(409, "请先停止当前正在生成的回复，再清空对话。")
+
+    res = await session.execute(delete(StudyMessage).where(StudyMessage.session_id == row.id))
+    next_ctx = dict(row.context or {})
+    for key in _TRANSIENT_CHAT_CONTEXT_KEYS:
+        next_ctx.pop(key, None)
+    row.context = next_ctx
+    if row.active_mode in ("mock", "interview"):
+        row.active_mode = "free"
+    row.updated_at = datetime.now(timezone.utc)
+    await session.commit()
+    return {"session_id": row.id, "deleted_messages": int(res.rowcount or 0)}
+
+
 @router.delete("/{session_id}")
 async def archive(session_id: int, session: Db, ws: Owner):
     from app.domains.study.authorized_folder import delete_authorized_folder
+    from app.models.study_notes import StudyNote
 
     row = await _parent_attr("owned", owned)(session, ws.id, session_id, lock=True)
     row.hidden_at = datetime.now(timezone.utc)
@@ -356,6 +403,11 @@ async def archive(session_id: int, session: Db, ws: Owner):
         error="会话已移除",
         coach=_parent_attr("interrupted_coach", interrupted_coach)("cancelled"),
     ))
+    await session.execute(
+        update(StudyNote)
+        .where(StudyNote.workspace_id == ws.id, StudyNote.last_study_session_id == row.id)
+        .values(last_study_session_id=None)
+    )
     await session.commit()
     return {"id": row.id}
 
