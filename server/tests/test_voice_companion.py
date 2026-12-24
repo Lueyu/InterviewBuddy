@@ -508,7 +508,9 @@ async def test_voice_companion_finish_note_strict_llm_idempotency_and_zero_srs_m
 
     # Verify DB state: StudyNote & StudyNoteVersion created; ZERO StudyCard and ZERO MemoryItem created
     note_count = await db_session.scalar(select(func.count(StudyNote.id)).where(StudyNote.workspace_id == ws_id))
-    ver_count = await db_session.scalar(select(func.count(StudyNoteVersion.id)))
+    ver_count = await db_session.scalar(
+        select(func.count(StudyNoteVersion.id)).where(StudyNoteVersion.note_id == note_id)
+    )
     card_count = await db_session.scalar(select(func.count(StudyCard.id)).where(StudyCard.workspace_id == ws_id))
     mem_count = await db_session.scalar(select(func.count(MemoryItem.id)).where(MemoryItem.workspace_id == ws_id))
     assert note_count == 1
@@ -519,9 +521,14 @@ async def test_voice_companion_finish_note_strict_llm_idempotency_and_zero_srs_m
 
 @pytest.mark.asyncio
 async def test_voice_companion_demo_workspace_fail_closed(db_session, enrolled_default_owner):
-    demo_ws = Workspace(slug="demo", name="Demo WS", is_demo=True)
-    db_session.add(demo_ws)
-    await db_session.commit()
+    demo_ws = await db_session.scalar(select(Workspace).where(Workspace.slug == "demo"))
+    if demo_ws is None:
+        demo_ws = Workspace(slug="demo", name="Demo WS", is_demo=True)
+        db_session.add(demo_ws)
+        await db_session.commit()
+    else:
+        demo_ws.is_demo = True
+        await db_session.commit()
 
     transport = ASGITransport(app=app)
     headers = {"X-Workspace": "demo", "Authorization": f"Bearer {enrolled_default_owner}"}
