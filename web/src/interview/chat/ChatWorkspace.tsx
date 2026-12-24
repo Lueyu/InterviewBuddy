@@ -249,7 +249,6 @@ function Conversation({
   );
   const [voiceCallOpen, setVoiceCallOpen] = useState<boolean>(false);
   const [voiceMockDuration, setVoiceMockDuration] = useState<number>(30);
-  const [, setCoachFeedbackMuted] = useState<boolean>(false);
   const [audioMessageId, setAudioMessageId] = useState<number | null>(null);
   const [clearingStudyChat, setClearingStudyChat] = useState(false);
   const [synthesizingNote, setSynthesizingNote] = useState(false);
@@ -316,7 +315,6 @@ function Conversation({
     english,
     setError,
     put,
-    onHydrateCoachFeedbackMuted: setCoachFeedbackMuted,
   });
 
   const {

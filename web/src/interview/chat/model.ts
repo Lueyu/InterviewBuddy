@@ -597,13 +597,13 @@ export type MessageFeedbackNegativeReason =
   | "context_lost"
   | "ux_friction";
 
-export type MessageFeedbackPositiveReason =
+type MessageFeedbackPositiveReason =
   | "clear_explanation"
   | "accurate_review"
   | "great_visual"
   | "practical_script";
 
-export type MessageFeedbackReason =
+type MessageFeedbackReason =
   | MessageFeedbackNegativeReason
   | MessageFeedbackPositiveReason;
 

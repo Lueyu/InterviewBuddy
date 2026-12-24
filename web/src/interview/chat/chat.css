@@ -3220,10 +3220,6 @@
   border-color: var(--cp-status-partial-border);
 }
 
-.ia-msg-feedback-drawer.is-up {
-  border-color: var(--cp-status-pass-border);
-}
-
 .ia-msg-feedback-drawer-head {
   display: inline-flex;
   align-items: center;
@@ -6760,11 +6756,6 @@
   flex-wrap: wrap;
   gap: 8px;
   align-items: center;
-}
-
-.cp-manual-retake-wrap {
-  margin-top: 10px;
-  max-width: 100%;
 }
 
 /* Adaptive composer right-edge Voice Companion CTA (shown only on empty chat before first message) */
