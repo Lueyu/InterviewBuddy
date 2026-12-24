@@ -319,17 +319,30 @@ async def test_card_answer_is_recorded_separately_from_self_rating_and_evidence(
 
 def test_hallucinated_quotes_and_message_ids_are_dropped_without_crashing():
     snapshot = [{"id": 7, "session_id": 8, "role": "assistant", "text": "需要核实", "materials": []}]
-    # Unknown message_id is ignored (zero hallucinated refs or quotes persisted).
-    bad_id_out = service.NoteOutput(title="笔记", points=[service.NotePoint(kind="unresolved", text="待核实",
-                                    citations=[service.Citation(message_id=99, quote="需要核实")])])
-    body, sources = service.render_note(bad_id_out, snapshot)
-    assert "## 待核实" in body and "[消息 99]" not in body and sources == []
+    # Mixed note: valid grounded citation survives while unknown message_id / mismatched quote are dropped cleanly.
+    mixed = service.NoteOutput(title="笔记", points=[
+        service.NotePoint(kind="explanation", text="已证实结论",
+                          citations=[service.Citation(message_id=7, quote="需要核实")]),
+        service.NotePoint(kind="unresolved", text="待核实",
+                          citations=[
+                              service.Citation(message_id=99, quote="需要核实"),
+                              service.Citation(message_id=7, quote="已核实"),
+                          ]),
+    ])
+    body, sources = service.render_note(mixed, snapshot)
+    assert "## 核心解释" in body and "## 待核实" in body and "[消息 99]" not in body
+    assert len(sources) == 1 and sources[0]["quote"] == "需要核实"
 
-    # Paraphrased / mismatched quote drops the unverified quote instead of failing the whole note job.
-    bad_quote_out = service.NoteOutput(title="笔记", points=[service.NotePoint(kind="unresolved", text="待核实",
-                                       citations=[service.Citation(message_id=7, quote="已核实")])])
-    body2, sources2 = service.render_note(bad_quote_out, snapshot)
-    assert "## 待核实" in body2 and "[消息 7]" in body2 and sources2 == []
+    # Purely fabricated notes (0 verified citations anywhere) still fail closed for D9 anti-hallucination gate.
+    for fake in (
+        service.Citation(message_id=99, quote="需要核实"),
+        service.Citation(message_id=7, quote="已核实"),
+    ):
+        fabricated = service.NoteOutput(title="笔记", points=[
+            service.NotePoint(kind="unresolved", text="待核实", citations=[fake]),
+        ])
+        with pytest.raises(service.GenerationError):
+            service.render_note(fabricated, snapshot)
 
 
 def test_quote_matching_tolerates_markdown_punctuation_and_blocks():
@@ -352,11 +365,11 @@ def test_quote_matching_tolerates_markdown_punctuation_and_blocks():
         body, sources = service.render_note(output, snapshot)
         assert sources and sources[0]["quote"] == quote
         assert "## 核心解释" in body
-    # 内容与顺序确实不存在于原文的引文，仅剔除该条不可信 quote，不炸毁整份笔记。
+    # 整份笔记无任何合法引文且顺序/内容不存在于原文时，仍按 D9 防幻觉契约 fail-closed。
     output = service.NoteOutput(title="笔记", points=[service.NotePoint(kind="explanation", text="结论",
                                  citations=[service.Citation(message_id=7, quote="结尾。第一行")])])
-    body, sources = service.render_note(output, snapshot)
-    assert "## 核心解释" in body and sources == []
+    with pytest.raises(service.GenerationError):
+        service.render_note(output, snapshot)
 
 @pytest.mark.asyncio
 async def test_overlapping_card_requests_generate_once(db_session, test_workspace, monkeypatch):

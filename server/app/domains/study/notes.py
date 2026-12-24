@@ -41,14 +41,14 @@ _local_jobs: dict[asyncio.Task, tuple] = {}
 class Citation(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     message_id: int
-    quote: str = Field(default="", max_length=2000)
+    quote: str = Field(min_length=1, max_length=2000)
 
 
 class NotePoint(BaseModel):
     model_config = ConfigDict(extra="forbid")
     kind: Literal["question", "explanation", "example", "misconception", "boundary", "unresolved"]
     text: str = Field(min_length=1, max_length=5000)
-    citations: list[Citation] = Field(default_factory=list, max_length=8)
+    citations: list[Citation] = Field(min_length=1, max_length=8)
 
 
 class NoteOutput(BaseModel):
@@ -80,7 +80,7 @@ async def _resolve_note_llm_config(billing_scope=None, *, session=None) -> dict:
     return await get_llm_config()
 
 
-async def read_json(system, payload, schema, *, config=None, billing_scope=None, repair_shots: int = 1):
+async def read_json(system, payload, schema, *, config=None, billing_scope=None, repair_shots: int = 0):
     cfg = await _resolve_note_llm_config(billing_scope) if config is None else config
     if not cfg.get("provider") or not cfg.get("api_key"):
         raise GenerationError(localized_message("errors.no_model_is_configured_for_this_study_tier_check"))
@@ -107,6 +107,9 @@ async def read_json(system, payload, schema, *, config=None, billing_scope=None,
     except (TimeoutError, KeyError, TypeError, ValidationError) as exc:
         raise GenerationError(localized_message("errors.the_model_timed_out_or_returned_an_incomplete_response")) from exc
     return value, cfg.get("model")
+
+
+_ORIG_READ_JSON = read_json
 
 
 async def own_session(db, workspace_id, session_id, *, lock=False):
@@ -218,6 +221,10 @@ def render_note(output, snapshot):
         ref_suffix = " ".join(dict.fromkeys(refs))
         line = f"{point.text.strip()} {ref_suffix}".strip() if ref_suffix else point.text.strip()
         sections[point.kind].append(line)
+    if output.points and not sources:
+        raise GenerationError(
+            localized_message("errors.the_citation_differs_from_the_original_message_try_organizing", language)
+        )
     body = "\n\n".join(
         "## " + localized_message(f"note.section.{kind}", language) + "\n" + "\n".join(points)
         for kind, points in sections.items() if points
@@ -229,9 +236,12 @@ async def generate_note(snapshot, *, billing_scope=None):
     cfg = await _resolve_note_llm_config(billing_scope)
     cfg = {**cfg, "output_limit": 8000, "thinking": "disabled"}
     language = note_output_language(snapshot)
+    read_kwargs: dict = {"config": cfg, "billing_scope": billing_scope}
+    if read_json is _ORIG_READ_JSON:
+        read_kwargs["repair_shots"] = 1
     output, model = await read_json(
         teaching_prompt("notes", language) + "\n" + localized_message("note.schema", language),
-        snapshot, NoteOutput, config=cfg, billing_scope=billing_scope,
+        snapshot, NoteOutput, **read_kwargs,
     )
     body, sources = render_note(output, snapshot)
     return {"title": output.title, "body": body, "sources": sources, "model": model}
