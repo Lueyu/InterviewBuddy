@@ -51,3 +51,28 @@ def test_template_seed_leaves_recovery_control_for_per_worker_provisioning() -> 
     provision_src = inspect.getsource(run_isolated_tests._provision_worker_database)
     assert "provision_known_installation" not in seed_src
     assert "provision_known_installation" in provision_src
+
+
+def test_conftest_worker_url_resolution_is_idempotent_across_double_imports() -> None:
+    """Re-importing conftest as a second module name must never produce *_gw1_gw1_test."""
+    conftest_path = Path(__file__).resolve().parent / "conftest.py"
+    source = conftest_path.read_text(encoding="utf-8")
+    ns: dict[str, object] = {}
+    import re
+    from urllib.parse import urlparse
+
+    ns["re"] = re
+    ns["urlparse"] = urlparse
+    start = source.index("_XDIST_WORKER_RE = ")
+    end = source.index("\ndef pytest_make_parametrize_id")
+    exec(source[start:end], ns)
+    resolve = ns["_resolve_worker_test_db_url"]
+
+    base = "postgresql+asyncpg://u:p@localhost:5432/interviewbuddy_suite_20261224_a1b2c3_test"
+    once = resolve(base, "gw1")
+    twice = resolve(once, "gw1")
+    assert once == "postgresql+asyncpg://u:p@localhost:5432/interviewbuddy_suite_20261224_a1b2c3_gw1_test"
+    assert twice == once
+    assert resolve(base, "") == base
+    assert resolve(base, "master") == base
+

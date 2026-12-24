@@ -30,7 +30,10 @@ def _resolve_worker_test_db_url(raw_url: str, worker_id: str) -> str:
         return raw_url
     if not _XDIST_WORKER_RE.match(worker_id):
         raise RuntimeError(f"Unsupported pytest-xdist worker id: {worker_id!r}")
-    worker_path = f"{parsed.path[:-5]}_{worker_id}_test"
+    worker_suffix = f"_{worker_id}_test"
+    if parsed.path.endswith(worker_suffix):
+        return raw_url
+    worker_path = f"{parsed.path[:-5]}{worker_suffix}"
     return parsed._replace(path=worker_path).geturl()
 
 
@@ -55,7 +58,10 @@ TEST_DATABASE_URL = _resolve_worker_test_db_url(_RAW_TEST_DATABASE_URL, _XDIST_W
 os.environ["DATABASE_URL"] = TEST_DATABASE_URL
 os.environ["INTERVIEWBUDDY_TEST_DATABASE_URL"] = TEST_DATABASE_URL
 os.environ["CAREERPILOT_TEST_DATABASE_URL"] = TEST_DATABASE_URL
-os.environ["API_TOKEN"] = secrets.token_urlsafe(32)
+# Guard against double-import (`tests.conftest` + `import conftest`) rotating API_TOKEN mid-worker.
+if os.environ.get("_IB_TEST_CONFTEST_PID") != str(os.getpid()):
+    os.environ["_IB_TEST_CONFTEST_PID"] = str(os.getpid())
+    os.environ["API_TOKEN"] = secrets.token_urlsafe(32)
 os.environ["LLM_PROVIDER"] = ""
 os.environ["LLM_API_KEY"] = ""
 os.environ["STUDY_STRONG_API_KEY"] = ""

@@ -675,7 +675,9 @@ async def test_custom_authored_pack_hydrates_on_turn_load_and_http_gates_enforce
 
     # Real Web cookie session approves pack creation cleanly
     raw_sess_tok = "web_cookie_e2e_test_token_wave4_safe_12345"
-    cred = await db_session.scalar(select(LocalCredential).limit(1))
+    cred = await db_session.scalar(
+        select(LocalCredential).where(LocalCredential.revoked_at.is_(None)).order_by(LocalCredential.id.desc()).limit(1)
+    )
     assert cred is not None
     sess_row = AuthSession(
         token_hash=auth_digest("session", raw_sess_tok),
