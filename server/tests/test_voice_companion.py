@@ -138,6 +138,49 @@ async def test_voice_companion_session_bootstrap_and_resume(db_session, enrolled
         assert r3.status_code == 200
         assert r3.json()["session_id"] != d1["session_id"]
 
+        # Valid project_id creates a project-scoped session (does not resume unscoped session)
+        r4 = await client.post(
+            "/api/v1/voice-companion/sessions",
+            headers=headers,
+            json={"resume_latest": True, "project_id": _proj.id},
+        )
+        assert r4.status_code == 200
+        d4 = r4.json()
+        assert d4["resumed"] is False
+        assert d4["session_id"] != r3.json()["session_id"]
+
+        # Resuming with same project_id hits that scoped session
+        r5 = await client.post(
+            "/api/v1/voice-companion/sessions",
+            headers=headers,
+            json={"resume_latest": True, "project_id": _proj.id},
+        )
+        assert r5.status_code == 200
+        assert r5.json()["resumed"] is True
+        assert r5.json()["session_id"] == d4["session_id"]
+
+        # Invalid or foreign project_id fails closed with 404
+        other_ws = Workspace(slug="vc-other-ws", name="Other WS")
+        db_session.add(other_ws)
+        await db_session.flush()
+        foreign_proj = Project(workspace_id=other_ws.id, name="ForeignProj", status="SUCCESS")
+        archived_proj = Project(
+            workspace_id=ws.id,
+            name="ArchivedProj",
+            status="SUCCESS",
+            archived_at=datetime.now(timezone.utc),
+        )
+        db_session.add_all([foreign_proj, archived_proj])
+        await db_session.commit()
+
+        for bad_pid in (999999, foreign_proj.id, archived_proj.id):
+            r_bad = await client.post(
+                "/api/v1/voice-companion/sessions",
+                headers=headers,
+                json={"project_id": bad_pid},
+            )
+            assert r_bad.status_code == 404, f"Expected 404 for project_id={bad_pid}, got {r_bad.status_code}"
+
 
 @pytest.mark.asyncio
 async def test_voice_companion_turn_grounds_projects_jd_and_interruption_progress(db_session):
@@ -403,13 +446,58 @@ async def test_voice_companion_finish_note_strict_llm_idempotency_and_zero_srs_m
         )
         assert r_conflict.status_code == 409
 
+    # Verify compact receipt persistence (no duplicated Markdown body inside StudySession.context)
+    db_session.expire_all()
+    saved_sess = await db_session.get(StudySession, sess.id)
+    assert saved_sess is not None
+    stored_receipt = (saved_sess.context or {}).get("voice_note_receipts", {}).get("note-req-1")
+    assert isinstance(stored_receipt, dict)
+    assert stored_receipt["version_id"] == data["version_id"]
+    assert "body" not in stored_receipt and "payload" not in stored_receipt
+
+    # Verify Phase 3 conflict protection when user manually edits the note between requests
+    saved_note = await db_session.get(StudyNote, data["note_id"])
+    assert saved_note is not None
+    user_ver = StudyNoteVersion(
+        note_id=saved_note.id,
+        base_version_id=saved_note.current_version_id,
+        author="USER",
+        title="用户手工改过的标题",
+        body="用户手工批注内容",
+        sources=[],
+        session_ids=[sess.id],
+        coverage=[],
+        conflict=False,
+    )
+    db_session.add(user_ver)
+    await db_session.flush()
+    saved_note.current_version_id = user_ver.id
+    saved_note.title = user_ver.title
+    await db_session.commit()
+
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        r_second = await client.post(
+            f"/api/v1/voice-companion/sessions/{sess.id}/finish-note",
+            headers=headers,
+            json={"request_id": "note-req-2", "note_id": saved_note.id, "end_session": True},
+        )
+        assert r_second.status_code == 200, r_second.text
+        d2 = r_second.json()
+        assert d2["conflict"] is True
+
+    # Manual USER version must remain the note's current_version_id (not overwritten)
+    db_session.expire_all()
+    refreshed_note = await db_session.get(StudyNote, saved_note.id)
+    assert refreshed_note is not None
+    assert refreshed_note.current_version_id == user_ver.id
+
     # Verify DB state: StudyNote & StudyNoteVersion created; ZERO StudyCard and ZERO MemoryItem created
     note_count = await db_session.scalar(select(func.count(StudyNote.id)).where(StudyNote.workspace_id == ws.id))
     ver_count = await db_session.scalar(select(func.count(StudyNoteVersion.id)))
     card_count = await db_session.scalar(select(func.count(StudyCard.id)).where(StudyCard.workspace_id == ws.id))
     mem_count = await db_session.scalar(select(func.count(MemoryItem.id)).where(MemoryItem.workspace_id == ws.id))
     assert note_count == 1
-    assert ver_count == 1
+    assert ver_count == 3
     assert card_count == 0
     assert mem_count == 0
 

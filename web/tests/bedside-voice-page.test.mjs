@@ -276,3 +276,115 @@ test("BedsideVoicePage boots grounded context, streams spoken reply via text fal
 
   await act(async () => view.unmount());
 });
+
+test("BedsideVoicePage preserves interrupted_message_id on post-stream barge-in and interrupts before sending text fallback", async (t) => {
+  setupBedsideEnv(t);
+  const posted = [];
+  let audioFinishTrigger = null;
+
+  globalThis.Audio = class HoldAudio {
+    src = "";
+    playbackRate = 1;
+    paused = true;
+    onended = null;
+    onerror = null;
+    removeAttribute(attr) {
+      if (attr === "src") this.src = "";
+    }
+    load() {}
+    async play() {
+      this.paused = false;
+      if (this.src.startsWith("data:audio/wav")) return;
+      audioFinishTrigger = () => this.onended?.();
+    }
+    pause() {
+      this.paused = true;
+    }
+  };
+
+  let msgSeq = 0;
+  t.mock.method(api, "post", async (path, body) => {
+    posted.push({ path, body });
+    if (path === "/voice-companion/sessions") {
+      return {
+        ok: true,
+        session_id: 99,
+        resumed: false,
+        title: "床头语音伴学",
+        status: "active",
+        channel: "voice_companion",
+        grounding: { project_names: ["InterviewBuddy"], project_cards_count: 1, active_jd_title: null },
+        audio: { asr_configured: true, tts_configured: true, asr_provider: "siliconflow", asr_model: "", tts_provider: "siliconflow", tts_model: "" },
+      };
+    }
+    if (path === "/study/sessions/99/messages") {
+      msgSeq += 1;
+      return {
+        user_message_id: 200 + msgSeq * 2,
+        assistant_message_id: 201 + msgSeq * 2,
+        status: "generating",
+        attempt: 1,
+      };
+    }
+    return { ok: true };
+  });
+
+  t.mock.method(api, "get", async (path) => {
+    if (path === "/audio/capabilities") return { tts_configured: true, asr_configured: true };
+    return {};
+  });
+
+  globalThis.fetch = async (url) => {
+    const s = String(url);
+    if (s.includes("/messages/203/stream")) {
+      // SSE completes quickly while TTS audio is still playing
+      const sse = `data: ${JSON.stringify({ id: 203, status: "completed", stage: "completed", content: "第一句先讲锁粒度。第二句讲写回围栏。", attempt: 1 })}\n\n`;
+      return new Response(sse, { status: 200, headers: { "content-type": "text/event-stream" } });
+    }
+    if (s.includes("/messages/205/stream")) {
+      const sse = `data: ${JSON.stringify({ id: 205, status: "completed", stage: "completed", content: "好的，顺着锁粒度继续拆解。", attempt: 1 })}\n\n`;
+      return new Response(sse, { status: 200, headers: { "content-type": "text/event-stream" } });
+    }
+    if (s.includes("/audio/speech")) {
+      return new Response(new Uint8Array([1, 2, 3]), { status: 200, headers: { "content-type": "audio/mpeg" } });
+    }
+    return new Response("{}", { status: 200, headers: { "content-type": "application/json" } });
+  };
+
+  let view;
+  await act(async () => {
+    view = renderBedside("personal");
+    await new Promise((r) => setTimeout(r, 30));
+  });
+
+  // Turn 1 via text fallback
+  const textBtn = view.root.findByProps({ "data-testid": "bedside-text-toggle-btn" });
+  await act(async () => textBtn.props.onClick());
+  const input1 = view.root.findByProps({ "data-testid": "bedside-text-input" });
+  await act(async () => input1.props.onChange({ target: { value: "聊聊锁粒度" } }));
+  await act(async () => {
+    view.root.findByProps({ "data-testid": "bedside-text-sheet" }).props.onSubmit({ preventDefault() {} });
+    await new Promise((r) => setTimeout(r, 50));
+  });
+
+  // SSE completed already, but audio is STILL speaking (HoldAudio didn't end)
+  const rootEl = view.root.findByProps({ "data-testid": "bedside-voice-page" });
+  assert.equal(rootEl.props["data-phase"], "speaking");
+  assert.ok(typeof audioFinishTrigger === "function");
+
+  // Turn 2 via text fallback WHILE speaking -> must carry interrupted_message_id === 203 and spoken_up_to!
+  await act(async () => textBtn.props.onClick());
+  const input2 = view.root.findByProps({ "data-testid": "bedside-text-input" });
+  await act(async () => input2.props.onChange({ target: { value: "等等，锁粒度这里再细讲下" } }));
+  await act(async () => {
+    view.root.findByProps({ "data-testid": "bedside-text-sheet" }).props.onSubmit({ preventDefault() {} });
+    await new Promise((r) => setTimeout(r, 50));
+  });
+
+  const msgPosts = posted.filter((p) => p.path === "/study/sessions/99/messages");
+  assert.equal(msgPosts.length, 2);
+  assert.equal(msgPosts[1].body.voice_context.interrupted_message_id, 203);
+  assert.ok(msgPosts[1].body.voice_context.spoken_up_to.includes("第一句先讲锁粒度"));
+
+  await act(async () => view.unmount());
+});

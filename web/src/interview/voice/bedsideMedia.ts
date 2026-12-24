@@ -117,6 +117,7 @@ export class ScreenWakeLockController {
   }
 
   private async acquireNow(): Promise<boolean> {
+    if (this.isActive()) return true;
     if (!this.isSupported()) return false;
     try {
       const nav = navigator as unknown as {

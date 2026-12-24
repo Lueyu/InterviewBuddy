@@ -108,6 +108,8 @@ export function useBedsideVoiceSession({
 
   const activeAbortRef = useRef<AbortController | null>(null);
   const activeAssistantRef = useRef<{ id: number; attempt: number } | null>(null);
+  const speakingAssistantIdRef = useRef<number | null>(null);
+  const pendingInterruptRequestRef = useRef<Promise<void> | null>(null);
   const pendingInterruptRef = useRef<PendingInterruptContext | null>(null);
   const thinkingCueTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const finishRequestIdRef = useRef<string | null>(null);
@@ -143,6 +145,7 @@ export function useBedsideVoiceSession({
         setLiveReplyText("");
         setStageText("");
         setTurnCount(0);
+        speakingAssistantIdRef.current = null;
         pendingInterruptRef.current = null;
         setPhase("ready");
         return res;
@@ -206,25 +209,36 @@ export function useBedsideVoiceSession({
   // Sync TTS completion back to ready when streaming already finished
   useEffect(() => {
     if (phase === "speaking" && !tts.state.active && !activeAbortRef.current) {
+      speakingAssistantIdRef.current = null;
       setPhase("ready");
       setStageText("");
     } else if (phase === "paused" && !tts.state.active && !tts.state.paused) {
+      speakingAssistantIdRef.current = null;
       setPhase("ready");
       setStageText("");
     }
   }, [phase, tts.state.active, tts.state.paused]);
 
-  const interruptServerGeneration = useCallback(() => {
+  const interruptServerGeneration = useCallback((): Promise<void> => {
     const sid = sessionIdRef.current;
     const active = activeAssistantRef.current;
-    if (!sid || !active) return;
+    if (!sid || !active) return pendingInterruptRequestRef.current ?? Promise.resolve();
     activeAssistantRef.current = null;
-    void api
-      .post(
-        `/study/sessions/${sid}/messages/${active.id}/interrupt?expected_attempt=${active.attempt}`,
-        {},
-      )
-      .catch(() => {});
+    const req = Promise.race([
+      api
+        .post(
+          `/study/sessions/${sid}/messages/${active.id}/interrupt?expected_attempt=${active.attempt}`,
+          {},
+        )
+        .catch(() => {}),
+      new Promise<void>((resolve) => setTimeout(resolve, 1500)),
+    ]).finally(() => {
+      if (pendingInterruptRequestRef.current === req) {
+        pendingInterruptRequestRef.current = null;
+      }
+    });
+    pendingInterruptRequestRef.current = req;
+    return req;
   }, []);
 
   const sendSpokenTurn = useCallback(
@@ -273,6 +287,8 @@ export function useBedsideVoiceSession({
       }, 2500);
 
       try {
+        await interruptServerGeneration();
+        if (ctrl.signal.aborted || !mountedRef.current) return;
         const ticket = await api.post<{
           user_message_id: number;
           assistant_message_id: number;
@@ -304,6 +320,7 @@ export function useBedsideVoiceSession({
           id: ticket.assistant_message_id,
           attempt: ticket.attempt || 1,
         };
+        speakingAssistantIdRef.current = ticket.assistant_message_id;
         setTurnCount((n) => n + 1);
         ttsRef.current.bargeInStop();
 
@@ -338,11 +355,13 @@ export function useBedsideVoiceSession({
               }
             } else if (event.status === "failed") {
               activeAssistantRef.current = null;
+              speakingAssistantIdRef.current = null;
               streamFailed =
                 event.error ||
                 (english ? "Reply generation failed." : "回复生成失败，请重试。");
             } else if (event.status === "interrupted") {
               activeAssistantRef.current = null;
+              speakingAssistantIdRef.current = null;
             }
           },
         );
@@ -352,24 +371,28 @@ export function useBedsideVoiceSession({
         if (ctrl.signal.aborted || !mountedRef.current) return;
 
         if (streamFailed) {
+          speakingAssistantIdRef.current = null;
           setErrorMsg(streamFailed);
           setPhase("ready");
           return;
         }
         if (latestContent) {
           ttsRef.current.feedSnapshot(latestContent, { final: true });
-          if (ttsRef.current.state.active) {
+          if (ttsRef.current.getState().active) {
             setPhase("speaking");
           } else {
+            speakingAssistantIdRef.current = null;
             setPhase("ready");
           }
         } else {
+          speakingAssistantIdRef.current = null;
           setPhase("ready");
         }
       } catch (err) {
         clearThinkingCueTimer();
         if (activeAbortRef.current === ctrl) activeAbortRef.current = null;
         if (ctrl.signal.aborted || !mountedRef.current) return;
+        speakingAssistantIdRef.current = null;
         const msg =
           err instanceof Error && err.message
             ? err.message
@@ -380,7 +403,39 @@ export function useBedsideVoiceSession({
         setPhase("ready");
       }
     },
-    [bootstrapSession, clearThinkingCueTimer, english],
+    [bootstrapSession, clearThinkingCueTimer, english, interruptServerGeneration],
+  );
+
+  const sendTextTurn = useCallback(
+    async (text: string) => {
+      const clean = text.trim();
+      if (!clean || isDemo) return;
+      ttsRef.current.unlockAudio();
+      clearThinkingCueTimer();
+      recorderRef.current?.cancel();
+      const cur = phaseRef.current;
+      if (cur === "speaking" || cur === "paused") {
+        const progress = ttsRef.current.bargeInStop();
+        const interruptedMid = speakingAssistantIdRef.current ?? activeAssistantRef.current?.id;
+        speakingAssistantIdRef.current = null;
+        if (progress.spokenUpTo) {
+          pendingInterruptRef.current = {
+            interrupted_message_id: interruptedMid,
+            spoken_up_to: progress.spokenUpTo,
+            spoken_sentence_index: Math.max(0, progress.activeIndex),
+            total_sentences: Math.max(1, progress.totalCount),
+          };
+        }
+      } else {
+        ttsRef.current.bargeInStop();
+        speakingAssistantIdRef.current = null;
+      }
+      activeAbortRef.current?.abort();
+      activeAbortRef.current = null;
+      await interruptServerGeneration();
+      await sendSpokenTurn(clean);
+    },
+    [clearThinkingCueTimer, interruptServerGeneration, isDemo, sendSpokenTurn],
   );
 
   const startListening = useCallback(async () => {
@@ -423,7 +478,7 @@ export function useBedsideVoiceSession({
         hardMaxSeconds: BEDSIDE_RECORD_MAX_SECONDS,
       },
     );
-    if (!started && mountedRef.current) {
+    if (!started && mountedRef.current && phaseRef.current === "listening") {
       setPhase("ready");
     }
   }, [english, isDemo, sendSpokenTurn]);
@@ -455,7 +510,8 @@ export function useBedsideVoiceSession({
       clearThinkingCueTimer();
       activeAbortRef.current?.abort();
       activeAbortRef.current = null;
-      interruptServerGeneration();
+      speakingAssistantIdRef.current = null;
+      void interruptServerGeneration();
       playBedsideCue("interrupt");
       setStageText("");
       setPhase("ready");
@@ -467,8 +523,9 @@ export function useBedsideVoiceSession({
       clearThinkingCueTimer();
       activeAbortRef.current?.abort();
       activeAbortRef.current = null;
-      const interruptedMid = activeAssistantRef.current?.id;
-      interruptServerGeneration();
+      const interruptedMid = speakingAssistantIdRef.current ?? activeAssistantRef.current?.id;
+      speakingAssistantIdRef.current = null;
+      void interruptServerGeneration();
       if (progress.spokenUpTo) {
         pendingInterruptRef.current = {
           interrupted_message_id: interruptedMid,
@@ -506,7 +563,8 @@ export function useBedsideVoiceSession({
     activeAbortRef.current = null;
     recorderRef.current?.cancel();
     ttsRef.current.bargeInStop();
-    interruptServerGeneration();
+    speakingAssistantIdRef.current = null;
+    await interruptServerGeneration();
 
     setPhase("finishing");
     setErrorMsg(null);
@@ -546,7 +604,8 @@ export function useBedsideVoiceSession({
     activeAbortRef.current = null;
     recorderRef.current?.cancel();
     ttsRef.current.bargeInStop();
-    interruptServerGeneration();
+    speakingAssistantIdRef.current = null;
+    void interruptServerGeneration();
     void bootstrapSession({ resumeLatest: false });
   }, [bootstrapSession, clearThinkingCueTimer, interruptServerGeneration]);
 
@@ -565,7 +624,7 @@ export function useBedsideVoiceSession({
     noteResult,
     ttsState: tts.state,
     handleStageTap,
-    sendTextTurn: sendSpokenTurn,
+    sendTextTurn,
     togglePause,
     replayPrevious,
     finishAndGenerateNote,

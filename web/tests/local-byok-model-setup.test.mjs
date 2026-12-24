@@ -441,3 +441,51 @@ test("live replay and fork send just the requested verified browser slot, no unr
     env.cleanup();
   }
 });
+
+test("voice-companion routes strictly scope BYOK vault credentials per endpoint", async () => {
+  const env = setupMockStorage();
+  try {
+    saveLocalLlm({
+      provider: "volcengine",
+      provider_id: "volcengine",
+      label: "Doubao",
+      base_url: "https://ark.cn-beijing.volces.com/api/v3",
+      model: "doubao-seed-1-6",
+      api_key: "sk-llm-vc",
+      capabilities: { vision: false, native_pdf: false, reasoning: false },
+    });
+    saveLocalAsr({
+      provider: "siliconflow",
+      base_url: "https://api.siliconflow.cn/v1/audio/transcriptions",
+      model: "FunAudioLLM/SenseVoiceSmall",
+      api_key: "sk-asr-vc",
+    });
+    saveLocalTts({
+      provider: "siliconflow",
+      base_url: "https://api.siliconflow.cn/v1/audio/speech",
+      model: "FunAudioLLM/CosyVoice2-0.5B",
+      voice: "alex",
+      api_key: "sk-tts-vc",
+    });
+
+    const seen = [];
+    globalThis.fetch = async (_url, init) => {
+      const raw = init?.headers?.[LOCAL_BYOK_HEADER_NAME];
+      seen.push(raw ? JSON.parse(Buffer.from(raw, "base64").toString("utf8")) : {});
+      return new Response("{}", { status: 200 });
+    };
+
+    await localFetch("/voice-companion/sessions", { method: "POST", body: "{}" });
+    assert.deepEqual(Object.keys(seen.at(-1)).sort(), ["asr", "tts"]);
+
+    await localFetch("/voice-companion/sessions/42/finish-note", { method: "POST", body: "{}" });
+    assert.ok(seen.at(-1).llm, "finish-note must include LLM credential");
+    assert.equal(seen.at(-1).asr, undefined, "finish-note must not leak ASR key");
+    assert.equal(seen.at(-1).tts, undefined, "finish-note must not leak TTS key");
+
+    await localFetch("/voice-companion/unknown", { method: "POST", body: "{}" });
+    assert.deepEqual(seen.at(-1), {});
+  } finally {
+    env.cleanup();
+  }
+});

@@ -15,7 +15,7 @@ from app.ai.llm.adapter import AgentAdapter, prompt_messages
 from app.ai.llm.billing import BillingScope, BudgetPolicyError
 from app.ai.llm.model_registry import resolve_effective_llm_config
 from app.domains.study.chat.turn_model_config import resolve_workspace_is_owner
-from app.domains.study.note_store import create_note, own_note, own_version, utcnow
+from app.domains.study.note_store import create_note, own_note, utcnow
 from app.models.study_chat import StudyMessage, StudySession
 from app.models.study_notes import StudyNote, StudyNoteVersion
 from app.platform.i18n.core import Locale
@@ -200,6 +200,53 @@ async def _resolve_voice_note_llm_config(db: AsyncSession, workspace_id: int, pr
     return {**cfg, "thinking": "disabled", "thinking_mode": "disabled", "enable_thinking": False, "output_limit": 6000}
 
 
+async def _hydrate_receipt_payload(
+    db: AsyncSession,
+    receipt: dict[str, Any],
+    *,
+    session_id: int,
+    session_status: str,
+) -> dict[str, Any]:
+    """Hydrate a compact idempotency receipt from persisted StudyNoteVersion rows."""
+    legacy = receipt.get("payload")
+    if isinstance(legacy, dict) and legacy.get("version_id") is not None:
+        return dict(legacy)
+    version_id = receipt.get("version_id")
+    note_id = receipt.get("note_id")
+    if not isinstance(version_id, int) or not isinstance(note_id, int):
+        raise VoiceCompanionNoteError(
+            "RECEIPT_INVALID",
+            "历史笔记回执不完整，请更换请求编号重试。",
+            status_code=409,
+        )
+    version = await db.scalar(
+        select(StudyNoteVersion)
+        .where(StudyNoteVersion.id == version_id, StudyNoteVersion.note_id == note_id)
+        .execution_options(populate_existing=True)
+    )
+    if version is None:
+        raise VoiceCompanionNoteError(
+            "NOTE_VERSION_NOT_FOUND",
+            "历史笔记版本不存在，请更换请求编号重试。",
+            status_code=404,
+        )
+    return {
+        "ok": True,
+        "session_id": session_id,
+        "session_status": str(receipt.get("session_status") or session_status),
+        "note_id": version.note_id,
+        "version_id": version.id,
+        "title": version.title,
+        "body": version.body,
+        "sources": list(version.sources or []),
+        "model": version.model or receipt.get("model"),
+        "conflict": bool(version.conflict if version.conflict is not None else receipt.get("conflict", False)),
+        "message_count": int(receipt.get("message_count") or len(version.coverage or [])),
+        "generation_mode": "llm",
+        "side_effects": {"srs_cards_created": 0, "memories_created": 0},
+    }
+
+
 async def finish_voice_companion_note(
     db: AsyncSession,
     workspace_id: int,
@@ -234,7 +281,9 @@ async def finish_voice_companion_note(
         saved_nid = existing_receipt.get("requested_note_id")
         if saved_nid != note_id:
             raise VoiceCompanionNoteError("REQUEST_ID_CONFLICT", "该请求编号已用于另一份笔记。", status_code=409)
-        return {**existing_receipt["payload"], "replayed": True}
+        replayed_payload = await _hydrate_receipt_payload(db, existing_receipt, session_id=session_id, session_status=srow.status)
+        await db.commit()
+        return {**replayed_payload, "replayed": True}
 
     if note_id is not None:
         await own_note(db, workspace_id, note_id)
@@ -259,14 +308,16 @@ async def finish_voice_companion_note(
         snapshot = snapshot[-40:]
 
     preferred_model_id = str(ctx.get("active_model_id") or "").strip() or None
+    session_title = srow.title
     llm_cfg = await _resolve_voice_note_llm_config(db, workspace_id, preferred_model_id)
-    # Release row locks before calling external LLM.
+    # Release row locks and expire identity map before calling external LLM so Phase 3 reads fresh DB state.
     await db.commit()
+    db.expire_all()
 
     # Phase 2: Real LLM structured note synthesis (no DB locks held).
     system_prompt = VOICE_NOTE_SYSTEM_EN if language == "en" else VOICE_NOTE_SYSTEM_ZH
     payload = {
-        "session_title": srow.title,
+        "session_title": session_title,
         "messages": [
             {
                 "id": m["id"],
@@ -313,32 +364,57 @@ async def finish_voice_companion_note(
     title = structured.parsed.title.strip()[:160]
     model_used = str(llm_cfg.get("model") or "") or None
 
-    # Phase 3: short atomic writeback (StudyNote + StudyNoteVersion only; zero StudyCard/MemoryItem writes).
+    # Phase 3: short atomic writeback with populate_existing=True so concurrent edits/receipts are never masked.
+    db.expire_all()
     srow = await db.scalar(
         select(StudySession)
         .where(StudySession.id == session_id, StudySession.workspace_id == workspace_id)
         .with_for_update()
+        .execution_options(populate_existing=True)
     )
     if srow is None:
         raise VoiceCompanionNoteError("SESSION_NOT_FOUND", "学习会话不存在。", status_code=404)
 
     ctx = dict(srow.context or {})
     receipts = dict(ctx.get("voice_note_receipts") or {}) if isinstance(ctx.get("voice_note_receipts"), dict) else {}
-    if isinstance(receipts.get(request_id), dict):
-        return {**receipts[request_id]["payload"], "replayed": True}
+    phase3_receipt = receipts.get(request_id)
+    if isinstance(phase3_receipt, dict):
+        if phase3_receipt.get("requested_note_id") != note_id:
+            await db.commit()
+            raise VoiceCompanionNoteError("REQUEST_ID_CONFLICT", "该请求编号已用于另一份笔记。", status_code=409)
+        replayed_payload = await _hydrate_receipt_payload(db, phase3_receipt, session_id=session_id, session_status=srow.status)
+        await db.commit()
+        return {**replayed_payload, "replayed": True}
 
     if note_id is not None:
-        note = await own_note(db, workspace_id, note_id, lock=True)
+        note = await db.scalar(
+            select(StudyNote)
+            .where(StudyNote.id == note_id, StudyNote.workspace_id == workspace_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        if note is None:
+            await db.commit()
+            raise VoiceCompanionNoteError("NOTE_NOT_FOUND", "目标学习笔记不存在。", status_code=404)
     else:
         note = await db.scalar(
             select(StudyNote)
             .where(StudyNote.origin_session_id == session_id, StudyNote.workspace_id == workspace_id)
             .with_for_update()
+            .execution_options(populate_existing=True)
         )
     if note is None:
         note = await create_note(db, workspace_id, session_id, title)
 
-    base = await own_version(db, note.id, note.current_version_id) if note.current_version_id else None
+    base = (
+        await db.scalar(
+            select(StudyNoteVersion)
+            .where(StudyNoteVersion.id == note.current_version_id, StudyNoteVersion.note_id == note.id)
+            .execution_options(populate_existing=True)
+        )
+        if note.current_version_id
+        else None
+    )
     conflict = bool(base and base.author == "USER")
     session_ids = sorted({session_id, *(base.session_ids if base else [])})
     version = StudyNoteVersion(
@@ -380,7 +456,16 @@ async def finish_voice_companion_note(
         "side_effects": {"srs_cards_created": 0, "memories_created": 0},
         "replayed": False,
     }
-    receipts[request_id] = {"requested_note_id": note_id, "payload": response_payload}
+    # Persist ONLY compact pointer metadata (never duplicate full Markdown bodies in StudySession.context)
+    receipts[request_id] = {
+        "requested_note_id": note_id,
+        "note_id": note.id,
+        "version_id": version.id,
+        "session_status": srow.status,
+        "model": model_used,
+        "conflict": conflict,
+        "message_count": len(snapshot),
+    }
     if len(receipts) > _MAX_SAVED_RECEIPTS:
         for old_key in list(receipts.keys())[:-_MAX_SAVED_RECEIPTS]:
             receipts.pop(old_key, None)

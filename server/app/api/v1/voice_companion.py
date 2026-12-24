@@ -20,7 +20,7 @@ from app.domains.study.voice_companion_notes import (
     VoiceCompanionNoteError,
     finish_voice_companion_note,
 )
-from app.models import StudySession, Workspace
+from app.models import Project, StudySession, Workspace
 from app.platform.asr import resolve_asr_config
 from app.platform.i18n.core import request_language
 from app.platform.tts import resolve_workspace_tts_config
@@ -82,6 +82,20 @@ async def start_or_resume_voice_companion_session(
 ) -> dict[str, Any]:
     """Start or resume a Bedside Voice Companion StudySession with project & JD grounding preview."""
     _guard_demo(ws)
+    if body.project_id is not None:
+        proj = await db.scalar(
+            select(Project).where(
+                Project.id == body.project_id,
+                Project.workspace_id == ws.id,
+                Project.archived_at.is_(None),
+            )
+        )
+        if proj is None:
+            raise HTTPException(
+                404,
+                {"code": "PROJECT_NOT_FOUND", "message": "指定的项目不存在、不属于当前工作区或已归档。"},
+            )
+
     resumed = False
     row: StudySession | None = None
     if body.resume_latest:
@@ -96,6 +110,8 @@ async def start_or_resume_voice_companion_session(
         for cand in candidates:
             cctx = cand.context if isinstance(cand.context, dict) else {}
             if cctx.get("channel") == VOICE_COMPANION_CHANNEL and not cctx.get("voice_mock"):
+                if body.project_id is not None and cctx.get("project_id") != body.project_id:
+                    continue
                 row = cand
                 resumed = True
                 break

@@ -25,7 +25,6 @@ Mode = Literal["auto", "flash", "strong"]
 class StartSession(Input):
     project_id: PositiveId | None = None
     mode: Mode = "auto"
-    channel: Literal["chat", "voice_companion"] | None = None
     source_type: Literal["free", "task", "question", "exam_question"] = "free"
     source_id: PositiveId | None = None
     topic: str = Field(default="", max_length=8000)

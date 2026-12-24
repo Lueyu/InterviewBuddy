@@ -344,11 +344,95 @@ test("VoiceRecorder honors 300s 16kbps Opus bedside options and ScreenWakeLockCo
   assert.equal(wl.isActive(), true);
   assert.equal(requestCount, 1);
 
+  // While sentinel is still active, visibilitychange must NOT request a duplicate sentinel
+  env.emitVisibility("visible");
+  await new Promise((r) => setImmediate(r));
+  assert.equal(requestCount, 1);
+
+  // Once browser releases the sentinel (e.g. tab switch), returning visible re-acquires cleanly
+  for (const fn of wakeListeners.splice(0)) fn();
+  assert.equal(wl.isActive(), false);
   env.emitVisibility("visible");
   await new Promise((r) => setImmediate(r));
   assert.equal(requestCount, 2);
+  assert.equal(wl.isActive(), true);
 
   await wl.disable();
   assert.equal(wl.isActive(), false);
   assert.ok(releaseCount >= 1);
+});
+
+test("SentenceTtsController guards replayPrevious race, respects pause during degrade, and reports only actually played text in getPlaybackProgress", async (t) => {
+  const env = setupAudioEnv(t);
+  let rejectPendingPlay = null;
+  let playAttempt = 0;
+
+  globalThis.Audio = class RaceAudio {
+    src = "";
+    playbackRate = 1;
+    paused = true;
+    onended = null;
+    onerror = null;
+    removeAttribute(attr) {
+      if (attr === "src") this.src = "";
+    }
+    load() {}
+    play() {
+      this.paused = false;
+      if (this.src.startsWith("data:audio/wav")) return Promise.resolve();
+      playAttempt += 1;
+      if (playAttempt === 1) {
+        return new Promise((_resolve, reject) => {
+          rejectPendingPlay = reject;
+        });
+      }
+      return Promise.resolve();
+    }
+    pause() {
+      this.paused = true;
+    }
+  };
+
+  let resolveSlowFetch = null;
+  const ctrl = new SentenceTtsController({
+    ...BEDSIDE_TTS_OPTIONS,
+    mergeClauses: false,
+    synthesize: async (text) => {
+      if (text.includes("慢速第一句")) {
+        await new Promise((r) => {
+          resolveSlowFetch = r;
+        });
+      }
+      return new Blob([text], { type: "audio/mpeg" });
+    },
+  });
+
+  ctrl.unlockAudio();
+  ctrl.feedSnapshot("慢速第一句。第二句。", { final: true });
+  // While item 0 is still fetching, getPlaybackProgress must NOT falsely report item 0 as spokenUpTo
+  const whileFetching = ctrl.getPlaybackProgress();
+  assert.equal(whileFetching.spokenUpTo, "");
+  assert.equal(whileFetching.activeIndex, -1);
+
+  resolveSlowFetch();
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(playAttempt, 1);
+
+  // Trigger replayPrevious at index 0 while playAttempt 1 is still pending, then reject playAttempt 1 (AbortError)
+  assert.equal(ctrl.replayPrevious(), true);
+  rejectPendingPlay?.(new DOMException("aborted", "AbortError"));
+  await new Promise((r) => setTimeout(r, 20));
+
+  // Stale rejection from replaced playbackToken must NOT degrade to browser speech
+  assert.equal(ctrl.getState().degradedToBrowser, false);
+  assert.equal(env.utterances.length, 0);
+
+  // Pause and verify degradeAllPendingToBrowser does NOT start speaking while paused
+  ctrl.pause();
+  assert.equal(ctrl.getState().paused, true);
+  ctrl.feedSnapshot("慢速第一句。第二句。第三句。", { final: true });
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(env.utterances.length, 0);
+
+  ctrl.destroy();
 });
