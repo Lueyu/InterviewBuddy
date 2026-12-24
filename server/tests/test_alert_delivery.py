@@ -306,13 +306,63 @@ async def test_actual_periodic_cli_ticks_restart_and_signal_shutdown(cli_db, smt
 
 
 @pytest_asyncio.fixture
-async def cli_db(db_session):
-    yield db_session
-    await db_session.rollback()
-    await db_session.execute(delete(WorkerHeartbeat).where(WorkerHeartbeat.worker_id == 'cli-owned'))
-    for model in (AlertChannel, AlertCondition, AlertDelivery):
-        await db_session.execute(delete(model).where(model.scope == 'cli'))
-    await db_session.commit()
+async def cli_db(monkeypatch):
+    """Give the periodic CLI alert_worker subprocess its own isolated *_test database."""
+    from uuid import uuid4
+
+    import asyncpg
+    from sqlalchemy.engine import make_url
+    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+    from sqlalchemy.pool import NullPool
+
+    from app.models import Base
+    from app.platform.runtime.recovery_control import provision_known_installation
+
+    base_url = make_url(os.environ['DATABASE_URL'])
+    assert (base_url.database or '').endswith('_test')
+    cli_db_name = f'g3_cli_{uuid4().hex[:12]}_test'
+    admin_dsn = base_url.set(database='postgres').render_as_string(hide_password=False).replace('+asyncpg', '')
+    cli_url = base_url.set(database=cli_db_name).render_as_string(hide_password=False)
+
+    admin = await asyncpg.connect(admin_dsn)
+    try:
+        await admin.execute(f'CREATE DATABASE "{cli_db_name}"')
+    finally:
+        await admin.close()
+
+    engine = create_async_engine(cli_url, poolclass=NullPool)
+    migrations_dir = Path(__file__).resolve().parents[1] / 'migrations'
+    seed_conn = await asyncpg.connect(cli_url.replace('+asyncpg', ''))
+    try:
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+        for migration in sorted(migrations_dir.glob('*.sql')):
+            await seed_conn.execute(migration.read_text(encoding='utf-8'))
+        factory = async_sessionmaker(engine, expire_on_commit=False, autoflush=False)
+        async with factory.begin() as db:
+            await provision_known_installation(db)
+    finally:
+        await seed_conn.close()
+
+    monkeypatch.setenv('DATABASE_URL', cli_url)
+    monkeypatch.setenv('INTERVIEWBUDDY_TEST_DATABASE_URL', cli_url)
+    monkeypatch.setenv('CAREERPILOT_TEST_DATABASE_URL', cli_url)
+    try:
+        async with factory() as session:
+            yield session
+            await session.rollback()
+    finally:
+        await engine.dispose()
+        admin = await asyncpg.connect(admin_dsn)
+        try:
+            await admin.execute(
+                'SELECT pg_terminate_backend(pid) FROM pg_stat_activity '
+                'WHERE datname = $1 AND pid <> pg_backend_pid()',
+                cli_db_name,
+            )
+            await admin.execute(f'DROP DATABASE IF EXISTS "{cli_db_name}"')
+        finally:
+            await admin.close()
 
 
 def alerts_factory(db):

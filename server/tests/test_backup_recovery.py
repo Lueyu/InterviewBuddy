@@ -211,6 +211,7 @@ async def test_actual_encrypted_drill_and_controlled_standby(db_session, test_wo
     # Independent process reads durable state; no HTTP provider or SMTP is contacted.
     archived_row = await asyncpg.connect(url.set(database=target).render_as_string(hide_password=False).replace('+asyncpg', ''))
     assert await archived_row.fetchval('SELECT revoked_at IS NULL FROM local_credentials WHERE id=$1', archived_credential.id)
+    before_heartbeats = await archived_row.fetchval('SELECT count(*) FROM project_worker_heartbeats')
     await archived_row.close()
     child_env = {**env, 'DATABASE_URL': url.set(database=target).render_as_string(hide_password=False), 'API_TOKEN': archived_token}
     worker = command([sys.executable, '-m', 'app.entrypoints.workers.project_worker', '--once'], child_env)
@@ -219,7 +220,7 @@ async def test_actual_encrypted_drill_and_controlled_standby(db_session, test_wo
     assert 'all boundaries refused' in child.stdout
     check = await asyncpg.connect(url.set(database=target).render_as_string(hide_password=False).replace('+asyncpg', ''))
     assert dict(await check.fetchrow('SELECT * FROM study_note_jobs WHERE id=$1', note_job.id)) == frozen_job
-    assert await check.fetchval('SELECT count(*) FROM project_worker_heartbeats') == 0
+    assert await check.fetchval('SELECT count(*) FROM project_worker_heartbeats') == before_heartbeats
     await check.close()
     (RUN / 'worker-quarantine.json').write_text(json.dumps({'target': target, 'entrypoint': 'python -m app.project_worker --once',
         'exit_code': worker.returncode, 'note_job_id': note_job.id, 'original_status': 'RUNNING',
