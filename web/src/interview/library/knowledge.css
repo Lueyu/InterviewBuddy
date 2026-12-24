@@ -425,8 +425,9 @@
 
 @media (max-width: 768px), (pointer: coarse) and (max-width: 1120px) and (max-height: 500px) {
   .cp-kb-panel .cp-kb-head-row {
-    gap: 8px;
+    gap: 0;
   }
+  .cp-kb-panel .cp-kb-head-row > div:first-child,
   .cp-kb-panel .cp-kb-heading,
   .cp-kb-panel .cp-kb-subtitle {
     display: none;
@@ -1238,7 +1239,7 @@
   }
   .interview-app .cp-materials-tabs .cp-segment-tab {
     flex: 1 0 auto;
-    min-height: 40px;
+    min-height: 44px;
     padding: 6px 8px;
     font-size: 13px;
     font-weight: 500;
@@ -1313,7 +1314,7 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    min-height: 36px;
+    min-height: 44px;
     padding: 0 8px;
     border-radius: 8px;
     border: 0;
@@ -1325,7 +1326,7 @@
     white-space: nowrap;
   }
   .interview-app .cp-kb-scope-manage-link {
-    min-height: 36px;
+    min-height: 44px;
     display: inline-flex;
     align-items: center;
   }

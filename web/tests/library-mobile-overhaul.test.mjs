@@ -5,8 +5,11 @@ import { createElement as h } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { act, create } from "react-test-renderer";
 import { api } from "../src/api/client.ts";
+import { knowledgeApi } from "../src/api/knowledge.ts";
 import { WorkspaceSessionProviderForTest } from "../src/interview/auth/AuthGate.tsx";
+import KnowledgeBaseWorkspace from "../src/interview/library/KnowledgeBaseWorkspace.tsx";
 import LongTermMemorySection from "../src/interview/library/LongTermMemorySection.tsx";
+import { Projects } from "../src/interview/library/Collections.tsx";
 
 const SRC = (rel) => new URL(`../src/${rel}`, import.meta.url);
 
@@ -18,7 +21,43 @@ function collectText(node) {
   return "";
 }
 
-test("Library mobile CSS enforces editorial underline sub-tabs, 1-line upload bar, scrollable memory filters, and Xuan-Paper podcast tokens", async () => {
+function setupMobileWindow(t) {
+  const prevWin = globalThis.window;
+  const prevDoc = globalThis.document;
+  const prevFetch = globalThis.fetch;
+  globalThis.fetch = async () =>
+    new Response(JSON.stringify({ items: [] }), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  globalThis.window = Object.assign(new EventTarget(), {
+    innerWidth: 390,
+    innerHeight: 844,
+    localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+    sessionStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+    setTimeout,
+    clearTimeout,
+    matchMedia: (q) => ({
+      matches: q.includes("max-width: 768px") || q.includes("pointer: coarse"),
+      media: q,
+      addEventListener() {},
+      removeEventListener() {},
+    }),
+  });
+  globalThis.document = {
+    documentElement: { dataset: {} },
+    querySelector: () => null,
+    addEventListener() {},
+    removeEventListener() {},
+  };
+  t.after(() => {
+    globalThis.window = prevWin;
+    globalThis.document = prevDoc;
+    globalThis.fetch = prevFetch;
+  });
+}
+
+test("Library mobile CSS enforces editorial underline sub-tabs, 1-line upload bar, accessible H1, scoped row-sub, and Xuan-Paper podcast tokens", async () => {
   const [bentoCss, knowledgeCss, libraryCss, podcastsCss] = await Promise.all([
     readFile(SRC("interview/library/library-v3-bento.css"), "utf8"),
     readFile(SRC("interview/library/knowledge.css"), "utf8"),
@@ -26,8 +65,13 @@ test("Library mobile CSS enforces editorial underline sub-tabs, 1-line upload ba
     readFile(SRC("podcasts/podcasts.css"), "utf8"),
   ]);
 
-  // 1. Bento mobile pairs Memory + Podcast side-by-side above 360px and keeps history/report links 44px tap-safe
+  // 1. Bento mobile pairs Memory + Podcast side-by-side above 360px, preserves H1 via sr-only, keeps podcast preview visible, and avoids broken line-clamp override
   assert.match(bentoCss, /\.cp-bento-row-5-7\s*\{[\s\S]*repeat\(2,\s*minmax\(0,\s*1fr\)\)/);
+  assert.match(bentoCss, /\.cp-bento-head-left\s*\{[\s\S]*clip-path:\s*inset\(50%\)/);
+  assert.match(bentoCss, /\.cp-bento-row-link\s+\.cp-bento-row-sub\s*\{\s*display:\s*none;/);
+  const titleClampBlock = bentoCss.match(/\.cp-bento-podcast-title\s*\{[^}]*-webkit-line-clamp:\s*2;[^}]*\}/);
+  assert.ok(titleClampBlock, "Expected 2-line clamp on .cp-bento-podcast-title");
+  assert.doesNotMatch(titleClampBlock[0], /display:\s*inline-flex/, "display: inline-flex must not override -webkit-box clamp");
   assert.match(bentoCss, /\.cp-subhub-history-link\s*\{[\s\S]*min-height:\s*44px/);
   assert.match(bentoCss, /\.cp-wb-report-link\s*\{[\s\S]*min-height:\s*44px/);
 
@@ -41,34 +85,16 @@ test("Library mobile CSS enforces editorial underline sub-tabs, 1-line upload ba
   assert.match(libraryCss, /\.cp-ltm-card-actions\s+\.ial-button\s*\{[\s\S]*min-height:\s*44px;[\s\S]*min-width:\s*44px;/);
   assert.match(libraryCss, /\.cp-notes-kind-pills/);
 
-  // 4. Podcasts are fully aligned to Xuan-Paper / Pine-Soot tokens inside .interview-app with dark-safe hero surface
+  // 4. Podcasts are fully aligned to Xuan-Paper / Pine-Soot tokens inside .interview-app with dark-safe hero & active step
   assert.match(podcastsCss, /\.interview-app\s+\.podcasts\s*\{[\s\S]*--podlib-hero:\s*#1c1a17;/);
   assert.match(podcastsCss, /\.interview-app\[data-interview-theme="dark"\]\s+\.podcasts\s*\{[\s\S]*--podlib-hero:\s*#20282c;/);
+  assert.match(podcastsCss, /\.podlib-steps\s+li\[aria-current\]/);
+  assert.match(podcastsCss, /\.podlib-choice\)\s+\.podlib-icon\s+img/);
   assert.match(podcastsCss, /\.interview-app\s+\.podcasts\s+\.podlib-tint[\s\S]*var\(--cp-accent-tint/);
 });
 
 test("LongTermMemorySection renders SVG Pin icon instead of raw pushpin emoji and direction-agnostic empty copy", async (t) => {
-  const prevWin = globalThis.window;
-  const prevDoc = globalThis.document;
-  globalThis.window = Object.assign(new EventTarget(), {
-    innerWidth: 390,
-    innerHeight: 844,
-    localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
-    sessionStorage: { getItem: () => null, setItem() {}, removeItem() {} },
-    setTimeout,
-    clearTimeout,
-    matchMedia: () => ({ matches: true, addEventListener() {}, removeEventListener() {} }),
-  });
-  globalThis.document = {
-    documentElement: { dataset: {} },
-    querySelector: () => null,
-    addEventListener() {},
-    removeEventListener() {},
-  };
-  t.after(() => {
-    globalThis.window = prevWin;
-    globalThis.document = prevDoc;
-  });
+  setupMobileWindow(t);
 
   t.mock.method(api, "get", async () => ({
     items: [
@@ -88,12 +114,78 @@ test("LongTermMemorySection renders SVG Pin icon instead of raw pushpin emoji an
     );
     await new Promise((r) => setTimeout(r, 25));
   });
-  t.after(async () => {
+
+  try {
+    const text = collectText(view.toJSON());
+    assert.doesNotMatch(text, /📌/, "Must not render raw pushpin system emoji");
+    assert.match(text, /核心置顶/);
+    assert.doesNotMatch(text, /右上角/);
+  } finally {
     await act(async () => view.unmount());
+  }
+});
+
+test("KnowledgeBaseWorkspace upload dropzone exposes accessible aria-label on mobile", async (t) => {
+  setupMobileWindow(t);
+  t.mock.method(knowledgeApi, "listDocuments", async () => ({ items: [] }));
+
+  let view;
+  await act(async () => {
+    view = create(
+      h(
+        MemoryRouter,
+        { initialEntries: ["/library/materials"], future: { v7_startTransition: true, v7_relativeSplatPath: true } },
+        h(WorkspaceSessionProviderForTest, { isOwner: false, isDeveloper: false, accountTier: "standard" }, h(KnowledgeBaseWorkspace)),
+      ),
+    );
+    await new Promise((r) => setTimeout(r, 25));
   });
 
-  const text = collectText(view.toJSON());
-  assert.doesNotMatch(text, /📌/, "Must not render raw pushpin system emoji");
-  assert.match(text, /核心置顶/);
-  assert.doesNotMatch(text, /右上角/);
+  try {
+    const dropzone = view.root.find((n) => n.props?.className?.includes("cp-kb-dropzone") && n.props?.role === "button");
+    assert.ok(typeof dropzone.props["aria-label"] === "string" && dropzone.props["aria-label"].length > 0);
+  } finally {
+    await act(async () => view.unmount());
+  }
+});
+
+test("Projects on mobile collapses ingest when items exist, renders toggle standalone, and keeps feedback outside collapsed panel", async (t) => {
+  setupMobileWindow(t);
+  t.mock.method(api, "get", async () => ({
+    items: [
+      {
+        id: 7,
+        name: "AgentRuntime",
+        status: "SUCCESS",
+        summary: "ReAct 编排与混合检索",
+        source_kind: "paste",
+        tech_stack: ["Python", "PostgreSQL"],
+        highlights: [],
+        updated_at: "2026-12-25T00:00:00Z",
+      },
+    ],
+  }));
+
+  let view;
+  await act(async () => {
+    view = create(
+      h(
+        MemoryRouter,
+        { initialEntries: ["/library/materials?tab=projects"], future: { v7_startTransition: true, v7_relativeSplatPath: true } },
+        h(WorkspaceSessionProviderForTest, { isOwner: false, isDeveloper: false, accountTier: "standard" }, h(Projects, { embedded: false })),
+      ),
+    );
+    await new Promise((r) => setTimeout(r, 30));
+  });
+
+  try {
+    const toggleBtn = view.root.find((n) => n.props?.["data-testid"] === "project-toggle-ingest-btn");
+    assert.equal(toggleBtn.props["aria-expanded"], false);
+    const ingestPanels = view.root.findAll((n) => n.props?.className?.includes("cp-proj-ingest-panel"));
+    assert.equal(ingestPanels.length, 0, "Ingest panel should start collapsed on mobile when projects exist");
+    const feedbackContainer = view.root.findAll((n) => n.props?.className === "cp-proj-feedback");
+    assert.equal(feedbackContainer.length, 1, "Feedback container must remain mounted when ingest panel is collapsed");
+  } finally {
+    await act(async () => view.unmount());
+  }
 });

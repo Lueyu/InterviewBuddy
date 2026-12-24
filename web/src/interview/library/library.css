@@ -2970,6 +2970,17 @@
   font-weight: 500;
   cursor: pointer;
   white-space: nowrap;
+  transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease;
+}
+
+.interview-app .cp-notes-kind-pill:hover {
+  border-color: var(--cp-accent-border);
+  color: var(--cp-text-primary);
+}
+
+.interview-app .cp-notes-kind-pill:focus-visible {
+  outline: 2px solid var(--cp-focus-ring, #2a5568);
+  outline-offset: 2px;
 }
 
 .interview-app .cp-notes-kind-pill.is-active {
@@ -3071,7 +3082,9 @@
 
   .interview-app .cp-notes-kind-pill {
     flex: 0 0 auto;
-    min-height: 36px;
+    min-height: 44px;
+    border-block: 4px solid transparent;
+    background-clip: padding-box;
   }
 
   .interview-app .cp-notes-toolbar .ial-search {
@@ -3085,7 +3098,6 @@
 
   .interview-app .cp-notes-toolbar select {
     flex: 1 1 120px;
-    min-height: 40px;
   }
 
   /* Projects: tidy single-row action bar & compact single-column cards */

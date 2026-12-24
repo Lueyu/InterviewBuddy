@@ -232,6 +232,7 @@ export default function KnowledgeBaseWorkspace() {
         role="button"
         tabIndex={uploading ? -1 : 0}
         aria-disabled={uploading}
+        aria-label={uploading ? '正在上传并准备解析参考资料' : '导入参考资料（单文件最高 50 MB）'}
         onClick={() => { if (!uploading) fileInputRef.current?.click(); }}
         onKeyDown={(e) => {
           if (e.key === 'Enter' || e.key === ' ') {
@@ -269,11 +270,11 @@ export default function KnowledgeBaseWorkspace() {
           <p className="cp-kb-dropzone-title">
             {uploading ? '正在上传并准备解析…' : '拖拽文件到此处，或点击选择资料导入（单文件最高 50 MB）'}
           </p>
-          <p className="cp-kb-dropzone-mobile-title" aria-hidden="true">
+          <p className="cp-kb-dropzone-mobile-title">
             {uploading ? '正在上传并解析…' : '导入参考资料'}
           </p>
           <p className="cp-kb-dropzone-sub">自动保留章节标题、跨页数据表格与幻灯片演讲者备注</p>
-          <p className="cp-kb-dropzone-mobile-sub" aria-hidden="true">
+          <p className="cp-kb-dropzone-mobile-sub">
             {canRepoScan ? 'PDF · DOCX · MD · 图片 · 50 MB 内' : 'PDF · PPTX · DOCX · XLSX · 50 MB 内'}
           </p>
         </div>

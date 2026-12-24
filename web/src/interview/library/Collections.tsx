@@ -442,6 +442,21 @@ export function Projects({
 
   const showMobileIngestToggle = isMobile && (resource.data?.items?.length ?? 0) > 0;
   const showIngestPanel = !showMobileIngestToggle || ingestExpanded;
+  const mobileIngestToggleBtn = showMobileIngestToggle ? (
+    <button
+      type="button"
+      className="ial-button ial-primary"
+      data-testid="project-toggle-ingest-btn"
+      aria-expanded={ingestExpanded}
+      onClick={() => setIngestExpanded((open) => !open)}
+    >
+      {ingestExpanded
+        ? "收起导入"
+        : repoScanEnabled
+          ? "+ 添加项目 / 简历"
+          : "+ 添加商业案例"}
+    </button>
+  ) : null;
 
   return (
     <>
@@ -453,21 +468,7 @@ export function Projects({
               : "粘贴已脱敏的咨询经历，或上传 PPTX、PDF 提取案例与个人经历。"}
           </p>
           <div className="cp-embedded-head-actions">
-            {showMobileIngestToggle && (
-              <button
-                type="button"
-                className="ial-button ial-primary"
-                data-testid="project-toggle-ingest-btn"
-                aria-expanded={ingestExpanded}
-                onClick={() => setIngestExpanded((open) => !open)}
-              >
-                {ingestExpanded
-                  ? "收起导入"
-                  : repoScanEnabled
-                    ? "+ 添加项目 / 简历"
-                    : "+ 添加商业案例"}
-              </button>
-            )}
+            {mobileIngestToggleBtn}
             {repoScanEnabled && <ButtonLink to="/settings?tab=devices">设备设置</ButtonLink>}
           </div>
         </div>
@@ -480,6 +481,7 @@ export function Projects({
               : "粘贴已脱敏的咨询经历，或上传 PPTX、PDF 提取案例与个人经历。"
           }
         >
+          {mobileIngestToggleBtn}
           {repoScanEnabled && <ButtonLink to="/settings?tab=devices">设备设置</ButtonLink>}
         </PageTitle>
       )}
@@ -653,28 +655,28 @@ export function Projects({
             </div>
           </div>
         </div>
-
-        <div ref={feedbackRef}>
-          <QueryState error={scanAction.error} errorDetail={scanAction.errorDetail} />
-          <QueryState error={cardAction.error} errorDetail={cardAction.errorDetail} />
-          {scanWarning && (
-            <p className="cp-status-toast" role="alert" data-testid="project-scan-warning" style={{ color: "var(--cp-warning-text, #b45309)" }}>
-              {scanWarning}
-            </p>
-          )}
-          {scanStatus && (
-            <p className="cp-status-toast" role="status">
-              {scanStatus}
-            </p>
-          )}
-          {deviceRequired && (
-            <p className="cp-proj-recovery">
-              请在<Link to="/settings?tab=devices">设备设置</Link>中配对或一键唤醒本机（或在终端运行 <code>interviewbuddy up</code>）后重试。
-            </p>
-          )}
-        </div>
       </section>
       )}
+
+      <div ref={feedbackRef} className="cp-proj-feedback">
+        <QueryState error={scanAction.error} errorDetail={scanAction.errorDetail} />
+        <QueryState error={cardAction.error} errorDetail={cardAction.errorDetail} />
+        {scanWarning && (
+          <p className="cp-status-toast" role="alert" data-testid="project-scan-warning" style={{ color: "var(--cp-warning-text, #b45309)" }}>
+            {scanWarning}
+          </p>
+        )}
+        {scanStatus && (
+          <p className="cp-status-toast" role="status">
+            {scanStatus}
+          </p>
+        )}
+        {deviceRequired && (
+          <p className="cp-proj-recovery">
+            请在<Link to="/settings?tab=devices">设备设置</Link>中配对或一键唤醒本机（或在终端运行 <code>interviewbuddy up</code>）后重试。
+          </p>
+        )}
+      </div>
 
       <section className="ial-panel">
         <div className="ial-toolbar">
