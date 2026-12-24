@@ -128,6 +128,10 @@ async def post_jd_battleground(
     if not (ws.is_demo or ws.slug == "demo"):
         await _upsert_cache(session, f"ws:{ws.id}:twin_latest_battleground", card)
         await session.commit()
+        if raw_jd:
+            from app.ai.rag.asset_mirrors import schedule_workspace_asset_sync
+
+            schedule_workspace_asset_sync(ws.id)
     return card
 
 

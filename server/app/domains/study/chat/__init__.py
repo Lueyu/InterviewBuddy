@@ -44,6 +44,7 @@ from app.domains.study.chat.turn_loader import (
     _readonly_gather_session,
     _resolve_turn_hybrid_routing,
 )
+from app.domains.study.chat.turn_memory import resolve_mock_signal_llm
 from app.domains.study.chat.turn_model_config import attempt_deadline, resolve_turn_llm_config
 
 _STREAMS: dict[int, _StreamChannel] = {}
@@ -77,6 +78,7 @@ __all__ = [
     "_release_channel",
     "_resolve_turn_hybrid_routing",
     "attempt_deadline",
+    "resolve_mock_signal_llm",
     "resolve_turn_llm_config",
     "branch_history",
     "capacity",

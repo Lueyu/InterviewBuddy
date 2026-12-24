@@ -137,8 +137,8 @@ async def test_llm_runtime_rest_api_override_and_undo(db_session, test_workspace
             cfg_api.LlmRuntimeUpdateBody(output_budget_preset="standard"),
             db_session, test_workspace, principal=None,
         )
-    original = resolve_effective_turn_runtime(test_workspace.preferences, None, server_budget=8192)
-    assert original["effective_max_output_tokens"] == (4096 if explicit_standard else 8192)
+    original = resolve_effective_turn_runtime(test_workspace.preferences, None, server_budget=16384)
+    assert original["effective_max_output_tokens"] == (8192 if explicit_standard else 16384)
     updated = await cfg_api.put_workspace_llm_runtime(
         cfg_api.LlmRuntimeUpdateBody(thinking_mode="disabled", output_budget_preset="concise"),
         db_session,
@@ -149,10 +149,10 @@ async def test_llm_runtime_rest_api_override_and_undo(db_session, test_workspace
     assert isinstance(audit_id, int)
 
     await db_session.refresh(test_workspace)
-    eff = resolve_effective_turn_runtime(test_workspace.preferences, None, server_budget=8192)
+    eff = resolve_effective_turn_runtime(test_workspace.preferences, None, server_budget=16384)
     assert eff["override_active"] is True
     assert eff["thinking_mode"] == "disabled"
-    assert eff["effective_max_output_tokens"] == 2048
+    assert eff["effective_max_output_tokens"] == 4096
 
     prof = routing_profile(
         {
@@ -170,7 +170,7 @@ async def test_llm_runtime_rest_api_override_and_undo(db_session, test_workspace
     undo_res = await undo_config_audit(db_session, test_workspace, audit_id, is_owner=False)
     assert undo_res["ok"] is True
     await db_session.refresh(test_workspace)
-    eff_after_undo = resolve_effective_turn_runtime(test_workspace.preferences, None, server_budget=8192)
+    eff_after_undo = resolve_effective_turn_runtime(test_workspace.preferences, None, server_budget=16384)
     assert eff_after_undo["thinking_mode"] == "auto"
     assert eff_after_undo == original
 

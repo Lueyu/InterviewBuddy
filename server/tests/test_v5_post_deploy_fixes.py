@@ -33,7 +33,6 @@ from app.domains.study.builtin_skills import (
     parse_inline_slash_skills,
     resolve_skills_primary_route,
 )
-from app.domains.study.chat.capacity import salvage_truncated_stream_result
 from app.domains.study.chat import nl_context_resolver as nl_mod
 from app.domains.study.chat.nl_context_resolver import (
     NlProjectResolution,
@@ -56,7 +55,9 @@ def test_builtin_skills_spec_parity_between_backend_and_frontend():
     assert hashlib.sha256(be.read_bytes()).hexdigest() == hashlib.sha256(fe.read_bytes()).hexdigest()
 
 
-def test_default_study_context_and_b7_sentence_boundary_salvage():
+def test_default_study_context_and_length_finish_preservation():
+    from app.ai.harness.loop.stream_runner import _append_length_continuation_note
+
     cfg = get_settings()
     assert cfg.study_flash_context >= 64000
     assert cfg.study_strong_context >= 128000
@@ -67,31 +68,21 @@ def test_default_study_context_and_b7_sentence_boundary_salvage():
     err_obj = build_error_object(code, lang="zh-CN", context=ctx)
     assert "/v1" not in err_obj["hint"]
 
-    raw_fail = LLMCallResult(ok=False, error={"kind": "invalid_response"}, meta={"stream_error": "output_truncated"})
+    # Stream length finish preserves full real prose without sentence chopping
+    long_zh = ("这是模型已经流式输出的一段完整项目架构分析与深入追问内容。" * 4) + "最后一段完整保留"
+    raw_len_zh = LLMCallResult(ok=True, content=long_zh, finish_reason="length")
+    kept_zh = _append_length_continuation_note(raw_len_zh, artifact=None, language="zh-CN")
+    assert kept_zh.ok is True
+    assert kept_zh.meta.get("output_limit_reached") is True
+    assert "最后一段完整保留" in (kept_zh.content or "")
+    assert "继续" in (kept_zh.content or "")
 
-    # B7: < 200 chars stays failed
-    too_short = "这是一段少于两百字的回复。" * 5
-    assert len(too_short) < 200
-    assert salvage_truncated_stream_result(raw_fail, [too_short], artifact=None).ok is False
-
-    # B7: >= 200 chars without any sentence boundary stays failed
-    no_boundary = "架构分析说明" * 45
-    assert salvage_truncated_stream_result(raw_fail, [no_boundary], artifact=None).ok is False
-
-    # B7: >= 200 chars trims cleanly to last sentence boundary (ZH)
-    long_zh = ("这是模型已经流式输出的一段完整项目架构分析与深入追问内容。" * 8) + "最后这半截没有说完的句子"
-    salvaged_zh = salvage_truncated_stream_result(raw_fail, [long_zh], artifact=None, language="zh-CN")
-    assert salvaged_zh.ok is True
-    assert salvaged_zh.meta.get("salvaged_truncation") is True
-    assert "最后这半截没有说完的句子" not in (salvaged_zh.content or "")
-    assert "继续" in (salvaged_zh.content or "")
-
-    # B7: EN localized salvage note
-    long_en = ("This is a detailed distributed systems architecture breakdown covering consensus and fault tolerance. " * 4) + "trailing half"
-    salvaged_en = salvage_truncated_stream_result(raw_fail, [long_en], artifact=None, language="en")
-    assert salvaged_en.ok is True
-    assert "trailing half" not in (salvaged_en.content or "")
-    assert 'Reply "Continue"' in (salvaged_en.content or "")
+    long_en = "Detailed distributed systems breakdown with full prose preserved"
+    raw_len_en = LLMCallResult(ok=True, content=long_en, finish_reason="length")
+    kept_en = _append_length_continuation_note(raw_len_en, artifact=None, language="en")
+    assert kept_en.ok is True
+    assert long_en in (kept_en.content or "")
+    assert 'Reply "Continue"' in (kept_en.content or "")
 
 
 def test_leading_slash_skills_compatibility_and_session_state_tool_flags(self_hosted_source_runtime):

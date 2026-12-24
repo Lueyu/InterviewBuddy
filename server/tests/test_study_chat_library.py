@@ -97,7 +97,9 @@ async def test_multiple_subject_clauses_keep_both_topics(db_session, test_worksp
         assert {item["title"] for item in saved["library_inventory"]["items"]} == {"RAG", "SQL"}
     else:
         assert ticket["status"] == "generating" and len(tasks.tasks) == 1
-        assert {json.loads(item["text"])["题目"] for item in saved["sources"]
+        assert all(not item["kind"].startswith("library_") for item in saved["sources"])
+        direct = await library_sources(db_session, test_workspace.id, prompt)
+        assert {json.loads(item["text"])["题目"] for item in direct["sources"]
                 if item["kind"] == "library_question"} == {"RAG", "SQL"}
 
 
@@ -254,10 +256,18 @@ async def test_library_mention_attaches_bank_sets_and_notes(db_session, test_wor
     note.current_version_id = version.id
     await db.commit()
 
+    # Casual mentions in POST /messages return 202 immediately without blocking on synchronous pre-RAG;
+    # library retrieval is owned by library_sources() / ReAct tools during background execution.
     sid = (await api.create(api.StartSession(), db, ws))["id"]
-    body = api.NewMessage(request_id="library-list", content="看下资料库里都有哪些和rag相关的面试题")
+    query = "看下资料库里都有哪些和rag相关的面试题"
+    body = api.NewMessage(request_id="library-list", content=query)
     turn = await api.send(sid, body, BackgroundTasks(), db, ws)
-    sources = (await api.detail(sid, db, ws))["messages"][1]["sources"]
+    assert turn["status"] == "generating"
+    persisted_sources = (await api.detail(sid, db, ws))["messages"][1]["sources"]
+    assert all(not kind.startswith("library_") for kind in kinds_of(persisted_sources))
+
+    direct = await library_sources(db, ws.id, query)
+    sources = direct["sources"]
     summaries = [source for source in sources if source["kind"] == "library_summary"]
     assert len(summaries) == 1
     assert {kind for kind in kinds_of(sources)} >= {"library_question", "library_interview_set", "library_note"}
@@ -269,19 +279,22 @@ async def test_library_mention_attaches_bank_sets_and_notes(db_session, test_wor
     summary = json.loads(summaries[0]["text"])
     assert summary["题库命中"] >= 2 and summary["面经套题命中"] == 1 and summary["学习资料命中"] == 1
 
-    # 生成阶段的请求 materials 携带同一批资料库来源。
+    # When library sources are attached to a message, worker._compose_request forwards them in materials.
+    await db.execute(
+        update(StudyMessage).where(StudyMessage.id == turn["assistant_message_id"]).values(sources=sources)
+    )
+    await db.commit()
     loaded = await worker._load_turn(db, turn["assistant_message_id"], 1, {}, {})
     assert loaded is not None
     worker._compose_request(loaded, {}, "zh-CN")
     materials = loaded["request_data"]["materials"]
     assert "library_summary" in [item["kind"] for item in materials]
 
-    # 第一轮回复已持久化来源；将其标记完成后继续第二轮普通提问。
     await db.execute(update(StudyMessage).where(StudyMessage.id == turn["assistant_message_id"])
                      .values(status="completed", content="已检索资料库。"))
     await db.commit()
 
-    # 不指向资料库的普通提问不注入资料库材料。
+    # 普通提问同样不注入资料库材料。
     await api.send(sid, api.NewMessage(request_id="plain-why", content="为什么向量检索会丢召回？"),
                    BackgroundTasks(), db, ws)
     plain = (await api.detail(sid, db, ws))["messages"][-1]["sources"]
@@ -293,9 +306,12 @@ async def test_library_mention_without_hits_still_reports_empty_result(db_sessio
     db, ws = db_session, test_workspace
     await ensure_rag_skill(db)
     sid = (await api.create(api.StartSession(), db, ws))["id"]
-    body = api.NewMessage(request_id="library-miss", content="看看资料库里都有哪些和k8s调度相关的面试题")
-    await api.send(sid, body, BackgroundTasks(), db, ws)
-    sources = (await api.detail(sid, db, ws))["messages"][1]["sources"]
+    query = "看看资料库里都有哪些和k8s调度相关的面试题"
+    body = api.NewMessage(request_id="library-miss", content=query)
+    turn = await api.send(sid, body, BackgroundTasks(), db, ws)
+    assert turn["status"] == "generating"
+    direct = await library_sources(db, ws.id, query)
+    sources = direct["sources"]
     summaries = [source for source in sources if source["kind"] == "library_summary"]
     assert len(summaries) == 1 and kinds_of(sources) == ["library_summary"]
     summary = json.loads(summaries[0]["text"])

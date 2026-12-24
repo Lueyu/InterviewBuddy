@@ -13,38 +13,27 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.ai.harness.loop.react_helpers import (
-    _READ_ONLY_REPEAT_CAPPED_TOOLS,
     BoundedReActBudget,
     ReActStepRecord,
     _append_synthetic_observation,
     _is_readonly_unlock_blocked,
 )
+from app.ai.harness.loop.turn_fuse import CancelCheck, TurnFuse
 from app.ai.harness.tools import AgentToolContext, AgentToolSpec
 from app.ai.harness.tools.validation import extract_tool_target
 from app.models.study_chat import StudyMessage
-
-CancelCheck = Callable[[], bool | Awaitable[bool]]
 
 
 def remaining_wall_seconds(wall_deadline: float | None, *, now: float | None = None) -> float | None:
     """Return remaining monotonic seconds until `wall_deadline` (>= 0.0), or None when unbounded."""
     if wall_deadline is None:
         return None
-    ref = time.monotonic() if now is None else float(now)
-    return max(0.0, float(wall_deadline) - ref)
+    return TurnFuse(wall_deadline=float(wall_deadline)).remaining_wall_seconds(now=now)
 
 
 async def is_turn_cancelled(cancel_check: CancelCheck | None) -> bool:
     """Evaluate task cancellation and optional sync/async cancellation callback fail-safe."""
-    task = asyncio.current_task()
-    if task is not None and task.cancelling() > 0:
-        return True
-    if cancel_check is None:
-        return False
-    res = cancel_check()
-    if inspect.isawaitable(res):
-        res = await res
-    return bool(res)
+    return await TurnFuse(wall_deadline=float("inf"), cancel_check=cancel_check).is_cancelled()
 
 
 async def check_before_action(
@@ -56,14 +45,12 @@ async def check_before_action(
 
     Returns `(stop_reason, remaining_seconds)`. When `stop_reason` is non-None, callers MUST NOT dispatch.
     """
-    if await is_turn_cancelled(cancel_check):
-        return "cancelled", 0.0
-    if wall_deadline is not None:
-        rem = float(wall_deadline) - time.monotonic()
-        if rem <= 0.0:
-            return "wall_time_exhausted", 0.0
-        return None, rem
-    return None, None
+    if wall_deadline is None:
+        if await is_turn_cancelled(cancel_check):
+            return "cancelled", 0.0
+        return None, None
+    stop_reason, rem = await TurnFuse(wall_deadline=float(wall_deadline), cancel_check=cancel_check).check()
+    return stop_reason, rem
 
 
 def clamp_step_budget(budget: BoundedReActBudget, rem_wall: float | None) -> BoundedReActBudget:
@@ -376,33 +363,24 @@ def check_non_visual_dispatch_gates(
             on_step=on_step,
         )
         return "budget"
-    if tc_name in _READ_ONLY_REPEAT_CAPPED_TOOLS:
-        per_tool_cap = (
-            min(budget.max_same_tool_calls_per_turn, max(1, int(budget.max_web_search_calls_per_turn)))
-            if tc_name == "web_search"
-            else budget.max_same_tool_calls_per_turn
-        )
-        if tool_name_counts.get(tc_name, 0) >= per_tool_cap:
-            is_web = tc_name == "web_search"
-            err_code = "web_search_turn_cap_reached" if is_web else "tool_repeat_cap_reached"
+    if tc_name == "web_search":
+        web_cap = max(1, int(budget.max_web_search_calls_per_turn))
+        if tool_name_counts.get(tc_name, 0) >= web_cap:
             payload: dict[str, Any] = {
                 "ok": False,
                 "status": "error",
-                "error_code": err_code,
+                "error_code": "web_search_turn_cap_reached",
                 "tool": tc_name,
-                "max_same_tool_calls_per_turn": per_tool_cap,
+                "max_web_search_calls_per_turn": web_cap,
                 "recovery_hint": (
-                    "Per-turn web_search limit reached; synthesize the final answer immediately from gathered evidence without calling web_search again."
-                    if is_web
-                    else "Maximum calls for this retrieval tool reached; synthesize the final answer immediately from gathered observations."
+                    "Per-turn web_search limit reached; synthesize the final answer immediately "
+                    "from gathered evidence without calling web_search again."
                 ),
             }
-            if is_web:
-                payload["max_web_search_calls_per_turn"] = per_tool_cap
             _append_synthetic_observation(
                 tool_wire_msgs=tool_wire_msgs, steps=steps, step_observations=step_observations,
                 round_no=round_no, tc_id=tc_id, tc_name=tc_name, side_effect_level="BUDGET_GATE",
-                step_status="error", obs_status="error", error_code=err_code,
+                step_status="error", obs_status="error", error_code="web_search_turn_cap_reached",
                 payload=payload,
                 on_step=on_step,
             )

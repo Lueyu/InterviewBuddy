@@ -164,7 +164,7 @@ async def test_runtime_receipt_restores_inherited_server_budget(db_session, test
 
     assert runtime()["effective_max_output_tokens"] == 32000
     changed = await apply(db_session, ws, field, value)
-    expected = {"off": 32000, "standard": 4096, "concise": 2048, 3072: 3072}
+    expected = {"off": 32000, "standard": 8192, "concise": 4096, 3072: 3072}
     assert runtime()["effective_max_output_tokens"] == expected[value]
     if field != "thinking_mode":
         await apply(db_session, ws, "thinking_mode", "off")
@@ -180,15 +180,15 @@ async def test_runtime_form_explicit_standard_is_not_an_inherited_budget(db_sess
     from app.api.v1.config_actions import LlmRuntimeUpdateBody, put_workspace_llm_runtime
 
     ws = test_workspace
-    assert get_llm_runtime_config(ws, server_budget=8192)["effective_max_output_tokens"] == 8192
+    assert get_llm_runtime_config(ws, server_budget=12000)["effective_max_output_tokens"] == 12000
     req = LlmRuntimeUpdateBody(output_budget_preset="standard")
     change = await put_workspace_llm_runtime(req, db_session, ws, principal=None)
-    assert change["effective_max_output_tokens"] == 4096
+    assert change["effective_max_output_tokens"] == 8192
     await apply(db_session, ws, "thinking_mode", "on")
     await undo_config_audit(db_session, ws, change["audit_id"])
-    restored = get_llm_runtime_config(ws, server_budget=8192)
+    restored = get_llm_runtime_config(ws, server_budget=12000)
     assert restored["thinking_mode"] == "enabled"
-    assert restored["effective_max_output_tokens"] == 8192
+    assert restored["effective_max_output_tokens"] == 12000
 
 
 async def test_thinking_only_at_session_level_keeps_workspace_limit(db_session, test_workspace):
@@ -201,7 +201,7 @@ async def test_thinking_only_at_session_level_keeps_workspace_limit(db_session, 
     assert resolved["thinking_mode"] == "enabled"
     session_context["llm_runtime"]["output_budget_preset"] = "concise"
     resolved = resolve_effective_turn_runtime(test_workspace.preferences, session_context, server_budget=8192)
-    assert resolved["effective_max_output_tokens"] == 2048
+    assert resolved["effective_max_output_tokens"] == 4096
 
 
 @pytest.mark.parametrize("cap", [0, 256, 4096, 12000, 48000])
@@ -209,7 +209,7 @@ async def test_turn_and_form_never_raise_a_low_server_limit(test_workspace, cap)
     from app.domains.config_control.llm_runtime import resolve_effective_turn_runtime
 
     ws = test_workspace
-    for raw, target in [({}, 32000), ({"output_budget_preset": "detailed"}, 12000), ({"max_output_tokens": 4096}, 4096)]:
+    for raw, target in [({}, 32000), ({"output_budget_preset": "detailed"}, 16384), ({"max_output_tokens": 4096}, 4096)]:
         ws.preferences = {"llm_runtime": raw}
         for context in (None, {"llm_runtime": {"thinking_mode": "disabled"}}):
             turn = resolve_effective_turn_runtime(ws.preferences, context, server_budget=cap)

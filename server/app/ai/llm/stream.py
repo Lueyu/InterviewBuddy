@@ -26,8 +26,6 @@ __all__ = [
     "strip_dsml_markup",
 ]
 
-_REASONING_STALL_TIMEOUT_SECONDS = 120.0
-
 
 @dataclass(frozen=True)
 class StreamLimits:
@@ -51,7 +49,7 @@ class StreamFailure(ValueError):
             "network"
             if code in {"missing_done", "incomplete_event"}
             else "timeout"
-            if code == "first_content_timeout"
+            if code in {"first_content_timeout", "stream_idle_timeout"}
             else "invalid_response"
         )
 
@@ -64,12 +62,17 @@ class ChatCompletionStream:
         first_content_timeout: float | None = None,
         *,
         allow_tools: bool = False,
+        allow_length_finish: bool = False,
+        stream_idle_timeout: float | None = None,
+        on_activity: Any = None,
     ) -> None:
         self.meta, self.started_at = meta, started_at
-        # Optional wall-clock guard: abort a stream that never produced a first
-        # visible token or tool_call. None keeps every existing caller unchanged.
+        # Activity-based idle guard: any content, reasoning, or tool_call delta resets the clock.
         self.first_content_timeout = first_content_timeout
+        self.stream_idle_timeout = stream_idle_timeout
         self.allow_tools = bool(allow_tools)
+        self.allow_length_finish = bool(allow_length_finish)
+        self._on_activity = on_activity if callable(on_activity) else None
         self.limits = DEFAULT_LIMITS
         self.usage: dict[str, int] | None = None
         self.billing_usage: dict[str, Any] | None = None
@@ -86,7 +89,7 @@ class ChatCompletionStream:
         self.reasoning_parts: list[str] = []
         self.reasoning_bytes = 0
         self.reasoning_chars = 0
-        self._last_reasoning_ms: int | None = None
+        self._last_activity_ms: int = 0
         self._dsml_filter = DsmlStreamFilter()
         self._tool_builders: dict[int, dict[str, Any]] = {}
         self.tool_bytes = 0
@@ -170,7 +173,11 @@ class ChatCompletionStream:
                             self.fail("content_limit")
                         self.tool_bytes += encoded_size
                         entry["args_parts"].append(fn_args)
-            self.meta.setdefault("first_tool_call_ms", self.elapsed())
+            now_ms = self.elapsed()
+            self._last_activity_ms = now_ms
+            self.meta.setdefault("first_tool_call_ms", now_ms)
+            if self._on_activity is not None:
+                self._on_activity()
 
     def _finalize_tool_calls(self) -> list[dict[str, Any]]:
         if not self._tool_builders:
@@ -232,10 +239,12 @@ class ChatCompletionStream:
                 self.meta.setdefault("first_content_ms", self.elapsed())
                 if "first_nonwhitespace_content_ms" not in self.meta and tail.strip():
                     self.meta["first_nonwhitespace_content_ms"] = event_ms
-            allowed_finishes = ("stop", "tool_calls") if self.allow_tools else ("stop",)
+            has_tools = bool(self._tool_builders)
+            allowed_finishes = list(("stop", "tool_calls") if self.allow_tools else ("stop",))
+            if self.allow_length_finish and not has_tools:
+                allowed_finishes.append("length")
             if self.finish not in allowed_finishes:
                 self.fail("missing_finish")
-            has_tools = bool(self._tool_builders)
             if self.finish == "tool_calls" and not has_tools:
                 self.fail("invalid_delta")
             dsml_stripped = bool(self.meta.get("dsml_stripped"))
@@ -300,6 +309,10 @@ class ChatCompletionStream:
             if self.raw_content_bytes + size > self.limits.content_bytes:
                 self.fail("content_limit")
             self.raw_content_bytes += size
+            now_ms = self.elapsed()
+            self._last_activity_ms = now_ms
+            if self._on_activity is not None:
+                self._on_activity()
             filtered = self._dsml_filter.feed(content)
             if self._dsml_filter.stripped:
                 self.meta["dsml_stripped"] = True
@@ -312,7 +325,7 @@ class ChatCompletionStream:
                         self.meta.pop("last_sse_before_content_ms", None)
                     else:
                         self.meta["last_sse_before_content_ms"] = previous_event_ms
-                self.meta.setdefault("first_content_ms", self.elapsed())
+                self.meta.setdefault("first_content_ms", now_ms)
                 if "first_nonwhitespace_content_ms" not in self.meta and filtered.strip():
                     self.meta["first_nonwhitespace_content_ms"] = event_ms
         raw_rc = delta.get("reasoning_content")
@@ -335,13 +348,24 @@ class ChatCompletionStream:
             self.meta["reasoning_chars"] = self.reasoning_chars
             now_ms = self.elapsed()
             self.meta.setdefault("first_reasoning_ms", now_ms)
-            self._last_reasoning_ms = now_ms
+            self._last_activity_ms = now_ms
+            if self._on_activity is not None:
+                self._on_activity()
         # Reasoning content is surfaced live via on_reasoning, never persisted.
         finish = choice.get("finish_reason")
         if finish is not None:
             if finish in ("stop", "length", "content_filter", "tool_calls", "function_call"):
                 self.meta["finish_reason"] = finish
             if finish == "length":
+                flushed = self._dsml_filter.flush()
+                if flushed:
+                    self.content_bytes += len(flushed.encode("utf-8"))
+                    self.parts.append(flushed)
+                has_prose = any(part.strip() for part in self.parts)
+                if self.allow_length_finish and not self._tool_builders and has_prose:
+                    self.finish = "length"
+                    self.meta["stream_finish_ms"] = self.elapsed()
+                    return
                 self.fail("output_truncated")
             allowed_finishes = ("stop", "tool_calls") if self.allow_tools else ("stop",)
             if finish not in allowed_finishes:
@@ -364,31 +388,28 @@ class ChatCompletionStream:
             iterator = response.aiter_bytes().__aiter__()
             while True:
                 try:
-                    if (
+                    idle_limit: float | None = None
+                    idle_code = "first_content_timeout"
+                    if self.stream_idle_timeout is not None:
+                        idle_limit = float(self.stream_idle_timeout)
+                        idle_code = "stream_idle_timeout"
+                    elif (
                         self.first_content_timeout is not None
                         and "first_content_ms" not in self.meta
                         and "first_tool_call_ms" not in self.meta
                     ):
-                        if "first_reasoning_ms" in self.meta:
-                            stall_limit = max(
-                                _REASONING_STALL_TIMEOUT_SECONDS,
-                                float(self.first_content_timeout),
-                            )
-                            last_ms = (
-                                self._last_reasoning_ms
-                                if self._last_reasoning_ms is not None
-                                else self.meta["first_reasoning_ms"]
-                            )
-                            remaining = stall_limit - max(0, self.elapsed() - last_ms) / 1000
-                        else:
-                            remaining = self.first_content_timeout - self.elapsed() / 1000
+                        idle_limit = float(self.first_content_timeout)
+                        idle_code = "first_content_timeout"
+
+                    if idle_limit is not None:
+                        remaining = idle_limit - max(0, self.elapsed() - self._last_activity_ms) / 1000
                         if remaining <= 0:
-                            self.fail("first_content_timeout")
+                            self.fail(idle_code)
                         try:
                             async with asyncio.timeout(remaining):
                                 chunk = await iterator.__anext__()
                         except TimeoutError:
-                            self.fail("first_content_timeout")
+                            self.fail(idle_code)
                     else:
                         chunk = await iterator.__anext__()
                 except StopAsyncIteration:

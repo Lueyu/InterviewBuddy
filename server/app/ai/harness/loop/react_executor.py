@@ -16,6 +16,7 @@ from app.ai.harness.loop.stream_runner import (
     record_call_telemetry,
     run_stream_attempt,
 )
+from app.ai.harness.loop.turn_fuse import DEFAULT_STREAM_IDLE_TIMEOUT_SECONDS, TurnFuse
 from app.ai.harness.tools import AgentToolContext
 from app.ai.llm.adapter import LLMCallResult, is_context_length_result
 from app.ai.llm.stream import strip_dsml_markup
@@ -61,13 +62,26 @@ async def execute_react_turn(
     messages_tokens_fn: Callable[..., int] | None = None,
     live_push_interval_seconds: float = DEFAULT_LIVE_PUSH_SECONDS,
     timeline: ProcessTimelineCollector | None = None,
+    fuse: TurnFuse | None = None,
+    per_call_output_cap: int | None = None,
 ) -> tuple[Any, list[dict[str, Any]], list[dict[str, Any]], list[str], str]:
-    """Run the bounded ReAct tool loop, publishing live tool steps via `TurnRuntimePorts`."""
+    """Run the ReAct tool loop under the single outer TurnFuse without cross-round max_tokens subtraction."""
     del allowance
     artifact = turn["artifact"]
     token_counter = messages_tokens_fn or default_messages_tokens
     tool_ctx = _build_tool_context(turn, message_id)
-    turn_cancel_check = ports.make_cancel_check(message_id=message_id, attempt=attempt)
+    make_cc = getattr(ports, "make_cancel_check", None)
+    default_cancel_check = make_cc(message_id=message_id, attempt=attempt) if callable(make_cc) else None
+    active_fuse = fuse or TurnFuse(
+        wall_deadline=deadline,
+        stream_idle_timeout=DEFAULT_STREAM_IDLE_TIMEOUT_SECONDS,
+        cancel_check=default_cancel_check,
+    )
+    effective_per_call_cap = (
+        int(per_call_output_cap)
+        if per_call_output_cap is not None
+        else int(budget_ref[0] if budget_ref else selected.output_tokens)
+    )
 
     live_tool_steps: list[dict[str, Any]] = []
     live_timeline = timeline if timeline is not None else ProcessTimelineCollector()
@@ -92,15 +106,16 @@ async def execute_react_turn(
         return c
 
     async def _react_llm_caller(react_messages, react_tools, react_tool_choice, round_no):
-        if await turn_cancel_check():
+        stop, rem_follow = await active_fuse.check()
+        if stop == "cancelled":
             raise InterruptedError
-        rem_follow = deadline - time.monotonic()
-        if budget_ref[0] < 128 or rem_follow < 3.0 or rem_follow <= 0.0:
+        if stop is not None or rem_follow < 3.0:
             return LLMCallResult(ok=False, error={"kind": "budget_or_deadline_exhausted"})
         fu_prompt_tokens = token_counter(
             react_messages, tools=react_tools, provider=cfg.get("provider"), model=cfg.get("model"),
         )
-        fu_output = min(budget_ref[0], selected.context - fu_prompt_tokens - 64, selected.output_tokens)
+        # Each LLM round receives its own full per-call output ceiling (never subtracted by prior rounds).
+        fu_output = min(effective_per_call_cap, selected.context - fu_prompt_tokens - 64, selected.output_tokens)
         if fu_output < 128:
             return LLMCallResult(ok=False, error={"kind": "context_budget_exhausted"})
         fu_call = _new_call("tool_followup" if round_no == 1 else f"react_round_{round_no + 1}", fu_output)
@@ -108,15 +123,16 @@ async def execute_react_turn(
         stream_prefix = "\n\n".join(prior_visual_stream) if prior_visual_stream else ""
         fu_result, _ = await run_stream_attempt(
             adapter, cfg, model, react_messages, fu_output, fu_call,
-            min(rem_follow, float(settings.study_attempt_timeout_seconds)),
-            min(float(settings.study_first_content_timeout_seconds), rem_follow),
+            rem_follow,
+            active_fuse.effective_stream_idle_timeout(),
             turn=turn, artifact=artifact, message_id=message_id, attempt=attempt, trace=trace, save=save,
             ports=ports, tools=react_tools, tool_choice=react_tool_choice if react_tools else None,
-            outer_deadline=deadline, live_prefix=stream_prefix, live_push_interval_seconds=live_push_interval_seconds,
-            timeline=live_timeline, timeline_round=round_no,
+            outer_deadline=active_fuse.wall_deadline, live_prefix=stream_prefix,
+            live_push_interval_seconds=live_push_interval_seconds,
+            timeline=live_timeline, timeline_round=round_no, fuse=active_fuse,
         )
         record_call_telemetry(trace, fu_call, fu_result)
-        if not fu_result.ok and is_context_length_result(fu_result) and (deadline - time.monotonic()) > 2.0:
+        if not fu_result.ok and is_context_length_result(fu_result) and active_fuse.remaining_wall_seconds() > 2.0:
             fu_call["error"] = (fu_result.error or {}).get("kind", "http")
             if "status" in (fu_result.error or {}):
                 fu_call["http_status"] = fu_result.error["status"]
@@ -125,28 +141,27 @@ async def execute_react_turn(
             sh_fu_tokens = token_counter(
                 shrunk_react, tools=react_tools, provider=cfg.get("provider"), model=cfg.get("model"),
             )
-            sh_fu_output = min(budget_ref[0], selected.context - sh_fu_tokens - 64, selected.output_tokens)
+            sh_fu_output = min(effective_per_call_cap, selected.context - sh_fu_tokens - 64, selected.output_tokens)
             if sh_fu_output >= 128:
                 fu_call = _new_call("context_shrink", sh_fu_output)
                 trace["calls"].append(fu_call)
                 trace.setdefault("context_shrink_retry", {})["react_round"] = round_no
-                rem_shrink = deadline - time.monotonic()
-                if rem_shrink <= 0.0 or await turn_cancel_check():
+                shrink_stop, rem_shrink = await active_fuse.check()
+                if shrink_stop == "cancelled":
+                    raise InterruptedError
+                if shrink_stop is not None:
                     return LLMCallResult(ok=False, error={"kind": "budget_or_deadline_exhausted"})
                 fu_result, _ = await run_stream_attempt(
                     adapter, cfg, model, shrunk_react, sh_fu_output, fu_call,
-                    min(rem_shrink, float(settings.study_attempt_timeout_seconds)),
-                    min(float(settings.study_first_content_timeout_seconds), rem_shrink),
+                    rem_shrink,
+                    active_fuse.effective_stream_idle_timeout(),
                     turn=turn, artifact=artifact, message_id=message_id, attempt=attempt, trace=trace, save=save,
                     ports=ports, tools=react_tools, tool_choice=react_tool_choice if react_tools else None,
-                    outer_deadline=deadline, live_prefix=stream_prefix,
+                    outer_deadline=active_fuse.wall_deadline, live_prefix=stream_prefix,
                     live_push_interval_seconds=live_push_interval_seconds,
-                    timeline=live_timeline, timeline_round=round_no,
+                    timeline=live_timeline, timeline_round=round_no, fuse=active_fuse,
                 )
                 record_call_telemetry(trace, fu_call, fu_result)
-                fu_output = sh_fu_output
-        fu_used = (fu_result.usage or {}).get("completion_tokens")
-        budget_ref[0] -= fu_used if type(fu_used) is int and fu_used >= 0 else fu_output
         clean_fu_content, _ = strip_dsml_markup(fu_result.content or "")
         vis_fu_content = _visible_stream_text(clean_fu_content)
         if vis_fu_content:
@@ -170,8 +185,11 @@ async def execute_react_turn(
         return fu_result
 
     base_react_budget = BoundedReActBudget(
-        max_rounds=10, max_tool_calls=24, max_total_tokens=max(48_000, min(128_000, selected.context)),
-        per_tool_timeout_seconds=20.0, min_remaining_wall_seconds=3.0, max_same_tool_calls_per_turn=8,
+        max_rounds=active_fuse.max_rounds,
+        max_tool_calls=active_fuse.max_tool_calls,
+        max_total_tokens=max(active_fuse.max_total_tokens, selected.context),
+        per_tool_timeout_seconds=60.0,
+        min_remaining_wall_seconds=3.0,
         max_web_search_calls_per_turn=int(getattr(settings, "web_search_max_calls_per_turn", 2) or 2),
         max_visual_schema_retries=2,
     )
@@ -244,8 +262,9 @@ async def execute_react_turn(
         react_outcome = await run_bounded_react_loop(
             initial_result=result, base_messages=messages, tools=call_tools, llm_caller=_react_llm_caller,
             session_factory=ports.build_tool_session_factory(), ctx=tool_ctx, sources=sources,
-            allow_visual_tools=not text_only_request, budget=effective_react_budget, wall_deadline=deadline,
-            cancel_check=turn_cancel_check, on_step=_publish_tool_step, on_tool_start=_publish_tool_start,
+            allow_visual_tools=not text_only_request, budget=effective_react_budget,
+            wall_deadline=active_fuse.wall_deadline, cancel_check=active_fuse.cancel_check,
+            on_step=_publish_tool_step, on_tool_start=_publish_tool_start,
             trajectory_capture=trajectory_capture,
         )
     if react_outcome.stop_reason == "cancelled":

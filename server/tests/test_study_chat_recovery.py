@@ -25,7 +25,7 @@ async def test_accepted_turn_has_short_lease_before_background_task_starts(db_se
     body = api.NewMessage(request_id="queued-lease", content="解释检索召回率")
     ticket = await api.send(session["id"], body, tasks, db_session, test_workspace)
     assert ticket["status"] == "generating"
-    assert timedelta(0) < await lease_remaining(db_session, ticket["assistant_message_id"]) <= timedelta(seconds=30)
+    assert timedelta(0) < await lease_remaining(db_session, ticket["assistant_message_id"]) <= timedelta(seconds=worker.GENERATION_LEASE_SECONDS)
 
 
 @pytest.mark.asyncio
@@ -136,9 +136,9 @@ async def test_initial_and_retry_leases_use_the_database_clock(db_session, test_
                             tasks, db_session, test_workspace)
     rid = ticket["assistant_message_id"]
     assert len(tasks.tasks) == 1
-    assert timedelta(0) < await lease_remaining(db_session, rid) <= timedelta(seconds=30)
+    assert timedelta(0) < await lease_remaining(db_session, rid) <= timedelta(seconds=worker.GENERATION_LEASE_SECONDS)
     await api.interrupt(sid, rid, db_session, test_workspace)
     retry = BackgroundTasks()
     receipt = await api.retry(sid, rid, retry, db_session, test_workspace)
     assert receipt["attempt"] == 2 and len(retry.tasks) == 1
-    assert timedelta(0) < await lease_remaining(db_session, rid) <= timedelta(seconds=30)
+    assert timedelta(0) < await lease_remaining(db_session, rid) <= timedelta(seconds=worker.GENERATION_LEASE_SECONDS)

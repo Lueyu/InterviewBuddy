@@ -24,6 +24,7 @@ from app.domains.study.chat.channels import (
 from app.domains.study.chat.generation_lifecycle import _keep_generation_lease
 from app.domains.study.chat.ports import _compose_request, _persist_study_chat_otel_trace
 from app.domains.study.chat.turn_loader import _load_turn, _resolve_turn_hybrid_routing
+from app.domains.study.chat.turn_memory import _enrich_pending_mock_answer
 from app.models.study_chat import StudyMessage, StudySession
 from app.platform.errors import build_error_object
 from app.platform.i18n.core import message as localized_message
@@ -250,6 +251,7 @@ async def _execute_reply(message_id: int, attempt: int, *, submitted_at=None, ac
             language = saved_language(coach.get("response_language"))
             with bind_rsi_attribution(is_developer_or_owner=is_owner_ws):
                 with using_language(language):
+                    await _enrich_pending_mock_answer(turn)
                     await _resolve_turn_hybrid_routing(turn, trace, settings)
                     await _pkg()._gather_sources(session, turn, timeout, save)
                     # Pillar 2 (0ms TTFT impact): Epoch compaction runs asynchronously in `app/ai/memory/post_turn.py`

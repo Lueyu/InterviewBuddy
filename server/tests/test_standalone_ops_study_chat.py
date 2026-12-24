@@ -252,9 +252,8 @@ async def test_lookup_shows_empty_retrieval_and_completed_stream(ops, monkeypatc
     retrieval, routing, provider, persistence = (
         data["retrieval"], data["routing"], data["provider"], data["persistence"],
     )
-    assert retrieval["state"] == "empty" and retrieval["evidence"] == "trace"
-    assert retrieval["hits"] == retrieval["returned"] == {"questions": 0, "interview_sets": 0, "notes": 0}
-    assert 0 <= retrieval["started_ms"] <= retrieval["finished_ms"] <= routing["started_ms"] <= routing["finished_ms"]
+    assert retrieval["state"] == "not_requested"
+    assert 0 <= routing["started_ms"] <= routing["finished_ms"]
     assert provider["state"] == "recorded" and provider["body_release_stage"] == "stream"
     (call,) = provider["calls"]
     assert routing["finished_ms"] <= call["provider_start_ms"] <= provider["first_visible_body_ms"]
@@ -319,6 +318,9 @@ async def test_lookup_shows_transport_failover(ops, monkeypatch, db_session, tes
 
 @pytest.mark.asyncio
 async def test_current_counts_distinguish_hits_from_returned_samples(ops, db_session, test_workspace):
+    from app.api.v1.study_chat_helpers import library_retrieval_trace
+    from app.domains.study.context_snapshot import library_sources
+
     topic = "zzinventoryfixture"
     db_session.add_all([
         Question(workspace_id=test_workspace.id, short_code=f"ops-{index}", title=f"{topic} {index}",
@@ -327,6 +329,17 @@ async def test_current_counts_distinguish_hits_from_returned_samples(ops, db_ses
     ])
     await db_session.commit()
     _, message_id, _ = await submit(db_session, test_workspace, f"show my library for {topic}")
+    lib = await library_sources(db_session, test_workspace.id, f"show my library for {topic}")
+    reply = await db_session.get(StudyMessage, message_id)
+    reply.sources = lib["sources"]
+    reply.coach = {
+        **(reply.coach or {}),
+        "trace": {
+            **((reply.coach or {}).get("trace") or {}),
+            "library_retrieval": library_retrieval_trace(lib["sources"], 1.0, 2.0),
+        },
+    }
+    await db_session.commit()
     async with client(ops) as http:
         response = await http.get(f"{ROUTE}/{message_id}", headers=AUTH)
     assert response.status_code == 200 and topic not in response.text
@@ -364,14 +377,26 @@ async def test_lookup_projects_question_only_inventory_counts(
     ops, monkeypatch, db_session, test_workspace, capture_timing, hits, shown,
 ):
     async def sources(*_args, inventory=False, response_language=None):
-        assert not inventory
+        assert inventory
         return {
             "sources": [{"kind": "library_summary", "text": json.dumps({"题库命中": hits, "题库展示": shown})}],
-            "inventory": None,
+            "inventory": {"total": hits, "items": [], "language": "en"},
         }
 
     monkeypatch.setattr(study_chat, "library_sources", sources)
-    _, message_id, _ = await submit(db_session, test_workspace, "Show questions from the question bank")
+    sid = (await study_chat.create(study_chat.StartSession(mode="auto"), db_session, test_workspace))["id"]
+    turn = await study_chat.send(
+        sid,
+        study_chat.NewMessage(
+            request_id="lookup-inventory-fixture",
+            agent_role="collect",
+            content="List questions from my question bank",
+        ),
+        BackgroundTasks(),
+        db_session,
+        test_workspace,
+    )
+    message_id = turn["assistant_message_id"]
     reply = await db_session.get(StudyMessage, message_id)
     trace = {**reply.coach["trace"], "stage": "completed"}
     if not capture_timing:

@@ -411,7 +411,7 @@ async def run_project_deep_dive_subagent(
 
                     react_budget = BoundedReActBudget(
                         max_rounds=child_budget.max_rounds, max_tool_calls=child_budget.max_tool_calls,
-                        max_total_tokens=child_budget.max_tokens, per_tool_timeout_seconds=20.0, min_remaining_wall_seconds=1.5,
+                        max_total_tokens=child_budget.max_tokens, per_tool_timeout_seconds=60.0, min_remaining_wall_seconds=1.5,
                     )
                     outcome = await run_bounded_react_loop(
                         initial_result=initial_res, base_messages=private_messages, tools=subagent_tools,

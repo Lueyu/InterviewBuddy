@@ -183,11 +183,16 @@ async def execute_transport_call(
                 "outbound_reason_code": outbound_reason_code,
             }
         if stream:
+            raw_idle = cfg.get("stream_idle_timeout")
+            stream_idle = float(raw_idle) if isinstance(raw_idle, (int, float)) and raw_idle > 0 else None
             reader = ChatCompletionStream(
                 call_meta,
                 t0,
                 first_content_timeout=first_content_timeout,
                 allow_tools=bool(tools),
+                allow_length_finish=bool(cfg.get("allow_length_finish", False)),
+                stream_idle_timeout=stream_idle,
+                on_activity=cfg.get("_on_stream_activity"),
             )
             try:
                 async with asyncio.timeout(timeout if total_timeout is None else total_timeout):

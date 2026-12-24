@@ -7,6 +7,9 @@ import logging
 import re
 from typing import Any
 
+from sqlalchemy import event
+from sqlalchemy.ext.asyncio import AsyncSession
+
 from app.models import JdSource, Project, ProjectCard, ProjectResumeDraft, Question
 from app.platform.security.chat_secret_guard import scrub_chat_secrets
 
@@ -394,3 +397,24 @@ def schedule_workspace_asset_sync(workspace_id: int) -> None:
     _ACTIVE_WS_SYNC_TASKS.add(task)
     _ACTIVE_BG_TASKS.add(task)
     task.add_done_callback(_on_done)
+
+
+def schedule_workspace_asset_sync_after_commit(session: AsyncSession, workspace_id: int) -> None:
+    """Queue workspace asset RAG sync to fire strictly after the enclosing session commits."""
+    pending = session.info.setdefault("_pending_ws_asset_syncs", set())
+    pending.add(int(workspace_id))
+    if session.info.get("_ws_asset_sync_hooks_attached"):
+        return
+    session.info["_ws_asset_sync_hooks_attached"] = True
+    sync_sess = session.sync_session
+
+    def _on_after_commit(s: Any) -> None:
+        targets = list(s.info.pop("_pending_ws_asset_syncs", ()) or ())
+        for wid in targets:
+            schedule_workspace_asset_sync(wid)
+
+    def _on_after_rollback(s: Any) -> None:
+        s.info.pop("_pending_ws_asset_syncs", None)
+
+    event.listen(sync_sess, "after_commit", _on_after_commit)
+    event.listen(sync_sess, "after_rollback", _on_after_rollback)

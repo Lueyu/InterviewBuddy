@@ -1,4 +1,4 @@
-"""ORM-free streaming attempt runner, live snapshot publisher, and truncation salvager."""
+"""ORM-free streaming attempt runner governed by a single outer TurnFuse."""
 from __future__ import annotations
 
 import asyncio
@@ -7,6 +7,7 @@ import re
 import time
 from typing import TYPE_CHECKING, Any
 
+from app.ai.harness.loop.turn_fuse import DEFAULT_STREAM_IDLE_TIMEOUT_SECONDS, TurnFuse
 from app.ai.llm.adapter import LLMCallResult
 from app.ai.llm.billing import BillingScope, BudgetPolicyError
 from app.ai.llm.stream import DsmlStreamFilter, strip_dsml_markup
@@ -17,8 +18,8 @@ if TYPE_CHECKING:
 
 _COMPLETE_STUDY_FENCE_RE = re.compile(r"(?:^|\r?\n)[ \t]*```study-blocks[ \t]*\r?\n[\s\S]*?\r?\n[ \t]*```[ \t]*")
 _OPEN_STUDY_FENCE_RE = re.compile(r"(?:^|\r?\n)[ \t]*```study-blocks[ \t]*(?:\r?\n|$)")
-_SENTENCE_BOUNDARIES = "。！？.!?\n"
 DEFAULT_LIVE_PUSH_SECONDS = 0.03
+_LEASE_CHECK_INTERVAL_SECONDS = 3.0
 
 
 def _visible_stream_text(raw_body: str) -> str:
@@ -43,40 +44,29 @@ def _visible_stream_text(raw_body: str) -> str:
     return text
 
 
-def salvage_truncated_stream_result(
-    result: LLMCallResult | None,
-    fragments: list[str],
-    *,
-    artifact: str | None = None,
-    language: str = "zh-CN",
-) -> LLMCallResult | None:
-    """Preserve substantial streamed prose at a complete sentence boundary when finish_reason=length."""
-    if result is None or result.ok or artifact:
+def _append_length_continuation_note(result: LLMCallResult, *, artifact: str | None, language: str) -> LLMCallResult:
+    """Keep the full real streamed prose intact on finish_reason='length' with a subtle continuation note."""
+    if not result.ok or artifact or result.finish_reason != "length" or result.tool_calls:
         return result
-    meta = dict(result.meta or {})
-    if str(meta.get("stream_error") or "").lower() != "output_truncated":
+    content = (result.content or "").rstrip()
+    if not content:
         return result
-    streamed = "".join(fragments).strip()
-    est_tokens = sum(1.0 if ord(ch) > 127 else 0.35 for ch in streamed)
-    if len(streamed) < 200 or est_tokens < 60:
-        return result
-    if streamed[-1] not in _SENTENCE_BOUNDARIES:
-        last_end = max(streamed.rfind(ch) for ch in _SENTENCE_BOUNDARIES)
-        if last_end < 0:
-            return result
-        trimmed = streamed[: last_end + 1].rstrip()
-        if len(trimmed) < 160:
-            return result
-        streamed = trimmed
+    # Close an unclosed fenced code block before appending the continuation note.
+    if content.count("```") % 2 == 1:
+        content = f"{content}\n```"
     is_en = str(language or "zh-CN").lower().startswith("en")
     note = (
-        '\n\n---\n> *This reply reached the model\'s single-turn output limit and wrapped up at a complete sentence. Reply "Continue" to expand further.*'
+        '\n\n---\n> *Reached the model single-response output limit. Reply "Continue" to expand further.*'
         if is_en
-        else "\n\n---\n> *本轮回答已触达模型单次输出上限并自动收尾，直接回复「继续」即可接着展开。*"
+        else "\n\n---\n> *已达模型单次输出上限，回复「继续」即可接着展开。*"
     )
-    meta["salvaged_truncation"] = True
+    meta = {**dict(result.meta or {}), "output_limit_reached": True}
     return LLMCallResult(
-        ok=True, content=streamed + note, finish_reason="length", usage=result.usage, meta=meta,
+        ok=True,
+        content=content + note,
+        finish_reason="length",
+        usage=result.usage,
+        meta=meta,
     )
 
 
@@ -89,21 +79,36 @@ async def run_stream_attempt(
     outer_deadline: float | None = None, live_prefix: str = "",
     live_push_interval_seconds: float = DEFAULT_LIVE_PUSH_SECONDS,
     timeline: Any = None, timeline_round: int = 0,
+    fuse: TurnFuse | None = None,
 ) -> tuple[LLMCallResult, list[str]]:
-    """Stream one model invocation via `TurnRuntimePorts`, coalescing DB drafts and monitoring lease."""
+    """Stream one model invocation bounded strictly by the single outer TurnFuse."""
     fragments: list[str] = []
     reasoning_parts: list[str] = []
     attempt_meta: dict[str, Any] = {}
     dsml_filter = DsmlStreamFilter()
     started = time.monotonic()
-    if outer_deadline is not None and outer_deadline <= started:
+
+    if fuse is None:
+        eff_deadline = (
+            float(outer_deadline)
+            if outer_deadline is not None
+            else started + max(0.0, float(remaining))
+        )
+        eff_idle = (
+            float(first_content_timeout)
+            if first_content_timeout and first_content_timeout > 0
+            else DEFAULT_STREAM_IDLE_TIMEOUT_SECONDS
+        )
+        fuse = TurnFuse(wall_deadline=eff_deadline, stream_idle_timeout=eff_idle)
+
+    wall_remaining = fuse.remaining_wall_seconds(now=started)
+    if wall_remaining <= 0.0:
         return LLMCallResult(ok=False, error={"kind": "timeout"}, meta=attempt_meta), []
+
+    total_cap = min(wall_remaining, float(MAX_STUDY_TIMEOUT_SECONDS))
+    idle_timeout = fuse.effective_stream_idle_timeout(now=started)
     last_activity_at = started
     last_db_check = started
-    outer_remaining = max(1.0, outer_deadline - started) if outer_deadline is not None else float(remaining) + 120.0
-    extended_cap = max(1.0, min(outer_remaining, float(remaining) + 120.0, float(MAX_STUDY_TIMEOUT_SECONDS)))
-    hard_deadline = started + extended_cap
-    idle_grace = min(30.0, max(0.05, float(remaining)))
     last_publish = last_push = float("-inf")
     dirty_draft: list[str | None] = [None]
     flush_signal = asyncio.Event()
@@ -204,15 +209,29 @@ async def run_stream_attempt(
             timeline.append_thought_delta(timeline_round, text)
         push_live(last_activity_at)
 
+    def mark_activity() -> None:
+        nonlocal last_activity_at
+        last_activity_at = time.monotonic()
+
     call["provider_start_ms"] = round((started - turn["submitted_at"]) * 1000, 2)
     trace["latency"].setdefault("provider_start_ms", call["provider_start_ms"])
     row = turn.get("row")
     ws_id, sess_id = getattr(row, "workspace_id", None), getattr(row, "id", None)
     flusher_task = asyncio.create_task(_draft_flusher())
+    # Give ChatCompletionStream's native SSE idle watchdog slight precedence (+0.25s) while still catching silent hangs.
+    outer_idle_timeout = idle_timeout + 0.25
+    stream_cfg = {
+        **cfg,
+        "output_limit": allowance,
+        "report_usage": True,
+        "allow_length_finish": not bool(artifact),
+        "stream_idle_timeout": idle_timeout,
+        "_on_stream_activity": mark_activity,
+    }
     operation = asyncio.create_task(adapter.complete(
-        messages, cfg={**cfg, "output_limit": allowance, "report_usage": True},
+        messages, cfg=stream_cfg,
         tools=tools, tool_choice=tool_choice, stream=True, on_content=partial, on_reasoning=thinking,
-        timeout=remaining, total_timeout=extended_cap, first_content_timeout=first_content_timeout,
+        timeout=idle_timeout, total_timeout=total_cap, first_content_timeout=idle_timeout,
         billing_scope=BillingScope(ws_id, f"study_message:{message_id}:attempt:{attempt}"),
         meta_sink=attempt_meta, prompt_cache_key=f"cp:study:{ws_id}:{sess_id}",
     ))
@@ -220,21 +239,30 @@ async def run_stream_attempt(
     try:
         while not operation.done():
             now = time.monotonic()
-            if now >= hard_deadline or ((now - started) >= float(remaining) and (now - last_activity_at) >= idle_grace):
+            rem = fuse.remaining_wall_seconds(now=now)
+            idle_rem = outer_idle_timeout - (now - last_activity_at)
+            if rem <= 0.0:
+                attempt_meta.setdefault("stream_error", "wall_time_exhausted")
                 raise TimeoutError
-            wait_slice = min(1.0, max(0.01, hard_deadline - now))
-            if (now - started) < float(remaining):
-                wait_slice = min(wait_slice, max(0.01, float(remaining) - (now - started)))
-            else:
-                wait_slice = min(wait_slice, max(0.01, idle_grace - (now - last_activity_at)))
+            if idle_rem <= 0.0:
+                attempt_meta.setdefault("stream_error", "stream_idle_timeout")
+                raise TimeoutError
+            wait_slice = min(1.0, max(0.01, rem), max(0.01, idle_rem))
             done, _ = await asyncio.wait({operation}, timeout=wait_slice)
             if not done:
                 now = time.monotonic()
-                if now >= hard_deadline or ((now - started) >= float(remaining) and (now - last_activity_at) >= idle_grace):
+                if fuse.remaining_wall_seconds(now=now) <= 0.0:
+                    attempt_meta.setdefault("stream_error", "wall_time_exhausted")
                     raise TimeoutError
-                if (now - last_db_check) >= 1.0:
+                if (now - last_activity_at) >= outer_idle_timeout:
+                    attempt_meta.setdefault("stream_error", "stream_idle_timeout")
+                    raise TimeoutError
+                if (now - last_db_check) >= _LEASE_CHECK_INTERVAL_SECONDS:
                     last_db_check = now
-                    if not await ports.is_turn_lease_active(message_id=message_id, attempt=attempt):
+                    if fuse.cancel_check is not None:
+                        if await fuse.is_cancelled():
+                            raise InterruptedError
+                    elif not await ports.is_turn_lease_active(message_id=message_id, attempt=attempt):
                         raise InterruptedError
         if flusher_interrupted:
             raise InterruptedError
@@ -279,9 +307,15 @@ async def run_stream_attempt(
     if timed_out or result is None:
         result = LLMCallResult(ok=False, error={"kind": "timeout"}, meta=attempt_meta)
     else:
+        coach_dict = turn.get("coach") if isinstance(turn.get("coach"), dict) else {}
         row_ctx = getattr(row, "context", None)
-        turn_lang = turn.get("language") or (row_ctx.get("language") if isinstance(row_ctx, dict) else None) or "zh-CN"
-        result = salvage_truncated_stream_result(result, fragments, artifact=artifact, language=str(turn_lang))
+        turn_lang = (
+            coach_dict.get("response_language")
+            or turn.get("language")
+            or (row_ctx.get("language") if isinstance(row_ctx, dict) else None)
+            or "zh-CN"
+        )
+        result = _append_length_continuation_note(result, artifact=artifact, language=str(turn_lang))
     return result, fragments
 
 
@@ -312,6 +346,10 @@ def record_call_telemetry(trace_dict: dict[str, Any], target_call: dict[str, Any
 
 
 __all__ = [
-    "DEFAULT_LIVE_PUSH_SECONDS", "_COMPLETE_STUDY_FENCE_RE", "_OPEN_STUDY_FENCE_RE",
-    "_visible_stream_text", "record_call_telemetry", "run_stream_attempt", "salvage_truncated_stream_result",
+    "DEFAULT_LIVE_PUSH_SECONDS",
+    "_COMPLETE_STUDY_FENCE_RE",
+    "_OPEN_STUDY_FENCE_RE",
+    "_visible_stream_text",
+    "record_call_telemetry",
+    "run_stream_attempt",
 ]
