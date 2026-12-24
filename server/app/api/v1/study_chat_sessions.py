@@ -348,6 +348,8 @@ _TRANSIENT_CHAT_CONTEXT_KEYS = (
     "study_mastery",
     "interview_workflow",
     "interview_import",
+    "case_workflow",
+    "project_subagent_state",
 )
 
 

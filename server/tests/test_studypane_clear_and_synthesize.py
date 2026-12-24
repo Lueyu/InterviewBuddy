@@ -167,3 +167,22 @@ async def test_synthesize_note_endpoint_uses_real_llm_adapter_and_includes_block
     assert "2C2G 建议精排池 <= 20" in user_prompt
     assert "已有个人笔记" in user_prompt
     assert "[FOCUS]" in user_prompt
+
+    # An empty markdown fence after stripping must fail with 502 instead of returning empty HTTP 200.
+    async def fake_empty_fence(self, messages, **kwargs):
+        return LLMCallResult(
+            ok=True,
+            content="```markdown\n   \n```",
+            finish_reason="stop",
+            usage={"total_tokens": 12},
+        )
+
+    monkeypatch.setattr(note_synthesis.AgentAdapter, "complete", fake_empty_fence)
+    with pytest.raises(HTTPException) as empty_exc:
+        await notes_api.synthesize_note_from_chat(
+            sess.id,
+            notes_api.SynthesizeNoteIn(note_id=note.id),
+            ws=ws,
+            db=db,
+        )
+    assert empty_exc.value.status_code == 502

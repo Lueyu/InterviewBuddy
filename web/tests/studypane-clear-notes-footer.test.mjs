@@ -169,6 +169,33 @@ test("StudySplitPane omits legacy study-new-session-btn and lets user append AI 
       const textarea = view.root.findByProps({ "data-testid": "study-personal-notes-textarea" });
       assert.match(textarea.props.value, /已有笔记/);
       assert.match(textarea.props.value, /Cross-Encoder 候选池压在 Top-20/);
+
+      // A draft bound to a different lesson noteId must never render on lesson #7.
+      await act(async () => {
+        view.update(
+          h(StudySplitPane, {
+            noteId: 7,
+            tab: "notes",
+            onTabChange: () => {},
+            onSelectLesson: () => {},
+            onClose: () => {},
+            onAsk: () => {},
+            repoScanAllowed: false,
+            liveDeviceOnline: false,
+            cloudSourceAllowed: false,
+            noteDraft: {
+              noteId: 99,
+              markdown: "### 另一节课草稿（不得串课）",
+              model: "deepseek-v4-flash",
+              messageCount: 2,
+            },
+            canSynthesizeFromChat: true,
+            onRequestSynthesizeNote: () => {},
+            onClearNoteDraft: () => {},
+          }),
+        );
+      });
+      assert.equal(view.root.findAllByProps({ "data-testid": "study-note-draft-card" }).length, 0);
     } finally {
       if (view) await act(async () => view.unmount());
       globalThis.fetch = origFetch;

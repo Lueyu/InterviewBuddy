@@ -21,6 +21,7 @@ import "./studyPane.css";
 export type StudyPaneTab = "read" | "notes" | "srs";
 
 export interface StudyNoteDraft {
+  noteId?: number | null;
   markdown: string;
   model?: string | null;
   messageCount?: number;
@@ -46,7 +47,7 @@ interface StudySplitPaneProps {
   liveDeviceOnline: boolean;
   cloudSourceAllowed: boolean;
   english?: boolean;
-  onLoadedNoteMeta?: (note: CurriculumNoteDetail) => void;
+  onLoadedNoteMeta?: (note: CurriculumNoteDetail | null) => void;
   noteDraft?: StudyNoteDraft | null;
   synthesizingNote?: boolean;
   synthesizeNoteError?: ErrorLike;
@@ -135,9 +136,12 @@ export function StudySplitPane({
   useEffect(() => {
     if (!effectiveNoteId) {
       setNote(null);
+      onLoadedNoteMeta?.(null);
       return;
     }
     let cancelled = false;
+    setNote(null);
+    onLoadedNoteMeta?.(null);
     setNoteLoading(true);
     setError(null);
     curriculumApi
@@ -152,7 +156,11 @@ export function StudySplitPane({
         onLoadedNoteMeta?.(detail);
       })
       .catch((err) => {
-        if (!cancelled) setError(normalizeError(err));
+        if (!cancelled) {
+          setNote(null);
+          onLoadedNoteMeta?.(null);
+          setError(normalizeError(err));
+        }
       })
       .finally(() => {
         if (!cancelled) setNoteLoading(false);
@@ -232,6 +240,10 @@ export function StudySplitPane({
     [effectiveNoteId, lessons, note?.id],
   );
   const personalDirty = personalDraft !== savedPersonal;
+  const visibleNoteDraft =
+    noteDraft && note && (noteDraft.noteId == null || noteDraft.noteId === note.id)
+      ? noteDraft
+      : null;
 
   const isReaderLockedByGate = Boolean(
     note && masteryGate?.active && masteryGate.note_id === note.id && !masteryGate.peeked,
@@ -411,9 +423,9 @@ export function StudySplitPane({
             onClick={() => onTabChange("notes")}
           >
             {copy("个人笔记", "My Notes")}
-            {personalDirty || noteDraft ? (
+            {personalDirty || visibleNoteDraft ? (
               <span
-                className={`cp-study-dirty-dot${noteDraft ? " is-draft" : ""}`}
+                className={`cp-study-dirty-dot${visibleNoteDraft ? " is-draft" : ""}`}
                 aria-hidden="true"
               />
             ) : null}
@@ -521,14 +533,14 @@ export function StudySplitPane({
                       aria-label={
                         synthesizingNote
                           ? copy("提炼中…", "Synthesizing…")
-                          : noteDraft
+                          : visibleNoteDraft
                             ? copy("重新提炼对话笔记", "Re-synthesize notes from chat")
                             : copy("从对话提炼笔记", "Synthesize notes from chat")
                       }
                       title={
                         synthesizingNote
                           ? copy("提炼中…", "Synthesizing…")
-                          : noteDraft
+                          : visibleNoteDraft
                             ? copy("重新提炼对话笔记", "Re-synthesize notes from chat")
                             : copy("从对话提炼笔记", "Synthesize notes from chat")
                       }
@@ -539,7 +551,7 @@ export function StudySplitPane({
                       <span>
                         {synthesizingNote
                           ? copy("提炼中…", "Synthesizing…")
-                          : noteDraft
+                          : visibleNoteDraft
                             ? copy("重新提炼", "Re-synthesize")
                             : copy("从对话提炼", "From Chat")}
                       </span>
@@ -557,7 +569,7 @@ export function StudySplitPane({
                 </div>
               </div>
               <ErrorNotice error={synthesizeNoteError} />
-              {noteDraft && (
+              {visibleNoteDraft && (
                 <section
                   className="cp-study-draft-card"
                   data-testid="study-note-draft-card"
@@ -581,8 +593,8 @@ export function StudySplitPane({
                         onClick={() => {
                           const existing = personalDraft.trim();
                           const nextVal = existing
-                            ? `${existing}\n\n${noteDraft.markdown.trim()}`
-                            : noteDraft.markdown.trim();
+                            ? `${existing}\n\n${visibleNoteDraft.markdown.trim()}`
+                            : visibleNoteDraft.markdown.trim();
                           setPersonalDraft(nextVal);
                           onClearNoteDraft?.();
                           setNotesFeedback(
@@ -600,7 +612,7 @@ export function StudySplitPane({
                         className="cp-study-draft-btn"
                         data-testid="study-note-draft-replace-btn"
                         onClick={() => {
-                          setPersonalDraft(noteDraft.markdown.trim());
+                          setPersonalDraft(visibleNoteDraft.markdown.trim());
                           onClearNoteDraft?.();
                           setNotesFeedback(
                             copy(
@@ -623,7 +635,7 @@ export function StudySplitPane({
                     </div>
                   </div>
                   <div className="cp-study-draft-preview" data-testid="study-note-draft-preview">
-                    <UnifiedProse text={noteDraft.markdown} />
+                    <UnifiedProse text={visibleNoteDraft.markdown} />
                   </div>
                 </section>
               )}

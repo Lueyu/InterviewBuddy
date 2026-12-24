@@ -268,6 +268,8 @@ function Conversation({
   const [synthesizedMessageId, setSynthesizedMessageId] = useState<number | null>(null);
   const [pendingNoteDraft, setPendingNoteDraft] = useState<StudyNoteDraft | null>(null);
   const [synthesizeNoteError, setSynthesizeNoteError] = useState<ErrorLike>(null);
+  const synthReqSeqRef = useRef(0);
+  const activeStudyNoteIdRef = useRef<number | null>(null);
 
   const removeQuery = useCallback(
     (...keys: string[]) => {
@@ -1250,16 +1252,47 @@ function Conversation({
     void chatTts.speakOnce(spokenText, locale === "en");
   }
 
+  const activeStudyNoteId = loadedStudyNote?.id ?? null;
+  activeStudyNoteIdRef.current = activeStudyNoteId;
+
+  useEffect(() => {
+    synthReqSeqRef.current += 1;
+    setSynthesizingNote(false);
+    setSynthesizingMessageId(null);
+    setPendingNoteDraft(null);
+    setSynthesizeNoteError(null);
+    setSynthesizedMessageId(null);
+  }, [activeStudyNoteId]);
+
+  const canClearStudyChat = Boolean(
+    sessionId &&
+      messages.length > 0 &&
+      !generating &&
+      !unavailable &&
+      !synthesizingNote &&
+      !clearingStudyChat,
+  );
+  const canSynthesizeStudyNote = Boolean(
+    sessionId &&
+      activeStudyNoteId !== null &&
+      messages.some((m) => m.status === "completed") &&
+      !generating &&
+      !unavailable &&
+      !clearingStudyChat,
+  );
+
   async function handleClearStudyChat() {
-    if (!sessionId || clearingStudyChat || generating) return;
+    if (!sessionId || clearingStudyChat || synthesizingNote || generating) return;
+    synthReqSeqRef.current += 1;
     setClearingStudyChat(true);
     setError("");
+    setPendingNoteDraft(null);
     setSynthesizeNoteError(null);
+    setSynthesizedMessageId(null);
     try {
       await curriculumApi.clearSessionMessages(sessionId);
       chatTts.bargeInStop();
       setAudioMessageId(null);
-      setSynthesizedMessageId(null);
       setPanel(undefined);
       await refresh();
       notifyHistory();
@@ -1271,8 +1304,11 @@ function Conversation({
   }
 
   async function handleSynthesizeStudyNote(focusMessageId?: number) {
-    if (!sessionId || synthesizingNote || generating) return;
-    const targetNoteId = loadedStudyNote?.id ?? studyNoteParamId;
+    const targetNoteId = activeStudyNoteIdRef.current;
+    if (!sessionId || targetNoteId === null || synthesizingNote || clearingStudyChat || generating) {
+      return;
+    }
+    const reqSeq = ++synthReqSeqRef.current;
     setSynthesizingNote(true);
     setSynthesizingMessageId(focusMessageId ?? null);
     setSynthesizeNoteError(null);
@@ -1281,7 +1317,11 @@ function Conversation({
         noteId: targetNoteId,
         focusMessageId: focusMessageId ?? null,
       });
+      if (synthReqSeqRef.current !== reqSeq || activeStudyNoteIdRef.current !== targetNoteId) {
+        return;
+      }
       setPendingNoteDraft({
+        noteId: targetNoteId,
         markdown: res.markdown,
         model: res.model ?? null,
         messageCount: res.message_count,
@@ -1290,12 +1330,17 @@ function Conversation({
       handleStudyTabChange("notes");
       if (isMobileViewport) setMobileStudyTab("study");
     } catch (err) {
+      if (synthReqSeqRef.current !== reqSeq || activeStudyNoteIdRef.current !== targetNoteId) {
+        return;
+      }
       setSynthesizeNoteError(normalizeError(err));
       handleStudyTabChange("notes");
       if (isMobileViewport) setMobileStudyTab("study");
     } finally {
-      setSynthesizingNote(false);
-      setSynthesizingMessageId(null);
+      if (synthReqSeqRef.current === reqSeq) {
+        setSynthesizingNote(false);
+        setSynthesizingMessageId(null);
+      }
     }
   }
 
@@ -1546,15 +1591,10 @@ function Conversation({
                   firstPrompt={messages.find((message) => message.role === "user")?.content}
                   studyOpen={isStudySplitOpen}
                   messageCount={messages.length}
-                  canClearChat={Boolean(sessionId && messages.length > 0 && !generating && !unavailable)}
+                  canClearChat={canClearStudyChat}
                   clearingChat={clearingStudyChat}
                   onClearChat={handleClearStudyChat}
-                  canSynthesizeNote={Boolean(
-                    sessionId &&
-                      messages.some((m) => m.status === "completed") &&
-                      !generating &&
-                      !unavailable,
-                  )}
+                  canSynthesizeNote={canSynthesizeStudyNote}
                   synthesizingNote={synthesizingNote}
                   onSynthesizeNote={() => handleSynthesizeStudyNote()}
                   onStudy={toggleStudySplit}
@@ -2000,6 +2040,8 @@ function Conversation({
                 audioMessageId={audioMessageId}
                 speakingMessageId={speakingMessageId}
                 ttsState={chatTts.state}
+                synthesizingNote={synthesizingNote}
+                canSynthesizeNote={canSynthesizeStudyNote}
                 synthesizingMessageId={synthesizingMessageId}
                 synthesizedMessageId={synthesizedMessageId}
                 onSynthesizeMessageNote={(mid) => void handleSynthesizeStudyNote(mid)}
@@ -2486,12 +2528,7 @@ function Conversation({
               noteDraft={pendingNoteDraft}
               synthesizingNote={synthesizingNote}
               synthesizeNoteError={synthesizeNoteError}
-              canSynthesizeFromChat={Boolean(
-                sessionId &&
-                  messages.some((m) => m.status === "completed") &&
-                  !generating &&
-                  !unavailable,
-              )}
+              canSynthesizeFromChat={canSynthesizeStudyNote}
               onRequestSynthesizeNote={() => void handleSynthesizeStudyNote()}
               onClearNoteDraft={() => {
                 setPendingNoteDraft(null);

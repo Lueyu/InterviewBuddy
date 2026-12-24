@@ -172,22 +172,21 @@ test("Phone replies keep accessible copy, listen and note controls and group coa
   }
 });
 
-test("Coach-only replies never gain practice or quiz actions when compact", async () => {
+test("ReplyMoreMenu exposes only practice/quiz actions when onSelect is provided", async () => {
   const env = setupEnv({ mobileOverlay: true });
   const calls = [];
-  const coach = { messageId: 11, muted: true,
-    onRetake: () => calls.push("retake"), onToggle: () => calls.push("resume") };
   let view;
   try {
     setLocale("en");
-    await act(async () => { view = create(h(ReplyMoreMenu, { coach })); });
+    await act(async () => {
+      view = create(h(ReplyMoreMenu, { onSelect: (action) => calls.push(action) }));
+    });
     const trigger = view.root.findByProps({ "aria-label": "More actions" });
     await act(async () => trigger.props.onClick());
     const items = view.root.findAllByProps({ role: "menuitem" });
     assert.equal(items.length, 2);
-    assert.equal(items[1].props["aria-label"], "Resume coach for this chat");
     await act(async () => items[1].props.onClick());
-    assert.deepEqual(calls, ["resume"]);
+    assert.deepEqual(calls, ["quiz"]);
     assert.equal(trigger.props["aria-expanded"], false);
   } finally {
     if (view) await act(async () => view.unmount());

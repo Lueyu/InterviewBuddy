@@ -165,6 +165,7 @@ export function useStudyPaneController({
   const handleSelectStudyLesson = useCallback(
     (lesson: CurriculumLessonSummary) => {
       setPendingStudyQuote(null);
+      setLoadedStudyNote(null);
       if (lesson.last_study_session_id && lesson.last_study_session_id !== sessionId) {
         navigate(`/chat/${lesson.last_study_session_id}?study_note=${lesson.id}&tab=read`);
         return;
@@ -201,7 +202,7 @@ export function useStudyPaneController({
     [composerTextareaRef, isMobileViewport],
   );
 
-  const handleLoadedStudyNoteMeta = useCallback((detail: CurriculumNoteDetail) => {
+  const handleLoadedStudyNoteMeta = useCallback((detail: CurriculumNoteDetail | null) => {
     setLoadedStudyNote(detail);
   }, []);
 

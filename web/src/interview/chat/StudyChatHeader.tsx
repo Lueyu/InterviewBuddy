@@ -33,16 +33,16 @@ export function StudyChatHeader({
     const onKey = (ev: KeyboardEvent) => {
       if (ev.key === "Escape") setConfirmClearOpen(false);
     };
-    const onDown = (ev: MouseEvent) => {
+    const onDown = (ev: Event) => {
       if (confirmRef.current && !confirmRef.current.contains(ev.target as Node)) {
         setConfirmClearOpen(false);
       }
     };
     document.addEventListener("keydown", onKey);
-    document.addEventListener("mousedown", onDown);
+    document.addEventListener("pointerdown", onDown);
     return () => {
       document.removeEventListener("keydown", onKey);
-      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("pointerdown", onDown);
     };
   }, [confirmClearOpen]);
 
@@ -78,6 +78,11 @@ export function StudyChatHeader({
               className="cp-study-hdr-btn is-accent"
               data-testid="study-header-synthesize-note-btn"
               disabled={!canSynthesizeNote || synthesizingNote}
+              title={
+                !canSynthesizeNote
+                  ? copy("请先加载精讲教材且有已完成的对话后再生成笔记", "Load a lesson with completed replies to synthesize notes")
+                  : copy("从当前精讲对话提炼 Markdown 笔记草稿", "Synthesize Markdown notes from this chat")
+              }
               onClick={() => void onSynthesizeNote()}
             >
               <Icon name="sparkles" size={14} />

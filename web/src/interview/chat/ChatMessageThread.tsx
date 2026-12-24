@@ -67,6 +67,8 @@ interface ChatMessageThreadProps {
   audioMessageId: number | null;
   speakingMessageId: number | null;
   ttsState: SentenceTtsState;
+  synthesizingNote?: boolean;
+  canSynthesizeNote?: boolean;
   synthesizingMessageId?: number | null;
   synthesizedMessageId?: number | null;
   onSynthesizeMessageNote?: (messageId: number) => void;
@@ -113,6 +115,8 @@ export function ChatMessageThread({
   audioMessageId,
   speakingMessageId,
   ttsState,
+  synthesizingNote = false,
+  canSynthesizeNote = true,
   synthesizingMessageId = null,
   synthesizedMessageId = null,
   onSynthesizeMessageNote,
@@ -599,7 +603,16 @@ export function ChatMessageThread({
                               : ""
                         }`}
                         data-testid={`message-synthesize-note-btn-${message.id}`}
-                        disabled={synthesizingMessageId !== null}
+                        disabled={
+                          synthesizingNote ||
+                          synthesizingMessageId !== null ||
+                          !canSynthesizeNote
+                        }
+                        title={
+                          !canSynthesizeNote
+                            ? label("请先在右侧加载精讲教材后再提炼笔记", "Load a curriculum lesson before synthesizing notes")
+                            : label("从本条回复提炼笔记草稿", "Synthesize note draft from this reply")
+                        }
                         aria-label={label("记笔记", "Make note")}
                         onClick={() => onSynthesizeMessageNote(message.id)}
                       >

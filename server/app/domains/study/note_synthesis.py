@@ -179,7 +179,7 @@ async def synthesize_session_note_draft(
     except TimeoutError as exc:
         raise generation_error_cls(localized_message("errors.the_model_timed_out_or_returned_an_incomplete_response")) from exc
 
-    if not res.ok or not (res.content or "").strip():
+    if not res.ok:
         if res.finish_reason == "length":
             raise generation_error_cls(localized_message("note.limit"))
         err_msg = (res.error or {}).get("message") if isinstance(res.error, dict) else None
@@ -189,6 +189,10 @@ async def synthesize_session_note_draft(
     fence_match = _OUTER_MD_FENCE_RE.match(md)
     if fence_match:
         md = fence_match.group(1).strip()
+    if not md:
+        if res.finish_reason == "length":
+            raise generation_error_cls(localized_message("note.limit"))
+        raise generation_error_cls(localized_message("errors.the_model_returned_incomplete_content_try_again"))
 
     model_name = (res.meta or {}).get("reported_model") or (res.meta or {}).get("requested_model") or cfg.get("model")
     tokens_used = extract_usage_total_tokens(res.usage)

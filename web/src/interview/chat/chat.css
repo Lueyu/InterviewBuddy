@@ -2350,6 +2350,12 @@
   font-weight: 600;
 }
 
+.ia-chat button.cp-study-hdr-btn.is-accent:not(:disabled):hover {
+  background: var(--cp-accent-tint);
+  border-color: var(--cp-accent-text);
+  color: var(--cp-accent-text);
+}
+
 .ia-chat button.cp-study-hdr-btn.is-danger-active {
   background: var(--cp-status-gap-bg);
   border-color: var(--cp-status-gap-border);
@@ -2361,6 +2367,13 @@
   border-color: var(--cp-status-gap-fg);
   color: var(--cp-text-on-accent);
   font-weight: 600;
+}
+
+.ia-chat button.cp-study-hdr-btn.is-danger-solid:not(:disabled):hover {
+  background: var(--cp-status-gap-fg);
+  border-color: var(--cp-status-gap-fg);
+  color: var(--cp-text-on-accent);
+  filter: brightness(0.92);
 }
 
 .cp-study-clear-confirm {
