@@ -5,8 +5,12 @@ import { settingsModelsQuery } from "../../query/keys";
 import {
   currentLocalByokScope,
   readLocalByokVault,
+  saveLocalAsr,
+  saveLocalTts,
   subscribeLocalByok,
+  type LocalAsrConfig,
   type LocalLlmConfig,
+  type LocalTtsConfig,
 } from "./localByokVault";
 
 interface CloudByokProbeResponse {
@@ -14,7 +18,23 @@ interface CloudByokProbeResponse {
   has_cloud_byok?: boolean;
 }
 
+interface CloudVoiceProbeResponse {
+  configured?: boolean;
+  has_cloud_key?: boolean;
+  local_byok_only?: boolean;
+}
+
 const attemptedSyncMarkers = new Set<string>();
+
+export function isValidAsciiApiKey(key: string): boolean {
+  const clean = key.trim();
+  if (!clean) return false;
+  for (let i = 0; i < clean.length; i += 1) {
+    const code = clean.charCodeAt(i);
+    if (code < 33 || code > 126) return false;
+  }
+  return true;
+}
 
 function nonSecretKeyFingerprint(secret: string): string {
   // FNV-1a 32-bit digest used strictly as an in-memory dedup marker (never persisted or transmitted).
@@ -28,6 +48,14 @@ function nonSecretKeyFingerprint(secret: string): string {
 
 export function buildLegacyByokSyncMarker(scopeKey: string, model: LocalLlmConfig): string {
   return `${scopeKey}:${model.model_id}:${model.tested_at ?? ""}:${model.api_key.length}:${nonSecretKeyFingerprint(model.api_key)}`;
+}
+
+function buildLegacyAsrSyncMarker(scopeKey: string, asr: LocalAsrConfig): string {
+  return `asr:${scopeKey}:${asr.provider}:${asr.model}:${asr.api_key.length}:${nonSecretKeyFingerprint(asr.api_key)}`;
+}
+
+function buildLegacyTtsSyncMarker(scopeKey: string, tts: LocalTtsConfig): string {
+  return `tts:${scopeKey}:${tts.provider}:${tts.model}:${tts.voice}:${tts.api_key.length}:${nonSecretKeyFingerprint(tts.api_key)}`;
 }
 
 export function claimLegacyByokSyncMarker(marker: string): boolean {
@@ -66,6 +94,46 @@ export async function syncLocalModelToCloudAccount(model: LocalLlmConfig): Promi
   }
 }
 
+export async function syncLocalAsrToCloudAccount(asr: LocalAsrConfig): Promise<boolean> {
+  try {
+    await api.put("/settings/asr", {
+      provider: asr.provider,
+      base_url: asr.base_url,
+      model: asr.model,
+      api_key: asr.api_key,
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function syncLocalTtsToCloudAccount(tts: LocalTtsConfig): Promise<boolean> {
+  try {
+    await api.put("/settings/tts", {
+      provider: tts.provider,
+      base_url: tts.base_url,
+      model: tts.model,
+      voice: tts.voice,
+      voice_secondary: tts.voice_secondary || "",
+      instructions: tts.instructions || "",
+      api_key: tts.api_key,
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function notifyCloudByokSynced(queryClient: ReturnType<typeof useOptionalQueryClient>): void {
+  if (queryClient) {
+    invalidateModelState(queryClient);
+  }
+  if (typeof window !== "undefined" && typeof window.dispatchEvent === "function") {
+    window.dispatchEvent(new Event("interview-context-changed"));
+  }
+}
+
 export function useAutoSyncLegacyByokToCloud({
   enabled,
   workspace,
@@ -84,32 +152,77 @@ export function useAutoSyncLegacyByokToCloud({
     if (!enabled) return;
     const scope = currentLocalByokScope();
     if (!scope || scope.stale()) return;
-    const localLlm = readLocalByokVault().llm;
-    if (!localLlm || !localLlm.api_key || localLlm.verified === false) return;
+    const vault = readLocalByokVault();
 
-    const marker = buildLegacyByokSyncMarker(scope.key, localLlm);
-    if (!claimLegacyByokSyncMarker(marker)) return;
-
-    // Intentionally NOT aborted by React StrictMode effect cleanup once claimed:
-    // guarded by `scope.stale()` so workspace/account switches still cancel cleanly.
-    void (async () => {
-      try {
-        const probe = queryClient
-          ? await queryClient.fetchQuery(settingsModelsQuery<CloudByokProbeResponse>())
-          : await api.get<CloudByokProbeResponse>("/settings/models");
-        if (scope.stale()) return;
-        if (probe?.local_byok_only !== false || probe?.has_cloud_byok === true) return;
-        const synced = await syncLocalModelToCloudAccount(localLlm);
-        if (scope.stale() || !synced) return;
-        if (queryClient) {
-          invalidateModelState(queryClient);
-        }
-        if (typeof window !== "undefined" && typeof window.dispatchEvent === "function") {
-          window.dispatchEvent(new Event("interview-context-changed"));
-        }
-      } catch {
-        /* Best-effort background sync: never surface a blocking error or retry loop */
+    const localLlm = vault.llm;
+    if (localLlm && localLlm.api_key && localLlm.verified !== false && isValidAsciiApiKey(localLlm.api_key)) {
+      const marker = buildLegacyByokSyncMarker(scope.key, localLlm);
+      if (claimLegacyByokSyncMarker(marker)) {
+        // Intentionally NOT aborted by React StrictMode effect cleanup once claimed:
+        // guarded by `scope.stale()` so workspace/account switches still cancel cleanly.
+        void (async () => {
+          try {
+            const probe = queryClient
+              ? await queryClient.fetchQuery(settingsModelsQuery<CloudByokProbeResponse>())
+              : await api.get<CloudByokProbeResponse>("/settings/models");
+            if (scope.stale()) return;
+            if (probe?.local_byok_only !== false || probe?.has_cloud_byok === true) return;
+            const synced = await syncLocalModelToCloudAccount(localLlm);
+            if (scope.stale() || !synced) return;
+            notifyCloudByokSynced(queryClient);
+          } catch {
+            /* Best-effort background sync: never surface a blocking error or retry loop */
+          }
+        })();
       }
-    })();
+    }
+
+    const localAsr = vault.asr;
+    if (localAsr && localAsr.api_key && isValidAsciiApiKey(localAsr.api_key)) {
+      const marker = buildLegacyAsrSyncMarker(scope.key, localAsr);
+      if (claimLegacyByokSyncMarker(marker)) {
+        void (async () => {
+          try {
+            const probe = await api.get<CloudVoiceProbeResponse>("/settings/asr");
+            if (scope.stale()) return;
+            if (probe?.local_byok_only !== false || probe?.has_cloud_key === true) return;
+            const synced = await syncLocalAsrToCloudAccount(localAsr);
+            if (scope.stale() || !synced) return;
+            try {
+              saveLocalAsr(null);
+            } catch {
+              /* ignore if session changed */
+            }
+            notifyCloudByokSynced(queryClient);
+          } catch {
+            /* Best-effort background sync: never surface a blocking error or retry loop */
+          }
+        })();
+      }
+    }
+
+    const localTts = vault.tts;
+    if (localTts && localTts.api_key && isValidAsciiApiKey(localTts.api_key)) {
+      const marker = buildLegacyTtsSyncMarker(scope.key, localTts);
+      if (claimLegacyByokSyncMarker(marker)) {
+        void (async () => {
+          try {
+            const probe = await api.get<CloudVoiceProbeResponse>("/settings/tts");
+            if (scope.stale()) return;
+            if (probe?.local_byok_only !== false || probe?.has_cloud_key === true) return;
+            const synced = await syncLocalTtsToCloudAccount(localTts);
+            if (scope.stale() || !synced) return;
+            try {
+              saveLocalTts(null);
+            } catch {
+              /* ignore if session changed */
+            }
+            notifyCloudByokSynced(queryClient);
+          } catch {
+            /* Best-effort background sync: never surface a blocking error or retry loop */
+          }
+        })();
+      }
+    }
   }, [enabled, workspace, vaultTick, queryClient]);
 }

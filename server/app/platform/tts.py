@@ -188,13 +188,45 @@ async def resolve_workspace_tts_config(session: AsyncSession, workspace_id: int)
     return {**resolve_tts_config({}), "source": "none"}
 
 
+def _validate_ascii_api_key(api_key: str) -> str:
+    clean = (api_key or "").strip()
+    if not clean:
+        raise TtsError("TTS_API_KEY_REQUIRED", "请填写语音合成 API Key（如 MiniMax / OpenAI / 硅基流动 Key）。", 422)
+    if any(not 33 <= ord(ch) <= 126 for ch in clean):
+        raise TtsError(
+            "TTS_INVALID_API_KEY",
+            "语音合成 API Key 包含无效字符（如空格、换行、省略号或中文），请粘贴完整原始密钥。",
+            422,
+        )
+    return clean
+
+
+async def _has_cloud_tts_key(session: AsyncSession, workspace_id: int) -> bool:
+    from app.platform.runtime.profile import get_profile_defaults
+
+    if not get_profile_defaults().allows_cloud_byok_persistence:
+        return False
+    ws_key = f"tts:{workspace_id}"
+    row = await session.get(AppSetting, ws_key)
+    if row is None:
+        return False
+    raw = open_setting(ws_key, row.value)
+    return isinstance(raw, dict) and bool(str(raw.get("api_key") or "").strip())
+
+
 async def serialize_tts_settings(session: AsyncSession, workspace_id: int) -> dict[str, Any]:
+    from app.platform.runtime.profile import get_profile_defaults
+
     cfg = await resolve_workspace_tts_config(session, workspace_id)
     configured = bool(cfg.get("api_key"))
+    has_cloud_key = await _has_cloud_tts_key(session, workspace_id)
     return {
         "configured": configured,
         "active": configured,
         "api_key_set": configured,
+        "has_cloud_key": has_cloud_key,
+        "inherited_from_asr": bool(configured and not has_cloud_key and cfg.get("source") == "workspace"),
+        "local_byok_only": not get_profile_defaults().allows_cloud_byok_persistence,
         "provider": cfg.get("provider") or DEFAULT_TTS_PROVIDER,
         "base_url": cfg.get("base_url") or DEFAULT_TTS_BASE_URL,
         "model": cfg.get("model") or DEFAULT_TTS_MODEL,
@@ -231,9 +263,7 @@ async def save_workspace_tts_settings(
     ws_key = f"tts:{workspace_id}"
     row = await session.get(AppSetting, ws_key)
     existing = open_setting(ws_key, row.value) if row is not None else {}
-    effective_key = (api_key or "").strip() or str(existing.get("api_key") or "").strip()
-    if not effective_key:
-        raise TtsError("TTS_API_KEY_REQUIRED", "请填写语音合成 API Key（如 MiniMax / OpenAI / 硅基流动 Key）。", 422)
+    effective_key = _validate_ascii_api_key((api_key or "").strip() or str(existing.get("api_key") or "").strip())
 
     default_v1, default_v2 = _default_voices_for(clean_provider, model)
     payload = {
@@ -296,6 +326,7 @@ async def synthesize_speech(
     resolved = resolve_tts_config(cfg)
     if not resolved["api_key"]:
         raise TtsError("TTS_UNCONFIGURED", "尚未配置云端语音合成 API Key，请前往「设置 → 语音与播客音色」配置。", 503)
+    resolved["api_key"] = _validate_ascii_api_key(resolved["api_key"])
 
     is_mm = _is_minimax(resolved["provider"], resolved["base_url"])
     url = _normalize_speech_url(resolved["base_url"], provider=resolved["provider"])

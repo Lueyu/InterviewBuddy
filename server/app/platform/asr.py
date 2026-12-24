@@ -326,13 +326,44 @@ async def resolve_asr_config(session: AsyncSession, workspace_id: int) -> dict[s
 
 
 
+def _validate_ascii_api_key(api_key: str) -> str:
+    clean = (api_key or "").strip()
+    if not clean:
+        raise AsrError("ASR_API_KEY_REQUIRED", "请填写语音识别 API Key（如硅基流动 SiliconFlow Key）。", 422)
+    if any(not 33 <= ord(ch) <= 126 for ch in clean):
+        raise AsrError(
+            "ASR_INVALID_API_KEY",
+            "语音识别 API Key 包含无效字符（如空格、换行、省略号或中文），请粘贴完整原始密钥。",
+            422,
+        )
+    return clean
+
+
+async def _has_cloud_asr_key(session: AsyncSession, workspace_id: int) -> bool:
+    from app.platform.runtime.profile import get_profile_defaults
+
+    if not get_profile_defaults().allows_cloud_byok_persistence:
+        return False
+    ws_key = f"asr:{workspace_id}"
+    row = await session.get(AppSetting, ws_key)
+    if row is None:
+        return False
+    raw = open_setting(ws_key, row.value)
+    return isinstance(raw, dict) and bool(str(raw.get("api_key") or "").strip())
+
+
 async def serialize_asr_settings(session: AsyncSession, workspace_id: int) -> dict[str, Any]:
+    from app.platform.runtime.profile import get_profile_defaults
+
     cfg = await resolve_asr_config(session, workspace_id)
     configured = bool(cfg.get("api_key"))
+    has_cloud_key = await _has_cloud_asr_key(session, workspace_id)
     return {
         "configured": configured,
         "active": configured,
         "api_key_set": configured,
+        "has_cloud_key": has_cloud_key,
+        "local_byok_only": not get_profile_defaults().allows_cloud_byok_persistence,
         "provider": cfg.get("provider") or DEFAULT_ASR_PROVIDER,
         "base_url": cfg.get("base_url") or DEFAULT_ASR_BASE_URL,
         "model": cfg.get("model") or DEFAULT_ASR_MODEL,
@@ -359,9 +390,7 @@ async def save_workspace_asr_settings(
     ws_key = f"asr:{workspace_id}"
     row = await session.get(AppSetting, ws_key)
     existing = open_setting(ws_key, row.value) if row is not None else {}
-    effective_key = (api_key or "").strip() or str(existing.get("api_key") or "").strip()
-    if not effective_key:
-        raise AsrError("ASR_API_KEY_REQUIRED", "请填写语音识别 API Key（如硅基流动 SiliconFlow Key）。", 422)
+    effective_key = _validate_ascii_api_key((api_key or "").strip() or str(existing.get("api_key") or "").strip())
 
     payload = {
         "provider": (provider or DEFAULT_ASR_PROVIDER).strip()[:40],
@@ -409,6 +438,7 @@ async def transcribe_audio_bytes(
             "尚未配置云端语音识别 API Key，请在设置页配置硅基流动 SenseVoiceSmall。",
             503,
         )
+    api_key = _validate_ascii_api_key(api_key)
     url = _normalize_transcribe_url(str(cfg.get("base_url") or DEFAULT_ASR_BASE_URL))
     model = str(cfg.get("model") or DEFAULT_ASR_MODEL).strip() or DEFAULT_ASR_MODEL
     provider = str(cfg.get("provider") or DEFAULT_ASR_PROVIDER).strip() or DEFAULT_ASR_PROVIDER
@@ -477,8 +507,12 @@ async def test_asr_connection(cfg: dict[str, Any]) -> dict[str, Any]:
     api_key = str(cfg.get("api_key") or "").strip()
     if not api_key:
         raise AsrError("ASR_UNCONFIGURED", "尚未配置云端语音识别 API Key。", 422)
+    api_key = _validate_ascii_api_key(api_key)
     url = _normalize_transcribe_url(str(cfg.get("base_url") or DEFAULT_ASR_BASE_URL))
-    await validate_model_url(url)
+    try:
+        await validate_model_url(url)
+    except OutboundPolicyError as exc:
+        raise AsrError("ASR_OUTBOUND_BLOCKED", str(exc.detail or "ASR 地址被出站策略拦截。"), 422) from exc
 
     # Probe /v1/models when endpoint follows OpenAI /v1/audio/transcriptions convention
     probe_url = url.replace("/audio/transcriptions", "/models") if url.endswith("/audio/transcriptions") else url

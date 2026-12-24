@@ -150,6 +150,15 @@ async def test_local_byok_ephemeral(
                 "error": "请完整填写服务商、接口地址、模型名称与 API Key。",
                 "hint": "选择预设服务商会自动填好接口地址和默认模型，只需粘贴 API Key 即可。",
             }
+        if any(not 33 <= ord(ch) <= 126 for ch in api_key):
+            return {
+                "ok": False,
+                "saved_to_cloud": False,
+                "latency_ms": 0,
+                "model": model,
+                "error": "API Key 包含无效字符（如空格、换行、省略号或中文），请粘贴完整原始密钥。",
+                "hint": "请直接从服务商控制台复制完整密钥，不要包含省略号（…）或中文说明。",
+            }
         await _parent_attr("validate_model_url", validate_model_url)(base_url)
         cfgv = {
             "provider": provider,

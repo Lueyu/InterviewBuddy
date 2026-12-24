@@ -184,6 +184,8 @@ async def reset_asr_settings(
     ws: Workspace = Depends(get_workspace),
     session: AsyncSession = Depends(get_session),
 ):
+    if ws.is_demo or ws.slug == "demo":
+        raise HTTPException(403, {"code": "DEMO_READ_ONLY", "message": "演示工作区仅支持只读浏览。"})
     from app.platform.asr import reset_workspace_asr_settings
 
     return await reset_workspace_asr_settings(session, ws.id)
