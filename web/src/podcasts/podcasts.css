@@ -861,3 +861,103 @@
     width: 100%;
   }
 }
+
+/* ---------- InterviewBuddy v5 Xuan-Paper & Pine-Soot Editorial Token Alignment ---------- */
+.interview-app .podcasts {
+  --podlib-hero: #1c1a17;
+  --podlib-lime: #e6f2ec;
+  --primary-600: var(--bg-cta-primary, #1c1a17);
+  --primary-50: var(--cp-accent-tint, #e6eff2);
+  --primary-200: var(--cp-accent-border, rgba(42, 85, 104, 0.32));
+  --primary: var(--cp-focus-ring, #2a5568);
+  --card: var(--cp-surface-card, #fffefa);
+  --surface-3: var(--cp-bg-surface, #faf8f3);
+  --border: var(--cp-border-default, #ddd7c8);
+  --text: var(--cp-text-primary, #1c1a17);
+  --text-2: var(--cp-text-secondary, #57524a);
+  --text-3: var(--cp-text-muted, #666057);
+  --red: var(--cp-status-gap-fg, #a8382b);
+}
+
+.interview-app[data-interview-theme="dark"] .podcasts {
+  --podlib-hero: #20282c;
+  --podlib-lime: #cde6d8;
+}
+
+.interview-app[data-interview-theme="dark"] .podcasts .podlib-hero {
+  border: 1px solid var(--cp-border-default, rgba(255, 255, 255, 0.12));
+  color: #f2efe9;
+}
+
+.interview-app .podcasts .podlib-panel {
+  border: 1px solid var(--cp-border-default, #ddd7c8);
+  background: var(--cp-surface-card, #fffefa);
+  box-shadow: var(--cp-shadow-sm);
+}
+
+.interview-app .podcasts .podlib-primary {
+  background: var(--bg-cta-primary, #1c1a17);
+  color: var(--text-on-primary, #fffefa);
+}
+
+.interview-app .podcasts .podlib-tint {
+  background: var(--cp-accent-tint, #e6eff2);
+  color: var(--cp-accent-text, #2a5568);
+  border-color: var(--cp-accent-border, rgba(42, 85, 104, 0.26));
+}
+
+.interview-app .podcasts :is(.podlib-tint, .podlib-nav-row, .podlib-outline) .podlib-icon img {
+  filter: grayscale(1) contrast(1.15) brightness(0.42);
+  opacity: 0.9;
+}
+
+.interview-app[data-interview-theme="dark"] .podcasts .podlib-primary {
+  background: var(--bg-cta-primary, #f2efe9);
+  color: var(--text-on-primary, #141311);
+}
+
+.interview-app[data-interview-theme="dark"] .podcasts .podlib-primary .podlib-icon img {
+  filter: brightness(0);
+}
+
+.interview-app[data-interview-theme="dark"] .podcasts :is(.podlib-tint, .podlib-nav-row, .podlib-outline) .podlib-icon img {
+  filter: brightness(0) invert(1);
+  opacity: 0.9;
+}
+
+.interview-app .podcasts .podlib-heading h2,
+.interview-app .podcasts .podlib-panel h2 {
+  font-family: var(--cp-font-serif, "Noto Serif SC", Georgia, serif);
+  font-weight: 600;
+}
+
+.interview-app .podcasts .podlib-episode-index {
+  color: var(--cp-accent-text, #2a5568);
+}
+
+@media (max-width: 768px), (pointer: coarse) and (max-width: 1120px) and (max-height: 500px) {
+  .interview-app .podcasts .podlib-heading {
+    margin-bottom: 10px;
+  }
+  .interview-app .podcasts .podlib-heading p {
+    display: none;
+  }
+  .interview-app .podcasts .podlib-grid {
+    gap: 10px;
+  }
+  .interview-app .podcasts .podlib-panel {
+    padding: 14px;
+    border-radius: 14px;
+  }
+  .interview-app .podcasts .podlib-episode .podlib-regenerate-btn {
+    margin-left: 0;
+    border-color: var(--cp-accent-border, rgba(42, 85, 104, 0.28));
+    background: var(--cp-accent-tint, #e6eff2);
+    color: var(--cp-accent-text, #2a5568);
+    font-size: 12.5px;
+  }
+  /* Avoid competing duplicate import button when top '+ 从题库导入' is right above on mobile */
+  .interview-app .podcasts .podlib-empty-state .podlib-button {
+    display: none;
+  }
+}

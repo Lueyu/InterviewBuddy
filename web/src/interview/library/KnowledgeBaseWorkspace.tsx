@@ -265,10 +265,21 @@ export default function KnowledgeBaseWorkspace() {
         <span className="cp-kb-dropzone-icon" aria-hidden="true">
           <UploadCloud size={18} />
         </span>
-        <p className="cp-kb-dropzone-title">
-          {uploading ? '正在上传并准备解析…' : '拖拽文件到此处，或点击选择资料导入（单文件最高 50 MB）'}
-        </p>
-        <p className="cp-kb-dropzone-sub">自动保留章节标题、跨页数据表格与幻灯片演讲者备注</p>
+        <div className="cp-kb-dropzone-copy">
+          <p className="cp-kb-dropzone-title">
+            {uploading ? '正在上传并准备解析…' : '拖拽文件到此处，或点击选择资料导入（单文件最高 50 MB）'}
+          </p>
+          <p className="cp-kb-dropzone-mobile-title" aria-hidden="true">
+            {uploading ? '正在上传并解析…' : '导入参考资料'}
+          </p>
+          <p className="cp-kb-dropzone-sub">自动保留章节标题、跨页数据表格与幻灯片演讲者备注</p>
+          <p className="cp-kb-dropzone-mobile-sub" aria-hidden="true">
+            {canRepoScan ? 'PDF · DOCX · MD · 图片 · 50 MB 内' : 'PDF · PPTX · DOCX · XLSX · 50 MB 内'}
+          </p>
+        </div>
+        <span className="cp-kb-dropzone-cta" aria-hidden="true">
+          {uploading ? '上传中…' : '选择文件'}
+        </span>
         <div className="cp-kb-format-pills" aria-hidden="true">
           {(canRepoScan
             ? ['PDF', 'PPTX', 'DOCX', 'XLSX / CSV', 'Markdown / HTML', 'EPUB / Notebook', '源码文件', '图片扫描件', 'ZIP']

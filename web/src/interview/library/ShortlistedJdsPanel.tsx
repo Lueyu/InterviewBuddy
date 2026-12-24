@@ -554,7 +554,7 @@ export default function ShortlistedJdsPanel() {
               {!importOpen ? (
                 <button
                   type="button"
-                  className="ial-button ial-primary"
+                  className="ial-button cp-jd-empty-import-btn"
                   onClick={() => setImportOpen(true)}
                 >
                   <Plus size={14} aria-hidden="true" />
