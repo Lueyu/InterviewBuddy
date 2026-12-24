@@ -276,7 +276,7 @@ async def run_turn(
                 tools_fallback_used, tools_enabled_for_call, selected_tools = True, False, None
                 trace["visual_tools_fallback"] = "provider_rejected_tools"
                 trace["stop_reason"] = TurnStopReason.TOOL_SCHEMA_FALLBACK.value
-                fb_messages, fb_allowance, _ = fit(selected, instruction, per_call_cap, use_tools=False)
+                fb_messages, fb_allowance, _ = fit(selected, instruction, _candidate_cap(selected), use_tools=False)
                 remaining_fb = hooks.attempt_deadline_fn(fuse.remaining_wall_seconds(), max_calls, settings)
                 if fb_allowance >= 128 and remaining_fb > 2.0:
                     messages, allowance, call_tools = fb_messages, fb_allowance, None
@@ -301,7 +301,7 @@ async def run_turn(
                     messages, tools=call_tools, provider=cfg.get("provider"), model=cfg.get("model"),
                 )
                 shrunk_msgs, shrunk_allow, shrunk_tools = fit(
-                    selected, instruction, per_call_cap, use_tools=tools_enabled_for_call,
+                    selected, instruction, _candidate_cap(selected), use_tools=tools_enabled_for_call,
                     shrink_ratio=0.55, target_prompt_limit=max(192, int(before_tokens * 0.55)),
                 )
                 remaining_shrink = hooks.attempt_deadline_fn(fuse.remaining_wall_seconds(), max_calls, settings)
@@ -347,7 +347,7 @@ async def run_turn(
                 pre_merge_sources = list(sources)
                 source_index_map: dict[int, int] | None = None
                 if has_tool_calls:
-                    budget_ref = [per_call_cap]
+                    budget_ref = [_candidate_cap(selected)]
                     react_outcome, tool_blocks, proposal_blocks, tool_warnings, raw_text = await react_turn_fn(
                         turn=turn, result=result, messages=messages, call_tools=call_tools, sources=sources,
                         text_only_request=text_only_request, message_id=message_id, attempt=attempt, index=index,
@@ -433,7 +433,7 @@ async def run_turn(
                         if can_retry:
                             repair = generation_message("study_chat.artifact_repair", language)
                             repair_instruction = f"{turn['instruction']}\n{repair}\n\n{output_language}"
-                            next_msgs, next_allow, next_tools = fit(selected, repair_instruction, per_call_cap, use_tools=tools_enabled_for_call)
+                            next_msgs, next_allow, next_tools = fit(selected, repair_instruction, _candidate_cap(selected), use_tools=tools_enabled_for_call)
                             if next_allow >= 256:
                                 call["saved_output"] = repair_draft[:16000]
                                 instruction, messages, allowance, selected_tools = repair_instruction, next_msgs, next_allow, next_tools
@@ -503,7 +503,7 @@ async def run_turn(
             if streamed_answer:
                 call["fallback_blocked"] = "answer_started"
             elif can_retry and alternate and hooks.transient_failure_fn(error, meta.get("stream_error")):
-                next_msgs, next_allow, next_tools = fit(alternate, instruction, per_call_cap, use_tools=tools_enabled_for_call)
+                next_msgs, next_allow, next_tools = fit(alternate, instruction, _candidate_cap(alternate), use_tools=tools_enabled_for_call)
                 if next_allow >= 256:
                     selected, messages, allowance, selected_tools = alternate, next_msgs, next_allow, next_tools
                     tools_enabled_for_call = selected_tools is not None

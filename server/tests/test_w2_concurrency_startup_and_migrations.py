@@ -305,6 +305,59 @@ async def test_ib15_prep_failure_cleans_up_accepted_ticket_without_wedging_sessi
     assert det["messages"][-1]["status"] == "failed"
 
 
+@pytest.mark.asyncio
+async def test_ib15_inventory_fallback_admit_excludes_self_and_429_does_not_deadlock(db_session, test_workspace, monkeypatch):
+    from app.domains.study.chat import capacity as cap_mod
+
+    db, ws = db_session, test_workspace
+    sid_a = (await api.create(api.StartSession(topic="Inv Fallback A"), db, ws))["id"]
+    sid_b = (await api.create(api.StartSession(topic="Inv Fallback B"), db, ws))["id"]
+
+    tight_settings = cap_mod.get_settings().model_copy(
+        update={"study_generation_workspace_limit": 1, "study_generation_global_limit": 4}
+    )
+    monkeypatch.setattr(cap_mod, "get_settings", lambda: tight_settings)
+
+    async def empty_inventory(*_a, **_kw):
+        return {"sources": [], "inventory": None}
+
+    async def noop_help(*_a, **_kw):
+        return None
+
+    monkeypatch.setattr(api, "library_sources", empty_inventory)
+    monkeypatch.setattr(api, "mark_help", noop_help)
+
+    # 1. With workspace_limit=1 and NO other generating turns, inventory->fallback excludes self and succeeds (202)
+    tasks_a = BackgroundTasks()
+    tkt_a = await asyncio.wait_for(
+        api.send(
+            sid_a,
+            api.NewMessage(request_id="ib15-fb-1", agent_role="collect", content="题库里有哪些关于回退准入的题"),
+            tasks_a,
+            db,
+            ws,
+        ),
+        timeout=5.0,
+    )
+    assert tkt_a["status"] == "generating" and len(tasks_a.tasks) == 1
+
+    # 2. With sid_a occupying the sole workspace slot, sid_b inventory->fallback hits 429 cleanly (no self-deadlock!)
+    with pytest.raises(HTTPException) as exc_429:
+        await asyncio.wait_for(
+            api.send(
+                sid_b,
+                api.NewMessage(request_id="ib15-fb-2", agent_role="collect", content="题库里有哪些关于满载429的题"),
+                BackgroundTasks(),
+                db,
+                ws,
+            ),
+            timeout=5.0,
+        )
+    assert exc_429.value.status_code == 429
+    det_b = await api.detail(sid_b, db, ws)
+    assert det_b["messages"][-1]["status"] == "failed"
+
+
 # ---------------------------------------------------------------------------
 # IB-19: Clean cold-start assembly, atomic publication, single registration
 # ---------------------------------------------------------------------------

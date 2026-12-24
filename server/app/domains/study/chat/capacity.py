@@ -10,16 +10,20 @@ from app.models.study_chat import StudyMessage, StudySession
 from app.platform.i18n.core import request_language
 
 
-async def admit_generation(session, workspace_id, *, is_eval: bool = False):
+async def admit_generation(session, workspace_id, *, is_eval: bool = False, exclude_message_id: int | None = None):
     """Caller holds the Workspace row lock until its turn is committed."""
     settings = get_settings()
     await session.execute(select(func.pg_advisory_xact_lock(20261128, 1101)))
+    active_preds = [
+        StudyMessage.role == "assistant",
+        StudyMessage.status == "generating",
+        StudyMessage.expires_at > func.clock_timestamp(),
+    ]
+    if exclude_message_id is not None:
+        active_preds.append(StudyMessage.id != int(exclude_message_id))
     active = select(StudySession.workspace_id).join(
         StudyMessage, StudyMessage.session_id == StudySession.id,
-    ).where(
-        StudyMessage.role == "assistant", StudyMessage.status == "generating",
-        StudyMessage.expires_at > func.clock_timestamp(),
-    ).subquery()
+    ).where(*active_preds).subquery()
     total, workspace = (await session.execute(select(
         func.count(), func.count().filter(active.c.workspace_id == workspace_id),
     ).select_from(active))).one()

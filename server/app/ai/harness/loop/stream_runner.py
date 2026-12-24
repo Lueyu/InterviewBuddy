@@ -257,11 +257,12 @@ async def run_stream_attempt(
                 if (now - last_activity_at) >= outer_idle_timeout:
                     attempt_meta.setdefault("stream_error", "stream_idle_timeout")
                     raise TimeoutError
-                if await fuse.is_cancelled():
-                    raise InterruptedError
                 if (now - last_db_check) >= _LEASE_CHECK_INTERVAL_SECONDS:
                     last_db_check = now
-                    if not await ports.is_turn_lease_active(message_id=message_id, attempt=attempt):
+                    if fuse.cancel_check is not None:
+                        if await fuse.is_cancelled():
+                            raise InterruptedError
+                    elif not await ports.is_turn_lease_active(message_id=message_id, attempt=attempt):
                         raise InterruptedError
         if flusher_interrupted:
             raise InterruptedError

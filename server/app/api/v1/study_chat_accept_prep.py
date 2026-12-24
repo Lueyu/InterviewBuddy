@@ -217,6 +217,11 @@ async def _build_reply_coach_and_update_context(
 async def _fail_inventory_reply_tx(session: AsyncSession, plan: InventoryTurnPlan, reason: str) -> None:
     """Ensure a failed/cancelled inventory fetch never leaves the accepted reply wedged in generating."""
     try:
+        # Release any FOR UPDATE locks held by the caller session before opening a fresh cleanup connection.
+        await session.rollback()
+    except Exception:
+        pass
+    try:
         bind = session.get_bind()
         factory = async_sessionmaker(bind, expire_on_commit=False, autoflush=False)
         async with factory() as cleanup_sess:
@@ -331,8 +336,10 @@ async def complete_inventory_turn_tx(
             await session.commit()
             return ticket_fn(plan.user_id, reply)
 
-        # Rare fallback: inventory candidate yielded no inventory; enforce admission before scheduling reply.
-        admission = await admit_generation(session, plan.ws_id, is_eval=plan.ws_is_eval)
+        # Rare fallback: inventory candidate yielded no inventory; enforce admission excluding self.
+        admission = await admit_generation(
+            session, plan.ws_id, is_eval=plan.ws_is_eval, exclude_message_id=plan.reply_id
+        )
         checked_at = await session.scalar(select(func.clock_timestamp()))
         trace["admission"] = {**admission, "deferred_from_inventory_candidate": True}
         generation_event(trace, "accepted", reply.attempt)
