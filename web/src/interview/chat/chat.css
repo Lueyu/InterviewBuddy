@@ -2247,6 +2247,172 @@
   color: var(--cp-text-primary);
 }
 
+.ia-chat button.ia-minimal-action-btn.is-speaking,
+.ia-chat button.ia-minimal-action-btn.cp-study-msg-note-btn.is-busy {
+  background: var(--cp-accent-tint);
+  color: var(--cp-accent-text);
+  font-weight: 500;
+}
+
+.ia-chat button.ia-minimal-action-btn.cp-study-msg-note-btn.is-done,
+.ia-chat a.ia-minimal-action-btn.cp-note-saved-pill {
+  background: var(--cp-status-pass-bg);
+  color: var(--cp-status-pass-fg);
+  font-weight: 500;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 4px 8px;
+  border-radius: var(--cp-radius-sm);
+  font-size: 12px;
+}
+
+/* Streamlined Study Chat Header (1:1 Figma Night & Day) */
+.cp-study-chat-header {
+  position: sticky;
+  top: 0;
+  z-index: 8;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 0 12px;
+  margin-bottom: 12px;
+  background: var(--cp-bg-canvas);
+  border-bottom: 1px solid var(--cp-border-default);
+}
+
+.cp-study-chat-header-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.cp-study-chat-header-title {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.cp-study-chat-header-title h1 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--cp-text-primary);
+}
+
+.cp-study-chat-count {
+  font-size: 11.5px;
+  color: var(--cp-text-muted);
+}
+
+.cp-study-chat-header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.ia-chat button.cp-study-hdr-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 32px;
+  padding: 5px 10px;
+  border-radius: var(--cp-radius-sm);
+  border: 1px solid var(--cp-border-default);
+  background: transparent;
+  color: var(--cp-text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.ia-chat button.cp-study-hdr-btn:not(:disabled):hover {
+  background: var(--cp-bg-hover);
+  color: var(--cp-text-primary);
+  border-color: var(--cp-border-strong);
+}
+
+.ia-chat button.cp-study-hdr-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.ia-chat button.cp-study-hdr-btn.is-accent {
+  background: var(--cp-accent-tint);
+  border-color: var(--cp-accent-border);
+  color: var(--cp-accent-text);
+  font-weight: 600;
+}
+
+.ia-chat button.cp-study-hdr-btn.is-accent:not(:disabled):hover {
+  background: var(--cp-accent-tint);
+  border-color: var(--cp-accent-text);
+  color: var(--cp-accent-text);
+}
+
+.ia-chat button.cp-study-hdr-btn.is-danger-active {
+  background: var(--cp-status-gap-bg);
+  border-color: var(--cp-status-gap-border);
+  color: var(--cp-status-gap-fg);
+}
+
+.ia-chat button.cp-study-hdr-btn.is-danger-solid {
+  background: var(--cp-status-gap-fg);
+  border-color: var(--cp-status-gap-fg);
+  color: var(--cp-text-on-accent);
+  font-weight: 600;
+}
+
+.ia-chat button.cp-study-hdr-btn.is-danger-solid:not(:disabled):hover {
+  background: var(--cp-status-gap-fg);
+  border-color: var(--cp-status-gap-fg);
+  color: var(--cp-text-on-accent);
+  filter: brightness(0.92);
+}
+
+.cp-study-clear-confirm {
+  background: var(--cp-bg-elevated);
+  border: 1px solid var(--cp-border-strong);
+  border-radius: 12px;
+  padding: 14px 16px;
+  box-shadow: var(--cp-shadow-popover);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.cp-study-clear-confirm-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--cp-status-gap-fg);
+  font-size: 13.5px;
+}
+
+.cp-study-clear-confirm-head strong {
+  color: var(--cp-text-primary);
+}
+
+.cp-study-clear-confirm p {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--cp-text-secondary);
+}
+
+.cp-study-clear-confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+}
+
 .ia-minimal-more-wrap {
   position: relative;
   margin-inline-start: auto;
@@ -3147,13 +3313,26 @@
   cursor: pointer;
 }
 
+.cp-study-chat-empty-hint {
+  margin: 40px auto 12px;
+  padding: 12px 16px;
+  max-width: 440px;
+  text-align: center;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--cp-text-muted);
+  border-radius: var(--cp-radius-md);
+  border: 1px dashed var(--cp-border-default);
+  background: var(--cp-bg-elevated);
+}
+
 .ia-chat button.ia-msg-fb-confirm {
   min-height: 38px;
   padding: 5px 10px;
   border-radius: var(--cp-radius-sm);
   border: 1px solid var(--cp-accent-solid);
   background: var(--cp-accent-solid);
-  color: #ffffff;
+  color: var(--cp-text-on-accent);
   font-size: .75rem;
   font-weight: 600;
   cursor: pointer;

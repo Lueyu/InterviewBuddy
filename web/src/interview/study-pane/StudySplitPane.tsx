@@ -12,12 +12,20 @@ import {
 } from "../../api/curriculum";
 import { ErrorNotice, type ErrorLike } from "../kit/ErrorNotice";
 import { Icon } from "../kit/Icon";
+import { UnifiedProse } from "../kit/UnifiedProse";
 import { MasteryAntiPeekVeil } from "./MasteryAntiPeekVeil";
 import { StudyCurriculumReader, type StudyPaneAskRequest } from "./StudyCurriculumReader";
 import { StudySrsPanel, type SrsFilterScope } from "./StudySrsPanel";
 import "./studyPane.css";
 
 export type StudyPaneTab = "read" | "notes" | "srs";
+
+export interface StudyNoteDraft {
+  noteId?: number | null;
+  markdown: string;
+  model?: string | null;
+  messageCount?: number;
+}
 
 interface StudySplitPaneProps {
   noteId: number | null;
@@ -29,7 +37,6 @@ interface StudySplitPaneProps {
   onTabChange: (tab: StudyPaneTab) => void;
   onSelectLesson: (lesson: CurriculumLessonSummary) => void;
   onActiveSectionChange?: (sectionId: string) => void;
-  onStartFreshSession: () => void;
   onClose: () => void;
   onAsk: (req: StudyPaneAskRequest) => void;
   onStartMasteryGate?: (noteId: number, cardId?: number | null) => Promise<void> | void;
@@ -40,7 +47,13 @@ interface StudySplitPaneProps {
   liveDeviceOnline: boolean;
   cloudSourceAllowed: boolean;
   english?: boolean;
-  onLoadedNoteMeta?: (note: CurriculumNoteDetail) => void;
+  onLoadedNoteMeta?: (note: CurriculumNoteDetail | null) => void;
+  noteDraft?: StudyNoteDraft | null;
+  synthesizingNote?: boolean;
+  synthesizeNoteError?: ErrorLike;
+  canSynthesizeFromChat?: boolean;
+  onRequestSynthesizeNote?: () => void;
+  onClearNoteDraft?: () => void;
 }
 
 export function StudySplitPane({
@@ -53,7 +66,6 @@ export function StudySplitPane({
   onTabChange,
   onSelectLesson,
   onActiveSectionChange,
-  onStartFreshSession,
   onClose,
   onAsk,
   onStartMasteryGate,
@@ -65,6 +77,12 @@ export function StudySplitPane({
   cloudSourceAllowed,
   english = false,
   onLoadedNoteMeta,
+  noteDraft = null,
+  synthesizingNote = false,
+  synthesizeNoteError = null,
+  canSynthesizeFromChat = false,
+  onRequestSynthesizeNote,
+  onClearNoteDraft,
 }: StudySplitPaneProps) {
   const copy = (zh: string, en: string) => (english ? en : zh);
   const [lessons, setLessons] = useState<CurriculumLessonSummary[]>([]);
@@ -118,9 +136,12 @@ export function StudySplitPane({
   useEffect(() => {
     if (!effectiveNoteId) {
       setNote(null);
+      onLoadedNoteMeta?.(null);
       return;
     }
     let cancelled = false;
+    setNote(null);
+    onLoadedNoteMeta?.(null);
     setNoteLoading(true);
     setError(null);
     curriculumApi
@@ -135,7 +156,11 @@ export function StudySplitPane({
         onLoadedNoteMeta?.(detail);
       })
       .catch((err) => {
-        if (!cancelled) setError(normalizeError(err));
+        if (!cancelled) {
+          setNote(null);
+          onLoadedNoteMeta?.(null);
+          setError(normalizeError(err));
+        }
       })
       .finally(() => {
         if (!cancelled) setNoteLoading(false);
@@ -215,6 +240,10 @@ export function StudySplitPane({
     [effectiveNoteId, lessons, note?.id],
   );
   const personalDirty = personalDraft !== savedPersonal;
+  const visibleNoteDraft =
+    noteDraft && note && (noteDraft.noteId == null || noteDraft.noteId === note.id)
+      ? noteDraft
+      : null;
 
   const isReaderLockedByGate = Boolean(
     note && masteryGate?.active && masteryGate.note_id === note.id && !masteryGate.peeked,
@@ -394,7 +423,12 @@ export function StudySplitPane({
             onClick={() => onTabChange("notes")}
           >
             {copy("个人笔记", "My Notes")}
-            {personalDirty ? <span className="cp-study-dirty-dot" aria-hidden="true" /> : null}
+            {personalDirty || visibleNoteDraft ? (
+              <span
+                className={`cp-study-dirty-dot${visibleNoteDraft ? " is-draft" : ""}`}
+                aria-hidden="true"
+              />
+            ) : null}
           </button>
           <button
             type="button"
@@ -412,17 +446,6 @@ export function StudySplitPane({
         </div>
 
         <div className="cp-study-head-tools">
-          <button
-            type="button"
-            className="cp-study-icon-btn"
-            data-testid="study-new-session-btn"
-            aria-label={copy("新开空白对话", "Start a fresh chat")}
-            title={copy("保持教材打开并新开空白对话", "Start a fresh chat while keeping this lesson open")}
-            onClick={onStartFreshSession}
-          >
-            <Icon name="plus" size={14} />
-            <span>{copy("新开对话", "New Chat")}</span>
-          </button>
           <button
             type="button"
             className="cp-study-close-btn"
@@ -493,24 +516,129 @@ export function StudySplitPane({
             <div className="cp-study-notes-panel" data-testid="study-personal-notes-panel">
               <div className="cp-study-notes-head">
                 <div>
-                  <h3>{copy("个人口述与批注（独立持久化层）", "Personal Notes (Isolated Layer)")}</h3>
+                  <h3>{copy("个人笔记", "Personal Notes")}</h3>
                   <p>
                     {copy(
-                      "记录你自己的面试口述稿、踩坑补充或项目类比。重新导入更新精讲模板时不会覆盖这里的内容。",
-                      "Write your own spoken pitches or project analogies. Re-importing updated curriculum templates never overwrites this layer.",
+                      "支持 Markdown · 重导精讲模板不会覆盖你的个人笔记",
+                      "Markdown supported · Re-importing updated curriculum templates never overwrites this layer",
                     )}
                   </p>
                 </div>
-                <button
-                  type="button"
-                  className="cp-study-save-btn"
-                  data-testid="study-save-personal-notes-btn"
-                  disabled={savingNotes || !personalDirty}
-                  onClick={() => void handleSavePersonalNotes()}
-                >
-                  {savingNotes ? copy("保存中…", "Saving…") : copy("保存笔记", "Save Notes")}
-                </button>
+                <div className="cp-study-notes-head-actions">
+                  {onRequestSynthesizeNote && (
+                    <button
+                      type="button"
+                      className="cp-study-icon-btn"
+                      data-testid="study-notes-synthesize-btn"
+                      aria-label={
+                        synthesizingNote
+                          ? copy("提炼中…", "Synthesizing…")
+                          : visibleNoteDraft
+                            ? copy("重新提炼对话笔记", "Re-synthesize notes from chat")
+                            : copy("从对话提炼笔记", "Synthesize notes from chat")
+                      }
+                      title={
+                        synthesizingNote
+                          ? copy("提炼中…", "Synthesizing…")
+                          : visibleNoteDraft
+                            ? copy("重新提炼对话笔记", "Re-synthesize notes from chat")
+                            : copy("从对话提炼笔记", "Synthesize notes from chat")
+                      }
+                      disabled={synthesizingNote || !canSynthesizeFromChat}
+                      onClick={onRequestSynthesizeNote}
+                    >
+                      <Icon name="sparkles" size={13} />
+                      <span>
+                        {synthesizingNote
+                          ? copy("提炼中…", "Synthesizing…")
+                          : visibleNoteDraft
+                            ? copy("重新提炼", "Re-synthesize")
+                            : copy("从对话提炼", "From Chat")}
+                      </span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="cp-study-save-btn"
+                    data-testid="study-save-personal-notes-btn"
+                    disabled={savingNotes || !personalDirty}
+                    onClick={() => void handleSavePersonalNotes()}
+                  >
+                    {savingNotes ? copy("保存中…", "Saving…") : copy("保存笔记", "Save Notes")}
+                  </button>
+                </div>
               </div>
+              <ErrorNotice error={synthesizeNoteError} />
+              {visibleNoteDraft && (
+                <section
+                  className="cp-study-draft-card"
+                  data-testid="study-note-draft-card"
+                  aria-label={copy("AI 笔记草稿核对", "AI Note Draft Review")}
+                >
+                  <div className="cp-study-draft-head">
+                    <div className="cp-study-draft-title">
+                      <Icon name="sparkles" size={14} />
+                      <strong>
+                        {copy(
+                          "已从当前对话提炼学习笔记草稿 · 请核对后写入",
+                          "Draft synthesized from this chat · Review before saving",
+                        )}
+                      </strong>
+                    </div>
+                    <div className="cp-study-draft-actions">
+                      <button
+                        type="button"
+                        className="cp-study-draft-btn is-primary"
+                        data-testid="study-note-draft-append-btn"
+                        onClick={() => {
+                          const existing = personalDraft.trim();
+                          const nextVal = existing
+                            ? `${existing}\n\n${visibleNoteDraft.markdown.trim()}`
+                            : visibleNoteDraft.markdown.trim();
+                          setPersonalDraft(nextVal);
+                          onClearNoteDraft?.();
+                          setNotesFeedback(
+                            copy(
+                              "已追加到下方编辑区，请点击「保存笔记」或按 Ctrl/Cmd+S 保存。",
+                              "Appended to editor below. Click Save Notes or press Ctrl/Cmd+S to persist.",
+                            ),
+                          );
+                        }}
+                      >
+                        {copy("追加到末尾", "Append")}
+                      </button>
+                      <button
+                        type="button"
+                        className="cp-study-draft-btn"
+                        data-testid="study-note-draft-replace-btn"
+                        onClick={() => {
+                          setPersonalDraft(visibleNoteDraft.markdown.trim());
+                          onClearNoteDraft?.();
+                          setNotesFeedback(
+                            copy(
+                              "已替换编辑区内容，请点击「保存笔记」或按 Ctrl/Cmd+S 保存。",
+                              "Replaced editor content. Click Save Notes or press Ctrl/Cmd+S to persist.",
+                            ),
+                          );
+                        }}
+                      >
+                        {copy("替换全文", "Replace")}
+                      </button>
+                      <button
+                        type="button"
+                        className="cp-study-draft-btn is-ghost"
+                        data-testid="study-note-draft-discard-btn"
+                        onClick={() => onClearNoteDraft?.()}
+                      >
+                        {copy("放弃", "Discard")}
+                      </button>
+                    </div>
+                  </div>
+                  <div className="cp-study-draft-preview" data-testid="study-note-draft-preview">
+                    <UnifiedProse text={visibleNoteDraft.markdown} />
+                  </div>
+                </section>
+              )}
               {notesFeedback ? (
                 <p className="cp-study-notes-feedback" role="status">
                   {notesFeedback}

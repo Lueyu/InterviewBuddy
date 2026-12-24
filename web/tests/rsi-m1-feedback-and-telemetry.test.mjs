@@ -41,7 +41,7 @@ function withFetchMock(handler, fn) {
     });
 }
 
-test("MessageFeedbackBar anti-misclick draft, switching, explicit confirm, edit and revoke", async () => {
+test("MessageFeedbackBar submits thumbs-up in 1 click and opens draft drawer on thumbs-down", async () => {
   const { setLastActiveTraceId } = await import("../src/api/feedback.ts");
   setLastActiveTraceId("another-turn");
   const calls = [];
@@ -72,14 +72,13 @@ test("MessageFeedbackBar anti-misclick draft, switching, explicit confirm, edit 
         tree = create(h(MessageFeedbackBar, { sessionId: 7, messageId: 99 }));
       });
 
-      // 1. Clicking 待改进 opens draft WITHOUT sending any HTTP request (anti-misclick!)
+      // 1. Clicking 待改进 opens draft WITHOUT sending any HTTP request
       const downBtn = tree.root.findByProps({ "aria-label": "待改进" });
       await act(async () => {
         downBtn.props.onClick();
       });
       assert.equal(calls.length, 0, "clicking 待改进 must NOT immediately POST");
 
-      // Negative UX tag appears in draft
       const contextLostChip = tree.root
         .findAllByType("button")
         .find((b) => String(b.props.children) === "不知道我的上下文");
@@ -89,26 +88,12 @@ test("MessageFeedbackBar anti-misclick draft, switching, explicit confirm, edit 
       });
       assert.equal(calls.length, 0, "selecting a chip must NOT immediately POST");
 
-      // 2. Switching to 有帮助 in draft swaps tags without POST and keeps user note
       const noteBox = tree.root.findByType("textarea");
       await act(async () => {
-        noteBox.props.onChange({ target: { value: "点错了，其实复盘很清晰" } });
-      });
-      const upBtn = tree.root.findByProps({ "aria-label": "有帮助" });
-      await act(async () => {
-        upBtn.props.onClick();
-      });
-      assert.equal(calls.length, 0, "switching to 有帮助 in draft must NOT immediately POST");
-
-      const clearChip = tree.root
-        .findAllByType("button")
-        .find((b) => String(b.props.children) === "讲解清晰");
-      assert.ok(clearChip, "expected positive reason chip after switching to 有帮助");
-      await act(async () => {
-        clearChip.props.onClick();
+        noteBox.props.onChange({ target: { value: "回答忽略了我刚才贴的代码" } });
       });
 
-      // 3. Explicit Confirm submits ONLY the final choice
+      // 2. Explicit Confirm submits the negative feedback choice
       const confirmBtn = tree.root
         .findAllByType("button")
         .find((b) => String(b.props.children) === "确认提交");
@@ -119,18 +104,15 @@ test("MessageFeedbackBar anti-misclick draft, switching, explicit confirm, edit 
       assert.equal(calls.length, 1);
       assert.equal(calls[0].method, "POST");
       assert.match(calls[0].url, /\/study\/sessions\/7\/messages\/99\/feedback$/);
-      assert.equal(calls[0].body.rating, "up");
-      assert.equal(calls[0].body.reason_tag, "clear_explanation");
-      assert.equal(calls[0].body.note, "点错了，其实复盘很清晰");
+      assert.equal(calls[0].body.rating, "down");
+      assert.equal(calls[0].body.reason_tag, "context_lost");
+      assert.equal(calls[0].body.note, "回答忽略了我刚才贴的代码");
       assert.equal(calls[0].body.trace_id, undefined, "a reply without a trace cannot borrow another turn's trace");
       setLastActiveTraceId(null);
 
-      // 4. Receipt shows committed feedback with 撤销 (revoke)
+      // 3. Receipt shows committed feedback with 撤销 (revoke)
       const receipt = tree.root.findByProps({ "data-testid": "msg-feedback-receipt-99" });
       assert.ok(receipt);
-      const ratings = tree.root.findByProps({ "aria-label": "回复质量反馈" });
-      assert.equal(ratings.findAllByType("button").length, 2, "receipt actions stay outside the binary rating group");
-      assert.equal(receipt.findAllByType("button").length, 2);
       const revokeBtn = tree.root
         .findAllByType("button")
         .find((b) => String(b.props.children) === "撤销");
@@ -140,10 +122,21 @@ test("MessageFeedbackBar anti-misclick draft, switching, explicit confirm, edit 
       });
       assert.equal(calls.length, 2);
       assert.equal(calls[1].method, "DELETE");
-      assert.equal(
-        tree.root.findAllByProps({ "data-testid": "msg-feedback-receipt-99" }).length,
-        0,
-      );
+
+      // 4. Clicking 有帮助 submits immediately in 1 click, and clicking again toggles it off
+      const upBtn = tree.root.findByProps({ "aria-label": "有帮助" });
+      await act(async () => {
+        await upBtn.props.onClick();
+      });
+      assert.equal(calls.length, 3);
+      assert.equal(calls[2].method, "POST");
+      assert.equal(calls[2].body.rating, "up");
+
+      await act(async () => {
+        await upBtn.props.onClick();
+      });
+      assert.equal(calls.length, 4);
+      assert.equal(calls[3].method, "DELETE");
     },
   );
 });

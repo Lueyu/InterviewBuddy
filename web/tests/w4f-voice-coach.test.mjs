@@ -261,12 +261,14 @@ test("a spoken example waits for a local voice to start, protects busy speech an
   assert.equal(speech.status, "starting");
   await act(async () => env.spokenUtterances[1].onerror());
   assert.equal(speech.status, "unavailable");
-  await act(async () => view.update(h(Example, { value: "local only", english: true })));
+  // Online natural voices (localService: false) are now supported instead of silently failing.
+  await act(async () => view.update(h(Example, { value: "online natural voice", english: true })));
   await toggle();
-  assert.equal(speech.status, "unavailable");
-  assert.equal(env.spokenUtterances.length, 2);
+  assert.equal(speech.status, "starting");
+  assert.equal(env.spokenUtterances.length, 3);
+  assert.equal(env.spokenUtterances[2].voice.lang, "en-US");
   await act(async () => view.unmount());
-  assert.equal(env.getSpeechCancelCalls(), 1);
+  assert.equal(env.getSpeechCancelCalls(), 2);
 });
 
 test("idle cleanup and natural completion leave other tabs' speech alone", async (t) => {
@@ -319,11 +321,11 @@ test("first-audio timing waits for playback and resets on a new request", async 
   ctrl.bargeInStop();
 });
 
-test("a missing voice and an empty script cannot leave the UI in playback", async (t) => {
+test("a missing speech engine and an empty script cannot leave the UI in playback", async (t) => {
   const env = setupBrowserEnv(t);
-  env.win.speechSynthesis.getVoices = () => [{ lang: "zh-CN", localService: false }];
+  env.win.speechSynthesis = undefined;
   const ctrl = new SentenceTtsController({ synthesize: async () => { throw new Error("offline"); } });
-  await ctrl.speakOnce("没有本地音色。下一句。");
+  await ctrl.speakOnce("没有语音引擎。下一句。");
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(ctrl.getState().failure, "unavailable");
   assert.equal(ctrl.getState().ttfaMs, null);
@@ -699,7 +701,7 @@ test("VoiceCallPod uses the server cursor and replays the exact request after lo
   }
 });
 
-test("ChatWorkspace renders muted-by-default '🔊 听口语要点' button and opens VoiceCallPod without breaking chat", async (t) => {
+test("ChatWorkspace renders muted-by-default '朗读' button and opens VoiceCallPod without breaking chat", async (t) => {
   const env = setupBrowserEnv(t, { innerWidth: 390 });
   setLocale("zh-CN");
   const speechRequests = [];
@@ -759,7 +761,7 @@ test("ChatWorkspace renders muted-by-default '🔊 听口语要点' button and o
     assert.equal(speechRequests.length, 0);
 
     const ttsBtn = view.root.findByProps({ "data-testid": "message-tts-toggle-102" });
-    assert.match(textOf(ttsBtn), /听口语要点/);
+    assert.match(textOf(ttsBtn), /朗读/);
 
     await act(async () => {
       ttsBtn.props.onClick();
