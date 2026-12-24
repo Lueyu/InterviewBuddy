@@ -129,6 +129,7 @@ async def run_turn(
     cfg_idle = float(getattr(settings, "study_first_content_timeout_seconds", DEFAULT_STREAM_IDLE_TIMEOUT_SECONDS) or DEFAULT_STREAM_IDLE_TIMEOUT_SECONDS)
     fuse = TurnFuse(
         wall_deadline=deadline, stream_idle_timeout=min(DEFAULT_STREAM_IDLE_TIMEOUT_SECONDS, cfg_idle),
+        max_concurrent_subagents=max(1, int(getattr(settings, "subagent_max_concurrent", 3) or 3)),
         cancel_check=make_cc(message_id=message_id, attempt=attempt) if callable(make_cc) else None,
     )
     profiles, skipped = hooks.tutoring_profiles_fn(base, settings, mode, intent)

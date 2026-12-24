@@ -5,6 +5,7 @@ import asyncio
 import json
 import time
 from collections.abc import Awaitable, Callable, Mapping, Sequence
+from contextlib import nullcontext
 from dataclasses import dataclass, field, replace
 from typing import Any
 
@@ -16,14 +17,15 @@ from app.ai.harness.context.untrusted_envelope import source_json
 from app.ai.harness.loop.evidence_sync import extract_tool_evidence_sources
 from app.ai.harness.loop.process_timeline import summarize_tool_args, summarize_tool_result
 from app.ai.harness.loop.trajectory import build_tool_observation_entry
-from app.ai.harness.tools import AgentToolContext, AgentToolSpec, validate_tool_arguments
-from app.ai.harness.tools.validation import extract_tool_target, extract_validation_fields
-from app.ai.harness.tools.generic.errors import source_read_error
 from app.ai.harness.loop.turn_fuse import (
+    DEFAULT_MAX_CONCURRENT_SUBAGENTS,
     DEFAULT_OUTER_MAX_ROUNDS,
     DEFAULT_OUTER_MAX_TOOL_CALLS,
     DEFAULT_OUTER_MAX_TOTAL_TOKENS,
 )
+from app.ai.harness.tools import AgentToolContext, AgentToolSpec, validate_tool_arguments
+from app.ai.harness.tools.generic.errors import source_read_error
+from app.ai.harness.tools.validation import extract_tool_target, extract_validation_fields
 from app.ai.llm.adapter.types import LLMCallResult
 from app.platform.security.chat_secret_guard import redact_telemetry_text, scrub_chat_secrets
 
@@ -32,17 +34,18 @@ PER_TOOL_OUTPUT_BUDGET = ToolOutputBudget(max_chars=8_000, max_lines=220, head_l
 
 @dataclass(frozen=True)
 class BoundedReActBudget:
-    """Outer runaway safety limits for ReAct (no arbitrary per-tool micro-caps)."""
+    """Outer physical fuse limits for ReAct (no arbitrary internal round/tool-call magic caps)."""
 
-    max_rounds: int = DEFAULT_OUTER_MAX_ROUNDS
-    max_tool_calls: int = DEFAULT_OUTER_MAX_TOOL_CALLS
+    max_rounds: int | None = DEFAULT_OUTER_MAX_ROUNDS
+    max_tool_calls: int | None = DEFAULT_OUTER_MAX_TOOL_CALLS
     max_total_tokens: int = DEFAULT_OUTER_MAX_TOTAL_TOKENS
-    per_tool_timeout_seconds: float = 60.0
-    min_remaining_wall_seconds: float = 3.0
+    per_tool_timeout_seconds: float | None = None
+    min_remaining_wall_seconds: float = 0.5
     max_visual_followup_retries: int = 0
-    max_web_search_calls_per_turn: int = 2
+    max_web_search_calls_per_turn: int | None = None
     max_visual_schema_retries: int = 2
     max_visual_blocks_per_turn: int = 3
+    max_concurrent_subagents: int = DEFAULT_MAX_CONCURRENT_SUBAGENTS
 
 
 DEFAULT_REACT_BUDGET = BoundedReActBudget()
@@ -185,7 +188,7 @@ async def execute_single_agent_tool(
     idem_key = spec.compute_idempotency_key(call_ctx, parsed_args)
     tool_timeout = spec.timeout_seconds if spec.timeout_seconds is not None else budget.per_tool_timeout_seconds
     try:
-        async with asyncio.timeout(tool_timeout):
+        async with (asyncio.timeout(tool_timeout) if tool_timeout is not None else nullcontext()):
             async with session_factory() as tool_session:
                 if tc_name == "deep_dive_project_source":
                     from app.ai.harness.subagents.project_deep_dive import use_subagent_session_factory

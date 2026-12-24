@@ -2,11 +2,11 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable, Callable, Mapping
-from dataclasses import replace
 import inspect
 import json
 import time
+from collections.abc import Awaitable, Callable, Mapping
+from dataclasses import replace
 from typing import Any
 
 from sqlalchemy import func, select
@@ -57,7 +57,10 @@ def clamp_step_budget(budget: BoundedReActBudget, rem_wall: float | None) -> Bou
     """Return a step budget whose `per_tool_timeout_seconds` never exceeds `rem_wall`."""
     if rem_wall is None:
         return budget
-    clamped = min(float(budget.per_tool_timeout_seconds), max(0.001, float(rem_wall)))
+    rem_cap = max(0.001, float(rem_wall))
+    if budget.per_tool_timeout_seconds is None:
+        return replace(budget, per_tool_timeout_seconds=rem_cap)
+    clamped = min(float(budget.per_tool_timeout_seconds), rem_cap)
     if clamped == budget.per_tool_timeout_seconds:
         return budget
     return replace(budget, per_tool_timeout_seconds=clamped)
@@ -156,12 +159,12 @@ async def execute_guarded_tool_call(
         extra_kwargs["remaining_budget_seconds"] = rem_wall
     started = time.monotonic()
     spec = registry.get(tc_name)
-    declared_timeout = (
+    declared_timeout: float | None = (
         float(spec.timeout_seconds)
         if spec is not None and spec.timeout_seconds is not None
-        else float(budget.per_tool_timeout_seconds)
+        else (float(budget.per_tool_timeout_seconds) if budget.per_tool_timeout_seconds is not None else None)
     )
-    clamped_by_wall = rem_wall is not None and rem_wall <= declared_timeout
+    clamped_by_wall = rem_wall is not None and (declared_timeout is None or rem_wall <= declared_timeout)
 
     async def _invoke() -> tuple[dict[str, Any], ReActStepRecord, dict[str, Any] | None]:
         return await effective_tool_executor(
@@ -350,7 +353,7 @@ def check_non_visual_dispatch_gates(
             on_step=on_step,
         )
         return "duplicate"
-    if non_visual_tool_calls_executed >= budget.max_tool_calls:
+    if budget.max_tool_calls is not None and non_visual_tool_calls_executed >= budget.max_tool_calls:
         _append_synthetic_observation(
             tool_wire_msgs=tool_wire_msgs, steps=steps, step_observations=step_observations,
             round_no=round_no, tc_id=tc_id, tc_name=tc_name, side_effect_level="BUDGET_GATE",
@@ -363,7 +366,7 @@ def check_non_visual_dispatch_gates(
             on_step=on_step,
         )
         return "budget"
-    if tc_name == "web_search":
+    if tc_name == "web_search" and budget.max_web_search_calls_per_turn is not None:
         web_cap = max(1, int(budget.max_web_search_calls_per_turn))
         if tool_name_counts.get(tc_name, 0) >= web_cap:
             payload: dict[str, Any] = {

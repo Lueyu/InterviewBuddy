@@ -8,6 +8,9 @@ import sys
 import time
 from contextlib import suppress
 
+from sqlalchemy import func, literal, select, update
+from sqlalchemy.dialects.postgresql import JSONB, array
+
 from app.ai.llm.billing import BudgetPolicyError
 from app.ai.telemetry.http_middleware import (
     current_correlation_id,
@@ -31,12 +34,13 @@ from app.platform.i18n.core import message as localized_message
 from app.platform.i18n.core import using_language
 from app.platform.i18n.generation import saved_language
 from app.platform.security.outbound import OutboundPolicyError
-from sqlalchemy import func, literal, select, update
-from sqlalchemy.dialects.postgresql import JSONB, array
 
 
 def _pkg():
     return sys.modules[__package__]
+
+
+_BG_CHECKPOINT_TASKS: set[asyncio.Task[object]] = set()
 
 
 def _log_study_chat_degraded(stage: str, exc: BaseException) -> None:
@@ -263,8 +267,9 @@ async def _execute_reply(message_id: int, attempt: int, *, submitted_at=None, ac
                     or bool(turn.get("retired_habit_notices"))
                 ):
                     try:
-                        from app.domains.learning.delivery_habits import ack_retired_habit_notices
                         from sqlalchemy import text as sql_text
+
+                        from app.domains.learning.delivery_habits import ack_retired_habit_notices
 
                         async with _pkg().SessionLocal() as proj_session:
                             await proj_session.execute(sql_text("SET LOCAL lock_timeout = '150ms'"))
@@ -280,6 +285,18 @@ async def _execute_reply(message_id: int, attempt: int, *, submitted_at=None, ac
                                     proj_session, turn["row"].workspace_id, [int(n["memory_id"]) for n in turn["retired_habit_notices"] if n.get("memory_id")],
                                 )
                             await proj_session.commit()
+                        if turn.get("project_conditional_state") is not None and turn["row"].workspace_id is not None:
+                            from app.domains.study.chat.checkpoint_store import save_workflow_transition_checkpoint
+
+                            ckpt_task = asyncio.create_task(
+                                save_workflow_transition_checkpoint(
+                                    _pkg().SessionLocal, workspace_id=int(turn["row"].workspace_id),
+                                    session_id=int(turn["row"].id), workflow_kind="project",
+                                    workflow_state=turn["project_conditional_state"], message_id=message_id,
+                                )
+                            )
+                            _BG_CHECKPOINT_TASKS.add(ckpt_task)
+                            ckpt_task.add_done_callback(_BG_CHECKPOINT_TASKS.discard)
                     except Exception as proj_exc:
                         logging.getLogger(__name__).warning(
                             "session context metadata persistence skipped (%s: %s)",

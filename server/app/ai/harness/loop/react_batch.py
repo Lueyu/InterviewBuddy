@@ -7,10 +7,10 @@ read-only tools concurrently via `asyncio.gather` and preserving wire-order dete
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable, Callable, Mapping, Sequence
-from contextlib import nullcontext
 import json
 import time
+from collections.abc import Awaitable, Callable, Mapping, Sequence
+from contextlib import nullcontext
 from typing import Any
 
 from app.ai.harness.loop.budget_guard import (
@@ -26,7 +26,6 @@ from app.ai.harness.loop.react_helpers import (
     _canonical_tool_signature,
 )
 from app.ai.harness.tools import AgentToolContext, AgentToolSpec
-
 
 _EDGE_CODE_TOOLS = frozenset({
     "run_readonly_command",
@@ -196,6 +195,7 @@ async def execute_parallel_readonly_round(
             max_tool_calls=budget.max_tool_calls,
             used_tool_calls=non_visual_tool_calls_executed + non_visual_delta,
             wall_deadline=wall_deadline,
+            max_concurrent_children=max(1, int(getattr(budget, "max_concurrent_subagents", 3) or 3)),
         )
         tb_cm = use_tree_budget(active_tb)
         sf_cm = use_subagent_session_factory(session_factory)
@@ -262,7 +262,14 @@ async def execute_parallel_readonly_round(
         seen_tool_signatures.discard(tc_sig)
 
     with tb_cm, sf_cm:
-        await _run_wave(wave1)
+        subagent_fanout = sum(1 for _, tc, _ in wave1 if tc.name == "deep_dive_project_source")
+        prev_fanout = active_tb.pending_fanout_count
+        if subagent_fanout > 1:
+            active_tb.pending_fanout_count = subagent_fanout
+        try:
+            await _run_wave(wave1)
+        finally:
+            active_tb.pending_fanout_count = prev_fanout
 
         if wave2:
             if abort_reason is None:
