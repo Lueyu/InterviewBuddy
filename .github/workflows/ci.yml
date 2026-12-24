@@ -20,10 +20,12 @@ on:
   pull_request:
     branches: [dev, master]
   push:
-    branches: [dev, master]
+    branches: [master]
 
 permissions:
   contents: read
+  actions: read
+  pull-requests: read
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
@@ -47,12 +49,27 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 2
+      - name: Check zero-drift dev -> master release tree proof
+        id: tree_proof
+        working-directory: .
+        env:
+          RELEASE_PROOF_TOKEN: ${{ github.token }}
+          PR_BASE_REF: ${{ github.base_ref }}
+          PR_HEAD_REF: ${{ github.head_ref }}
+          PR_BASE_REPO: ${{ github.event.pull_request.base.repo.full_name }}
+          PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: python3 .github/workflows/scripts/verify_release_tree_ci.py
       - name: Start private PostgreSQL 16 with pgvector and postgresql-client-16
+        if: steps.tree_proof.outputs.reused != 'true'
         working-directory: .
         env:
           POSTGRES_PASSWORD: careerpilot_ci_ephemeral_test_secret_20261130
         run: bash .github/workflows/scripts/postgres16.sh start
       - name: Install age v1.3.2 (fail-closed version check)
+        if: steps.tree_proof.outputs.reused != 'true'
         working-directory: .
         run: |
           curl -fsSL https://github.com/FiloSottile/age/releases/download/v1.3.2/age-v1.3.2-linux-amd64.tar.gz -o /tmp/age.tar.gz
@@ -63,6 +80,7 @@ jobs:
           echo "AGE_BIN=/usr/local/bin/age" >> "$GITHUB_ENV"
           echo "AGE_KEYGEN_BIN=/usr/local/bin/age-keygen" >> "$GITHUB_ENV"
       - uses: actions/setup-python@v5
+        if: steps.tree_proof.outputs.reused != 'true'
         with:
           python-version: "3.12"
           cache: pip
@@ -70,11 +88,13 @@ jobs:
             server/requirements.txt
             server/requirements-dev.txt
       - name: Cache FastEmbed ONNX models
+        if: steps.tree_proof.outputs.reused != 'true'
         uses: actions/cache@v4
         with:
           path: ~/.cache/fastembed
           key: fastembed-bge-small-zh-v15-reranker-base-v1
       - name: Install Python dependencies
+        if: steps.tree_proof.outputs.reused != 'true'
         run: |
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt -r requirements-dev.txt
@@ -93,14 +113,20 @@ jobs:
           mkdir -p "$HOME/.cache/fastembed"
           echo "INTERVIEWBUDDY_FASTEMBED_CACHE=$HOME/.cache/fastembed" >> "$GITHUB_ENV"
           INTERVIEWBUDDY_FASTEMBED_CACHE="$HOME/.cache/fastembed" python -m app.scripts.preload_rag_models
+      - name: Fail-fast OpenAPI <-> Frontend route contract (no-DB)
+        if: steps.tree_proof.outputs.reused != 'true'
+        run: pytest --noconftest tests/test_api_contract_drift.py -k test_frontend_api_routes_resolve_in_openapi -q --tb=short
       - name: Frozen Auto policy and two offline quality suites
+        if: steps.tree_proof.outputs.reused != 'true'
         run: |
           python acceptance/auto_quality.py --suite primary --frozen-candidate --compare-parent --output "$RUNNER_TEMP/study-auto-primary.json"
           python acceptance/auto_quality.py --suite confirmation --frozen-candidate --compare-parent --output "$RUNNER_TEMP/study-auto-confirmation.json"
       - name: Codekit & CLI package tests (no-DB local packages)
+        if: steps.tree_proof.outputs.reused != 'true'
         working-directory: .
         run: pytest packages/codekit/tests packages/cli/tests -q --tb=short
       - name: Isolated backend tests (100% suite, zero exemptions)
+        if: steps.tree_proof.outputs.reused != 'true'
         env:
           LLM_PROVIDER: ""
           LLM_API_KEY: ""
@@ -108,9 +134,13 @@ jobs:
           GITHUB_TOKEN: ""
           GITCODE_TOKEN: ""
           PORTAL_AUTO_MERGE: "false"
+          OMP_NUM_THREADS: "1"
+          OPENBLAS_NUM_THREADS: "1"
+          MKL_NUM_THREADS: "1"
+          ORT_INTRA_OP_NUM_THREADS: "1"
         run: |
           pg_dump --version | grep -E '\(PostgreSQL\) 16\.'
-          python run_isolated_tests.py tests -q --tb=short
+          python run_isolated_tests.py tests -n auto --dist loadfile -q --tb=short
       - name: Stop job database
         if: always()
         working-directory: .
@@ -125,22 +155,42 @@ jobs:
         working-directory: web
     steps:
       - uses: actions/checkout@v4
+      - name: Check zero-drift dev -> master release tree proof
+        id: tree_proof
+        working-directory: .
+        env:
+          RELEASE_PROOF_TOKEN: ${{ github.token }}
+          PR_BASE_REF: ${{ github.base_ref }}
+          PR_HEAD_REF: ${{ github.head_ref }}
+          PR_BASE_REPO: ${{ github.event.pull_request.base.repo.full_name }}
+          PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: python3 .github/workflows/scripts/verify_release_tree_ci.py
       - uses: actions/setup-node@v4
+        if: steps.tree_proof.outputs.reused != 'true'
         with:
           node-version: "22"
           cache: npm
           cache-dependency-path: web/package-lock.json
       - name: Install dependencies
+        if: steps.tree_proof.outputs.reused != 'true'
         run: npm ci
       - name: Unit & component tests
+        if: steps.tree_proof.outputs.reused != 'true'
         run: npm test
       - name: Extension · MV3 unit tests
+        if: steps.tree_proof.outputs.reused != 'true'
         run: node --import ./tests/register.mjs --test ../packages/extension/tests/*.test.mjs
       - name: TypeScript typecheck
+        if: steps.tree_proof.outputs.reused != 'true'
         run: npm run typecheck
       - name: Production bundle build
+        if: steps.tree_proof.outputs.reused != 'true'
         run: npm run build
       - name: Streaming chat E2E gate (I3)
+        if: steps.tree_proof.outputs.reused != 'true'
         run: npm run test:e2e
 
   lint-baseline:
@@ -201,6 +251,8 @@ jobs:
           python-version: "3.12"
       - name: Assert zero-exemption CI gate contract
         run: python .github/workflows/tests/test_ci_gate.py
+      - name: Verify zero-drift release tree proof verifier
+        run: python .github/workflows/tests/test_verify_release_tree_ci.py
       - name: Verify release review and CI binding without network
         run: pwsh -NoProfile -NonInteractive -File .github/workflows/tests/test_release_acceptance.ps1
 

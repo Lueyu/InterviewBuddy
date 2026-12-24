@@ -19,6 +19,7 @@ from pathlib import Path
 WORKFLOWS = Path(__file__).resolve().parents[1]
 CI_TEXT = (WORKFLOWS / "ci.yml").read_text(encoding="utf-8")
 NIGHTLY_TEXT = (WORKFLOWS / "nightly-crash-probe.yml").read_text(encoding="utf-8")
+SYNC_DEV_TEXT = (WORKFLOWS / "sync-dev-from-master.yml").read_text(encoding="utf-8")
 
 
 def split_jobs(text: str) -> dict[str, str]:
@@ -35,6 +36,10 @@ class CIGateContract(unittest.TestCase):
         self.assertNotIn("pull_request_target", CI_TEXT)
         self.assertIn("pull_request:", CI_TEXT)
         self.assertIn("branches: [dev, master]", CI_TEXT)
+        # Avoid redundant full CI on dev push immediately before dev -> master release PR.
+        push_section = CI_TEXT.split("\n  push:\n", 1)[1].split("\npermissions:", 1)[0]
+        self.assertIn("branches: [master]", push_section)
+        self.assertNotIn("dev", push_section)
 
     def test_minimal_permissions(self) -> None:
         self.assertIn("permissions:\n  contents: read", CI_TEXT)
@@ -49,7 +54,13 @@ class CIGateContract(unittest.TestCase):
 
     def test_backend_runs_full_suite_with_zero_exemptions_and_strict_pg16(self) -> None:
         body = self.jobs["backend"]
-        self.assertIn("python run_isolated_tests.py tests", body)
+        self.assertIn("python run_isolated_tests.py tests -n auto --dist loadfile", body)
+        self.assertIn('OMP_NUM_THREADS: "1"', body)
+        self.assertIn("test_frontend_api_routes_resolve_in_openapi", body)
+        self.assertLess(
+            body.index("test_frontend_api_routes_resolve_in_openapi"),
+            body.index("python run_isolated_tests.py tests"),
+        )
         self.assertNotIn("--ignore", body)
         self.assertNotIn("continue-on-error", body)
         self.assertIn("postgresql-client-16", body)
@@ -76,7 +87,8 @@ class CIGateContract(unittest.TestCase):
         for required in (
             "set -euo pipefail", "signed-by=", "B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8",
             "download postgresql-16 postgresql-client-16 postgresql-16-pgvector libpq5",
-            "--auth=scram-sha-256", "-h 127.0.0.1", "SHOW server_version",
+            "--auth=scram-sha-256", "-h 127.0.0.1", "fsync=off", "max_connections=300",
+            "SHOW server_version",
             "ON_ERROR_STOP=1", "CREATE EXTENSION vector", "halfvec(2)", "ROLLBACK;",
         ):
             self.assertIn(required, script)
@@ -170,6 +182,39 @@ class CIGateContract(unittest.TestCase):
 
     def test_gate_contract_is_executed_by_ci(self) -> None:
         self.assertIn("python .github/workflows/tests/test_ci_gate.py", self.jobs["gate-contract"])
+        self.assertIn("python .github/workflows/tests/test_verify_release_tree_ci.py", self.jobs["gate-contract"])
+
+    def test_zero_drift_release_proof_is_wired_fail_closed(self) -> None:
+        import sys
+
+        scripts_dir = str(WORKFLOWS / "scripts")
+        if scripts_dir not in sys.path:
+            sys.path.insert(0, scripts_dir)
+        import verify_release_tree_ci as verifier
+
+        for job_name in ("backend", "frontend"):
+            body = self.jobs[job_name]
+            self.assertIn("python3 .github/workflows/scripts/verify_release_tree_ci.py", body)
+            self.assertIn("if: steps.tree_proof.outputs.reused != 'true'", body)
+
+        # Prevent silent step/job name drift between ci.yml and verify_release_tree_ci.py.
+        ci_job_names = {
+            re.search(r"(?m)^    name:[ \t]*(.+?)[ \t]*$", body).group(1).strip().strip("'\"")
+            for body in self.jobs.values()
+        }
+        self.assertEqual(set(verifier.REQUIRED_JOBS), ci_job_names)
+        for step_name in verifier.REQUIRED_BACKEND_STEPS:
+            self.assertIn(f"name: {step_name}", self.jobs["backend"])
+        for step_name in verifier.REQUIRED_FRONTEND_STEPS:
+            self.assertIn(f"name: {step_name}", self.jobs["frontend"])
+
+    def test_dev_sync_workflow_is_strict_fast_forward_from_master(self) -> None:
+        self.assertNotIn("pull_request_target", SYNC_DEV_TEXT)
+        self.assertNotIn("--force", SYNC_DEV_TEXT)
+        self.assertNotIn("-f ", SYNC_DEV_TEXT)
+        self.assertIn("branches: [master]", SYNC_DEV_TEXT)
+        self.assertIn("git merge-base --is-ancestor origin/dev origin/master", SYNC_DEV_TEXT)
+        self.assertIn("git push origin origin/master:refs/heads/dev", SYNC_DEV_TEXT)
 
     def test_release_review_checks_are_required(self) -> None:
         self.assertIn(
