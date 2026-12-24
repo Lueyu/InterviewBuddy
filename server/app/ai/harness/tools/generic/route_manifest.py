@@ -7,6 +7,7 @@ from urllib.parse import parse_qsl, unquote, urlencode, urlsplit
 
 ALLOWED_ROUTE_PREFIXES: tuple[str, ...] = (
     "/chat",
+    "/voice",
     "/exam",
     "/twin",
     "/library",

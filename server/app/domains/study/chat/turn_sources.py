@@ -47,16 +47,25 @@ async def _gather_sources(session, turn, timeout, save):
             )
         )
     )
+    is_voice_companion = bool(turn.get("is_voice_companion"))
     need_project_fetch = bool(project_task and project_id)
     need_dossier_fetch = bool(
-        turn.get("project_relevant")
+        (turn.get("project_relevant") or is_voice_companion)
         and turn.get("has_unarchived_projects")
         and not turn.get("nl_ambiguous_projects")
     )
-    need_jd_fetch = action == "jd"
+    need_voice_cards_fetch = bool(is_voice_companion)
+    need_jd_fetch = action == "jd" or is_voice_companion
     exam_review = turn.get("exam_review") if isinstance(turn.get("exam_review"), dict) else None
     need_exam_fetch = bool(exam_review and isinstance(exam_review.get("exam_id"), int))
-    concurrent_branches = 1 + int(need_project_fetch) + int(need_dossier_fetch) + int(need_jd_fetch) + int(need_exam_fetch)
+    concurrent_branches = (
+        1
+        + int(need_project_fetch)
+        + int(need_dossier_fetch)
+        + int(need_voice_cards_fetch)
+        + int(need_jd_fetch)
+        + int(need_exam_fetch)
+    )
     use_parallel = concurrent_branches > 1
 
     if project_task:
@@ -84,9 +93,19 @@ async def _gather_sources(session, turn, timeout, save):
             return await _load_project_dossier_summary(sub, row.workspace_id, project_id=project_id)
 
     async def _fetch_jd():
+        from app.domains.study.voice_companion import load_active_workspace_jd
+
         async with _readonly_gather_session(session, force_independent=use_parallel) as sub:
+            if is_voice_companion:
+                return await load_active_workspace_jd(sub, row.workspace_id)
             stmt = select(JdSource).where(JdSource.workspace_id == row.workspace_id)
             return await sub.scalar(stmt.order_by(JdSource.created_at.desc(), JdSource.id.desc()).limit(1))
+
+    async def _fetch_voice_cards():
+        from app.domains.study.voice_companion import load_voice_companion_project_cards
+
+        async with _readonly_gather_session(session, force_independent=use_parallel) as sub:
+            return await load_voice_companion_project_cards(sub, row.workspace_id, project_id=project_id)
 
     async def _fetch_exam():
         from app.domains.study.exam_context import load_exam_review_sources
@@ -123,6 +142,8 @@ async def _gather_sources(session, turn, timeout, save):
         tasks["project"] = _timed_branch("project", _fetch_project())
     if need_dossier_fetch:
         tasks["dossier"] = _timed_branch("dossier", _fetch_dossier())
+    if need_voice_cards_fetch:
+        tasks["voice_cards"] = _timed_branch("voice_cards", _fetch_voice_cards())
     if need_jd_fetch:
         tasks["jd"] = _timed_branch("jd", _fetch_jd())
     if need_exam_fetch:
@@ -193,6 +214,8 @@ async def _gather_sources(session, turn, timeout, save):
         }
     if "dossier" in results and results["dossier"]:
         turn["project_dossier_summary"] = results["dossier"]
+    if "voice_cards" in results and results["voice_cards"]:
+        turn["voice_companion_project_cards"] = results["voice_cards"]
     if "inline_urls" in results and results["inline_urls"]:
         sources.extend(results["inline_urls"])
     if isinstance(results.get("twin_tail"), dict):

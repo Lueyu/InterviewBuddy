@@ -131,6 +131,7 @@ export class VoiceRecorder {
     onClip: (clip: File) => void,
     onError: (error: VoiceMediaError) => void,
     maxSeconds = 180,
+    audioOptions?: { audioBitsPerSecond?: number; hardMaxSeconds?: number },
   ): Promise<boolean> {
     if (this.active) return false;
     const controller = new AbortController();
@@ -175,8 +176,9 @@ export class VoiceRecorder {
       });
       if (!stream || controller.signal.aborted) return false;
       const options = mime ? { mimeType: mime } : {};
+      const bps = audioOptions?.audioBitsPerSecond ?? 24_000;
       try {
-        media = new MediaRecorder(stream, { ...options, audioBitsPerSecond: 24_000 });
+        media = new MediaRecorder(stream, { ...options, audioBitsPerSecond: bps });
       } catch {
         media = new MediaRecorder(stream, options);
       }
@@ -221,8 +223,9 @@ export class VoiceRecorder {
         }
       };
       this.active = { stop, cancel };
+      const hardCap = Math.min(300, Math.max(180, audioOptions?.hardMaxSeconds ?? 180));
       recorder.start(1000);
-      timer = setTimeout(stop, 1000 * Math.min(180, Math.max(1, maxSeconds)));
+      timer = setTimeout(stop, 1000 * Math.min(hardCap, Math.max(1, maxSeconds)));
       return true;
     } catch (error) {
       const name = error instanceof Error ? error.name : "";

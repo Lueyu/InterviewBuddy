@@ -143,6 +143,15 @@ async def _build_reply_coach_and_update_context(
                 "action": sc.action,
             }
 
+    vc_in = getattr(body, "voice_context", None)
+    if vc_in is not None:
+        vc_payload = vc_in.model_dump(exclude_none=True)
+        coach["voice_context"] = vc_payload
+        if vc_payload.get("channel") == "voice_companion" and (row.context or {}).get("channel") != "voice_companion":
+            row.context = {**(row.context or {}), "channel": "voice_companion"}
+    elif (row.context or {}).get("channel") == "voice_companion":
+        coach["voice_context"] = {"channel": "voice_companion"}
+
     clean_body_model_id = (body.model_id or "").strip() or None
     effective_model_id = clean_body_model_id or str((row.context or {}).get("active_model_id") or "").strip() or None
     if effective_model_id:

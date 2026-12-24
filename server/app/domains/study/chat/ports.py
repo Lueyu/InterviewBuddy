@@ -185,6 +185,18 @@ def build_study_context_hooks(*, render_conversation_fn: Callable[..., str] | No
     from app.domains.study.interview_workflow import ROLE_INSTRUCTIONS, normalize_workflow
     from app.domains.study.routing_policy import POLICY_VERSION, STREAM_CAPABILITIES, tutoring_intent
     from app.domains.study.teaching_strategy import teaching_prompt
+    from app.domains.study.voice_companion import (
+        append_voice_companion_prefix_parts,
+        append_voice_companion_turn_directives,
+    )
+
+    def _append_prefix_parts(prefix_parts: list[str], turn: dict[str, Any], context: dict[str, Any], language: str) -> None:
+        append_twin_prefix_parts(prefix_parts, turn, context, language)
+        append_voice_companion_prefix_parts(prefix_parts, turn, context, language)
+
+    def _append_turn_directives(turn_directives: dict[str, Any], turn: dict[str, Any], context: dict[str, Any]) -> None:
+        append_twin_turn_directives(turn_directives, turn, context)
+        append_voice_companion_turn_directives(turn_directives, turn, context)
 
     return ContextDomainHooks(
         live_session_context_fn=live_session_context,
@@ -199,8 +211,8 @@ def build_study_context_hooks(*, render_conversation_fn: Callable[..., str] | No
         teaching_prompt_fn=teaching_prompt,
         role_instructions=ROLE_INSTRUCTIONS,
         normalize_workflow_fn=normalize_workflow,
-        append_twin_prefix_parts_fn=append_twin_prefix_parts,
-        append_twin_turn_directives_fn=append_twin_turn_directives,
+        append_twin_prefix_parts_fn=_append_prefix_parts,
+        append_twin_turn_directives_fn=_append_turn_directives,
         apply_device_status_context_fn=apply_device_status_context,
         build_multi_skill_directive_fn=build_multi_skill_directive,
         build_grill_turn_directive_fn=build_grill_turn_directive,
@@ -234,6 +246,12 @@ def _compose_request(turn: dict[str, Any], trace: dict[str, Any], language: Loca
 
     render_fn = getattr(_pkg(), "render_conversation", None)
     compose_context_request(turn, trace, language, hooks=build_study_context_hooks(render_conversation_fn=render_fn))
+    if turn.get("is_voice_companion") and turn.get("action") != "diagram":
+        td = (turn.get("request_data") or {}).get("turn_directives")
+        if isinstance(td, dict):
+            td.pop("proactive_diagram", None)
+        turn["proactive_diagram"] = False
+        trace["diagram_intent"] = None
 
 
 class StudyTraceSinkPort:

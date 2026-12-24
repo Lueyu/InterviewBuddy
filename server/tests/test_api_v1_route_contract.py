@@ -1042,6 +1042,12 @@ EXPECTED_OPENAPI_ROUTES: dict[str, list[str]] = {
     "/api/v1/twin/retake": [
         "POST"
     ],
+    "/api/v1/voice-companion/sessions": [
+        "POST"
+    ],
+    "/api/v1/voice-companion/sessions/{session_id}/finish-note": [
+        "POST"
+    ],
     "/api/v1/voice-mock/by-exam/{exam_id}/report": [
         "GET"
     ],

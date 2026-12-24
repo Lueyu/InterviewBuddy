@@ -233,7 +233,7 @@ function credentialsFor(route: string, method = 'GET', body?: RequestInit['body'
       if (group === 'exams' && (route.endsWith('/answers') || route.endsWith('/abort'))) return [];
       if (group === 'study') return studyCredentials(route);
       // Voice sessions may resume a model selected on an earlier chat turn.
-      if (group === 'voice-mock') return ['llm', 'catalogue', 'asr', 'tts'];
+      if (group === 'voice-mock' || group === 'voice-companion') return ['llm', 'catalogue', 'asr', 'tts'];
       if (group === 'podcasts') return podcastCredentials(route, body);
       if (/^\/debrief\/\d+\/audit$/.test(route)) return ['llm'];
       // Only generic operations can start inference or speech on approval. Dedicated

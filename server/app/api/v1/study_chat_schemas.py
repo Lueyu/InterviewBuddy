@@ -25,6 +25,7 @@ Mode = Literal["auto", "flash", "strong"]
 class StartSession(Input):
     project_id: PositiveId | None = None
     mode: Mode = "auto"
+    channel: Literal["chat", "voice_companion"] | None = None
     source_type: Literal["free", "task", "question", "exam_question"] = "free"
     source_id: PositiveId | None = None
     topic: str = Field(default="", max_length=8000)
@@ -96,6 +97,14 @@ class StudyContextIn(Input):
     action: Literal["ask_excerpt", "explain_with_live_source", "ask_diagram_node"] | None = None
 
 
+class VoiceContextIn(Input):
+    channel: Literal["voice_companion"] = "voice_companion"
+    interrupted_message_id: PositiveId | None = None
+    spoken_up_to: str | None = Field(default=None, max_length=600)
+    spoken_sentence_index: int | None = Field(default=None, ge=0, le=500)
+    total_sentences: int | None = Field(default=None, ge=1, le=500)
+
+
 class NewMessage(Input):
     purpose: Literal["mock_question", "mock_answer", "mock_report"] | None = None
     workflow_run_id: str | None = Field(default=None, min_length=1, max_length=80)
@@ -118,6 +127,7 @@ class NewMessage(Input):
     review_mode: ReviewMode | None = None
     rubric_criterion: str | None = Field(default=None, max_length=200)
     study_context: StudyContextIn | None = None
+    voice_context: VoiceContextIn | None = None
     model_id: str | None = Field(default=None, max_length=160)
     thinking_mode: Literal["auto", "enabled", "disabled"] | None = None
     active_skill: str | None = Field(default=None, max_length=64)
