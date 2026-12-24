@@ -9,19 +9,20 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.api.v1 import study_notes as api
-from app.platform.i18n.core import message as localized_message
-from app.platform.i18n.core import using_language
+from app.domains.study import notes as service
 from app.models import Evidence, Workspace
 from app.models.study_chat import StudyMessage, StudySession
 from app.models.study_notes import StudyCardEvent, StudyNoteVersion
-from app.domains.study import notes as service
+from app.platform.i18n.core import message as localized_message
+from app.platform.i18n.core import using_language
 
 
 @pytest_asyncio.fixture(autouse=True)
 async def drain_note_jobs(db_session, monkeypatch):
     """Match lifespan shutdown before the test database connection and loop close."""
     from app import db
-    from app.ai.rag.knowledge_indexer import jobs as index_jobs, shutdown_knowledge_tasks
+    from app.ai.rag.knowledge_indexer import jobs as index_jobs
+    from app.ai.rag.knowledge_indexer import shutdown_knowledge_tasks
 
     # The module holds its own imported factory. Point it at this test loop's NullPool.
     monkeypatch.setattr(index_jobs, "SessionLocal", db.SessionLocal)
@@ -316,26 +317,55 @@ async def test_card_answer_is_recorded_separately_from_self_rating_and_evidence(
     assert not (await api.create_cards(job.note_id, request, ws, db))["items"]
 
 
-def test_hallucinated_quotes_and_message_ids_fail_instead_of_saving():
+def test_hallucinated_quotes_and_message_ids_are_dropped_without_crashing():
     snapshot = [{"id": 7, "session_id": 8, "role": "assistant", "text": "需要核实", "materials": []}]
-    for bad_id, bad_quote in [(7, "已核实"), (8, "需要核实")]:
-        output = service.NoteOutput(title="笔记", points=[service.NotePoint(kind="unresolved", text="待核实",
-                                     citations=[service.Citation(message_id=bad_id, quote=bad_quote)])])
+    # Mixed note: valid grounded citation survives while unknown message_id / mismatched quote are dropped cleanly.
+    mixed = service.NoteOutput(title="笔记", points=[
+        service.NotePoint(kind="explanation", text="已证实结论",
+                          citations=[service.Citation(message_id=7, quote="需要核实")]),
+        service.NotePoint(kind="unresolved", text="待核实",
+                          citations=[
+                              service.Citation(message_id=99, quote="需要核实"),
+                              service.Citation(message_id=7, quote="已核实"),
+                          ]),
+    ])
+    body, sources = service.render_note(mixed, snapshot)
+    assert "## 核心解释" in body and "## 待核实" in body and "[消息 99]" not in body
+    assert len(sources) == 1 and sources[0]["quote"] == "需要核实"
+
+    # Purely fabricated notes (0 verified citations anywhere) still fail closed for D9 anti-hallucination gate.
+    for fake in (
+        service.Citation(message_id=99, quote="需要核实"),
+        service.Citation(message_id=7, quote="已核实"),
+    ):
+        fabricated = service.NoteOutput(title="笔记", points=[
+            service.NotePoint(kind="unresolved", text="待核实", citations=[fake]),
+        ])
         with pytest.raises(service.GenerationError):
-            service.render_note(output, snapshot)
+            service.render_note(fabricated, snapshot)
 
 
-def test_quote_matching_tolerates_whitespace_differences():
-    # 模型引文常因换行/连续空格与原文不一致，仅空白差异应视为可接受的引用。
-    snapshot = [{"id": 7, "session_id": 8, "role": "assistant",
-                 "text": "第一行结论。\n\n第二行\n细节与结尾。", "materials": []}]
-    for quote in ["第一行结论。", "第二行\n\n细节", "第一行结论。\n\n第二行", "  第二行\n细节  "]:
+def test_quote_matching_tolerates_markdown_punctuation_and_blocks():
+    # 容忍空白、Markdown 修饰符、全半角标点差异，并覆盖结构化教学卡片 blocks 里的内容。
+    snapshot = [{
+        "id": 7,
+        "session_id": 8,
+        "role": "assistant",
+        "text": "**第一行结论**：`RRF` 融合。\n\n第二行\n细节与结尾。",
+        "blocks": [{"type": "takeaway_card", "title": "卡片要点", "points": ["Cross-Encoder 需在线拼接计算"]}],
+        "materials": [],
+    }]
+    for quote in [
+        "第一行结论: RRF 融合",
+        "第二行\n\n细节",
+        "Cross-Encoder 需在线拼接计算",
+    ]:
         output = service.NoteOutput(title="笔记", points=[service.NotePoint(kind="explanation", text="结论",
                                      citations=[service.Citation(message_id=7, quote=quote)])])
         body, sources = service.render_note(output, snapshot)
         assert sources and sources[0]["quote"] == quote
         assert "## 核心解释" in body
-    # 顺序或内容不同的引文仍然拒绝。
+    # 整份笔记无任何合法引文且顺序/内容不存在于原文时，仍按 D9 防幻觉契约 fail-closed。
     output = service.NoteOutput(title="笔记", points=[service.NotePoint(kind="explanation", text="结论",
                                  citations=[service.Citation(message_id=7, quote="结尾。第一行")])])
     with pytest.raises(service.GenerationError):

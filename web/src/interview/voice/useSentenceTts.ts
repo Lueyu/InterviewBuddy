@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, fetchAudioCapabilities, synthesizeSpeechAudio } from "../../api/client";
 import { LocalSpeech, prepareLocalSpeech } from "./useLocalSpeech";
 
-export const DEFAULT_TTS_TIMEOUT_MS = 3000;
+export const DEFAULT_TTS_TIMEOUT_MS = 8000;
 export const DEFAULT_TTS_PREFETCH_AHEAD = 2;
 
 export interface SentenceTtsState {

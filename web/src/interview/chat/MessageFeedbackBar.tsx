@@ -48,7 +48,6 @@ const POSITIVE_REASON_OPTIONS: readonly {
 ];
 
 const NEGATIVE_TAG_SET = new Set<string>(NEGATIVE_REASON_OPTIONS.map((o) => o.id));
-const POSITIVE_TAG_SET = new Set<string>(POSITIVE_REASON_OPTIONS.map((o) => o.id));
 const MAX_NOTE_LEN = 1000;
 
 function reasonLabel(tag: MessageFeedbackReason | null | undefined, english: boolean): string {
@@ -125,37 +124,75 @@ export function MessageFeedbackBar({
   const label = (zh: string, en: string) => (english ? en : zh);
 
   /**
-   * Anti-misclick: clicking thumbs up/down ONLY opens or updates the local draft.
-   * No network request is sent until the user clicks "确认提交" (Confirm).
+   * Thumbs-up submits immediately in one click (clicking again toggles off).
+   * Thumbs-down opens the lightweight reason drawer so negative feedback stays actionable.
    */
+  async function handleThumbsUpClick() {
+    if (busy) return;
+    setError(null);
+    if (saved?.rating === "up" && !draftOpen) {
+      await revokeSaved();
+      return;
+    }
+    setDraftOpen(false);
+    setBusy(true);
+    const payload: Record<string, unknown> = {
+      rating: "up",
+      reason_tag: null,
+      note: null,
+      route: currentFeedbackRoute(),
+      viewport: currentFeedbackViewport(),
+    };
+    if (traceId) payload.trace_id = traceId;
+    if (contextSummary && Object.keys(contextSummary).length > 0) {
+      payload.context_summary = contextSummary;
+    }
+    try {
+      const res = await api.post<MessageFeedbackData>(
+        `${sessionPath(sessionId)}/messages/${messageId}/feedback`,
+        payload,
+      );
+      const committed: MessageFeedbackData = {
+        rating: res.rating,
+        reason_tag: res.reason_tag ?? null,
+        note: res.note ?? null,
+        updated_at: res.updated_at ?? null,
+      };
+      setSaved(committed);
+      setDraftRating(committed.rating);
+      setDraftReason(null);
+      setDraftNote("");
+      onUpdated?.(committed);
+    } catch {
+      setError(label("反馈提交失败，请重试", "Could not save feedback. Please retry."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   function openOrSwitchDraft(nextRating: "up" | "down") {
     if (busy) return;
+    if (nextRating === "up") {
+      void handleThumbsUpClick();
+      return;
+    }
     setError(null);
     if (!draftOpen) {
       const baseReason = saved?.reason_tag ?? null;
       const validForNext =
-        nextRating === "down"
-          ? baseReason && NEGATIVE_TAG_SET.has(baseReason)
-            ? baseReason
-            : null
-          : baseReason && POSITIVE_TAG_SET.has(baseReason)
-            ? baseReason
-            : null;
-      setDraftRating(nextRating);
+        baseReason && NEGATIVE_TAG_SET.has(baseReason) ? baseReason : null;
+      setDraftRating("down");
       setDraftReason(validForNext);
       setDraftNote(saved?.note ?? "");
       setDraftOpen(true);
       return;
     }
-    if (draftRating === nextRating) {
+    if (draftRating === "down") {
+      cancelDraft();
       return;
     }
-    setDraftRating(nextRating);
-    setDraftReason((prev) => {
-      if (!prev) return null;
-      if (nextRating === "down") return NEGATIVE_TAG_SET.has(prev) ? prev : null;
-      return POSITIVE_TAG_SET.has(prev) ? prev : null;
-    });
+    setDraftRating("down");
+    setDraftReason((prev) => (prev && NEGATIVE_TAG_SET.has(prev) ? prev : null));
   }
 
   function cancelDraft() {
@@ -266,6 +303,7 @@ export function MessageFeedbackBar({
           className={`ia-minimal-action-btn ia-msg-fb-btn ${activeVisualRating === "up" ? "is-up" : ""}`}
           aria-pressed={activeVisualRating === "up"}
           aria-label={label("有帮助", "Helpful")}
+          title={label("有帮助", "Helpful")}
           disabled={busy}
           onClick={() => openOrSwitchDraft("up")}
         >
@@ -281,7 +319,7 @@ export function MessageFeedbackBar({
             <path d="M7 10v12" />
             <path d="M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88Z" />
           </svg>
-          <span>{label("有帮助", "Helpful")}</span>
+          {activeVisualRating === "up" && <span>{label("已赞", "Helpful")}</span>}
         </button>
 
         <button
@@ -289,6 +327,7 @@ export function MessageFeedbackBar({
           className={`ia-minimal-action-btn ia-msg-fb-btn ${activeVisualRating === "down" ? "is-down" : ""}`}
           aria-pressed={activeVisualRating === "down"}
           aria-label={label("待改进", "Needs work")}
+          title={label("待改进", "Needs work")}
           disabled={busy}
           onClick={() => openOrSwitchDraft("down")}
         >
@@ -304,7 +343,9 @@ export function MessageFeedbackBar({
             <path d="M17 14V2" />
             <path d="M9 18.12 10 14H4.17a2 2 0 0 1-1.92-2.56l2.33-8A2 2 0 0 1 6.5 2H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.76a2 2 0 0 0-1.79 1.11L12 22a3.13 3.13 0 0 1-3-3.88Z" />
           </svg>
-          <span>{label("待改进", "Needs work")}</span>
+          {(activeVisualRating === "down" || (draftOpen && draftRating === "down")) && (
+            <span>{label("待改进", "Needs work")}</span>
+          )}
         </button>
 
         {draftOpen && (
