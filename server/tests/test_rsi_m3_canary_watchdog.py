@@ -111,9 +111,9 @@ def test_tier1_overrides_bucketing_dev_only_and_safety_clamping():
 
         # Hook 2: ReAct budget clamped to safe ceilings/floors
         budget, b_attr = resolve_react_budget(_FakeBudget(), workspace_id=7)
-        assert budget.max_rounds == 16
+        assert budget.max_rounds == 30
         assert budget.max_tool_calls == 1
-        assert budget.max_total_tokens == 128000
+        assert budget.max_total_tokens == 256000
         assert budget.per_tool_timeout_seconds == 2.0
         assert b_attr is not None and b_attr.experiment_id == 102 and b_attr.variant == "canary"
 

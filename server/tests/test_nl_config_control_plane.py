@@ -149,7 +149,7 @@ async def test_llm_runtime_rest_api_override_and_undo(db_session, test_workspace
     assert isinstance(audit_id, int)
 
     await db_session.refresh(test_workspace)
-    eff = resolve_effective_turn_runtime(test_workspace.preferences, None, server_budget=8192)
+    eff = resolve_effective_turn_runtime(test_workspace.preferences, None, server_budget=16384)
     assert eff["override_active"] is True
     assert eff["thinking_mode"] == "disabled"
     assert eff["effective_max_output_tokens"] == 4096
@@ -170,7 +170,7 @@ async def test_llm_runtime_rest_api_override_and_undo(db_session, test_workspace
     undo_res = await undo_config_audit(db_session, test_workspace, audit_id, is_owner=False)
     assert undo_res["ok"] is True
     await db_session.refresh(test_workspace)
-    eff_after_undo = resolve_effective_turn_runtime(test_workspace.preferences, None, server_budget=8192)
+    eff_after_undo = resolve_effective_turn_runtime(test_workspace.preferences, None, server_budget=16384)
     assert eff_after_undo["thinking_mode"] == "auto"
     assert eff_after_undo == original
 

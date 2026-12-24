@@ -126,8 +126,9 @@ async def run_turn(
     output_language = generation_message("study_chat.output_language", language)
     instruction = f"{turn['instruction']}\n\n{output_language}"
     make_cc = getattr(ports, "make_cancel_check", None)
+    cfg_idle = float(getattr(settings, "study_first_content_timeout_seconds", DEFAULT_STREAM_IDLE_TIMEOUT_SECONDS) or DEFAULT_STREAM_IDLE_TIMEOUT_SECONDS)
     fuse = TurnFuse(
-        wall_deadline=deadline, stream_idle_timeout=DEFAULT_STREAM_IDLE_TIMEOUT_SECONDS,
+        wall_deadline=deadline, stream_idle_timeout=min(DEFAULT_STREAM_IDLE_TIMEOUT_SECONDS, cfg_idle),
         cancel_check=make_cc(message_id=message_id, attempt=attempt) if callable(make_cc) else None,
     )
     profiles, skipped = hooks.tutoring_profiles_fn(base, settings, mode, intent)

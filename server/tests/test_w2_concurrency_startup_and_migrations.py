@@ -301,6 +301,7 @@ async def test_ib15_prep_failure_cleans_up_accepted_ticket_without_wedging_sessi
             ws,
         )
 
+    await db.refresh(ws)
     det = await api.detail(sid, db, ws)
     assert det["messages"][-1]["status"] == "failed"
 
@@ -354,7 +355,10 @@ async def test_ib15_inventory_fallback_admit_excludes_self_and_429_does_not_dead
             timeout=5.0,
         )
     assert exc_429.value.status_code == 429
-    det_b = await api.detail(sid_b, db, ws)
+    factory = async_sessionmaker(db.bind, expire_on_commit=False, autoflush=False)
+    async with factory() as check_s:
+        await db.refresh(ws)
+        det_b = await api.detail(sid_b, check_s, ws)
     assert det_b["messages"][-1]["status"] == "failed"
 
 

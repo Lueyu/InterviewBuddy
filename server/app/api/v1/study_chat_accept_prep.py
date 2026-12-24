@@ -73,6 +73,13 @@ async def _build_reply_coach_and_update_context(
             "calls": [],
             "request_id": body.request_id,
             "workspace_id": ws.id,
+            "library_retrieval": {
+                "state": "not_requested",
+                "started_ms": None,
+                "finished_ms": None,
+                "hits": {"questions": 0, "interview_sets": 0, "notes": 0},
+                "returned": {"questions": 0, "interview_sets": 0, "notes": 0},
+            },
         },
         "_principal": {
             "is_owner": bool(principal.is_owner) if isinstance(principal, AuthenticatedPrincipal) else False,
@@ -222,7 +229,7 @@ async def _fail_inventory_reply_tx(session: AsyncSession, plan: InventoryTurnPla
     except Exception:
         pass
     try:
-        bind = session.get_bind()
+        bind = session.bind
         factory = async_sessionmaker(bind, expire_on_commit=False, autoflush=False)
         async with factory() as cleanup_sess:
             reply = await cleanup_sess.scalar(

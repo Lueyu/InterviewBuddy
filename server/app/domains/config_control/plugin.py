@@ -353,7 +353,7 @@ CONFIG_CONTROL_PLUGIN = CapabilityPlugin(
             scope="workspace",
             value_model=Literal["concise", "standard", "detailed"],
             description=(
-                "工作区单次输出 Token 上限档位（concise=4096 / standard=8192 / detailed=16384）。"
+                "工作区输出篇幅档位 / Token上限档位（output budget：concise=4096 / standard=8192 / detailed=16384）。"
                 "仅当用户明确要求修改工作区输出 Token 上限配置时使用；日常口语要求「说简单点/通俗点/详细点」"
                 "应直接体现在回答风格中，切勿调用此项。读取时 null 表示沿用服务默认值，custom 表示自定义。"
                 "精确上限请读写 llm_runtime.max_output_tokens。"

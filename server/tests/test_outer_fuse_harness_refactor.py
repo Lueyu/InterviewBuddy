@@ -388,11 +388,8 @@ async def test_rag_2c2g_guards_skip_hot_path_mirror_and_large_jsonb_scan(monkeyp
 
     # 2. _stage1b_pgvector_hnsw skips JSONB full-table scan when pgvector is absent and corpus > 500 chunks
     monkeypatch.setattr(bm25_and_hnsw, "_search_vec_col_type", AsyncMock(return_value=None))
-    scalars_mock = AsyncMock(side_effect=AssertionError("Must not load >500 JSONB rows into Python event loop!"))
-    large_corpus_session = SimpleNamespace(
-        scalar=AsyncMock(return_value=501),
-        scalars=scalars_mock,
-    )
+    large_scalars = AsyncMock(return_value=SimpleNamespace(all=lambda: list(range(501))))
+    large_corpus_session = SimpleNamespace(scalars=large_scalars)
     res = await bm25_and_hnsw._stage1b_pgvector_hnsw(
         large_corpus_session,
         workspace_id=1,
@@ -401,7 +398,7 @@ async def test_rag_2c2g_guards_skip_hot_path_mirror_and_large_jsonb_scan(monkeyp
         embedding_model="Qwen/Qwen3-Embedding-4B",
     )
     assert res == []
-    assert not scalars_mock.called
+    assert large_scalars.await_count == 1, "Must stop after lightweight ID limit check without loading >500 JSONB rows!"
 
     # 3. <= 500 JSONB fallback extracts plain vectors on the event loop before asyncio.to_thread()
     import threading
@@ -420,9 +417,12 @@ async def test_rag_2c2g_guards_skip_hot_path_mirror_and_large_jsonb_scan(monkeyp
 
     row_a = _ThreadCheckedRow(1, [1.0, 0.0])
     row_b = _ThreadCheckedRow(2, [0.0, 1.0])
+    small_seq = iter([
+        SimpleNamespace(all=lambda: [1, 2]),
+        SimpleNamespace(all=lambda: [row_a, row_b]),
+    ])
     small_corpus_session = SimpleNamespace(
-        scalar=AsyncMock(return_value=2),
-        scalars=AsyncMock(return_value=SimpleNamespace(all=lambda: [row_a, row_b])),
+        scalars=AsyncMock(side_effect=lambda *_a, **_kw: next(small_seq)),
     )
     scored = await bm25_and_hnsw._stage1b_pgvector_hnsw(
         small_corpus_session,

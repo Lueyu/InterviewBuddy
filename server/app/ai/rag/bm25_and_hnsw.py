@@ -295,8 +295,10 @@ async def _stage1b_pgvector_hnsw(
     if source_kinds:
         filter_preds.append(SearchChunk.source_kind.in_(list(source_kinds)))
 
-    capped_subq = select(SearchChunk.id).where(*filter_preds).limit(_JSONB_FALLBACK_MAX_CHUNKS + 1).subquery()
-    candidate_cnt = int((await session.scalar(select(func.count()).select_from(capped_subq))) or 0)
+    candidate_ids = (
+        await session.scalars(select(SearchChunk.id).where(*filter_preds).limit(_JSONB_FALLBACK_MAX_CHUNKS + 1))
+    ).all()
+    candidate_cnt = len(candidate_ids)
     if candidate_cnt == 0:
         return []
     if candidate_cnt > _JSONB_FALLBACK_MAX_CHUNKS:
