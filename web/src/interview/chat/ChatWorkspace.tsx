@@ -260,7 +260,6 @@ function Conversation({
     fallbackRestoreRef: debriefTrigger,
     onClose: () => setDebriefOpen(false),
   });
-  const [, setCoachFeedbackMuted] = useState<boolean>(false);
   const [audioMessageId, setAudioMessageId] = useState<number | null>(null);
   const [clearingStudyChat, setClearingStudyChat] = useState(false);
   const [synthesizingNote, setSynthesizingNote] = useState(false);
@@ -327,7 +326,6 @@ function Conversation({
     english,
     setError,
     put,
-    onHydrateCoachFeedbackMuted: setCoachFeedbackMuted,
   });
 
   const {

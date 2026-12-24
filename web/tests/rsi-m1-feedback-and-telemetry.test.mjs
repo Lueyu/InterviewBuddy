@@ -137,6 +137,26 @@ test("MessageFeedbackBar submits thumbs-up in 1 click and opens draft drawer on 
       });
       assert.equal(calls.length, 4);
       assert.equal(calls[3].method, "DELETE");
+
+      // 5. Re-hydrating initial prop from null -> tagless thumbs-up updates saved state & hides positive edit link
+      await act(async () => {
+        tree.update(
+          h(MessageFeedbackBar, {
+            sessionId: 7,
+            messageId: 99,
+            initial: { rating: "up", reason_tag: null, note: null },
+          }),
+        );
+      });
+      assert.equal(
+        tree.root.findByProps({ "aria-label": "有帮助" }).props["aria-pressed"],
+        true,
+        "re-hydrated tagless thumbs-up must update active state",
+      );
+      const editBtns = tree.root
+        .findAllByType("button")
+        .filter((b) => String(b.props.children) === "修改");
+      assert.equal(editBtns.length, 0, "saved thumbs-up must not expose a positive edit drawer");
     },
   );
 });
