@@ -1,5 +1,6 @@
 import type { Ref } from "react";
 import { Icon } from "../kit/Icon";
+import { StudyChatHeader } from "./StudyChatHeader";
 
 export function titleForPrompt(prompt: string) {
   return prompt.replace(/\s+/g, " ").slice(0, 80);
@@ -11,6 +12,13 @@ type Props = {
   title: string;
   firstPrompt?: string;
   studyOpen?: boolean;
+  messageCount?: number;
+  canClearChat?: boolean;
+  clearingChat?: boolean;
+  onClearChat?: () => Promise<void> | void;
+  canSynthesizeNote?: boolean;
+  synthesizingNote?: boolean;
+  onSynthesizeNote?: () => Promise<void> | void;
   onStudy?: () => void;
   onIntake: () => void;
   onPodcast: () => void;
@@ -20,9 +28,42 @@ type Props = {
 };
 
 export function ChatSessionHeader({
-  mobile, english, title, firstPrompt, studyOpen, onStudy, onIntake, onPodcast, onDebrief, debriefTrigger, onVoice,
+  mobile,
+  english,
+  title,
+  firstPrompt,
+  studyOpen,
+  messageCount = 0,
+  canClearChat = false,
+  clearingChat = false,
+  onClearChat,
+  canSynthesizeNote = false,
+  synthesizingNote = false,
+  onSynthesizeNote,
+  onStudy,
+  onIntake,
+  onPodcast,
+  onDebrief,
+  debriefTrigger,
+  onVoice,
 }: Props) {
-  const copy = (zh: string, en: string) => english ? en : zh;
+  if (studyOpen) {
+    return (
+      <StudyChatHeader
+        mobile={mobile}
+        english={english}
+        messageCount={messageCount}
+        canClearChat={canClearChat}
+        clearingChat={clearingChat}
+        onClearChat={onClearChat}
+        canSynthesizeNote={canSynthesizeNote}
+        synthesizingNote={synthesizingNote}
+        onSynthesizeNote={onSynthesizeNote}
+      />
+    );
+  }
+
+  const copy = (zh: string, en: string) => (english ? en : zh);
   const repeated = !!firstPrompt && title === titleForPrompt(firstPrompt);
   return (
     <header className={mobile ? "ia-session-header" : "ia-chat-heading"}>

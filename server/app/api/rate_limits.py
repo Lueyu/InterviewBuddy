@@ -28,6 +28,7 @@ LLM_ROUTES = (
     ("POST", "/study/sessions/{session_id}/messages/{message_id}/retry"),
     ("POST", "/study/sessions/{session_id}/interview-question"),
     ("POST", "/study/sessions/{session_id}/note-jobs"),
+    ("POST", "/study/sessions/{session_id}/synthesize-note"),
     ("POST", "/study/note-jobs/{job_id}/retry"),
     ("POST", "/study/notes/{note_id}/cards"),
     ("POST", "/study/practices/{practice_id}/answers"),

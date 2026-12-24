@@ -154,17 +154,16 @@ test("Phone replies keep accessible copy, listen and note controls and group coa
     await act(async () => { view = create(h(RouterProvider, { router })); });
     const footer = view.root.findByProps({ className: "ia-minimal-reply-footer" });
     assert.equal(footer.props["data-mobile"], true);
-    for (const name of ["复制", "听口语要点", "保存为学习笔记", "有帮助", "待改进", "更多操作"]) {
+    for (const name of ["复制", "朗读", "保存为学习笔记", "有帮助", "待改进", "更多操作"]) {
       assert.equal(footer.findByProps({ "aria-label": name }).type, "button");
     }
     assert.equal(footer.findAllByProps({ "data-testid": "message-retake-btn-51" }).length, 0);
+    assert.equal(footer.findAllByProps({ "data-testid": "message-mute-coach-btn-51" }).length, 0);
     const trigger = footer.findByProps({ "aria-label": "更多操作" });
     await act(async () => trigger.props.onClick());
     const items = footer.findAllByProps({ role: "menuitem" });
-    assert.equal(items.length, 4);
-    assert.equal(items[2].props["data-testid"], "message-retake-btn-51");
-    assert.equal(items[3].props["aria-label"], "暂停点评（仅本会话）");
-    await act(async () => items[2].props.onClick());
+    assert.equal(items.length, 2);
+    await act(async () => items[0].props.onClick());
     assert.equal(trigger.props["aria-expanded"], false);
   } finally {
     if (view) await act(async () => view.unmount());

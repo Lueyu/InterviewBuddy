@@ -209,14 +209,6 @@ export function useStudyPaneController({
     window.dispatchEvent(new Event("interview-context-changed"));
   }, []);
 
-  const handleStartFreshStudySession = useCallback(() => {
-    const targetNoteId = loadedStudyNote?.id ?? studyNoteParamId;
-    const q = new URLSearchParams();
-    q.set("study_note", targetNoteId ? String(targetNoteId) : "open");
-    q.set("tab", studyTabParam);
-    navigate(`/chat?${q.toString()}`);
-  }, [loadedStudyNote?.id, navigate, studyNoteParamId, studyTabParam]);
-
   return {
     mobileStudyTab,
     setMobileStudyTab,
@@ -246,6 +238,5 @@ export function useStudyPaneController({
     handleAskFromStudyPane,
     handleLoadedStudyNoteMeta,
     handleStudyProgressChanged,
-    handleStartFreshStudySession,
   };
 }

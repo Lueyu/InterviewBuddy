@@ -946,6 +946,7 @@ EXPECTED_OPENAPI_ROUTES: dict[str, list[str]] = {
         "POST"
     ],
     "/api/v1/study/sessions/{session_id}/messages": [
+        "DELETE",
         "POST"
     ],
     "/api/v1/study/sessions/{session_id}/messages/{message_id}/feedback": [
@@ -967,6 +968,9 @@ EXPECTED_OPENAPI_ROUTES: dict[str, list[str]] = {
     ],
     "/api/v1/study/sessions/{session_id}/practices": [
         "GET",
+        "POST"
+    ],
+    "/api/v1/study/sessions/{session_id}/synthesize-note": [
         "POST"
     ],
     "/api/v1/study/skills": [

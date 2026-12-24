@@ -12,19 +12,24 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
-from app.platform.i18n.core import Locale, request_language, using_language
-from app.platform.i18n.core import message as localized_message
+from app.ai.llm.adapter import AgentAdapter, get_llm_config, prompt_messages
+from app.ai.llm.billing import BillingScope, BudgetPolicyError
+from app.domains.study.note_store import create_note, own_note, own_version, utcnow
+from app.domains.study.note_synthesis import extract_blocks_text as _extract_blocks_text
+from app.domains.study.note_synthesis import normalize_for_match as _normalize_for_match
+from app.domains.study.note_synthesis import (
+    synthesize_session_note_draft as _synthesize_session_note_draft_impl,
+)
+from app.domains.study.teaching_strategy import teaching_prompt
 from app.models.study_chat import StudyMessage, StudySession
 from app.models.study_notes import StudyCard, StudyNote, StudyNoteJob, StudyNoteVersion
-from app.platform.runtime.local_byok import LocalByokBundle, bind_local_byok, resolve_local_byok_llm
-from app.platform.runtime.recovery_control import require_normal
+from app.platform.i18n.core import Locale, request_language, using_language
+from app.platform.i18n.core import message as localized_message
 from app.platform.runtime.failure_signals import FailureCode, record_failure
 from app.platform.runtime.lease_execution import ConfirmedLease, LostLease, run_with_lease
-from app.ai.llm.adapter import AgentAdapter, get_llm_config, prompt_messages
+from app.platform.runtime.local_byok import LocalByokBundle, bind_local_byok, resolve_local_byok_llm
+from app.platform.runtime.recovery_control import require_normal
 from app.platform.security.outbound import OutboundPolicyError
-from app.domains.study.note_store import create_note, own_note, own_version, utcnow
-from app.ai.llm.billing import BillingScope, BudgetPolicyError
-from app.domains.study.teaching_strategy import teaching_prompt
 
 log = logging.getLogger(__name__)
 _ORIG_GET_LLM_CONFIG = get_llm_config
@@ -36,14 +41,14 @@ _local_jobs: dict[asyncio.Task, tuple] = {}
 class Citation(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     message_id: int
-    quote: str = Field(min_length=1, max_length=2000)
+    quote: str = Field(default="", max_length=2000)
 
 
 class NotePoint(BaseModel):
     model_config = ConfigDict(extra="forbid")
     kind: Literal["question", "explanation", "example", "misconception", "boundary", "unresolved"]
     text: str = Field(min_length=1, max_length=5000)
-    citations: list[Citation] = Field(min_length=1, max_length=8)
+    citations: list[Citation] = Field(default_factory=list, max_length=8)
 
 
 class NoteOutput(BaseModel):
@@ -66,16 +71,16 @@ class GenerationError(ValueError):
     pass
 
 
-async def _resolve_note_llm_config(billing_scope=None) -> dict:
+async def _resolve_note_llm_config(billing_scope=None, *, session=None) -> dict:
     if get_llm_config is not _ORIG_GET_LLM_CONFIG:
         return await get_llm_config()
     ws_id = getattr(billing_scope, "workspace_id", None)
     if ws_id is not None:
-        return await AgentAdapter()._effective_for_workspace(ws_id)
+        return await AgentAdapter()._effective_for_workspace(ws_id, session=session)
     return await get_llm_config()
 
 
-async def read_json(system, payload, schema, *, config=None, billing_scope=None, repair_shots: int = 0):
+async def read_json(system, payload, schema, *, config=None, billing_scope=None, repair_shots: int = 1):
     cfg = await _resolve_note_llm_config(billing_scope) if config is None else config
     if not cfg.get("provider") or not cfg.get("api_key"):
         raise GenerationError(localized_message("errors.no_model_is_configured_for_this_study_tier_check"))
@@ -183,25 +188,40 @@ def interrupted_note_error(job: StudyNoteJob) -> str:
 def render_note(output, snapshot):
     language = note_output_language(snapshot)
     messages = {item["id"]: item for item in snapshot}
+    normalized_texts = {
+        item_id: _normalize_for_match(
+            str(item.get("text") or "") + "\n" + _extract_blocks_text(item.get("blocks"))
+        )
+        for item_id, item in messages.items()
+    }
     sections = {kind: [] for kind in SECTIONS}
     sources = []
     for point in output.points:
         refs = []
         for cite in point.citations:
             msg = messages.get(cite.message_id)
-            # 引用须逐字存在于原消息中；仅容忍空白差异(换行/连续空格)。
-            folded_quote = " ".join(cite.quote.split())
-            folded_text = " ".join(msg["text"].split()) if msg else ""
-            if not msg or not cite.quote.strip() or folded_quote not in folded_text:
-                raise GenerationError(localized_message("errors.the_citation_differs_from_the_original_message_try_organizing"))
-            source = {"session_id": msg["session_id"], "message_id": msg["id"], "role": msg["role"],
-                      "quote": cite.quote, "materials": msg["materials"]}
-            if source not in sources:
-                sources.append(source)
+            if not msg:
+                continue
             refs.append(localized_message("note.citation", language).format(id=msg["id"]))
-        sections[point.kind].append(point.text.strip() + " " + " ".join(dict.fromkeys(refs)))
-    body = "\n\n".join("## " + localized_message(f"note.section.{kind}", language) + "\n" + "\n".join(points)
-                        for kind, points in sections.items() if points)
+            raw_quote = (cite.quote or "").strip()
+            norm_quote = _normalize_for_match(raw_quote)
+            if raw_quote and norm_quote and norm_quote in normalized_texts.get(msg["id"], ""):
+                source = {
+                    "session_id": msg["session_id"],
+                    "message_id": msg["id"],
+                    "role": msg["role"],
+                    "quote": raw_quote,
+                    "materials": msg["materials"],
+                }
+                if source not in sources:
+                    sources.append(source)
+        ref_suffix = " ".join(dict.fromkeys(refs))
+        line = f"{point.text.strip()} {ref_suffix}".strip() if ref_suffix else point.text.strip()
+        sections[point.kind].append(line)
+    body = "\n\n".join(
+        "## " + localized_message(f"note.section.{kind}", language) + "\n" + "\n".join(points)
+        for kind, points in sections.items() if points
+    )
     return body, sources
 
 
@@ -211,10 +231,32 @@ async def generate_note(snapshot, *, billing_scope=None):
     language = note_output_language(snapshot)
     output, model = await read_json(
         teaching_prompt("notes", language) + "\n" + localized_message("note.schema", language),
-        snapshot, NoteOutput, config=cfg, billing_scope=billing_scope
+        snapshot, NoteOutput, config=cfg, billing_scope=billing_scope,
     )
     body, sources = render_note(output, snapshot)
     return {"title": output.title, "body": body, "sources": sources, "model": model}
+
+
+async def synthesize_session_note_draft(
+    db,
+    workspace_id: int,
+    session_id: int,
+    *,
+    focus_message_id: int | None = None,
+    note_id: int | None = None,
+    language: Locale = "zh-CN",
+) -> dict:
+    return await _synthesize_session_note_draft_impl(
+        db,
+        workspace_id,
+        session_id,
+        focus_message_id=focus_message_id,
+        note_id=note_id,
+        language=language,
+        own_session_fn=own_session,
+        resolve_llm_config_fn=_resolve_note_llm_config,
+        generation_error_cls=GenerationError,
+    )
 
 
 async def finish_job(db, job_id, generation, result=None, error=None):

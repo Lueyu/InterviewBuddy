@@ -1,4 +1,4 @@
-import { memo, type Dispatch, type ReactNode, type SetStateAction } from "react";
+import { memo, type ReactNode } from "react";
 import { Link, type NavigateFunction } from "react-router-dom";
 import { useT } from "../../i18n";
 import { ErrorNotice } from "../kit/ErrorNotice";
@@ -17,7 +17,6 @@ import {
   type SendMessageOptions,
 } from "./chatWorkspaceHelpers";
 import { CitationSourceItem } from "./CitationSourceItem";
-import { CoachRetakeCard } from "./CoachRetakeCard";
 import type { InspectorTab } from "./ContextInspector";
 import { LibraryInventoryCard } from "./DataCards";
 import { InlinePressureCard } from "./InlinePressureCard";
@@ -39,7 +38,7 @@ import {
 import { PolicyDecisionCard } from "./PolicyDecisionCard";
 import { ProcessTimeline } from "./ProcessTimeline";
 import { ProjectImportCard } from "./ProjectImportCard";
-import { ReplyCoachActions, ReplyMoreMenu } from "./ReplyMoreMenu";
+import { ReplyMoreMenu } from "./ReplyMoreMenu";
 import type { useReplyPresentation } from "./replyPresentation";
 
 const ReplyProse = memo(UnifiedProse);
@@ -50,6 +49,7 @@ interface ChatMessageThreadProps {
   session: Session | undefined;
   english: boolean;
   isMobileViewport: boolean;
+  isStudySplitOpen?: boolean;
   isDeveloper: boolean;
   canInspectPrompt: boolean;
   busy: boolean;
@@ -62,14 +62,14 @@ interface ChatMessageThreadProps {
   updatePressure: (next: InterviewerPressure) => void;
   interruptEnabled: boolean;
   updateInterruptEnabled: (next: boolean) => void;
-  coachFeedbackMuted: boolean;
-  manualRetakeMsgId: number | null;
-  setManualRetakeMsgId: Dispatch<SetStateAction<number | null>>;
   copiedMessageId: number | null;
   copyFailedMessageId: number | null;
   audioMessageId: number | null;
   speakingMessageId: number | null;
   ttsState: SentenceTtsState;
+  synthesizingMessageId?: number | null;
+  synthesizedMessageId?: number | null;
+  onSynthesizeMessageNote?: (messageId: number) => void;
   isImportParseFailure: (message: Message) => boolean;
   open: (intent: ChatPanel["intent"], topic?: string, focus?: number) => void;
   renderPanel: (activePanel: ChatPanel, reply?: Message) => ReactNode;
@@ -82,7 +82,6 @@ interface ChatMessageThreadProps {
   changeReply: (message: Message, operation: "interrupt" | "retry") => Promise<void>;
   copyReplyText: (messageId: number, content: string) => Promise<void>;
   handleToggleMessageTts: (messageId: number, spokenText: string) => void;
-  handleToggleCoachFeedback: () => Promise<void>;
   handleStartBattlegroundMock: (duration: 15 | 30 | 45) => void;
   dispatchChatClientEffects: (effects: ClientEffect[] | null | undefined, dedupKey?: string) => void;
   openInspector: (tab: InspectorTab, messageId?: number) => void;
@@ -96,6 +95,7 @@ export function ChatMessageThread({
   session,
   english,
   isMobileViewport,
+  isStudySplitOpen = false,
   isDeveloper,
   canInspectPrompt,
   busy,
@@ -108,14 +108,14 @@ export function ChatMessageThread({
   updatePressure,
   interruptEnabled,
   updateInterruptEnabled,
-  coachFeedbackMuted,
-  manualRetakeMsgId,
-  setManualRetakeMsgId,
   copiedMessageId,
   copyFailedMessageId,
   audioMessageId,
   speakingMessageId,
   ttsState,
+  synthesizingMessageId = null,
+  synthesizedMessageId = null,
+  onSynthesizeMessageNote,
   isImportParseFailure,
   open,
   renderPanel,
@@ -124,7 +124,6 @@ export function ChatMessageThread({
   changeReply,
   copyReplyText,
   handleToggleMessageTts,
-  handleToggleCoachFeedback,
   handleStartBattlegroundMock,
   dispatchChatClientEffects,
   openInspector,
@@ -205,30 +204,20 @@ export function ChatMessageThread({
             src.provenance === "inline_url",
         );
         const hasMoreActions = Boolean(
-          text &&
+          !isStudySplitOpen &&
+            text &&
             !message.workflow &&
             !isActionReply(message) &&
             message.status === "completed" &&
             sessionId,
         );
-        const coach =
-          message.status === "completed"
-            ? {
-                messageId: message.id,
-                muted: coachFeedbackMuted,
-                onRetake: () =>
-                  setManualRetakeMsgId((cur) => (cur === message.id ? null : message.id)),
-                onToggle: sessionId ? () => void handleToggleCoachFeedback() : undefined,
-              }
-            : undefined;
-        const compactCoach = isMobileViewport && sessionId ? coach : undefined;
         const copyLabel =
           copiedMessageId === message.id
             ? label("已复制", "Copied")
             : copyFailedMessageId === message.id
               ? label("请手动复制", "Copy failed")
               : label("复制", "Copy");
-        const listenLabel = label("听口语要点", "Listen");
+        const listenLabel = label("朗读", "Read aloud");
         const voiceSource = speakingMessageId === message.id && ttsState.degradedToBrowser && (
           <span className="cp-chat-tts-badge">{label("浏览器语音", "Browser TTS")}</span>
         );
@@ -566,21 +555,24 @@ export function ChatMessageThread({
                       type="button"
                       className={`ia-minimal-action-btn cp-chat-tts-btn${speakingMessageId === message.id ? " is-speaking" : ""}`}
                       data-testid={`message-tts-toggle-${message.id}`}
-                      aria-label={speakingMessageId === message.id ? undefined : listenLabel}
+                      aria-label={speakingMessageId === message.id ? label("停止朗读", "Stop reading") : listenLabel}
                       aria-pressed={speakingMessageId === message.id}
                       onClick={() => handleToggleMessageTts(message.id, text)}
                     >
                       {speakingMessageId === message.id ? (
-                        <span>
-                          {ttsState.speaking || ttsState.ttfaMs !== null
-                            ? label("⏹ 停止播报", "⏹ Stop")
-                            : label("取消朗读", "Cancel")}
-                        </span>
+                        <>
+                          <KitIcon name="pause" size={isMobileViewport ? 15 : 13} />
+                          <span>
+                            {ttsState.speaking || ttsState.ttfaMs !== null
+                              ? label("停止朗读", "Stop")
+                              : label("取消朗读", "Cancel")}
+                          </span>
+                        </>
                       ) : (
                         <>
-                          {isMobileViewport && <KitIcon name="play" size={16} />}
+                          <KitIcon name="volume" size={isMobileViewport ? 15 : 13} />
                           <span className="ia-action-full">{listenLabel}</span>
-                          <span className="ia-action-short">{label("朗读", "Listen")}</span>
+                          <span className="ia-action-short">{listenLabel}</span>
                         </>
                       )}
                       {!isMobileViewport && voiceSource}
@@ -596,9 +588,43 @@ export function ChatMessageThread({
                     </span>
                   )}
                   {text && !message.workflow && message.status === "completed" && sessionId && (
-                    <SaveNote sessionId={sessionId} messageId={message.id} history={noteJobs} />
+                    isStudySplitOpen && onSynthesizeMessageNote ? (
+                      <button
+                        type="button"
+                        className={`ia-minimal-action-btn cp-study-msg-note-btn${
+                          synthesizingMessageId === message.id
+                            ? " is-busy"
+                            : synthesizedMessageId === message.id
+                              ? " is-done"
+                              : ""
+                        }`}
+                        data-testid={`message-synthesize-note-btn-${message.id}`}
+                        disabled={synthesizingMessageId !== null}
+                        aria-label={label("记笔记", "Make note")}
+                        onClick={() => onSynthesizeMessageNote(message.id)}
+                      >
+                        <KitIcon
+                          name={
+                            synthesizingMessageId === message.id
+                              ? "sparkles"
+                              : synthesizedMessageId === message.id
+                                ? "check"
+                                : "edit"
+                          }
+                          size={isMobileViewport ? 15 : 13}
+                        />
+                        <span>
+                          {synthesizingMessageId === message.id
+                            ? label("提炼笔记中…", "Synthesizing…")
+                            : synthesizedMessageId === message.id
+                              ? label("已生成草稿 →", "Draft ready →")
+                              : label("记笔记", "Make note")}
+                        </span>
+                      </button>
+                    ) : (
+                      <SaveNote sessionId={sessionId} messageId={message.id} history={noteJobs} />
+                    )
                   )}
-                  {coach && !compactCoach && <ReplyCoachActions coach={coach} />}
                   {message.status === "completed" && sessionId && (
                     <MessageFeedbackBar
                       sessionId={sessionId}
@@ -633,12 +659,9 @@ export function ChatMessageThread({
                       )}
                     />
                   )}
-                  {(hasMoreActions || compactCoach) && (
+                  {hasMoreActions && (
                     <ReplyMoreMenu
-                      onSelect={
-                        hasMoreActions ? (action) => open(action, undefined, message.id) : undefined
-                      }
-                      coach={compactCoach}
+                      onSelect={(action) => open(action, undefined, message.id)}
                     />
                   )}
                 </div>
@@ -665,29 +688,6 @@ export function ChatMessageThread({
                   </span>
                 ) : null}
               </footer>
-            )}
-            {manualRetakeMsgId === message.id && (
-              <div className="cp-manual-retake-wrap">
-                <CoachRetakeCard
-                  sessionId={sessionId}
-                  language={english ? "en" : "zh-CN"}
-                  block={{
-                    type: "coach_retake_card",
-                    title: label("改口重练建议", "Coach Retake Card"),
-                    content_points: [
-                      label(
-                        "先给出核心结论与量化依据，再展开架构取舍与个人主导细节。",
-                        "Lead with core conclusion & metrics, then trade-offs and personal ownership.",
-                      ),
-                    ],
-                    evidence_anchors: (message.sources ?? [])
-                      .map((s) => s.label)
-                      .filter(Boolean)
-                      .slice(0, 3),
-                    force_retake: true,
-                  }}
-                />
-              </div>
             )}
           </article>
         );

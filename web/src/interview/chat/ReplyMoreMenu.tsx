@@ -8,7 +8,7 @@ interface CoachActions {
   onToggle?: () => void;
 }
 
-export function ReplyCoachActions({ coach, close }: { coach: CoachActions; close?: () => void }) {
+function ReplyCoachActions({ coach, close }: { coach: CoachActions; close?: () => void }) {
   const english = useLocale() === "en";
   const item = close ? { role: "menuitem", tabIndex: -1 } : { className: "ia-minimal-action-btn" };
   const { messageId, muted, onRetake, onToggle } = coach;

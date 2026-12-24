@@ -123,6 +123,20 @@ export interface PersonalNotesPatchResponse {
   personal_notes_updated_at: string | null;
 }
 
+export interface SynthesizeNoteResponse {
+  markdown: string;
+  model?: string | null;
+  message_count: number;
+  focus_message_id?: number | null;
+  generation_mode: string;
+  tokens_used: number;
+}
+
+export interface ClearSessionMessagesResponse {
+  session_id: number;
+  deleted_messages: number;
+}
+
 interface StudyCardIntervalPreview {
   next_stage: number;
   interval_days: number;
@@ -326,6 +340,20 @@ export const curriculumApi = {
       personal_notes_md: personalNotesMd,
       expected_updated_at: expectedUpdatedAt ?? null,
     });
+  },
+
+  synthesizeNoteFromChat(
+    sessionId: number,
+    opts?: { noteId?: number | null; focusMessageId?: number | null },
+  ): Promise<SynthesizeNoteResponse> {
+    return api.post<SynthesizeNoteResponse>(`/study/sessions/${sessionId}/synthesize-note`, {
+      note_id: opts?.noteId ?? null,
+      focus_message_id: opts?.focusMessageId ?? null,
+    });
+  },
+
+  clearSessionMessages(sessionId: number): Promise<ClearSessionMessagesResponse> {
+    return api.del<ClearSessionMessagesResponse>(`/study/sessions/${sessionId}/messages`);
   },
 
   listStudyCards(

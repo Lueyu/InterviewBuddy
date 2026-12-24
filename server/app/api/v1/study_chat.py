@@ -69,6 +69,7 @@ from app.api.v1.study_chat_schemas import (
 from app.api.v1.study_chat_sessions import (
     archive,
     authorize_session_folder,
+    clear_session_messages,
     create_interview_question,
     detail,
     edit,
@@ -150,6 +151,7 @@ __all__ = [
     "change_workflow",
     "check_exam",
     "check_project",
+    "clear_session_messages",
     "commit_chat_import_staging",
     "create",
     "create_interview_question",
