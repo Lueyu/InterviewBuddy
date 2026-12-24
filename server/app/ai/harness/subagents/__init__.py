@@ -1,4 +1,4 @@
-"""Single read-only project source deep-dive subagent & hierarchical TreeBudget (R3)."""
+"""Read-only project source deep-dive subagent, heterogeneous runtime, & TreeBudget (R3/G3)."""
 from app.ai.harness.subagents.project_deep_dive import (
     MAX_SUMMARY_TOKENS,
     PROJECT_DEEP_DIVE_TOOL_SPEC,
@@ -12,7 +12,15 @@ from app.ai.harness.subagents.project_deep_dive import (
     use_subagent_llm_caller,
     use_subagent_session_factory,
 )
+from app.ai.harness.subagents.runtime import (
+    SubagentCallTelemetry,
+    build_subagent_llm_caller,
+    build_subagent_prompt_cache_key,
+    resolve_subagent_llm_config,
+)
 from app.ai.harness.subagents.tree_budget import (
+    DEFAULT_MAX_CONCURRENT_CHILDREN,
+    DEFAULT_SUBAGENT_RESERVE_RATIO,
     SubagentBudgetError,
     TreeBudget,
     allocate_child_budget,
@@ -22,6 +30,8 @@ from app.ai.harness.subagents.tree_budget import (
 )
 
 __all__ = [
+    "DEFAULT_MAX_CONCURRENT_CHILDREN",
+    "DEFAULT_SUBAGENT_RESERVE_RATIO",
     "DeepDiveProjectSourceArgs",
     "MAX_SUMMARY_TOKENS",
     "PROJECT_DEEP_DIVE_TOOL_SPEC",
@@ -30,11 +40,15 @@ __all__ = [
     "SUBAGENT_READ_ONLY_TOOL_NAMES",
     "SUBAGENT_TOOL_NAME",
     "SubagentBudgetError",
+    "SubagentCallTelemetry",
     "TreeBudget",
     "allocate_child_budget",
+    "build_subagent_llm_caller",
+    "build_subagent_prompt_cache_key",
     "deduct_from_parent",
     "get_active_subagent_llm_caller",
     "get_active_tree_budget",
+    "resolve_subagent_llm_config",
     "run_project_deep_dive_subagent",
     "use_subagent_llm_caller",
     "use_subagent_session_factory",

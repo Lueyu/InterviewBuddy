@@ -280,6 +280,14 @@ async def _execute_reply(message_id: int, attempt: int, *, submitted_at=None, ac
                                     proj_session, turn["row"].workspace_id, [int(n["memory_id"]) for n in turn["retired_habit_notices"] if n.get("memory_id")],
                                 )
                             await proj_session.commit()
+                        if turn.get("project_conditional_state") is not None and turn["row"].workspace_id is not None:
+                            from app.domains.study.chat.checkpoint_store import save_workflow_transition_checkpoint
+
+                            await save_workflow_transition_checkpoint(
+                                _pkg().SessionLocal, workspace_id=int(turn["row"].workspace_id),
+                                session_id=int(turn["row"].id), workflow_kind="project",
+                                workflow_state=turn["project_conditional_state"], message_id=message_id,
+                            )
                     except Exception as proj_exc:
                         logging.getLogger(__name__).warning(
                             "session context metadata persistence skipped (%s: %s)",

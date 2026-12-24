@@ -1,0 +1,387 @@
+{
+  "benchmark": "r3_mcp_subagent_context_reduction",
+  "mode": "live",
+  "simulated": false,
+  "fixture_stub": false,
+  "fair_outer_fuse_parity": true,
+  "generated_at": "2026-12-24T17:42:50.686705+00:00",
+  "model": "qwen4-max",
+  "parent_model": "qwen4-max",
+  "child_model": "qwen3.8-flash",
+  "heterogeneous_routing": true,
+  "provider": "gateway",
+  "repo_files_indexed": 240,
+  "task_count": 4,
+  "mcp_tools_exposed": [
+    "get_user_memory",
+    "read_file_lines",
+    "read_note",
+    "search_bank",
+    "search_code"
+  ],
+  "mcp_tools_count": 5,
+  "mcp_live_probe_ok": true,
+  "baseline_main_tokens": 36262,
+  "subagent_main_tokens": 7295,
+  "tokens_saved": 28967,
+  "token_reduction_pct": 79.88,
+  "summary_tokens": 1337.2,
+  "summary_max_tokens_limit": 1500,
+  "total_token_economics": {
+    "note": "Fair outer-fuse comparison (no artificial round/tool caps); heterogeneous parent (flagship) + child (economy/fast) with shared cross-sibling Prefix KV-Cache.",
+    "baseline_total_billed_tokens": 372019,
+    "subagent_child_billed_tokens": 313245,
+    "subagent_parent_synth_billed_tokens": 7579,
+    "subagent_total_billed_tokens": 320824,
+    "total_billed_token_delta": -51195,
+    "total_billed_token_delta_pct": -13.76,
+    "child_prefix_cache_hit_rate": 0.6604,
+    "baseline_usage": {
+      "prompt_tokens": 363378,
+      "completion_tokens": 8641,
+      "cached_tokens": 244480,
+      "total_tokens": 372019
+    },
+    "subagent_child_usage": {
+      "prompt_tokens": 304313,
+      "completion_tokens": 8932,
+      "cached_tokens": 200960,
+      "total_tokens": 313245
+    },
+    "subagent_parent_usage": {
+      "prompt_tokens": 5035,
+      "completion_tokens": 2544,
+      "cached_tokens": 0,
+      "total_tokens": 7579
+    },
+    "subagent_total_usage": {
+      "prompt_tokens": 309348,
+      "completion_tokens": 11476,
+      "cached_tokens": 200960,
+      "total_tokens": 320824
+    }
+  },
+  "cost_cny": {
+    "baseline_rmb_cny": 0.955061,
+    "subagent_child_rmb_cny": 0.165554,
+    "subagent_parent_rmb_cny": 0.036506,
+    "subagent_total_rmb_cny": 0.20206,
+    "total_cost_delta_rmb_cny": -0.753001,
+    "total_cost_delta_pct": -78.84,
+    "parent_pricing_ref": {
+      "input_cny_per_million": "2.4",
+      "output_cny_per_million": "9.6",
+      "source": "eval_catalog"
+    },
+    "child_pricing_ref": {
+      "input_cny_per_million": "0.5",
+      "output_cny_per_million": "1.5",
+      "source": "eval_catalog"
+    }
+  },
+  "quality_and_reliability": {
+    "baseline_fact_hits": 12,
+    "baseline_fact_total": 26,
+    "baseline_fact_loss_rate": 0.5385,
+    "baseline_fact_loss_raw": "14/26",
+    "subagent_fact_hits": 18,
+    "subagent_fact_total": 26,
+    "subagent_fact_loss_rate": 0.3077,
+    "subagent_fact_loss_raw": "8/26",
+    "baseline_failure_count": 4,
+    "baseline_failure_rate": 1.0,
+    "baseline_failure_raw": "4/4",
+    "subagent_failure_count": 0,
+    "subagent_failure_rate": 0.0,
+    "subagent_failure_raw": "0/4"
+  },
+  "tree_budget": {
+    "parent_max_tokens": 256000,
+    "parent_remaining_before": 256000,
+    "parent_synthesis_reserve_floor": 64000,
+    "child_allocated_tokens": 192000,
+    "child_used_tokens": 11309,
+    "parent_remaining_after": 244691,
+    "parent_reserve_preserved": true,
+    "tool_calls_used": 6,
+    "rounds_used": 7,
+    "parallel_fanout_count": 2,
+    "max_depth_enforced": true,
+    "invariants_passed": true
+  },
+  "per_task": [
+    {
+      "task_id": "T1_RAG_STAGE3",
+      "parallel_fanout": 1,
+      "baseline": {
+        "model": "qwen4-max",
+        "status": "degraded:duplicate_or_rejected_round",
+        "failed": true,
+        "main_context_peak_tokens": 6959,
+        "final_api_prompt_tokens": 2911,
+        "total_billed_tokens": 44344,
+        "usage": {
+          "prompt_tokens": 42675,
+          "completion_tokens": 1669,
+          "cached_tokens": 17920,
+          "total_tokens": 44344
+        },
+        "http_calls": 10,
+        "tool_calls": 12,
+        "rounds": 9,
+        "cost_rmb_cny": 0.118442,
+        "fact_hits": 3,
+        "fact_total": 6,
+        "fact_loss_rate": 0.5,
+        "missing_facts": [
+          "run_stage3_rerank_gate",
+          "RRF_K=20",
+          "DEGRADED_BM25_ANSWERABLE_SCORE=2.8"
+        ],
+        "wall_ms": 28989.5
+      },
+      "subagent": {
+        "parent_model": "qwen4-max",
+        "child_model": "qwen3.8-flash",
+        "subagent_status": "ok",
+        "main_synth_ok": true,
+        "failed": false,
+        "summary_tokens": 1138,
+        "main_context_tokens": 1575,
+        "child_billed_tokens": 175582,
+        "main_billed_tokens": 2250,
+        "total_billed_tokens": 177832,
+        "child_usage": {
+          "prompt_tokens": 171665,
+          "completion_tokens": 3917,
+          "cached_tokens": 122880,
+          "total_tokens": 175582
+        },
+        "main_usage": {
+          "prompt_tokens": 1174,
+          "completion_tokens": 1076,
+          "cached_tokens": 0,
+          "total_tokens": 2250
+        },
+        "child_cache_hit_rate": 0.7158,
+        "http_calls": 26,
+        "tool_calls": 33,
+        "rounds": 24,
+        "cost_rmb_cny": 0.104855,
+        "fact_hits": 4,
+        "fact_total": 6,
+        "fact_loss_rate": 0.3333,
+        "missing_facts": [
+          "RRF_K=20",
+          "DEGRADED_BM25_ANSWERABLE_SCORE=2.8"
+        ],
+        "wall_ms": 63061.4
+      }
+    },
+    {
+      "task_id": "T2_INTENT_ROUTING",
+      "parallel_fanout": 1,
+      "baseline": {
+        "model": "qwen4-max",
+        "status": "degraded:duplicate_or_rejected_round",
+        "failed": true,
+        "main_context_peak_tokens": 10707,
+        "final_api_prompt_tokens": 5558,
+        "total_billed_tokens": 114024,
+        "usage": {
+          "prompt_tokens": 110942,
+          "completion_tokens": 3082,
+          "cached_tokens": 61952,
+          "total_tokens": 114024
+        },
+        "http_calls": 19,
+        "tool_calls": 20,
+        "rounds": 18,
+        "cost_rmb_cny": 0.295848,
+        "fact_hits": 5,
+        "fact_total": 8,
+        "fact_loss_rate": 0.375,
+        "missing_facts": [
+          "512",
+          "600",
+          "0.55"
+        ],
+        "wall_ms": 51223.6
+      },
+      "subagent": {
+        "parent_model": "qwen4-max",
+        "child_model": "qwen3.8-flash",
+        "subagent_status": "ok",
+        "main_synth_ok": true,
+        "failed": false,
+        "summary_tokens": 1302,
+        "main_context_tokens": 1760,
+        "child_billed_tokens": 37388,
+        "main_billed_tokens": 1827,
+        "total_billed_tokens": 39215,
+        "child_usage": {
+          "prompt_tokens": 35174,
+          "completion_tokens": 2214,
+          "cached_tokens": 19968,
+          "total_tokens": 37388
+        },
+        "main_usage": {
+          "prompt_tokens": 1228,
+          "completion_tokens": 599,
+          "cached_tokens": 0,
+          "total_tokens": 1827
+        },
+        "child_cache_hit_rate": 0.5677,
+        "http_calls": 9,
+        "tool_calls": 16,
+        "rounds": 7,
+        "cost_rmb_cny": 0.029606,
+        "fact_hits": 5,
+        "fact_total": 8,
+        "fact_loss_rate": 0.375,
+        "missing_facts": [
+          "512",
+          "600",
+          "0.55"
+        ],
+        "wall_ms": 41825.8
+      }
+    },
+    {
+      "task_id": "T3_SUBAGENT_BUDGET",
+      "parallel_fanout": 1,
+      "baseline": {
+        "model": "qwen4-max",
+        "status": "degraded:wall_time_exhausted",
+        "failed": true,
+        "main_context_peak_tokens": 13912,
+        "final_api_prompt_tokens": 8884,
+        "total_billed_tokens": 185424,
+        "usage": {
+          "prompt_tokens": 182538,
+          "completion_tokens": 2886,
+          "cached_tokens": 150272,
+          "total_tokens": 185424
+        },
+        "http_calls": 30,
+        "tool_calls": 58,
+        "rounds": 30,
+        "cost_rmb_cny": 0.465797,
+        "fact_hits": 0,
+        "fact_total": 5,
+        "fact_loss_rate": 1.0,
+        "missing_facts": [
+          "project_deep_dive.py",
+          "run_project_deep_dive_subagent",
+          "MAX_SUMMARY_TOKENS=1500",
+          "allocate_child_budget",
+          "subagent_max_depth_exceeded"
+        ],
+        "wall_ms": 183833.9
+      },
+      "subagent": {
+        "parent_model": "qwen4-max",
+        "child_model": "qwen3.8-flash",
+        "subagent_status": "partial",
+        "main_synth_ok": true,
+        "failed": false,
+        "summary_tokens": 1033,
+        "main_context_tokens": 1466,
+        "child_billed_tokens": 69510,
+        "main_billed_tokens": 1492,
+        "total_billed_tokens": 71002,
+        "child_usage": {
+          "prompt_tokens": 68151,
+          "completion_tokens": 1359,
+          "cached_tokens": 38656,
+          "total_tokens": 69510
+        },
+        "main_usage": {
+          "prompt_tokens": 928,
+          "completion_tokens": 564,
+          "cached_tokens": 0,
+          "total_tokens": 1492
+        },
+        "child_cache_hit_rate": 0.5672,
+        "http_calls": 16,
+        "tool_calls": 16,
+        "rounds": 14,
+        "cost_rmb_cny": 0.043756,
+        "fact_hits": 2,
+        "fact_total": 5,
+        "fact_loss_rate": 0.6,
+        "missing_facts": [
+          "MAX_SUMMARY_TOKENS=1500",
+          "allocate_child_budget",
+          "subagent_max_depth_exceeded"
+        ],
+        "wall_ms": 34275.3
+      }
+    },
+    {
+      "task_id": "T4_CROSS_MODULE_FANOUT",
+      "parallel_fanout": 2,
+      "baseline": {
+        "model": "qwen4-max",
+        "status": "degraded:duplicate_or_rejected_round",
+        "failed": true,
+        "main_context_peak_tokens": 4684,
+        "final_api_prompt_tokens": 2220,
+        "total_billed_tokens": 28227,
+        "usage": {
+          "prompt_tokens": 27223,
+          "completion_tokens": 1004,
+          "cached_tokens": 14336,
+          "total_tokens": 28227
+        },
+        "http_calls": 9,
+        "tool_calls": 9,
+        "rounds": 8,
+        "cost_rmb_cny": 0.074974,
+        "fact_hits": 4,
+        "fact_total": 7,
+        "fact_loss_rate": 0.4286,
+        "missing_facts": [
+          "DEFAULT_MAX_CONCURRENT_SUBAGENTS=3",
+          "skip_locked_candidates",
+          "grant_fenced_lease"
+        ],
+        "wall_ms": 16798.3
+      },
+      "subagent": {
+        "parent_model": "qwen4-max",
+        "child_model": "qwen3.8-flash",
+        "subagent_status": "ok",
+        "main_synth_ok": true,
+        "failed": false,
+        "summary_tokens": 1876,
+        "main_context_tokens": 2494,
+        "child_billed_tokens": 30765,
+        "main_billed_tokens": 2010,
+        "total_billed_tokens": 32775,
+        "child_usage": {
+          "prompt_tokens": 29323,
+          "completion_tokens": 1442,
+          "cached_tokens": 19456,
+          "total_tokens": 30765
+        },
+        "main_usage": {
+          "prompt_tokens": 1705,
+          "completion_tokens": 305,
+          "cached_tokens": 0,
+          "total_tokens": 2010
+        },
+        "child_cache_hit_rate": 0.6635,
+        "http_calls": 10,
+        "tool_calls": 6,
+        "rounds": 7,
+        "cost_rmb_cny": 0.023844,
+        "fact_hits": 7,
+        "fact_total": 7,
+        "fact_loss_rate": 0.0,
+        "missing_facts": [],
+        "wall_ms": 12444.7
+      }
+    }
+  ]
+}

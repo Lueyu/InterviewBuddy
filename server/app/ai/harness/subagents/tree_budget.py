@@ -1,11 +1,15 @@
-"""Hierarchical TreeBudget allocation & atomic parent deduction for read-only subagents (R3)."""
+"""Hierarchical TreeBudget allocation, parallel sibling reservation, and concurrency backpressure (G3)."""
 from __future__ import annotations
 
-from collections.abc import Iterator
-from contextlib import contextmanager
-from contextvars import ContextVar
-from dataclasses import dataclass
+import asyncio
 import time
+from collections.abc import AsyncIterator, Iterator
+from contextlib import asynccontextmanager, contextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass, field
+
+DEFAULT_SUBAGENT_RESERVE_RATIO = 0.25
+DEFAULT_MAX_CONCURRENT_CHILDREN = 3
 
 
 class SubagentBudgetError(Exception):
@@ -18,29 +22,60 @@ class SubagentBudgetError(Exception):
 
 @dataclass
 class TreeBudget:
-    """Hierarchical resource budget shared across parent ReAct loop and read-only subagent."""
+    """Hierarchical outer-fuse budget shared across parent ReAct loop and parallel read-only subagents.
+
+    Enforces ONLY outer physical invariants (no hardcoded internal round/tool-call micro-caps):
+    1. `max_tokens` + `parent_reserve_ratio`: mathematically reserves parent final-synthesis headroom
+       even when multiple sibling subagents fan out concurrently via `asyncio.gather`.
+    2. `wall_deadline` + `parent_reserve_ratio`: reserves wall-clock time for parent synthesis.
+    3. `max_concurrent_children`: physical concurrency backpressure semaphore (queues overflow
+       cleanly instead of rejecting or capping how many parallel tasks the model may dispatch).
+    4. `max_depth`: structural DAG invariant preventing infinite recursion.
+    """
 
     max_tokens: int = 256_000
     used_tokens: int = 0
-    max_rounds: int = 30
+    max_rounds: int | None = None
     used_rounds: int = 0
-    max_tool_calls: int = 64
+    max_tool_calls: int | None = None
     used_tool_calls: int = 0
     wall_deadline: float | None = None
     depth: int = 0
     max_depth: int = 1
-    parent_reserve_ratio: float = 0.25
+    parent_reserve_ratio: float = DEFAULT_SUBAGENT_RESERVE_RATIO
+    reserved_tokens: int = 0
+    active_children: int = 0
+    pending_fanout_count: int = 1
+    max_concurrent_children: int = DEFAULT_MAX_CONCURRENT_CHILDREN
+    _reserved_from_parent: int = field(default=0, repr=False, compare=False)
+    _settled_to_parent: bool = field(default=False, repr=False, compare=False)
+    _child_semaphore: asyncio.Semaphore | None = field(default=None, repr=False, compare=False)
+    _child_semaphore_loop: asyncio.AbstractEventLoop | None = field(default=None, repr=False, compare=False)
 
     @property
     def remaining_tokens(self) -> int:
         return max(0, int(self.max_tokens) - int(self.used_tokens))
 
     @property
-    def remaining_rounds(self) -> int:
+    def synthesis_reserve_floor(self) -> int:
+        reserve = min(0.5, max(0.0, float(self.parent_reserve_ratio)))
+        return int(max(0, int(self.max_tokens)) * reserve)
+
+    @property
+    def available_child_tokens(self) -> int:
+        """Token headroom usable by new child subagents without breaching parent synthesis reserve."""
+        return max(0, int(self.max_tokens) - self.synthesis_reserve_floor - int(self.used_tokens) - int(self.reserved_tokens))
+
+    @property
+    def remaining_rounds(self) -> int | None:
+        if self.max_rounds is None:
+            return None
         return max(0, int(self.max_rounds) - int(self.used_rounds))
 
     @property
-    def remaining_tool_calls(self) -> int:
+    def remaining_tool_calls(self) -> int | None:
+        if self.max_tool_calls is None:
+            return None
         return max(0, int(self.max_tool_calls) - int(self.used_tool_calls))
 
     @property
@@ -49,32 +84,76 @@ class TreeBudget:
             return None
         return max(0.0, float(self.wall_deadline) - time.monotonic())
 
+    def _get_child_semaphore(self) -> asyncio.Semaphore:
+        loop = asyncio.get_running_loop()
+        if self._child_semaphore is None or self._child_semaphore_loop is not loop:
+            self._child_semaphore = asyncio.Semaphore(max(1, int(self.max_concurrent_children)))
+            self._child_semaphore_loop = loop
+        return self._child_semaphore
+
+    @asynccontextmanager
+    async def acquire_child_slot(self) -> AsyncIterator[None]:
+        """Apply physical concurrency backpressure by queuing excess parallel children cleanly."""
+        sem = self._get_child_semaphore()
+        async with sem:
+            self.active_children += 1
+            try:
+                yield
+            finally:
+                self.active_children = max(0, self.active_children - 1)
+
 
 def allocate_child_budget(
     parent: TreeBudget,
     *,
-    cap_tokens: int = 48_000,
-    cap_rounds: int = 12,
-    cap_tool_calls: int = 24,
-    cap_wall_seconds: float = 90.0,
+    cap_tokens: int | None = None,
+    cap_rounds: int | None = None,
+    cap_tool_calls: int | None = None,
+    cap_wall_seconds: float | None = None,
+    fanout_count: int | None = None,
 ) -> TreeBudget:
-    """Allocate a bounded child TreeBudget while reserving 25% of parent budget for synthesis."""
+    """Atomically reserve a bounded child TreeBudget from `parent` without arbitrary default micro-caps.
+
+    When multiple sibling subagents fan out in parallel (`fanout_count > 1` or `parent.pending_fanout_count > 1`),
+    each sibling atomically reserves a fair slice of `parent.available_child_tokens` so combined
+    in-flight allocations can never breach `parent.synthesis_reserve_floor` (25% default).
+    """
     if parent.depth >= parent.max_depth:
         raise SubagentBudgetError(
             "subagent_max_depth_exceeded",
             f"Cannot spawn subagent at depth {parent.depth} (max_depth={parent.max_depth}).",
         )
-    reserve = min(0.5, max(0.0, float(getattr(parent, "parent_reserve_ratio", 0.25))))
-    usable_tokens = int(parent.remaining_tokens * (1.0 - reserve))
-    usable_rounds = max(1, int(parent.remaining_rounds * (1.0 - reserve))) if parent.remaining_rounds >= 2 else parent.remaining_rounds
-    usable_calls = max(1, int(parent.remaining_tool_calls * (1.0 - reserve))) if parent.remaining_tool_calls >= 2 else parent.remaining_tool_calls
-    if usable_tokens < 512 or usable_calls < 1 or usable_rounds < 1:
+    reserve = min(0.5, max(0.0, float(getattr(parent, "parent_reserve_ratio", DEFAULT_SUBAGENT_RESERVE_RATIO))))
+    pool_tokens = parent.available_child_tokens
+    effective_fanout = max(1, int(fanout_count if fanout_count is not None else getattr(parent, "pending_fanout_count", 1)))
+    if effective_fanout > 1:
+        # Divide remaining unallocated pool across remaining siblings launching in this parallel wave.
+        # Reserve atomically using floor division against current remaining pool & pending slots.
+        share_tokens = max(512, pool_tokens // effective_fanout) if pool_tokens >= 512 else pool_tokens
+        usable_tokens = min(pool_tokens, share_tokens)
+    else:
+        usable_tokens = pool_tokens
+
+    rem_rounds = parent.remaining_rounds
+    if rem_rounds is not None:
+        usable_rounds: int | None = max(1, int(rem_rounds * (1.0 - reserve))) if rem_rounds >= 2 else rem_rounds
+    else:
+        usable_rounds = None
+
+    rem_calls = parent.remaining_tool_calls
+    if rem_calls is not None:
+        usable_calls: int | None = max(1, int(rem_calls * (1.0 - reserve))) if rem_calls >= 2 else rem_calls
+    else:
+        usable_calls = None
+
+    if usable_tokens < 512 or (usable_calls is not None and usable_calls < 1) or (usable_rounds is not None and usable_rounds < 1):
         raise SubagentBudgetError(
             "parent_budget_exhausted",
             "Parent TreeBudget has insufficient remaining tokens, rounds, or tool calls after synthesis reserve.",
         )
 
     now = time.monotonic()
+    child_deadline: float | None
     if parent.wall_deadline is not None:
         rem_wall = parent.wall_deadline - now
         usable_wall = rem_wall * (1.0 - reserve)
@@ -83,30 +162,66 @@ def allocate_child_budget(
                 "parent_budget_exhausted",
                 "Parent wall-clock budget has less than 2.0s usable after synthesis reserve.",
             )
-        child_deadline = now + min(usable_wall, max(1.0, float(cap_wall_seconds)))
-    else:
+        if cap_wall_seconds is not None:
+            child_deadline = now + min(usable_wall, max(1.0, float(cap_wall_seconds)))
+        else:
+            child_deadline = now + usable_wall
+    elif cap_wall_seconds is not None:
         child_deadline = now + max(1.0, float(cap_wall_seconds))
+    else:
+        child_deadline = None
+
+    child_max_tokens = min(usable_tokens, max(512, int(cap_tokens))) if cap_tokens is not None else usable_tokens
+    if usable_rounds is not None and cap_rounds is not None:
+        child_max_rounds: int | None = min(usable_rounds, max(1, int(cap_rounds)))
+    elif cap_rounds is not None:
+        child_max_rounds = max(1, int(cap_rounds))
+    else:
+        child_max_rounds = usable_rounds
+
+    if usable_calls is not None and cap_tool_calls is not None:
+        child_max_calls: int | None = min(usable_calls, max(1, int(cap_tool_calls)))
+    elif cap_tool_calls is not None:
+        child_max_calls = max(1, int(cap_tool_calls))
+    else:
+        child_max_calls = usable_calls
+
+    parent.reserved_tokens += child_max_tokens
+    if effective_fanout > 1 and fanout_count is None and parent.pending_fanout_count > 1:
+        parent.pending_fanout_count = max(1, parent.pending_fanout_count - 1)
 
     return TreeBudget(
-        max_tokens=min(usable_tokens, max(512, int(cap_tokens))),
+        max_tokens=child_max_tokens,
         used_tokens=0,
-        max_rounds=min(usable_rounds, max(1, int(cap_rounds))),
+        max_rounds=child_max_rounds,
         used_rounds=0,
-        max_tool_calls=min(usable_calls, max(1, int(cap_tool_calls))),
+        max_tool_calls=child_max_calls,
         used_tool_calls=0,
         wall_deadline=child_deadline,
         depth=parent.depth + 1,
         max_depth=parent.max_depth,
         parent_reserve_ratio=reserve,
+        max_concurrent_children=parent.max_concurrent_children,
+        _reserved_from_parent=child_max_tokens,
     )
 
 
 def deduct_from_parent(parent: TreeBudget, child: TreeBudget) -> None:
-    """Atomically charge `child` actual usage (clamped to allocation) back onto `parent`."""
+    """Atomically release `child` reservation and charge actual usage back onto `parent` (idempotent)."""
+    if child._settled_to_parent:
+        return
+    child._settled_to_parent = True
+    if child._reserved_from_parent > 0:
+        parent.reserved_tokens = max(0, int(parent.reserved_tokens) - int(child._reserved_from_parent))
     clamped_tokens = min(max(0, int(child.used_tokens)), max(0, int(child.max_tokens)))
-    clamped_calls = min(max(0, int(child.used_tool_calls)), max(0, int(child.max_tool_calls)))
+    clamped_calls = max(0, int(child.used_tool_calls))
+    if child.max_tool_calls is not None:
+        clamped_calls = min(clamped_calls, max(0, int(child.max_tool_calls)))
     parent.used_tokens = min(int(parent.max_tokens), int(parent.used_tokens) + clamped_tokens)
-    parent.used_tool_calls = min(int(parent.max_tool_calls), int(parent.used_tool_calls) + clamped_calls)
+    if parent.max_tool_calls is not None:
+        parent.used_tool_calls = min(int(parent.max_tool_calls), int(parent.used_tool_calls) + clamped_calls)
+    else:
+        parent.used_tool_calls = int(parent.used_tool_calls) + clamped_calls
 
 
 _ACTIVE_TREE_BUDGET: ContextVar[TreeBudget | None] = ContextVar("cp_active_tree_budget", default=None)

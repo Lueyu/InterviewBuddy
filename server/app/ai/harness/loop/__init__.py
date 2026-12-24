@@ -1,5 +1,16 @@
 """有界 ReAct 推理-行动主循环、流式运行器、显式终止契约与回合编排门面（B1 + Wave 2）。"""
 from app.ai.harness.loop.budget_guard import make_db_turn_cancel_check
+from app.ai.harness.loop.checkpointer import (
+    CheckpointIntegrityError,
+    apply_hitl_resolution_to_state,
+    compute_checkpoint_diff,
+    compute_checkpoint_sha256,
+    new_checkpoint_id,
+    sanitize_checkpoint_state,
+    sanitize_checkpoint_value,
+    verify_and_extract_resume_state,
+    verify_checkpoint_integrity,
+)
 from app.ai.harness.loop.evidence_sync import (
     extract_tool_evidence_sources,
     merge_react_evidence_sources,
@@ -34,6 +45,7 @@ from app.ai.harness.loop.trajectory import (
     record_study_step0,
 )
 from app.ai.harness.loop.turn_fuse import (
+    DEFAULT_MAX_CONCURRENT_SUBAGENTS,
     DEFAULT_OUTER_MAX_ROUNDS,
     DEFAULT_OUTER_MAX_TOOL_CALLS,
     DEFAULT_OUTER_MAX_TOTAL_TOKENS,
@@ -46,6 +58,8 @@ from app.ai.harness.loop.turn_runner import TurnDomainHooks, run_turn
 __all__ = [
     "BoundedReActBudget",
     "BoundedReActOutcome",
+    "CheckpointIntegrityError",
+    "DEFAULT_MAX_CONCURRENT_SUBAGENTS",
     "DEFAULT_OUTER_MAX_ROUNDS",
     "DEFAULT_OUTER_MAX_TOOL_CALLS",
     "DEFAULT_OUTER_MAX_TOTAL_TOKENS",
@@ -58,11 +72,19 @@ __all__ = [
     "TurnDomainHooks",
     "TurnFuse",
     "TurnStopReason",
+    "apply_hitl_resolution_to_state",
     "classify_attempt_outcome",
+    "compute_checkpoint_diff",
+    "compute_checkpoint_sha256",
     "execute_react_turn",
     "execute_single_agent_tool",
     "extract_tool_evidence_sources",
     "finalize_study_trajectory",
+    "new_checkpoint_id",
+    "sanitize_checkpoint_state",
+    "sanitize_checkpoint_value",
+    "verify_and_extract_resume_state",
+    "verify_checkpoint_integrity",
     "make_db_turn_cancel_check",
     "merge_react_evidence_sources",
     "merge_react_evidence_with_index_map",

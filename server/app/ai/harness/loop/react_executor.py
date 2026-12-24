@@ -1,7 +1,7 @@
 """ORM-free bounded ReAct multi-round turn executor backed by `TurnRuntimePorts`."""
 from __future__ import annotations
 
-import time
+import logging
 from collections.abc import Callable, Mapping
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
@@ -109,7 +109,7 @@ async def execute_react_turn(
         stop, rem_follow = await active_fuse.check()
         if stop == "cancelled":
             raise InterruptedError
-        if stop is not None or rem_follow < 3.0:
+        if stop is not None or rem_follow < 0.5:
             return LLMCallResult(ok=False, error={"kind": "budget_or_deadline_exhausted"})
         fu_prompt_tokens = token_counter(
             react_messages, tools=react_tools, provider=cfg.get("provider"), model=cfg.get("model"),
@@ -184,13 +184,14 @@ async def execute_react_turn(
             fu_call["outcome"] = "failed"
         return fu_result
 
+    raw_web_cap = getattr(settings, "web_search_max_calls_per_turn", None)
     base_react_budget = BoundedReActBudget(
         max_rounds=active_fuse.max_rounds,
         max_tool_calls=active_fuse.max_tool_calls,
         max_total_tokens=max(active_fuse.max_total_tokens, selected.context),
-        per_tool_timeout_seconds=60.0,
-        min_remaining_wall_seconds=3.0,
-        max_web_search_calls_per_turn=int(getattr(settings, "web_search_max_calls_per_turn", 2) or 2),
+        per_tool_timeout_seconds=None,
+        min_remaining_wall_seconds=0.5,
+        max_web_search_calls_per_turn=int(raw_web_cap) if isinstance(raw_web_cap, int) and raw_web_cap > 0 else None,
         max_visual_schema_retries=2,
     )
     try:
@@ -258,6 +259,46 @@ async def execute_react_turn(
             if detail and live_timeline.record_progress_note(rno, detail, key=key_str) is not None:
                 _push_timeline_snapshot()
 
+    ckpt_store_fn = getattr(ports, "get_checkpoint_store", None)
+    ckpt_store = ckpt_store_fn() if callable(ckpt_store_fn) else None
+    latest_ckpt_id: list[str | None] = [None]
+    on_checkpoint_cb = None
+    if ckpt_store is not None and tool_ctx.workspace_id is not None:
+        thread_key = f"study_msg:{int(message_id)}"
+
+        async def _persist_react_checkpoint(
+            state_json: dict[str, Any],
+            *,
+            node_kind: str,
+            status: str,
+            step_no: int,
+            pending_approval_ids: list[int],
+        ) -> str | None:
+            try:
+                saved_id = await ckpt_store.save_checkpoint(
+                    workspace_id=int(tool_ctx.workspace_id),
+                    thread_key=thread_key,
+                    step_no=step_no,
+                    node_kind=node_kind,
+                    status=status,
+                    state_json=state_json,
+                    parent_checkpoint_id=latest_ckpt_id[0],
+                    session_id=tool_ctx.session_id,
+                    message_id=message_id,
+                    attempt=attempt,
+                    pending_approval_ids=pending_approval_ids,
+                    metadata_json={"model": model, "provider": cfg.get("provider")},
+                )
+                latest_ckpt_id[0] = saved_id
+                return saved_id
+            except Exception as ckpt_exc:
+                logging.getLogger(__name__).warning(
+                    "durable checkpoint save skipped (%s: %s)", type(ckpt_exc).__name__, str(ckpt_exc)[:180]
+                )
+                return None
+
+        on_checkpoint_cb = _persist_react_checkpoint
+
     with use_timeline_progress_hook(_handle_sub_progress):
         react_outcome = await run_bounded_react_loop(
             initial_result=result, base_messages=messages, tools=call_tools, llm_caller=_react_llm_caller,
@@ -265,8 +306,10 @@ async def execute_react_turn(
             allow_visual_tools=not text_only_request, budget=effective_react_budget,
             wall_deadline=active_fuse.wall_deadline, cancel_check=active_fuse.cancel_check,
             on_step=_publish_tool_step, on_tool_start=_publish_tool_start,
-            trajectory_capture=trajectory_capture,
+            trajectory_capture=trajectory_capture, on_checkpoint=on_checkpoint_cb,
         )
+    if latest_ckpt_id[0]:
+        trace["checkpoint_id"] = latest_ckpt_id[0]
     if react_outcome.stop_reason == "cancelled":
         raise InterruptedError
     tool_blocks = [] if text_only_request else react_outcome.visual_blocks

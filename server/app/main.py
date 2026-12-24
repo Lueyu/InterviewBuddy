@@ -37,6 +37,7 @@ from app.api.v1 import (
     bank,
     benchmark,
     captures,
+    checkpoints,
     config_actions,
     curation,
     dashboard,
@@ -320,6 +321,7 @@ app.include_router(tool_invocations.router, prefix="/api/v1")
 app.include_router(ops_eval.router, prefix="/api/v1")
 app.include_router(feedback_snapshot.router, prefix="/api/v1")
 app.include_router(trajectories.router, prefix="/api/v1")
+app.include_router(checkpoints.router, prefix="/api/v1")
 app.include_router(sandbox.router, prefix="/api/v1")
 app.include_router(runtime.router, prefix="/api/v1")
 app.include_router(devices.router, prefix="/api/v1")
