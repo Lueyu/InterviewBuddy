@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+import asyncio
+import logging
 import math
 import re
 from typing import Any
@@ -9,6 +11,9 @@ from typing import Any
 from sqlalchemy import or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import defer
+
+logger = logging.getLogger(__name__)
+_JSONB_FALLBACK_MAX_CHUNKS = 500
 
 from app.ai.rag.chunking import (
     BM25_B,
@@ -275,28 +280,54 @@ async def _stage1b_pgvector_hnsw(
         except Exception:
             pass
 
-    # Graceful JSONB cosine fallback when `vector` extension is unavailable
+    # Bounded JSONB cosine fallback when `vector` extension is unavailable:
+    # Never load thousands of JSONB vectors onto the event loop on memory-constrained hosts.
     ws_pred = (
         or_(SearchChunk.workspace_id == workspace_id, SearchChunk.workspace_id.is_(None))
         if include_public
         else (SearchChunk.workspace_id == workspace_id)
     )
+    filter_preds = [ws_pred, SearchChunk.embedding_json.is_not(None)]
+    if clean_embed_model:
+        filter_preds.append(SearchChunk.embedding_model == clean_embed_model)
+    if document_id is not None:
+        filter_preds.append(SearchChunk.document_id == document_id)
+    if source_kinds:
+        filter_preds.append(SearchChunk.source_kind.in_(list(source_kinds)))
+
+    candidate_ids = (
+        await session.scalars(select(SearchChunk.id).where(*filter_preds).limit(_JSONB_FALLBACK_MAX_CHUNKS + 1))
+    ).all()
+    candidate_cnt = len(candidate_ids)
+    if candidate_cnt == 0:
+        return []
+    if candidate_cnt > _JSONB_FALLBACK_MAX_CHUNKS:
+        logger.warning(
+            "rag_dense_skipped_no_pgvector_large_corpus (workspace_id=%s chunks>%s)",
+            workspace_id,
+            _JSONB_FALLBACK_MAX_CHUNKS,
+        )
+        return []
+
     stmt = (
         select(SearchChunk)
         .options(defer(SearchChunk.segmented_tokens))
-        .where(ws_pred)
+        .where(*filter_preds)
     )
-    if clean_embed_model:
-        stmt = stmt.where(SearchChunk.embedding_model == clean_embed_model)
-    if document_id is not None:
-        stmt = stmt.where(SearchChunk.document_id == document_id)
-    if source_kinds:
-        stmt = stmt.where(SearchChunk.source_kind.in_(list(source_kinds)))
-    rows = (await session.scalars(stmt.limit(10000))).all()
-    scored = [
-        {"row": r, "dense_sim": round(cosine_similarity(query_vec, r.embedding_json), 6)}
-        for r in rows
+    rows = (await session.scalars(stmt.limit(_JSONB_FALLBACK_MAX_CHUNKS))).all()
+    # Detach plain numeric vectors on the event loop; never touch SQLAlchemy ORM instances in worker threads.
+    candidates: list[tuple[int, list[float]]] = [
+        (idx, list(r.embedding_json))
+        for idx, r in enumerate(rows)
         if isinstance(r.embedding_json, list) and len(r.embedding_json) == dim
     ]
-    scored.sort(key=lambda item: item["dense_sim"], reverse=True)
-    return scored[:limit]
+    if not candidates:
+        return []
+
+    def _score_vectors() -> list[tuple[int, float]]:
+        scored = [(idx, round(cosine_similarity(query_vec, vec), 6)) for idx, vec in candidates]
+        scored.sort(key=lambda item: item[1], reverse=True)
+        return scored[:limit]
+
+    top = await asyncio.to_thread(_score_vectors)
+    return [{"row": rows[idx], "dense_sim": sim} for idx, sim in top]

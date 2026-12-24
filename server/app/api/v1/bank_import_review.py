@@ -234,6 +234,9 @@ async def create_interview_set(
     }
     imported.meta = {**(imported.meta or {}), "interview_sets": [*entries, entry]}
     await session.commit()
+    from app.ai.rag.asset_mirrors import schedule_workspace_asset_sync
+
+    schedule_workspace_asset_sync(ws.id)
     return entry
 
 
@@ -319,7 +322,11 @@ async def approve_import(
 
     await workspace_lock(session, ws.id)
     imp = await _parent_attr("_owned_import", _owned_import)(session, ws, import_id, lock=True)
-    return await _parent_attr("_approve_locked_import", _approve_locked_import)(session, ws, imp, req)
+    res = await _parent_attr("_approve_locked_import", _approve_locked_import)(session, ws, imp, req)
+    from app.ai.rag.asset_mirrors import schedule_workspace_asset_sync
+
+    schedule_workspace_asset_sync(ws.id)
+    return res
 
 
 @router.post("/bank/imports/{import_id}/items/{item_id}/review")

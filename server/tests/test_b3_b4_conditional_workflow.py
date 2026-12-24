@@ -270,7 +270,7 @@ async def test_b3_b9_mock_semantic_signals_multi_pair_report_early_converge_and_
 
     monkeypatch.setattr(worker, "AgentAdapter", StubMockAdapter)
     monkeypatch.setattr(worker, "get_llm_config", lambda: StubMockAdapter()._effective())
-    monkeypatch.setattr(api, "_resolve_mock_signal_llm", _fake_resolve_signal_llm)
+    monkeypatch.setattr(worker, "resolve_mock_signal_llm", _fake_resolve_signal_llm)
 
     sid = (await api.create(api.StartSession(topic="增长产品经理模拟面试"), db_session, test_workspace))["id"]
     wf = await api.edit_interview_workflow(

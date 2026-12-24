@@ -185,6 +185,10 @@ async def commit_import_staging(
 
     hydrated = await hydrate_import_staging(session, ws.id, study_session)
     await session.commit()
+    if committed_qids:
+        from app.ai.rag.asset_mirrors import schedule_workspace_asset_sync
+
+        schedule_workspace_asset_sync(ws.id)
 
     if spawn_background_enrich and committed_qids:
         task = asyncio.create_task(

@@ -6,16 +6,9 @@ import time
 
 
 def attempt_deadline(remaining: float, max_calls: int, settings) -> float:
-    """Bound one attempt so a stalled first call cannot consume the retry budget.
-
-    With two chances, the first attempt is also capped at half of what is left,
-    leaving at least a minimal window for the alternate tier when the overall
-    deadline itself is short.
-    """
-    cap = float(settings.study_attempt_timeout_seconds)
-    if max_calls > 1:
-        cap = min(cap, max(5.0, remaining / 2))
-    return min(remaining, cap)
+    """Return full remaining outer wall-clock seconds without artificial inner halving."""
+    del max_calls, settings
+    return max(0.0, float(remaining))
 
 
 async def resolve_workspace_is_owner(session, workspace_id: int | None, settings=None) -> bool:

@@ -32,19 +32,6 @@ def _is_developer_principal(principal: AuthenticatedPrincipal | None, ws: Worksp
     return False
 
 
-async def _resolve_mock_signal_llm(ws_id: int, *, is_owner: bool = True) -> tuple[object | None, dict | None]:
-    """Fetch fast LLM config for mock semantic signal extraction, returning (None, None) when unconfigured."""
-    try:
-        from app.ai.llm.adapter import AgentAdapter, get_workspace_llm_config
-
-        cfg = await get_workspace_llm_config(ws_id, is_owner=is_owner)
-        if not (isinstance(cfg, dict) and cfg.get("api_key") and cfg.get("base_url") and cfg.get("model")):
-            return None, None
-        return AgentAdapter(), dict(cfg)
-    except Exception:
-        return None, None
-
-
 def session_item(row, *, is_developer: bool = False):
     from app.ai.harness.workflow import sanitize_conditional_state_for_audience
     from app.domains.study.authorized_folder import live_session_context

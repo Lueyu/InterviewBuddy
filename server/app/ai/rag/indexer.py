@@ -450,80 +450,76 @@ async def sync_workspace_library_chunks(
 async def _ensure_unindexed_fixtures_mirrored_if_needed(
     session: AsyncSession, workspace_id: int, *, include_public: bool = False
 ) -> None:
-    """Fast O(1) count check so raw unit-test DB fixtures mirror seamlessly without polluting prod hot path."""
+    """Fast O(1) indexed-chunk check so empty unit-test DB fixtures mirror without touching prod hot paths."""
     from app.platform.workspace.visibility import bank_list_question_clause, is_shared_public_bank_allowed
 
     effective_public = bool(include_public and await is_shared_public_bank_allowed(session, workspace_id))
-    live_notes = int(
-        (
-            await session.scalar(
-                select(func.count(StudyNote.id)).where(
-                    StudyNote.workspace_id == workspace_id,
-                    StudyNote.current_version_id.is_not(None),
-                )
-            )
-        )
-        or 0
-    )
-    live_qs = int(
-        (
-            await session.scalar(
-                select(func.count(Question.id)).where(
-                    bank_list_question_clause(workspace_id, mine=not effective_public)
-                )
-            )
-        )
-        or 0
-    )
-    live_imps = int(
-        (
-            await session.scalar(
-                select(func.count(ImportSession.id)).where(ImportSession.workspace_id == workspace_id)
-            )
-        )
-        or 0
-    )
-    live_projs = int(
-        (
-            await session.scalar(
-                select(func.count(Project.id)).where(
-                    Project.workspace_id == workspace_id, Project.archived_at.is_(None)
-                )
-            )
-        )
-        or 0
-    )
-    jd_rows = (await session.scalars(select(JdSource).where(JdSource.workspace_id == workspace_id))).all()
-    live_jds = sum(1 for j in jd_rows if get_jd_collection_state(j) != JD_STATE_ARCHIVED)
-
-    ws_doc_pred = (
-        or_(KnowledgeDocument.workspace_id == workspace_id, KnowledgeDocument.workspace_id.is_(None))
+    has_private_chunks = (
+        await session.scalar(select(SearchChunk.id).where(SearchChunk.workspace_id == workspace_id).limit(1))
+    ) is not None
+    has_public_chunks = (
+        (await session.scalar(select(SearchChunk.id).where(SearchChunk.workspace_id.is_(None)).limit(1))) is not None
         if effective_public
-        else (KnowledgeDocument.workspace_id == workspace_id)
+        else True
     )
-    mirrored = int(
-        (
-            await session.scalar(
-                select(func.count(KnowledgeDocument.id)).where(
-                    ws_doc_pred,
-                    KnowledgeDocument.source_kind.in_(
-                        ["library_note", "library_question", "project_dossier", "jd_source"]
-                    ),
+    # Never trigger synchronous full-workspace mirroring on a production read path once both scopes are indexed.
+    if has_private_chunks and has_public_chunks:
+        return
+
+    need_private = not has_private_chunks
+    need_public = effective_public and not has_public_chunks
+    live_notes = (
+        int(
+            (
+                await session.scalar(
+                    select(func.count(StudyNote.id)).where(
+                        StudyNote.workspace_id == workspace_id,
+                        StudyNote.current_version_id.is_not(None),
+                    )
                 )
             )
+            or 0
         )
-        or 0
+        if need_private
+        else 0
     )
-    mirrored_sets = int(
-        (
-            await session.scalar(
-                select(func.count(KnowledgeDocument.id)).where(
-                    KnowledgeDocument.workspace_id == workspace_id,
-                    KnowledgeDocument.source_kind == "library_interview_set",
+    if need_private and need_public:
+        q_clause = bank_list_question_clause(workspace_id, mine=False)
+    elif need_private:
+        q_clause = bank_list_question_clause(workspace_id, mine=True)
+    else:
+        q_clause = Question.workspace_id.is_(None)
+    live_qs = int((await session.scalar(select(func.count(Question.id)).where(q_clause))) or 0)
+    live_imps = (
+        int(
+            (
+                await session.scalar(
+                    select(func.count(ImportSession.id)).where(ImportSession.workspace_id == workspace_id)
                 )
             )
+            or 0
         )
-        or 0
+        if need_private
+        else 0
     )
-    if mirrored != (live_notes + live_qs + live_projs + live_jds) or (live_imps > 0 and mirrored_sets == 0):
+    live_projs = (
+        int(
+            (
+                await session.scalar(
+                    select(func.count(Project.id)).where(
+                        Project.workspace_id == workspace_id, Project.archived_at.is_(None)
+                    )
+                )
+            )
+            or 0
+        )
+        if need_private
+        else 0
+    )
+    if need_private:
+        jd_rows = (await session.scalars(select(JdSource).where(JdSource.workspace_id == workspace_id))).all()
+        live_jds = sum(1 for j in jd_rows if get_jd_collection_state(j) != JD_STATE_ARCHIVED)
+    else:
+        live_jds = 0
+    if (live_notes + live_qs + live_projs + live_jds + live_imps) > 0:
         await sync_workspace_library_chunks(session, workspace_id, include_public=effective_public)

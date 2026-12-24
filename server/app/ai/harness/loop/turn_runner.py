@@ -27,6 +27,7 @@ from app.ai.harness.loop.termination import (
     should_retry_with_compaction,
 )
 from app.ai.harness.loop.trajectory import finalize_study_trajectory, record_study_step0
+from app.ai.harness.loop.turn_fuse import DEFAULT_STREAM_IDLE_TIMEOUT_SECONDS, TurnFuse
 from app.ai.harness.tools import AGENT_TOOLS_VERSION, assemble_study_blocks_and_prose, dedup_and_order_blocks
 from app.ai.llm.adapter import LLMCallResult
 from app.ai.llm.stream import strip_dsml_markup
@@ -43,10 +44,8 @@ _NEVER_MATCH_RE = re.compile(r"(?!x)x")
 
 
 def _default_attempt_deadline(remaining: float, max_calls: int, settings: Any) -> float:
-    cap = float(settings.study_attempt_timeout_seconds)
-    if max_calls > 1:
-        cap = min(cap, max(5.0, remaining / 2))
-    return min(remaining, cap)
+    del max_calls, settings
+    return max(0.0, float(remaining))
 
 
 @dataclass(slots=True)
@@ -97,11 +96,10 @@ async def run_turn(
     turn: dict[str, Any], settings: Any, deadline: float, trace: dict[str, Any], save: Any, fail: Any,
     language: Locale, *, ports: TurnRuntimePorts, hooks: TurnDomainHooks,
 ) -> TurnStopReason:
-    """Run the selected profile and at most one pre-publication retry via injected ports and domain hooks."""
+    """Run the selected profile under a single outer TurnFuse with per-call max_tokens (no cross-round subtraction)."""
     timing = trace["latency"]
     base = await ports.resolve_llm_config(turn, deadline)
     rt_prefs = await _resolve_runtime_prefs_compat(ports, turn, settings)
-    budget = max(0, min(int(rt_prefs.get("effective_max_output_tokens") or settings.study_output_budget), 64000))
     coach_thinking = (turn.get("coach") or {}).get("thinking_mode") if isinstance(turn.get("coach"), dict) else None
     effective_thinking = (
         coach_thinking if coach_thinking in ("enabled", "disabled")
@@ -109,11 +107,16 @@ async def run_turn(
     )
     if effective_thinking in ("enabled", "disabled"):
         base = {**base, "thinking_override": effective_thinking}
+    raw_per_call_cap = int(rt_prefs.get("effective_max_output_tokens") or settings.study_output_budget)
+    has_explicit_numeric_cap = rt_prefs.get("max_output_tokens") is not None
+    if effective_thinking == "enabled" and not has_explicit_numeric_cap and raw_per_call_cap < 6144:
+        raw_per_call_cap = min(6144, int(settings.study_output_budget))
+    per_call_cap = max(0, min(raw_per_call_cap, 64000))
     if rt_prefs.get("override_active") or coach_thinking in ("enabled", "disabled"):
         trace["llm_runtime"] = {
             "thinking_mode": effective_thinking or rt_prefs.get("thinking_mode"),
             "output_budget_preset": rt_prefs.get("output_budget_preset"),
-            "effective_max_output_tokens": rt_prefs.get("effective_max_output_tokens"),
+            "effective_max_output_tokens": per_call_cap,
         }
 
     mode, intent, artifact = turn["mode"], turn["intent"], turn["artifact"]
@@ -122,21 +125,25 @@ async def run_turn(
     message_id, attempt = turn["message_id"], turn["attempt"]
     output_language = generation_message("study_chat.output_language", language)
     instruction = f"{turn['instruction']}\n\n{output_language}"
-
+    make_cc = getattr(ports, "make_cancel_check", None)
+    cfg_idle = float(getattr(settings, "study_first_content_timeout_seconds", DEFAULT_STREAM_IDLE_TIMEOUT_SECONDS) or DEFAULT_STREAM_IDLE_TIMEOUT_SECONDS)
+    fuse = TurnFuse(
+        wall_deadline=deadline, stream_idle_timeout=min(DEFAULT_STREAM_IDLE_TIMEOUT_SECONDS, cfg_idle),
+        cancel_check=make_cc(message_id=message_id, attempt=attempt) if callable(make_cc) else None,
+    )
     profiles, skipped = hooks.tutoring_profiles_fn(base, settings, mode, intent)
     if effective_thinking in ("enabled", "disabled"):
         for cand in profiles:
             if isinstance(getattr(cand, "config", None), dict):
                 cand.config["thinking"] = effective_thinking
-    trace.update(profile_skips=skipped, max_output_tokens=budget)
+    trace.update(profile_skips=skipped, max_output_tokens=per_call_cap)
     text_only_request = bool(hooks.text_only_pattern.search(question))
     clarification_active, _is_grill_active, allow_native_tools = hooks.resolve_turn_tool_gating_fn(turn, question)
     fit_meta = new_fit_meta()
 
     def fit(
         candidate: Any, system: str, remaining_budget: int, *,
-        use_tools: bool = allow_native_tools, shrink_ratio: float | None = None,
-        target_prompt_limit: int | None = None,
+        use_tools: bool = allow_native_tools, shrink_ratio: float | None = None, target_prompt_limit: int | None = None,
     ):
         return fit_candidate_with_tools(
             candidate, system, remaining_budget, turn=turn, request_data=request_data,
@@ -146,9 +153,15 @@ async def run_turn(
             fit_messages_fn=hooks.fit_messages_fn, messages_tokens_fn=hooks.messages_tokens_fn,
         )
 
+    def _candidate_cap(candidate: Any) -> int:
+        cand_cfg = getattr(candidate, "config", None)
+        if isinstance(cand_cfg, dict) and cand_cfg.get("thinking") == "enabled" and not has_explicit_numeric_cap and per_call_cap < 6144:
+            return min(6144, int(settings.study_output_budget))
+        return per_call_cap
+
     options = []
     for candidate in profiles:
-        cand_msgs, cand_allow, active_tools = fit(candidate, instruction, budget)
+        cand_msgs, cand_allow, active_tools = fit(candidate, instruction, _candidate_cap(candidate))
         if cand_allow >= 128:
             options.append((candidate, cand_msgs, cand_allow, active_tools))
         else:
@@ -158,11 +171,9 @@ async def run_turn(
         if profiles:
             await fail("budget", localized_message("study.error.budget"))
             stop_reason = TurnStopReason.BUDGET_EXHAUSTED
-        elif "capability" in skipped.values():
-            await fail("capability", localized_message("study.error.capability"))
-            stop_reason = TurnStopReason.UPSTREAM_ERROR
         else:
-            await fail("unavailable", localized_message("study.error.unavailable"))
+            err_k = "capability" if "capability" in skipped.values() else "unavailable"
+            await fail(err_k, localized_message(f"study.error.{err_k}"))
             stop_reason = TurnStopReason.UPSTREAM_ERROR
         trace["stop_reason"] = stop_reason.value
         return stop_reason
@@ -206,15 +217,28 @@ async def run_turn(
             return False
 
     stream_accepts_timeline = _supports_kw(stream_attempt_fn, "timeline")
+    stream_accepts_fuse = _supports_kw(stream_attempt_fn, "fuse")
     react_accepts_timeline = _supports_kw(react_turn_fn, "timeline")
+    react_accepts_fuse = _supports_kw(react_turn_fn, "fuse")
+    react_accepts_cap = _supports_kw(react_turn_fn, "per_call_output_cap")
 
     try:
         for index in range(max_calls):
-            if deadline - time.monotonic() <= 0:
+            if fuse.remaining_wall_seconds() <= 0:
                 raise TimeoutError
             timeline = ProcessTimelineCollector()
-            stream_tl_kw = {"timeline": timeline, "timeline_round": 0} if stream_accepts_timeline else {}
-            react_tl_kw = {"timeline": timeline} if react_accepts_timeline else {}
+            stream_extra_kw: dict[str, Any] = {}
+            if stream_accepts_timeline:
+                stream_extra_kw.update(timeline=timeline, timeline_round=0)
+            if stream_accepts_fuse:
+                stream_extra_kw["fuse"] = fuse
+            react_extra_kw: dict[str, Any] = {}
+            if react_accepts_timeline:
+                react_extra_kw["timeline"] = timeline
+            if react_accepts_fuse:
+                react_extra_kw["fuse"] = fuse
+            if react_accepts_cap:
+                react_extra_kw["per_call_output_cap"] = _candidate_cap(selected)
             cfg = selected.config
             model = str(cfg["model"])[:200]
             missing = sorted(intent.specialties - selected.capabilities)
@@ -229,17 +253,17 @@ async def run_turn(
                 trace["reason"] += "；配置中缺少本轮偏好的专长，使用可用档位尝试"
             trace["calls"].append(call)
             await save("generating", model=model, content="")
-            remaining = hooks.attempt_deadline_fn(deadline - time.monotonic(), max_calls, settings)
+            remaining = hooks.attempt_deadline_fn(fuse.remaining_wall_seconds(), max_calls, settings)
             if remaining <= 0:
                 raise TimeoutError
-            first_content_timeout = min(float(settings.study_first_content_timeout_seconds), remaining)
+            first_content_timeout = fuse.effective_stream_idle_timeout()
             call_tools = selected_tools if tools_enabled_for_call else None
             result, fragments = await stream_attempt_fn(
                 adapter, cfg, model, messages, allowance, call, remaining, first_content_timeout,
                 turn=turn, artifact=artifact, message_id=message_id, attempt=attempt, trace=trace, save=save,
                 ports=ports, tools=call_tools, tool_choice="auto" if call_tools else None,
                 outer_deadline=deadline, live_push_interval_seconds=hooks.live_push_interval_seconds,
-                **stream_tl_kw,
+                **stream_extra_kw,
             )
             record_call_telemetry(trace, call, result)
 
@@ -253,8 +277,8 @@ async def run_turn(
                 tools_fallback_used, tools_enabled_for_call, selected_tools = True, False, None
                 trace["visual_tools_fallback"] = "provider_rejected_tools"
                 trace["stop_reason"] = TurnStopReason.TOOL_SCHEMA_FALLBACK.value
-                fb_messages, fb_allowance, _ = fit(selected, instruction, budget, use_tools=False)
-                remaining_fb = hooks.attempt_deadline_fn(deadline - time.monotonic(), max_calls, settings)
+                fb_messages, fb_allowance, _ = fit(selected, instruction, _candidate_cap(selected), use_tools=False)
+                remaining_fb = hooks.attempt_deadline_fn(fuse.remaining_wall_seconds(), max_calls, settings)
                 if fb_allowance >= 128 and remaining_fb > 2.0:
                     messages, allowance, call_tools = fb_messages, fb_allowance, None
                     call = _build_call_entry(
@@ -264,10 +288,10 @@ async def run_turn(
                     trace["calls"].append(call)
                     result, fragments = await stream_attempt_fn(
                         adapter, cfg, model, messages, allowance, call, remaining_fb,
-                        min(float(settings.study_first_content_timeout_seconds), remaining_fb),
+                        fuse.effective_stream_idle_timeout(),
                         turn=turn, artifact=artifact, message_id=message_id, attempt=attempt, trace=trace, save=save,
                         ports=ports, outer_deadline=deadline, live_push_interval_seconds=hooks.live_push_interval_seconds,
-                        **stream_tl_kw,
+                        **stream_extra_kw,
                     )
                     record_call_telemetry(trace, call, result)
 
@@ -278,10 +302,10 @@ async def run_turn(
                     messages, tools=call_tools, provider=cfg.get("provider"), model=cfg.get("model"),
                 )
                 shrunk_msgs, shrunk_allow, shrunk_tools = fit(
-                    selected, instruction, budget, use_tools=tools_enabled_for_call,
+                    selected, instruction, _candidate_cap(selected), use_tools=tools_enabled_for_call,
                     shrink_ratio=0.55, target_prompt_limit=max(192, int(before_tokens * 0.55)),
                 )
-                remaining_shrink = hooks.attempt_deadline_fn(deadline - time.monotonic(), max_calls, settings)
+                remaining_shrink = hooks.attempt_deadline_fn(fuse.remaining_wall_seconds(), max_calls, settings)
                 if shrunk_allow >= 128 and remaining_shrink > 2.0:
                     call["error"] = (result.error or {}).get("kind", "http")
                     if "status" in (result.error or {}):
@@ -303,11 +327,11 @@ async def run_turn(
                     trace["calls"].append(call)
                     result, fragments = await stream_attempt_fn(
                         adapter, cfg, model, messages, allowance, call, remaining_shrink,
-                        min(float(settings.study_first_content_timeout_seconds), remaining_shrink),
+                        fuse.effective_stream_idle_timeout(),
                         turn=turn, artifact=artifact, message_id=message_id, attempt=attempt, trace=trace, save=save,
                         ports=ports, tools=call_tools, tool_choice="auto" if call_tools else None,
                         outer_deadline=deadline, live_push_interval_seconds=hooks.live_push_interval_seconds,
-                        **stream_tl_kw,
+                        **stream_extra_kw,
                     )
                     record_call_telemetry(trace, call, result)
 
@@ -315,8 +339,6 @@ async def run_turn(
                 turn, messages=messages, tools=call_tools, result=result, model=model, provider=cfg.get("provider"),
             )
             meta = result.meta or {}
-            used = (result.usage or {}).get("completion_tokens")
-            budget -= used if type(used) is int and used >= 0 else allowance
             has_tool_calls = bool(result.tool_calls)
             clean_initial_content, initial_dsml_stripped = strip_dsml_markup(result.content or "")
             react_outcome = None
@@ -326,7 +348,7 @@ async def run_turn(
                 pre_merge_sources = list(sources)
                 source_index_map: dict[int, int] | None = None
                 if has_tool_calls:
-                    budget_ref = [budget]
+                    budget_ref = [_candidate_cap(selected)]
                     react_outcome, tool_blocks, proposal_blocks, tool_warnings, raw_text = await react_turn_fn(
                         turn=turn, result=result, messages=messages, call_tools=call_tools, sources=sources,
                         text_only_request=text_only_request, message_id=message_id, attempt=attempt, index=index,
@@ -335,9 +357,8 @@ async def run_turn(
                         budget_ref=budget_ref, ports=ports, trajectory_capture=trajectory_capture,
                         messages_tokens_fn=hooks.messages_tokens_fn,
                         live_push_interval_seconds=hooks.live_push_interval_seconds,
-                        **react_tl_kw,
+                        **react_extra_kw,
                     )
-                    budget = budget_ref[0]
                     react_ev = getattr(react_outcome, "evidence_sources", None) if react_outcome is not None else None
                     if react_ev:
                         from app.ai.harness.loop.evidence_sync import (
@@ -382,7 +403,7 @@ async def run_turn(
                     validate_retake_card_fn=hooks.validate_retake_card_fn,
                     sanitize_block_provenance_fn=hooks.sanitize_block_provenance_fn,
                 )
-                can_retry = index == 0 and max_calls == 2 and budget >= 256 and deadline - time.monotonic() >= 5
+                can_retry = index == 0 and max_calls == 2 and per_call_cap >= 256 and fuse.remaining_wall_seconds() >= 5
                 react_failed = (
                     react_outcome is not None and react_outcome.tool_calls_executed > 0
                     and react_outcome.stop_reason in ("llm_error", "wall_time_exhausted") and not raw_text.strip()
@@ -413,7 +434,7 @@ async def run_turn(
                         if can_retry:
                             repair = generation_message("study_chat.artifact_repair", language)
                             repair_instruction = f"{turn['instruction']}\n{repair}\n\n{output_language}"
-                            next_msgs, next_allow, next_tools = fit(selected, repair_instruction, budget, use_tools=tools_enabled_for_call)
+                            next_msgs, next_allow, next_tools = fit(selected, repair_instruction, _candidate_cap(selected), use_tools=tools_enabled_for_call)
                             if next_allow >= 256:
                                 call["saved_output"] = repair_draft[:16000]
                                 instruction, messages, allowance, selected_tools = repair_instruction, next_msgs, next_allow, next_tools
@@ -468,7 +489,7 @@ async def run_turn(
                         )
                     return stop_reason
 
-            can_retry = index == 0 and max_calls == 2 and budget >= 256 and deadline - time.monotonic() >= 5
+            can_retry = index == 0 and max_calls == 2 and per_call_cap >= 256 and fuse.remaining_wall_seconds() >= 5
             error = result.error if isinstance(result.error, dict) and result.error else {"kind": "invalid_response"}
             err_kind = str(error.get("kind") or "invalid_response")
             err_status = error.get("status")
@@ -483,7 +504,7 @@ async def run_turn(
             if streamed_answer:
                 call["fallback_blocked"] = "answer_started"
             elif can_retry and alternate and hooks.transient_failure_fn(error, meta.get("stream_error")):
-                next_msgs, next_allow, next_tools = fit(alternate, instruction, budget, use_tools=tools_enabled_for_call)
+                next_msgs, next_allow, next_tools = fit(alternate, instruction, _candidate_cap(alternate), use_tools=tools_enabled_for_call)
                 if next_allow >= 256:
                     selected, messages, allowance, selected_tools = alternate, next_msgs, next_allow, next_tools
                     tools_enabled_for_call = selected_tools is not None

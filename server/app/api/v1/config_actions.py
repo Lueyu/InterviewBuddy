@@ -44,7 +44,7 @@ class LlmRuntimeUpdateBody(BaseModel):
 
     thinking_mode: Literal["auto", "enabled", "disabled"] | None = None
     output_budget_preset: Literal["concise", "standard", "detailed"] | None = None
-    max_output_tokens: int | None = Field(default=None, ge=512, le=16000)
+    max_output_tokens: int | None = Field(default=None, ge=512, le=32000)
 
 
 class WorkspaceGithubPatBody(BaseModel):

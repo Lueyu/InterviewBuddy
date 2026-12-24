@@ -222,13 +222,13 @@ def resolve_react_budget(
         p = exp.override_payload
         updates: dict[str, Any] = {}
         if isinstance(p.get("max_rounds"), int):
-            updates["max_rounds"] = max(1, min(16, p["max_rounds"]))
+            updates["max_rounds"] = max(1, min(30, p["max_rounds"]))
         if isinstance(p.get("max_tool_calls"), int):
-            updates["max_tool_calls"] = max(1, min(40, p["max_tool_calls"]))
+            updates["max_tool_calls"] = max(1, min(64, p["max_tool_calls"]))
         if isinstance(p.get("max_total_tokens"), int):
-            updates["max_total_tokens"] = max(4000, min(128000, p["max_total_tokens"]))
+            updates["max_total_tokens"] = max(4000, min(256000, p["max_total_tokens"]))
         if isinstance(p.get("per_tool_timeout_seconds"), (int, float)):
-            updates["per_tool_timeout_seconds"] = max(2.0, min(45.0, float(p["per_tool_timeout_seconds"])))
+            updates["per_tool_timeout_seconds"] = max(2.0, min(60.0, float(p["per_tool_timeout_seconds"])))
         if updates:
             return replace(base_budget, **updates), attr
     except Exception:

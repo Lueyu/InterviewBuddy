@@ -1,5 +1,4 @@
 """Message send, interrupt, retry, SSE stream, and feedback routes for study chat."""
-import asyncio
 import time
 from datetime import datetime, timezone
 from typing import Annotated
@@ -13,7 +12,6 @@ from app.api.deps import get_workspace_principal
 from app.api.v1.study_chat_helpers import (
     _guard_voice_session,
     _parent_attr,
-    _resolve_mock_signal_llm,
     check_exam,
     check_project,
     library_retrieval_trace,
@@ -54,12 +52,7 @@ async def send(
     principal: AuthenticatedPrincipal | None = Depends(get_workspace_principal),
 ):
     principal = principal if isinstance(principal, AuthenticatedPrincipal) else getattr(ws, "_auth_principal", None)
-    from app.api.v1.study_chat_accept import (
-        accept_turn_short_tx,
-        fail_turn_on_prep_error_tx,
-        finalize_turn_materials_tx,
-        prepare_turn_materials,
-    )
+    from app.api.v1.study_chat_accept import accept_turn_short_tx, complete_inventory_turn_tx
     from app.platform.security.chat_secret_guard import scrub_chat_secrets
 
     if body.authorized_folder is not None:
@@ -74,14 +67,16 @@ async def send(
     submitted_at = time.monotonic()
 
     ticket_fn = _parent_attr("ticket", ticket)
+    gen_reply_fn = _parent_attr("generate_reply", generate_reply)
 
-    # Phase 1: Short transaction — validate, dedupe by (workspace_id, session_id, request_id),
-    # admit capacity, insert ticket, and COMMIT to release all workspace/session row locks.
-    replayed_ticket, plan = await accept_turn_short_tx(
+    # Single short transaction: validate, dedupe, admit capacity, persist `(user, reply)`,
+    # schedule background generation (with lease heartbeat + TurnFuse), and return 202 immediately.
+    accepted_ticket, inv_plan = await accept_turn_short_tx(
         session,
         ws,
         session_id,
         body,
+        tasks,
         submitted_at=submitted_at,
         accept_language=accept_language,
         principal=principal,
@@ -92,36 +87,21 @@ async def send(
         check_project_fn=_parent_attr("check_project", check_project),
         check_exam_fn=_parent_attr("check_exam", check_exam),
         mark_help_fn=_parent_attr("mark_help", mark_help),
+        generate_reply_fn=gen_reply_fn,
         ticket_fn=ticket_fn,
     )
-    if replayed_ticket is not None:
-        return replayed_ticket
-    assert plan is not None
-
-    # Phase 2 & 3: Slow material retrieval outside DB locks + guarded writeback.
-    # Shield cleanup on CancelledError so interrupted turns never strand in `generating`.
-    try:
-        materials = await prepare_turn_materials(
-            session,
-            plan,
-            library_sources_fn=_parent_attr("library_sources", library_sources),
-            library_retrieval_trace_fn=_parent_attr("library_retrieval_trace", library_retrieval_trace),
-            resolve_mock_signal_llm_fn=_parent_attr("_resolve_mock_signal_llm", _resolve_mock_signal_llm),
-        )
-        return await finalize_turn_materials_tx(
-            session,
-            plan,
-            materials,
-            tasks,
-            generate_reply_fn=_parent_attr("generate_reply", generate_reply),
-            ticket_fn=ticket_fn,
-        )
-    except asyncio.CancelledError as exc:
-        await asyncio.shield(fail_turn_on_prep_error_tx(session, plan, exc))
-        raise
-    except Exception as exc:
-        await fail_turn_on_prep_error_tx(session, plan, exc)
-        raise
+    if accepted_ticket is not None:
+        return accepted_ticket
+    assert inv_plan is not None
+    return await complete_inventory_turn_tx(
+        session,
+        inv_plan,
+        tasks,
+        library_sources_fn=_parent_attr("library_sources", library_sources),
+        library_retrieval_trace_fn=_parent_attr("library_retrieval_trace", library_retrieval_trace),
+        generate_reply_fn=gen_reply_fn,
+        ticket_fn=ticket_fn,
+    )
 
 
 @router.post("/{session_id}/messages/{message_id}/interrupt")

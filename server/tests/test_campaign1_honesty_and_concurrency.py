@@ -912,60 +912,45 @@ async def test_t3_04_t3_10_t3_12_assessment_atomicity_double_retry_and_cancel_tr
 async def test_t3_05_t1_09_study_chat_cancel_lease_and_bounded_import(db_session, test_workspace, monkeypatch) -> None:
     from fastapi import BackgroundTasks
     from app.api.v1 import study_chat as study_chat_api
-    from app.api.v1 import study_chat_accept as accept_mod
 
     sess = StudySession(workspace_id=test_workspace.id, title="T3-05", context={})
     db_session.add(sess)
-    await db_session.flush()
-    user_m = StudyMessage(session_id=sess.id, role="user", action="explain", content="hi", request_id="req_t305_1", status="completed")
-    reply_m = StudyMessage(
-        session_id=sess.id, role="assistant", action="explain", content="", request_id="req_t305_1",
-        status="generating", attempt=1, expires_at=datetime.now(timezone.utc) - timedelta(seconds=10),
-        coach={"accept_version": 1, "cancelled": False, "trace": {"stage": "preparing"}},
-    )
-    db_session.add_all([user_m, reply_m])
     await db_session.commit()
 
-    # T3-05b: Expired lease in Phase 3 marks reply failed instead of returning unscheduled generating ticket
-    plan = accept_mod.AcceptedTurnPlan(
-        ws_id=test_workspace.id, ws_is_eval=False, session_id=sess.id, user_id=user_m.id, reply_id=reply_m.id,
-        attempt=1, accept_version=1, request_id="req_t305_1", content="hi", action="explain",
-        agent_role=None, agent_question_id=None, purpose=None, submitted_at=0.0, corr_id=None, trace_hdr=None,
-        accept_language=None, language="zh-CN", is_owner_caller=True, is_inventory_candidate=False,
-        admission=None, base_sources=(), session_skill_ids=(), session_topic_empty=False,
-        active_wf=None, workflow_binding=None, prior_cs=None, prior_texts=(), stage_question="",
-    )
-    mats = accept_mod.PreparedTurnMaterials(sources=[], skills=[], library={"sources": []}, library_trace={}, enriched_workflow_binding=None)
+    # T3-05a: Regular chat send schedules generate_reply in a single short tx (zero preparing/Phase-3 lease gap)
     bg = BackgroundTasks()
-    tkt = await accept_mod.finalize_turn_materials_tx(
-        db_session, plan, mats, bg, generate_reply_fn=lambda *_a, **_kw: asyncio.sleep(0),
-        ticket_fn=lambda uid, r: {"user_id": uid, "reply_id": r.id, "status": r.status},
+    tkt = await study_chat_api.send(
+        sess.id,
+        study_chat_api.NewMessage(content="hello from single short tx", request_id="req_t305_1"),
+        bg,
+        db_session,
+        test_workspace,
+        None,
+        None,
     )
-    assert tkt["status"] == "failed", f"Expired Phase 3 returned {tkt['status']} instead of failed!"
-
-    # T3-05a: CancelledError during Phase 2 runs shielded cleanup -> status="failed"
-    reply_m2 = StudyMessage(
-        session_id=sess.id, role="assistant", action="explain", content="", request_id="req_t305_2",
-        status="generating", attempt=1, expires_at=datetime.now(timezone.utc) + timedelta(seconds=60),
-        coach={"accept_version": 1, "cancelled": False, "trace": {"stage": "preparing"}},
-    )
-    db_session.add(reply_m2)
+    assert tkt["status"] == "generating"
+    assert len(bg.tasks) == 1
+    reply_m = await db_session.get(StudyMessage, tkt["assistant_message_id"])
+    assert reply_m is not None
+    assert (reply_m.coach or {}).get("trace", {}).get("stage") == "queued"
+    reply_m.status = "completed"
+    reply_m.expires_at = None
     await db_session.commit()
-    plan2 = accept_mod.AcceptedTurnPlan(**{**plan.__dict__, "reply_id": reply_m2.id, "request_id": "req_t305_2"})
 
-    async def _fake_accept(*_a, **_kw):
-        return None, plan2
-
-    async def _cancel_prep(*_a, **_kw):
+    # T3-05b: CancelledError during inventory fast-path runs shielded cleanup -> status="failed" (never wedged)
+    async def _cancel_inventory(*_a, **_kw):
         raise asyncio.CancelledError()
 
-    monkeypatch.setattr(accept_mod, "accept_turn_short_tx", _fake_accept)
-    monkeypatch.setattr(accept_mod, "prepare_turn_materials", _cancel_prep)
+    monkeypatch.setattr(study_chat_api, "library_sources", _cancel_inventory)
 
     with pytest.raises(asyncio.CancelledError):
         await study_chat_api.send(
             sess.id,
-            study_chat_api.NewMessage(content="hello", request_id="req_t305_2"),
+            study_chat_api.NewMessage(
+                content="题库里有哪些关于取消测试的题",
+                agent_role="collect",
+                request_id="req_t305_2",
+            ),
             BackgroundTasks(),
             db_session,
             test_workspace,
@@ -974,8 +959,11 @@ async def test_t3_05_t1_09_study_chat_cancel_lease_and_bounded_import(db_session
         )
     factory = async_sessionmaker(db_session.bind, expire_on_commit=False, autoflush=False)
     async with factory() as verify_s:
-        refreshed = await verify_s.get(StudyMessage, reply_m2.id)
-        assert refreshed is not None and refreshed.status == "failed"
+        latest = await verify_s.scalar(
+            select(StudyMessage)
+            .where(StudyMessage.session_id == sess.id, StudyMessage.request_id == "req_t305_2", StudyMessage.role == "assistant")
+        )
+        assert latest is not None and latest.status == "failed" and latest.expires_at is None
 
     # T1-09: import_materials checks ownership BEFORE reading files and enforces bounded read(limit+1)
     read_calls: list[int] = []

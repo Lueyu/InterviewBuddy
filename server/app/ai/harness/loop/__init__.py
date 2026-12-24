@@ -21,7 +21,6 @@ from app.ai.harness.loop.react_executor import execute_react_turn
 from app.ai.harness.loop.stream_runner import (
     record_call_telemetry,
     run_stream_attempt,
-    salvage_truncated_stream_result,
 )
 from app.ai.harness.loop.termination import (
     TurnStopReason,
@@ -34,16 +33,30 @@ from app.ai.harness.loop.trajectory import (
     persist_study_chat_trajectory_safe,
     record_study_step0,
 )
+from app.ai.harness.loop.turn_fuse import (
+    DEFAULT_OUTER_MAX_ROUNDS,
+    DEFAULT_OUTER_MAX_TOOL_CALLS,
+    DEFAULT_OUTER_MAX_TOTAL_TOKENS,
+    DEFAULT_STREAM_IDLE_TIMEOUT_SECONDS,
+    DEFAULT_SUBAGENT_RESERVE_RATIO,
+    TurnFuse,
+)
 from app.ai.harness.loop.turn_runner import TurnDomainHooks, run_turn
 
 __all__ = [
     "BoundedReActBudget",
     "BoundedReActOutcome",
+    "DEFAULT_OUTER_MAX_ROUNDS",
+    "DEFAULT_OUTER_MAX_TOOL_CALLS",
+    "DEFAULT_OUTER_MAX_TOTAL_TOKENS",
     "DEFAULT_REACT_BUDGET",
+    "DEFAULT_STREAM_IDLE_TIMEOUT_SECONDS",
+    "DEFAULT_SUBAGENT_RESERVE_RATIO",
     "LLMCaller",
     "PER_TOOL_OUTPUT_BUDGET",
     "ReActStepRecord",
     "TurnDomainHooks",
+    "TurnFuse",
     "TurnStopReason",
     "classify_attempt_outcome",
     "execute_react_turn",
@@ -60,7 +73,6 @@ __all__ = [
     "run_bounded_react_loop",
     "run_stream_attempt",
     "run_turn",
-    "salvage_truncated_stream_result",
     "should_fallback_without_tools",
     "should_retry_with_compaction",
     "update_evidence_telemetry",

@@ -20,15 +20,16 @@ class SubagentBudgetError(Exception):
 class TreeBudget:
     """Hierarchical resource budget shared across parent ReAct loop and read-only subagent."""
 
-    max_tokens: int = 64_000
+    max_tokens: int = 256_000
     used_tokens: int = 0
-    max_rounds: int = 10
+    max_rounds: int = 30
     used_rounds: int = 0
-    max_tool_calls: int = 24
+    max_tool_calls: int = 64
     used_tool_calls: int = 0
     wall_deadline: float | None = None
     depth: int = 0
     max_depth: int = 1
+    parent_reserve_ratio: float = 0.25
 
     @property
     def remaining_tokens(self) -> int:
@@ -52,45 +53,51 @@ class TreeBudget:
 def allocate_child_budget(
     parent: TreeBudget,
     *,
-    cap_tokens: int = 24_000,
-    cap_rounds: int = 6,
-    cap_tool_calls: int = 12,
+    cap_tokens: int = 48_000,
+    cap_rounds: int = 12,
+    cap_tool_calls: int = 24,
     cap_wall_seconds: float = 90.0,
 ) -> TreeBudget:
-    """Allocate a strictly bounded child TreeBudget from `parent`."""
+    """Allocate a bounded child TreeBudget while reserving 25% of parent budget for synthesis."""
     if parent.depth >= parent.max_depth:
         raise SubagentBudgetError(
             "subagent_max_depth_exceeded",
             f"Cannot spawn subagent at depth {parent.depth} (max_depth={parent.max_depth}).",
         )
-    if parent.remaining_tokens < 512 or parent.remaining_tool_calls < 1 or parent.remaining_rounds < 1:
+    reserve = min(0.5, max(0.0, float(getattr(parent, "parent_reserve_ratio", 0.25))))
+    usable_tokens = int(parent.remaining_tokens * (1.0 - reserve))
+    usable_rounds = max(1, int(parent.remaining_rounds * (1.0 - reserve))) if parent.remaining_rounds >= 2 else parent.remaining_rounds
+    usable_calls = max(1, int(parent.remaining_tool_calls * (1.0 - reserve))) if parent.remaining_tool_calls >= 2 else parent.remaining_tool_calls
+    if usable_tokens < 512 or usable_calls < 1 or usable_rounds < 1:
         raise SubagentBudgetError(
             "parent_budget_exhausted",
-            "Parent TreeBudget has insufficient remaining tokens, rounds, or tool calls.",
+            "Parent TreeBudget has insufficient remaining tokens, rounds, or tool calls after synthesis reserve.",
         )
 
     now = time.monotonic()
     if parent.wall_deadline is not None:
         rem_wall = parent.wall_deadline - now
-        if rem_wall < 2.0:
+        usable_wall = rem_wall * (1.0 - reserve)
+        if usable_wall < 2.0:
             raise SubagentBudgetError(
                 "parent_budget_exhausted",
-                "Parent wall-clock budget has less than 2.0s remaining.",
+                "Parent wall-clock budget has less than 2.0s usable after synthesis reserve.",
             )
-        child_deadline = min(parent.wall_deadline, now + max(1.0, float(cap_wall_seconds)))
+        child_deadline = now + min(usable_wall, max(1.0, float(cap_wall_seconds)))
     else:
         child_deadline = now + max(1.0, float(cap_wall_seconds))
 
     return TreeBudget(
-        max_tokens=min(parent.remaining_tokens, max(512, int(cap_tokens))),
+        max_tokens=min(usable_tokens, max(512, int(cap_tokens))),
         used_tokens=0,
-        max_rounds=min(parent.remaining_rounds, max(1, int(cap_rounds))),
+        max_rounds=min(usable_rounds, max(1, int(cap_rounds))),
         used_rounds=0,
-        max_tool_calls=min(parent.remaining_tool_calls, max(1, int(cap_tool_calls))),
+        max_tool_calls=min(usable_calls, max(1, int(cap_tool_calls))),
         used_tool_calls=0,
         wall_deadline=child_deadline,
         depth=parent.depth + 1,
         max_depth=parent.max_depth,
+        parent_reserve_ratio=reserve,
     )
 
 

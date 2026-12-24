@@ -353,14 +353,16 @@ CONFIG_CONTROL_PLUGIN = CapabilityPlugin(
             scope="workspace",
             value_model=Literal["concise", "standard", "detailed"],
             description=(
-                "输出篇幅：回答短一点用 concise，标准用 standard，回答详细一点用 detailed。选择后替换自定义上限。"
-                "读取时 null 表示沿用服务默认值，custom 表示自定义。精确上限请读写 llm_runtime.max_output_tokens。"
+                "工作区输出篇幅档位 / Token上限档位（output budget：concise=4096 / standard=8192 / detailed=16384）。"
+                "仅当用户明确要求修改工作区输出 Token 上限配置时使用；日常口语要求「说简单点/通俗点/详细点」"
+                "应直接体现在回答风格中，切勿调用此项。读取时 null 表示沿用服务默认值，custom 表示自定义。"
+                "精确上限请读写 llm_runtime.max_output_tokens。"
             ),
             risk="T1",
             getter=get_output_budget_preset,
             setter=set_output_budget_preset,
             ui_navigate="/settings?tab=models",
-            synonyms=("回答短一点", "回答详细一点", "回答长度", "输出篇幅", "简洁模式", "详细模式", "output budget"),
+            synonyms=("输出篇幅档位", "Token上限档位", "output budget"),
         ),
         SettingSpec(
             path="llm_runtime.thinking_mode",

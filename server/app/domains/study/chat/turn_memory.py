@@ -287,3 +287,119 @@ async def _fetch_turn_memory(session, turn, *, use_parallel: bool) -> dict:
             except Exception:
                 await sub.rollback()
         return layered
+
+
+async def resolve_mock_signal_llm(ws_id: int, *, is_owner: bool = True) -> tuple[object | None, dict | None]:
+    """Fetch fast LLM config for mock semantic signal extraction, returning (None, None) when unconfigured."""
+    try:
+        from app.ai.llm.adapter import AgentAdapter, get_workspace_llm_config
+
+        cfg = await get_workspace_llm_config(ws_id, is_owner=is_owner)
+        if not (isinstance(cfg, dict) and cfg.get("api_key") and cfg.get("base_url") and cfg.get("model")):
+            return None, None
+        return AgentAdapter(), dict(cfg)
+    except Exception:
+        return None, None
+
+
+async def _enrich_pending_mock_answer(turn: dict) -> None:
+    """Enrich mock_answer semantic signals inside the background worker (under lease heartbeat + TurnFuse)."""
+    coach = turn.get("coach")
+    if not isinstance(coach, dict):
+        return
+    prep = coach.get("_pending_mock_prep")
+    wf_binding = coach.get("workflow")
+    if not isinstance(prep, dict) or not isinstance(wf_binding, dict):
+        return
+    if wf_binding.get("purpose") != "mock_answer":
+        return
+
+    from app.ai.harness.workflow import evaluate_mock_turn_signals, extract_mock_semantic_signals
+    from app.models.study_chat import StudyMessage
+
+    row = turn["row"]
+    step_idx = int(prep.get("step_idx", 0))
+    step_label = str(prep.get("step_label") or "")
+    resolver = getattr(_pkg(), "resolve_mock_signal_llm", resolve_mock_signal_llm)
+    sig_adapter, sig_cfg = await resolver(row.workspace_id, is_owner=bool(prep.get("is_owner_caller", True)))
+    sem_signals, sig_source = await extract_mock_semantic_signals(
+        turn["question"],
+        step_index=step_idx,
+        step_name=step_label,
+        question_context=str(prep.get("stage_question") or ""),
+        prior_stage_answers=list(prep.get("prior_texts") or ()),
+        adapter=sig_adapter,  # type: ignore[arg-type]
+        llm_config=sig_cfg,
+        billing_scope=BillingScope(row.workspace_id, f"study_chat:{row.id}:mock_signals"),
+    )
+    prior_cs = prep.get("prior_cs") if isinstance(prep.get("prior_cs"), dict) else {}
+    ev = evaluate_mock_turn_signals(
+        turn["question"],
+        step_index=step_idx,
+        step_name=step_label,
+        completed_steps_count=int(prep.get("completed_steps_count", 0)),
+        followup_count=int(prior_cs.get("followup_count", 0)) if prior_cs.get("step") == step_idx else 0,
+        hints_given=int(prior_cs.get("hints_given", 0)) if prior_cs.get("step") == step_idx else 0,
+        clarify_count=int(prior_cs.get("clarify_count", 0)) if prior_cs.get("step") == step_idx else 0,
+        prior_stage_answers=list(prep.get("prior_texts") or ()),
+        semantic_signals=sem_signals,
+        signal_source=sig_source,
+    )
+    next_cs = {
+        "mode": "mock_adaptive",
+        "step": step_idx,
+        "transition": ev.transition,
+        "badge_code": ev.badge_code,
+        "signal_source": ev.signal_source,
+        "title_zh": ev.title_zh,
+        "title_en": ev.title_en,
+        "reason_zh": ev.reason_zh,
+        "reason_en": ev.reason_en,
+        "coach_title_zh": ev.coach_title_zh,
+        "coach_title_en": ev.coach_title_en,
+        "coach_reason_zh": ev.coach_reason_zh,
+        "coach_reason_en": ev.coach_reason_en,
+        "followup_count": ev.followup_count,
+        "hints_given": ev.hints_given,
+        "clarify_count": ev.clarify_count,
+        "allow_same_stage_reanswer": ev.allow_same_stage_reanswer,
+        "can_converge": ev.transition == "CONVERGE_TO_REPORT",
+        "signals": ev.signals,
+        "prompt_directive": ev.prompt_directive,
+    }
+    enriched_wf = {**wf_binding, "conditional_state": next_cs}
+    # Only pop _pending_mock_prep after extraction succeeds so retries after failure/cancel preserve it.
+    parent_uid = coach.get("parent_message_id")
+    reply_id = turn.get("message_id")
+    attempt = turn.get("attempt")
+    if isinstance(parent_uid, int) and isinstance(reply_id, int):
+        async with _pkg().SessionLocal() as wf_sess:
+            reply_row = await wf_sess.scalar(
+                select(StudyMessage)
+                .where(
+                    StudyMessage.id == reply_id,
+                    StudyMessage.session_id == row.id,
+                    StudyMessage.role == "assistant",
+                )
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+            if (
+                reply_row is None
+                or reply_row.attempt != attempt
+                or reply_row.status != "generating"
+                or bool((reply_row.coach or {}).get("cancelled"))
+            ):
+                await wf_sess.rollback()
+                raise InterruptedError
+            user_row = await wf_sess.scalar(
+                select(StudyMessage)
+                .where(StudyMessage.id == parent_uid, StudyMessage.session_id == row.id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+            if user_row is not None:
+                user_row.coach = {**(user_row.coach or {}), "workflow": enriched_wf}
+            await wf_sess.commit()
+    coach.pop("_pending_mock_prep", None)
+    coach["workflow"] = enriched_wf
