@@ -24,6 +24,17 @@
 | `23:125` | `W3-03` Dark Contrast Borders | 1440px · Pine-Soot Dark | Global inputs & controls | `--cp-border-control`: Light `#8B816F` (>= 3.47:1), Dark `#7A7265` (>= 3.50:1) |
 | `24:2` | `W3-04` Mobile 390px Shell & Focus Trap | 390px · Light & Dark | `/chat`, `/exam`, `/twin`, `/library`, `/settings` | Permanent topbar Settings button + 4-item bottom bar (`伴学/测评/档案/资料`) + overlay focus trap |
 
+### 1.3 Library Mobile 390px Overhaul — Page `768:2`
+
+| Frame Node ID | Frame Name | Viewport / Theme | Canonical Route / Target | Verified Requirement |
+| --- | --- | --- | --- | --- |
+| `768:3` | `LM-01` Library Hub Home | 390px · Xuan-Paper Light | `/library` | De-boxed 4-pillar hub fits above the fold with zero nested box-in-box clutter |
+| `768:109` | `LM-02` Materials Reference Docs | 390px · Xuan-Paper Light | `/library/materials?tab=docs` | Editorial underline sub-tabs, 1-line collapsed RAG strip, 58px mobile upload bar, hairline doc list |
+| `768:200` | `LM-03` Questions & Wrong Book | 390px · Xuan-Paper Light | `/library/questions?tab=wrong` | Single-row horizontal filters, 44px tap-safe history/report links, zero duplicate primary CTAs |
+| `769:2` | `LM-04` Long-Term Memory | 390px · Xuan-Paper Light | `/library/memory` | Single-row horizontal filter chips, SVG pin icon (zero system emoji), hairline memory rows |
+| `769:100` | `LM-05` Commute Podcasts | 390px · Xuan-Paper Light | `/library/podcasts` | Full Xuan-Paper & Pine-Soot token alignment (zero legacy purple) + collapsed 1-line synthesizer bar |
+| `769:153` | `LM-06` Library Hub Home Dark | 390px · Pine-Soot Dark | `/library` | Full dark parity with zero `#FFF` leaks and crisp `--cp-border-control` borders |
+
 ## 2. Archived Historical Pages & Files (Do Not Use as Baseline)
 
 | Figma File Key | Scope / Page | Status | Notes |

@@ -654,14 +654,23 @@ export default function Questions({ initialTab = "bank" }: { initialTab?: Questi
                     {questionCaption(question.title)}
                   </>
                 }
-                subtitle={[
-                  practiceTopic(question),
-                  question.qtype ? formatLabel(canonicalFormat(question.qtype), copy) : "",
-                  bankSourcePresentation({ ...question, company: question.company ?? "" }).company,
-                  ...(question.tags ?? []).filter((tag) => !systemTag(question, tag)),
-                ]
-                  .filter(Boolean)
-                  .join(" · ")}
+                subtitle={(() => {
+                  const rawParts = [
+                    practiceTopic(question),
+                    question.qtype ? formatLabel(canonicalFormat(question.qtype), copy) : "",
+                    bankSourcePresentation({ ...question, company: question.company ?? "" }).company,
+                    ...(question.tags ?? []).filter((tag) => !systemTag(question, tag)),
+                  ].filter(Boolean);
+                  const seen = new Set<string>();
+                  const deduped: string[] = [];
+                  for (const part of rawParts) {
+                    const key = part.trim().toLowerCase();
+                    if (!key || seen.has(key)) continue;
+                    seen.add(key);
+                    deduped.push(part);
+                  }
+                  return (isMobile ? deduped.slice(0, 4) : deduped).join(" · ");
+                })()}
                 status={<span aria-label={`难度 ${question.difficulty} 级`}>L{question.difficulty}</span>}
               >
                 {controls(question)}

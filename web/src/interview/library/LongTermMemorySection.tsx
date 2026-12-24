@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
+import { Pin } from "lucide-react";
 import { ConfirmDialog } from "../kit/MotionFeedback";
 import { api } from "../../api/client";
 import { canInspectPromptDiagnostics, useWorkspaceSession } from "../../components/WorkspaceLogin";
@@ -486,7 +487,10 @@ export default function LongTermMemorySection({
                     checked={newTier === "core"}
                     onChange={(event) => setNewTier(event.target.checked ? "core" : "long_term")}
                   />
-                  <span>📌 设为核心置顶（在上下文预算内优先使用）</span>
+                  <span className="cp-ltm-pin-inline">
+                    <Pin size={12} aria-hidden="true" />
+                    <span>设为核心置顶（在上下文预算内优先使用）</span>
+                  </span>
                 </span>
               </label>
             </div>
@@ -538,7 +542,7 @@ export default function LongTermMemorySection({
             resource.data && !filteredItems.length
               ? query || category !== "all"
                 ? "当前筛选条件下暂无长期记忆。"
-                : "暂无长期记忆。点击右上角「+ 新增记忆」或在聊天中自然交流即可沉淀。"
+                : "暂无长期记忆。点击「+ 新增记忆」或在聊天中自然交流即可沉淀。"
               : undefined
           }
         />
@@ -557,7 +561,14 @@ export default function LongTermMemorySection({
                   <div className="cp-ltm-card-head">
                     <div className="cp-ltm-badges">
                       <span className={`cp-ltm-tier-badge${isCore ? " is-core" : ""}`}>
-                        {isCore ? "📌 核心置顶" : "长期记忆"}
+                        {isCore ? (
+                          <>
+                            <Pin size={11} aria-hidden="true" />
+                            <span>核心置顶</span>
+                          </>
+                        ) : (
+                          "长期记忆"
+                        )}
                       </span>
                       <span className="cp-ltm-type-badge">{mtypeLabel(item.mtype)}</span>
                       <span className="cp-ltm-source-badge">{sourceLabel(item.source)}</span>
