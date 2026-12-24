@@ -305,6 +305,7 @@ export function runWave5WorkspaceSuite({ test, assert }: TestHarness): void {
           assert.match(shellText, /备战档案/);
           assert.match(shellText, /题库与资料/);
           assert.match(shellText, /设置与设备/);
+          assert.doesNotMatch(shellText, /床头语音/);
           assert.match(shellText, /架构文档/);
           assert.match(shellText, /产品首页/);
 

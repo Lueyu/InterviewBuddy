@@ -271,7 +271,7 @@ test("M3 static CSS invariants: Voice specificity & keyboard, Exam flex cockpit 
   assert.match(editorialV5, /\.ib-v32-narrative-top[\s\S]{0,60}padding-right: 0/, "Removes stale 48px right padding on mobile narrative header");
   assert.match(editorialV5, /\.ib-v5-twin-hero-left\s*\{[\s\S]{0,120}clip-path: inset\(50%\)/, "Hides empty twin hero-left wrapper cleanly on mobile without flex gap");
   assert.match(editorialV5, /@container twin \(max-width: 40rem\)[\s\S]{0,240}grid-template-columns: minmax\(0, 1fr\) auto auto auto/, "Twin mobile domain row allocates 4th track for disclosure chevron");
-  assert.match(mobileNative, /\.cp-debrief-panel__meta-row[\s\S]{0,80}grid-template-columns: minmax\(0, 1fr\)/, "DebriefPanel 3-col meta row stacks on narrow mobile");
+  assert.doesNotMatch(mobileNative, /\.cp-debrief-panel/, "Retired DebriefPanel CSS is cleanly removed from mobile-native.css");
   assert.match(chatCss, /\.cp-model-vision-warn[\s\S]{0,120}position: fixed/, "Vision model warning escapes Composer overflow on mobile");
   assert.match(proseCss, /max-height: 90dvh/, "Figure lightbox uses 90dvh");
   assert.match(kitCss, /max-height: min\(82dvh, 680px\)/, "Error modal uses 82dvh");

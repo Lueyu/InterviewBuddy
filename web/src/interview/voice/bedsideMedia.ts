@@ -72,6 +72,7 @@ export interface VoiceCompanionFinishNoteResponse {
 
 export const voiceCompanionApi = {
   startOrResume(body: {
+    session_id?: number;
     project_id?: number;
     mode?: "auto" | "flash" | "strong";
     title?: string;

@@ -382,12 +382,8 @@ export const DOC_GUIDES: ReadonlyArray<DocGuide> = [
             zh: '反向访谈适合梳理未写进简历的项目。先说清目标、职责和约束，再根据追问补充真实细节。',
             en: 'An intake interview can help you describe work missing from your CV. Begin with goals, responsibilities and constraints. Add specific details in response to follow-ups.',
           },
-          {
-            zh: '考后复盘时，分别记录面试官原话、你的原答和事后补充。保留原答，便于对照。',
-            en: 'To review an interview, record the question, your original answer and later corrections separately. Preserve the original for comparison.',
-          },
         ],
-        keywords: ['反向访谈冷启动', '考后口述复盘', 'project_intake', 'debrief', 'review'],
+        keywords: ['反向访谈冷启动', 'project_intake', 'review'],
       },
       {
         id: 'grading-isolation-and-honesty',

@@ -1,10 +1,9 @@
-import { useState, type FormEvent, type RefObject } from "react";
+import { useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import type { StudyMasteryState } from "../../api/curriculum";
 import { useT } from "../../i18n";
 import { VoiceCallPod } from "../voice/VoiceCallPod";
 import type { ChatQuestion } from "./chatWorkspaceHelpers";
-import { DebriefPanel } from "./DebriefPanel";
 import type { ImportStagingItem, ImportStagingState, InterviewerPressure } from "./model";
 import { Card } from "./ui";
 import type { RetestTaskMeta } from "./useRetestAndClientEffects";
@@ -327,30 +326,21 @@ export function ChatGuidedImportBar({
 
 export function ChatOverlays({
   voiceCallOpen,
-  debriefOpen,
-  debriefCardRef,
   sessionId,
   voiceMockDuration,
   pressure,
   english,
   busy,
   onCloseVoiceCall,
-  onCloseDebrief,
-  onDebriefCommitted,
 }: {
   voiceCallOpen: boolean;
-  debriefOpen: boolean;
-  debriefCardRef: RefObject<HTMLDivElement>;
   sessionId?: number;
   voiceMockDuration: number;
   pressure: InterviewerPressure;
   english: boolean;
   busy: boolean;
   onCloseVoiceCall: (acceptedId?: number) => void;
-  onCloseDebrief: () => void;
-  onDebriefCommitted: () => void;
 }) {
-  const label = (zh: string, en: string) => (english ? en : zh);
   return (
     <>
       {voiceCallOpen && (
@@ -362,33 +352,6 @@ export function ChatOverlays({
           busy={busy}
           onClose={onCloseVoiceCall}
         />
-      )}
-      {debriefOpen && (
-        <div
-          className="cp-debrief-modal-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="cp-debrief-label"
-        >
-          <div className="cp-debrief-modal-card" ref={debriefCardRef}>
-            <div className="cp-debrief-modal-head">
-              <strong id="cp-debrief-label">{label("面试复盘", "Interview debrief")}</strong>
-              <button
-                type="button"
-                className="ia-minimal-action-btn"
-                data-testid="close-debrief-panel-btn"
-                onClick={onCloseDebrief}
-              >
-                {label("关闭", "Close")}
-              </button>
-            </div>
-            <DebriefPanel
-              sessionId={sessionId}
-              english={english}
-              onCommitted={onDebriefCommitted}
-            />
-          </div>
-        </div>
       )}
     </>
   );

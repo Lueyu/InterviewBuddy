@@ -32,7 +32,7 @@ VOICE_NOTE_SECTIONS: tuple[tuple[str, str, str], ...] = (
     ("open_question", "待查证 / 下次继续展开", "Open Questions"),
 )
 
-VOICE_NOTE_SYSTEM_ZH = """你是资深 AI 工程架构面试导师。请将下面这段「手机床头语音伴学」的多轮对话整理成一份清晰、克制、可直接用于次日复习与面试准备的结构化学习笔记。
+VOICE_NOTE_SYSTEM_ZH = """你是资深 AI 工程架构面试导师。请将下面这段「语音伴学」的多轮对话整理成一份清晰、克制、可直接用于次日复习与面试准备的结构化学习笔记。
 
 严格纪律：
 1. **去口语化**：洗掉语音识别带来的口头禅（“嗯”“呃”“那个”“就是说”）、重复停顿与轻微错别字，还原为精准、干练的书面技术表达，同时绝不曲解原意。
@@ -57,7 +57,7 @@ VOICE_NOTE_SYSTEM_ZH = """你是资深 AI 工程架构面试导师。请将下�
   ]
 }"""
 
-VOICE_NOTE_SYSTEM_EN = """You are a senior AI engineering interview mentor. Distill this mobile bedside voice learning conversation into a clean, concise, interview-ready study note.
+VOICE_NOTE_SYSTEM_EN = """You are a senior AI engineering interview mentor. Distill this voice learning companion conversation into a clean, concise, interview-ready study note.
 
 Rules:
 1. **De-spokenize cleanly**: Remove ASR filler words, hesitations, and repetition while preserving exact technical meaning.

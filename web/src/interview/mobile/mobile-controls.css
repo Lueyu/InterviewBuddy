@@ -86,7 +86,6 @@
   /* Scope this to ordinary form controls. Nested search and password icons
      have their own targets. The chat composer, sliders and editors stay native. */
   .interview-app :is(
-    .cp-debrief-panel__meta-row input[type="text"],
     .feedback-form input,
     .cp-auth-field .cp-auth-input,
     .cp-ob-section input.cp-auth-input,
@@ -333,8 +332,7 @@
 
   /* Figma 16 · 336:292. Padding scrolls with the text. Keep the inset outside
      the scrollport so the first and last views each fit whole 22px lines. */
-  .interview-app :is(.ia-chat .cp-debrief-modal-card .cp-debrief-panel,
-    .feedback-dialog .feedback-form, .cp-ob-exp-box, .cp-ob-section) textarea {
+  .interview-app :is(.feedback-dialog .feedback-form, .cp-ob-exp-box, .cp-ob-section) textarea {
     box-sizing: border-box;
     height: var(--cp-transcript-height);
     min-height: max(4.5em, 72px);
@@ -359,7 +357,6 @@
   }
 
   .interview-app :is(
-    .cp-debrief-panel .cp-debrief-panel__tabs button, .cp-debrief-panel .cp-debrief-main,
     .feedback-dialog .feedback-tabs button, .feedback-dialog .feedback-form .btn-primary
   ) {
     --visible: var(--cp-tab-height);
@@ -374,8 +371,8 @@
     border-radius: 7px / calc(7px + var(--trim));
     background-clip: padding-box;
 
-    &:is(.cp-debrief-main, .btn-primary) { --visible: var(--cp-primary-height); }
-    &:is(.is-active, [aria-selected="true"], :hover, .cp-debrief-main, .btn-primary) {
+    &:is(.btn-primary) { --visible: var(--cp-primary-height); }
+    &:is(.is-active, [aria-selected="true"], :hover, .btn-primary) {
       border-color: transparent;
       background-clip: padding-box;
     }
@@ -389,7 +386,7 @@
     }
     &:is(.is-active, [aria-selected="true"])::before { border-color: var(--cp-accent-text); }
     &:disabled::before { border-style: dashed; }
-    &:is(.cp-debrief-main, .btn-primary):not(:disabled)::before { border-color: transparent; }
+    &:is(.btn-primary):not(:disabled)::before { border-color: transparent; }
   }
 }
 

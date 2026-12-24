@@ -54,7 +54,7 @@ export interface SidebarNavDestination {
   readonly matchPrefixes: readonly string[];
 }
 
-/** 5-item desktop sidebar aligned to W1/W3 Figma baseline (tNtqyWj9mv9MeVCylv4Gas). */
+/** 4-item desktop sidebar aligned to mobile bottom navigation (Settings & Devices consolidated into bottom-left account card). */
 export const SIDEBAR_NAV_DESTINATIONS: readonly SidebarNavDestination[] = [
   {
     to: "/chat",
@@ -91,15 +91,6 @@ export const SIDEBAR_NAV_DESTINATIONS: readonly SidebarNavDestination[] = [
     mobileZh: "资料",
     mobileEn: "Library",
     matchPrefixes: ["/library"],
-  },
-  {
-    to: "/settings",
-    icon: "settings",
-    zh: "设置与设备",
-    en: "Settings & Devices",
-    mobileZh: "设置",
-    mobileEn: "Settings",
-    matchPrefixes: ["/settings", "/plugins"],
   },
 ] as const;
 
@@ -166,6 +157,10 @@ export function resolveRouteTitle(
   mobile = false,
   canRepoScan = true,
 ): string {
+  if (pathname === "/settings" || pathname.startsWith("/settings/")) {
+    if (!canRepoScan || mobile) return english ? "Settings" : "设置";
+    return english ? "Settings & Devices" : "设置与设备";
+  }
   if (pathname === "/plugins" || pathname.startsWith("/plugins/")) {
     if (mobile) return english ? "Plugins" : "本地插件";
     return english ? "Plugins & Local Devices" : "插件与本地设备";
@@ -178,14 +173,11 @@ export function resolveRouteTitle(
     return english ? "Setup Wizard" : "就绪向导";
   }
   if (pathname === "/voice" || pathname.startsWith("/voice/")) {
-    return english ? "Bedside Voice" : "床头语音伴学";
+    return english ? "Voice Companion" : "语音伴学";
   }
   const idx = matchSidebarDestinationIndex(pathname);
   if (idx >= 0) {
     const dest = SIDEBAR_NAV_DESTINATIONS[idx];
-    if (dest.to === "/settings" && !canRepoScan) {
-      return english ? "Settings" : "设置";
-    }
     if (dest.to === "/library" && !canRepoScan) {
       if (english && mobile) return dest.mobileEn;
       return english ? "Case Library" : "案例库与资料";

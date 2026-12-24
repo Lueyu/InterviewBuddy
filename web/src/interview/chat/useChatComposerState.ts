@@ -39,7 +39,6 @@ interface UseChatComposerStateOptions {
   english: boolean;
   setError: Dispatch<SetStateAction<ErrorLike>>;
   put: (value: string) => void;
-  onHydrateCoachFeedbackMuted: (muted: boolean) => void;
 }
 
 export function useChatComposerState({
@@ -53,7 +52,6 @@ export function useChatComposerState({
   english,
   setError,
   put,
-  onHydrateCoachFeedbackMuted,
 }: UseChatComposerStateOptions) {
   const pressureStorageKey = workspaceStorageKey("cp-interviewer-pressure");
   const interruptStorageKey = workspaceStorageKey("cp-interviewer-interrupt");
@@ -134,14 +132,11 @@ export function useChatComposerState({
   const [unpinnedHistory, setUnpinnedHistory] = useState<ContextAttachment[]>([]);
   const appliedPressureMsgsRef = useRef<Set<number>>(new Set());
   const hydratedPinnedSessionRef = useRef<number | undefined>(undefined);
-  const onHydrateCoachRef = useRef(onHydrateCoachFeedbackMuted);
-  onHydrateCoachRef.current = onHydrateCoachFeedbackMuted;
 
   // Hydrate pinned context attachments from session context
   useEffect(() => {
     if (!session?.id || hydratedPinnedSessionRef.current === session.id) return;
     hydratedPinnedSessionRef.current = session.id;
-    onHydrateCoachRef.current(session.context?.coach_feedback === "off");
     const pinned = session.context?.pinned_contexts ?? [];
     if (pinned.length > 0) {
       setContextAttachments(
@@ -155,7 +150,7 @@ export function useChatComposerState({
         })),
       );
     }
-  }, [session?.id, session?.context?.coach_feedback, session?.context?.pinned_contexts]);
+  }, [session?.id, session?.context?.pinned_contexts]);
 
   // Apply explicit pressure_control.requested_mode once when a reply arrives
   useEffect(() => {

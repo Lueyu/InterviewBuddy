@@ -738,17 +738,6 @@ function InterviewShellInner() {
             {!railCollapsed && <span>{label("新对话", "New conversation")}</span>}
           </Link>
 
-          <Link
-            className="ia-new"
-            to="/voice"
-            data-testid="rail-bedside-voice-link"
-            title={label("床头语音伴学", "Bedside voice companion")}
-            aria-label={label("床头语音伴学", "Bedside voice companion")}
-          >
-            <Icon name="audio" size={17} />
-            {!railCollapsed && <span>{label("床头语音", "Voice study")}</span>}
-          </Link>
-
           {renderNav("ia-nav", { collapsed: railCollapsed, tourId: "sidebar-nav" })}
 
           {railCollapsed && (
@@ -951,18 +940,21 @@ function InterviewShellInner() {
           )}
           <button
             type="button"
-            onClick={() => navigate("/settings?tab=account")}
-            className="ia-account-switch"
+            onClick={() => navigate("/settings")}
+            className={`ia-account-switch${location.pathname.startsWith("/settings") || location.pathname.startsWith("/plugins") ? " is-active" : ""}`}
             data-testid="cp-account-profile-trigger"
-            title={label("账号与资料设置", "Account & profile settings")}
-            aria-label={label("账号与资料设置", "Account & profile settings")}
+            title={caps.canRepoScan ? label("设置与设备", "Settings & devices") : label("设置与账号", "Settings & account")}
+            aria-label={caps.canRepoScan ? label("设置与设备", "Settings & devices") : label("设置与账号", "Settings & account")}
           >
             <span className="ia-avatar">{avatar}</span>
             {!railCollapsed && (
-              <span className="ia-account-meta">
-                <strong title={displayName}>{displayName}</strong>
-                <small>{label("账号与资料设置", "Account & profile")}</small>
-              </span>
+              <>
+                <span className="ia-account-meta">
+                  <strong title={displayName}>{displayName}</strong>
+                  <small>{caps.canRepoScan ? label("设置与设备", "Settings & devices") : label("设置与账号", "Settings & account")}</small>
+                </span>
+                <Icon name="settings" size={14} className="ia-account-settings-icon" />
+              </>
             )}
           </button>
           {canSignOut && (
@@ -1023,7 +1015,17 @@ function InterviewShellInner() {
             >
               <Icon name="menu" size={18} />
             </button>
-            <Icon name={page?.icon ?? "chat"} size={17} className="ia-location-icon" />
+            <Icon
+              name={
+                location.pathname.startsWith("/settings") || location.pathname.startsWith("/plugins")
+                  ? "settings"
+                  : location.pathname.startsWith("/voice")
+                    ? "audio"
+                    : (page?.icon ?? "chat")
+              }
+              size={17}
+              className="ia-location-icon"
+            />
             <strong>{currentTitle}</strong>
           </div>
           <div className="ia-top-tools">
@@ -1092,15 +1094,6 @@ function InterviewShellInner() {
               </button>
             )}
             <div data-tour-id="topbar-tasks-account" className="cp-topbar-tour-group">
-              <Link
-                to="/voice"
-                className="cp-m-topbar-icon-btn"
-                data-testid="mobile-topbar-bedside-voice"
-                aria-label={label("床头语音伴学", "Bedside voice companion")}
-                title={label("床头语音伴学", "Bedside voice companion")}
-              >
-                <Icon name="audio" size={18} />
-              </Link>
               {isChat && (
                 <Link
                   to="/chat?new=1"
@@ -1119,15 +1112,6 @@ function InterviewShellInner() {
                   setMobileMoreOpen(false);
                 }}
               />
-              <Link
-                to="/settings"
-                className={`cp-m-topbar-icon-btn cp-m-topbar-settings-btn${location.pathname.startsWith("/settings") || location.pathname.startsWith("/plugins") ? " is-active" : ""}`}
-                data-testid="mobile-topbar-settings-btn"
-                aria-label={label("设置", "Settings")}
-                title={label("设置", "Settings")}
-              >
-                <Icon name="settings" size={18} />
-              </Link>
               <button
                 type="button"
                 className={`cp-m-topbar-icon-btn cp-m-topbar-more-btn${promptInspectorOpen ? " has-indicator" : ""}`}
@@ -1219,16 +1203,6 @@ function InterviewShellInner() {
               <span>{label("新对话", "New conversation")}</span>
             </Link>
 
-            <Link
-              className="ia-new"
-              to="/voice"
-              data-testid="drawer-bedside-voice-link"
-              onClick={() => setMobileDrawerOpen(false)}
-            >
-              <Icon name="audio" size={17} />
-              <span>{label("床头语音伴学", "Bedside voice")}</span>
-            </Link>
-
             {renderNav("ia-nav ia-drawer-nav", {
               onNavigate: () => setMobileDrawerOpen(false),
             })}
@@ -1296,19 +1270,20 @@ function InterviewShellInner() {
               </div>
               <button
                 type="button"
-                className="ia-account-switch"
+                className={`ia-account-switch${location.pathname.startsWith("/settings") || location.pathname.startsWith("/plugins") ? " is-active" : ""}`}
+                data-testid="mobile-drawer-account-settings-trigger"
                 onClick={() => {
                   drawerSkipFocusRestoreRef.current = true;
                   setMobileDrawerOpen(false);
-                  navigate("/settings?tab=account");
+                  navigate("/settings");
                 }}
               >
                 <span className="ia-avatar">{avatar}</span>
                 <span className="ia-account-meta">
                   <strong>{displayName}</strong>
-                  <small>{label("账号与资料设置", "Account & profile")}</small>
+                  <small>{caps.canRepoScan ? label("设置与设备", "Settings & devices") : label("设置与账号", "Settings & account")}</small>
                 </span>
-                <Icon name="chevron" size={14} />
+                <Icon name="settings" size={14} className="ia-account-settings-icon" />
               </button>
               {canSignOut && (
                 <button

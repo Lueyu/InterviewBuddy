@@ -847,7 +847,7 @@ test("Composer inner textarea is borderless/transparent, auto-grows cleanly, and
   }
 });
 
-test("The session header never repeats the first prompt and keeps all four actions together", async () => {
+test("The session header never repeats the first prompt and keeps Intake, Podcast, and Voice Companion together without retired Debrief", async () => {
   const { ChatSessionHeader } = await import("../src/interview/chat/ChatSessionHeader.tsx");
   const first = "请解释   事务隔离性。\n举例。" + "具体说明".repeat(30);
   const called = [];
@@ -855,7 +855,7 @@ test("The session header never repeats the first prompt and keeps all four actio
     mobile: true, english: false, firstPrompt: first,
     title: first.replace(/\s+/g, " ").slice(0, 80),
     onIntake: () => called.push("intake"), onPodcast: () => called.push("podcast"),
-    onDebrief: () => called.push("debrief"), onVoice: () => called.push("voice"),
+    onVoiceCompanion: () => called.push("voice_companion"),
   };
   let view;
   await act(async () => { view = create(h(ChatSessionHeader, props)); });
@@ -867,11 +867,12 @@ test("The session header never repeats the first prompt and keeps all four actio
     called.length = 0;
     const group = view.root.findByProps({ "data-testid": "feynman-companion-strip" });
     for (const btn of group.findAllByType("button")) btn.props.onClick();
-    assert.deepEqual(called, ["intake", "podcast", "debrief", "voice"]);
-    for (const next of [{ title: "请解释" }, { firstPrompt: "" }, { title: "自定义复盘" }]) {
+    assert.deepEqual(called, ["intake", "podcast", "voice_companion"]);
+    assert.equal(view.root.findAllByProps({ "data-testid": "header-voice-companion-btn" }).length, 1);
+    for (const next of [{ title: "请解释" }, { firstPrompt: "" }, { title: "自定义对话" }]) {
       await act(async () => { view.update(h(ChatSessionHeader, { ...props, mobile, ...next })); });
       assert.notEqual(heading().props.className, "cp-sr-only");
-      assert.equal(view.root.findAllByType("button").length, 4);
+      assert.equal(view.root.findAllByType("button").length, 3);
     }
   }
   await act(async () => { view.unmount(); });

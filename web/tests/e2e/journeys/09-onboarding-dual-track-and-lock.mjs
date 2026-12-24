@@ -163,7 +163,7 @@ export async function runJourney09({ browser, env, screenshotDir }) {
       flows,
       "J9.3 Settings displays bound Management Consulting card + switch-track link to AI Engineering",
       async () => {
-        await mcPage.locator('[data-testid="hub-nav-settings"]').click();
+        await mcPage.locator('[data-testid="cp-account-profile-trigger"]').click();
         await mcPage.locator('[data-testid="settings-two-level-layout"]').waitFor({ state: "visible", timeout: 10_000 });
 
         const headerPill = mcPage.locator('[data-testid="settings-career-binding-pill"]');
@@ -303,7 +303,7 @@ export async function runJourney09({ browser, env, screenshotDir }) {
           });
           assert.ok(acctASlug.length > 0, "Expected non-empty Account A workspace slug");
 
-          await swPage.locator('[data-testid="hub-nav-settings"]').click();
+          await swPage.locator('[data-testid="cp-account-profile-trigger"]').click();
           await swPage.locator('[data-testid="settings-tab-account"]').click();
           const switchLink = swPage.locator('[data-testid="settings-switch-track-btn"]');
           await switchLink.waitFor({ state: "visible", timeout: 10_000 });

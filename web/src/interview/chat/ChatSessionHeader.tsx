@@ -1,4 +1,3 @@
-import type { Ref } from "react";
 import { Icon } from "../kit/Icon";
 import { StudyChatHeader } from "./StudyChatHeader";
 
@@ -22,9 +21,7 @@ type Props = {
   onStudy?: () => void;
   onIntake: () => void;
   onPodcast: () => void;
-  onDebrief: () => void;
-  debriefTrigger?: Ref<HTMLButtonElement>;
-  onVoice: () => void;
+  onVoiceCompanion: () => void;
 };
 
 export function ChatSessionHeader({
@@ -43,9 +40,7 @@ export function ChatSessionHeader({
   onStudy,
   onIntake,
   onPodcast,
-  onDebrief,
-  debriefTrigger,
-  onVoice,
+  onVoiceCompanion,
 }: Props) {
   if (studyOpen) {
     return (
@@ -80,14 +75,23 @@ export function ChatSessionHeader({
           {!mobile && <Icon name="headphones" size={14} />}
           <span>{copy("播客", "Podcast")}</span>
         </button>
-        <button type="button" data-testid="open-debrief-panel-btn"
-          ref={debriefTrigger} aria-haspopup="dialog" onClick={onDebrief}>
-          {!mobile && <Icon name="history" size={14} />}
-          <span>{copy("复盘", "Debrief")}</span>
-        </button>
-        <button type="button" data-testid="open-voice-call-pod-btn" onClick={onVoice}>
-          {!mobile && <Icon name="audio" size={14} />}
-          <span>{copy("语音面", "Voice")}</span>
+        <button
+          type="button"
+          className="ib-v5-skill-pill"
+          data-testid="header-voice-companion-btn"
+          onClick={onVoiceCompanion}
+        >
+          {mobile ? (
+            <span>
+              <Icon name="audio" size={13} />
+              {copy("语音伴学", "Voice")}
+            </span>
+          ) : (
+            <>
+              <Icon name="audio" size={14} />
+              <span>{copy("语音伴学", "Voice")}</span>
+            </>
+          )}
         </button>
         {onStudy && (
           <button

@@ -25,7 +25,7 @@ export async function runJourney07({ browser, env, screenshotDir }) {
       flows,
       "J7.1 Navigate /settings and switch across Models, Devices & Account tabs",
       async () => {
-        await page.locator('[data-testid="hub-nav-settings"]').click();
+        await page.locator('[data-testid="cp-account-profile-trigger"]').click();
         await page.locator('[data-testid="settings-two-level-layout"]').waitFor({ state: "visible", timeout: 10_000 });
         await page.locator('[data-testid="settings-panel-models"]').waitFor({ state: "visible", timeout: 10_000 });
 

@@ -58,13 +58,13 @@ const TOUR_STEPS: ReadonlyArray<TourStepDef> = [
   },
   {
     id: 'tasks-account',
-    selector: '[data-tour-id="topbar-tasks-account"]',
-    mobileSelector: '[data-testid="mobile-topbar-settings-btn"]',
-    titleZh: '设置和账号',
-    titleEn: 'Settings and account',
-    bodyZh: '在设置中检查模型和账号，也可以重新打开向导与导览。',
-    bodyEn: 'Open settings to check your model and account or revisit this tour.',
-    preferPlacement: 'bottom',
+    selector: '[data-testid="cp-account-profile-trigger"]',
+    mobileSelector: '[data-testid="mobile-topbar-more-trigger"]',
+    titleZh: '设置、设备与账号',
+    titleEn: 'Settings, devices & account',
+    bodyZh: '在左下角账号卡片或右上菜单中管理模型、本地设备与账号设置。',
+    bodyEn: 'Open your account card or top menu to configure models, local devices, and account settings.',
+    preferPlacement: 'top',
   },
 ];
 

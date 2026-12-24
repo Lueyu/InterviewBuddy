@@ -39,6 +39,7 @@ def _guard_demo(ws: Workspace) -> None:
 class VoiceCompanionSessionIn(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
+    session_id: int | None = Field(default=None, gt=0)
     project_id: int | None = Field(default=None, gt=0)
     mode: Literal["auto", "flash", "strong"] = "auto"
     title: str | None = Field(default=None, min_length=1, max_length=160)
@@ -98,7 +99,23 @@ async def start_or_resume_voice_companion_session(
 
     resumed = False
     row: StudySession | None = None
-    if body.resume_latest:
+    if body.session_id is not None:
+        explicit = await db.scalar(
+            select(StudySession).where(
+                StudySession.id == body.session_id,
+                StudySession.workspace_id == ws.id,
+            )
+        )
+        if explicit is None:
+            raise HTTPException(
+                404,
+                {"code": "SESSION_NOT_FOUND", "message": "指定的学习会话不存在或不属于当前工作区。"},
+            )
+        ectx = explicit.context if isinstance(explicit.context, dict) else {}
+        if explicit.status == "active" and explicit.active_mode != "voice_mock" and not ectx.get("voice_mock"):
+            row = explicit
+            resumed = True
+    elif body.resume_latest:
         candidates = (
             await db.scalars(
                 select(StudySession)
@@ -117,7 +134,7 @@ async def start_or_resume_voice_companion_session(
                 break
 
     if row is None:
-        default_title = "床头语音伴学" if request_language() != "en" else "Bedside Voice Companion"
+        default_title = "语音伴学" if request_language() != "en" else "Voice Companion"
         ctx: dict[str, Any] = {
             "channel": VOICE_COMPANION_CHANNEL,
             "mode": body.mode,
