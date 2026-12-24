@@ -30,6 +30,7 @@ from app.config import get_settings
 
 SERVER_DIR = Path(__file__).resolve().parent
 _WORKER_ID_RE = re.compile(r"^[a-zA-Z0-9_-]{1,16}$")
+_PG_MAX_IDENT_BYTES = 63
 
 
 def worker_db_name(base_name: str, worker_id: str) -> str:
@@ -38,7 +39,12 @@ def worker_db_name(base_name: str, worker_id: str) -> str:
         raise ValueError(f"Base test database name must end with _test: {base_name!r}")
     if not _WORKER_ID_RE.match(worker_id):
         raise ValueError(f"Invalid xdist worker id: {worker_id!r}")
-    return f"{base_name[:-5]}_{worker_id}_test"
+    derived = f"{base_name[:-5]}_{worker_id}_test"
+    if len(derived.encode("utf-8")) > _PG_MAX_IDENT_BYTES:
+        raise ValueError(
+            f"Derived worker database name exceeds PostgreSQL {_PG_MAX_IDENT_BYTES}-byte limit: {derived!r}"
+        )
+    return derived
 
 
 def resolve_xdist_workers(args: list[str], *, cpu_count: int | None = None) -> int:
@@ -91,7 +97,6 @@ def resolve_xdist_workers(args: list[str], *, cpu_count: int | None = None) -> i
 
 async def _seed_template_database(template_url: str) -> None:
     """Create schema and apply SQL migrations once on template DB (leave recovery_control empty)."""
-    os.environ["DATABASE_URL"] = template_url
     from app.models import Base
 
     connection = await asyncpg.connect(template_url.replace("+asyncpg", ""))
@@ -102,8 +107,10 @@ async def _seed_template_database(template_url: str) -> None:
         for path in sorted((SERVER_DIR / "migrations").glob("*.sql")):
             await connection.execute(path.read_text(encoding="utf-8"))
     finally:
-        await connection.close()
-        await engine.dispose()
+        try:
+            await connection.close()
+        finally:
+            await engine.dispose()
 
 
 async def _provision_worker_database(worker_url: str) -> None:
@@ -138,6 +145,11 @@ async def main() -> int:
         worker_urls: list[tuple[str, str]] = []
         connection = await asyncpg.connect(admin_url)
         try:
+            await connection.execute(
+                "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
+                "WHERE datname = $1 AND pid <> pg_backend_pid()",
+                name,
+            )
             for idx in range(workers):
                 wid = f"gw{idx}"
                 wdb = worker_db_name(name, wid)
@@ -160,6 +172,7 @@ async def main() -> int:
             flush=True,
         )
     else:
+        env.pop("INTERVIEWBUDDY_PRECREATED_WORKERS", None)
         print("Isolated test database: " + name, flush=True)
 
     return subprocess.call(

@@ -12,7 +12,7 @@ import asyncpg
 import pytest
 import pytest_asyncio
 from sqlalchemy import delete
-from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
@@ -20,6 +20,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 _XDIST_WORKER_RE = re.compile(r"^[a-zA-Z0-9_-]{1,16}$")
+_SAFE_DB_NAME_RE = re.compile(r"^[a-zA-Z0-9_-]{1,63}$")
+_PG_MAX_IDENT_BYTES = 63
 
 
 def _resolve_worker_test_db_url(raw_url: str, worker_id: str) -> str:
@@ -32,9 +34,22 @@ def _resolve_worker_test_db_url(raw_url: str, worker_id: str) -> str:
         raise RuntimeError(f"Unsupported pytest-xdist worker id: {worker_id!r}")
     worker_suffix = f"_{worker_id}_test"
     if parsed.path.endswith(worker_suffix):
+        db_name = parsed.path.lstrip("/")
+        if len(db_name.encode("utf-8")) > _PG_MAX_IDENT_BYTES:
+            raise RuntimeError(f"Worker test database name exceeds {_PG_MAX_IDENT_BYTES} bytes: {db_name!r}")
         return raw_url
     worker_path = f"{parsed.path[:-5]}{worker_suffix}"
+    db_name = worker_path.lstrip("/")
+    if len(db_name.encode("utf-8")) > _PG_MAX_IDENT_BYTES:
+        raise RuntimeError(f"Worker test database name exceeds {_PG_MAX_IDENT_BYTES} bytes: {db_name!r}")
     return parsed._replace(path=worker_path).geturl()
+
+
+def _is_pg_deadlock_error(exc: DBAPIError) -> bool:
+    """Detect PostgreSQL deadlock (SQLSTATE 40P01) across asyncpg DBAPIError / OperationalError."""
+    orig = getattr(exc, "orig", None)
+    sqlstate = getattr(orig, "sqlstate", None) or getattr(orig, "pgcode", None)
+    return sqlstate == "40P01" or "deadlock detected" in str(exc).lower()
 
 
 def pytest_make_parametrize_id(config, val, argname):
@@ -86,7 +101,7 @@ async def _ensure_xdist_worker_database() -> None:
         return
     parsed = urlparse(TEST_DATABASE_URL)
     db_name = parsed.path.lstrip("/")
-    if not db_name.endswith(f"_{_XDIST_WORKER}_test"):
+    if not _SAFE_DB_NAME_RE.fullmatch(db_name) or not db_name.endswith(f"_{_XDIST_WORKER}_test"):
         raise RuntimeError(f"Refusing to create unexpected worker database: {db_name!r}")
     admin_url = parsed._replace(path="/postgres").geturl().replace("+asyncpg", "")
     admin = await asyncpg.connect(admin_url)
@@ -213,9 +228,9 @@ async def test_workspace(db_session):
             await db_session.execute(delete(Workspace).where(Workspace.id == workspace_id))
             await db_session.commit()
             return
-        except OperationalError as exc:
+        except DBAPIError as exc:
             await db_session.rollback()
-            if "deadlock detected" not in str(exc).lower() or attempt == 2:
+            if not _is_pg_deadlock_error(exc) or attempt == 2:
                 raise
             await asyncio.sleep(0.05 * (attempt + 1))
 

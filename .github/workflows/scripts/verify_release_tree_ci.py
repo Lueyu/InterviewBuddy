@@ -37,6 +37,7 @@ REQUIRED_JOBS = (
 BACKEND_JOB_NAME = "Backend · isolated pytest (full suite, zero exemptions)"
 FRONTEND_JOB_NAME = "Frontend · test, typecheck & build"
 REQUIRED_BACKEND_STEPS = (
+    "Fail-fast OpenAPI <-> Frontend route contract (no-DB)",
     "Frozen Auto policy and two offline quality suites",
     "Codekit & CLI package tests (no-DB local packages)",
     "Isolated backend tests (100% suite, zero exemptions)",
@@ -189,10 +190,30 @@ def verify_release_tree_proof(
 
     src_pr_num = int(src_pr.get("number") or 0)
     src_head = src_pr.get("head") or {}
+    src_base = src_pr.get("base") or {}
     src_head_sha = str(src_head.get("sha") or "").strip().lower()
     src_head_ref = str(src_head.get("ref") or "")
-    if src_pr_num < 1 or not HEX40_RE.match(src_head_sha) or not src_head_ref or src_head_ref == "dev":
+    src_base_sha = str(src_base.get("sha") or "").strip().lower()
+    src_base_ref = str(src_base.get("ref") or "")
+    src_pr_created = _parse_iso_utc(src_pr.get("created_at"))
+    if (
+        src_pr_num < 1
+        or not HEX40_RE.match(src_head_sha)
+        or not src_head_ref
+        or src_head_ref == "dev"
+        or src_base_ref != "dev"
+        or not HEX40_RE.match(src_base_sha)
+        or src_pr_created is None
+    ):
         return ProofResult(False, "Source dev PR metadata is incomplete or invalid.")
+
+    src_base_compare = api_get(f"repos/{repo}/compare/{src_base_sha}...{src_head_sha}?per_page=1")
+    src_merge_base = str(((src_base_compare or {}).get("merge_base_commit") or {}).get("sha") or "").strip().lower()
+    if src_merge_base != src_base_sha:
+        return ProofResult(
+            False,
+            f"Source PR #{src_pr_num} head does not strictly contain its merge-time dev base ({src_base_sha[:12]}).",
+        )
 
     src_commit = api_get(f"repos/{repo}/git/commits/{src_head_sha}")
     src_tree = str(((src_commit or {}).get("tree") or {}).get("sha") or "").strip().lower()
@@ -203,7 +224,7 @@ def verify_release_tree_proof(
         )
 
     runs_payload = api_get(
-        f"repos/{repo}/actions/workflows/ci.yml/runs?head_sha={src_head_sha}&event=pull_request&per_page=20"
+        f"repos/{repo}/actions/workflows/ci.yml/runs?head_sha={src_head_sha}&event=pull_request&per_page=100"
     )
     runs = (runs_payload or {}).get("workflow_runs")
     if not isinstance(runs, list):
@@ -224,16 +245,22 @@ def verify_release_tree_proof(
             continue
         prs = run.get("pull_requests") or []
         # GitHub clears workflow_run.pull_requests to [] after a PR is merged and its
-        # branch is deleted (--delete-branch). When populated, enforce exact PR binding;
-        # when empty, head_sha + head_branch + head_repository + tree SHA + full step
-        # execution proof still cryptographically bind the run to src_pr.
-        if prs and not any(
-            isinstance(pr_item, dict)
-            and int(pr_item.get("number") or 0) == src_pr_num
-            and str(((pr_item.get("head") or {}).get("sha") or "")).strip().lower() == src_head_sha
-            for pr_item in prs
-        ):
-            continue
+        # branch is deleted (--delete-branch). When populated, enforce exact PR + base SHA
+        # binding; when empty, require the run was created on or after src_pr.created_at
+        # so an earlier closed PR's run cannot be misattributed.
+        if prs:
+            if not any(
+                isinstance(pr_item, dict)
+                and int(pr_item.get("number") or 0) == src_pr_num
+                and str(((pr_item.get("head") or {}).get("sha") or "")).strip().lower() == src_head_sha
+                and str(((pr_item.get("base") or {}).get("sha") or "")).strip().lower() == src_base_sha
+                for pr_item in prs
+            ):
+                continue
+        else:
+            candidate_created = _parse_iso_utc(run.get("created_at"))
+            if candidate_created is None or candidate_created < src_pr_created:
+                continue
         matching_runs.append(run)
 
     if not matching_runs:

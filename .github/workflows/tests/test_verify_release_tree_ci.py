@@ -16,6 +16,7 @@ REPO = "Lueyu/InterviewBuddy"
 BASE_SHA = "1" * 40
 DEV_HEAD_SHA = "2" * 40
 SRC_HEAD_SHA = "3" * 40
+SRC_BASE_SHA = "4" * 40
 TREE_SHA = "a" * 40
 OTHER_TREE_SHA = "b" * 40
 NOW = datetime(2026, 12, 24, 15, 0, 0, tzinfo=timezone.utc)
@@ -31,7 +32,9 @@ def _make_fixture(
     head_tree: str = TREE_SHA,
     src_tree: str = TREE_SHA,
     merge_base: str = BASE_SHA,
+    src_merge_base: str = SRC_BASE_SHA,
     ahead_by: int = 1,
+    src_pr_created_hours_ago: float = 1.0,
     merged_hours_ago: float = 0.5,
     run_hours_ago: float = 0.7,
     run_conclusion: str = "success",
@@ -40,6 +43,7 @@ def _make_fixture(
     extra_newer_run: dict | None = None,
     drop_last_job: bool = False,
 ) -> dict[str, object]:
+    src_pr_created = (NOW - timedelta(hours=src_pr_created_hours_ago)).strftime("%Y-%m-%dT%H:%M:%SZ")
     merged_at = (NOW - timedelta(hours=merged_hours_ago)).strftime("%Y-%m-%dT%H:%M:%SZ")
     run_created = (NOW - timedelta(hours=run_hours_ago)).strftime("%Y-%m-%dT%H:%M:%SZ")
     run_id = 51595609728
@@ -57,7 +61,7 @@ def _make_fixture(
         "head_branch": "fix/cloud-voice-byok-sync",
         "head_repository": {"full_name": REPO},
         "pull_requests": (
-            [{"number": 438, "head": {"sha": SRC_HEAD_SHA}}]
+            [{"number": 438, "head": {"sha": SRC_HEAD_SHA}, "base": {"sha": SRC_BASE_SHA}}]
             if pull_requests_on_run is None
             else pull_requests_on_run
         ),
@@ -94,16 +98,21 @@ def _make_fixture(
             "merge_base_commit": {"sha": merge_base},
             "ahead_by": ahead_by,
         },
+        f"repos/{REPO}/compare/{SRC_BASE_SHA}...{SRC_HEAD_SHA}?per_page=1": {
+            "merge_base_commit": {"sha": src_merge_base},
+            "ahead_by": 1,
+        },
         f"repos/{REPO}/pulls?state=closed&base=dev&sort=updated&direction=desc&per_page=20": [
             {
                 "number": 438,
+                "created_at": src_pr_created,
                 "merged_at": merged_at,
                 "merge_commit_sha": DEV_HEAD_SHA,
                 "head": {"sha": SRC_HEAD_SHA, "ref": "fix/cloud-voice-byok-sync", "repo": {"full_name": REPO}},
-                "base": {"ref": "dev", "repo": {"full_name": REPO}},
+                "base": {"ref": "dev", "sha": SRC_BASE_SHA, "repo": {"full_name": REPO}},
             }
         ],
-        f"repos/{REPO}/actions/workflows/ci.yml/runs?head_sha={SRC_HEAD_SHA}&event=pull_request&per_page=20": {
+        f"repos/{REPO}/actions/workflows/ci.yml/runs?head_sha={SRC_HEAD_SHA}&event=pull_request&per_page=100": {
             "workflow_runs": runs
         },
         f"repos/{REPO}/actions/runs/{run_id}/attempts/{attempt}/jobs?per_page=100": {
@@ -205,12 +214,51 @@ class VerifyReleaseTreeCITests(unittest.TestCase):
         res = self._run(_make_fixture(drop_last_job=True))
         self.assertFalse(res.reused)
 
-    def test_fail_closed_on_api_error_in_main(self) -> None:
-        def _boom(_path: str):
-            raise urllib.error.URLError("timeout")
+    def test_rejects_stale_source_pr_base_after_revert_on_dev(self) -> None:
+        res = self._run(_make_fixture(src_merge_base="8" * 40))
+        self.assertFalse(res.reused)
 
-        with self.assertRaises(urllib.error.URLError):
-            self._run({}, api_get=_boom)
+    def test_rejects_mismatched_pr_base_sha_on_workflow_run(self) -> None:
+        res = self._run(
+            _make_fixture(
+                pull_requests_on_run=[{"number": 438, "head": {"sha": SRC_HEAD_SHA}, "base": {"sha": "7" * 40}}]
+            )
+        )
+        self.assertFalse(res.reused)
+
+    def test_rejects_prior_closed_pr_run_before_src_pr_created_when_pull_requests_empty(self) -> None:
+        res = self._run(
+            _make_fixture(pull_requests_on_run=[], src_pr_created_hours_ago=0.6, run_hours_ago=1.5)
+        )
+        self.assertFalse(res.reused)
+
+    def test_main_fails_closed_on_api_error_and_writes_github_output(self) -> None:
+        import os
+        import tempfile
+        from unittest import mock
+
+        with tempfile.TemporaryDirectory() as tmp:
+            out_file = Path(tmp) / "github_output.txt"
+            env = {
+                "GITHUB_EVENT_NAME": "pull_request",
+                "GITHUB_REPOSITORY": REPO,
+                "PR_BASE_REF": "master",
+                "PR_HEAD_REF": "dev",
+                "PR_BASE_REPO": REPO,
+                "PR_HEAD_REPO": REPO,
+                "PR_BASE_SHA": BASE_SHA,
+                "PR_HEAD_SHA": DEV_HEAD_SHA,
+                "GITHUB_OUTPUT": str(out_file),
+            }
+            with (
+                mock.patch.dict(os.environ, env, clear=False),
+                mock.patch.object(verifier, "_local_head_tree_sha", return_value=TREE_SHA),
+                mock.patch.object(verifier, "_github_get_json", side_effect=urllib.error.URLError("timeout")),
+            ):
+                rc = verifier.main()
+            self.assertEqual(rc, 0)
+            content = out_file.read_text(encoding="utf-8")
+            self.assertIn("reused=false\n", content)
 
 
 if __name__ == "__main__":

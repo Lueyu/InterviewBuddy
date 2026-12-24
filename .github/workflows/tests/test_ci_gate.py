@@ -185,10 +185,28 @@ class CIGateContract(unittest.TestCase):
         self.assertIn("python .github/workflows/tests/test_verify_release_tree_ci.py", self.jobs["gate-contract"])
 
     def test_zero_drift_release_proof_is_wired_fail_closed(self) -> None:
+        import sys
+
+        scripts_dir = str(WORKFLOWS / "scripts")
+        if scripts_dir not in sys.path:
+            sys.path.insert(0, scripts_dir)
+        import verify_release_tree_ci as verifier
+
         for job_name in ("backend", "frontend"):
             body = self.jobs[job_name]
             self.assertIn("python3 .github/workflows/scripts/verify_release_tree_ci.py", body)
             self.assertIn("if: steps.tree_proof.outputs.reused != 'true'", body)
+
+        # Prevent silent step/job name drift between ci.yml and verify_release_tree_ci.py.
+        ci_job_names = {
+            re.search(r"(?m)^    name:[ \t]*(.+?)[ \t]*$", body).group(1).strip().strip("'\"")
+            for body in self.jobs.values()
+        }
+        self.assertEqual(set(verifier.REQUIRED_JOBS), ci_job_names)
+        for step_name in verifier.REQUIRED_BACKEND_STEPS:
+            self.assertIn(f"name: {step_name}", self.jobs["backend"])
+        for step_name in verifier.REQUIRED_FRONTEND_STEPS:
+            self.assertIn(f"name: {step_name}", self.jobs["frontend"])
 
     def test_dev_sync_workflow_is_strict_fast_forward_from_master(self) -> None:
         self.assertNotIn("pull_request_target", SYNC_DEV_TEXT)
