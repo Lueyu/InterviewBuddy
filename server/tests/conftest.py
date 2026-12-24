@@ -1,6 +1,7 @@
 """All database tests are isolated; never default to a personal database."""
 import asyncio
 import os
+import re
 import secrets
 import sys
 from pathlib import Path
@@ -11,25 +12,49 @@ import asyncpg
 import pytest
 import pytest_asyncio
 from sqlalchemy import delete
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+_XDIST_WORKER_RE = re.compile(r"^[a-zA-Z0-9_-]{1,16}$")
+
+
+def _resolve_worker_test_db_url(raw_url: str, worker_id: str) -> str:
+    parsed = urlparse(raw_url)
+    if not parsed.path.endswith("_test"):
+        raise RuntimeError("Tests require an explicitly isolated database ending in _test")
+    if not worker_id or worker_id == "master":
+        return raw_url
+    if not _XDIST_WORKER_RE.match(worker_id):
+        raise RuntimeError(f"Unsupported pytest-xdist worker id: {worker_id!r}")
+    worker_path = f"{parsed.path[:-5]}_{worker_id}_test"
+    return parsed._replace(path=worker_path).geturl()
+
 
 def pytest_make_parametrize_id(config, val, argname):
     if isinstance(val, (bytes, bytearray)) and len(val) > 128:
         return f"bytes[{len(val)}]"
     return None
-TEST_DATABASE_URL = (
+
+
+_RAW_TEST_DATABASE_URL = (
     os.environ.get("INTERVIEWBUDDY_TEST_DATABASE_URL")
     or os.environ.get("CAREERPILOT_TEST_DATABASE_URL")
     or "postgresql+asyncpg://careerpilot:careerpilot_dev@127.0.0.1:5432/interviewbuddy_core_test"
 )
-if not urlparse(TEST_DATABASE_URL).path.endswith("_test"):
-    raise RuntimeError("Tests require an explicitly isolated database ending in _test")
+_XDIST_WORKER = os.environ.get("PYTEST_XDIST_WORKER", "").strip()
+_PRECREATED_WORKERS = {
+    item.strip()
+    for item in os.environ.get("INTERVIEWBUDDY_PRECREATED_WORKERS", "").split(",")
+    if item.strip()
+}
+TEST_DATABASE_URL = _resolve_worker_test_db_url(_RAW_TEST_DATABASE_URL, _XDIST_WORKER)
 os.environ["DATABASE_URL"] = TEST_DATABASE_URL
+os.environ["INTERVIEWBUDDY_TEST_DATABASE_URL"] = TEST_DATABASE_URL
+os.environ["CAREERPILOT_TEST_DATABASE_URL"] = TEST_DATABASE_URL
 os.environ["API_TOKEN"] = secrets.token_urlsafe(32)
 os.environ["LLM_PROVIDER"] = ""
 os.environ["LLM_API_KEY"] = ""
@@ -46,14 +71,39 @@ from app.entrypoints.runtime_assembly import register_runtime_hooks  # noqa: E40
 from app.models import Base, Exam, ImportSession, Question, Workspace  # noqa: E402
 
 register_runtime_hooks()
-_schema_ready = False
+_schema_ready = bool(_XDIST_WORKER and _XDIST_WORKER in _PRECREATED_WORKERS)
+
+
+async def _ensure_xdist_worker_database() -> None:
+    """Create missing *_<worker>_test database on demand (e.g., direct pytest -n or worker respawn)."""
+    if not _XDIST_WORKER or _XDIST_WORKER == "master":
+        return
+    parsed = urlparse(TEST_DATABASE_URL)
+    db_name = parsed.path.lstrip("/")
+    if not db_name.endswith(f"_{_XDIST_WORKER}_test"):
+        raise RuntimeError(f"Refusing to create unexpected worker database: {db_name!r}")
+    admin_url = parsed._replace(path="/postgres").geturl().replace("+asyncpg", "")
+    admin = await asyncpg.connect(admin_url)
+    try:
+        exists = await admin.fetchval("SELECT 1 FROM pg_database WHERE datname = $1", db_name)
+        if not exists:
+            await admin.execute(f'CREATE DATABASE "{db_name}"')
+    finally:
+        await admin.close()
 
 
 async def prepare_schema():
     global _schema_ready
     if _schema_ready:
         return
-    connection = await asyncpg.connect(TEST_DATABASE_URL.replace("+asyncpg", ""))
+    dsn = TEST_DATABASE_URL.replace("+asyncpg", "")
+    try:
+        connection = await asyncpg.connect(dsn)
+    except asyncpg.InvalidCatalogNameError:
+        if not _XDIST_WORKER or _XDIST_WORKER == "master":
+            raise
+        await _ensure_xdist_worker_database()
+        connection = await asyncpg.connect(dsn)
     engine = create_async_engine(TEST_DATABASE_URL, poolclass=NullPool)
     try:
         await connection.execute("SELECT pg_advisory_lock(2026111601)")
@@ -72,6 +122,17 @@ async def prepare_schema():
         await engine.dispose()
 
 
+async def _drain_background_diag_tasks() -> None:
+    """Wait for in-flight diagnostic DB writes on the current event loop before teardown."""
+    from app.ai.telemetry.diagnostics import _BACKGROUND_DIAG_TASKS
+
+    loop = asyncio.get_running_loop()
+    writes = [task for task in _BACKGROUND_DIAG_TASKS if task.get_loop() is loop]
+    if writes:
+        async with asyncio.timeout(10):
+            await asyncio.gather(*writes)
+
+
 @pytest_asyncio.fixture(autouse=True)
 async def dispose_default_pool():
     """Background services may use the process-wide engine outside db_session."""
@@ -80,14 +141,8 @@ async def dispose_default_pool():
     yield
     # HTTP errors spawn independent diagnostic writes. Let this loop finish
     # their transactions before closing its pool and cancelling pending tasks.
-    from app.ai.telemetry.diagnostics import _BACKGROUND_DIAG_TASKS
-
-    loop = asyncio.get_running_loop()
-    writes = [task for task in _BACKGROUND_DIAG_TASKS if task.get_loop() is loop]
     try:
-        if writes:
-            async with asyncio.timeout(10):
-                await asyncio.gather(*writes)
+        await _drain_background_diag_tasks()
     finally:
         await engine.dispose()
 
@@ -141,13 +196,22 @@ async def test_workspace(db_session):
     await db_session.commit()
     workspace_id = workspace.id
     yield workspace
-    await db_session.rollback()
-    await db_session.execute(delete(Exam).where(Exam.workspace_id == workspace_id))
-    # ImportItem -> Question uses RESTRICT; clear fixture imports before the
-    # workspace cascades its private questions. Never apply this to personal DBs.
-    await db_session.execute(delete(ImportSession).where(ImportSession.workspace_id == workspace_id))
-    await db_session.execute(delete(Workspace).where(Workspace.id == workspace_id))
-    await db_session.commit()
+    await _drain_background_diag_tasks()
+    for attempt in range(3):
+        await db_session.rollback()
+        try:
+            await db_session.execute(delete(Exam).where(Exam.workspace_id == workspace_id))
+            # ImportItem -> Question uses RESTRICT; clear fixture imports before the
+            # workspace cascades its private questions. Never apply this to personal DBs.
+            await db_session.execute(delete(ImportSession).where(ImportSession.workspace_id == workspace_id))
+            await db_session.execute(delete(Workspace).where(Workspace.id == workspace_id))
+            await db_session.commit()
+            return
+        except OperationalError as exc:
+            await db_session.rollback()
+            if "deadlock detected" not in str(exc).lower() or attempt == 2:
+                raise
+            await asyncio.sleep(0.05 * (attempt + 1))
 
 
 @pytest.fixture

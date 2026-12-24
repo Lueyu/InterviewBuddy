@@ -30,9 +30,12 @@ $base = git rev-parse origin/dev
 
 ## 负责人验收并发布
 
-1. 确认 `dev` 已包含当前 `master`。如果上次发布的合并提交尚未进入 `dev`，在基于最新 `dev` 的独立分支上合并 `master`，通过已审核的 PR 同步回 `dev`。
+1. 确认 `dev` 已包含当前 `master`（每次 `master` 合入后 `.github/workflows/sync-dev-from-master.yml` 会自动快进 `dev` 到 `master`；若手工同步或工作流尚未完成，在 `origin/dev` 是 `origin/master` 祖先时可直接 `git push origin origin/master:refs/heads/dev` 快进，已分叉时则在独立分支合并 `master` 后经审核 PR 同步回 `dev`）。
 2. 负责人 Lueyu 验收集成版本，核对实际运行的完整 SHA。代理代验和代合均须获得本次发布的明确授权。授权范围以本次指示为准，发布分支合并不包含生产部署。
-3. 在同仓打开以 `master` 为 base、`dev` 为 head 的发布 PR，写明验收范围和结果。在该 PR 上独立复审最终提交。确认没有遗留意见，等五个 CI 任务全绿。任何新提交都需要重新验收、复审。
+3. 在同仓打开以 `master` 为 base、`dev` 为 head 的发布 PR，写明验收范围和结果。在该 PR 上独立复审最终提交。确认没有遗留意见，等五个 CI 任务全绿。
+   - **零漂移发布快速通道**：当 `dev` 严格包含当前 `master` 且当前发布 PR 的合并预览 Git 树哈希（`HEAD^{tree}`）与 24 小时内刚合入 `dev` 的功能 PR 终审全绿 CI（真执行后端全量 pytest + 前端构建/E2E）字节级一致时，`.github/workflows/scripts/verify_release_tree_ci.py` 会自动核验并复用该证明（`backend`/`frontend` 约 15 秒绿灯）；若需强制重跑全量，在发布 PR 正文写 `[force-full-ci]` 即可。任何多 PR 并发合入导致的树漂移、分叉或超过 24 小时均自动 fail-closed 重跑全量。
+   - **本地加速复验**：后端支持 `python run_isolated_tests.py tests -n auto --dist loadfile -q --tb=short`（每 worker 独立克隆隔离库）；提交前可用 `pytest --noconftest tests/test_api_contract_drift.py -k test_frontend_api_routes_resolve_in_openapi -q` 2 秒预检 OpenAPI 路由漂移。
+   - 任何新提交都需要重新验收、复审。
 4. 在包含已验收 `dev` 提交的干净检出上，使用负责人账号运行下面的预演。脚本会核验 PR、合并预览父提交与文件树，以及上文的评审与 CI 条件。仓库名兼容历史别名 `Lueyu/CareerPilot`。
 
 ```powershell
