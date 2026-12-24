@@ -18,8 +18,8 @@ from app.api.v1.study_chat_helpers import (
 )
 from app.api.v1.study_chat_schemas import AuthorizedFolderIn, Db, EditSession, InterviewQuestionRequest, Owner
 from app.domains.study import mock_interview
-from app.domains.study.chat import expire_generations
-from app.domains.study.chat.capacity import interrupted_coach
+from app.domains.study.chat import expire_generations, interrupt_content, notify_stream
+from app.domains.study.chat.capacity import generation_event
 from app.domains.study.context_snapshot import visible_question
 from app.domains.study.conversation_questions import InterviewQuestionResult, generate_question, saved_result
 from app.domains.study.interview_workflow import WorkflowChange, change_workflow, normalize_workflow
@@ -387,28 +387,69 @@ async def clear_session_messages(session_id: int, session: Db, ws: Owner):
 
 @router.delete("/{session_id}")
 async def archive(session_id: int, session: Db, ws: Owner):
+    if getattr(ws, "is_demo", False) or getattr(ws, "slug", "") == "demo":
+        raise HTTPException(403, "演示工作区为只读模式，无法删除对话。")
+
     from app.domains.study.authorized_folder import delete_authorized_folder
     from app.models.study_notes import StudyNote
+    from app.models.tool_invocation import ToolInvocation
+
+    now = datetime.now(timezone.utc)
+    interrupt_fn = _parent_attr("interrupt_content", interrupt_content)
+    gen_event_fn = _parent_attr("generation_event", generation_event)
+    notify_fn = _parent_attr("notify_stream", notify_stream)
 
     row = await _parent_attr("owned", owned)(session, ws.id, session_id, lock=True)
-    row.hidden_at = datetime.now(timezone.utc)
+    row.hidden_at = now
     row.status = "ended"
     delete_authorized_folder(ws.id, row.id)
-    await session.execute(update(StudyMessage).where(
-        StudyMessage.session_id == row.id,
-        StudyMessage.status == "generating",
-    ).values(
-        status="interrupted",
-        expires_at=None,
-        error="会话已移除",
-        coach=_parent_attr("interrupted_coach", interrupted_coach)("cancelled"),
-    ))
+
+    generating_rows = (
+        await session.scalars(
+            select(StudyMessage).where(
+                StudyMessage.session_id == row.id,
+                StudyMessage.status == "generating",
+            )
+        )
+    ).all()
+    for reply in generating_rows:
+        prev_coach = dict(reply.coach or {})
+        next_ver = int(prev_coach.get("accept_version") or 0) + 1
+        reply.content = interrupt_fn(reply)
+        prev_trace = prev_coach.get("trace")
+        trace_dict = dict(prev_trace) if isinstance(prev_trace, dict) else {}
+        reply.coach = {
+            **prev_coach,
+            "accept_version": next_ver,
+            "cancelled": True,
+            "trace": {**trace_dict, "stage": "interrupted", "error_kind": "cancelled"},
+        }
+        gen_event_fn(reply.coach["trace"], "cancelled", reply.attempt)
+        reply.status = "interrupted"
+        reply.expires_at = None
+        reply.error = "会话已移除"
+
+    await session.execute(
+        update(ToolInvocation)
+        .where(
+            ToolInvocation.workspace_id == ws.id,
+            ToolInvocation.session_id == row.id,
+            ToolInvocation.status == ToolInvocation.STATUS_PENDING,
+        )
+        .values(
+            status=ToolInvocation.STATUS_REJECTED,
+            reject_reason="会话已移除",
+            rejected_at=now,
+        )
+    )
     await session.execute(
         update(StudyNote)
         .where(StudyNote.workspace_id == ws.id, StudyNote.last_study_session_id == row.id)
         .values(last_study_session_id=None)
     )
     await session.commit()
+    for reply in generating_rows:
+        notify_fn(reply)
     return {"id": row.id}
 
 

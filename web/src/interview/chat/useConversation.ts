@@ -34,6 +34,37 @@ export interface SessionActivityDetail {
   stage?: string | null;
 }
 
+export const sessionDeleteRequestEvent = "study-session-delete-request";
+export const sessionDeletedEvent = "study-session-deleted";
+
+export interface SessionDeleteRequestDetail {
+  sessionId: number;
+  title: string;
+  working?: boolean;
+}
+
+const deletingSessionIds = new Set<number>();
+
+export function markSessionDeleting(sessionId: number, active: boolean) {
+  if (active) deletingSessionIds.add(sessionId);
+  else deletingSessionIds.delete(sessionId);
+}
+
+export function isSessionDeleting(sessionId: number): boolean {
+  return deletingSessionIds.has(sessionId);
+}
+
+export function requestSessionDelete(detail: SessionDeleteRequestDetail) {
+  if (typeof window === "undefined" || typeof window.dispatchEvent !== "function") return;
+  window.dispatchEvent(new CustomEvent<SessionDeleteRequestDetail>(sessionDeleteRequestEvent, { detail }));
+}
+
+export function notifySessionDeleted(sessionId: number) {
+  deletingSessionIds.delete(sessionId);
+  if (typeof window === "undefined" || typeof window.dispatchEvent !== "function") return;
+  window.dispatchEvent(new CustomEvent<{ sessionId: number }>(sessionDeletedEvent, { detail: { sessionId } }));
+}
+
 function notifySessionActivity(detail: SessionActivityDetail) {
   if (typeof window === "undefined" || typeof window.dispatchEvent !== "function") return;
   window.dispatchEvent(new CustomEvent<SessionActivityDetail>(sessionActivityEvent, { detail }));
@@ -197,9 +228,24 @@ export function useConversation(sessionId?: number) {
       setSession(undefined);
       void refresh().catch(() => {});
     };
+    const onDeleted = (event: Event) => {
+      const detail = (event as CustomEvent<{ sessionId?: number }>).detail;
+      if (detail?.sessionId !== sessionId) return;
+      invalidate();
+      trackerRef.current = undefined;
+      completedTracesRef.current.clear();
+      setStream(undefined);
+      setSession(undefined);
+      setError("");
+      setErrorDetail(null);
+    };
     window.addEventListener?.(archiveEvent, onArchive);
-    return () => window.removeEventListener?.(archiveEvent, onArchive);
-  }, [sessionId, refresh]);
+    window.addEventListener?.(sessionDeletedEvent, onDeleted);
+    return () => {
+      window.removeEventListener?.(archiveEvent, onArchive);
+      window.removeEventListener?.(sessionDeletedEvent, onDeleted);
+    };
+  }, [sessionId, refresh, invalidate]);
 
   const activeSession = session && session.id === sessionId ? session : undefined;
   const generating = activeSession?.messages.find((message) => message.status === "generating");
@@ -269,14 +315,14 @@ export function useConversation(sessionId?: number) {
     };
 
     const pollDisconnected = async () => {
-      if (controller.signal.aborted || terminalReceived) return;
+      if (controller.signal.aborted || terminalReceived || isSessionDeleting(sessionId)) return;
       let latest: Session | undefined;
       try {
         latest = await refresh();
       } catch {
         latest = undefined;
       }
-      if (controller.signal.aborted || terminalReceived) return;
+      if (controller.signal.aborted || terminalReceived || isSessionDeleting(sessionId)) return;
       if (!isStillGenerating(latest)) return;
       const delayMs = BACKOFF_MS[Math.min(backoffAttempt, BACKOFF_MS.length - 1)];
       backoffAttempt += 1;
@@ -288,7 +334,7 @@ export function useConversation(sessionId?: number) {
     };
 
     const reconcileAfterStream = async () => {
-      if (controller.signal.aborted) return;
+      if (controller.signal.aborted || isSessionDeleting(sessionId)) return;
       if (terminalReceived) {
         // Stream delivered a terminal non-generating event: reconcile persisted state once and stop.
         await refresh().catch(() => {});

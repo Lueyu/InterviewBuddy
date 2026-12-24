@@ -35,6 +35,16 @@
 | `769:100` | `LM-05` Commute Podcasts | 390px · Xuan-Paper Light | `/library/podcasts` | Full Xuan-Paper & Pine-Soot token alignment (zero legacy purple) + collapsed 1-line synthesizer bar |
 | `769:153` | `LM-06` Library Hub Home Dark | 390px · Pine-Soot Dark | `/library` | Full dark parity with zero `#FFF` leaks and crisp `--cp-border-control` borders |
 
+### 1.4 Conversation Deletion (Desktop & Mobile) — Page `765:7`
+
+| Frame Node ID | Frame Name | Viewport / Theme | Canonical Route / Target | Verified Requirement |
+| --- | --- | --- | --- | --- |
+| `765:8` | `SD-01` Desktop Sidebar & Header Delete | 1440px · Xuan-Paper Light | `/chat/:sessionId` | Hover/focus-revealed sidebar trash icon, 5th icon-only header trash button (`<= 5` chrome cap), recent list expanded to 20 |
+| `765:132` | `SD-02` Working Session Interrupt Confirm | 1440px · Pine-Soot Dark | `/chat/:sessionId` | Opaque ConfirmDialog with active-generation interrupt warning & crimson seal CTA |
+| `766:2` | `SD-03` Mobile Drawer Touch-Safe Delete | 390px · Xuan-Paper Light | Mobile Drawer | Always-visible muted `44x44px` touch-safe trash icon beside each recent session (zero hover dependency) |
+| `766:62` | `SD-04` Mobile Confirm Dialog Dark | 390px · Pine-Soot Dark | `/chat/:sessionId` | Opaque dark modal with 44px action buttons, busy lock, and inline error alert |
+| `766:89` | `SD-05` Edge-State Matrix | Matrix · Light & Dark | Demo / Working / Error / Redirect | Zero delete buttons in Demo workspace, zero 404 flash redirect to `/chat?new=1`, inline error recovery |
+
 ## 2. Archived Historical Pages & Files (Do Not Use as Baseline)
 
 | Figma File Key | Scope / Page | Status | Notes |

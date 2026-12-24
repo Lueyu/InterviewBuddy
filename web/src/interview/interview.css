@@ -380,6 +380,88 @@
   padding-top: 14px;
 }
 
+.ia-recent-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.ia-recent-row > a {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.ia-recent-row:hover > a,
+.ia-recent-row:focus-within > a,
+.ia-recent-row > a.active {
+  padding-right: 32px;
+}
+
+.ia-recent-row:hover .ia-recent-working-badge,
+.ia-recent-row:focus-within .ia-recent-working-badge {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.ia-recent-delete {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--cp-text-muted);
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    opacity var(--cp-dur-fast, 120ms) ease,
+    background-color var(--cp-dur-fast, 120ms) ease,
+    color var(--cp-dur-fast, 120ms) ease;
+}
+
+.ia-recent-row:hover .ia-recent-delete,
+.ia-recent-row:focus-within .ia-recent-delete {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.ia-recent-row > a.active + .ia-recent-delete {
+  opacity: 0.72;
+  pointer-events: auto;
+}
+
+.ia-recent-delete:hover,
+.ia-recent-delete:focus-visible {
+  opacity: 1;
+  color: var(--cp-status-gap-fg, #a8382b);
+  background: var(--cp-status-gap-bg, #f7eae7);
+}
+
+.ia-recent-delete:focus-visible {
+  outline: 2px solid var(--cp-accent-solid);
+  outline-offset: 1px;
+}
+
+@media (pointer: coarse) {
+  .ia-recent-row > a {
+    padding-right: 36px;
+  }
+
+  .ia-recent-delete {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+
 .ia-rail-scroll {
   display: contents;
 }

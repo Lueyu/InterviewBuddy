@@ -233,9 +233,12 @@ type ConfirmDialogProps = {
   title: string;
   description?: string;
   confirmLabel?: string;
+  busyLabel?: string;
   cancelLabel?: string;
   closeLabel?: string;
   danger?: boolean;
+  busy?: boolean;
+  error?: string | null;
   onConfirm: () => void;
   onCancel: () => void;
 };
@@ -249,9 +252,12 @@ export function ConfirmDialog({
   title,
   description,
   confirmLabel = "确认",
+  busyLabel,
   cancelLabel = "取消",
   closeLabel = "关闭",
   danger = false,
+  busy = false,
+  error = null,
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
@@ -262,6 +268,8 @@ export function ConfirmDialog({
   const backdropPointerDownRef = useRef(false);
   const onCancelRef = useRef(onCancel);
   onCancelRef.current = onCancel;
+  const busyRef = useRef(busy);
+  busyRef.current = busy;
 
   useEffect(() => {
     if (!open) return;
@@ -286,7 +294,7 @@ export function ConfirmDialog({
 
     const handleKeyDown = (event: globalThis.KeyboardEvent) => {
       if (event.key === "Escape") {
-        if (event.defaultPrevented || event.isComposing) return;
+        if (event.defaultPrevented || event.isComposing || busyRef.current) return;
         event.preventDefault?.();
         onCancelRef.current();
         return;
@@ -344,7 +352,7 @@ export function ConfirmDialog({
         backdropPointerDownRef.current = event.target === event.currentTarget;
       }}
       onClick={(event) => {
-        const shouldClose = backdropPointerDownRef.current && event.target === event.currentTarget;
+        const shouldClose = !busy && backdropPointerDownRef.current && event.target === event.currentTarget;
         backdropPointerDownRef.current = false;
         if (shouldClose) {
           onCancel();
@@ -369,6 +377,7 @@ export function ConfirmDialog({
             type="button"
             className="cp-dialog-close"
             aria-label={closeLabel}
+            disabled={busy}
             onClick={onCancel}
           >
             <Icon name="close" size={16} />
@@ -381,12 +390,23 @@ export function ConfirmDialog({
           </p>
         ) : null}
 
+        {error ? (
+          <p role="alert" className="cp-dialog-error" data-testid="confirm-dialog-error">
+            {error}
+          </p>
+        ) : null}
+
         <div className="cp-dialog-actions">
-          <TactileButton variant="ghost" onClick={onCancel}>
+          <TactileButton variant="ghost" disabled={busy} onClick={onCancel}>
             {cancelLabel}
           </TactileButton>
-          <TactileButton variant={danger ? "danger" : "primary"} onClick={onConfirm}>
-            {confirmLabel}
+          <TactileButton
+            variant={danger ? "danger" : "primary"}
+            disabled={busy}
+            aria-busy={busy || undefined}
+            onClick={onConfirm}
+          >
+            {busy && busyLabel ? busyLabel : confirmLabel}
           </TactileButton>
         </div>
       </div>

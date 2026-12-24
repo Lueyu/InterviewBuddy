@@ -110,7 +110,7 @@ import { SkillIcon } from "./SkillLauncherPopover";
 import { Card } from "./ui";
 import { useChatComposerState } from "./useChatComposerState";
 import { useChatTurnEngine } from "./useChatTurnEngine";
-import { notifyHistory, sessionPath, sessionsPath, useConversation } from "./useConversation";
+import { notifyHistory, requestSessionDelete, sessionPath, sessionsPath, useConversation } from "./useConversation";
 import { useImportStagingActions } from "./useImportStagingActions";
 import { useRetestAndClientEffects } from "./useRetestAndClientEffects";
 import { useStudyPaneController } from "./useStudyPaneController";
@@ -1611,6 +1611,16 @@ function Conversation({
                   }}
                   onVoiceCompanion={() =>
                     navigate(sessionId ? `/voice?session=${sessionId}` : "/voice")
+                  }
+                  onDeleteSession={
+                    sessionId && (workspaceSession.activeWorkspace || getWorkspace()) !== "demo"
+                      ? () =>
+                          requestSessionDelete({
+                            sessionId,
+                            title: session?.title || t("interview.heading"),
+                            working: Boolean(generating),
+                          })
+                      : undefined
                   }
                 />
               )}
