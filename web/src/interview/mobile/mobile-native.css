@@ -1675,7 +1675,7 @@
     display: none;
   }
 
-  .interview-app .ia-composer-minimal-right .cp-voice-wrap--bar {
+  .interview-app .ia-composer-minimal-right :is(.cp-voice-wrap--bar, .cp-voice-wrap--compact) {
     flex: 0 0 44px;
     min-width: 44px;
   }
@@ -1872,7 +1872,8 @@
   }
 
   /* When empty-chat Composer renders the right-edge Voice Companion CTA on mobile, keep Thinking
-     icon-only and compact adjacent controls so 390px fits all items with zero overlap or model truncation. */
+     icon-only and lock non-shrinking flex slots on Mic + Voice CTA while letting only Model Picker
+     shrink cleanly, guaranteeing 0px overlap across 320px-430px even with long model IDs & pointer:coarse. */
   .interview-app.interview-app .ia-chat .ia-chat-workspace:not([data-split-exam="true"]) .ia-chat-composer-box[data-idle-mobile]:has(.ia-chat-voice-companion-cta) button.ia-composer-thinking-pill,
   .interview-app.interview-app .ia-chat .ia-chat-workspace .ia-chat-composer-box:has(.ia-chat-voice-companion-cta) button.ia-composer-thinking-pill {
     width: 36px;
@@ -1886,25 +1887,33 @@
     display: none;
   }
 
-  .interview-app.interview-app .ia-chat .ia-chat-workspace .ia-chat-composer-box:has(.ia-chat-voice-companion-cta) button.ia-composer-toolbar-pill:not(.ia-composer-thinking-pill):not(.is-active) {
+  .interview-app.interview-app .ia-chat .ia-chat-workspace .ia-chat-composer-box:has(.ia-chat-voice-companion-cta) button.ia-composer-toolbar-pill:not(.ia-composer-thinking-pill) {
+    width: 32px;
+    min-width: 32px;
+  }
+
+  .interview-app.interview-app .ia-chat .ia-chat-workspace .ia-chat-composer-box:has(.ia-chat-voice-companion-cta) .ia-composer-minimal-left {
+    flex: 0 0 auto;
+    gap: 2px;
+  }
+
+  .interview-app.interview-app .ia-chat .ia-chat-workspace .ia-chat-composer-box:has(.ia-chat-voice-companion-cta) .ia-composer-minimal-right {
+    flex: 1 1 0;
+    min-width: 0;
+    gap: 4px;
+  }
+
+  .interview-app.interview-app .ia-chat .ia-chat-workspace .ia-chat-composer-box:has(.ia-chat-voice-companion-cta) .ia-composer-minimal-right :is(.cp-voice-wrap--bar, .cp-voice-wrap--compact) {
+    flex: 0 0 34px;
     width: 34px;
     min-width: 34px;
   }
 
-  .interview-app.interview-app .ia-chat .ia-chat-composer-box:has(.ia-chat-voice-companion-cta) .ia-composer-minimal-left {
-    gap: 2px;
-  }
-
-  .interview-app.interview-app .ia-chat .ia-chat-composer-box:has(.ia-chat-voice-companion-cta) .ia-composer-minimal-right {
-    gap: 6px;
-    flex-shrink: 0;
-  }
-
-  .interview-app.interview-app .ia-chat .ia-chat-composer-box:has(.ia-chat-voice-companion-cta) .ia-composer-minimal-right :is(.cp-voice-trigger--bar, .cp-voice-trigger--compact) {
-    width: 36px;
-    min-width: 36px;
-    height: 36px;
-    min-height: 36px;
+  .interview-app.interview-app .ia-chat .ia-chat-workspace .ia-chat-composer-box:has(.ia-chat-voice-companion-cta) .ia-composer-minimal-right :is(.cp-voice-trigger--bar, .cp-voice-trigger--compact) {
+    width: 34px;
+    min-width: 34px;
+    height: 34px;
+    min-height: 34px;
     padding: 0;
     border: 1px solid var(--cp-border-default);
     border-radius: 9999px;
@@ -1913,18 +1922,27 @@
     box-shadow: none;
   }
 
-  .interview-app.interview-app .ia-chat .ia-chat-composer-box:has(.ia-chat-voice-companion-cta) .ia-chat-voice-companion-cta {
-    height: 36px;
-    min-height: 36px;
-    padding: 0 11px;
-    font-size: 12.5px;
-    gap: 5px;
-    flex-shrink: 0;
+  .interview-app.interview-app .ia-chat .ia-chat-workspace .ia-chat-composer-box:has(.ia-chat-voice-companion-cta) .ia-chat-voice-companion-cta {
+    flex: 0 0 auto;
+    height: 34px;
+    min-height: 34px;
+    padding: 0 10px;
+    font-size: 12px;
+    gap: 4px;
   }
 
-  .interview-app.interview-app .ia-chat .ia-chat-composer-box:has(.ia-chat-voice-companion-cta) .cp-model-picker-btn {
+  .interview-app.interview-app .ia-chat .ia-chat-workspace .ia-chat-composer-box:has(.ia-chat-voice-companion-cta) .cp-model-picker-wrap {
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 108px;
+    overflow: hidden;
+  }
+
+  .interview-app.interview-app .ia-chat .ia-chat-workspace .ia-chat-composer-box:has(.ia-chat-voice-companion-cta) .cp-model-picker-btn {
     padding: 0 8px;
-    max-width: 112px;
+    width: auto;
+    max-width: 100%;
+    min-width: 36px;
   }
 
   /* Full-width recording waveform mode (Q13 A) */
