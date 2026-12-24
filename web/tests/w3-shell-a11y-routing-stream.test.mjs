@@ -279,7 +279,7 @@ test("IB-31: legacy compat redirects route cleanly and /settings?tab=devices ren
 /* 2. IB-32: 5-item sidebar, mobile topbar Settings, titles & zero EN CJK     */
 /* -------------------------------------------------------------------------- */
 
-test("IB-32: 5-item sidebar, /plugins active match, mobile /twin title != podcasts, permanent Settings btn, document.title & EN zero-CJK", async () => {
+test("IB-32: 4-hub sidebar with Settings in bottom-left account card, /plugins active match, mobile /twin title != podcasts, document.title & EN zero-CJK", async () => {
   setLocale("zh-CN");
   const env = setupBrowserEnv({ mobile: true });
 
@@ -308,17 +308,31 @@ test("IB-32: 5-item sidebar, /plugins active match, mobile /twin title != podcas
       await Promise.resolve();
     });
 
-    // Desktop sidebar has strictly 5 approved W1/W3 items
+    // Desktop sidebar has strictly 4 primary hubs (Bedside Voice & Settings removed from top-level nav)
     const railLinks = view.root.findByProps({ className: "ia-nav" }).findAllByType("a");
-    assert.equal(railLinks.length, 5);
+    assert.equal(railLinks.length, 4);
     assert.deepEqual(
       railLinks.map((a) => a.props["data-testid"]),
-      ["hub-nav-chat", "hub-nav-exam", "hub-nav-twin", "hub-nav-library", "hub-nav-settings"],
+      ["hub-nav-chat", "hub-nav-exam", "hub-nav-twin", "hub-nav-library"],
     );
     assert.deepEqual(
       railLinks.map((a) => a.props["aria-label"]),
-      ["伴学对话", "严肃测评", "备战档案", "题库与资料", "设置与设备"],
+      ["伴学对话", "严肃测评", "备战档案", "题库与资料"],
     );
+    assert.equal(view.root.findAllByProps({ "data-testid": "rail-bedside-voice-link" }).length, 0);
+    assert.equal(view.root.findAllByProps({ "data-testid": "hub-nav-settings" }).length, 0);
+
+    // Settings consolidated into bottom-left account card button (clicking navigates to /settings)
+    const accountSettingsBtn = view.root.findByProps({ "data-testid": "cp-account-profile-trigger" });
+    assert.equal(accountSettingsBtn.props.type, "button");
+    assert.match(textContent(accountSettingsBtn), /设置与设备/);
+    await act(async () => {
+      accountSettingsBtn.props.onClick();
+    });
+    assert.equal(router.state.location.pathname, "/settings");
+    await act(async () => {
+      await router.navigate("/chat");
+    });
 
     // Skip-to-main link is first anchor inside .ia-shell pointing to #ia-main-content
     const skipLink = view.root.findByProps({ "data-testid": "skip-to-main-link" });
@@ -326,10 +340,9 @@ test("IB-32: 5-item sidebar, /plugins active match, mobile /twin title != podcas
     const mainEl = view.root.findByProps({ id: "ia-main-content" });
     assert.equal(mainEl.props.tabIndex, -1);
 
-    // Permanent mobile Settings button in topbar
-    const mobileSettingsBtn = view.root.findByProps({ "data-testid": "mobile-topbar-settings-btn" });
-    assert.equal(mobileSettingsBtn.props.to, "/settings");
-    assert.equal(mobileSettingsBtn.props["aria-label"], "设置");
+    // Mobile topbar is clean (redundant settings & bedside voice icons removed)
+    assert.equal(view.root.findAllByProps({ "data-testid": "mobile-topbar-settings-btn" }).length, 0);
+    assert.equal(view.root.findAllByProps({ "data-testid": "mobile-topbar-bedside-voice" }).length, 0);
 
     // Mobile bottom bar has 4 items, /twin -> 备战档案 (never podcasts!)
     const mobileNavLinks = view.root.findByProps({ "data-testid": "mobile-tab-bar" }).findAllByType("a");
@@ -350,15 +363,17 @@ test("IB-32: 5-item sidebar, /plugins active match, mobile /twin title != podcas
     assert.ok(topbarTitleTwin.includes("备战档案"));
     assert.equal(/播客|Podcast/i.test(topbarTitleTwin), false);
 
-    // Navigate to /plugins -> highlights Settings & Devices (index 4) and sets accurate title
+    // Navigate to /plugins -> highlights bottom-left account Settings card and sets accurate title
     await act(async () => {
       await router.navigate("/plugins");
     });
     assert.equal(env.doc.title, "插件与本地设备 · InterviewBuddy");
-    const navAfterPlugins = view.root.findByProps({ className: "ia-nav" }).findAllByType("a");
-    assert.equal(navAfterPlugins[4].props.className, "active");
+    assert.match(
+      view.root.findByProps({ "data-testid": "cp-account-profile-trigger" }).props.className,
+      /\bis-active\b/,
+    );
 
-    // Switch to English -> verify titles, mobile settings aria-label, and zero leaked CJK
+    // Switch to English -> verify titles, account card copy, and zero leaked CJK
     await act(async () => {
       setLocale("en");
       await router.navigate("/twin");
@@ -368,11 +383,11 @@ test("IB-32: 5-item sidebar, /plugins active match, mobile /twin title != podcas
     await act(async () => { await router.navigate("/settings"); });
     assert.equal(env.doc.title, "Settings & Devices · InterviewBuddy");
     assert.equal(textContent(view.root.findByProps({ className: "ia-location" })).trim(), "Settings");
-    await act(async () => { await router.navigate("/twin"); });
-    assert.equal(
-      view.root.findByProps({ "data-testid": "mobile-topbar-settings-btn" }).props["aria-label"],
-      "Settings",
+    assert.match(
+      textContent(view.root.findByProps({ "data-testid": "cp-account-profile-trigger" })),
+      /Settings & devices/,
     );
+    await act(async () => { await router.navigate("/twin"); });
     const renderedEnText = textContent(view.toJSON());
     assert.equal(
       /[\u4e00-\u9fff]/.test(renderedEnText),
@@ -834,7 +849,7 @@ test("IB-34: tokens-v4.css --cp-border-control meets >= 3.0 WCAG contrast in Lig
   assert.match(libraryCss, /\.cp-kb-search-input[\s\S]*border:\s*1px\s+solid\s+var\(--cp-border-control\)/);
   assert.match(libraryCss, /\.cp-kb-search-input:focus-visible[\s\S]*var\(--cp-focus-ring\)/);
   assert.match(interviewCss, /\.ia-skip-link:focus-visible/);
-  assert.match(interviewCss, /\.cp-m-topbar-settings-btn/);
+  assert.doesNotMatch(interviewCss, /\.cp-m-topbar-settings-btn/);
 });
 
 /* -------------------------------------------------------------------------- */

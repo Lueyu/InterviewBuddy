@@ -198,7 +198,7 @@ async def test_voice_companion_turn_grounds_projects_jd_and_interruption_progres
 
     sess = StudySession(
         workspace_id=ws.id,
-        title="床头语音伴学",
+        title="语音伴学",
         status="active",
         active_mode="free",
         context={"channel": VOICE_COMPANION_CHANNEL, "mode": "auto", "topic": "", "source_type": "free"},
@@ -306,7 +306,7 @@ async def test_voice_companion_finish_note_strict_llm_idempotency_and_zero_srs_m
     ws, _proj, _card, _jd = await _seed_workspace_with_project_and_jd(db_session, slug="vc-note")
     sess = StudySession(
         workspace_id=ws.id,
-        title="床头语音伴学",
+        title="语音伴学",
         status="active",
         active_mode="free",
         context={"channel": VOICE_COMPANION_CHANNEL, "mode": "auto"},
@@ -559,7 +559,7 @@ async def test_study_chat_send_accepts_voice_context_and_enforces_replay_signatu
     ws, _proj, _card, _jd = await _seed_workspace_with_project_and_jd(db_session, slug="vc-send")
     sess = StudySession(
         workspace_id=ws.id,
-        title="床头语音伴学",
+        title="语音伴学",
         status="active",
         active_mode="free",
         context={"channel": VOICE_COMPANION_CHANNEL, "mode": "auto"},
@@ -601,4 +601,100 @@ async def test_study_chat_send_accepts_voice_context_and_enforces_replay_signatu
     saved_reply = await db_session.get(StudyMessage, reply_id)
     assert saved_reply is not None
     assert saved_reply.coach["voice_context"]["spoken_up_to"] == "第一句讲并发锁。"
+
+
+@pytest.mark.asyncio
+async def test_voice_companion_attaches_explicit_session_id_with_idor_isolation_and_debrief_retired(
+    db_session, enrolled_default_owner
+):
+    ws, _proj, _card, _jd = await _seed_workspace_with_project_and_jd(db_session, slug="vc-attach")
+    other_ws = Workspace(slug="vc-other", name="Other Workspace")
+    db_session.add(other_ws)
+    await db_session.flush()
+
+    text_sess = StudySession(
+        workspace_id=ws.id,
+        title="Redis 缓存一致性复盘",
+        status="active",
+        active_mode="free",
+        context={"mode": "auto"},
+    )
+    foreign_sess = StudySession(
+        workspace_id=other_ws.id,
+        title="Foreign Session",
+        status="active",
+        active_mode="free",
+        context={"mode": "auto"},
+    )
+    db_session.add_all([text_sess, foreign_sess])
+    await db_session.commit()
+
+    transport = ASGITransport(app=app)
+    headers = {"X-Workspace": ws.slug, "Authorization": f"Bearer {enrolled_default_owner}"}
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        # Attaching an active text chat session reuses it directly
+        r_attach = await client.post(
+            "/api/v1/voice-companion/sessions",
+            headers=headers,
+            json={"session_id": text_sess.id, "resume_latest": True},
+        )
+        assert r_attach.status_code == 200, r_attach.text
+        body = r_attach.json()
+        assert body["session_id"] == text_sess.id
+        assert body["resumed"] is True
+        assert body["title"] == "Redis 缓存一致性复盘"
+
+        # Foreign workspace session_id must fail closed with 404 (IDOR-safe)
+        r_idor = await client.post(
+            "/api/v1/voice-companion/sessions",
+            headers=headers,
+            json={"session_id": foreign_sess.id, "resume_latest": True},
+        )
+        assert r_idor.status_code == 404
+
+        # Active voice_mock session must NOT be attached (creates fresh session with resumed=False)
+        vm_sess = StudySession(
+            workspace_id=ws.id,
+            title="Voice Mock",
+            status="active",
+            active_mode="voice_mock",
+            context={"voice_mock": True},
+        )
+        db_session.add(vm_sess)
+        await db_session.commit()
+        r_vm = await client.post(
+            "/api/v1/voice-companion/sessions",
+            headers=headers,
+            json={"session_id": vm_sess.id, "resume_latest": True},
+        )
+        assert r_vm.status_code == 200, r_vm.text
+        assert r_vm.json()["resumed"] is False
+        assert r_vm.json()["session_id"] != vm_sess.id
+
+        # Demo workspace must still fail closed even when session_id is supplied
+        demo_ws = await db_session.scalar(select(Workspace).where(Workspace.slug == "demo"))
+        if demo_ws is None:
+            demo_ws = Workspace(slug="demo", name="Demo WS", is_demo=True)
+            db_session.add(demo_ws)
+            await db_session.commit()
+        r_demo = await client.post(
+            "/api/v1/voice-companion/sessions",
+            headers={"X-Workspace": "demo", "Authorization": f"Bearer {enrolled_default_owner}"},
+            json={"session_id": text_sess.id},
+        )
+        assert r_demo.status_code in (403, 404)
+
+        # Fresh session uses renamed default title "语音伴学" (never "床头语音")
+        r_new = await client.post(
+            "/api/v1/voice-companion/sessions",
+            headers=headers,
+            json={"resume_latest": False},
+        )
+        assert r_new.status_code == 200, r_new.text
+        assert r_new.json()["title"] == "语音伴学"
+        assert "床头" not in r_new.json()["title"]
+
+        # Retired debrief endpoints return 404
+        r_debrief = await client.post("/api/v1/debrief/import", headers=headers, json={})
+        assert r_debrief.status_code == 404
 

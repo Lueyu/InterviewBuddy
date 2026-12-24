@@ -56,8 +56,7 @@ test("Study chat header shows clear-chat confirmation popover and synthesize-not
           },
           onIntake: () => {},
           onPodcast: () => {},
-          onDebrief: () => {},
-          onVoice: () => {},
+          onVoiceCompanion: () => {},
         }),
       );
     });

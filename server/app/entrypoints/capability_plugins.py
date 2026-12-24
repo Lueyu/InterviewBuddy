@@ -72,7 +72,6 @@ def bootstrap_all_plugins(
     from app.ai.memory.long_term import ensure_dreaming_hitl_committer
     from app.domains.devices.service import lookup_workspace_devices
     from app.domains.devices.ws_hub import get_edge_ws_hub
-    from app.domains.project.debrief_workflow import register_debrief_runtime_hooks
     from app.domains.study.voice_mock_workflow import register_voice_mock_runtime_hooks
     from app.platform.runtime.capabilities import set_device_lookup_hook
 
@@ -87,6 +86,5 @@ def bootstrap_all_plugins(
         has_live_fn=hub.has_live_connection,
     )
     ensure_dreaming_hitl_committer()
-    register_debrief_runtime_hooks()
     register_voice_mock_runtime_hooks()
     return reg

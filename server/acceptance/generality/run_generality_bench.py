@@ -1738,7 +1738,6 @@ def create_test_harness_app():
         config_actions,
         curation,
         dashboard,
-        debrief,
         devices,
         dreaming,
         exams,
@@ -1914,7 +1913,6 @@ def create_test_harness_app():
         twin.router,
         dreaming.router,
         voice_mock.router,
-        debrief.router,
     ):
         bench_app.include_router(r, prefix="/api/v1")
     bench_app.include_router(mcp_http.router)

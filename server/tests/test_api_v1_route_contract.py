@@ -174,24 +174,6 @@ EXPECTED_OPENAPI_ROUTES: dict[str, list[str]] = {
     "/api/v1/dashboard": [
         "GET"
     ],
-    "/api/v1/debrief/import": [
-        "POST"
-    ],
-    "/api/v1/debrief/{debrief_id}": [
-        "GET"
-    ],
-    "/api/v1/debrief/{debrief_id}/audit": [
-        "POST"
-    ],
-    "/api/v1/debrief/{debrief_id}/commit": [
-        "POST"
-    ],
-    "/api/v1/debrief/{debrief_id}/feedback": [
-        "POST"
-    ],
-    "/api/v1/debrief/{debrief_id}/swap-speakers": [
-        "POST"
-    ],
     "/api/v1/devices": [
         "GET"
     ],

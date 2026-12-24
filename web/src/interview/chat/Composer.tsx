@@ -165,6 +165,7 @@ export default function Composer({
   canPptxRedaction,
   liveDevices = [],
   onOpenStudyPane,
+  onOpenVoiceCompanion,
 }: {
   input: string;
   put: (text: string) => void;
@@ -231,6 +232,7 @@ export default function Composer({
   canPptxRedaction?: boolean;
   liveDevices?: readonly PairedDeviceItem[];
   onOpenStudyPane?: (opts?: StudySummonRequest) => void;
+  onOpenVoiceCompanion?: () => void;
 }) {
   const t = useT();
   const english = useLocale() === "en";
@@ -1334,7 +1336,7 @@ export default function Composer({
             <HoldToTalkButton
               english={english}
               disabled={disabled || running}
-              variant="bar"
+              variant="compact"
               enableHotkey
               testId="composer-voice-btn"
               onRecordingChange={setVoiceRecording}
@@ -1382,6 +1384,19 @@ export default function Composer({
               >
                 <span>{mockMode.submitLabel}</span>
                 <KitIcon name="send" size={14} />
+              </button>
+            ) : onOpenVoiceCompanion && !hasSendableContent ? (
+              <button
+                type="button"
+                className="ia-chat-voice-companion-cta"
+                data-testid="composer-voice-companion-btn"
+                disabled={disabled}
+                aria-label={label("开启语音伴学", "Start voice companion")}
+                title={label("开启语音伴学", "Start voice companion")}
+                onClick={onOpenVoiceCompanion}
+              >
+                <KitIcon name="audio" size={15} />
+                <span>{label("语音伴学", "Voice")}</span>
               </button>
             ) : (
               <button

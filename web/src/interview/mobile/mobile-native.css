@@ -1143,7 +1143,10 @@
   }
 
   .interview-app .ia-chat .ib-v33-mob-hero-pills button > span {
-    display: block;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
     padding: 6px clamp(11px, 3.4vw, 14px);
     border: 1px solid var(--cp-border-subtle);
     border-radius: 999px;
@@ -1739,7 +1742,7 @@
   }
 
   /* Voice always visible independently next to Send (Q8 B) — Codex 34px painted / 44px hit */
-  .interview-app.interview-app .ia-composer-minimal-right .cp-voice-trigger--bar {
+  .interview-app.interview-app .ia-composer-minimal-right :is(.cp-voice-trigger--bar, .cp-voice-trigger--compact) {
     width: 44px;
     height: 44px;
     min-width: 44px;
@@ -1753,7 +1756,7 @@
     color: var(--cp-accent-text);
   }
 
-  .interview-app.interview-app .ia-composer-minimal-right .cp-voice-trigger--bar > span {
+  .interview-app.interview-app .ia-composer-minimal-right :is(.cp-voice-trigger--bar, .cp-voice-trigger--compact) > span {
     display: none;
   }
 
@@ -1857,7 +1860,7 @@
     display: none;
   }
 
-  .interview-app.interview-app .ia-chat-composer-box[data-idle-mobile] .ia-composer-minimal-right .cp-voice-trigger--bar {
+  .interview-app.interview-app .ia-chat-composer-box[data-idle-mobile] .ia-composer-minimal-right :is(.cp-voice-trigger--bar, .cp-voice-trigger--compact) {
     width: 44px;
     height: 44px;
     min-width: 44px;
@@ -1868,10 +1871,67 @@
     box-shadow: none;
   }
 
+  /* When empty-chat Composer renders the right-edge Voice Companion CTA on mobile, keep Thinking
+     icon-only and compact adjacent controls so 390px fits all items with zero overlap or model truncation. */
+  .interview-app.interview-app .ia-chat .ia-chat-workspace:not([data-split-exam="true"]) .ia-chat-composer-box[data-idle-mobile]:has(.ia-chat-voice-companion-cta) button.ia-composer-thinking-pill,
+  .interview-app.interview-app .ia-chat .ia-chat-workspace .ia-chat-composer-box:has(.ia-chat-voice-companion-cta) button.ia-composer-thinking-pill {
+    width: 36px;
+    min-width: 36px;
+    padding: 0;
+    gap: 0;
+  }
+
+  .interview-app.interview-app .ia-chat .ia-chat-workspace:not([data-split-exam="true"]) .ia-chat-composer-box[data-idle-mobile]:has(.ia-chat-voice-companion-cta) button.ia-composer-thinking-pill .ia-composer-toolbar-label,
+  .interview-app.interview-app .ia-chat .ia-chat-workspace .ia-chat-composer-box:has(.ia-chat-voice-companion-cta) button.ia-composer-thinking-pill .ia-composer-toolbar-label {
+    display: none;
+  }
+
+  .interview-app.interview-app .ia-chat .ia-chat-workspace .ia-chat-composer-box:has(.ia-chat-voice-companion-cta) button.ia-composer-toolbar-pill:not(.ia-composer-thinking-pill):not(.is-active) {
+    width: 34px;
+    min-width: 34px;
+  }
+
+  .interview-app.interview-app .ia-chat .ia-chat-composer-box:has(.ia-chat-voice-companion-cta) .ia-composer-minimal-left {
+    gap: 2px;
+  }
+
+  .interview-app.interview-app .ia-chat .ia-chat-composer-box:has(.ia-chat-voice-companion-cta) .ia-composer-minimal-right {
+    gap: 6px;
+    flex-shrink: 0;
+  }
+
+  .interview-app.interview-app .ia-chat .ia-chat-composer-box:has(.ia-chat-voice-companion-cta) .ia-composer-minimal-right :is(.cp-voice-trigger--bar, .cp-voice-trigger--compact) {
+    width: 36px;
+    min-width: 36px;
+    height: 36px;
+    min-height: 36px;
+    padding: 0;
+    border: 1px solid var(--cp-border-default);
+    border-radius: 9999px;
+    background: transparent;
+    color: var(--cp-text-secondary);
+    box-shadow: none;
+  }
+
+  .interview-app.interview-app .ia-chat .ia-chat-composer-box:has(.ia-chat-voice-companion-cta) .ia-chat-voice-companion-cta {
+    height: 36px;
+    min-height: 36px;
+    padding: 0 11px;
+    font-size: 12.5px;
+    gap: 5px;
+    flex-shrink: 0;
+  }
+
+  .interview-app.interview-app .ia-chat .ia-chat-composer-box:has(.ia-chat-voice-companion-cta) .cp-model-picker-btn {
+    padding: 0 8px;
+    max-width: 112px;
+  }
+
   /* Full-width recording waveform mode (Q13 A) */
   .interview-app .ia-chat-composer[data-voice-recording="true"] .ia-composer-minimal-left,
   .interview-app .ia-chat-composer[data-voice-recording="true"] .cp-model-picker-wrap,
-  .interview-app .ia-chat-composer[data-voice-recording="true"] .ia-chat-send {
+  .interview-app .ia-chat-composer[data-voice-recording="true"] .ia-chat-send,
+  .interview-app .ia-chat-composer[data-voice-recording="true"] .ia-chat-voice-companion-cta {
     display: none;
   }
 
@@ -3123,13 +3183,6 @@
     min-height: 40px;
     height: auto;
     padding: 6px 12px;
-  }
-
-  @media (max-width: 480px) {
-    .interview-app .cp-debrief-panel__meta-row {
-      grid-template-columns: minmax(0, 1fr);
-      gap: 8px;
-    }
   }
 
   .interview-app .ia-advanced-grid {

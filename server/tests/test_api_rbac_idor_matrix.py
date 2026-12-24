@@ -189,7 +189,6 @@ def _fill_path_params(path: str) -> str:
             "submission_id",
             "episode_id",
             "playlist_id",
-            "debrief_id",
             "audit_id",
             "invocation_id",
             "jd_id",
@@ -602,18 +601,6 @@ async def test_cross_workspace_idor_matrix_alice_vs_bob(
         assert r_cap.status_code == 200, r_cap.text
         alice_cap_id = str(r_cap.json()["capture_id"])
 
-        r_deb = await alice_c.post(
-            "/api/v1/debrief/import",
-            headers=alice_h,
-            json={
-                "entry_type": "transcript",
-                "transcript": "Interviewer: Q1\nCandidate: Alice private answer",
-                "company": "SecretCo",
-            },
-        )
-        assert r_deb.status_code in (200, 201), r_deb.text
-        alice_debrief_id = int(r_deb.json()["debrief_id"])
-
         r_pl = await alice_c.post(
             "/api/v1/podcasts/playlists", headers=alice_h, json={"name": "Alice Playlist", "episode_ids": []}
         )
@@ -957,9 +944,6 @@ async def test_cross_workspace_idor_matrix_alice_vs_bob(
             (bob_c, "POST", f"/api/v1/devices/tasks/{alice_dtask_id}/cancel", bob_h, {}),
             (bob_c, "POST", f"/api/v1/mcp/tokens/{alice_mcp_tok_id}/revoke", bob_h, {}),
             (bob_c, "GET", f"/api/v1/captures/{alice_cap_id}", bob_h, None),
-            (bob_c, "GET", f"/api/v1/debrief/{alice_debrief_id}", bob_h, None),
-            (bob_c, "POST", f"/api/v1/debrief/{alice_debrief_id}/swap-speakers", bob_h, {}),
-            (bob_c, "POST", f"/api/v1/debrief/{alice_debrief_id}/commit", bob_h, {"selected_item_ids": []}),
             (bob_c, "GET", "/api/v1/authored/agent.md", bob_h, None),
             # Cross-workspace body-param IDOR checks
             (bob_c, "POST", "/api/v1/devices/tasks", bob_h, {"kind": "sandbox.verify_code", "device_id": alice_dev_id, "params": {"code": "1"}}),

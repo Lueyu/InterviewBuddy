@@ -351,8 +351,7 @@ test("browser vault only accompanies operations that need each credential", asyn
     await check("/audio/capabilities", ["asr", "tts"]);
     await check("/library/summary", ["asr", "tts"]);
     await check("/audio/transcribe", ["asr"], "POST");
-    await check("/debrief/7/audit", ["llm"], "POST");
-    for (const path of ["/debrief/import", "/debrief/7/swap-speakers", "/debrief/7/feedback",
+    for (const path of ["/debrief/7/audit", "/debrief/import", "/debrief/7/swap-speakers", "/debrief/7/feedback",
       "/debrief/7/commit", "/debrief/7/audit/debug", "/debrief/not-a-number/audit"]) {
       await check(path, [], "POST");
     }
