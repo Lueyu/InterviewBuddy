@@ -3,6 +3,7 @@ import { Navigate, Route, Routes } from "react-router-dom";
 import { getWorkspace } from "../api/client";
 import { useLocale } from "../i18n";
 import ChatWorkspace from "./chat/ChatWorkspace";
+import BedsideVoicePage from "./voice/BedsideVoicePage";
 import { OwnerOnlyRoute } from "./dev/OwnerOnlyRoute";
 import ExamWorkspace, { ExamConfiguration } from "./exam/ExamWorkspace";
 import InterviewSettings from "./InterviewSettings";
@@ -68,6 +69,7 @@ export default function InterviewWorkspace() {
                 <Route path="/plugins" element={<PluginsAndEdgeCenter />} />
                 <Route path="/settings" element={<InterviewSettings />} />
               </Route>
+              <Route path="/voice" element={<BedsideVoicePage />} />
               <Route
                 path="/exam/:attemptId"
                 element={

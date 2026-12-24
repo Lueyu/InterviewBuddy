@@ -274,6 +274,12 @@ async def _load_turn(session, message_id, attempt, coach, trace):
             exam_review = {"exam_id": linked_exam_id, "order_no": None, "review_mode": "direct", "rubric_criterion": None}
     if exam_review and has_unarchived_projects and not nl_ambiguous_projects:
         project_relevant = True
+    from app.domains.study.voice_companion import is_voice_companion_context
+
+    voice_context = coach.get("voice_context") if isinstance(coach.get("voice_context"), dict) else None
+    is_voice_companion = is_voice_companion_context(None, sess_ctx, coach)
+    if is_voice_companion and has_unarchived_projects and not nl_ambiguous_projects:
+        project_relevant = True
     grill_state = await resolve_turn_grill_state(
         session, row=row, coach=coach, question=question, existing_grill=existing_grill,
         explicit_grill_invoked=explicit_grill_invoked, resolved_project_id=resolved_project_id,
@@ -386,6 +392,7 @@ async def _load_turn(session, message_id, attempt, coach, trace):
             "nl_ambiguous_projects": nl_ambiguous_projects, "skip_repo_urls": skip_repo_urls,
             "active_skills": active_skill_ids, "grill_state": grill_state, "exam_review": exam_review,
             "study_context": coach.get("study_context") if isinstance(coach.get("study_context"), dict) else None,
+            "voice_context": voice_context, "is_voice_companion": is_voice_companion,
             "sources": sources, "coach": coach, "report_evidence": report_evidence,
             "hybrid_decision": hybrid_decision, "effective_agent_role": effective_role,
             "pack_id": pack_id, "pack_contract": pack_contract, "pinned_pack_id_to_save": pinned_pack_id_to_save,
