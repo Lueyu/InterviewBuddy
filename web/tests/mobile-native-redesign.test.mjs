@@ -519,8 +519,8 @@ test("both mobile preference sheets keep compact tabs inside independent touch t
 
 test("multiline controls reserve whole text rows inside their scrollable viewport", async () => {
   const css = await readFile(new URL("../src/interview/mobile/mobile-controls.css", import.meta.url), "utf8");
-  // The later .ia-chat :is(input:not(...):not(...), select, textarea) has specificity 0,3,1.
-  assert.match(css, /\.interview-app :is\(\s*\.ia-chat \.cp-debrief-modal-card \.cp-debrief-panel,/);
+  assert.match(css, /\.interview-app :is\(\.feedback-dialog \.feedback-form, \.cp-ob-exp-box, \.cp-ob-section\) textarea/);
+  assert.doesNotMatch(css, /\.cp-debrief-panel/);
   const rule = css.match(/\.cp-ob-section\) textarea\s*\{([^{}]+)/)?.[1] ?? "";
   assert.match(rule, /box-sizing:\s*border-box/);
   assert.match(rule, /padding:\s*0;/);

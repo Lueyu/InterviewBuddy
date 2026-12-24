@@ -190,7 +190,7 @@ export default function BedsideVoicePage() {
               data-testid="bedside-fresh-session-btn"
               disabled={vc.phase === "booting" || vc.phase === "finishing"}
               onClick={vc.startFreshTopic}
-              title={label("开启新的床头伴学话题", "Start fresh bedside topic")}
+              title={label("开启新的语音伴学话题", "Start fresh voice companion topic")}
             >
               <Icon name="plus" size={15} />
               <span>{label("新话题", "New")}</span>
@@ -208,11 +208,11 @@ export default function BedsideVoicePage() {
       {isDemo ? (
         <main className="bv-demo-stage" data-testid="bedside-demo-notice">
           <BedsideInkHalo phase="ready" />
-          <h1>{label("床头语音伴学", "Bedside Voice Companion")}</h1>
+          <h1>{label("语音伴学", "Voice Companion")}</h1>
           <p>
             {label(
-              "演示工作区仅支持只读体验。登录个人账号并配置语音与对话模型后，即可躺在床上闭眼聊项目、学概念，并在结束时一键生成学习笔记。",
-              "Demo workspaces are read-only. Sign in with your workspace and configure speech + LLM keys to start hands-free bedside learning.",
+              "演示工作区仅支持只读体验。登录个人账号并配置语音与对话模型后，即可语音深度聊项目、学概念，并在结束时一键生成学习笔记。",
+              "Demo workspaces are read-only. Sign in with your workspace and configure speech + LLM keys to start hands-free voice learning.",
             )}
           </p>
           <div className="bv-demo-actions">
@@ -309,7 +309,7 @@ export default function BedsideVoicePage() {
               )}
           </main>
 
-          <footer className="bv-dock" aria-label={label("床头语音控制", "Bedside controls")}>
+          <footer className="bv-dock" aria-label={label("语音伴学控制", "Voice companion controls")}>
             <button
               type="button"
               className="bv-dock-btn"
@@ -410,7 +410,7 @@ export default function BedsideVoicePage() {
             data-testid="bedside-finish-confirm-dialog"
             onClick={(e) => e.stopPropagation()}
           >
-            <h2>{label("结束本次床头伴学并生成学习笔记？", "End session & generate study notes?")}</h2>
+            <h2>{label("结束本次语音伴学并生成学习笔记？", "End session & generate study notes?")}</h2>
             <p>
               {label(
                 "系统会去口语化整理刚才讨论的概念、项目面试要点与盲区，仅保存为学习笔记，不会自动改动你的 SRS 复习卡或长期记忆。",

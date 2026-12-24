@@ -2113,8 +2113,7 @@
   }
 }
 
-.interview-app .ib-v32-below-composer-pills,
-.interview-app [data-testid="empty-hero-core-skills"].ib-v32-empty-pills {
+.interview-app .ib-v32-below-composer-pills {
   display: flex !important;
   flex-direction: row !important;
   flex-wrap: wrap !important;
@@ -2126,39 +2125,10 @@
   padding: 0 !important;
 }
 
-.interview-app [data-testid="empty-hero-core-skills"].ib-v32-empty-pills > button.ib-v32-quick-pill {
-  display: inline-flex !important;
-  flex: 0 0 auto !important;
-  width: auto !important;
-  max-width: 100% !important;
-  min-height: var(--ib-quick-touch, 36px) !important;
-  height: 36px !important;
-  padding: 0 16px !important;
-  border-radius: 999px !important;
-  box-shadow: none !important;
-  overflow: hidden !important;
-  text-overflow: ellipsis !important;
-  white-space: nowrap !important;
-}
-
 @media (max-width: 768px), (pointer: coarse) and (max-width: 1120px) and (max-height: 500px) {
-  .interview-app .ib-v32-below-composer-pills,
-  .interview-app [data-testid="empty-hero-core-skills"].ib-v32-empty-pills {
+  .interview-app .ib-v32-below-composer-pills {
     gap: 8px !important;
     margin: 8px auto 12px !important;
-  }
-
-  .interview-app [data-testid="empty-hero-core-skills"].ib-v32-empty-pills > button.ib-v32-quick-pill {
-    min-height: var(--ib-quick-touch, 34px) !important;
-    height: 34px !important;
-    padding: 0 13px !important;
-    font-size: 12.5px !important;
-  }
-}
-
-@media (pointer: coarse) {
-  .interview-app .ib-v32-empty-pills {
-    --ib-quick-touch: 44px;
   }
 }
 

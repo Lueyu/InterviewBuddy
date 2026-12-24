@@ -83,7 +83,7 @@ packs/<pack-id>/
   ],
   "workflows": [
     "exam", "grill", "mock", "import", "ingest",
-    "case", "project_intake", "voice_mock", "interview_debrief"
+    "case", "project_intake", "voice_mock"
   ],
   "pack_skills": ["case", "pei"],
   "ui_capabilities": {

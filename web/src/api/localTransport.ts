@@ -240,7 +240,6 @@ function credentialsFor(route: string, method = 'GET', body?: RequestInit['body'
         return [];
       }
       if (group === 'podcasts') return podcastCredentials(route, body);
-      if (/^\/debrief\/\d+\/audit$/.test(route)) return ['llm'];
       // Only generic operations can start inference or speech on approval. Dedicated
       // committers persist the already reviewed results and do not need the vault.
       if (/^\/tool-invocations\/\d+\/approve$/.test(route)

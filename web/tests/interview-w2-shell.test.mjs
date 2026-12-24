@@ -276,7 +276,7 @@ function setupShellEnv({
         createNodeMock: (node) => {
           if (node.props?.id === "ia-main-content") return stage;
           if (node.type === "input") return input;
-          if (node.props?.["data-testid"] === "hub-nav-settings") return navLink;
+          if (node.props?.["data-testid"] === "hub-nav-library") return navLink;
           if (node.props?.className === "cp-cmdk-dialog") return cmdDialogNode;
           if (node.props?.className === "cp-cmdk-close") return cmdCloseBtn;
           if (node.props?.className === "ia-drawer") return drawerNode;
@@ -374,10 +374,11 @@ test("desktop rail collapse toggles data-rail-collapsed, persists to localStorag
       0,
       "Collapsed rail should hide recent chats section",
     );
-    // Keep BrandEmblem and 5 primary nav links (W1/W3 Figma baseline) accessible in collapsed rail
+    // Keep BrandEmblem and 4 primary nav links accessible in collapsed rail; Settings lives in bottom-left account card
     assert.ok(view.root.findAllByProps({ "data-testid": "cp-brand-emblem" }).length >= 1);
     const railNavLinks = view.root.findByProps({ className: "ia-nav" }).findAllByType("a");
-    assert.equal(railNavLinks.length, 5);
+    assert.equal(railNavLinks.length, 4);
+    assert.equal(view.root.findByProps({ "data-testid": "cp-account-profile-trigger" }).props.type, "button");
     const feedback = view.root.findByProps({ className: "ia-rail" })
       .findByProps({ "data-testid": "shell-global-feedback-trigger" });
     assert.ok(feedback.props["aria-label"]);
@@ -1443,7 +1444,7 @@ test("a narrow desktop rail responds to resizing without storing defaults or ove
 
 test("the active sidebar mark follows final row dimensions after a width transition", async (t) => {
   const navLink = { offsetTop: 478, offsetHeight: 44, parentElement: {} };
-  const env = setupShellEnv({ initialEntries: ["/settings"], navLink });
+  const env = setupShellEnv({ initialEntries: ["/library"], navLink });
   const old = globalThis.ResizeObserver;
   const listeners = new Map();
   globalThis.ResizeObserver = class {

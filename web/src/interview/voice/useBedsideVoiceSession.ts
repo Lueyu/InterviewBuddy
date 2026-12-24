@@ -35,12 +35,6 @@ export type BedsidePhase =
   | "finishing"
   | "note_ready";
 
-export interface BedsideTurnPreview {
-  role: "user" | "assistant";
-  text: string;
-  messageId?: number;
-}
-
 interface PendingInterruptContext {
   interrupted_message_id?: number;
   spoken_up_to: string;
@@ -134,6 +128,7 @@ export function useBedsideVoiceSession({
       finishRequestIdRef.current = null;
       try {
         const res = await voiceCompanionApi.startOrResume({
+          session_id: opts.resumeLatest === false ? undefined : initialSessionId,
           project_id: initialProjectId,
           resume_latest: opts.resumeLatest ?? true,
         });
@@ -155,14 +150,14 @@ export function useBedsideVoiceSession({
           err instanceof Error && err.message
             ? err.message
             : english
-              ? "Unable to start bedside voice session."
-              : "无法启动床头语音会话，请检查网络或登录后重试。";
+              ? "Unable to start voice companion session."
+              : "无法启动语音伴学会话，请检查网络或登录后重试。";
         setErrorMsg(msg);
         setPhase("ready");
         return null;
       }
     },
-    [english, initialProjectId, isDemo],
+    [english, initialProjectId, initialSessionId, isDemo],
   );
 
   useEffect(() => {
@@ -176,13 +171,7 @@ export function useBedsideVoiceSession({
     void wakeLockRef.current?.enable().then((ok) => {
       if (mountedRef.current) setWakeLockActive(ok);
     });
-    if (initialSessionId && initialSessionId > 0) {
-      setSessionId(initialSessionId);
-      sessionIdRef.current = initialSessionId;
-      setPhase("ready");
-    } else {
-      void bootstrapSession({ resumeLatest: true });
-    }
+    void bootstrapSession({ resumeLatest: true });
     return () => {
       mountedRef.current = false;
       clearThinkingCueTimer();
@@ -191,7 +180,7 @@ export function useBedsideVoiceSession({
       ttsRef.current.bargeInStop();
       void wakeLockRef.current?.disable();
     };
-  }, [bootstrapSession, clearThinkingCueTimer, initialSessionId, isDemo]);
+  }, [bootstrapSession, clearThinkingCueTimer, isDemo]);
 
   // Recording elapsed timer (up to 5 minutes)
   useEffect(() => {

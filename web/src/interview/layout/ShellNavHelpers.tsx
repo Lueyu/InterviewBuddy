@@ -165,11 +165,9 @@ export function SlidingSidebarNav({
       </span>
       {SIDEBAR_NAV_DESTINATIONS.map((item, idx) => {
         const fullLabel =
-          !canRepoScan && item.to === "/settings"
-            ? label("设置", "Settings")
-            : !canRepoScan && item.to === "/library"
-              ? label("案例库与资料", "Case Library")
-              : label(item.zh, item.en);
+          !canRepoScan && item.to === "/library"
+            ? label("案例库与资料", "Case Library")
+            : label(item.zh, item.en);
         const isMatched = idx === activeIndex;
         return (
           <NavLink

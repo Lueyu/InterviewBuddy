@@ -117,7 +117,7 @@ function setupBedsideEnv(t) {
   });
 }
 
-function renderBedside(workspace = "personal") {
+function renderBedside(workspace = "personal", initialPath = "/voice") {
   setLocale("zh-CN");
   return create(
     h(
@@ -125,7 +125,7 @@ function renderBedside(workspace = "personal") {
       { activeWorkspace: workspace, demoReadonly: workspace === "demo" },
       h(
         MemoryRouter,
-        { initialEntries: ["/voice"] },
+        { initialEntries: [initialPath] },
         h(Routes, null, h(Route, { path: "/voice", element: h(BedsideVoicePage) })),
       ),
     ),
@@ -161,7 +161,7 @@ test("BedsideVoicePage boots grounded context, streams spoken reply via text fal
         ok: true,
         session_id: 42,
         resumed: false,
-        title: "床头语音伴学",
+        title: "语音伴学",
         status: "active",
         channel: "voice_companion",
         grounding: {
@@ -310,7 +310,7 @@ test("BedsideVoicePage preserves interrupted_message_id on post-stream barge-in 
         ok: true,
         session_id: 99,
         resumed: false,
-        title: "床头语音伴学",
+        title: "语音伴学",
         status: "active",
         channel: "voice_companion",
         grounding: { project_names: ["InterviewBuddy"], project_cards_count: 1, active_jd_title: null },
@@ -385,6 +385,42 @@ test("BedsideVoicePage preserves interrupted_message_id on post-stream barge-in 
   assert.equal(msgPosts.length, 2);
   assert.equal(msgPosts[1].body.voice_context.interrupted_message_id, 203);
   assert.ok(msgPosts[1].body.voice_context.spoken_up_to.includes("第一句先讲锁粒度"));
+
+  await act(async () => view.unmount());
+});
+
+test("BedsideVoicePage forwards ?session=ID to POST /voice-companion/sessions and drops it on New Session", async (t) => {
+  setupBedsideEnv(t);
+  const startBodies = [];
+
+  t.mock.method(api, "post", async (path, body) => {
+    if (path === "/voice-companion/sessions") {
+      startBodies.push(body);
+      return {
+        ok: true,
+        session_id: body.session_id ?? 120,
+        resumed: Boolean(body.session_id),
+        title: body.session_id ? "Redis 缓存一致性复盘" : "语音伴学",
+        status: "active",
+        channel: "voice_companion",
+        grounding: { project_names: [], project_cards_count: 0, active_jd_title: null },
+        audio: { asr_configured: true, tts_configured: true, asr_provider: "siliconflow", asr_model: "", tts_provider: "siliconflow", tts_model: "" },
+      };
+    }
+    return {};
+  });
+  t.mock.method(api, "get", async () => ({ tts_configured: true, asr_configured: true }));
+
+  let view;
+  await act(async () => {
+    view = renderBedside("personal", "/voice?session=88");
+    await new Promise((r) => setTimeout(r, 30));
+  });
+
+  assert.equal(startBodies.length, 1);
+  assert.equal(startBodies[0].session_id, 88);
+  assert.equal(startBodies[0].resume_latest, true);
+  assert.doesNotMatch(textOf(view.toJSON()), /床头语音/);
 
   await act(async () => view.unmount());
 });

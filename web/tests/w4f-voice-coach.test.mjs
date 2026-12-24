@@ -701,7 +701,7 @@ test("VoiceCallPod uses the server cursor and replays the exact request after lo
   }
 });
 
-test("ChatWorkspace renders muted-by-default '朗读' button and opens VoiceCallPod without breaking chat", async (t) => {
+test("ChatWorkspace active thread keeps Voice Companion only in header (not inside composer) and routes to /voice?session=ID alongside muted-by-default '朗读'", async (t) => {
   const env = setupBrowserEnv(t, { innerWidth: 390 });
   setLocale("zh-CN");
   const speechRequests = [];
@@ -746,9 +746,13 @@ test("ChatWorkspace renders muted-by-default '朗读' button and opens VoiceCall
     return Response.json({ packs: [], items: [] });
   };
 
-  const router = createMemoryRouter([{ path: "/chat/:sessionId", element: h(ChatWorkspace) }], {
-    initialEntries: ["/chat/51"],
-  });
+  const router = createMemoryRouter(
+    [
+      { path: "/chat/:sessionId", element: h(ChatWorkspace) },
+      { path: "/voice", element: h("div", { "data-testid": "voice-companion-landing" }, "VoiceCompanion") },
+    ],
+    { initialEntries: ["/chat/51"] },
+  );
 
   let view;
   try {
@@ -770,12 +774,16 @@ test("ChatWorkspace renders muted-by-default '朗读' button and opens VoiceCall
     assert.equal(speechRequests.length, 1);
     assert.ok(!speechRequests[0].text.includes("x = 1"));
 
-    // VoiceCallPod toggle opens call pod cleanly
-    const podToggle = view.root.findByProps({ "data-testid": "open-voice-call-pod-btn" });
+    // Active thread must NOT render Voice Companion inside composer; keep ONLY the calm top header entry
+    assert.equal(view.root.findAllByProps({ "data-testid": "composer-voice-companion-btn" }).length, 0);
+    assert.equal(view.root.findAllByProps({ "data-testid": "open-debrief-panel-btn" }).length, 0);
+    const headerVoiceBtn = view.root.findByProps({ "data-testid": "header-voice-companion-btn" });
+    assert.match(textOf(headerVoiceBtn), /语音伴学/);
     await act(async () => {
-      podToggle.props.onClick();
+      headerVoiceBtn.props.onClick();
     });
-    assert.ok(view.root.findByProps({ "data-testid": "voice-call-pod" }));
+    assert.equal(router.state.location.pathname, "/voice");
+    assert.equal(router.state.location.search, "?session=51");
   } finally {
     if (view) await act(async () => view.unmount());
     router.dispose();

@@ -287,11 +287,6 @@ async def run_probe(*, output: Path | None) -> dict[str, Any]:
 
             voice = await _probe_voice_practice(client)
 
-            deb_imp = (await client.post("/api/v1/debrief/import", json={"entry_type": "transcript", "transcript": "面试官: 请介绍你在 Atlas-RAG 项目的检索优化指标与核心取舍。\n我: 我们做了向量和关键词两路检索融合，通过队列同步写入数据，细节部分大致这样。\n面试官: 线下 HNSW OOM 后怎么防抖和止血？\n我: 当时这部分卡住了不太确定。", "company": "ByteTech", "round_label": "一面"})).json()
-            deb_aud = (await client.post(f"/api/v1/debrief/{deb_imp['debrief_id']}/audit")).json()
-            deb_com = (await client.post(f"/api/v1/debrief/{deb_imp['debrief_id']}/commit", json={"selected_item_ids": [deb_aud["audit_items"][0]["id"]]})).json()
-            deb_app = await client.post(f"/api/v1/tool-invocations/{deb_com['invocation_id']}/approve", json={})
-
             mcp_tok = (await client.post("/api/v1/mcp/tokens", json={"scopes": ["mcp:read", "mcp:propose"], "label": "twin-bench", "ttl_days": 7})).json()["token"]
             secret_values.append(mcp_tok)
             mcp_h = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream", "Authorization": f"Bearer {mcp_tok}"}
@@ -325,8 +320,6 @@ async def run_probe(*, output: Path | None) -> dict[str, Any]:
             "retake_covered_ok": (retake.get("assistance") == "ASSISTED" and retake.get("skill_state_mutated") is False and bool(retake.get("card"))),
             "session_mute_ok": mute.status_code == 200,
             **voice,
-            "debrief_missed_flex_detected": any(it.get("status") == "missed_flex" for it in (deb_aud.get("audit_items") or [])),
-            "debrief_batch_commit_approved": deb_app.status_code == 200,
             "mcp_http_initialize_200": mcp_init.status_code == 200,
             "mcp_http_tools_list_200": mcp_tools.status_code == 200,
             "dreaming_default_disabled_byok_guard": (dream_cfg.get("enabled") is False and dream_cfg.get("requires_byok") is True),
@@ -363,7 +356,7 @@ def main() -> int:
     args = parser.parse_args()
     rep = asyncio.run(run_probe(output=args.output))
     print(json.dumps(rep, ensure_ascii=False, indent=2), flush=True)
-    checks = ("profile_card_within_1200_cap", "followup_30q_passed_0_90", "intra_session_messages0_prefix_sha256_constant", "fact_correction_profile_updated", "fact_correction_next_session_live_llm_uses_new_fact", "retake_covered_ok", "session_mute_ok", "voice_mock_stuck_assisted", "voice_mock_battle_report_ok", "voice_mock_live_llm", "voice_mock_distinct_probes", "voice_mock_replay_ok", "voice_mock_retest_blocked", "debrief_missed_flex_detected", "debrief_batch_commit_approved", "mcp_http_initialize_200", "mcp_http_tools_list_200", "dreaming_default_disabled_byok_guard", "dreaming_within_1m_budget")
+    checks = ("profile_card_within_1200_cap", "followup_30q_passed_0_90", "intra_session_messages0_prefix_sha256_constant", "fact_correction_profile_updated", "fact_correction_next_session_live_llm_uses_new_fact", "retake_covered_ok", "session_mute_ok", "voice_mock_stuck_assisted", "voice_mock_battle_report_ok", "voice_mock_live_llm", "voice_mock_distinct_probes", "voice_mock_replay_ok", "voice_mock_retest_blocked", "mcp_http_initialize_200", "mcp_http_tools_list_200", "dreaming_default_disabled_byok_guard", "dreaming_within_1m_budget")
     return 0 if all(bool(rep.get(k)) for k in checks) else 1
 
 

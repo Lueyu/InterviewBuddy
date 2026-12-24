@@ -22,8 +22,6 @@ from app.ai.memory.long_term.dreaming import run_workspace_dream
 from app.domains.assessment.competency import recompute_skill_states
 from app.domains.learning.dream_report import run_dream_for_workspace
 from app.domains.project.card_import import import_project_card
-from app.domains.project.debrief_audit import collect_evidence_snippets
-from app.domains.project.debrief_workflow import run_debrief_action
 from app.domains.project.intake_workflow import IntakeStartArgs, intake_start_handler, run_cold_start_flow
 from app.domains.project.narratives import (
     collect_project_evidence_bundle,
@@ -321,30 +319,10 @@ async def _seed_project_a_edge_wss(session) -> tuple[Workspace, int, int]:
     )
     session.add(jd)
     await session.flush()
-
-    ctx = SimpleNamespace(workspace_id=ws.id, is_owner=True, is_demo=False, channel="web")
-    deb = await run_debrief_action(
-        "import_transcript",
-        session,
-        ctx,
-        {
-            "entry_type": "transcript",
-            "company": "字节跳动",
-            "role": "AI Agent 架构师",
-            "round_label": "架构二面",
-            "transcript": (
-                "面试官：你们的本地插件接入是怎么避免破坏大模型长上下文缓存的？\n"
-                "我：我们就是把本地工具统一收口到一个入口转发，具体缓存命中率和延迟数字我当时没展开讲。\n"
-                "面试官：如果多台 API 实例部署，设备长连接落在不同进程怎么转发 RPC？\n"
-                "我：这块我当时卡住了，不太清楚跨进程路由怎么优雅处理。"
-            ),
-        },
-    )
-    await session.flush()
-    return ws, proj_id, int(deb["debrief_id"])
+    return ws, proj_id
 
 
-async def _seed_project_b_clearing_ledger(session) -> tuple[Workspace, int, int]:
+async def _seed_project_b_clearing_ledger(session) -> tuple[Workspace, int]:
     ws = Workspace(
         slug=f"ws-clearing-ledger-{uuid4().hex[:8]}",
         name="ClearingLedgerWorkspace",
@@ -498,33 +476,13 @@ async def _seed_project_b_clearing_ledger(session) -> tuple[Workspace, int, int]
     )
     session.add(jd)
     await session.flush()
-
-    ctx = SimpleNamespace(workspace_id=ws.id, is_owner=True, is_demo=False, channel="web")
-    deb = await run_debrief_action(
-        "import_transcript",
-        session,
-        ctx,
-        {
-            "entry_type": "transcript",
-            "company": "蚂蚁国际",
-            "role": "清结算架构师",
-            "round_label": "技术终面",
-            "transcript": (
-                "面试官：秒杀大促时头部大商户单账户行锁冲突打满数据库，你们怎么解决的？\n"
-                "我：我们做了账户拆分来缓解锁竞争，但具体拆了几个子户、TPS 提升多少和跨子户扣款细节我忘了提。\n"
-                "面试官：如果跨币种汇兑日切时出现跨洋主备复制延迟，怎么保证零停机轧差？\n"
-                "我：这题我当时卡壳了，不知道怎么在不停写的情况下做跨区多币种轧差。"
-            ),
-        },
-    )
-    await session.flush()
-    return ws, proj_id, int(deb["debrief_id"])
+    return ws, proj_id
 
 
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("self_hosted_source_runtime")
 async def test_all_6_modules_live_llm_grounding_and_counterfactual_sensitivity(db_session, secrets_key, monkeypatch) -> None:
-    """Execute all 6 rewritten modules against live `deepseek-v4-flash` across Project A vs Project B."""
+    """Execute all rewritten modules against live `deepseek-v4-flash` across Project A vs Project B."""
     from app.ai.memory.long_term import dreaming
     from app.domains.learning import dream_report
 
@@ -532,8 +490,8 @@ async def test_all_6_modules_live_llm_grounding_and_counterfactual_sensitivity(d
     monkeypatch.setattr(dream_report, "get_profile_defaults", _self_hosted_defaults)
 
     live_api_key = _load_live_gateway_api_key()
-    ws_a, proj_a_id, deb_a_id = await _seed_project_a_edge_wss(db_session)
-    ws_b, proj_b_id, deb_b_id = await _seed_project_b_clearing_ledger(db_session)
+    ws_a, proj_a_id = await _seed_project_a_edge_wss(db_session)
+    ws_b, proj_b_id = await _seed_project_b_clearing_ledger(db_session)
 
     # Bind BYOK inside uncommitted transaction to verify transaction-safe workspace LLM resolution!
     await _bind_workspace_live_byok(db_session, ws_a.id, live_api_key)
@@ -604,31 +562,11 @@ async def test_all_6_modules_live_llm_grounding_and_counterfactual_sensitivity(d
     j_intake = _jaccard_overlap(intake_text_a, intake_text_b)
     assert j_intake < 0.25, f"Intake reverse-interview counterfactual Jaccard too high: {j_intake}"
 
-    # 4. Module 4: run_debrief_action("audit")
+    # Load project cards & memories for downstream dreaming assertions
     cards_a = list((await db_session.scalars(select(ProjectCard).where(ProjectCard.workspace_id == ws_a.id))).all())
     mems_a = list((await db_session.scalars(select(MemoryItem).where(MemoryItem.workspace_id == ws_a.id, MemoryItem.status == MemoryItem.STATUS_ACTIVE))).all())
-    snip_refs_a = {s["ref"] for s in collect_evidence_snippets(cards_a, mems_a)}
-
     cards_b = list((await db_session.scalars(select(ProjectCard).where(ProjectCard.workspace_id == ws_b.id))).all())
     mems_b = list((await db_session.scalars(select(MemoryItem).where(MemoryItem.workspace_id == ws_b.id, MemoryItem.status == MemoryItem.STATUS_ACTIVE))).all())
-    snip_refs_b = {s["ref"] for s in collect_evidence_snippets(cards_b, mems_b)}
-
-    deb_audit_a = await run_debrief_action("audit", db_session, ctx_a, {"debrief_id": deb_a_id})
-    deb_audit_b = await run_debrief_action("audit", db_session, ctx_b, {"debrief_id": deb_b_id})
-    _assert_live_provenance(deb_audit_a, "debrief_audit_A")
-    _assert_live_provenance(deb_audit_b, "debrief_audit_B")
-    for it in deb_audit_a["audit_items"]:
-        assert {lnk["ref"] for lnk in it["evidence_links"]} <= snip_refs_a
-        if it["color"] in ("yellow", "red"):
-            assert len(it["script_90s"].strip()) >= 30
-    for it in deb_audit_b["audit_items"]:
-        assert {lnk["ref"] for lnk in it["evidence_links"]} <= snip_refs_b
-        if it["color"] in ("yellow", "red"):
-            assert len(it["script_90s"].strip()) >= 30
-    deb_text_a = " ".join(f"{it['reason']} {it['script_90s']}" for it in deb_audit_a["audit_items"])
-    deb_text_b = " ".join(f"{it['reason']} {it['script_90s']}" for it in deb_audit_b["audit_items"])
-    j_debrief = _jaccard_overlap(deb_text_a, deb_text_b)
-    assert j_debrief < 0.25, f"Debrief 90s rewrites counterfactual Jaccard too high: {j_debrief}"
 
     # 5. Module 5: build_jd_battleground_card
     jd_card_a = await build_jd_battleground_card(db_session, ws_a.id)
@@ -683,9 +621,9 @@ async def test_all_6_modules_live_llm_grounding_and_counterfactual_sensitivity(d
 
     print(
         f"\n[WAVE3_LIVE_METRICS] jaccard={{narratives:{j_narr}, bank30:{j_bank}, intake:{j_intake}, "
-        f"debrief:{j_debrief}, jd_battleground:{j_battleground}, dreaming:{j_dream}}} "
+        f"jd_battleground:{j_battleground}, dreaming:{j_dream}}} "
         f"tokens_A={{narr:{narr_a['tokens_used']}, bank30:{bank_a['tokens_used']}, intake:{intake_a['tokens_used']}, "
-        f"debrief:{deb_audit_a['tokens_used']}, jd:{jd_card_a['tokens_used']}, dream:{dream_a['tokens_used']}}}",
+        f"jd:{jd_card_a['tokens_used']}, dream:{dream_a['tokens_used']}}}",
         flush=True,
     )
 
@@ -695,22 +633,21 @@ async def test_all_6_modules_live_llm_grounding_and_counterfactual_sensitivity(d
 async def test_keyless_no_silent_fallback_silent_dreaming_conflict_and_podcast_nl_workflow(
     db_session, secrets_key, monkeypatch
 ) -> None:
-    """Verify explicit `degraded_no_llm` across all 6 modules when keyless, silent dreaming gates, and Podcast NL plugin."""
+    """Verify explicit `degraded_no_llm` across all active modules when keyless, silent dreaming gates, and Podcast NL plugin."""
     from app.ai.memory.long_term import dreaming
     from app.domains.learning import dream_report
 
     monkeypatch.setattr(dreaming, "get_profile_defaults", _self_hosted_defaults)
     monkeypatch.setattr(dream_report, "get_profile_defaults", _self_hosted_defaults)
 
-    ws_keyless, proj_id, deb_id = await _seed_project_a_edge_wss(db_session)
+    ws_keyless, proj_id = await _seed_project_a_edge_wss(db_session)
     ctx = SimpleNamespace(workspace_id=ws_keyless.id, project_id=proj_id, is_owner=True, is_demo=False, channel="web")
 
-    # 1. All 6 modules in keyless workspace MUST explicitly report generation_mode="degraded_no_llm" & degraded=True
+    # 1. Active modules in keyless workspace MUST explicitly report generation_mode="degraded_no_llm" & degraded=True
     narr = await generate_project_narratives(db_session, ws_keyless.id, proj_id)
     bank = await generate_followup_bank_30(db_session, ws_keyless.id, proj_id)
     intake = await intake_start_handler(db_session, ctx, IntakeStartArgs(project_id=proj_id))
     cold = await run_cold_start_flow(db_session, ws_keyless.id, project_id=proj_id)
-    deb_audit = await run_debrief_action("audit", db_session, ctx, {"debrief_id": deb_id})
     jd_card = await build_jd_battleground_card(db_session, ws_keyless.id)
     dream_routine = await run_workspace_dream(db_session, ws_keyless, force=True)
 
@@ -719,7 +656,6 @@ async def test_keyless_no_silent_fallback_silent_dreaming_conflict_and_podcast_n
         ("bank30", bank),
         ("intake", intake),
         ("cold_start", cold),
-        ("debrief", deb_audit),
         ("jd_battleground", jd_card),
         ("dreaming", dream_routine),
     ):

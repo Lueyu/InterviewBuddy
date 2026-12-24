@@ -44,8 +44,9 @@ test("Wave 6C zero-defect closure: dynamic telemetry origin + demo skip, non-ove
   assert.match(voicePodTsx, /function renderFormattedSubtitle/);
   assert.match(sentenceTts, /probeServerTtsAvailable/);
 
-  // 6. Hub 1 /chat quick-action pills have explicit surface/primary/hairline contrast
-  assert.match(chatWsTsx, /data-testid="hero-voice-call-pod-btn"[\s\S]*?background:\s*"var\(--bg-surface\)"/);
+  // 6. Hub 1 /chat removes bottom quick-pill clutter and DebriefPanel, exposing Voice Companion cleanly
+  assert.doesNotMatch(chatWsTsx, /empty-hero-core-skills|DebriefPanel/);
+  assert.match(chatWsTsx, /onOpenVoiceCompanion=\{isMinimalEmpty \?/);
 
   // 7. Hub 4 /library renders natural TTS setup CTA (no robotic speechSynthesis fallback) and IB-16 traceable source list in Podcasts workspace
   const commuteSynthTsx = await readFile(

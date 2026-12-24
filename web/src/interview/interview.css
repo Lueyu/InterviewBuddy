@@ -522,8 +522,8 @@
 }
 
 .ia-account .ia-account-switch {
-  grid-template-columns: auto minmax(0, 1fr);
-  padding-inline: 2px;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  padding-inline: 6px 8px;
   min-width: 0;
 }
 
@@ -550,9 +550,20 @@
     border-color var(--cp-dur-fast) var(--cp-ease-out);
 }
 
-.ia-account-switch:hover {
+.ia-account-switch:hover,
+.ia-account-switch.is-active {
   background: var(--cp-bg-hover);
   border-color: var(--cp-border-subtle);
+}
+
+.ia-account-settings-icon {
+  color: var(--cp-text-muted);
+  flex-shrink: 0;
+}
+
+.ia-account-switch.is-active .ia-account-settings-icon,
+.ia-account-switch:hover .ia-account-settings-icon {
+  color: var(--cp-text-primary);
 }
 
 .ia-shell[data-rail-collapsed="true"] .ia-rail .ia-account-switch {
