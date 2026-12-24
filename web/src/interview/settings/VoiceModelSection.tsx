@@ -221,7 +221,11 @@ export function VoiceModelSection({
       if (cloudByokEnabled !== undefined) {
         return cloudByokEnabled;
       }
-      const probed = await api.get<RemoteVoiceSettings>(`/settings/${kind}`).catch(() => null);
+      const probed = await (
+        kind === "tts"
+          ? api.get<RemoteVoiceSettings>("/settings/tts")
+          : api.get<RemoteVoiceSettings>("/settings/asr")
+      ).catch(() => null);
       if (probed && typeof probed === "object") {
         if (kind === "tts") {
           remoteTtsRef.current = probed;
