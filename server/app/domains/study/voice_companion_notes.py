@@ -470,13 +470,14 @@ async def finish_voice_companion_note(
         for old_key in list(receipts.keys())[:-_MAX_SAVED_RECEIPTS]:
             receipts.pop(old_key, None)
     srow.context = {**ctx, "voice_note_receipts": receipts}
+    saved_note_id = note.id
     await db.commit()
 
     if not conflict:
         try:
             from app.ai.rag.knowledge_indexer import schedule_study_note_index
 
-            Context().run(schedule_study_note_index, workspace_id, note.id)
+            Context().run(schedule_study_note_index, workspace_id, saved_note_id)
         except Exception:
             pass
     return response_payload

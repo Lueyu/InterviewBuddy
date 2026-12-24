@@ -163,10 +163,20 @@ async def test_voice_companion_session_bootstrap_and_resume(db_session, enrolled
         other_ws = Workspace(slug="vc-other-ws", name="Other WS")
         db_session.add(other_ws)
         await db_session.flush()
-        foreign_proj = Project(workspace_id=other_ws.id, name="ForeignProj", status="SUCCESS")
+        foreign_proj = Project(
+            workspace_id=other_ws.id,
+            name="ForeignProj",
+            repo_url="https://github.com/example/foreign",
+            owner="example",
+            repo="foreign",
+            status="SUCCESS",
+        )
         archived_proj = Project(
             workspace_id=ws.id,
             name="ArchivedProj",
+            repo_url="https://github.com/example/archived",
+            owner="example",
+            repo="archived",
             status="SUCCESS",
             archived_at=datetime.now(timezone.utc),
         )
@@ -348,6 +358,7 @@ async def test_voice_companion_finish_note_strict_llm_idempotency_and_zero_srs_m
     )
     db_session.add_all([m3, m4])
     await db_session.commit()
+    m2_id, m3_id, m4_id = m2.id, m3.id, m4.id
 
     # Verify interrupted turn with non-empty content + heard_up_to is preserved in snapshot
     snap = build_voice_transcript_snapshot([m1, m2, m3, m4])
@@ -388,17 +399,17 @@ async def test_voice_companion_finish_note_strict_llm_idempotency_and_zero_srs_m
                 VoiceCompanionNotePoint(
                     kind="concept",
                     text="将耗时外部调用移出数据库短事务，避免长耗时锁竞争。",
-                    citations=[VoiceNoteCitation(message_id=m2.id, quote="核心思路是把慢速外部模型调用和材料拉取移出数据库行锁事务")],
+                    citations=[VoiceNoteCitation(message_id=m2_id, quote="核心思路是把慢速外部模型调用和材料拉取移出数据库行锁事务")],
                 ),
                 VoiceCompanionNotePoint(
                     kind="project_interview",
                     text="面试讲 InterviewBuddy 时可围绕 accept_turn_short_tx 先落票放锁 + attempt/accept_version 写回围栏展开。",
-                    citations=[VoiceNoteCitation(message_id=m4.id, quote="通过比较 attempt 和 accept_version 做写回围栏")],
+                    citations=[VoiceNoteCitation(message_id=m4_id, quote="通过比较 attempt 和 accept_version 做写回围栏")],
                 ),
                 VoiceCompanionNotePoint(
                     kind="blindspot",
                     text="需补强租约过期后迟到写入的边界条件表达。",
-                    citations=[VoiceNoteCitation(message_id=m3.id, quote="租约写回如果晚到覆盖怎么办")],
+                    citations=[VoiceNoteCitation(message_id=m3_id, quote="租约写回如果晚到覆盖怎么办")],
                 ),
             ],
         )
@@ -447,8 +458,11 @@ async def test_voice_companion_finish_note_strict_llm_idempotency_and_zero_srs_m
         assert r_conflict.status_code == 409
 
     # Verify compact receipt persistence (no duplicated Markdown body inside StudySession.context)
+    sess_id = sess.id
+    ws_id = ws.id
+    note_id = data["note_id"]
     db_session.expire_all()
-    saved_sess = await db_session.get(StudySession, sess.id)
+    saved_sess = await db_session.get(StudySession, sess_id)
     assert saved_sess is not None
     stored_receipt = (saved_sess.context or {}).get("voice_note_receipts", {}).get("note-req-1")
     assert isinstance(stored_receipt, dict)
@@ -456,7 +470,7 @@ async def test_voice_companion_finish_note_strict_llm_idempotency_and_zero_srs_m
     assert "body" not in stored_receipt and "payload" not in stored_receipt
 
     # Verify Phase 3 conflict protection when user manually edits the note between requests
-    saved_note = await db_session.get(StudyNote, data["note_id"])
+    saved_note = await db_session.get(StudyNote, note_id)
     assert saved_note is not None
     user_ver = StudyNoteVersion(
         note_id=saved_note.id,
@@ -465,21 +479,22 @@ async def test_voice_companion_finish_note_strict_llm_idempotency_and_zero_srs_m
         title="用户手工改过的标题",
         body="用户手工批注内容",
         sources=[],
-        session_ids=[sess.id],
+        session_ids=[sess_id],
         coverage=[],
         conflict=False,
     )
     db_session.add(user_ver)
     await db_session.flush()
-    saved_note.current_version_id = user_ver.id
+    user_ver_id = user_ver.id
+    saved_note.current_version_id = user_ver_id
     saved_note.title = user_ver.title
     await db_session.commit()
 
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         r_second = await client.post(
-            f"/api/v1/voice-companion/sessions/{sess.id}/finish-note",
+            f"/api/v1/voice-companion/sessions/{sess_id}/finish-note",
             headers=headers,
-            json={"request_id": "note-req-2", "note_id": saved_note.id, "end_session": True},
+            json={"request_id": "note-req-2", "note_id": note_id, "end_session": True},
         )
         assert r_second.status_code == 200, r_second.text
         d2 = r_second.json()
@@ -487,15 +502,15 @@ async def test_voice_companion_finish_note_strict_llm_idempotency_and_zero_srs_m
 
     # Manual USER version must remain the note's current_version_id (not overwritten)
     db_session.expire_all()
-    refreshed_note = await db_session.get(StudyNote, saved_note.id)
+    refreshed_note = await db_session.get(StudyNote, note_id)
     assert refreshed_note is not None
-    assert refreshed_note.current_version_id == user_ver.id
+    assert refreshed_note.current_version_id == user_ver_id
 
     # Verify DB state: StudyNote & StudyNoteVersion created; ZERO StudyCard and ZERO MemoryItem created
-    note_count = await db_session.scalar(select(func.count(StudyNote.id)).where(StudyNote.workspace_id == ws.id))
+    note_count = await db_session.scalar(select(func.count(StudyNote.id)).where(StudyNote.workspace_id == ws_id))
     ver_count = await db_session.scalar(select(func.count(StudyNoteVersion.id)))
-    card_count = await db_session.scalar(select(func.count(StudyCard.id)).where(StudyCard.workspace_id == ws.id))
-    mem_count = await db_session.scalar(select(func.count(MemoryItem.id)).where(MemoryItem.workspace_id == ws.id))
+    card_count = await db_session.scalar(select(func.count(StudyCard.id)).where(StudyCard.workspace_id == ws_id))
+    mem_count = await db_session.scalar(select(func.count(MemoryItem.id)).where(MemoryItem.workspace_id == ws_id))
     assert note_count == 1
     assert ver_count == 3
     assert card_count == 0
@@ -522,6 +537,7 @@ async def test_voice_companion_demo_workspace_fail_closed(db_session, enrolled_d
 
     # Also verify defense-in-depth _guard_demo returns 403 directly on a demo workspace instance
     from fastapi import HTTPException
+
     from app.api.v1.voice_companion import _guard_demo
 
     with pytest.raises(HTTPException) as exc_info:
