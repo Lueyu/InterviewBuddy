@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import threading
 import time
+from collections import OrderedDict
 from collections.abc import Sequence
 from typing import Any
 
@@ -106,6 +107,31 @@ class OpenAICompatibleEmbeddingProvider:
         self.query_timeout = max(0.5, float(query_timeout))
         self._send_dimensions = dim in (512, 1024)
         self._breaker = _CircuitBreaker(failure_threshold=failure_threshold, recovery_seconds=recovery_seconds)
+        self._query_cache_lock = threading.Lock()
+        self._query_cache: OrderedDict[str, tuple[float, list[float]]] = OrderedDict()
+        self._query_cache_ttl = 120.0
+        self._query_cache_max = 256
+
+    def _get_cached_query_vec(self, formatted_query: str) -> list[float] | None:
+        now = time.monotonic()
+        with self._query_cache_lock:
+            entry = self._query_cache.get(formatted_query)
+            if entry is None:
+                return None
+            exp, vec = entry
+            if exp <= now:
+                self._query_cache.pop(formatted_query, None)
+                return None
+            self._query_cache.move_to_end(formatted_query)
+            return list(vec)
+
+    def _put_cached_query_vec(self, formatted_query: str, vec: list[float]) -> None:
+        now = time.monotonic()
+        with self._query_cache_lock:
+            self._query_cache[formatted_query] = (now + self._query_cache_ttl, list(vec))
+            self._query_cache.move_to_end(formatted_query)
+            while len(self._query_cache) > self._query_cache_max:
+                self._query_cache.popitem(last=False)
 
     def _ensure_ready(self) -> None:
         if not self.api_key and "siliconflow" in self.base_url.lower():
@@ -227,8 +253,14 @@ class OpenAICompatibleEmbeddingProvider:
         q = self._format_query_input(text)
         if not q:
             return [0.0] * self.dim
+        cached = self._get_cached_query_vec(q)
+        if cached is not None:
+            return cached
         res = self.embed_documents_sync([q])
-        return res[0] if res else [0.0] * self.dim
+        vec = res[0] if res else [0.0] * self.dim
+        if res and res[0]:
+            self._put_cached_query_vec(q, vec)
+        return vec
 
     async def embed_documents(self, texts: Sequence[str]) -> list[list[float]]:
         if not texts:
@@ -249,6 +281,9 @@ class OpenAICompatibleEmbeddingProvider:
         q = self._format_query_input(text)
         if not q:
             return [0.0] * self.dim
+        cached = self._get_cached_query_vec(q)
+        if cached is not None:
+            return cached
         url = f"{self.base_url}/embeddings"
         try:
             await validate_model_url(url)
@@ -256,7 +291,10 @@ class OpenAICompatibleEmbeddingProvider:
             raise RemoteRagUnavailableError(f"Embedding endpoint blocked by outbound policy: {exc.detail}") from exc
         async with model_client(url, timeout=self.query_timeout) as client:
             res = await self._post_batch_async(client, [q])
-        return res[0] if res else [0.0] * self.dim
+        vec = res[0] if res else [0.0] * self.dim
+        if res and res[0]:
+            self._put_cached_query_vec(q, vec)
+        return vec
 
 
 class HttpRerankProvider:

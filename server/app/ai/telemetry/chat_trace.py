@@ -235,6 +235,8 @@ async def persist_chat_otel_trace(
             total_cost = round(sum(float(c.get("cost") or 0.0) for c in calls), 9)
             trace_status = "SUCCESS" if status == "completed" else "FAILED"
             title_q = str(turn.get("question") or "").strip().replace("\n", " ")[:48]
+            ended_dt = datetime.now(timezone.utc)
+            base_dt = ended_dt - timedelta(milliseconds=total_ms)
             otel_trace = await start_trace(
                 otel_session,
                 row.workspace_id,
@@ -242,8 +244,8 @@ async def persist_chat_otel_trace(
                 f"AI 教练：{title_q or f'#{message_id}'}",
                 trigger="study_chat",
                 trigger_ref=f"session:{row.id}:msg:{message_id}",
+                started_at=base_dt,
             )
-            base_dt = otel_trace.started_at or datetime.now(timezone.utc)
             emitted: list[Any] = []
 
             react_info = trace.get("agent_react") if isinstance(trace.get("agent_react"), dict) else {}
@@ -388,7 +390,15 @@ async def persist_chat_otel_trace(
                 react_steps=react_info.get("steps") or [],
             ))
 
-            await finish_trace(otel_session, otel_trace, status=trace_status, duration_ms=total_ms, cost_cny=total_cost, fail_reason=trace.get("error_kind"))
+            await finish_trace(
+                otel_session,
+                otel_trace,
+                status=trace_status,
+                duration_ms=total_ms,
+                cost_cny=total_cost,
+                fail_reason=trace.get("error_kind"),
+                finished_at=ended_dt,
+            )
             persisted_traj_id, persisted_traj_code = (
                 await persist_trajectory_fn(otel_session, turn, otel_trace=otel_trace, row=row, message_id=message_id, status=status)
                 if persist_trajectory_fn is not None
