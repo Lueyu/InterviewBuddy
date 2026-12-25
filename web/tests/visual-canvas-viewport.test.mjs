@@ -604,3 +604,107 @@ test("FormulaBreakdownView and TableView handle empty/numeric LLM payloads grace
     });
   }
 });
+
+test("FormulaBreakdownView renders LaTeX term symbols via inline KaTeX and preserves plain/snake_case/unsafe symbols as text", async () => {
+  const reactBudgetBlock = {
+    id: "react-budget-formula",
+    type: "formula_breakdown",
+    layout: "wide",
+    title: "Bounded ReAct 预算公式",
+    summary: "外层墙钟与收尾预算",
+    latex:
+      "T_{\\text{tool}}^{(k)} = \\min(T_{\\text{decl}}, T_{\\text{per\\_tool}}, \\max(0.001, D_{\\text{wall}} - t_{\\text{now}}))",
+    terms: [
+      {
+        symbol: "D_{\\text{wall}} - t_{\\text{now}}",
+        title: "剩余墙钟",
+        explanation: "距离截止时间的剩余预算。",
+        tone: "accent",
+      },
+      {
+        symbol: "T_{\\text{decl}},\\, T_{\\text{per\\_tool}}",
+        title: "声明与单次上限",
+        explanation: "工具静态声明与全局单次调用阈值。",
+        tone: "teal",
+      },
+      {
+        symbol: "$W_{\\max} \\le 90\\text{s}$",
+        title: "常规收尾窗口",
+        explanation: "短任务按比例保留收尾预算。",
+        tone: "amber",
+      },
+      {
+        symbol: "QK^T",
+        title: "内积相关性",
+        explanation: "简洁上标数学表达式。",
+        tone: "accent",
+      },
+      {
+        symbol: "p_eff + 0.10 * rrf_norm",
+        title: "代码标识符表达",
+        explanation: "含 snake_case 标识符应保留纯文本而不拆分下标。",
+        tone: "rose",
+      },
+      {
+        symbol: "\\href{javascript:alert(1)}{click}",
+        title: "危险宏回退",
+        explanation: "危险 LaTeX 宏必须拦截并安全回退纯文本。",
+        tone: "rose",
+      },
+      {
+        symbol: "\\frac{1",
+        title: "非法语法回退",
+        explanation: "畸形 LaTeX 不应出现红字错误块。",
+        tone: "amber",
+      },
+    ],
+  };
+
+  let view;
+  act(() => {
+    view = create(h(TeachingBlockBody, { block: reactBudgetBlock, sources: [] }));
+  });
+  try {
+    const pills = view.root.findAllByProps({ role: "tab" });
+    assert.equal(pills.length, reactBudgetBlock.terms.length);
+    const cardSyms = view.root.findAll((node) => {
+      const cls = String(node.props?.className ?? "");
+      return node.type === "span" && cls.split(/\s+/).includes("cp-tb-term-sym");
+    });
+    assert.equal(cardSyms.length, reactBudgetBlock.terms.length);
+
+    const katexHtmlOf = (container) => {
+      const nodes = container.findAll(
+        (n) => typeof n.props?.dangerouslySetInnerHTML?.__html === "string",
+      );
+      return nodes.length > 0 ? nodes[0].props.dangerouslySetInnerHTML.__html : null;
+    };
+
+    // Indices 0..3: LaTeX symbols rendered via KaTeX in both pills and card badges
+    for (const idx of [0, 1, 2, 3]) {
+      const pillHtml = katexHtmlOf(pills[idx]);
+      const cardHtml = katexHtmlOf(cardSyms[idx]);
+      assert.ok(pillHtml && pillHtml.includes('class="katex"'), `pill[${idx}] should render KaTeX`);
+      assert.ok(cardHtml && cardHtml.includes('class="katex"'), `card[${idx}] should render KaTeX`);
+      assert.ok(!pillHtml.includes("katex-error"), `pill[${idx}] should not render KaTeX error`);
+    }
+    assert.ok(katexHtmlOf(pills[0]).includes("wall"));
+    assert.ok(katexHtmlOf(pills[1]).includes("per_tool"));
+    assert.ok(katexHtmlOf(pills[2]).includes("90"));
+
+    // Indices 4..6: snake_case code, dangerous macro, malformed LaTeX stay plain escaped text
+    for (const idx of [4, 5, 6]) {
+      assert.equal(katexHtmlOf(pills[idx]), null, `pill[${idx}] must stay plain text`);
+      assert.equal(katexHtmlOf(cardSyms[idx]), null, `card[${idx}] must stay plain text`);
+    }
+
+    const css = await readFile(
+      new URL("../src/interview/teaching/teaching.css", import.meta.url),
+      "utf8",
+    );
+    assert.match(css, /\.cp-tb-term-pill\s+\.katex/);
+    assert.match(css, /\.cp-tb-term-sym\s+\.katex/);
+  } finally {
+    act(() => view.unmount());
+  }
+});

@@ -17,6 +17,62 @@ const KATEX_OPTIONS = {
   maxSize: 12,
 };
 
+const INLINE_KATEX_OPTIONS = {
+  displayMode: false,
+  trust: false,
+  strict: "ignore" as const,
+  throwOnError: true,
+  maxExpand: 100,
+  maxSize: 12,
+};
+
+const DANGEROUS_LATEX_RE =
+  /\\(?:href|url|htmlId|htmlClass|htmlStyle|htmlData|includegraphics|include|input|write|openout|catcode|def|gdef|edef|xdef|global|let|futurelet|newcommand|renewcommand|providecommand)\b/i;
+
+const EXPLICIT_LATEX_RE = /\\(?:[a-zA-Z]+|[,;:!_%&#{}])|[_^]\s*\{/;
+const UNBRACED_MATH_SCRIPT_RE =
+  /\^[A-Za-z0-9+\-*'()]|(?<![A-Za-z0-9_])[A-Za-z]_[A-Za-z0-9](?![A-Za-z0-9_])/;
+const SNAKE_CASE_IDENT_RE =
+  /(?:[A-Za-z0-9]{2,}_[A-Za-z0-9]+|[A-Za-z0-9]+_[A-Za-z0-9]{2,})/;
+
+function renderTermSymbolHtml(raw: unknown): string | null {
+  const trimmed = String(raw ?? "").trim();
+  if (!trimmed) return null;
+
+  let expr = trimmed;
+  let explicitMath = false;
+  if (/^\$\$[\s\S]+\$\$$/.test(trimmed) && !trimmed.slice(2, -2).includes("$")) {
+    expr = trimmed.slice(2, -2).trim();
+    explicitMath = true;
+  } else if (/^\$[^$]+\$$/.test(trimmed)) {
+    expr = trimmed.slice(1, -1).trim();
+    explicitMath = true;
+  } else if (/^\\\([\s\S]+\\\)$/.test(trimmed) && !trimmed.slice(2, -2).includes("\\)")) {
+    expr = trimmed.slice(2, -2).trim();
+    explicitMath = true;
+  }
+
+  if (!expr || DANGEROUS_LATEX_RE.test(expr)) {
+    return null;
+  }
+
+  if (!explicitMath && !EXPLICIT_LATEX_RE.test(expr)) {
+    if (SNAKE_CASE_IDENT_RE.test(expr) || !UNBRACED_MATH_SCRIPT_RE.test(expr)) {
+      return null;
+    }
+  }
+
+  try {
+    const html = katex.renderToString(expr, INLINE_KATEX_OPTIONS);
+    if (html.includes("katex-error") || html.includes('mathcolor="#cc0000"')) {
+      return null;
+    }
+    return html;
+  } catch {
+    return null;
+  }
+}
+
 export function FormulaBreakdownView({
   block,
   copy,
@@ -26,7 +82,7 @@ export function FormulaBreakdownView({
   copy: CopyFn;
   english?: boolean;
 }) {
-  const terms = block.terms ?? [];
+  const terms = useMemo(() => block.terms ?? [], [block.terms]);
   const [activeIdx, setActiveIdx] = useState<number>(0);
   const [dims, setDims] = useState<{ width: number; height: number }>({
     width: 640,
@@ -89,6 +145,11 @@ export function FormulaBreakdownView({
     };
   }, [renderedHtml, block.latex]);
 
+  const renderedTermSymbols = useMemo(
+    () => terms.map((term) => renderTermSymbolHtml(term.symbol)),
+    [terms],
+  );
+
   const safeActiveIdx = terms.length > 0 ? Math.min(Math.max(0, activeIdx), terms.length - 1) : 0;
   const activeTerm = terms[safeActiveIdx];
 
@@ -139,7 +200,14 @@ export function FormulaBreakdownView({
                         }}
                         onMouseEnter={() => setActiveIdx(idx)}
                       >
-                        <span className="cp-tabular">{term.symbol}</span>
+                        {renderedTermSymbols[idx] ? (
+                          <span
+                            className="cp-tb-term-katex"
+                            dangerouslySetInnerHTML={{ __html: renderedTermSymbols[idx] }}
+                          />
+                        ) : (
+                          <span className="cp-tabular">{term.symbol}</span>
+                        )}
                       </button>
                     ))}
                   </div>
@@ -172,7 +240,14 @@ export function FormulaBreakdownView({
               }}
             >
               <div className="cp-tb-term-head">
-                <span className="cp-tb-term-sym cp-tabular">{term.symbol}</span>
+                {renderedTermSymbols[idx] ? (
+                  <span
+                    className="cp-tb-term-sym cp-tb-term-katex"
+                    dangerouslySetInnerHTML={{ __html: renderedTermSymbols[idx] }}
+                  />
+                ) : (
+                  <span className="cp-tb-term-sym cp-tabular">{term.symbol}</span>
+                )}
                 <strong>{term.title}</strong>
               </div>
               <p>
