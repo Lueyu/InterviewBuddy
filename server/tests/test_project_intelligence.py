@@ -1,4 +1,5 @@
 """Project analysis is persistent context, never personal mastery evidence."""
+import asyncio
 import importlib
 import importlib.util
 from uuid import uuid4
@@ -238,9 +239,17 @@ async def test_issue_question_review_and_actual_answer_are_the_only_personal_evi
     assert ack['exam_id'] == exam['id'] and ack['status'] == 'SCORING'
     assert await db_session.scalar(select(func.count(Evidence.id)).where(Evidence.workspace_id == test_workspace.id)) == 0
     monkeypatch.setattr(assessment_worker, 'OUTBOX_ROOT', tmp_path / 'assessment-outbox')
+    # Wait for background workspace asset sync spawned by approve_import so its FK RowShareLock
+    # on workspaces does not make lock_run(skip_locked=True) skip this workspace.
+    from app.ai.rag.knowledge_indexer.tokenizer import _ACTIVE_BG_TASKS
+
+    loop = asyncio.get_running_loop()
+    bg_syncs = [t for t in list(_ACTIVE_BG_TASKS) if t.get_loop() is loop and not t.done()]
+    if bg_syncs:
+        await asyncio.wait_for(asyncio.gather(*bg_syncs, return_exceptions=True), timeout=10)
     factory = async_sessionmaker(db_session.bind, expire_on_commit=False, autoflush=False)
     async with factory() as worker_session:
-        claim = await assessment_jobs.claim_step(worker_session, 'project-evidence-fixture')
+        claim = await assessment_jobs.claim_step(worker_session, 'project-evidence-fixture', only_run_id=ack['task_id'])
     assert claim is not None and claim.run_id == ack['task_id']
     assert not (claim.payload['submitted_answer'].get('text_answer') or '').strip()
     await assessment_worker.execute_claim(claim, 'project-evidence-fixture', factory)

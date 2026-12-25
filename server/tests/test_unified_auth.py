@@ -308,3 +308,19 @@ async def test_login_rate_limit_returns_429_with_retry_after(db_session, clean_a
                 break
         assert last_status == 429
         assert retry_hdr is not None and int(retry_hdr) >= 1
+
+
+@pytest.mark.asyncio
+async def test_production_scrypt_parameters_and_roundtrip(monkeypatch):
+    """Guard that test-only scrypt acceleration never weakens production scrypt(n=2**16, r=8, p=2)."""
+    import inspect
+
+    from app.platform.auth import security
+
+    prod_fn = getattr(security, "_PROD_SCRYPT_HEX", security._scrypt_hex)
+    src = inspect.getsource(prod_fn)
+    assert "n=2**16" in src and "r=8" in src and "p=2" in src
+    monkeypatch.setattr(security, "_scrypt_hex", prod_fn)
+    hashed = await security.hash_password("production-cost-check-pass")
+    assert await security.verify_password("production-cost-check-pass", hashed) is True
+    assert await security.verify_password("wrong-password-check", hashed) is False

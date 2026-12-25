@@ -18,21 +18,22 @@ from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.x509.oid import NameOID
-from sqlalchemy import delete, select
+from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 from test_alerts import alert_db as alert_db
 from test_alerts import observation
 
 from app.models import WorkerHeartbeat
-from app.models.alert import AlertChannel, AlertCondition, AlertDelivery
+from app.models.alert import AlertDelivery
 from app.ai.telemetry.alerts import transport as alert_transport
 from app.ai.telemetry.alerts import incidents as alerts
 from app.ai.telemetry.alerts.config import AlertConfig
 
 
-@pytest.fixture
-def smtp_capture(tmp_path, monkeypatch):
+@pytest.fixture(scope='module')
+def _smtp_tls_cert(tmp_path_factory):
+    tmp_path = tmp_path_factory.mktemp('smtp-tls')
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, '127.0.0.1')])
     cert = (x509.CertificateBuilder().subject_name(name).issuer_name(name).public_key(key.public_key())
@@ -44,6 +45,12 @@ def smtp_capture(tmp_path, monkeypatch):
     certfile.write_bytes(cert.public_bytes(serialization.Encoding.PEM))
     keyfile.write_bytes(key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
                                          serialization.NoEncryption()))
+    return certfile, keyfile
+
+
+@pytest.fixture
+def smtp_capture(_smtp_tls_cert, monkeypatch):
+    certfile, keyfile = _smtp_tls_cert
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.load_cert_chain(certfile, keyfile)
     monkeypatch.setenv('SSL_CERT_FILE', str(certfile))
@@ -306,13 +313,70 @@ async def test_actual_periodic_cli_ticks_restart_and_signal_shutdown(cli_db, smt
 
 
 @pytest_asyncio.fixture
-async def cli_db(db_session):
-    yield db_session
-    await db_session.rollback()
-    await db_session.execute(delete(WorkerHeartbeat).where(WorkerHeartbeat.worker_id == 'cli-owned'))
-    for model in (AlertChannel, AlertCondition, AlertDelivery):
-        await db_session.execute(delete(model).where(model.scope == 'cli'))
-    await db_session.commit()
+async def cli_db(monkeypatch):
+    from uuid import uuid4
+
+    import asyncpg
+    from sqlalchemy.engine import make_url
+    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+    from app.models import Base
+    from app.platform.runtime.recovery_control import provision_known_installation
+
+    source = make_url(os.environ['DATABASE_URL'])
+    assert source.database and source.database.endswith('_test')
+    cli_db_name = f'g3_cli_{uuid4().hex[:12]}_test'
+    admin_dsn = source.set(database='postgres').render_as_string(hide_password=False).replace('+asyncpg', '')
+    cli_url = source.set(database=cli_db_name).render_as_string(hide_password=False)
+    template_db = os.environ.get('INTERVIEWBUDDY_TEMPLATE_DB', '').strip()
+    cloned_from_template = False
+
+    admin = await asyncpg.connect(admin_dsn)
+    try:
+        if template_db and template_db.endswith('_test'):
+            await admin.execute('SELECT pg_advisory_lock(2026122501)')
+            try:
+                await admin.execute(f'CREATE DATABASE "{cli_db_name}" TEMPLATE "{template_db}"')
+                cloned_from_template = True
+            except asyncpg.PostgresError:
+                await admin.execute(f'CREATE DATABASE "{cli_db_name}"')
+            finally:
+                await admin.execute('SELECT pg_advisory_unlock(2026122501)')
+        else:
+            await admin.execute(f'CREATE DATABASE "{cli_db_name}"')
+    finally:
+        await admin.close()
+
+    engine = create_async_engine(cli_url, pool_size=4, max_overflow=8)
+    try:
+        if not cloned_from_template:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+            conn = await asyncpg.connect(cli_url.replace('+asyncpg', ''))
+            try:
+                for path in sorted((Path(__file__).resolve().parents[1] / 'migrations').glob('*.sql')):
+                    await conn.execute(path.read_text(encoding='utf-8'))
+            finally:
+                await conn.close()
+        factory = async_sessionmaker(engine, expire_on_commit=False, autoflush=False)
+        async with factory.begin() as session:
+            await provision_known_installation(session)
+        monkeypatch.setenv('DATABASE_URL', cli_url)
+        async with factory() as session:
+            yield session
+            await session.rollback()
+    finally:
+        await engine.dispose()
+        admin = await asyncpg.connect(admin_dsn)
+        try:
+            await admin.execute(
+                'SELECT pg_terminate_backend(pid) FROM pg_stat_activity '
+                'WHERE datname = $1 AND pid <> pg_backend_pid()',
+                cli_db_name,
+            )
+            await admin.execute(f'DROP DATABASE IF EXISTS "{cli_db_name}"')
+        finally:
+            await admin.close()
 
 
 def alerts_factory(db):

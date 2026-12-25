@@ -1,5 +1,6 @@
 """G3 behavior on owned PostgreSQL rows and controlled SMTP only."""
 import asyncio
+import functools
 import json
 import os
 from datetime import datetime, timedelta, timezone
@@ -9,7 +10,7 @@ from uuid import uuid4
 import pytest
 import pytest_asyncio
 from pydantic import ValidationError
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 from sqlalchemy.schema import CreateSchema, DropSchema
@@ -22,31 +23,77 @@ from app.ai.telemetry.alerts.config import AlertConfig
 from app.ai.telemetry.alerts.observers import MONITORS, Observation, ObservationState
 from app.platform.runtime.recovery_control import provision_known_installation
 
+_ALERT_SCHEMA_CACHE: dict[str, tuple[str, list[str]]] = {}
+
+
+def _drop_alert_schema_sync(url: str, schema: str) -> None:
+    assert schema.startswith('g3_') and len(schema) == 35
+
+    async def _drop() -> None:
+        admin = create_async_engine(url, poolclass=NullPool)
+        try:
+            async with admin.begin() as db:
+                await db.execute(DropSchema(schema, cascade=True, if_exists=True))
+        finally:
+            await admin.dispose()
+
+    try:
+        asyncio.run(_drop())
+    except Exception:
+        pass
+    _ALERT_SCHEMA_CACHE.pop(url, None)
+
 
 @pytest_asyncio.fixture
-async def alert_db():
+async def alert_db(request):
     url = os.environ['DATABASE_URL']
     assert '_test' in url
-    schema = 'g3_' + uuid4().hex
-    admin = create_async_engine(url, poolclass=NullPool)
-    engine = create_async_engine(url, poolclass=NullPool, connect_args={'server_settings': {'search_path': schema}})
-    async with admin.begin() as db:
-        await db.execute(CreateSchema(schema))
+    cached = _ALERT_SCHEMA_CACHE.get(url)
+    if cached is None:
+        schema = 'g3_' + uuid4().hex
+        admin = create_async_engine(url, poolclass=NullPool)
+        setup_engine = create_async_engine(url, poolclass=NullPool, connect_args={'server_settings': {'search_path': schema}})
+        try:
+            async with admin.begin() as db:
+                await db.execute(CreateSchema(schema))
+            async with setup_engine.begin() as db:
+                await db.run_sync(Base.metadata.create_all)
+                await db.exec_driver_sql((Path(__file__).resolve().parents[1] /
+                                         'migrations/20261128_recovery_control.sql').read_text(encoding='utf-8'))
+                tables = list((await db.scalars(
+                    text("SELECT tablename FROM pg_tables WHERE schemaname = :schema ORDER BY tablename"),
+                    {'schema': schema},
+                )).all())
+        except Exception:
+            await setup_engine.dispose()
+            async with admin.begin() as db:
+                await db.execute(DropSchema(schema, cascade=True, if_exists=True))
+            await admin.dispose()
+            raise
+        await setup_engine.dispose()
+        await admin.dispose()
+        _ALERT_SCHEMA_CACHE[url] = (schema, tables)
+        request.config.add_cleanup(functools.partial(_drop_alert_schema_sync, url, schema))
+    else:
+        schema, tables = cached
+
+    engine = create_async_engine(
+        url,
+        pool_size=4,
+        max_overflow=10,
+        connect_args={'server_settings': {'search_path': schema}},
+    )
     try:
-        async with engine.begin() as db:
-            await db.run_sync(Base.metadata.create_all)
-            await db.exec_driver_sql((Path(__file__).resolve().parents[1] /
-                                     'migrations/20261128_recovery_control.sql').read_text(encoding='utf-8'))
+        if tables:
+            quoted = ', '.join(f'"{schema}"."{tbl}"' for tbl in tables)
+            async with engine.begin() as db:
+                await db.exec_driver_sql(f'TRUNCATE TABLE {quoted} RESTART IDENTITY CASCADE')
         factory = async_sessionmaker(engine, expire_on_commit=False, autoflush=False)
         async with factory.begin() as db:
             await provision_known_installation(db)
         yield factory
     finally:
         await engine.dispose()
-        async with admin.begin() as db:
-            assert schema.startswith('g3_') and len(schema) == 35
-            await db.execute(DropSchema(schema, cascade=True))
-        await admin.dispose()
 
 
 def clock():

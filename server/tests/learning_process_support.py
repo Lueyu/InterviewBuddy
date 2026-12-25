@@ -19,7 +19,6 @@ from uuid import uuid4
 import asyncpg
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
-from sqlalchemy.pool import NullPool
 from test_assessment_processes import Fixture, ready  # noqa: F401 -- ready 是 pytest fixture 再导出，test_learning_feedback_processes 从本模块取用
 
 from app.models import Base
@@ -130,21 +129,34 @@ async def isolated_learning_processes(folder, seed):
     url=make_url(os.environ.get('INTERVIEWBUDDY_TEST_DATABASE_URL') or os.environ['CAREERPILOT_TEST_DATABASE_URL'])
     assert url.database.endswith('_test')
     database=test_target('process')
+    template_db=os.environ.get('INTERVIEWBUDDY_TEMPLATE_DB','').strip()
+    cloned_from_template=False
     admin=await asyncpg.connect(database='postgres',**options(url))
     try:
         assert not await admin.fetchval('SELECT EXISTS(SELECT 1 FROM pg_database WHERE datname=$1)',database)
-        await admin.execute('CREATE DATABASE '+ident(database))
+        if template_db and template_db.endswith('_test'):
+            await admin.execute('SELECT pg_advisory_lock(2026122501)')
+            try:
+                await admin.execute('CREATE DATABASE '+ident(database)+' TEMPLATE '+ident(template_db))
+                cloned_from_template=True
+            except asyncpg.PostgresError:
+                await admin.execute('CREATE DATABASE '+ident(database))
+            finally:
+                await admin.execute('SELECT pg_advisory_unlock(2026122501)')
+        else:
+            await admin.execute('CREATE DATABASE '+ident(database))
     finally:await admin.close()
     isolated=url.set(database=database)
-    engine=create_async_engine(isolated,poolclass=NullPool)
+    engine=create_async_engine(isolated,pool_size=4,max_overflow=8)
     processes=None
     try:
-        async with engine.begin() as conn:await conn.run_sync(Base.metadata.create_all)
-        connection=await asyncpg.connect(database=database,**options(url))
-        try:
-            for migration in sorted((SERVER/'migrations').glob('*.sql')):
-                await connection.execute(migration.read_text('utf-8'))
-        finally:await connection.close()
+        if not cloned_from_template:
+            async with engine.begin() as conn:await conn.run_sync(Base.metadata.create_all)
+            connection=await asyncpg.connect(database=database,**options(url))
+            try:
+                for migration in sorted((SERVER/'migrations').glob('*.sql')):
+                    await connection.execute(migration.read_text('utf-8'))
+            finally:await connection.close()
         factory=async_sessionmaker(engine,expire_on_commit=False,autoflush=False)
         token='learning-process-fixture-'+uuid4().hex
         async with factory() as session:
