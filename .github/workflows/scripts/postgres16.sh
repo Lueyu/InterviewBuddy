@@ -35,7 +35,9 @@ export PGHOST=127.0.0.1 PGUSER=careerpilot PGDATABASE=postgres PGPORT="${PGPORT:
 [[ "$PGPORT" =~ ^[0-9]{1,5}$ ]]
 "$bin/initdb" -D "$data" -U "$PGUSER" --auth=scram-sha-256 --encoding=UTF8 \
   --locale=C.UTF-8 --pwfile=<(printf '%s\n' "$POSTGRES_PASSWORD")
-"$bin/pg_ctl" -D "$data" -o "-h 127.0.0.1 -p $PGPORT -k $root" -l "$root/postgres.log" -w start
+"$bin/pg_ctl" -D "$data" \
+  -o "-h 127.0.0.1 -p $PGPORT -k $root -c fsync=off -c synchronous_commit=off -c full_page_writes=off -c shared_buffers=512MB -c max_connections=300 -c checkpoint_timeout=30min -c max_wal_size=2GB" \
+  -l "$root/postgres.log" -w start
 export PGPASSWORD="$POSTGRES_PASSWORD"
 # Probe halfvec on the live server, leaving extension creation to the migrations.
 "$bin/psql" -XAtw -c 'SHOW server_version' | grep -E '^16\.'

@@ -674,8 +674,13 @@ async def test_custom_authored_pack_hydrates_on_turn_load_and_http_gates_enforce
         assert (await api_client.get("/api/v1/authored/agent.md")).status_code == 404
 
     # Real Web cookie session approves pack creation cleanly
+    import hashlib
+
     raw_sess_tok = "web_cookie_e2e_test_token_wave4_safe_12345"
-    cred = await db_session.scalar(select(LocalCredential).limit(1))
+    owner_hash = hashlib.sha256(enrolled_default_owner.encode()).hexdigest()
+    cred = await db_session.scalar(
+        select(LocalCredential).where(LocalCredential.token_hash == owner_hash).limit(1)
+    )
     assert cred is not None
     sess_row = AuthSession(
         token_hash=auth_digest("session", raw_sess_tok),

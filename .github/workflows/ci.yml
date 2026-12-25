@@ -100,9 +100,12 @@ jobs:
           GITHUB_TOKEN: ""
           GITCODE_TOKEN: ""
           PORTAL_AUTO_MERGE: "false"
+          OMP_NUM_THREADS: "1"
+          OPENBLAS_NUM_THREADS: "1"
+          MKL_NUM_THREADS: "1"
         run: |
           pg_dump --version | grep -E '\(PostgreSQL\) 16\.'
-          python run_isolated_tests.py tests -q --tb=short
+          python run_isolated_tests.py tests -n auto --dist loadfile -q --tb=short
       - name: Stop job database
         if: always()
         working-directory: .

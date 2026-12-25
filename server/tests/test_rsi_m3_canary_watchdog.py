@@ -425,9 +425,12 @@ def test_powershell_write_meta_and_rollback_preserves_env_and_venv(tmp_path: Pat
 async def test_ops_rsi_endpoints_owner_auth_lifecycle_and_redacted_pull(
     db_session: AsyncSession,
     test_workspace: Workspace,
+    monkeypatch: pytest.MonkeyPatch,
 ):
     """Verify /ops/rsi/* CRUD, state transition guard (409), overview aggregation, and redacted pull bundle."""
     cfg = get_settings()
+    monkeypatch.setattr(cfg, "workspace_token_hashes", {})
+    monkeypatch.setattr(cfg, "api_token", "owner-" + uuid4().hex)
     await enroll_token(db_session, cfg.api_token)
     tag = uuid4().hex[:8]
 

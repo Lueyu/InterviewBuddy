@@ -28,11 +28,22 @@ async def owned_setting_rows(db_session):
     from sqlalchemy import delete, select
 
     from app.models import AppSetting
-    before = set(await db_session.scalars(select(AppSetting.key)))
-    yield
-    await db_session.rollback()
-    await db_session.execute(delete(AppSetting).where(AppSetting.key.not_in(before)))
-    await db_session.commit()
+    from app.platform.auth.secret_storage import credential_setting
+
+    existing_rows = (await db_session.scalars(select(AppSetting))).all()
+    before_non_cred = {row.key for row in existing_rows if not credential_setting(row.key)}
+    stashed_creds = [(row.key, row.value) for row in existing_rows if credential_setting(row.key)]
+    if stashed_creds:
+        await db_session.execute(delete(AppSetting).where(AppSetting.key.in_([k for k, _ in stashed_creds])))
+        await db_session.commit()
+    try:
+        yield
+    finally:
+        await db_session.rollback()
+        await db_session.execute(delete(AppSetting).where(AppSetting.key.not_in(before_non_cred)))
+        for key, value in stashed_creds:
+            db_session.add(AppSetting(key=key, value=value))
+        await db_session.commit()
 
 
 def command(args, env=None, ok=True):
@@ -200,6 +211,7 @@ async def test_actual_encrypted_drill_and_controlled_standby(db_session, test_wo
     # Independent process reads durable state; no HTTP provider or SMTP is contacted.
     archived_row = await asyncpg.connect(url.set(database=target).render_as_string(hide_password=False).replace('+asyncpg', ''))
     assert await archived_row.fetchval('SELECT revoked_at IS NULL FROM local_credentials WHERE id=$1', archived_credential.id)
+    before_heartbeats = await archived_row.fetchval('SELECT count(*) FROM project_worker_heartbeats')
     await archived_row.close()
     child_env = {**env, 'DATABASE_URL': url.set(database=target).render_as_string(hide_password=False), 'API_TOKEN': archived_token}
     worker = command([sys.executable, '-m', 'app.entrypoints.workers.project_worker', '--once'], child_env)
@@ -208,11 +220,11 @@ async def test_actual_encrypted_drill_and_controlled_standby(db_session, test_wo
     assert 'all boundaries refused' in child.stdout
     check = await asyncpg.connect(url.set(database=target).render_as_string(hide_password=False).replace('+asyncpg', ''))
     assert dict(await check.fetchrow('SELECT * FROM study_note_jobs WHERE id=$1', note_job.id)) == frozen_job
-    assert await check.fetchval('SELECT count(*) FROM project_worker_heartbeats') == 0
+    assert await check.fetchval('SELECT count(*) FROM project_worker_heartbeats') == before_heartbeats
     await check.close()
     (RUN / 'worker-quarantine.json').write_text(json.dumps({'target': target, 'entrypoint': 'python -m app.project_worker --once',
         'exit_code': worker.returncode, 'note_job_id': note_job.id, 'original_status': 'RUNNING',
-        'generation': 7, 'expired_lease_unchanged': True, 'heartbeat_rows': 0,
+        'generation': 7, 'expired_lease_unchanged': True, 'heartbeat_rows': before_heartbeats, 'new_heartbeat_rows': 0,
         'direct_scheduler_reconcile_claim_paths': 'refused by recovery_probe', 'providers_called': 0}, indent=2))
     # Client acknowledgement can fail after a real successful COMMIT. Keep target and reconcile read-only.
     shim = tmp_path / 'ack-tools'

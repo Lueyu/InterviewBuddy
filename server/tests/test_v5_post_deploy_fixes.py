@@ -230,8 +230,14 @@ async def test_b1_cloud_asr_in_families_fail_closed_migration_and_aad(db_session
     assert credential_setting(f"asr:{ws_id}") is True
     assert credential_setting("asr") is True
 
-    # Plaintext legacy row must fail closed until migrated by migrate_legacy
+    # Plaintext legacy row must fail closed until migrated by migrate_legacy.
+    # Stash any pre-existing credential rows sealed with another test's key so xdist order never leaks.
     ws_key = f"asr:{ws_id}"
+    existing_rows = (await db_session.scalars(select(AppSetting))).all()
+    stashed_creds = [(row.key, row.value) for row in existing_rows if credential_setting(row.key)]
+    if stashed_creds:
+        await db_session.execute(delete(AppSetting).where(AppSetting.key.in_([k for k, _ in stashed_creds])))
+        await db_session.commit()
     try:
         db_session.add(
             AppSetting(
@@ -271,6 +277,8 @@ async def test_b1_cloud_asr_in_families_fail_closed_migration_and_aad(db_session
     finally:
         await db_session.rollback()
         await db_session.execute(delete(AppSetting).where(AppSetting.key == ws_key))
+        for key, value in stashed_creds:
+            db_session.add(AppSetting(key=key, value=value))
         await db_session.commit()
 
 

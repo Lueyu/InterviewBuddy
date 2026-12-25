@@ -875,9 +875,9 @@ async function runSuite() {
     for (const sp of [
       { name: "study-1440", width: 1440, height: 900, ratio: 0.42 },
       { name: "study-1280", width: 1280, height: 720, ratio: 0.42 },
-      { name: "study-820-default", width: 820, height: 768, ratio: 0.42 },
-      { name: "study-820-wide55", width: 820, height: 768, ratio: 0.55, checkSwitcherMenu: true },
-      { name: "study-769-default", width: 769, height: 768, ratio: 0.42 },
+      { name: "study-820-default", width: 820, height: 768, ratio: 0.42, checkModelPicker: true },
+      { name: "study-820-wide55", width: 820, height: 768, ratio: 0.55, checkSwitcherMenu: true, checkModelPicker: true },
+      { name: "study-769-default", width: 769, height: 768, ratio: 0.42, checkModelPicker: true },
     ]) {
       const sCtx = await browser.newContext({ viewport: { width: sp.width, height: sp.height }, locale: "zh-CN" });
       await sCtx.addInitScript(({ ratio }) => {
@@ -929,6 +929,28 @@ async function runSuite() {
           return Boolean(pane && menu && menu.right <= pane.right + 1 && menu.left >= pane.left - 1);
         });
         assert.equal(menuFits, true, `${sp.name}: lesson switcher menu must stay inside study pane bounds`);
+        await sPage.keyboard.press("Escape");
+      }
+
+      if (sp.checkModelPicker) {
+        await sPage.locator('[data-testid="composer-model-picker"]').click();
+        await sPage.locator('[data-testid="composer-model-picker-menu"]').waitFor({ state: "visible", timeout: 5_000 });
+        const pickerFit = await sPage.evaluate(() => {
+          const ws = document.querySelector(".ia-chat-workspace")?.getBoundingClientRect();
+          const menu = document.querySelector('[data-testid="composer-model-picker-menu"]')?.getBoundingClientRect();
+          return {
+            ok: Boolean(ws && menu && menu.left >= ws.left - 1 && menu.right <= ws.right + 1),
+            wsLeft: ws ? Math.round(ws.left) : -1,
+            wsRight: ws ? Math.round(ws.right) : -1,
+            menuLeft: menu ? Math.round(menu.left) : -1,
+            menuRight: menu ? Math.round(menu.right) : -1,
+          };
+        });
+        assert.equal(
+          pickerFit.ok,
+          true,
+          `${sp.name}: model picker menu must stay inside chat workspace bounds (ws=[${pickerFit.wsLeft},${pickerFit.wsRight}], menu=[${pickerFit.menuLeft},${pickerFit.menuRight}])`,
+        );
         await sPage.keyboard.press("Escape");
       }
 
