@@ -124,6 +124,22 @@ async def run_stream_attempt(
             return vis or live_prefix
         return vis
 
+    use_delta_stream = timeline is not None and callable(getattr(ports, "publish_live_delta", None))
+    round_emitted_text = [""]
+
+    def _emit_round_text_delta() -> None:
+        if timeline is None or artifact:
+            return
+        round_vis = _visible_stream_text("".join(fragments))
+        prev_txt = round_emitted_text[0]
+        if round_vis == prev_txt:
+            return
+        if round_vis.startswith(prev_txt):
+            timeline.append_text_delta(timeline_round, round_vis[len(prev_txt):])
+        else:
+            timeline.replace_text(timeline_round, round_vis)
+        round_emitted_text[0] = round_vis
+
     def live_snapshot() -> dict[str, Any]:
         snap: dict[str, Any] = {
             "id": message_id, "status": "generating", "content": _merged_visible(),
@@ -131,6 +147,10 @@ async def run_stream_attempt(
             "reasoning": (timeline.accumulated_reasoning() if timeline is not None else None) or ("".join(reasoning_parts) or None),
         }
         if timeline is not None:
+            parts_snap = timeline.parts_snapshot()
+            if parts_snap:
+                snap["parts"] = parts_snap
+                snap["parts_meta"] = timeline.summary_meta()
             tl_snap = timeline.snapshot()
             if tl_snap:
                 snap["process_timeline"] = tl_snap
@@ -141,6 +161,8 @@ async def run_stream_attempt(
 
     def push_live(now: float) -> None:
         nonlocal last_push
+        if use_delta_stream:
+            return
         if now - last_push >= live_push_interval_seconds:
             ports.publish_live_snapshot(message_id, live_snapshot())
             last_push = now
@@ -186,12 +208,14 @@ async def run_stream_attempt(
             return
         now = time.monotonic()
         visible = _merged_visible()
+        _emit_round_text_delta()
         if "first_visible_body_ms" not in call and visible.strip():
             call["first_visible_body_ms"] = round((now - started) * 1000, 2)
             timing = trace["latency"]
             timing.setdefault("first_visible_body_ms", round((now - turn["submitted_at"]) * 1000, 2))
             timing.setdefault("body_release_stage", "stream")
-            ports.publish_live_snapshot(message_id, live_snapshot())
+            if not use_delta_stream:
+                ports.publish_live_snapshot(message_id, live_snapshot())
             last_push = now
             await save("generating", content=visible)
             last_publish = time.monotonic()
@@ -289,17 +313,20 @@ async def run_stream_attempt(
         if not operation.done():
             operation.cancel()
             await asyncio.gather(operation, return_exceptions=True)
+        tail_chunk = dsml_filter.flush()
+        if tail_chunk:
+            fragments.append(tail_chunk)
+            _emit_round_text_delta()
         if timeline is not None:
             timeline.finish_thought(timeline_round)
+            if round_emitted_text[0]:
+                timeline.finish_text(timeline_round)
         flush_stopped = True
         flush_signal.set()
         flusher_task.cancel()
         await asyncio.gather(flusher_task, return_exceptions=True)
     if flusher_interrupted:
         raise InterruptedError
-    tail_chunk = dsml_filter.flush()
-    if tail_chunk:
-        fragments.append(tail_chunk)
     if dsml_filter.stripped:
         attempt_meta["dsml_stripped"] = True
         if result is not None and isinstance(getattr(result, "meta", None), dict):

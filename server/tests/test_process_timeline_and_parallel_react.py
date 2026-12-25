@@ -387,9 +387,11 @@ async def test_study_chat_api_process_timeline_standard_visibility_and_session_i
     await db_session.commit()
 
     try:
-        # 1. Standard user (is_developer=False) sees process_timeline & process_meta, NOT trace.
+        # 1. Standard user (is_developer=False) sees sanitized process_timeline (no error_code) & process_meta, NOT trace.
         std_payload = study_api.message_item(msg_done, is_developer=False)
-        assert std_payload["process_timeline"] == timeline_sample
+        assert std_payload["process_timeline"] == [
+            {k: v for k, v in it.items() if k != "error_code"} for it in timeline_sample
+        ]
         assert std_payload["process_meta"]["tool_count"] == 1
         assert std_payload["thinking_mode"] == "disabled"
         assert "trace" not in std_payload

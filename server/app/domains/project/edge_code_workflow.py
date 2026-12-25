@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.harness.contracts import OpSpec, WorkflowSpec
-from app.ai.harness.loop.process_timeline import get_active_timeline_progress_hook
+from app.ai.harness.loop.process_timeline import get_active_timeline_parent_tool, get_active_timeline_progress_hook
 from app.domains.devices.task_kinds import scrub_payload_secrets
 from app.domains.devices.ws_hub import get_edge_ws_hub
 from app.domains.project.card_schema import MAX_EXCERPT_LINES
@@ -315,6 +315,7 @@ async def edge_query_evidence_wf(session: AsyncSession, ctx: Any, params: Any) -
         return _byok_required_error("本机实时代码取证")
 
     progress_hook = get_active_timeline_progress_hook()
+    parent_tool_id = get_active_timeline_parent_tool()
     run_id = uuid4().hex[:6]
     prog_seq = [0]
 
@@ -331,6 +332,7 @@ async def edge_query_evidence_wf(session: AsyncSession, ctx: Any, params: Any) -
                 "source": "edge_code",
                 "key": f"edge:{run_id}:{prog_seq[0]}",
                 "detail": detail,
+                **({"parent_id": parent_tool_id} if parent_tool_id else {}),
             })
         except Exception:
             pass

@@ -351,6 +351,20 @@ class StudyTurnRuntimePorts:
     def publish_live_snapshot(self, message_id: int, snapshot: dict[str, Any]) -> None:
         self._pkg._publish_live(message_id, snapshot)
 
+    def publish_live_delta(
+        self,
+        message_id: int,
+        attempt: int,
+        event: dict[str, Any],
+        *,
+        latest_state: dict[str, Any] | None = None,
+    ) -> None:
+        fn = getattr(self._pkg, "_publish_delta", None)
+        if callable(fn):
+            fn(message_id, attempt, event, latest_state=latest_state)
+        elif isinstance(latest_state, dict):
+            self._pkg._publish_live(message_id, latest_state)
+
     def has_active_stream(self, message_id: int) -> bool:
         streams = getattr(self._pkg, "_STREAMS", None)
         return isinstance(streams, dict) and message_id in streams

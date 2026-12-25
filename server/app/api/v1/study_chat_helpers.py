@@ -156,10 +156,23 @@ def message_item(
         "error_detail", "exam_review", "pressure_control", "active_skill", "active_skills",
         "model_id", "thinking_mode", "context_attachments", "nl_bound_project", "project_import",
         "config_cards", "client_effects", "secret_redacted", "study_quote",
-        "process_timeline", "process_meta",
+        "parts", "parts_meta", "process_timeline", "process_meta",
     )
     coach_data = row.coach or {}
     item.update({k: v for k, v in coach_data.items() if k in allowed_coach_keys})
+    if isinstance(item.get("parts"), list) or isinstance(item.get("process_timeline"), list):
+        from app.ai.harness.loop.part_stream import sanitize_parts_for_audience
+
+        if isinstance(item.get("parts"), list):
+            item["parts"] = sanitize_parts_for_audience(item["parts"], is_developer=is_developer)
+            if "process_timeline" not in item:
+                activity = [p for p in item["parts"] if p.get("kind") in ("thought", "tool")]
+                if activity:
+                    item["process_timeline"] = activity
+                    if "process_meta" not in item and isinstance(item.get("parts_meta"), dict):
+                        item["process_meta"] = item["parts_meta"]
+        if isinstance(item.get("process_timeline"), list):
+            item["process_timeline"] = sanitize_parts_for_audience(item["process_timeline"], is_developer=is_developer)
     if row.role == "assistant" and str(row.request_id).startswith("voice:"):
         item["voice_generation"] = (coach_data.get("voice_receipt") or {}).get("generation_mode", "agenda")
     if is_developer:

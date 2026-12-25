@@ -3,7 +3,8 @@ import test from 'node:test';
 import { createElement as h } from 'react';
 import { act, create } from 'react-test-renderer';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
-import { ProcessTimeline, formatDuration } from '../src/interview/chat/ProcessTimeline.tsx';
+import { AgentPartsRail, formatDuration } from '../src/interview/chat/AgentPartsRail.tsx';
+import { buildActivityTree, reduceStreamWireFrame } from '../src/interview/chat/streamPartsReducer.ts';
 import Composer from '../src/interview/chat/Composer.tsx';
 import InterviewShell from '../src/interview/InterviewShell.tsx';
 import { AppStateProvider } from '../src/components/AppState.tsx';
@@ -25,39 +26,54 @@ test('formatDuration formats sub-second and multi-second durations cleanly', () 
   assert.equal(formatDuration(undefined), '');
 });
 
-test('ProcessTimeline auto-expands when generating, auto-collapses when settled, and styles error tools honestly', async () => {
+test('AgentPartsRail streams auto-fold thoughts, renders compact settled rail (<=6 steps), folds >6 steps, and opens Observation drawer', async () => {
   const prevWin = globalThis.window;
   globalThis.window = Object.assign(new EventTarget(), {
     setInterval: () => 1,
     clearInterval: () => {},
   });
+  let view;
   try {
-    const timeline = [
-      { id: 'thought:r1', kind: 'thought', round: 1, status: 'streaming', text: '先核对 RRF 检索细节', elapsed_ms: 1200 },
+    const parts = [
+      { id: 'thought:r0', kind: 'thought', round: 0, status: 'done', title: '先核对 RRF 检索细节', text: '先核对 RRF 检索细节与权重配置', elapsed_ms: 1200 },
       {
         id: 'tool:tc1',
         kind: 'tool',
         round: 1,
+        batch_id: 'b:r1',
         tool: 'search_knowledge',
+        tool_call_id: 'tc1',
         title_zh: '检索知识库',
         title_en: 'Search library',
         args_summary: 'Hybrid RRF',
+        input_fields: [{ k: 'query', v: 'Hybrid RRF' }],
         status: 'done',
         elapsed_ms: 342,
         result_summary: '命中 3 条 · 《RAG 检索》BM25+Vector 融合',
+        observation_preview: { items: ['《RAG 检索》BM25+Vector 融合'], total_bytes: 512, has_full_output: true },
+        has_full_output: true,
       },
       {
         id: 'tool:tc2',
         kind: 'tool',
         round: 1,
+        batch_id: 'b:r1',
         tool: 'code_read_slices',
+        tool_call_id: 'tc2',
         title_zh: '读取代码片段',
         title_en: 'Read code excerpts',
         args_summary: 'server/app/main.py:10-40',
         status: 'error',
         elapsed_ms: 89,
         result_summary: '本机守护进程未连接 · 无法直接读取本地源码',
+        recovery_kind: 'device_offline',
+        observation_preview: {
+          items: ['本机守护进程未连接 · 无法直接读取本地源码'],
+          recovery_hint: '请在本机运行 interviewbuddy daemon start',
+        },
       },
+      { id: 'subprog:s1', kind: 'thought', round: 1, parent_id: 'tool:tc1', status: 'done', title: '子思考', text: '对比 RRF k=60 曲线', elapsed_ms: 300 },
+      { id: 'thought:r1', kind: 'thought', round: 1, status: 'streaming', title: '整理最终结论', text: '正在结合检索命中组织回答', elapsed_ms: 600 },
     ];
 
     const liveMsg = {
@@ -67,58 +83,78 @@ test('ProcessTimeline auto-expands when generating, auto-collapses when settled,
       content: '',
       status: 'generating',
       attempt: 1,
-      process_timeline: timeline,
-      process_meta: { total_ms: 1631, thinking_ms: 1200, tool_count: 2, error_count: 1, has_thought: true },
+      parts,
+      parts_meta: { total_ms: 2231, thinking_ms: 1800, tool_count: 2, thought_count: 3, step_count: 5, error_count: 1, has_thought: true },
     };
 
-    let view;
     await act(async () => {
-      view = create(h(ProcessTimeline, { message: liveMsg, english: false }));
+      view = create(h(AgentPartsRail, { message: liveMsg, sessionId: 9, english: false, isDeveloper: false }));
     });
-    const liveBody = view.root.findByProps({ 'data-testid': 'process-timeline-body' });
-    const liveText = collectText(liveBody.toJSON ? liveBody.toJSON() : view.toJSON());
-    assert.match(liveText, /先核对 RRF 检索细节/);
-    assert.match(liveText, /342ms/);
-    assert.match(liveText, /Hybrid RRF/);
-    assert.match(liveText, /命中 3 条/);
+    const thoughtNodes = view.root.findAllByProps({ 'data-testid': 'process-timeline-thought' });
+    const r0 = thoughtNodes.find((n) => n.props['data-part-id'] === 'thought:r0');
+    const r1 = thoughtNodes.find((n) => n.props['data-part-id'] === 'thought:r1');
+    assert.equal(r0.props['data-expanded'], 'false', 'older finished thought auto-folds while streaming');
+    assert.equal(r1.props['data-expanded'], 'true', 'active tail streaming thought auto-expands');
+
+    // Parallel batch and subagent indented tree render cleanly
+    assert.equal(view.root.findAllByProps({ 'data-testid': 'process-timeline-batch' }).length, 1);
+    assert.equal(view.root.findAllByProps({ 'data-testid': 'process-timeline-subagent' }).length, 1);
 
     const toolNodes = view.root.findAllByProps({ 'data-testid': 'process-timeline-tool' });
     assert.equal(toolNodes.length, 2);
     assert.equal(toolNodes[0].props['data-tool-status'], 'done');
     assert.equal(toolNodes[1].props['data-tool-status'], 'error');
 
-    // Transition to completed -> auto-collapses to airy summary bar
+    // Clicking tool 1 opens Input + Observation drawer (no raw JSON button for standard user)
+    await act(async () => {
+      toolNodes[0].findByType('button').props.onClick();
+    });
+    const drawer = view.root.findByProps({ 'data-testid': 'process-timeline-observation' });
+    const drawerText = collectText(drawer.toJSON ? drawer.toJSON() : view.toJSON());
+    assert.match(drawerText, /query\s*:\s*Hybrid RRF/);
+    assert.match(drawerText, /BM25\+Vector 融合/);
+    assert.equal(view.root.findAllByProps({ 'data-testid': 'process-timeline-raw-json-toggle' }).length, 0);
+
+    // Settled <= 6 steps stays visible as Antigravity compact rail (thoughts collapsed, tools scan-friendly)
     const settledMsg = {
       ...liveMsg,
       status: 'completed',
       content: '完整回答',
-      process_timeline: timeline.map((it) => (it.kind === 'thought' ? { ...it, status: 'done' } : it)),
+      parts: parts.map((it) => (it.kind === 'thought' ? { ...it, status: 'done' } : it)),
     };
     await act(async () => {
-      view.update(h(ProcessTimeline, { message: settledMsg, english: false }));
+      view.update(h(AgentPartsRail, { message: settledMsg, sessionId: 9, english: false, isDeveloper: true }));
+    });
+    assert.equal(view.root.findAllByProps({ 'data-testid': 'process-timeline-body' }).length, 1);
+    assert.equal(view.root.findAllByProps({ 'data-testid': 'process-timeline-raw-json-toggle' }).length, 1, 'developer sees raw JSON toggle');
+
+    // Settled > 6 steps auto-folds behind summary toggle bar and expands on click
+    const longParts = Array.from({ length: 7 }, (_, i) => ({
+      id: `tool:long_${i}`,
+      kind: 'tool',
+      round: i + 1,
+      tool: 'code_search_text',
+      args_summary: `pat_${i}`,
+      status: 'done',
+      elapsed_ms: 100,
+    }));
+    await act(async () => {
+      view.update(h(AgentPartsRail, { message: { ...settledMsg, parts: longParts, parts_meta: { tool_count: 7, step_count: 7, total_ms: 700 } }, english: false }));
     });
     const toggleBtn = view.root.findByProps({ 'data-testid': 'process-timeline-toggle' });
     assert.equal(toggleBtn.props['aria-expanded'], false);
     assert.equal(view.root.findAllByProps({ 'data-testid': 'process-timeline-body' }).length, 0);
-    const headerText = collectText(view.toJSON());
-    assert.match(headerText, /已思考 1\.2s/);
-    assert.match(headerText, /调用 2 个工具/);
-    assert.match(headerText, /1 项异常/);
-
-    // Clicking toggle expands full timeline again
     await act(async () => {
       toggleBtn.props.onClick();
     });
-    assert.equal(view.root.findByProps({ 'data-testid': 'process-timeline-toggle' }).props['aria-expanded'], true);
     assert.equal(view.root.findAllByProps({ 'data-testid': 'process-timeline-body' }).length, 1);
-
-    await act(async () => view.unmount());
   } finally {
+    if (view) await act(async () => view.unmount());
     globalThis.window = prevWin;
   }
 });
 
-test('ProcessTimeline legacy fallback treats status=error without ok field as error (never green)', async () => {
+test('AgentPartsRail legacy fallback treats status=error without ok field as error (never green)', async () => {
   const legacyMsg = {
     id: 202,
     role: 'assistant',
@@ -136,10 +172,7 @@ test('ProcessTimeline legacy fallback treats status=error without ok field as er
   };
   let view;
   await act(async () => {
-    view = create(h(ProcessTimeline, { message: legacyMsg, english: false }));
-  });
-  await act(async () => {
-    view.root.findByProps({ 'data-testid': 'process-timeline-toggle' }).props.onClick();
+    view = create(h(AgentPartsRail, { message: legacyMsg, english: false }));
   });
   const toolNode = view.root.findByProps({ 'data-testid': 'process-timeline-tool' });
   assert.equal(toolNode.props['data-tool-status'], 'error');
@@ -147,6 +180,23 @@ test('ProcessTimeline legacy fallback treats status=error without ok field as er
   assert.match(txt, /410ms/);
   assert.match(txt, /失败/);
   await act(async () => view.unmount());
+});
+
+test('reduceStreamWireFrame applies incremental part_start, part_delta, part_update, and done cleanly', () => {
+  let acc = null;
+  let ev;
+  ({ next: acc, event: ev } = reduceStreamWireFrame(acc, { type: 'snapshot', seq: 0, id: 7, attempt: 1, status: 'generating', stage: 'queued', content: '', parts: [] }));
+  assert.equal(ev.stage, 'queued');
+  ({ next: acc, event: ev } = reduceStreamWireFrame(acc, { type: 'part_start', seq: 1, id: 7, attempt: 1, part: { id: 'thought:r0', kind: 'thought', round: 0, status: 'streaming', text: '先查' } }));
+  ({ next: acc, event: ev } = reduceStreamWireFrame(acc, { type: 'part_delta', seq: 2, id: 7, attempt: 1, part_id: 'thought:r0', delta: '源码' }));
+  ({ next: acc, event: ev } = reduceStreamWireFrame(acc, { type: 'part_start', seq: 3, id: 7, attempt: 1, part: { id: 'text:r0', kind: 'text', round: 0, status: 'streaming', text: '结论：' } }));
+  ({ next: acc, event: ev } = reduceStreamWireFrame(acc, { type: 'part_delta', seq: 4, id: 7, attempt: 1, part_id: 'text:r0', delta: '正常' }));
+  assert.equal(ev.parts?.length, 2);
+  assert.equal(ev.content, '结论：正常');
+  assert.equal(ev.reasoning, '先查源码');
+  assert.equal(ev.seq, 4);
+  const tree = buildActivityTree(ev.parts.filter((p) => p.kind !== 'text'));
+  assert.equal(tree.length, 1);
 });
 
 test('Composer renders Deep Thinking toggle and flips between enabled and disabled', async () => {
@@ -405,5 +455,95 @@ test('InterviewShell reconciles optimistic working badge back to idle when serve
     globalThis.localStorage = prev.localStorage;
     globalThis.document = prev.document;
     globalThis.fetch = prev.fetch;
+  }
+});
+
+test('Last-Event-ID reconnect preserves seeded accumulator parts and AgentPartsRail disables full-output fetch during streaming/subagents', async () => {
+  const { createStreamAccumulator, reduceStreamWireFrame } = await import('../src/interview/chat/streamPartsReducer.ts');
+  const seeded = createStreamAccumulator({
+    id: 42,
+    attempt: 1,
+    status: 'generating',
+    stage: 'generating',
+    content: '已流式输出的前半段',
+    parts: [
+      { id: 'thought:r0', kind: 'thought', round: 0, status: 'done', title: '第一轮思考', text: '先查源码', elapsed_ms: 900 },
+      { id: 'text:r1', kind: 'text', round: 1, status: 'streaming', text: '已流式输出的前半段' },
+    ],
+    seq: 5,
+  });
+  const afterDelta = reduceStreamWireFrame(seeded, {
+    type: 'part_delta',
+    seq: 6,
+    id: 42,
+    attempt: 1,
+    part_id: 'text:r1',
+    delta: '＋续传后半段',
+  });
+  assert.equal(afterDelta.event.parts.length, 2, 'Reconnect delta must preserve prior thought part');
+  assert.equal(afterDelta.event.content, '已流式输出的前半段＋续传后半段');
+
+  // Empty cleared text part_update removes duplicate pre-tool narration from body
+  const afterClear = reduceStreamWireFrame(afterDelta.next, {
+    type: 'part_update',
+    seq: 7,
+    id: 42,
+    attempt: 1,
+    part_id: 'text:r1',
+    patch: { status: 'done', text: '' },
+  });
+  assert.equal(afterClear.event.content, '');
+
+  // AgentPartsRail must NOT render "查看完整输出" during streaming OR for sub:* child tools
+  let view;
+  try {
+    await act(async () => {
+      view = create(
+        h(AgentPartsRail, {
+          sessionId: 1,
+          isDeveloper: true,
+          message: {
+            id: 42,
+            role: 'assistant',
+            status: 'generating',
+            content: '',
+            parts: [
+              {
+                id: 'tool:tc1',
+                kind: 'tool',
+                round: 1,
+                tool: 'code_search_text',
+                tool_call_id: 'tc1',
+                status: 'done',
+                has_full_output: true,
+                observation_preview: { items: ['hit'], has_full_output: true },
+              },
+              {
+                id: 'tool:sub:1:r1:tc2',
+                kind: 'tool',
+                round: 1,
+                parent_id: 'tool:tc1',
+                tool: 'code_read_slices',
+                tool_call_id: 'sub:1:r1:tc2',
+                status: 'done',
+                has_full_output: false,
+                observation_preview: { items: ['slice'], has_full_output: true },
+              },
+            ],
+          },
+        }),
+      );
+    });
+    const btns = view.root.findAllByType('button');
+    for (const b of btns) {
+      await act(async () => b.props.onClick?.());
+    }
+    assert.equal(
+      view.root.findAllByProps({ 'data-testid': 'process-timeline-load-full' }).length,
+      0,
+      'Must never offer full-output fetch while message is still generating or on sub:* child tool',
+    );
+  } finally {
+    if (view) await act(async () => view.unmount());
   }
 });
