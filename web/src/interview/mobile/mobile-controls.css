@@ -391,7 +391,8 @@
 }
 
 @media (max-width: 768px), (pointer: coarse) {
-  .interview-app .ia-chat-content :is(.ib-v5-btn, .ib-v5-quiet-link) {
+  .interview-app .ia-chat-content :is(.ib-v5-btn, .ib-v5-quiet-link),
+  .interview-app .cp-study-pane :is(.ib-v5-btn, .ib-v5-quiet-link) {
     display: inline-flex;
     align-items: center;
     box-sizing: border-box;
@@ -414,8 +415,10 @@
       &:hover { border-color: transparent; }
     }
     &:is(.ib-v5-btn--primary, .ib-v5-btn--cinnabar) {
-      --visible: var(--cp-primary-height, 40px);
       box-shadow: none;
+    }
+    &:is(.ib-v5-btn--primary, .ib-v5-btn--cinnabar):not(.ib-v5-btn--sm) {
+      --visible: var(--cp-primary-height, 40px);
     }
   }
 

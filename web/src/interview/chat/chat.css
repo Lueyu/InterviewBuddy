@@ -917,10 +917,17 @@
 /* Sticky Compact 6-Stage Mock Interview Progress Bar                         */
 /* -------------------------------------------------------------------------- */
 
+.ia-mock-guide {
+  min-width: 0;
+  container-type: inline-size;
+}
+
 .ia-mock-bar {
   display: grid;
   gap: 8px;
   padding: 10px 14px;
+  min-width: 0;
+  container-type: inline-size;
   border-radius: var(--cp-radius-lg);
   border: 1px solid var(--cp-border-default);
   background: var(--cp-bg-glass);
@@ -1942,6 +1949,19 @@
 
   .ia-mock-rail {
     grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@container (max-width: 620px) {
+  .ia-mock-rail {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@container (max-width: 400px) {
+  .ia-mock-rail,
+  .ia-chat-workspace[data-inspector-open="true"] .ia-mock-rail {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
@@ -4146,7 +4166,9 @@
   border: 1px solid var(--cp-border-subtle);
   color: var(--cp-text-muted);
   font-size: 10.5px;
-  white-space: nowrap;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .cp-citation-body {
@@ -5870,6 +5892,8 @@
   gap: 10px;
   padding: 12px 14px;
   margin-bottom: 12px;
+  min-width: 0;
+  container-type: inline-size;
   border-radius: var(--cp-radius-md);
   background: var(--cp-bg-surface);
   border: 1px solid var(--cp-accent-border);
@@ -6028,6 +6052,18 @@
   }
 }
 
+@container (max-width: 520px) {
+  .cp-grill-stepper {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container (max-width: 300px) {
+  .cp-grill-stepper {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 /* NL Configuration Control Plane Cards & T2/T3 HITL Diffs */
 .cp-cfg-stack {
   display: flex;
@@ -6055,6 +6091,9 @@
   display: flex;
   flex-direction: column;
   gap: 10px;
+  min-width: 0;
+  max-width: 100%;
+  container-type: inline-size;
 }
 
 .cp-cfg-card__head {
@@ -6151,6 +6190,19 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
+}
+
+@container (max-width: 460px) {
+  .cp-cfg-card__grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@container (max-width: 380px) {
+  .cp-cfg-card__row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
 }
 
 .cp-cfg-card__grid .cp-cfg-card__full {
@@ -6651,7 +6703,7 @@
   }
 
   .cp-cfg-card__grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .cp-pdc-card .cp-cfg-card__head {

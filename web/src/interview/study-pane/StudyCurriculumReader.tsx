@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { masteryStatusLabel, type CurriculumNoteDetail, type StudyCodeRef, type StudyTocItem } from "../../api/curriculum";
 import { Icon } from "../kit/Icon";
 import { UnifiedProse } from "../kit/UnifiedProse";
+import type { JdBattlegroundCardData } from "../chat/JdBattlegroundCard";
 import type { DiagramAskNodePayload } from "../teaching/DiagramCanvas";
 import { InlineCodeText } from "../teaching/InlineCodeText";
 import { TeachingBlockBody } from "../teaching/TeachingRenderers";
@@ -114,6 +115,8 @@ interface StudyCurriculumReaderProps {
   liveDeviceOnline: boolean;
   cloudSourceAllowed: boolean;
   onAsk: (req: StudyPaneAskRequest) => void;
+  onStartMock?: (durationMinutes: 15 | 30 | 45, block: JdBattlegroundCardData) => void;
+  onRetest?: (topic: string) => void;
   english?: boolean;
 }
 
@@ -125,6 +128,8 @@ export function StudyCurriculumReader({
   liveDeviceOnline,
   cloudSourceAllowed,
   onAsk,
+  onStartMock,
+  onRetest,
   english = false,
 }: StudyCurriculumReaderProps) {
   const copy = (zh: string, en: string) => (english ? en : zh);
@@ -304,19 +309,29 @@ export function StudyCurriculumReader({
               );
             }
             if (seg.kind === "teaching-block") {
+              const isSelfFramed =
+                seg.block.type === "jd_battleground_card" ||
+                seg.block.type === "coach_retake_card";
               return (
                 <div
                   key={`tb-${idx}`}
                   data-section={seg.section_id ?? undefined}
                   className="cp-study-visual-seg"
                 >
-                  <div className="cp-tb-card" data-block-type={seg.block.type}>
-                    <div className="cp-tb-card-head">
-                      <strong>{seg.block.title}</strong>
-                    </div>
+                  <div
+                    className={`cp-tb-card${isSelfFramed ? " is-self-framed" : ""}`}
+                    data-block-type={seg.block.type}
+                  >
+                    {!isSelfFramed ? (
+                      <div className="cp-tb-card-head">
+                        <strong>{seg.block.title}</strong>
+                      </div>
+                    ) : null}
                     <TeachingBlockBody
                       block={seg.block}
                       sources={[]}
+                      onStartMock={onStartMock}
+                      onRetest={onRetest}
                       onAskNode={(payload) => handleDiagramAskNode(seg.section_id, payload)}
                     />
                   </div>
