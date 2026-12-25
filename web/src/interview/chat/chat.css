@@ -2005,7 +2005,7 @@
   }
 
   .ia-composer-minimal-bar {
-    container: normal;
+    container: none / normal;
     flex-wrap: nowrap;
     gap: 6px;
     padding-top: 6px;
@@ -7036,6 +7036,7 @@
        (min-width: 769px) and (pointer: fine),
        (min-width: 1121px) {
   .ia-composer-minimal-bar {
+    position: relative;
     container: composer-bar / inline-size;
   }
 
@@ -7111,9 +7112,20 @@
     }
   }
 
-  @container composer-bar (max-width: 340px) {
+  @container composer-bar (max-width: 380px) {
+    .cp-model-picker-wrap {
+      position: static;
+    }
+
     .cp-model-picker-menu {
+      right: -8px;
       width: min(290px, calc(100cqi + 16px));
+    }
+
+    .cp-model-vision-warn {
+      right: 0;
+      max-width: 100cqi;
+      white-space: normal;
     }
   }
 
