@@ -640,10 +640,64 @@ test("FormulaBreakdownView renders LaTeX term symbols via inline KaTeX and prese
         tone: "accent",
       },
       {
+        symbol: "d_k",
+        title: "单字符下标",
+        explanation: "数学单字符下标应渲染为 KaTeX。",
+        tone: "teal",
+      },
+      {
+        symbol: "$$x^2 + y^2$$",
+        title: "双美元定界符",
+        explanation: "剥离外层双美元后渲染行内公式。",
+        tone: "accent",
+      },
+      {
+        symbol: "\\(W_q\\)",
+        title: "括号定界符",
+        explanation: "剥离外层 \\(...\\) 后渲染行内公式。",
+        tone: "teal",
+      },
+      {
+        symbol: "\\[\\alpha + \\beta\\]",
+        title: "方括号定界符",
+        explanation: "剥离外层 \\[...\\] 后渲染行内公式。",
+        tone: "amber",
+      },
+      {
         symbol: "p_eff + 0.10 * rrf_norm",
         title: "代码标识符表达",
         explanation: "含 snake_case 标识符应保留纯文本而不拆分下标。",
         tone: "rose",
+      },
+      {
+        symbol: "T^(k)",
+        title: "ASCII 括号上标",
+        explanation: "非花括号多字符上标不应被 KaTeX 拆成错误下标/基线。",
+        tone: "amber",
+      },
+      {
+        symbol: "2^10",
+        title: "ASCII 多位指数",
+        explanation: "2^10 不应被误渲染为 2^1 0。",
+        tone: "amber",
+      },
+      {
+        symbol: "10^-3",
+        title: "ASCII 负指数",
+        explanation: "10^-3 不应被误渲染为 10^- 3。",
+        tone: "amber",
+      },
+      {
+        symbol: "k1 = 1.2",
+        title: "普通参数文本",
+        explanation: "无 LaTeX 语法的普通文本保持原样。",
+        tone: "accent",
+      },
+      {
+        symbol: "$a$, $b$",
+        title: "多段美元符号",
+        explanation: "多段美元包裹不做错误剥离，安全回退纯文本。",
+        tone: "accent",
       },
       {
         symbol: "\\href{javascript:alert(1)}{click}",
@@ -656,6 +710,18 @@ test("FormulaBreakdownView renders LaTeX term symbols via inline KaTeX and prese
         title: "非法语法回退",
         explanation: "畸形 LaTeX 不应出现红字错误块。",
         tone: "amber",
+      },
+      {
+        symbol: 42,
+        title: "数值载荷兜底",
+        explanation: "非字符串数值载荷应安全显示而不抛异常。",
+        tone: "teal",
+      },
+      {
+        symbol: null,
+        title: "空值载荷兜底",
+        explanation: "null 符号应安全渲染。",
+        tone: "teal",
       },
     ],
   };
@@ -680,8 +746,18 @@ test("FormulaBreakdownView renders LaTeX term symbols via inline KaTeX and prese
       return nodes.length > 0 ? nodes[0].props.dangerouslySetInnerHTML.__html : null;
     };
 
-    // Indices 0..3: LaTeX symbols rendered via KaTeX in both pills and card badges
-    for (const idx of [0, 1, 2, 3]) {
+    const plainTextOf = (container) => {
+      const collect = (node) => {
+        if (typeof node === "string" || typeof node === "number") return String(node);
+        if (!node || typeof node !== "object") return "";
+        if (Array.isArray(node.children)) return node.children.map(collect).join("");
+        return "";
+      };
+      return collect(container);
+    };
+
+    // Indices 0..7: LaTeX symbols rendered via KaTeX in both pills and card badges
+    for (const idx of [0, 1, 2, 3, 4, 5, 6, 7]) {
       const pillHtml = katexHtmlOf(pills[idx]);
       const cardHtml = katexHtmlOf(cardSyms[idx]);
       assert.ok(pillHtml && pillHtml.includes('class="katex"'), `pill[${idx}] should render KaTeX`);
@@ -691,11 +767,17 @@ test("FormulaBreakdownView renders LaTeX term symbols via inline KaTeX and prese
     assert.ok(katexHtmlOf(pills[0]).includes("wall"));
     assert.ok(katexHtmlOf(pills[1]).includes("per_tool"));
     assert.ok(katexHtmlOf(pills[2]).includes("90"));
+    assert.ok(!katexHtmlOf(pills[2]).includes("$"), "outer $ delimiters should be stripped");
+    assert.ok(!katexHtmlOf(pills[5]).includes("$"), "outer $$ delimiters should be stripped");
 
-    // Indices 4..6: snake_case code, dangerous macro, malformed LaTeX stay plain escaped text
-    for (const idx of [4, 5, 6]) {
+    // Indices 8..17: snake_case, ASCII multi-char superscripts, plain text, multi-$, dangerous macro, malformed LaTeX, numeric/null stay plain text
+    for (const idx of [8, 9, 10, 11, 12, 13, 14, 15, 16, 17]) {
       assert.equal(katexHtmlOf(pills[idx]), null, `pill[${idx}] must stay plain text`);
       assert.equal(katexHtmlOf(cardSyms[idx]), null, `card[${idx}] must stay plain text`);
+      const expectedText =
+        reactBudgetBlock.terms[idx].symbol == null ? "" : String(reactBudgetBlock.terms[idx].symbol);
+      assert.equal(plainTextOf(pills[idx]), expectedText, `pill[${idx}] fallback text mismatch`);
+      assert.equal(plainTextOf(cardSyms[idx]), expectedText, `card[${idx}] fallback text mismatch`);
     }
 
     const css = await readFile(
@@ -704,6 +786,7 @@ test("FormulaBreakdownView renders LaTeX term symbols via inline KaTeX and prese
     );
     assert.match(css, /\.cp-tb-term-pill\s+\.katex/);
     assert.match(css, /\.cp-tb-term-sym\s+\.katex/);
+    assert.match(css, /\.cp-tb-term-pill\s+\.cp-tb-term-katex/);
   } finally {
     act(() => view.unmount());
   }

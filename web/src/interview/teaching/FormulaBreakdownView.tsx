@@ -31,9 +31,9 @@ const DANGEROUS_LATEX_RE =
 
 const EXPLICIT_LATEX_RE = /\\(?:[a-zA-Z]+|[,;:!_%&#{}])|[_^]\s*\{/;
 const UNBRACED_MATH_SCRIPT_RE =
-  /\^[A-Za-z0-9+\-*'()]|(?<![A-Za-z0-9_])[A-Za-z]_[A-Za-z0-9](?![A-Za-z0-9_])/;
-const SNAKE_CASE_IDENT_RE =
-  /(?:[A-Za-z0-9]{2,}_[A-Za-z0-9]+|[A-Za-z0-9]+_[A-Za-z0-9]{2,})/;
+  /\^[A-Za-z0-9+\-*](?![A-Za-z0-9])|(?<![A-Za-z0-9_])[A-Za-z]_[A-Za-z0-9](?![A-Za-z0-9_])/;
+const UNBRACED_MULTI_SUP_RE = /\^(?:[A-Za-z0-9+\-*][A-Za-z0-9]|[()])/;
+const SNAKE_CASE_IDENT_RE = /[A-Za-z0-9]{2}_[A-Za-z0-9]|[A-Za-z0-9]_[A-Za-z0-9]{2}/;
 
 function renderTermSymbolHtml(raw: unknown): string | null {
   const trimmed = String(raw ?? "").trim();
@@ -50,6 +50,9 @@ function renderTermSymbolHtml(raw: unknown): string | null {
   } else if (/^\\\([\s\S]+\\\)$/.test(trimmed) && !trimmed.slice(2, -2).includes("\\)")) {
     expr = trimmed.slice(2, -2).trim();
     explicitMath = true;
+  } else if (/^\\\[[\s\S]+\\\]$/.test(trimmed) && !trimmed.slice(2, -2).includes("\\]")) {
+    expr = trimmed.slice(2, -2).trim();
+    explicitMath = true;
   }
 
   if (!expr || DANGEROUS_LATEX_RE.test(expr)) {
@@ -57,7 +60,11 @@ function renderTermSymbolHtml(raw: unknown): string | null {
   }
 
   if (!explicitMath && !EXPLICIT_LATEX_RE.test(expr)) {
-    if (SNAKE_CASE_IDENT_RE.test(expr) || !UNBRACED_MATH_SCRIPT_RE.test(expr)) {
+    if (
+      SNAKE_CASE_IDENT_RE.test(expr) ||
+      UNBRACED_MULTI_SUP_RE.test(expr) ||
+      !UNBRACED_MATH_SCRIPT_RE.test(expr)
+    ) {
       return null;
     }
   }
