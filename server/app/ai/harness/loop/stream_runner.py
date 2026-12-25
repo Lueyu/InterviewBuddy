@@ -125,7 +125,20 @@ async def run_stream_attempt(
         return vis
 
     use_delta_stream = timeline is not None and callable(getattr(ports, "publish_live_delta", None))
-    streamed_text_len = [0]
+    round_emitted_text = [""]
+
+    def _emit_round_text_delta() -> None:
+        if timeline is None or artifact:
+            return
+        round_vis = _visible_stream_text("".join(fragments))
+        prev_txt = round_emitted_text[0]
+        if round_vis == prev_txt:
+            return
+        if round_vis.startswith(prev_txt):
+            timeline.append_text_delta(timeline_round, round_vis[len(prev_txt):])
+        else:
+            timeline.replace_text(timeline_round, round_vis)
+        round_emitted_text[0] = round_vis
 
     def live_snapshot() -> dict[str, Any]:
         snap: dict[str, Any] = {
@@ -195,10 +208,7 @@ async def run_stream_attempt(
             return
         now = time.monotonic()
         visible = _merged_visible()
-        if timeline is not None and len(visible) > streamed_text_len[0]:
-            delta_txt = visible[streamed_text_len[0]:]
-            streamed_text_len[0] = len(visible)
-            timeline.append_text_delta(timeline_round, delta_txt)
+        _emit_round_text_delta()
         if "first_visible_body_ms" not in call and visible.strip():
             call["first_visible_body_ms"] = round((now - started) * 1000, 2)
             timing = trace["latency"]
@@ -303,9 +313,13 @@ async def run_stream_attempt(
         if not operation.done():
             operation.cancel()
             await asyncio.gather(operation, return_exceptions=True)
+        tail_chunk = dsml_filter.flush()
+        if tail_chunk:
+            fragments.append(tail_chunk)
+            _emit_round_text_delta()
         if timeline is not None:
             timeline.finish_thought(timeline_round)
-            if streamed_text_len[0] > 0:
+            if round_emitted_text[0]:
                 timeline.finish_text(timeline_round)
         flush_stopped = True
         flush_signal.set()
@@ -313,9 +327,6 @@ async def run_stream_attempt(
         await asyncio.gather(flusher_task, return_exceptions=True)
     if flusher_interrupted:
         raise InterruptedError
-    tail_chunk = dsml_filter.flush()
-    if tail_chunk:
-        fragments.append(tail_chunk)
     if dsml_filter.stripped:
         attempt_meta["dsml_stripped"] = True
         if result is not None and isinstance(getattr(result, "meta", None), dict):

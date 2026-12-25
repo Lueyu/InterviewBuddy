@@ -6831,10 +6831,6 @@
   cursor: not-allowed;
 }
 
-/* ========================================================================== */
-/* Transparent ProcessTimeline (Figma bgIAiG4qoMywc78GN2kk8s)                 */
-/* ========================================================================== */
-
 /* Composer Thinking Mode Pill */
 .ia-chat button.ia-composer-thinking-pill.is-active {
   background: var(--cp-accent-tint);

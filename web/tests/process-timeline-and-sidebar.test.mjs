@@ -457,3 +457,93 @@ test('InterviewShell reconciles optimistic working badge back to idle when serve
     globalThis.fetch = prev.fetch;
   }
 });
+
+test('Last-Event-ID reconnect preserves seeded accumulator parts and AgentPartsRail disables full-output fetch during streaming/subagents', async () => {
+  const { createStreamAccumulator, reduceStreamWireFrame } = await import('../src/interview/chat/streamPartsReducer.ts');
+  const seeded = createStreamAccumulator({
+    id: 42,
+    attempt: 1,
+    status: 'generating',
+    stage: 'generating',
+    content: '已流式输出的前半段',
+    parts: [
+      { id: 'thought:r0', kind: 'thought', round: 0, status: 'done', title: '第一轮思考', text: '先查源码', elapsed_ms: 900 },
+      { id: 'text:r1', kind: 'text', round: 1, status: 'streaming', text: '已流式输出的前半段' },
+    ],
+    seq: 5,
+  });
+  const afterDelta = reduceStreamWireFrame(seeded, {
+    type: 'part_delta',
+    seq: 6,
+    id: 42,
+    attempt: 1,
+    part_id: 'text:r1',
+    delta: '＋续传后半段',
+  });
+  assert.equal(afterDelta.event.parts.length, 2, 'Reconnect delta must preserve prior thought part');
+  assert.equal(afterDelta.event.content, '已流式输出的前半段＋续传后半段');
+
+  // Empty cleared text part_update removes duplicate pre-tool narration from body
+  const afterClear = reduceStreamWireFrame(afterDelta.next, {
+    type: 'part_update',
+    seq: 7,
+    id: 42,
+    attempt: 1,
+    part_id: 'text:r1',
+    patch: { status: 'done', text: '' },
+  });
+  assert.equal(afterClear.event.content, '');
+
+  // AgentPartsRail must NOT render "查看完整输出" during streaming OR for sub:* child tools
+  let view;
+  try {
+    await act(async () => {
+      view = create(
+        h(AgentPartsRail, {
+          sessionId: 1,
+          isDeveloper: true,
+          message: {
+            id: 42,
+            role: 'assistant',
+            status: 'generating',
+            content: '',
+            parts: [
+              {
+                id: 'tool:tc1',
+                kind: 'tool',
+                round: 1,
+                tool: 'code_search_text',
+                tool_call_id: 'tc1',
+                status: 'done',
+                has_full_output: true,
+                observation_preview: { items: ['hit'], has_full_output: true },
+              },
+              {
+                id: 'tool:sub:1:r1:tc2',
+                kind: 'tool',
+                round: 1,
+                parent_id: 'tool:tc1',
+                tool: 'code_read_slices',
+                tool_call_id: 'sub:1:r1:tc2',
+                status: 'done',
+                has_full_output: false,
+                observation_preview: { items: ['slice'], has_full_output: true },
+              },
+            ],
+          },
+        }),
+      );
+    });
+    const btns = view.root.findAllByType('button');
+    for (const b of btns) {
+      await act(async () => b.props.onClick?.());
+    }
+    assert.equal(
+      view.root.findAllByProps({ 'data-testid': 'process-timeline-load-full' }).length,
+      0,
+      'Must never offer full-output fetch while message is still generating or on sub:* child tool',
+    );
+  } finally {
+    if (view) await act(async () => view.unmount());
+  }
+});

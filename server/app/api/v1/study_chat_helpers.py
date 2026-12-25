@@ -134,10 +134,13 @@ def message_item(
     )
     coach_data = row.coach or {}
     item.update({k: v for k, v in coach_data.items() if k in allowed_coach_keys})
-    if isinstance(item.get("parts"), list):
+    if isinstance(item.get("parts"), list) or isinstance(item.get("process_timeline"), list):
         from app.ai.harness.loop.part_stream import sanitize_parts_for_audience
 
-        item["parts"] = sanitize_parts_for_audience(item["parts"], is_developer=is_developer)
+        if isinstance(item.get("parts"), list):
+            item["parts"] = sanitize_parts_for_audience(item["parts"], is_developer=is_developer)
+        if isinstance(item.get("process_timeline"), list):
+            item["process_timeline"] = sanitize_parts_for_audience(item["process_timeline"], is_developer=is_developer)
     if row.role == "assistant" and str(row.request_id).startswith("voice:"):
         item["voice_generation"] = (coach_data.get("voice_receipt") or {}).get("generation_mode", "agenda")
     if is_developer:

@@ -51,6 +51,27 @@ function deriveReasoningFromParts(parts: MessagePart[], fallback: string | null)
   return thoughts.length > 0 ? thoughts.join("\n\n") : fallback;
 }
 
+export function createStreamAccumulator(
+  init: Partial<StreamWireAccumulator>,
+): StreamWireAccumulator {
+  return {
+    id: Number(init.id ?? 0),
+    attempt: Number(init.attempt ?? 1),
+    status: init.status || "generating",
+    stage: init.stage ?? "generating",
+    model: init.model ?? null,
+    content: init.content ?? "",
+    error: init.error ?? null,
+    error_detail: init.error_detail ?? null,
+    reasoning: init.reasoning ?? null,
+    parts: Array.isArray(init.parts) ? [...init.parts] : [],
+    parts_meta: init.parts_meta ?? null,
+    tool_steps: init.tool_steps,
+    memory_events: init.memory_events,
+    seq: typeof init.seq === "number" ? init.seq : 0,
+  };
+}
+
 /**
  * Pure reducer handling BOTH Plan C incremental SSE frames (`snapshot`, `part_start`,
  * `part_delta`, `part_update`, `meta`, `done`) and legacy full-snapshot frames.
@@ -151,14 +172,21 @@ export function reduceStreamWireFrame(
   } else if (frameType === "part_update" && typeof raw.part_id === "string" && raw.patch && typeof raw.patch === "object") {
     const partId = raw.part_id;
     const patch = raw.patch as Partial<MessagePart>;
-    const parts = base.parts.map((p) => (p.id === partId ? ({ ...p, ...patch } as MessagePart) : p));
-    const content = deriveContentFromParts(parts, base.content);
+    const parts = base.parts
+      .map((p) => (p.id === partId ? ({ ...p, ...patch } as MessagePart) : p))
+      .filter((p) => {
+        if (p.id !== partId) return true;
+        if (p.kind === "thought" && p.status === "done" && !p.text?.trim()) return false;
+        if (p.kind === "text" && p.status === "done" && !p.ref && !p.text) return false;
+        return true;
+      });
+    const content = deriveContentFromParts(parts, "");
     next = {
       ...base,
       seq,
       parts,
       content,
-      reasoning: deriveReasoningFromParts(parts, base.reasoning),
+      reasoning: deriveReasoningFromParts(parts, null),
     };
   } else if (frameType === "meta") {
     next = {

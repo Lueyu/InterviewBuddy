@@ -269,12 +269,16 @@ async def publish(message_id, attempt, **values):
         if isinstance(raw_coach, dict):
             if raw_coach.get("parts"):
                 live_payload["parts"] = raw_coach["parts"]
+            elif stage in {"queued", "escalating", "repairing"}:
+                live_payload["parts"] = []
             if raw_coach.get("parts_meta"):
                 live_payload["parts_meta"] = raw_coach["parts_meta"]
             if raw_coach.get("process_timeline"):
                 live_payload["process_timeline"] = raw_coach["process_timeline"]
             if raw_coach.get("process_meta"):
                 live_payload["process_meta"] = raw_coach["process_meta"]
+        elif stage in {"queued", "escalating", "repairing"}:
+            live_payload["parts"] = []
         _publish_live(message_id, live_payload)
     return saved
 
@@ -316,3 +320,27 @@ async def branch_history(session, reply):
         history.append(nxt)
         previous = nxt
     return history
+
+
+def _coalesce_delta_events(events: list[dict]) -> list[dict]:
+    """Merge adjacent `part_delta` events for the same `part_id` queued during a busy loop tick."""
+    out: list[dict] = []
+    for ev in events:
+        if (
+            out
+            and ev.get("type") == "part_delta"
+            and out[-1].get("type") == "part_delta"
+            and ev.get("part_id") == out[-1].get("part_id")
+            and ev.get("attempt") == out[-1].get("attempt")
+        ):
+            merged = dict(out[-1])
+            merged["delta"] = str(merged.get("delta") or "") + str(ev.get("delta") or "")
+            merged["seq"] = ev["seq"]
+            if "elapsed_ms" in ev:
+                merged["elapsed_ms"] = ev["elapsed_ms"]
+            if ev.get("title"):
+                merged["title"] = ev["title"]
+            out[-1] = merged
+        else:
+            out.append(ev)
+    return out

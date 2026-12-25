@@ -1,5 +1,9 @@
 import { t } from '../i18n';
-import { reduceStreamWireFrame, type StreamWireAccumulator } from '../interview/chat/streamPartsReducer';
+import {
+  createStreamAccumulator,
+  reduceStreamWireFrame,
+  type StreamWireAccumulator,
+} from '../interview/chat/streamPartsReducer';
 
 // InterviewBuddy API client — 后端 FastAPI (127.0.0.1:8000)
 // 认证: X-Api-Token; 工作空间: X-Workspace (默认 personal)
@@ -497,15 +501,18 @@ export async function readMessageStream(
   path: string,
   signal: AbortSignal,
   onEvent: (event: MessageStreamEvent) => void,
-  options?: { lastEventId?: number },
+  options?: { lastEventId?: number; initialState?: Partial<StreamWireAccumulator> },
 ): Promise<void> {
-  const effectivePath =
-    options?.lastEventId && options.lastEventId > 0
-      ? `${path}${path.includes('?') ? '&' : '?'}last_event_id=${options.lastEventId}`
-      : path;
+  let accumulator: StreamWireAccumulator | null = options?.initialState
+    ? createStreamAccumulator(options.initialState)
+    : null;
+  const canSendResume = Boolean(options?.lastEventId && options.lastEventId > 0 && accumulator !== null);
+  const effectivePath = canSendResume
+    ? `${path}${path.includes('?') ? '&' : '?'}last_event_id=${options!.lastEventId}`
+    : path;
   const headers: Record<string, string> = {};
-  if (options?.lastEventId && options.lastEventId > 0) {
-    headers['Last-Event-ID'] = String(options.lastEventId);
+  if (canSendResume) {
+    headers['Last-Event-ID'] = String(options!.lastEventId);
   }
   const res = await localFetch(effectivePath, { signal, cache: 'no-store', headers });
   if (!res.ok) {
@@ -519,7 +526,6 @@ export async function readMessageStream(
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
   let buffer = '';
-  let accumulator: StreamWireAccumulator | null = null;
   const onAbort = () => {
     void reader.cancel().catch(() => {});
   };

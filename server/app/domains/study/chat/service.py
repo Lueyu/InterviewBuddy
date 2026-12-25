@@ -20,6 +20,7 @@ from app.config import MAX_STUDY_TIMEOUT_SECONDS
 from app.domains.study.chat.capacity import generation_event
 from app.domains.study.chat.channels import (
     STREAM_HEARTBEAT_SECONDS,
+    _coalesce_delta_events,
     _release_channel,
     _StreamChannel,
     expire_generations,
@@ -446,32 +447,10 @@ async def expire_message_if_stale(message_id):
         return bool(result.rowcount)
 
 
-def _coalesce_delta_events(events: list[dict]) -> list[dict]:
-    """Merge adjacent `part_delta` events for the same `part_id` queued during a busy loop tick."""
-    out: list[dict] = []
-    for ev in events:
-        if (
-            out
-            and ev.get("type") == "part_delta"
-            and out[-1].get("type") == "part_delta"
-            and ev.get("part_id") == out[-1].get("part_id")
-            and ev.get("attempt") == out[-1].get("attempt")
-        ):
-            merged = dict(out[-1])
-            merged["delta"] = str(merged.get("delta") or "") + str(ev.get("delta") or "")
-            merged["seq"] = ev["seq"]
-            if "elapsed_ms" in ev:
-                merged["elapsed_ms"] = ev["elapsed_ms"]
-            if ev.get("title"):
-                merged["title"] = ev["title"]
-            out[-1] = merged
-        else:
-            out.append(ev)
-    return out
-
-
-async def message_stream(message_id, *, last_event_id: int | None = None):
+async def message_stream(message_id, *, last_event_id: int | None = None, is_developer: bool = False):
     """Stream an initial authoritative snapshot (or delta resume) followed by incremental SSE events."""
+    from app.ai.harness.loop.part_stream import format_sse_frame
+
     channel = _pkg()._STREAMS.setdefault(message_id, _StreamChannel())
     ready = asyncio.Event()
     channel.listeners.add(ready)
@@ -494,39 +473,50 @@ async def message_stream(message_id, *, last_event_id: int | None = None):
                 if row.status == "generating" and expired:
                     await expire_message_if_stale(message_id)
                     continue
+                prev_attempt = durable["attempt"] if durable is not None else None
                 durable = stream_snapshot(row)
+                if prev_attempt is not None and durable["attempt"] != prev_attempt:
+                    cursor_seq = 0
                 latest = channel.latest
                 next_poll = time.monotonic() + _pkg().STREAM_POLL_SECONDS
 
             if durable["status"] != "generating":
-                done_payload = {**durable, "type": "done", "seq": max(channel.seq, cursor_seq + 1)}
-                yield "data: " + json.dumps(done_payload, ensure_ascii=False) + "\n\n"
+                yield format_sse_frame({**durable, "type": "done", "seq": max(channel.seq, cursor_seq + 1)}, is_developer=is_developer)
                 return
 
             if not sent_initial:
                 can_resume = (
-                    isinstance(last_event_id, int)
-                    and last_event_id > 0
-                    and channel.events_attempt == durable["attempt"]
-                    and bool(channel.events)
-                    and channel.events[0]["seq"] <= last_event_id + 1 <= channel.seq
+                    isinstance(last_event_id, int) and last_event_id > 0
+                    and channel.events_attempt == durable["attempt"] and bool(channel.events)
+                    and channel.events[0]["seq"] <= last_event_id + 1 <= channel.seq + 1
                 )
                 if can_resume:
                     cursor_seq = last_event_id
                 else:
                     use_live = bool(latest and latest["attempt"] == durable["attempt"])
                     snap_base = latest if use_live else durable
-                    snap_seq = int(channel.seq) if use_live else 0
-                    init_frame = {**snap_base, "type": "snapshot", "seq": snap_seq}
-                    yield "data: " + json.dumps(init_frame, ensure_ascii=False) + "\n\n"
+                    snap_seq = int(latest.get("seq", channel.seq)) if use_live else 0
+                    is_terminal = snap_base.get("status") != "generating"
+                    frame_type = "done" if is_terminal else "snapshot"
+                    yield format_sse_frame({**snap_base, "type": frame_type, "seq": snap_seq}, is_developer=is_developer)
+                    if is_terminal:
+                        return
                     cursor_seq = snap_seq
                 sent_initial = True
 
             if channel.events_attempt == durable["attempt"] and channel.events:
+                if channel.events[0]["seq"] > cursor_seq + 1:
+                    resync = latest if (latest and latest["attempt"] == durable["attempt"]) else durable
+                    is_terminal = resync.get("status") != "generating"
+                    resync_seq = int(resync.get("seq", channel.seq))
+                    yield format_sse_frame({**resync, "type": "done" if is_terminal else "snapshot", "seq": resync_seq}, is_developer=is_developer)
+                    if is_terminal:
+                        return
+                    cursor_seq = resync_seq
                 pending = [ev for ev in channel.events if ev["seq"] > cursor_seq and ev.get("attempt") == durable["attempt"]]
                 for ev in _coalesce_delta_events(pending):
                     cursor_seq = int(ev["seq"])
-                    yield "data: " + json.dumps(ev, ensure_ascii=False) + "\n\n"
+                    yield format_sse_frame(ev, is_developer=is_developer)
                     if ev.get("type") == "done" and ev.get("status") != "generating":
                         return
 

@@ -106,6 +106,13 @@ def test_storage_parts_deduplicates_single_trailing_text_and_strips_standard_err
     assert dev_tool["error_code"] == "DEVICE_OFFLINE"
 
 
+def _parse_sse_data(raw: str) -> dict:
+    for line in raw.splitlines():
+        if line.startswith("data:"):
+            return json.loads(line[5:].strip())
+    raise AssertionError(f"No data line in SSE frame: {raw!r}")
+
+
 @pytest.mark.asyncio
 async def test_incremental_sse_delta_and_last_event_id_resume(monkeypatch, worker_session, db_session, test_workspace):
     db, ws = db_session, test_workspace
@@ -121,17 +128,19 @@ async def test_incremental_sse_delta_and_last_event_id_resume(monkeypatch, worke
 
     stream1 = (await api.stream(sid, rid, db, ws)).body_iterator
     try:
-        init = json.loads((await asyncio.wait_for(anext(stream1), 3)).removeprefix("data: "))
+        init = _parse_sse_data(await asyncio.wait_for(anext(stream1), 3))
         assert init["type"] == "snapshot" and init["status"] == "generating"
         worker._STREAMS[rid].worker_attempt = 1
 
         worker._publish_delta(rid, 1, {"type": "part_start", "part": {"id": "thought:r0", "kind": "thought", "round": 0, "status": "streaming", "title": "先查源码", "text": "先查"}})
-        ev1 = json.loads((await asyncio.wait_for(anext(stream1), 3)).removeprefix("data: "))
+        ev1_raw = await asyncio.wait_for(anext(stream1), 3)
+        assert ev1_raw.startswith("id: 1\n")
+        ev1 = _parse_sse_data(ev1_raw)
         assert ev1["type"] == "part_start" and ev1["seq"] == 1
 
         worker._publish_delta(rid, 1, {"type": "part_delta", "part_id": "thought:r0", "delta": "源码位置"})
         worker._publish_delta(rid, 1, {"type": "part_delta", "part_id": "thought:r0", "delta": "再看测试"})
-        ev2 = json.loads((await asyncio.wait_for(anext(stream1), 3)).removeprefix("data: "))
+        ev2 = _parse_sse_data(await asyncio.wait_for(anext(stream1), 3))
         # Adjacent deltas for same part_id coalesce cleanly
         assert ev2["type"] == "part_delta" and ev2["delta"] == "源码位置再看测试" and ev2["seq"] == 3
     finally:
@@ -140,12 +149,80 @@ async def test_incremental_sse_delta_and_last_event_id_resume(monkeypatch, worke
     # Reconnect with last_event_id=1 replays ONLY missed deltas (>1) without a full snapshot!
     stream2 = (await api.stream(sid, rid, db, ws, last_event_id=1)).body_iterator
     try:
-        replayed = json.loads((await asyncio.wait_for(anext(stream2), 3)).removeprefix("data: "))
+        replayed = _parse_sse_data(await asyncio.wait_for(anext(stream2), 3))
         assert replayed["type"] == "part_delta" and replayed["delta"] == "源码位置再看测试" and replayed["seq"] == 3
     finally:
         if rid in worker._STREAMS:
             worker._STREAMS[rid].worker_attempt = None
         await stream2.aclose()
+
+
+def test_cross_chunk_secrets_never_leak_in_deltas_or_live_snapshots():
+    emitted: list[dict] = []
+    c = ProcessTimelineCollector(on_event=emitted.append)
+    for ch in ["token=", "cp_dev_live_", "abcdef1234567890", " aws=", "AKIA", "IOSFODNN7EXAMPLE", " done"]:
+        c.append_thought_delta(0, ch)
+        snap_json = json.dumps(c.parts_snapshot(), ensure_ascii=False)
+        assert "cp_dev_live_" not in snap_json and "AKIAIOSFODNN7EXAMPLE" not in snap_json
+    for ch in ["pem=", "-----BEGIN RSA ", "PRIVATE KEY-----\nMIIEowIBAAKCAQEA\n", "-----END RSA PRIVATE KEY----- ok"]:
+        c.append_text_delta(0, ch)
+        assert "MIIEowIBAAKCAQEA" not in c.accumulated_text()
+    c.finish_thought(0)
+    c.finish_text(0)
+    wire = json.dumps(emitted, ensure_ascii=False)
+    assert "cp_dev_live_abcdef1234567890" not in wire
+    assert "AKIAIOSFODNN7EXAMPLE" not in wire
+    assert "MIIEowIBAAKCAQEA" not in wire
+
+
+def test_record_narration_clears_duplicate_pre_tool_text_and_nested_parent_preserved():
+    from app.ai.harness.loop.process_timeline import get_active_timeline_parent_tool
+
+    emitted: list[dict] = []
+    c = ProcessTimelineCollector(on_event=emitted.append)
+    c.append_text_delta(0, "让我先查一下源码")
+    c.finish_text(0)
+    c.record_narration(0, "让我先查一下源码")
+    assert all(it.get("id") != "text:r0" for it in c.parts_snapshot())
+    assert any(ev.get("type") == "part_update" and ev.get("part_id") == "text:r0" and ev["patch"]["text"] == "" for ev in emitted)
+    with use_timeline_parent_tool("tool:outer"):
+        with use_timeline_parent_tool("tool:inner"):
+            assert get_active_timeline_parent_tool() == "tool:outer"
+
+
+@pytest.mark.asyncio
+async def test_sse_stream_enforces_dual_role_and_eviction_resync(monkeypatch, worker_session, db_session, test_workspace):
+    db, ws = db_session, test_workspace
+    monkeypatch.setattr(worker, "STREAM_POLL_SECONDS", 60)
+
+    async def no_open_practice(session, owner, row, question_text):
+        pass
+
+    monkeypatch.setattr(api, "mark_help", no_open_practice)
+    sid = (await api.create(api.StartSession(topic="SSE Role"), db, ws))["id"]
+    sent = await api.send(sid, api.NewMessage(request_id=f"role-{uuid4().hex[:8]}", content="查本地"), BackgroundTasks(), db, ws)
+    rid = sent["assistant_message_id"]
+
+    std_p = AuthenticatedPrincipal(credential_id="u1", generation="g1", kind="WORKSPACE", workspace_id=ws.id, account_id=10, account_tier="standard")
+    dev_p = AuthenticatedPrincipal(credential_id="d1", generation="g1", kind="OWNER", workspace_id=None, account_id=1, account_tier="developer")
+    std_stream = (await api.stream(sid, rid, db, ws, principal=std_p)).body_iterator
+    dev_stream = (await api.stream(sid, rid, db, ws, principal=dev_p)).body_iterator
+    try:
+        _ = await asyncio.wait_for(anext(std_stream), 3)
+        _ = await asyncio.wait_for(anext(dev_stream), 3)
+        worker._publish_delta(rid, 1, {
+            "type": "part_update",
+            "part_id": "tool:tc_err",
+            "patch": {"status": "error", "error_code": "DEVICE_OFFLINE", "recovery_kind": "device_offline"},
+        })
+        std_ev = _parse_sse_data(await asyncio.wait_for(anext(std_stream), 3))
+        dev_ev = _parse_sse_data(await asyncio.wait_for(anext(dev_stream), 3))
+        assert "error_code" not in std_ev["patch"]
+        assert std_ev["patch"]["recovery_kind"] == "device_offline"
+        assert dev_ev["patch"]["error_code"] == "DEVICE_OFFLINE"
+    finally:
+        await std_stream.aclose()
+        await dev_stream.aclose()
 
 
 @pytest.mark.asyncio

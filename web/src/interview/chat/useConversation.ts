@@ -391,13 +391,17 @@ export function useConversation(sessionId?: number) {
             duration_ms: st.duration_ms ?? st.elapsed_ms ?? undefined,
           }))
         : prev?.toolSteps ?? [];
-      const nextParts = Array.isArray(event.parts) && event.parts.length > 0
-        ? event.parts
-        : prev?.parts ?? [];
-      const nextPartsMeta = event.parts_meta ?? event.process_meta ?? prev?.partsMeta ?? null;
+      const isAuthoritativeSnapshot = event.type === "snapshot" || event.type === "done";
+      const nextParts =
+        Array.isArray(event.parts) && (event.parts.length > 0 || isAuthoritativeSnapshot)
+          ? event.parts
+          : prev?.parts ?? [];
+      const nextPartsMeta = event.parts_meta ?? event.process_meta ?? (isAuthoritativeSnapshot && nextParts.length === 0 ? null : prev?.partsMeta ?? null);
       const nextProcessTimeline = Array.isArray(event.process_timeline)
         ? event.process_timeline
-        : prev?.processTimeline ?? [];
+        : isAuthoritativeSnapshot && nextParts.length === 0
+          ? []
+          : prev?.processTimeline ?? [];
       const nextProcessMeta = nextPartsMeta ?? prev?.processMeta ?? null;
       const nextSeq = typeof event.seq === "number" && event.seq > 0 ? event.seq : prev?.lastSeq ?? 0;
       const nextAttempt = attempt ?? 1;
@@ -477,19 +481,37 @@ export function useConversation(sessionId?: number) {
       window.addEventListener(sessionDeletedEvent, onDeletedAbort);
     }
 
-    const resumeSeq =
+    const prevTracker =
       trackerRef.current &&
       trackerRef.current.id === messageId &&
       trackerRef.current.attempt === attempt &&
       trackerRef.current.lastSeq > 0
-        ? trackerRef.current.lastSeq
+        ? trackerRef.current
         : undefined;
 
     void readMessageStream(
       sessionPath(sessionId) + "/messages/" + messageId + "/stream",
       controller.signal,
       recordEvent,
-      resumeSeq ? { lastEventId: resumeSeq } : undefined,
+      prevTracker
+        ? {
+            lastEventId: prevTracker.lastSeq,
+            initialState: {
+              id: messageId,
+              attempt: attempt ?? 1,
+              status: "generating",
+              stage: prevTracker.stage,
+              model: prevTracker.model,
+              content: prevTracker.content,
+              error: prevTracker.error,
+              error_detail: prevTracker.errorDetail,
+              reasoning: prevTracker.reasoning,
+              parts: prevTracker.parts,
+              parts_meta: prevTracker.partsMeta,
+              seq: prevTracker.lastSeq,
+            },
+          }
+        : undefined,
     ).then(reconcileAfterStream, reconcileAfterStream);
 
     return () => {

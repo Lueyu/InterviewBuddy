@@ -230,11 +230,21 @@ function ToolPartRow({
   const codeExcerpt = fullDetail?.code_excerpt ?? obs?.code_excerpt ?? null;
   const textExcerpt = fullDetail?.text_excerpt ?? null;
   const recoveryHint = fullDetail?.recovery_hint ?? obs?.recovery_hint ?? null;
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
+
   const canLoadFull = Boolean(
     !fullDetail &&
+      !isGenerating &&
+      status !== "running" &&
       sessionId &&
       part.tool_call_id &&
-      (part.has_full_output || obs?.has_full_output || isDeveloper),
+      !part.tool_call_id.startsWith("sub:") &&
+      (part.has_full_output ?? obs?.has_full_output ?? isDeveloper),
   );
   const byteBadge = formatBytes(fullDetail?.total_bytes ?? obs?.total_bytes);
 
@@ -254,10 +264,17 @@ function ToolPartRow({
 
   const handleCopyDaemonCmd = useCallback(() => {
     if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
-      void navigator.clipboard.writeText(DAEMON_START_CMD).then(() => {
-        setCopiedCmd(true);
-        setTimeout(() => setCopiedCmd(false), 1800);
-      });
+      void navigator.clipboard
+        .writeText(DAEMON_START_CMD)
+        .then(() => {
+          setCopiedCmd(true);
+          if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+          copyTimerRef.current = setTimeout(() => {
+            copyTimerRef.current = null;
+            setCopiedCmd(false);
+          }, 1800);
+        })
+        .catch(() => {});
     }
   }, []);
 
@@ -538,6 +555,14 @@ export function AgentPartsRail({
   const [liveElapsedMs, setLiveElapsedMs] = useState<number>(0);
   const mountTsRef = useRef<number>(Date.now());
   const prevGeneratingRef = useRef<boolean>(isGenerating);
+  const baseMsRef = useRef<number>(0);
+  baseMsRef.current = meta.total_ms ?? message.trace?.totalMs ?? 0;
+
+  useEffect(() => {
+    setThoughtOverrides({});
+    setToolExpanded({});
+    setRailExpandedOverride(null);
+  }, [message.attempt]);
 
   useEffect(() => {
     if (!prevGeneratingRef.current && isGenerating) {
@@ -554,8 +579,7 @@ export function AgentPartsRail({
   useEffect(() => {
     if (!isGenerating) return;
     const tick = () => {
-      const base = meta.total_ms ?? message.trace?.totalMs ?? 0;
-      setLiveElapsedMs(Math.max(base, Date.now() - mountTsRef.current));
+      setLiveElapsedMs(Math.max(baseMsRef.current, Date.now() - mountTsRef.current));
     };
     tick();
     const win = typeof window !== "undefined" ? window : null;
@@ -563,7 +587,7 @@ export function AgentPartsRail({
     const stopTimer = win && typeof win.clearInterval === "function" ? win.clearInterval.bind(win) : clearInterval;
     const id = startTimer(tick, 250);
     return () => stopTimer(id);
-  }, [isGenerating, meta.total_ms, message.trace?.totalMs]);
+  }, [isGenerating]);
 
   const handleToggleThought = useCallback((id: string, next: boolean) => {
     setThoughtOverrides((prev) => ({ ...prev, [id]: next }));

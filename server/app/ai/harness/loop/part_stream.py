@@ -58,7 +58,9 @@ _INTERNAL_ID_RE = re.compile(r"\b(?:card|mem|doc|chunk|src)_[0-9a-f]{8,}\b", re.
 _WHITESPACE_RE = re.compile(r"\s+")
 _MD_PREFIX_RE = re.compile(r"^[#>*\-\d.\s`]+")
 _PARTIAL_SECRET_TAIL_RE = re.compile(
-    r"(?:sk-|pk-|gh[pousr]_|github_pat_|AIza|xox[baprs]-|Bearer\s+|(?:card|mem|doc|chunk|src)_)[A-Za-z0-9_\-]{0,48}$",
+    r"(?:-----BEGIN\s+[A-Z0-9 ]*PRIVATE KEY-----[\s\S]*$|"
+    r"(?:Bearer\s+|sk-|pk-|gh[pousr]_|github_pat_|AIza|AKIA|xox[baprs]-|"
+    r"cp_dev_live_|ib_dev_|ibd_|ib_mcp_|(?:card|mem|doc|chunk|src)_)[A-Za-z0-9._\-]{0,256}$)",
     re.I,
 )
 
@@ -454,29 +456,58 @@ def attach_delta_sink(timeline: Any, *, ports: Any, message_id: int, attempt: in
     return True
 
 
+def recovery_kind_for_error(error_code: Any) -> str | None:
+    code = str(error_code or "").upper()
+    if code in ("DEVICE_OFFLINE", "DEVICE_REQUIRED"):
+        return "device_offline"
+    if code == "SOURCE_DISCLOSURE_NOT_AUTHORIZED":
+        return "authorize_folder"
+    return None
+
+
+def _sanitize_tool_mapping(raw: Mapping[str, Any], *, is_developer: bool) -> dict[str, Any]:
+    item = dict(raw)
+    rec = recovery_kind_for_error(item.get("error_code"))
+    if rec:
+        item["recovery_kind"] = rec
+    if not is_developer:
+        item.pop("error_code", None)
+    return item
+
+
 def sanitize_parts_for_audience(parts: Sequence[Mapping[str, Any]], *, is_developer: bool) -> list[dict[str, Any]]:
-    out: list[dict[str, Any]] = []
-    for raw in parts:
-        if not isinstance(raw, Mapping):
-            continue
-        item = dict(raw)
-        if item.get("kind") == "tool":
-            code = str(item.get("error_code") or "").upper()
-            if code in ("DEVICE_OFFLINE", "DEVICE_REQUIRED"):
-                item["recovery_kind"] = "device_offline"
-            elif code == "SOURCE_DISCLOSURE_NOT_AUTHORIZED":
-                item["recovery_kind"] = "authorize_folder"
-            if not is_developer:
-                item.pop("error_code", None)
-        out.append(item)
+    return [
+        _sanitize_tool_mapping(raw, is_developer=is_developer) if raw.get("kind") == "tool" else dict(raw)
+        for raw in parts if isinstance(raw, Mapping)
+    ]
+
+
+def sanitize_stream_event_for_audience(event: Mapping[str, Any], *, is_developer: bool) -> dict[str, Any]:
+    out = dict(event)
+    if isinstance(out.get("parts"), list):
+        out["parts"] = sanitize_parts_for_audience(out["parts"], is_developer=is_developer)
+    if isinstance(out.get("process_timeline"), list):
+        out["process_timeline"] = sanitize_parts_for_audience(out["process_timeline"], is_developer=is_developer)
+    if isinstance(out.get("part"), Mapping) and out["part"].get("kind") == "tool":
+        out["part"] = _sanitize_tool_mapping(out["part"], is_developer=is_developer)
+    if isinstance(out.get("patch"), Mapping) and ("error_code" in out["patch"] or "recovery_kind" in out["patch"]):
+        out["patch"] = _sanitize_tool_mapping(out["patch"], is_developer=is_developer)
     return out
+
+
+def format_sse_frame(payload: Mapping[str, Any], *, is_developer: bool = False) -> str:
+    safe = sanitize_stream_event_for_audience(payload, is_developer=is_developer)
+    seq = safe.get("seq")
+    prefix = f"id: {int(seq)}\n" if isinstance(seq, int) and seq > 0 else ""
+    return f"{prefix}data: {json.dumps(safe, ensure_ascii=False)}\n\n"
 
 
 __all__ = [
     "MAX_ARGS_SUMMARY_CHARS", "MAX_PARTS_STORAGE_BYTES", "MAX_RESULT_SUMMARY_CHARS",
     "MAX_THOUGHT_ITEM_CHARS", "MAX_TIMELINE_BYTES", "MAX_TIMELINE_ITEMS", "TOOL_DISPLAY_META",
     "attach_delta_sink", "build_observation_preview", "build_storage_parts", "build_tool_output_detail",
-    "clean_line", "extract_input_fields", "extract_thought_title", "parse_args_mapping",
-    "safe_stream_prefix", "sanitize_parts_for_audience", "sanitize_user_text",
+    "clean_line", "extract_input_fields", "extract_thought_title", "format_sse_frame", "parse_args_mapping",
+    "recovery_kind_for_error", "safe_stream_prefix", "sanitize_parts_for_audience",
+    "sanitize_stream_event_for_audience", "sanitize_user_text",
     "summarize_tool_args", "summarize_tool_result", "tool_display_titles",
 ]

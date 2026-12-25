@@ -23,6 +23,7 @@ from app.ai.harness.loop.part_stream import (
     clean_line,
     extract_input_fields,
     extract_thought_title,
+    recovery_kind_for_error,
     safe_stream_prefix,
     sanitize_user_text,
     summarize_tool_args,
@@ -52,6 +53,9 @@ def use_timeline_progress_hook(hook: Callable[[Mapping[str, Any]], None]) -> Ite
 
 @contextmanager
 def use_timeline_parent_tool(parent_tool_id: str | None) -> Iterator[None]:
+    if parent_tool_id is not None and _ACTIVE_TIMELINE_PARENT_TOOL.get() is not None:
+        yield
+        return
     token = _ACTIVE_TIMELINE_PARENT_TOOL.set(parent_tool_id)
     try:
         yield
@@ -198,6 +202,7 @@ class ProcessTimelineCollector:
             self._items = [it for it in self._items if it.get("id") != item_id]
             self._by_id.pop(item_id, None)
             self._emitted_clean.pop(item_id, None)
+            self._emit({"type": "part_update", "part_id": item_id, "patch": {"status": "done", "text": ""}})
             return
         entry["text"] = cleaned
         entry["title"] = extract_thought_title(cleaned)
@@ -233,6 +238,16 @@ class ProcessTimelineCollector:
         else:
             self._emit_stream_diff(entry, str(entry["text"]), include_title=False)
 
+    def replace_text(self, round_no: int, full_text: str) -> None:
+        item_id = f"text:r{round_no}"
+        entry = self._by_id.get(item_id)
+        if entry is None:
+            if full_text:
+                self.append_text_delta(round_no, full_text)
+            return
+        entry["text"] = full_text
+        self._emit_stream_diff(entry, full_text, include_title=False)
+
     def finish_text(self, round_no: int) -> None:
         item_id = f"text:r{round_no}"
         entry = self._by_id.get(item_id)
@@ -245,10 +260,16 @@ class ProcessTimelineCollector:
         self._emit({"type": "part_update", "part_id": item_id, "patch": {"status": "done", "text": cleaned}})
 
     def record_narration(self, round_no: int, text: str) -> None:
-        """Preserve non-empty pre-tool narration so intermediate reasoning is not lost."""
+        """Preserve non-empty pre-tool narration and clear duplicate same-round text part."""
         cleaned = clean_line(text, 420)
         if not cleaned:
             return
+        dup_text_id = f"text:r{round_no}"
+        if dup_text_id in self._by_id:
+            self._items = [it for it in self._items if it.get("id") != dup_text_id]
+            self._by_id.pop(dup_text_id, None)
+            self._emitted_clean.pop(dup_text_id, None)
+            self._emit({"type": "part_update", "part_id": dup_text_id, "patch": {"status": "done", "text": ""}})
         item_id = f"narration:r{round_no}"
         if item_id in self._by_id or len(self._items) >= MAX_TIMELINE_ITEMS:
             return
@@ -386,11 +407,13 @@ class ProcessTimelineCollector:
         entry = self._by_id.get(item_id) if item_id else None
         if entry is None:
             entry = self.start_tool(round_no, tc_id, tool_name, getattr(step_rec, "arguments_preview", ""), parent_id=parent_id)
+        rec_kind = recovery_kind_for_error(error_code)
         patch: dict[str, Any] = {
             "status": norm_status,
             "elapsed_ms": elapsed_ms,
             "result_summary": summary,
             "error_code": str(error_code) if error_code else None,
+            **({"recovery_kind": rec_kind} if rec_kind else {}),
             "observation_preview": obs,
             "has_full_output": bool(obs.get("has_full_output")) and bool(tc_id) and not str(tc_id).startswith("sub:"),
         }
@@ -405,12 +428,16 @@ class ProcessTimelineCollector:
         ]
         return "\n\n".join(parts) if parts else None
 
+    def _safe_item_text(self, it: Mapping[str, Any]) -> str:
+        item_id = str(it.get("id") or "")
+        if it.get("status") == "streaming":
+            if item_id in self._emitted_clean:
+                return self._emitted_clean[item_id]
+            return safe_stream_prefix(str(it.get("text") or ""))
+        return self._emitted_clean.get(item_id) or sanitize_user_text(it.get("text") or "")
+
     def accumulated_text(self) -> str:
-        chunks = [
-            sanitize_user_text(it.get("text") or "")
-            for it in self._items
-            if it.get("kind") == "text" and str(it.get("text") or "")
-        ]
+        chunks = [self._safe_item_text(it) for it in self._items if it.get("kind") == "text"]
         return "\n\n".join(c for c in chunks if c)
 
     def tool_steps_compat(self) -> list[dict[str, Any]]:
@@ -458,26 +485,29 @@ class ProcessTimelineCollector:
         return items
 
     def parts_snapshot(self, *, max_bytes: int = MAX_PARTS_STORAGE_BYTES) -> list[dict[str, Any]]:
-        """Return full live scrubbed parts list (`thought` + `tool` + `text`) for SSE `snapshot` frames."""
+        """Return full live scrubbed parts list (`thought` + `tool` + `text`) without leaking partial secrets."""
         out: list[dict[str, Any]] = []
+        est_chars = 0
         for it in self._items:
             copied = dict(it)
-            if copied.get("kind") == "thought":
-                cleaned = sanitize_user_text(str(copied.get("text") or "")).strip()
-                if not cleaned:
+            kind = copied.get("kind")
+            if kind == "thought":
+                cleaned = self._safe_item_text(copied).strip()
+                if not cleaned and copied.get("status") != "streaming":
                     continue
                 copied["text"] = cleaned
                 copied["title"] = copied.get("title") or extract_thought_title(cleaned)
-            elif copied.get("kind") == "text":
-                copied["text"] = sanitize_user_text(str(copied.get("text") or ""))
+                est_chars += len(cleaned)
+            elif kind == "text":
+                cleaned = self._safe_item_text(copied)
+                copied["text"] = cleaned
+                est_chars += len(cleaned)
             out.append(copied)
         if not out:
             return []
-
-        def encoded(arr: list[dict[str, Any]]) -> int:
-            return len(json.dumps(arr, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
-
-        if encoded(out) <= max_bytes:
+        if est_chars * 3 < max_bytes:
+            return out
+        if len(json.dumps(out, ensure_ascii=False, separators=(",", ":")).encode("utf-8")) <= max_bytes:
             return out
         return build_storage_parts(out, max_bytes=max_bytes)
 

@@ -542,10 +542,14 @@
   }
 
   .interview-app .ia-chat button.cp-apr-thought-head,
-  .interview-app .ia-chat button.cp-apr-tool-head,
-  .interview-app .ia-chat button.cp-apr-fold-bar {
+  .interview-app .ia-chat button.cp-apr-tool-head {
     min-height: 44px;
     border-inline: 0;
+    box-shadow: none;
+  }
+
+  .interview-app .ia-chat button.cp-apr-fold-bar {
+    min-height: 44px;
     box-shadow: none;
   }
 

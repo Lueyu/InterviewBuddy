@@ -198,7 +198,11 @@ async def retry(
         calls[-1] = {**calls[-1], "saved_output": reply.content[:16000]}
     previous_trace.pop("latency", None)
     previous_trace.pop("terminal_write_at", None)
-    retry_coach = {k: v for k, v in (reply.coach or {}).items() if k != "error_detail"}
+    retry_coach = {
+        k: v
+        for k, v in (reply.coach or {}).items()
+        if k not in {"error_detail", "parts", "parts_meta", "process_timeline", "process_meta"}
+    }
     clean_retry_mid = ((body.model_id if isinstance(body, RetryMessage) else None) or "").strip() or None
     if clean_retry_mid:
         retry_coach["model_id"] = clean_retry_mid
@@ -255,6 +259,7 @@ async def stream(
     ws: Owner,
     last_event_id: int | None = Query(default=None, ge=0),
     last_event_id_hdr: Annotated[str | None, Header(alias="Last-Event-ID")] = None,
+    principal: AuthenticatedPrincipal | None = Depends(get_workspace_principal),
 ):
     """Server-sent events of one assistant reply until it reaches a terminal state.
 
@@ -271,15 +276,15 @@ async def stream(
     resume_seq: int | None = last_event_id if isinstance(last_event_id, int) else None
     if resume_seq is None and isinstance(last_event_id_hdr, str) and last_event_id_hdr.strip().isdigit():
         resume_seq = int(last_event_id_hdr.strip())
+    is_dev = _parent_attr("_is_developer_principal", _is_developer_principal)(principal, ws)
     # 流式期间逐帧使用独立短会话(message_stream 内部 SessionLocal),
     # 这里提前归还请求会话, 避免一条长流(最长约 30 分钟)长期占用连接池。
     await session.close()
     stream_fn = _parent_attr("message_stream", message_stream)
-    stream_iter = (
-        stream_fn(message_id, last_event_id=resume_seq)
-        if resume_seq is not None
-        else stream_fn(message_id)
-    )
+    stream_kwargs: dict[str, object] = {"is_developer": is_dev}
+    if resume_seq is not None:
+        stream_kwargs["last_event_id"] = resume_seq
+    stream_iter = stream_fn(message_id, **stream_kwargs)
     return StreamingResponse(stream_iter, media_type="text/event-stream", headers={
         "Cache-Control": "no-cache", "X-Accel-Buffering": "no", "Connection": "keep-alive",
     })
