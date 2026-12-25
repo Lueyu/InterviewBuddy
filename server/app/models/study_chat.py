@@ -11,6 +11,7 @@ class StudySession(Base):
     __tablename__ = "study_sessions"
     __table_args__ = (
         CheckConstraint("status IN ('active','ended')", name="ck_study_session_status"),
+        # Expand-Contract: keep `'project'` in DB CHECK for safe rollback; retired rows normalize to `'free'`.
         CheckConstraint(
             "active_mode IN ('free','interview','mock','project','voice_mock')",
             name="ck_study_session_active_mode",

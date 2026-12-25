@@ -105,14 +105,14 @@ async def detail(
         card = serialize_invocation(inv)
         card["type"] = "tool_proposal"
         live_by_inv_id[inv.id] = card
-    cond_wf = None
-    eff_mode = getattr(row, "active_mode", None) or "free"
-    if eff_mode == "mock" and run and run.get("status") == "running":
-        cond_wf = mock_mod.live_conditional_state(run, messages)
-    elif eff_mode == "project" and (row.context or {}).get("project_subagent_state"):
-        cond_wf = row.context.get("project_subagent_state")
-    elif run and run.get("status") == "running":
-        cond_wf = mock_mod.live_conditional_state(run, messages)
+    from app.ai.harness.workflow import sanitize_conditional_state_for_audience
+    from app.api.v1.study_chat_helpers import extract_study_quote
+
+    cond_wf = (
+        mock_mod.live_conditional_state(run, messages)
+        if run and run.get("status") == "running"
+        else None
+    )
     from app.models.rsi import MessageFeedback
 
     fb_rows = (
@@ -130,17 +130,30 @@ async def detail(
         }
         for fb in fb_rows
     }
-    from app.ai.harness.workflow import sanitize_conditional_state_for_audience
     from app.domains.config_control.audit import hydrate_undo_state
     from app.domains.study.import_staging import hydrate_import_staging
 
     is_dev = is_dev_fn(principal, ws)
     safe_cond_wf = sanitize_conditional_state_for_audience(cond_wf, is_developer=is_dev)
     hydrated_import = await hydrate_import_staging(session, ws.id, row)
+    fallback_quotes_by_req: dict[str, dict] = {}
+    for m in messages:
+        if m.role == "assistant":
+            legacy_quote = extract_study_quote((m.coach or {}).get("study_context"))
+            if legacy_quote is not None:
+                fallback_quotes_by_req[m.request_id] = legacy_quote
+    serialized_messages: list[dict] = []
+    for m in messages:
+        item = msg_item_fn(m, live_by_inv_id, feedback_by_msg_id, is_developer=is_dev)
+        if m.role == "user" and not item.get("study_quote"):
+            legacy_quote = fallback_quotes_by_req.get(m.request_id)
+            if legacy_quote is not None:
+                item["study_quote"] = legacy_quote
+        serialized_messages.append(item)
     payload = {
         **sess_item_fn(row, is_developer=is_dev),
         "conditional_workflow": safe_cond_wf,
-        "messages": [msg_item_fn(m, live_by_inv_id, feedback_by_msg_id, is_developer=is_dev) for m in messages],
+        "messages": serialized_messages,
         "exam_reports": list(reports),
     }
     await hydrate_undo_state(session, ws.id, row.id, payload["messages"])
@@ -378,7 +391,7 @@ async def clear_session_messages(session_id: int, session: Db, ws: Owner):
     for key in _TRANSIENT_CHAT_CONTEXT_KEYS:
         next_ctx.pop(key, None)
     row.context = next_ctx
-    if row.active_mode in ("mock", "interview"):
+    if row.active_mode in ("mock", "interview", "project"):
         row.active_mode = "free"
     row.updated_at = datetime.now(timezone.utc)
     await session.commit()

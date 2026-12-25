@@ -420,7 +420,11 @@ def build_study_chat_snapshot(
         "message_id": message_id,
         "pack_id": turn.get("pack_id"),
         "action": turn.get("action"),
-        "active_mode": getattr(row, "active_mode", None),
+        "active_mode": (
+            "free"
+            if getattr(row, "active_mode", None) in (None, "project")
+            else getattr(row, "active_mode", None)
+        ),
         "model": last_call.get("reported_model") or last_call.get("requested_model"),
         "question": _clean_text(turn.get("question"), limit=1000),
         "reply": _clean_text(content, limit=3000),

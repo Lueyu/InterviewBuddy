@@ -35,7 +35,6 @@ async def _gather_sources(session, turn, timeout, save):
         not bool(turn.get("is_project_import_turn"))
         and (
             action in ("project", "improve")
-            or getattr(row, "active_mode", None) == "project"
             or bool(turn.get("nl_bound_project_id"))
             or (
                 project_id
@@ -165,15 +164,6 @@ async def _gather_sources(session, turn, timeout, save):
         else:
             sources.append({"kind": "project_gap", "id": 0, "label": localized_message("project.missing_label"),
                             "text": localized_message("project.select"), "provenance": "scope"})
-        from app.ai.harness.workflow import evaluate_project_subagent_signals
-
-        prior_proj_state = (row.context or {}).get("project_subagent_state") or {}
-        proj_eval, persisted_proj_state = evaluate_project_subagent_signals(
-            project_id=project_id, sources=turn["sources"], question=question,
-            action=action, prior_revision=int(prior_proj_state.get("revision", 0)),
-        )
-        turn["project_conditional_eval"] = proj_eval
-        turn["project_conditional_state"] = persisted_proj_state
     elif prior:
         # Carry the exact previous citations when continuing in the same project.
         sources.extend(s for s in prior.sources or [] if (s["kind"].startswith("project_") or s["kind"] == "scope_gap") and
