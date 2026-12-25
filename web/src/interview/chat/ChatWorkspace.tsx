@@ -101,6 +101,7 @@ import {
   type Message,
   type ModelOption,
   type Role,
+  type StudyQuoteMeta,
   type Workflow,
 } from "./model";
 import { PracticeCard } from "./PracticeCards";
@@ -545,6 +546,53 @@ function Conversation({
     setInspectorOpen,
     composerTextareaRef,
   });
+
+  const handleOpenStudyQuote = useCallback(
+    (quote: StudyQuoteMeta) => {
+      if (!quote.note_id) return;
+      const sameLessonAndSection =
+        isStudySplitOpen &&
+        (loadedStudyNote?.id ?? studyNoteParamId) === quote.note_id &&
+        studyTabParam === "read" &&
+        (!quote.active_section_id || studySectionParam === quote.active_section_id);
+      if (sameLessonAndSection && quote.active_section_id) {
+        const secId = quote.active_section_id;
+        const scrollToSection = () => {
+          const escaped =
+            typeof CSS !== "undefined" && typeof CSS.escape === "function"
+              ? CSS.escape(secId)
+              : secId.replace(/["\\]/g, "\\$&");
+          const target = document.querySelector<HTMLElement>(
+            `.cp-study-pane [data-section="${escaped}"]`,
+          );
+          target?.scrollIntoView({ behavior: "smooth", block: "start" });
+        };
+        if (isMobileViewport && mobileStudyTab !== "study") {
+          setMobileStudyTab("study");
+          window.requestAnimationFrame(scrollToSection);
+          return;
+        }
+        scrollToSection();
+        return;
+      }
+      openStudyPane({
+        noteId: quote.note_id,
+        section: quote.active_section_id ?? null,
+        tab: "read",
+      });
+    },
+    [
+      isMobileViewport,
+      isStudySplitOpen,
+      loadedStudyNote?.id,
+      mobileStudyTab,
+      openStudyPane,
+      setMobileStudyTab,
+      studyNoteParamId,
+      studySectionParam,
+      studyTabParam,
+    ],
+  );
 
   function openInspector(tab: InspectorTab, messageId?: number) {
     if (!canInspectPrompt) return;
@@ -1637,27 +1685,21 @@ function Conversation({
                 </p>
               ) : null}
 
-              {session?.active_mode &&
-                session.active_mode !== "free" &&
-                session.active_mode !== "voice_mock" && (
-                  <ConditionalWorkflowBanner
-                    activeMode={session.active_mode}
-                    workflowRun={run}
-                    projectState={session.context?.project_subagent_state}
-                    projectReplyFailed={["failed", "interrupted"].includes(
-                      messages[messages.length - 1]?.status ?? "",
-                    )}
-                    liveConditional={session.conditional_workflow}
-                    disabled={busy || !!generating || unavailable}
-                    isDeveloper={isDeveloper}
-                    onExitMode={() =>
-                      void perform(async () => {
-                        await api.patch(sessionPath(session.id), { active_mode: "free" });
-                        await moveTo(session.id);
-                      })
-                    }
-                  />
-                )}
+              {(session?.active_mode === "mock" || session?.active_mode === "interview") && (
+                <ConditionalWorkflowBanner
+                  activeMode={session.active_mode}
+                  workflowRun={run}
+                  liveConditional={session.conditional_workflow}
+                  disabled={busy || !!generating || unavailable}
+                  isDeveloper={isDeveloper}
+                  onExitMode={() =>
+                    void perform(async () => {
+                      await api.patch(sessionPath(session.id), { active_mode: "free" });
+                      await moveTo(session.id);
+                    })
+                  }
+                />
+              )}
 
               {(session?.grill_state || session?.context?.grill_state)?.active && (
                 <GrillProgressBar
@@ -2026,6 +2068,7 @@ function Conversation({
                 handleStartBattlegroundMock={handleStartBattlegroundMock}
                 dispatchChatClientEffects={dispatchChatClientEffects}
                 openInspector={openInspector}
+                onOpenStudyQuote={handleOpenStudyQuote}
                 navigate={navigate}
                 refresh={refresh}
               />

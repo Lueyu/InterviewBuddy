@@ -4,6 +4,7 @@ import { createElement as h } from "react";
 import { act, create } from "react-test-renderer";
 import { ConditionalWorkflowBanner } from "../src/interview/chat/ConditionalWorkflowBanner.tsx";
 import { mockInterviewProgress } from "../src/interview/chat/mockInterview.ts";
+import { UserStudyQuoteCard } from "../src/interview/chat/UserStudyQuoteCard.tsx";
 
 function renderEl(el) {
   let view;
@@ -137,53 +138,77 @@ test("ConditionalWorkflowBanner renders clean Coach UI for standard users and De
   assert.match(staleStdJson, /第 4\/6 阶段 · 系统设计/);
   assert.doesNotMatch(staleStdJson, /STAGE_4 -> INIT|\(rev=/);
 
-  // Project mode: standard vs developer
-  const projState = {
-    mode: "project_subagent",
-    revision: 3,
-    project_id: 9,
-    transition: "TRACE_CALL_CHAIN",
-    badge_code: "SPAN -> TRACE_CHAIN",
-    signal_source: "deterministic_repo_evidence",
-    title_zh: "项目深挖 · 执行链路梳理（已对照 2 处源码）",
-    title_en: "Project Deep-Dive · Execution Path Walkthrough (2 spans)",
-    reason_zh: "已定位核心入口片段，正在梳理完整执行链路。",
-    reason_en: "Entry span located — tracing caller-to-callee boundaries.",
-    signals: { code_span_count: 2, call_chain_requested: true },
-  };
-  const stdProjJson = JSON.stringify(
-    renderEl(h(ConditionalWorkflowBanner, { activeMode: "project", projectState: projState, isDeveloper: false })).toJSON(),
+  // Legacy `project` mode is retired and must never render a sticky exit banner
+  const legacyProjTree = renderEl(
+    h(ConditionalWorkflowBanner, { activeMode: /** @type {any} */ ("project"), isDeveloper: true }),
   );
-  assert.match(stdProjJson, /项目深挖/);
-  assert.match(stdProjJson, /记录中含 2 条代码引用/);
-  assert.doesNotMatch(stdProjJson, /已对照|已定位/);
-  const manual = renderEl(h(ConditionalWorkflowBanner, {
-    activeMode: "project", projectState: { ...projState, transition: "LOCATE_ENTRY_SYMBOLS",
-      title_zh: "正在定位相关源码", signals: {code_span_count: 0, scope_gap_count: 1} },
-  }));
-  assert.match(JSON.stringify(manual.toJSON()), /没有可引用的源码片段/);
-  assert.doesNotMatch(JSON.stringify(manual.toJSON()), /正在定位|已核对/);
-  for (const signals of [undefined, {code_span_count: 0}, {code_span_count: "unknown"}]) {
-    const empty = renderEl(h(ConditionalWorkflowBanner, {
-      activeMode: "project", projectState: { ...projState, signals },
-    }));
-    assert.doesNotMatch(JSON.stringify(empty.toJSON()), /源码|正在|已定位/);
-  }
-  const failed = renderEl(h(ConditionalWorkflowBanner, {
-    activeMode: "project", projectState: projState, isDeveloper: true, projectReplyFailed: true,
-  }));
-  assert.match(JSON.stringify(failed.toJSON()), /本轮回复未完成/);
-  assert.doesNotMatch(JSON.stringify(failed.toJSON()), /已对照|已定位/);
-  const diagnostics = failed.root.findByType("details");
-  assert.equal(!!diagnostics.props.open, false);
-  assert.doesNotMatch(diagnostics.findByType("summary").children.join(""), /TRACE_CHAIN|deterministic_repo_evidence/);
-  assert.doesNotMatch(stdProjJson, /PROJECT SUBAGENT|SPAN -> TRACE_CHAIN|\(rev=3\)|dev-lens-badge/);
+  assert.equal(legacyProjTree.toJSON(), null);
+});
 
-  const devProjJson = JSON.stringify(
-    renderEl(h(ConditionalWorkflowBanner, { activeMode: "project", projectState: projState, isDeveloper: true })).toJSON(),
+test("UserStudyQuoteCard renders lesson/source/diagram quotes, toggles long excerpts, and jumps to section", () => {
+  const empty = renderEl(
+    h(UserStudyQuoteCard, { quote: { selected_excerpt: "   " }, english: false }),
   );
-  assert.match(devProjJson, /SPAN -> TRACE_CHAIN \(rev=3\)/);
-  assert.match(devProjJson, /dev-lens-signals/);
+  assert.equal(empty.toJSON(), null);
+
+  let jumped = null;
+  const shortTree = renderEl(
+    h(UserStudyQuoteCard, {
+      quote: {
+        note_id: 12,
+        note_title: "05 · Bounded ReAct 执行循环",
+        active_section_id: "sec-1",
+        section_title: "一、痛点现场与全局架构",
+        selected_excerpt: "1. 死循环预算事故（原地鬼打墙）：裸循环只设 max_steps=15。",
+        action: "ask_excerpt",
+      },
+      english: false,
+      onJump: (q) => {
+        jumped = q;
+      },
+    }),
+  );
+  const shortJson = JSON.stringify(shortTree.toJSON());
+  assert.match(shortJson, /引用精讲/);
+  assert.match(shortJson, /一、痛点现场与全局架构/);
+  assert.match(shortJson, /死循环预算事故/);
+  assert.doesNotMatch(shortJson, /user-study-quote-toggle/);
+
+  const jumpBtn = shortTree.root.findByProps({ "data-testid": "user-study-quote-jump" });
+  act(() => {
+    jumpBtn.props.onClick();
+  });
+  assert.equal(jumped?.note_id, 12);
+  assert.equal(jumped?.active_section_id, "sec-1");
+
+  const longExcerpt =
+    "第一段：某次源码排查中，模型用错误行号调用读文件工具报错，或对同一关键词换个空格反复检索。\n" +
+    "第二段：裸循环只设了 max_steps=15，结果模型在第 2 轮就陷入完全重复查询。\n" +
+    "第三段：白白多空转 13 轮、消耗超过 60,000 Token、耗时 45 秒。\n" +
+    "第四段：触顶直接抛 HTTP 500，前两轮好不容易查到的线索全丢。";
+  const longTree = renderEl(
+    h(UserStudyQuoteCard, {
+      quote: {
+        note_id: 12,
+        selected_excerpt: longExcerpt,
+        code_ref: { path: "server/app/ai/harness/loop/react.py", symbol: "run_bounded_react_loop", start_line: 42 },
+        action: "explain_with_live_source",
+      },
+      english: false,
+    }),
+  );
+  const longBefore = JSON.stringify(longTree.toJSON());
+  assert.match(longBefore, /引用源码/);
+  assert.match(longBefore, /react\.py · run_bounded_react_loop:42/);
+  assert.match(longBefore, /is-clamped/);
+
+  const toggleBtn = longTree.root.findByProps({ "data-testid": "user-study-quote-toggle" });
+  assert.equal(toggleBtn.props["aria-expanded"], false);
+  act(() => {
+    toggleBtn.props.onClick();
+  });
+  assert.equal(toggleBtn.props["aria-expanded"], true);
+  assert.doesNotMatch(JSON.stringify(longTree.toJSON()), /is-clamped/);
 });
 
 test("mockInterviewProgress tracks latest follow-up answer and feedback within the same stage", () => {

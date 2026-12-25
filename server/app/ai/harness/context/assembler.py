@@ -100,13 +100,6 @@ def _apply_workflow_and_eval_directives(
                 else "The latest user message is the candidate's genuine answer. Give clear feedback citing their words: what is supported, what is missing, and one concrete improvement. Do not ask the next question. Tell them to use the next-stage button when ready."
             )
         turn_directives["workflow_directive"] = "\n".join(wf_lines)
-    elif turn.get("project_conditional_eval") is not None:
-        proj_eval, proj_state = turn["project_conditional_eval"], turn["project_conditional_state"]
-        trace["conditional_workflow"] = {
-            "mode": "project_subagent", "revision": proj_state["revision"],
-            "transition": proj_eval.transition, "badge_code": proj_eval.badge_code, "signals": proj_eval.signals,
-        }
-        turn_directives["project_conditional_directive"] = proj_eval.prompt_directive
 
 
 def _apply_staging_and_exam_directives(

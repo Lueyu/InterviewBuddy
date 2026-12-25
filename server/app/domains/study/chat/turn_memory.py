@@ -68,14 +68,12 @@ async def _resolve_turn_hybrid_routing(turn, trace, settings):
         action = teaching_action(reply.action, question)
         if action == "explain" and upgraded.action != "explain":
             action = upgraded.action
-        from app.ai.harness.workflow import is_explicit_mode_exit
+        from app.ai.harness.workflow import is_explicit_mode_exit, normalize_active_mode
 
-        session_mode = getattr(row, "active_mode", None) or "free"
+        session_mode = normalize_active_mode(getattr(row, "active_mode", None))
         if reply.action == "explain" and action == "explain" and not is_explicit_mode_exit(question):
             if session_mode == "interview" and upgraded.panel_intent is None:
                 action = "interview"
-            elif session_mode == "project" and upgraded.panel_intent is None:
-                action = "project"
         pinned_role = coach.get("agent_role")
         if pinned_role not in (None, "coach"):
             effective_role = pinned_role

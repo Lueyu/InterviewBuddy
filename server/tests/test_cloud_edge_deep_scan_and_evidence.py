@@ -184,7 +184,7 @@ async def test_cloud_edge_deep_scan_and_live_evidence_end_to_end_via_run_workflo
         session=db_session,
         commit=False,
     )
-    sess = StudySession(workspace_id=ws.id, title="Edge E2E", active_mode="project", context={})
+    sess = StudySession(workspace_id=ws.id, title="Edge E2E", active_mode="free", context={})
     db_session.add(sess)
     await db_session.flush()
 

@@ -73,6 +73,114 @@ def test_safe_source_path_and_redaction_preserves_lines():
     assert len(redacted_yaml.splitlines()) == len(yaml_code.splitlines())
 
 
+def test_redact_source_preserves_token_budget_counters_while_redacting_real_secrets():
+    code = (
+        "DEFAULT_OUTER_MAX_TOTAL_TOKENS = 256_000\n"
+        "@dataclass(frozen=True)\n"
+        "class TurnFuse:\n"
+        "    max_total_tokens: int = DEFAULT_OUTER_MAX_TOTAL_TOKENS\n"
+        "    prompt_tokens: int = 4096\n"
+        "    token_budget: int = 120_000\n"
+        "    fencing_token: int = 7\n"
+        "    stats = {'cached_tokens': 9984, 'completion_tokens': 607, 'api_token': 'secret-tok-123'}\n"
+        '    access_token = "live-access-secret-999"\n'
+        '    max_tokens = "sk-1234567890abcdefghijklmnop"\n'
+    )
+    redacted = redact_source(code)
+    assert "DEFAULT_OUTER_MAX_TOTAL_TOKENS = 256_000" in redacted
+    assert "max_total_tokens: int = DEFAULT_OUTER_MAX_TOTAL_TOKENS" in redacted
+    assert "prompt_tokens: int = 4096" in redacted
+    assert "token_budget: int = 120_000" in redacted
+    assert "fencing_token: int = 7" in redacted
+    assert "'cached_tokens': 9984" in redacted
+    assert "'completion_tokens': 607" in redacted
+    assert "secret-tok-123" not in redacted
+    assert "live-access-secret-999" not in redacted
+    assert "sk-1234567890" not in redacted
+    assert len(redacted.splitlines()) == len(code.splitlines())
+
+    obj = redact_value({
+        "max_total_tokens": 256_000,
+        "cached_tokens": 10496,
+        "token_delta": 512,
+        "api_token": "tok-secret",
+        "access_token": "acc-secret",
+    })
+    assert obj["max_total_tokens"] == 256_000
+    assert obj["cached_tokens"] == 10496
+    assert obj["token_delta"] == 512
+    assert obj["api_token"] == "[REDACTED]"
+    assert obj["access_token"] == "[REDACTED]"
+
+
+def test_redact_source_security_regressions_same_line_plurals_escapes_and_redos():
+    import time
+
+    # P0-1: non-secret counter earlier on the same line MUST NOT suppress redacting a real secret later on that line
+    same_line_cases = (
+        'call_llm(max_tokens=1024, api_key="secret-same-line-1")\n'
+        'prompt_tokens = 100; access_token = "secret-same-line-2"\n'
+        'max_total_tokens: int = 1000; password = "secret-same-line-3"\n'
+        '{"prompt_tokens": 128, "api_key": "secret-same-line-4"}\n'
+    )
+    redacted_same = redact_source(same_line_cases)
+    assert "max_tokens=1024" in redacted_same
+    assert "prompt_tokens = 100" in redacted_same
+    assert "max_total_tokens: int = 1000" in redacted_same
+    assert '"prompt_tokens": 128' in redacted_same
+    for i in range(1, 5):
+        assert f"secret-same-line-{i}" not in redacted_same
+    assert len(redacted_same.splitlines()) == len(same_line_cases.splitlines())
+
+    # P0-2: plural/singular credential names MUST NOT be exempted by token-counter allowlist
+    cred_code = (
+        'auth_tokens = ["tok-secret-a", "tok-secret-b"]\n'
+        'access_tokens = ["acc-secret-c"]\n'
+        'api_tokens = ["api-secret-d"]\n'
+        'refresh_tokens = ["ref-secret-e"]\n'
+        'cached_token = "cached-secret-f"\n'
+        'raw_token = "raw-secret-g"\n'
+        "auth_tokens:\n"
+        "  - yaml-tok-secret-h\n"
+    )
+    redacted_cred = redact_source(cred_code)
+    for marker in ("tok-secret-a", "tok-secret-b", "acc-secret-c", "api-secret-d", "ref-secret-e", "cached-secret-f", "raw-secret-g", "yaml-tok-secret-h"):
+        assert marker not in redacted_cred
+
+    cred_dict = redact_value({
+        "auth_tokens": ["tok-secret-a"],
+        "access_tokens": ["acc-secret-c"],
+        "api_tokens": ["api-secret-d"],
+        "refresh_tokens": ["ref-secret-e"],
+        "cached_token": "cached-secret-f",
+        "raw_token": "raw-secret-g",
+        "cached_tokens": 4096,
+        "completion_tokens": 256,
+    })
+    for k in ("auth_tokens", "access_tokens", "api_tokens", "refresh_tokens", "cached_token", "raw_token"):
+        assert cred_dict[k] == "[REDACTED]"
+    assert cred_dict["cached_tokens"] == 4096
+    assert cred_dict["completion_tokens"] == 256
+
+    # P1-1: escaped quotes, unquoted commas, string concatenation in colon syntax must be fully redacted
+    tricky_colon = (
+        '{"api_key": "abc\\"def-secret-esc"}\n'
+        "password: foo,bar_secret_comma\n"
+        'api_key: "part1_sec" + "part2_sec"\n'
+    )
+    redacted_tricky = redact_source(tricky_colon)
+    for marker in ("def-secret-esc", "bar_secret_comma", "part1_sec", "part2_sec"):
+        assert marker not in redacted_tricky
+    assert len(redacted_tricky.splitlines()) == len(tricky_colon.splitlines())
+
+    # P2-7: pathological adversarial token-like input must not exhibit quadratic ReDoS
+    adversarial = '"' + ("token" * 2000) + "\n"
+    t0 = time.perf_counter()
+    redact_source(adversarial)
+    elapsed_ms = (time.perf_counter() - t0) * 1000
+    assert elapsed_ms < 200, f"redact_source ReDoS regression: {elapsed_ms:.1f}ms"
+
+
 def test_local_repo_source_provider_primitives_and_symlink_safety(tmp_path: Path):
     repo = tmp_path / "repo"
     (repo / "src").mkdir(parents=True)

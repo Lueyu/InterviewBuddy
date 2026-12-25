@@ -256,9 +256,12 @@ async def build_workspace_export_payload(
     sessions_truncated = len(ss_rows) > EXPORT_MAX_STUDY_SESSIONS
     ss_rows = ss_rows[:EXPORT_MAX_STUDY_SESSIONS]
     ss_ids = [r.id for r in ss_rows]
+    from app.ai.harness.workflow import normalize_active_mode
+
     payload["study_sessions"] = [
         {
-            "id": r.id, "title": r.title, "status": r.status, "active_mode": r.active_mode,
+            "id": r.id, "title": r.title, "status": r.status,
+            "active_mode": normalize_active_mode(r.active_mode),
             "hidden_at": r.hidden_at.isoformat() if r.hidden_at else None,
             "created_at": r.created_at.isoformat() if r.created_at else None,
             "updated_at": r.updated_at.isoformat() if r.updated_at else None,
