@@ -2466,6 +2466,8 @@ function Conversation({
               onActiveSectionChange={handleStudySectionChange}
               onClose={closeStudyPane}
               onAsk={handleAskFromStudyPane}
+              onStartMock={(dur) => handleStartBattlegroundMock(dur)}
+              onRetest={(topic) => open("exam", topic)}
               onStartMasteryGate={handleStartMasteryGate}
               onPeekMasteryGate={handlePeekMasteryGate}
               onAbortMasteryGate={handleAbortMasteryGate}

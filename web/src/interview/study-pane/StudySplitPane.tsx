@@ -10,6 +10,7 @@ import {
   type StudyCardItem,
   type StudyMasteryState,
 } from "../../api/curriculum";
+import type { JdBattlegroundCardData } from "../chat/JdBattlegroundCard";
 import { ErrorNotice, type ErrorLike } from "../kit/ErrorNotice";
 import { Icon } from "../kit/Icon";
 import { UnifiedProse } from "../kit/UnifiedProse";
@@ -39,6 +40,8 @@ interface StudySplitPaneProps {
   onActiveSectionChange?: (sectionId: string) => void;
   onClose: () => void;
   onAsk: (req: StudyPaneAskRequest) => void;
+  onStartMock?: (durationMinutes: 15 | 30 | 45, block: JdBattlegroundCardData) => void;
+  onRetest?: (topic: string) => void;
   onStartMasteryGate?: (noteId: number, cardId?: number | null) => Promise<void> | void;
   onPeekMasteryGate?: (cardId?: number | null) => Promise<void> | void;
   onAbortMasteryGate?: () => Promise<void> | void;
@@ -68,6 +71,8 @@ export function StudySplitPane({
   onActiveSectionChange,
   onClose,
   onAsk,
+  onStartMock,
+  onRetest,
   onStartMasteryGate,
   onPeekMasteryGate,
   onAbortMasteryGate,
@@ -498,6 +503,8 @@ export function StudySplitPane({
                 liveDeviceOnline={liveDeviceOnline}
                 cloudSourceAllowed={cloudSourceAllowed}
                 onAsk={onAsk}
+                onStartMock={onStartMock}
+                onRetest={onRetest}
                 english={english}
               />
               {isReaderLockedByGate && masteryGate ? (

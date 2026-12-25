@@ -1,6 +1,6 @@
 import { createRequestId } from "../../lib/requestId";
 import { useLocalSpeech } from "../voice/useLocalSpeech";
-import { useRef, useState, type CSSProperties } from "react";
+import { useRef, useState } from "react";
 import { Link, useInRouterContext } from "react-router-dom";
 import { api, normalizeError } from "../../api/client";
 import { useLocale } from "../../i18n";
@@ -65,20 +65,6 @@ interface CoachRetakeCardProps {
   }) => void | Promise<void>;
   onDismissHabit?: (habit: CoachDeliveryIssue) => void | Promise<void>;
 }
-
-const CARD_STYLE: CSSProperties = {
-  border: "1px solid var(--cp-border-default, #DDD7C8)",
-  borderRadius: 14,
-  padding: 16,
-  background: "var(--cp-surface-card, #FFFEFA)",
-  color: "var(--cp-text-primary, #1C1A17)",
-  display: "flex",
-  flexDirection: "column",
-  gap: 12,
-  minWidth: 0,
-  maxWidth: "100%",
-  overflowWrap: "anywhere",
-};
 
 export function CoachRetakeCard({
   block,
@@ -248,7 +234,6 @@ export function CoachRetakeCard({
   return (
     <section
       className="cp-coach-retake-card ib-v5-honest-card"
-      style={CARD_STYLE}
       aria-label={block.title || "Coach Retake"}
     >
       <DegradedNoLlmBanner

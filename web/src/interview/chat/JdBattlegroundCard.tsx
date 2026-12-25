@@ -38,28 +38,6 @@ interface JdBattlegroundCardProps {
   onStartMock?: (durationMinutes: 15 | 30 | 45, block: JdBattlegroundCardData) => void;
 }
 
-const WRAP_STYLE: CSSProperties = {
-  border: "1px solid var(--cp-border-default, #DDD7C8)",
-  borderRadius: 12,
-  padding: 16,
-  background: "var(--cp-bg-surface, #FAF8F3)",
-  color: "var(--cp-text-primary, inherit)",
-  display: "flex",
-  flexDirection: "column",
-  gap: 12,
-  minWidth: 0,
-  maxWidth: "100%",
-  overflowWrap: "anywhere",
-};
-
-const ZONE_BOX_STYLE: CSSProperties = {
-  border: "1px solid var(--cp-border-subtle, #E8E2D5)",
-  borderRadius: 8,
-  padding: 12,
-  background: "var(--cp-bg-elevated, #FFFEFA)",
-  minWidth: 0,
-};
-
 export function JdBattlegroundCard({ block, language, onStartMock }: JdBattlegroundCardProps) {
   const ctxLocale = useLocale();
   const isEn = (language || (ctxLocale === "en" ? "en" : "zh-CN")) === "en";
@@ -98,7 +76,6 @@ export function JdBattlegroundCard({ block, language, onStartMock }: JdBattlegro
   return (
     <section
       className="cp-jd-battleground-card"
-      style={WRAP_STYLE}
       aria-label={block.jd_title || "JD Battleground"}
       data-testid="jd-battleground-card"
     >
@@ -108,12 +85,12 @@ export function JdBattlegroundCard({ block, language, onStartMock }: JdBattlegro
         degradedReason={block.degraded_reason}
         testId="jd-battleground-degraded-banner"
       />
-      <div className="ib-v5-section-head">
-        <div className="ib-v5-hub-toolbar">
-          <strong>
+      <div className="ib-v5-section-head cp-jd-battleground-head">
+        <div className="ib-v5-hub-toolbar cp-jd-battleground-meta">
+          <strong className="cp-jd-battleground-title">
             {block.title || block.jd_title || (isEn ? "JD Battleground Map" : "在投 JD 战况图")}
           </strong>
-          {block.company ? <span className="ib-v5-section-sub">{block.company}</span> : null}
+          {block.company ? <span className="ib-v5-section-sub cp-jd-battleground-company">{block.company}</span> : null}
           <GenerationProvenancePill
             generationMode={block.generation_mode}
             degraded={block.degraded}
@@ -121,7 +98,7 @@ export function JdBattlegroundCard({ block, language, onStartMock }: JdBattlegro
             tokensUsed={block.tokens_used}
           />
         </div>
-        <div className="ib-v5-hub-toolbar">
+        <div className="ib-v5-hub-toolbar cp-jd-duration-group">
           {([15, 30, 45] as const).map((mins) => (
             <button
               key={mins}
@@ -135,25 +112,29 @@ export function JdBattlegroundCard({ block, language, onStartMock }: JdBattlegro
         </div>
       </div>
 
-      <div className="ib-v5-grid-3">
+      <div className="ib-v5-grid-3 cp-jd-battleground-zones">
         {zones.map((z) => (
-          <div key={z.key} style={{ ...ZONE_BOX_STYLE, borderTop: `3px solid ${z.accent}` }}>
-            <div className="ib-v5-section-head">
+          <div
+            key={z.key}
+            className="cp-jd-zone-box"
+            style={{ "--cp-jd-zone-accent": z.accent } as CSSProperties}
+          >
+            <div className="ib-v5-section-head cp-jd-zone-head">
               <span className="ib-v5-section-title">{z.title}</span>
               <MetricWatercolorBrush value={z.items.length} tone={z.tone} />
             </div>
             {z.items.length === 0 ? (
               <div className="ib-v5-section-sub">{isEn ? "None" : "暂无条目"}</div>
             ) : (
-              <ul className="ib-v5-hairline-list">
+              <ul className="ib-v5-hairline-list cp-jd-zone-list">
                 {z.items.map((it, idx) => (
-                  <li key={idx} className="ib-v5-hairline-row">
-                    <div>
-                      <div>{it.requirement}</div>
+                  <li key={idx} className="ib-v5-hairline-row cp-jd-zone-row">
+                    <div className="cp-jd-zone-item">
+                      <div className="cp-jd-zone-req">{it.requirement}</div>
                       {it.evidence ? (
                         <ProvenanceBadge source="code_ast" anchor={it.evidence} />
                       ) : it.reason ? (
-                        <div className="ib-v5-section-sub">{it.reason}</div>
+                        <div className="ib-v5-section-sub cp-jd-zone-reason">{it.reason}</div>
                       ) : null}
                     </div>
                   </li>

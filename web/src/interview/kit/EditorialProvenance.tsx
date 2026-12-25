@@ -321,11 +321,15 @@ export function ProvenanceBadge({
         : "[本人口述]";
 
   const cleanAnchor = parsedAnchor ? parsedAnchor.label : "";
+  const hasAnchor = Boolean(cleanAnchor && cleanAnchor !== prefix);
 
   return (
-    <span className={`ib-v5-prov-badge ${kindClass}`} data-testid={testId}>
-      <span>{prefix}</span>
-      {cleanAnchor && cleanAnchor !== prefix ? <span>· {cleanAnchor}</span> : null}
+    <span
+      className={`ib-v5-prov-badge ${kindClass}${hasAnchor ? " has-anchor" : ""}`}
+      data-testid={testId}
+    >
+      <span className="ib-v5-prov-badge-prefix">{prefix}</span>
+      {hasAnchor ? <span className="ib-v5-prov-badge-anchor"> · {cleanAnchor}</span> : null}
     </span>
   );
 }
