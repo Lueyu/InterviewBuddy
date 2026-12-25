@@ -563,7 +563,84 @@ function startMockFullstackServer(options = { developerMode: false }) {
       return sendJson({ id: 1, title: "Agent 超时预算倒挂排查", status: "active", active_mode: "free", context: { sources: [] }, messages: msgs });
     }
 
+    if (pathname === "/api/v1/study/cloud-source-policy") return sendJson({ effective_allowed: true });
+    if (pathname === "/api/v1/study/curriculum") {
+      return sendJson({
+        items: [
+          {
+            id: 6,
+            note_id: 6,
+            external_key: "lesson-05",
+            title: "05 · Bounded ReAct 执行循环、外层物理保险丝与预算守卫",
+            mastery_status: "IN_PROGRESS",
+            last_study_session_id: 2,
+            has_personal_notes: true,
+            section_count: 2,
+            due_cards_count: 13,
+            total_cards_count: 13,
+            mastered_cards_count: 0,
+            version_id: 1,
+            updated_at: "2026-12-25T00:00:00Z",
+          },
+        ],
+        total_due_cards: 13,
+      });
+    }
+    if (pathname === "/api/v1/study/notes/6") {
+      return sendJson({
+        id: 6,
+        note_id: 6,
+        version_id: 1,
+        title: "05 · Bounded ReAct 执行循环、外层物理保险丝与预算守卫",
+        body: "## 一、痛点现场\n\n裸循环只设了 `max_steps=15`，缺少重复签名上限与单调墙钟保险丝。",
+        kind: "curriculum",
+        personal_notes_md: "",
+        personal_notes_updated_at: null,
+        sections: [{ id: "sec-1", title: "一、痛点现场", level: 2 }],
+        due_cards_count: 13,
+        total_cards_count: 13,
+        updated_at: "2026-12-25T00:00:00Z",
+      });
+    }
     if (pathname === "/api/v1/study/sessions/2") {
+      const longWorkflowParts = [
+        {
+          ...PARTS_LONG_8[0],
+          title: 'The user is looking at Lesson Note 7 "Bounded ReAct Execution Loop, Outer Fuse & Budget Guard" and asks how their project prevents infinite loops.',
+        },
+        {
+          id: "tool:wf_study",
+          kind: "tool",
+          round: 1,
+          tool: "run_workflow",
+          tool_call_id: "wf_study",
+          title_zh: "执行专项工作流",
+          title_en: "Run workflow",
+          args_summary: "本机源码查证 · query_evidence · ReAct 执行循环如何防止死循环/重复工具调用：步数上限、repeat_cap、wall_deadline、zero_info_fuse",
+          input_fields: [{ k: "query", v: "ReAct 执行循环如何防止死循环/重复工具调用" }],
+          status: "done",
+          elapsed_ms: 48200,
+          result_summary: "完成 6 步子查证",
+          observation_preview: {
+            items: ["react.py:118 BoundedReActLoop 强制检查 max_steps 与 repeat_signature_cap"],
+            code_excerpt: "if state.repeat_count[sig] >= self.repeat_cap:\n    return FuseVerdict(trip=True, reason='REPEAT_SIGNATURE_CAP', remaining_ms=fuse.remaining_ms())",
+            total_bytes: 2048,
+            has_full_output: false,
+          },
+          has_full_output: false,
+        },
+        {
+          id: "subprog:wf_s1",
+          kind: "thought",
+          round: 1,
+          parent_id: "tool:wf_study",
+          status: "done",
+          title: "[实时取证] 并发提取AST骨架(react_executor.py, react_helpers.py, turn_runner.py)、检索「max_steps|repeat_cap|wall_deadline」",
+          text: "并发提取核心循环 AST 骨架。",
+          elapsed_ms: 0,
+        },
+        ...PARTS_LONG_8.slice(1),
+      ];
       return sendJson({
         id: 2,
         title: "长链路 8 步自动折叠验证",
@@ -581,8 +658,8 @@ function startMockFullstackServer(options = { developerMode: false }) {
             model: "deepseek-v3.2",
             content: FINAL_PROSE,
             sources: [],
-            parts: PARTS_LONG_8,
-            parts_meta: { version: 2, total_ms: 14100, thinking_ms: 7400, tool_count: 5, thought_count: 3, step_count: 8, error_count: 1, has_thought: true },
+            parts: longWorkflowParts,
+            parts_meta: { version: 2, total_ms: 62300, thinking_ms: 7400, tool_count: 6, thought_count: 4, step_count: 10, error_count: 1, has_thought: true },
           },
         ],
       });
@@ -794,10 +871,60 @@ async function runSuite() {
       await mCtx.close();
     }
 
+    // 5. Study Split-Pane Mode (?study_note=6): zero horizontal scrollbar in chat pane & single-row composer across desktop widths
+    for (const sp of [
+      { name: "study-1440", width: 1440, height: 900, ratio: 0.42 },
+      { name: "study-1280", width: 1280, height: 720, ratio: 0.42 },
+      { name: "study-820", width: 820, height: 768, ratio: 0.55 },
+    ]) {
+      const sCtx = await browser.newContext({ viewport: { width: sp.width, height: sp.height }, locale: "zh-CN" });
+      await sCtx.addInitScript(({ ratio }) => {
+        localStorage.setItem("ib:study_split_chat_ratio_v1", String(ratio));
+        localStorage.setItem("cp:sidebar_collapsed_v1", "1");
+      }, { ratio: sp.ratio });
+      const sPage = await sCtx.newPage();
+      const sErrors = [];
+      sPage.on("pageerror", (err) => sErrors.push(err.message));
+      await sPage.goto(`${srv.baseUrl}/chat/2?study_note=6&tab=read`, { waitUntil: "networkidle" });
+      await sPage.locator('[data-testid="study-split-pane"]').waitFor({ state: "visible", timeout: 10_000 });
+      await sPage.locator('[data-testid="process-timeline-toggle"]').click();
+      await sPage.locator('[data-testid="process-timeline-body"]').waitFor({ state: "visible", timeout: 5_000 });
+      await sPage.locator('[data-part-id="tool:wf_study"] button.cp-apr-tool-head').click();
+      await sPage.locator('[data-part-id="tool:wf_study"] [data-testid="process-timeline-observation"]').waitFor({ state: "visible", timeout: 5_000 });
+
+      const splitMetrics = await sPage.evaluate(() => {
+        const ws = document.querySelector(".ia-chat-workspace");
+        const scroll = document.querySelector(".ia-chat-scroll");
+        const bar = document.querySelector(".ia-composer-minimal-bar");
+        const toolRight = document.querySelector('[data-part-id="tool:wf_study"] .cp-apr-tool-right');
+        const closeBtn = document.querySelector('[data-testid="study-close-btn"]');
+        const scrollRect = scroll?.getBoundingClientRect();
+        const toolRightRect = toolRight?.getBoundingClientRect();
+        const closeRect = closeBtn?.getBoundingClientRect();
+        return {
+          vpOverflowX: Math.max(0, document.documentElement.scrollWidth - document.documentElement.clientWidth),
+          wsOverflowX: ws ? Math.max(0, ws.scrollWidth - ws.clientWidth) : -1,
+          chatScrollOverflowX: scroll ? Math.max(0, scroll.scrollWidth - scroll.clientWidth) : -1,
+          composerBarHeight: bar ? Math.round(bar.getBoundingClientRect().height) : -1,
+          toolRightInside: Boolean(scrollRect && toolRightRect && toolRightRect.right <= scrollRect.right + 1),
+          closeBtnInside: Boolean(closeRect && closeRect.right <= window.innerWidth + 1 && closeRect.width > 0),
+        };
+      });
+      assert.equal(splitMetrics.vpOverflowX, 0, `${sp.name}: viewport must have 0 horizontal overflow`);
+      assert.equal(splitMetrics.wsOverflowX, 0, `${sp.name}: study workspace must have 0 horizontal overflow`);
+      assert.equal(splitMetrics.chatScrollOverflowX, 0, `${sp.name}: study chat scroll pane must have 0 horizontal overflow`);
+      assert.ok(splitMetrics.composerBarHeight > 0 && splitMetrics.composerBarHeight <= 44, `${sp.name}: composer bar must stay single-row, got ${splitMetrics.composerBarHeight}px`);
+      assert.equal(splitMetrics.toolRightInside, true, `${sp.name}: tool status/duration must stay inside chat scroll bounds`);
+      assert.equal(splitMetrics.closeBtnInside, true, `${sp.name}: study pane close button must remain visible`);
+      assert.deepEqual(sErrors, [], `Unexpected errors on ${sp.name}: ${sErrors.join("; ")}`);
+      await sCtx.close();
+    }
+
     console.log(
       JSON.stringify({
         ok: true,
         desktopOverflowX: 0,
+        studySplitVerified: ["1440x900", "1280x720", "820x768"],
         sseDisconnectRecovered: true,
         longFoldVerified: true,
         developerRawJsonVerified: true,

@@ -15,6 +15,9 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+  container: cp-apr / inline-size;
 }
 
 .cp-apr-spin {
@@ -38,8 +41,11 @@
 .ia-chat button.cp-apr-fold-bar {
   display: inline-flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 7px;
   align-self: flex-start;
+  max-width: 100%;
+  min-width: 0;
   min-height: 32px;
   padding: 4px 10px 4px 6px;
   border: 1px solid var(--cp-border-default);
@@ -64,6 +70,8 @@
   display: flex;
   flex-direction: column;
   gap: 4px;
+  min-width: 0;
+  max-width: 100%;
   margin-left: 6px;
   padding-left: 12px;
   border-left: 1.5px solid var(--cp-border-default);
@@ -102,6 +110,9 @@
   justify-content: flex-start;
   gap: 6px;
   width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
   min-height: 28px;
   padding: 3px 4px;
   border: 0;
@@ -155,6 +166,8 @@
   margin: 2px 0 4px 12px;
   padding: 2px 0 2px 11px;
   border-left: 2px solid var(--cp-border-default);
+  min-width: 0;
+  max-width: 100%;
 }
 
 .cp-apr-thought.is-streaming .cp-apr-thought-body {
@@ -165,6 +178,8 @@
   font-size: 12.5px;
   line-height: 1.6;
   color: var(--cp-text-secondary);
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .cp-apr-thought-prose p {
@@ -192,6 +207,8 @@
   display: flex;
   flex-direction: column;
   gap: 2px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .cp-apr-tool-group {
@@ -199,6 +216,7 @@
   flex-direction: column;
   gap: 4px;
   min-width: 0;
+  max-width: 100%;
 }
 
 /* Tool row: borderless when collapsed, crisp hairline surface card only when expanded */
@@ -208,6 +226,7 @@
   background: transparent;
   overflow: hidden;
   min-width: 0;
+  max-width: 100%;
   transition: border-color var(--cp-dur-fast) var(--cp-ease-out);
 }
 
@@ -227,6 +246,9 @@
   justify-content: center;
   gap: 3px;
   width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
   min-height: 30px;
   padding: 5px 6px;
   border: 0;
@@ -370,6 +392,8 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .cp-apr-drawer-inputs {
@@ -377,6 +401,8 @@
   align-items: flex-start;
   gap: 8px;
   flex-wrap: wrap;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .cp-apr-drawer-label {
@@ -392,6 +418,7 @@
   flex-wrap: wrap;
   gap: 5px;
   min-width: 0;
+  max-width: 100%;
 }
 
 .cp-apr-input-chip {
@@ -401,6 +428,7 @@
   background: var(--cp-bg-subtle);
   border-radius: 4px;
   padding: 2px 6px;
+  max-width: 100%;
   word-break: break-all;
 }
 
@@ -408,6 +436,8 @@
   display: flex;
   flex-direction: column;
   gap: 5px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .cp-apr-obs-list {
@@ -443,6 +473,7 @@
   font-size: 11.5px;
   line-height: 1.5;
   overflow-x: auto;
+  max-width: 100%;
   max-height: 220px;
   white-space: pre;
 }
@@ -514,9 +545,55 @@
   display: flex;
   flex-direction: column;
   gap: 3px;
+  min-width: 0;
+  max-width: 100%;
 }
 
-/* Mobile responsive (360px Android & 390px iPhone — NO max-width:360px trap!) */
+/* Container-adaptive compact rail for narrow desktop split panes (Study Mode / Exam Review / Inspector) & mobile */
+@container cp-apr (max-width: 560px) {
+  .cp-apr-rail {
+    margin-left: 4px;
+    padding-left: 10px;
+  }
+
+  .cp-apr-desktop-only {
+    display: none;
+  }
+
+  .cp-apr-mobile-only {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+    margin-left: 20px;
+    padding: 0;
+    background: transparent;
+    color: var(--cp-text-muted);
+    font-size: 11.5px;
+    text-align: left;
+    white-space: normal;
+    word-break: break-word;
+    overflow-wrap: anywhere;
+    line-height: 1.45;
+  }
+
+  .cp-apr-subagent-tree {
+    margin-left: 10px;
+    padding-left: 8px;
+  }
+
+  .cp-apr-drawer {
+    padding: 8px 10px 9px;
+  }
+}
+
+@container cp-apr (max-width: 400px) {
+  .cp-apr-tool-hint {
+    display: none;
+  }
+}
+
+/* Mobile responsive touch sizing (360px Android & 390px iPhone — NO max-width:360px trap!) */
 @media (max-width: 768px) {
   .cp-apr-rail {
     margin-left: 4px;
@@ -529,7 +606,10 @@
   }
 
   .cp-apr-mobile-only {
-    display: block;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
     margin-left: 20px;
     padding: 0;
     background: transparent;
@@ -537,7 +617,8 @@
     font-size: 11px;
     text-align: left;
     white-space: normal;
-    word-break: break-all;
+    word-break: break-word;
+    overflow-wrap: anywhere;
     line-height: 1.45;
   }
 
@@ -554,7 +635,7 @@
   }
 
   .cp-apr-subagent-tree {
-    margin-left: 12px;
+    margin-left: 10px;
     padding-left: 8px;
   }
 }

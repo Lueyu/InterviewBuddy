@@ -333,6 +333,7 @@
 
 .ia-chat-assistant {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
   width: 100%;
   min-width: 0;
@@ -588,6 +589,8 @@
 .ia-chat-tools,
 .ia-chat-output {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
   gap: 9px;
 }
 
@@ -604,6 +607,7 @@
 .ia-chat-card {
   min-width: 0;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
   border: 1px solid var(--chat-line);
   background: var(--chat-surface);
@@ -3008,7 +3012,7 @@
 
 .ia-chat-workspace[data-split-study="true"] {
   display: grid;
-  grid-template-columns: var(--ia-study-chat-w, 42%) 8px minmax(420px, 1fr);
+  grid-template-columns: minmax(280px, min(var(--ia-study-chat-w, 42%), calc(100% - 8px - 360px))) 8px minmax(0, 1fr);
   gap: 0;
   height: 100%;
   min-height: 0;
@@ -3022,6 +3026,21 @@
 .ia-chat-workspace[data-split-study="true"] .ia-chat-main {
   min-width: 0;
   border-right: 0;
+}
+
+@media (min-width: 769px) {
+  .ia-chat-workspace[data-split-study="true"] .ia-chat-content,
+  .ia-chat-workspace[data-split-study="true"] .ia-chat-composer {
+    width: min(calc(100% - 24px), 820px);
+  }
+
+  .ia-chat-workspace[data-split-study="true"] .ia-chat-content {
+    padding-top: 0;
+  }
+
+  .ia-chat-workspace[data-split-study="true"] .ia-composer-minimal-bar {
+    gap: 6px;
+  }
 }
 
 .ia-chat .ib-v5-skill-pill.is-active {
@@ -6954,4 +6973,68 @@
   background: var(--cp-accent-tint);
   border-color: var(--cp-accent-border);
   color: var(--cp-accent-text);
+}
+
+/* Container-adaptive desktop composer toolbar (after base pill/model-picker rules so cascade applies cleanly) */
+@media (min-width: 769px) {
+  .ia-composer-minimal-bar {
+    container: composer-bar / inline-size;
+  }
+
+  @container composer-bar (max-width: 540px) {
+    .ia-composer-minimal-left {
+      gap: 5px;
+      min-width: 0;
+    }
+
+    .ia-composer-minimal-right {
+      gap: 5px;
+      flex-shrink: 0;
+    }
+
+    .ia-chat button.ia-composer-toolbar-pill {
+      padding: 0 8px;
+      gap: 4px;
+      font-size: 12px;
+    }
+
+    .ia-chat button.cp-model-picker-btn {
+      max-width: 148px;
+      padding: 0 8px;
+      gap: 4px;
+    }
+  }
+
+  @container composer-bar (max-width: 485px) {
+    .cp-model-picker-btn .cp-model-picker-badges {
+      display: none;
+    }
+
+    .ia-chat button.cp-model-picker-btn {
+      max-width: 126px;
+      padding: 0 7px;
+    }
+  }
+
+  @container composer-bar (max-width: 420px) {
+    .ia-composer-toolbar-label {
+      display: none;
+    }
+
+    .ia-chat button.ia-composer-toolbar-pill {
+      width: 32px;
+      min-width: 32px;
+      padding: 0;
+      justify-content: center;
+    }
+
+    .cp-model-picker-btn > svg:first-child {
+      display: none;
+    }
+
+    .ia-chat button.cp-model-picker-btn {
+      max-width: 118px;
+      padding: 0 7px;
+    }
+  }
 }

@@ -47,6 +47,7 @@
   color: var(--cp-text-primary);
   position: relative;
   overflow: hidden;
+  container: study-pane / inline-size;
 }
 
 .interview-app .cp-study-pane-head {
@@ -1254,6 +1255,39 @@
   .interview-app .cp-ac-notes {
     border-left: 0;
     border-top: 1px solid var(--cp-border-subtle);
+  }
+}
+
+@container study-pane (max-width: 540px) {
+  .interview-app .cp-study-pane-head {
+    padding: 8px 12px;
+    gap: 6px;
+  }
+  .interview-app .cp-study-switcher-wrap {
+    order: 1;
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  .interview-app .cp-study-switcher-btn {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .interview-app .cp-study-head-tools {
+    order: 2;
+    flex-shrink: 0;
+  }
+  .interview-app .cp-study-tabs {
+    order: 3;
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .interview-app .cp-study-tab {
+    justify-content: center;
+    padding: 4px 6px;
+  }
+  .interview-app .cp-study-reader-scroll {
+    padding: 16px 16px 36px;
   }
 }
 
