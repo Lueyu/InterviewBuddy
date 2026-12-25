@@ -6,7 +6,6 @@ from collections import OrderedDict
 from collections.abc import Awaitable, Callable
 from dataclasses import replace
 import logging
-import os
 import re
 import sys
 import threading
@@ -109,13 +108,6 @@ def _semantic_prototype_mode() -> str:
         return "http"
     except Exception:
         return "disabled"
-
-
-def _is_http_embedding_provider() -> bool:
-    if _semantic_prototype_mode() == "http":
-        return True
-    kind = os.environ.get("RAG_EMBEDDING_PROVIDER", "").strip().lower()
-    return kind in {"http", "siliconflow"}
 
 
 def _pkg():

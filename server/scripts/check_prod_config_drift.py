@@ -36,10 +36,12 @@ FALSY = frozenset({"0", "false", "no", "off", ""})
 EXPECTED_EMBED_DIM = 512
 DEPRECATED_ENV_KEYS: tuple[str, ...] = (
     "CAREERPILOT_ENV_FILE",
+    "CAREERPILOT_DATA_DIR",
+)
+RETIRED_ENV_KEYS: tuple[str, ...] = (
+    "RAG_DISABLE_LOCAL_ONNX",
     "CAREERPILOT_FASTEMBED_CACHE",
     "INTERVIEWBUDDY_FASTEMBED_CACHE",
-    "CAREERPILOT_DATA_DIR",
-    "RAG_DISABLE_LOCAL_ONNX",
 )
 RETIRED_LOCAL_RAG_PROVIDERS = frozenset({"onnx", "fastembed", "local"})
 
@@ -182,6 +184,13 @@ def audit_env_mapping(
                 "DEPRECATED_ENV_PREFIX",
                 legacy_key,
                 f"Deprecated legacy env var {legacy_key} is set; migrate to INTERVIEWBUDDY_*.",
+            )
+    for retired_key in RETIRED_ENV_KEYS:
+        if _get(env, retired_key):
+            add_warn(
+                "RETIRED_ENV_VAR",
+                retired_key,
+                f"Retired local ONNX env var {retired_key} has no effect and can be removed.",
             )
 
     # 3. G6 startup security preflight (zero secret echo)

@@ -631,7 +631,8 @@ def test_chaos_5_prod_config_drift_auditor_catches_drift_without_secret_echo(tmp
         "DEBUG_ENABLED_IN_CLOUD",
         "WEAK_OR_MISSING_AUTH_SESSION_SECRET",
     } <= codes
-    assert any(w["code"] == "DEPRECATED_ENV_PREFIX" and w["key"] == "RAG_DISABLE_LOCAL_ONNX" for w in bad_res["warnings"])
+    assert any(w["code"] == "DEPRECATED_ENV_PREFIX" and w["key"] == "CAREERPILOT_ENV_FILE" for w in bad_res["warnings"])
+    assert any(w["code"] == "RETIRED_ENV_VAR" and w["key"] == "RAG_DISABLE_LOCAL_ONNX" for w in bad_res["warnings"])
 
     # CLI execution on dotenv file + strict zero-secret-echo check
     env_file = tmp_path / "prod.env"

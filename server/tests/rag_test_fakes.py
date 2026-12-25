@@ -10,6 +10,7 @@ from app.ai.rag.providers.base import DEFAULT_EMBED_DIM, _l2_normalize, sigmoid_
 _ASCII_TOKEN_RE = re.compile(r"[a-z0-9_]{2,}")
 _CJK_RUN_RE = re.compile(r"[\u4e00-\u9fff]+")
 _NEGATION_MARKERS = ("不建议", "不要", "禁止", "不能", "而非", "not recommended")
+_AFFIRMATIVE_MARKERS = ("强烈建议", "建议优先", "优先采用", "strongly recommend")
 
 
 def _extract_features(text: str) -> list[tuple[str, float]]:
@@ -80,10 +81,14 @@ class DeterministicOverlapRerankProvider:
             overlap = matched / q_total
             d_low = (doc or "").lower()
             d_neg = any(m in d_low for m in _NEGATION_MARKERS)
+            d_aff = any(m in d_low for m in _AFFIRMATIVE_MARKERS)
             polarity_bonus = 0.0
-            if q_neg and overlap > 0.08:
-                polarity_bonus = 1.6 if d_neg else -1.2
-            logit = -4.0 + overlap * 9.0 + polarity_bonus
+            if q_neg and overlap > 0.05:
+                if d_neg:
+                    polarity_bonus = 0.8
+                elif d_aff:
+                    polarity_bonus = -1.6
+            logit = -3.8 + overlap * 10.5 + polarity_bonus
             scores.append(round(sigmoid_prob(logit), 6))
         return scores
 
