@@ -119,8 +119,30 @@ async def run_turn(client, path, prompt, timeout, mode):
                 response.raise_for_status()
                 if response.headers.get("content-type", "").split(";", 1)[0] != "text/event-stream":
                     raise BenchFailure("expected_sse")
+                text_parts: dict[str, str] = {}
                 async for frame in snapshots(response):
-                    if frame.get("id") != reply_id or frame.get("status") not in TERMINAL | {"generating"}:
+                    if frame.get("id") != reply_id:
+                        raise BenchFailure("invalid_snapshot")
+                    ftype = frame.get("type")
+                    if ftype in {"part_start", "part_delta", "part_update", "meta"}:
+                        if ftype == "part_start":
+                            part = frame.get("part")
+                            if isinstance(part, dict) and part.get("kind") == "text":
+                                text_parts[str(part.get("id") or "text:0")] = str(part.get("text") or "")
+                        elif ftype == "part_delta":
+                            pid = str(frame.get("part_id") or "")
+                            if pid.startswith("text:"):
+                                text_parts[pid] = text_parts.get(pid, "") + str(frame.get("delta") or "")
+                        elif ftype == "part_update":
+                            pid = str(frame.get("part_id") or "")
+                            patch = frame.get("patch")
+                            if pid.startswith("text:") and isinstance(patch, dict) and "text" in patch:
+                                text_parts[pid] = str(patch.get("text") or "")
+                        acc_body = "\n\n".join(v for v in text_parts.values() if v)
+                        if visible_body({"status": "generating", "content": acc_body}) and result["ttft_ms"] is None:
+                            result["ttft_ms"] = elapsed_ms(started)
+                        continue
+                    if frame.get("status") not in TERMINAL | {"generating"}:
                         raise BenchFailure("invalid_snapshot")
                     if visible_body(frame) and result["ttft_ms"] is None:
                         result["ttft_ms"] = elapsed_ms(started)

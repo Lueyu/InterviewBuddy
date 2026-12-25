@@ -89,12 +89,17 @@ export async function runJourney02({ browser, env, screenshotDir }) {
           `Expected progressive SSE updates, got snapshots=${JSON.stringify(snaps.map((s) => s.len))}`,
         );
 
-        // Verify ProcessTimeline rendered the real ReAct tool call
+        // Verify Antigravity compact rail rendered the real ReAct tool call and expandable Observation
         const timeline = page.locator('[data-testid="process-timeline"]').last();
         await timeline.waitFor({ state: "visible", timeout: 10_000 });
-        await timeline.locator('[data-testid="process-timeline-toggle"]').click();
+        const timelineToggle = timeline.locator('[data-testid="process-timeline-toggle"]');
+        if ((await timelineToggle.count()) > 0) {
+          await timelineToggle.click();
+        }
         const toolItem = timeline.locator('[data-testid="process-timeline-tool"][data-tool-name="search_knowledge"]');
         await toolItem.waitFor({ state: "visible", timeout: 8_000 });
+        await toolItem.locator("button").first().click();
+        await toolItem.locator('[data-testid="process-timeline-observation"]').waitFor({ state: "visible", timeout: 5_000 });
 
         // Verify in-chat XSS safety
         const xssState = await page.evaluate(() => ({

@@ -11,6 +11,7 @@ from app.ai.telemetry.http_middleware import current_correlation_id, current_tra
 from app.api.deps import get_workspace_principal
 from app.api.v1.study_chat_helpers import (
     _guard_voice_session,
+    _is_developer_principal,
     _parent_attr,
     check_exam,
     check_project,
@@ -197,7 +198,11 @@ async def retry(
         calls[-1] = {**calls[-1], "saved_output": reply.content[:16000]}
     previous_trace.pop("latency", None)
     previous_trace.pop("terminal_write_at", None)
-    retry_coach = {k: v for k, v in (reply.coach or {}).items() if k != "error_detail"}
+    retry_coach = {
+        k: v
+        for k, v in (reply.coach or {}).items()
+        if k not in {"error_detail", "parts", "parts_meta", "process_timeline", "process_meta"}
+    }
     clean_retry_mid = ((body.model_id if isinstance(body, RetryMessage) else None) or "").strip() or None
     if clean_retry_mid:
         retry_coach["model_id"] = clean_retry_mid
@@ -247,11 +252,18 @@ async def retry(
 
 
 @router.get("/{session_id}/messages/{message_id}/stream")
-async def stream(session_id: int, message_id: int, session: Db, ws: Owner):
+async def stream(
+    session_id: int,
+    message_id: int,
+    session: Db,
+    ws: Owner,
+    last_event_id: int | None = Query(default=None, ge=0),
+    last_event_id_hdr: Annotated[str | None, Header(alias="Last-Event-ID")] = None,
+    principal: AuthenticatedPrincipal | None = Depends(get_workspace_principal),
+):
     """Server-sent events of one assistant reply until it reaches a terminal state.
 
-    Ownership is checked up front. Each connection reads current durable state
-    on arrival and follows newer live snapshots from the background task.
+    Supports lossless incremental delta resume via `Last-Event-ID` header or `last_event_id` query.
     """
     row = await _parent_attr("owned", owned)(session, ws.id, session_id)
     reply = await session.scalar(select(StudyMessage.id).where(
@@ -261,13 +273,70 @@ async def stream(session_id: int, message_id: int, session: Db, ws: Owner):
     ))
     if reply is None:
         raise HTTPException(404, localized_message("errors.reply_not_found"))
+    resume_seq: int | None = last_event_id if isinstance(last_event_id, int) else None
+    if resume_seq is None and isinstance(last_event_id_hdr, str) and last_event_id_hdr.strip().isdigit():
+        resume_seq = int(last_event_id_hdr.strip())
+    is_dev = _parent_attr("_is_developer_principal", _is_developer_principal)(principal, ws)
     # 流式期间逐帧使用独立短会话(message_stream 内部 SessionLocal),
     # 这里提前归还请求会话, 避免一条长流(最长约 30 分钟)长期占用连接池。
     await session.close()
     stream_fn = _parent_attr("message_stream", message_stream)
-    return StreamingResponse(stream_fn(message_id), media_type="text/event-stream", headers={
+    stream_kwargs: dict[str, object] = {"is_developer": is_dev}
+    if resume_seq is not None:
+        stream_kwargs["last_event_id"] = resume_seq
+    stream_iter = stream_fn(message_id, **stream_kwargs)
+    return StreamingResponse(stream_iter, media_type="text/event-stream", headers={
         "Cache-Control": "no-cache", "X-Accel-Buffering": "no", "Connection": "keep-alive",
     })
+
+
+@router.get("/{session_id}/messages/{message_id}/tool-calls/{tool_call_id}/output")
+async def tool_call_output(
+    session_id: int,
+    message_id: int,
+    tool_call_id: str,
+    session: Db,
+    ws: Owner,
+    principal: AuthenticatedPrincipal | None = Depends(get_workspace_principal),
+):
+    """Return redacted, audience-filtered full tool observation detail from persisted trajectory."""
+    from sqlalchemy.orm import selectinload
+
+    from app.ai.harness.loop.part_stream import build_tool_output_detail
+    from app.models.trajectory import AgentTrajectory
+
+    clean_tc_id = (tool_call_id or "").strip()
+    if not clean_tc_id or len(clean_tc_id) > 160:
+        raise HTTPException(404, localized_message("errors.reply_not_found"))
+    row = await _parent_attr("owned", owned)(session, ws.id, session_id)
+    reply_exists = await session.scalar(select(StudyMessage.id).where(
+        StudyMessage.id == message_id,
+        StudyMessage.session_id == row.id,
+        StudyMessage.role == "assistant",
+    ))
+    if reply_exists is None:
+        raise HTTPException(404, localized_message("errors.reply_not_found"))
+
+    trajectories = (
+        await session.scalars(
+            select(AgentTrajectory)
+            .options(selectinload(AgentTrajectory.steps))
+            .where(
+                AgentTrajectory.workspace_id == ws.id,
+                AgentTrajectory.message_id == message_id,
+            )
+            .order_by(AgentTrajectory.id.desc())
+            .limit(3)
+        )
+    ).all()
+    eff_principal = principal if isinstance(principal, AuthenticatedPrincipal) else getattr(ws, "_auth_principal", None)
+    is_dev = _is_developer_principal(eff_principal, ws)
+    for traj in trajectories:
+        for step in traj.steps or ():
+            for obs in step.tool_observations or ():
+                if isinstance(obs, dict) and str(obs.get("tool_call_id") or "") == clean_tc_id:
+                    return build_tool_output_detail(obs, is_developer=is_dev)
+    raise HTTPException(404, "未找到该工具调用的完整观察记录。")
 
 
 @router.post("/{session_id}/messages/{message_id}/feedback")

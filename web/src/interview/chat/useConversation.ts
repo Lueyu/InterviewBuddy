@@ -3,6 +3,7 @@ import {
   api,
   normalizeError,
   readMessageStream,
+  type MessagePart,
   type MessageStreamEvent,
   type ProcessMeta,
   type ProcessTimelineItem,
@@ -104,14 +105,19 @@ interface StreamTelemetry {
     args_summary?: string;
     result_summary?: string;
   }>;
+  parts: MessagePart[];
+  partsMeta: ProcessMeta | null;
   processTimeline: ProcessTimelineItem[];
   processMeta: ProcessMeta | null;
+  lastSeq: number;
 }
 
 interface CachedMessageTrace {
   attempt: number;
   model?: string | null;
   trace: MessageTrace;
+  parts?: MessagePart[];
+  partsMeta?: ProcessMeta | null;
   processTimeline?: ProcessTimelineItem[];
   processMeta?: ProcessMeta | null;
 }
@@ -385,10 +391,19 @@ export function useConversation(sessionId?: number) {
             duration_ms: st.duration_ms ?? st.elapsed_ms ?? undefined,
           }))
         : prev?.toolSteps ?? [];
+      const isAuthoritativeSnapshot = event.type === "snapshot" || event.type === "done";
+      const nextParts =
+        Array.isArray(event.parts) && (event.parts.length > 0 || isAuthoritativeSnapshot)
+          ? event.parts
+          : prev?.parts ?? [];
+      const nextPartsMeta = event.parts_meta ?? event.process_meta ?? (isAuthoritativeSnapshot && nextParts.length === 0 ? null : prev?.partsMeta ?? null);
       const nextProcessTimeline = Array.isArray(event.process_timeline)
         ? event.process_timeline
-        : prev?.processTimeline ?? [];
-      const nextProcessMeta = event.process_meta ?? prev?.processMeta ?? null;
+        : isAuthoritativeSnapshot && nextParts.length === 0
+          ? []
+          : prev?.processTimeline ?? [];
+      const nextProcessMeta = nextPartsMeta ?? prev?.processMeta ?? null;
+      const nextSeq = typeof event.seq === "number" && event.seq > 0 ? event.seq : prev?.lastSeq ?? 0;
       const nextAttempt = attempt ?? 1;
       const nextSnapshot: StreamTelemetry = {
         id: messageId,
@@ -405,8 +420,11 @@ export function useConversation(sessionId?: number) {
         totalMs,
         steps,
         toolSteps: nextToolSteps,
+        parts: nextParts,
+        partsMeta: nextPartsMeta,
         processTimeline: nextProcessTimeline,
         processMeta: nextProcessMeta,
+        lastSeq: nextSeq,
       };
       trackerRef.current = nextSnapshot;
 
@@ -428,6 +446,8 @@ export function useConversation(sessionId?: number) {
         completedTracesRef.current.set(messageId, {
           attempt: nextAttempt,
           model: nextModel,
+          parts: nextParts.length ? nextParts : undefined,
+          partsMeta: nextPartsMeta,
           processTimeline: nextProcessTimeline.length ? nextProcessTimeline : undefined,
           processMeta: nextProcessMeta,
           trace: {
@@ -436,6 +456,8 @@ export function useConversation(sessionId?: number) {
             reasoning: nextReasoning ?? undefined,
             totalMs,
             steps,
+            parts: nextParts.length ? nextParts : undefined,
+            parts_meta: nextPartsMeta ?? undefined,
             process_timeline: nextProcessTimeline.length ? nextProcessTimeline : undefined,
             process_meta: nextProcessMeta ?? undefined,
           },
@@ -459,10 +481,37 @@ export function useConversation(sessionId?: number) {
       window.addEventListener(sessionDeletedEvent, onDeletedAbort);
     }
 
+    const prevTracker =
+      trackerRef.current &&
+      trackerRef.current.id === messageId &&
+      trackerRef.current.attempt === attempt &&
+      trackerRef.current.lastSeq > 0
+        ? trackerRef.current
+        : undefined;
+
     void readMessageStream(
       sessionPath(sessionId) + "/messages/" + messageId + "/stream",
       controller.signal,
       recordEvent,
+      prevTracker
+        ? {
+            lastEventId: prevTracker.lastSeq,
+            initialState: {
+              id: messageId,
+              attempt: attempt ?? 1,
+              status: "generating",
+              stage: prevTracker.stage,
+              model: prevTracker.model,
+              content: prevTracker.content,
+              error: prevTracker.error,
+              error_detail: prevTracker.errorDetail,
+              reasoning: prevTracker.reasoning,
+              parts: prevTracker.parts,
+              parts_meta: prevTracker.partsMeta,
+              seq: prevTracker.lastSeq,
+            },
+          }
+        : undefined,
     ).then(reconcileAfterStream, reconcileAfterStream);
 
     return () => {
@@ -481,10 +530,20 @@ export function useConversation(sessionId?: number) {
         stream?.id === message.id &&
         stream.attempt === message.attempt
       ) {
+        const mergedParts = stream.parts.length
+          ? stream.parts
+          : message.parts ?? message.trace?.parts;
         const mergedTimeline = stream.processTimeline.length
           ? stream.processTimeline
           : message.process_timeline ?? message.trace?.process_timeline;
-        const mergedMeta = stream.processMeta ?? message.process_meta ?? message.trace?.process_meta ?? null;
+        const mergedMeta =
+          stream.partsMeta ??
+          stream.processMeta ??
+          message.parts_meta ??
+          message.process_meta ??
+          message.trace?.parts_meta ??
+          message.trace?.process_meta ??
+          null;
         const mergedTrace: MessageTrace = {
           ...(message.trace ?? {}),
           stage: stream.stage ?? message.trace?.stage,
@@ -493,6 +552,8 @@ export function useConversation(sessionId?: number) {
           totalMs: stream.totalMs,
           steps: stream.steps.length ? stream.steps : message.trace?.steps,
           live_tool_steps: stream.toolSteps.length ? stream.toolSteps : message.trace?.live_tool_steps,
+          parts: mergedParts ?? undefined,
+          parts_meta: mergedMeta,
           process_timeline: mergedTimeline ?? undefined,
           process_meta: mergedMeta,
         };
@@ -502,6 +563,8 @@ export function useConversation(sessionId?: number) {
           error: stream.error,
           error_detail: stream.errorDetail ?? message.error_detail,
           model: stream.model ?? message.model,
+          parts: mergedParts ?? null,
+          parts_meta: mergedMeta,
           process_timeline: mergedTimeline ?? null,
           process_meta: mergedMeta,
           trace: mergedTrace,
@@ -515,13 +578,19 @@ export function useConversation(sessionId?: number) {
         message.status !== "generating" &&
         cached.attempt === message.attempt
       ) {
+        const persistedParts = message.parts?.length
+          ? message.parts
+          : cached.parts ?? null;
         const persistedTimeline = message.process_timeline?.length
           ? message.process_timeline
           : cached.processTimeline ?? null;
-        const persistedMeta = message.process_meta ?? cached.processMeta ?? null;
+        const persistedMeta =
+          message.parts_meta ?? message.process_meta ?? cached.partsMeta ?? cached.processMeta ?? null;
         return {
           ...message,
           model: message.model ?? cached.model,
+          parts: persistedParts,
+          parts_meta: persistedMeta,
           process_timeline: persistedTimeline,
           process_meta: persistedMeta,
           trace: message.trace

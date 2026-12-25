@@ -17,6 +17,7 @@ from app.ai.harness.context import (
     resolve_turn_tool_gating,
 )
 from app.ai.harness.context import messages_tokens as default_messages_tokens
+from app.ai.harness.loop.part_stream import attach_delta_sink
 from app.ai.harness.loop.process_timeline import ProcessTimelineCollector
 from app.ai.harness.loop.react_executor import execute_react_turn
 from app.ai.harness.loop.stream_runner import DEFAULT_LIVE_PUSH_SECONDS, record_call_telemetry, run_stream_attempt
@@ -242,6 +243,7 @@ async def run_turn(
                 react_extra_kw["per_call_output_cap"] = _candidate_cap(selected)
             cfg = selected.config
             model = str(cfg["model"])[:200]
+            attach_delta_sink(timeline, ports=ports, message_id=message_id, attempt=attempt, model=model)
             missing = sorted(intent.specialties - selected.capabilities)
             adapter = ports.create_llm_adapter()
             call = _build_call_entry(
@@ -477,10 +479,9 @@ async def run_turn(
                         result=eff_result, has_proposals=bool(proposal_blocks),
                         react_stop_reason=getattr(react_outcome, "stop_reason", None), react_failed=False, meta=eff_meta,
                     )
-                    tl_items = timeline.snapshot()
-                    if tl_items:
-                        coach["process_timeline"] = tl_items
-                        coach["process_meta"] = timeline.summary_meta()
+                    parts_v2 = timeline.parts_for_storage(final_content=final_content)
+                    if parts_v2:
+                        coach["parts"], coach["parts_meta"] = parts_v2, timeline.summary_meta()
                     trace["stop_reason"] = stop_reason.value
                     completed_extra = {"sources": sources} if sources_updated else {}
                     await save("completed", status="completed", content=final_content, error=None, expires_at=None, **completed_extra)
@@ -532,10 +533,9 @@ async def run_turn(
                 first_visible_emitted=streamed_answer, react_stop_reason=getattr(react_outcome, "stop_reason", None),
                 react_failed=react_outcome is not None, meta=meta,
             )
-            tl_items = timeline.snapshot()
-            if tl_items:
-                coach["process_timeline"] = tl_items
-                coach["process_meta"] = timeline.summary_meta()
+            parts_v2 = timeline.parts_for_storage(final_content=fail_content)
+            if parts_v2:
+                coach["parts"], coach["parts_meta"] = parts_v2, timeline.summary_meta()
             trace["stop_reason"] = stop_reason.value
             await save("failed", status="failed", content=fail_content, error=err_obj["message"], expires_at=None)
             return stop_reason

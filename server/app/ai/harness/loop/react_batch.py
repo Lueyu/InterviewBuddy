@@ -20,6 +20,7 @@ from app.ai.harness.loop.budget_guard import (
     execute_guarded_tool_call,
     source_read_scope,
 )
+from app.ai.harness.loop.process_timeline import use_timeline_batch_id, use_timeline_parent_tool
 from app.ai.harness.loop.react_helpers import (
     BoundedReActBudget,
     ReActStepRecord,
@@ -257,24 +258,26 @@ async def execute_parallel_readonly_round(
         nonlocal abort_reason, stop_reason
         if not wave:
             return
-        if on_tool_start is not None:
-            for _idx, tc, _scope in wave:
-                on_tool_start(rounds_used, tc.id, tc.name, tc.arguments)
+        with use_timeline_batch_id(f"b:r{rounds_used}" if len(tool_calls) > 1 else None):
+            if on_tool_start is not None:
+                for _idx, tc, _scope in wave:
+                    on_tool_start(rounds_used, tc.id, tc.name, tc.arguments)
 
         async def _exec_one(idx: int, tc: Any, scope: tuple[int | None, str] | None):
-            wire_msg, step_rec, prop_blk, wall_expired = await execute_guarded_tool_call(
-                effective_tool_executor,
-                session_factory,
-                ctx,
-                tc_id=tc.id,
-                tc_name=tc.name,
-                tc_arguments=tc.arguments,
-                round_no=rounds_used,
-                registry=registry,
-                budget=budget,
-                rem_wall=rem_wall,
-                wall_deadline=wall_deadline,
-            )
+            with use_timeline_parent_tool(f"tool:{tc.id}" if tc.id else None):
+                wire_msg, step_rec, prop_blk, wall_expired = await execute_guarded_tool_call(
+                    effective_tool_executor,
+                    session_factory,
+                    ctx,
+                    tc_id=tc.id,
+                    tc_name=tc.name,
+                    tc_arguments=tc.arguments,
+                    round_no=rounds_used,
+                    registry=registry,
+                    budget=budget,
+                    rem_wall=rem_wall,
+                    wall_deadline=wall_deadline,
+                )
             if on_step is not None:
                 on_step(step_rec)
             return idx, tc, scope, wire_msg, step_rec, prop_blk, wall_expired

@@ -41,6 +41,7 @@ from app.api.v1.study_chat_messages import (
     send,
     stream,
     submit_message_feedback,
+    tool_call_output,
 )
 from app.api.v1.study_chat_messages import router as _messages_router
 from app.api.v1.study_chat_schemas import (

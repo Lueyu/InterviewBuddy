@@ -959,6 +959,9 @@ EXPECTED_OPENAPI_ROUTES: dict[str, list[str]] = {
     "/api/v1/study/sessions/{session_id}/messages/{message_id}/stream": [
         "GET"
     ],
+    "/api/v1/study/sessions/{session_id}/messages/{message_id}/tool-calls/{tool_call_id}/output": [
+        "GET"
+    ],
     "/api/v1/study/sessions/{session_id}/note-jobs": [
         "GET",
         "POST"

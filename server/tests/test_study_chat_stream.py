@@ -59,6 +59,13 @@ async def test_stream_endpoint_ownership_and_missing_reply(monkeypatch, db_sessi
         await db_session.commit()
 
 
+def _parse_sse_data(raw: str) -> dict:
+    for line in raw.splitlines():
+        if line.startswith("data:"):
+            return json.loads(line[5:].strip())
+    raise AssertionError(f"No data line in SSE frame: {raw!r}")
+
+
 @pytest.mark.asyncio
 async def test_message_stream_emits_snapshot_then_terminates(worker_session, db_session, test_workspace):
     """message_stream mirrors the durable row and stops at a terminal status."""
@@ -160,24 +167,38 @@ async def test_first_body_precedes_checkpoint_and_live_cancel_survives_reload(
 
     async def next_frame(stream):
         data = await asyncio.wait_for(anext(stream), 5)
-        return json.loads(data.removeprefix("data: "))
+        return _parse_sse_data(data)
 
     stream = (await api.stream(sid, rid, db, ws)).body_iterator
     assert (await next_frame(stream))["stage"] == "queued"
     generation = asyncio.create_task(tasks())
     try:
         await asyncio.wait_for(writing.wait(), 5)
-        first = await next_frame(stream)
-        assert first["content"] == " \n首段正文" and first["status"] == "generating"
+        streamed_text = ""
+        seen_types: list[str] = []
+        for _ in range(12):
+            ev = await next_frame(stream)
+            seen_types.append(str(ev.get("type") or "snapshot"))
+            if ev.get("type") == "part_start" and (ev.get("part") or {}).get("kind") == "text":
+                streamed_text += str((ev.get("part") or {}).get("text") or "")
+            elif ev.get("type") == "part_delta" and str(ev.get("part_id") or "").startswith("text:"):
+                streamed_text += str(ev.get("delta") or "")
+            elif ev.get("content"):
+                streamed_text = str(ev["content"])
+            if streamed_text == " \n首段正文":
+                break
+        assert streamed_text == " \n首段正文"
+        assert "part_start" in seen_types or "part_delta" in seen_types
         assert (await api.detail(sid, db, ws))["messages"][-1]["content"] == ""
 
         resumed = (await api.stream(sid, rid, db, ws)).body_iterator
         try:
-            assert (await next_frame(resumed))["content"] == first["content"]
+            resumed_init = await next_frame(resumed)
+            assert resumed_init["type"] == "snapshot" and resumed_init["content"] == streamed_text
             assert (await api.interrupt(sid, rid, db, ws))["status"] == "interrupted"
             terminal = await next_frame(resumed)
             assert (terminal["status"], terminal["content"], terminal["reasoning"]) == (
-                "interrupted", first["content"], None)
+                "interrupted", streamed_text, None)
             with pytest.raises(StopAsyncIteration):
                 await next_frame(resumed)
         finally:
@@ -204,7 +225,7 @@ async def test_connected_resume_cannot_end_on_terminal_frame_from_older_attempt(
     stream = (await api.stream(sid, rid, db, ws)).body_iterator
 
     async def next_frame():
-        return json.loads((await asyncio.wait_for(anext(stream), 5)).removeprefix("data: "))
+        return _parse_sse_data(await asyncio.wait_for(anext(stream), 5))
 
     try:
         assert (await next_frame())["attempt"] == 1
@@ -235,7 +256,7 @@ async def test_durable_completion_wins_even_during_continuous_live_frames(
                           BackgroundTasks(), db, ws)
     rid = sent["assistant_message_id"]
     stream = (await api.stream(sid, rid, db, ws)).body_iterator
-    assert json.loads((await anext(stream)).removeprefix("data: "))["status"] == "generating"
+    assert _parse_sse_data(await anext(stream))["status"] == "generating"
 
     async def pulse():
         sequence = 0
@@ -251,7 +272,7 @@ async def test_durable_completion_wins_even_during_continuous_live_frames(
             status="completed", content="已保存正文", expires_at=None))
         await db.commit()
         async with asyncio.timeout(3):
-            frames = [json.loads(data.removeprefix("data: ")) async for data in stream]
+            frames = [_parse_sse_data(data) async for data in stream]
         terminal = frames[-1]
         assert (terminal["status"], terminal["content"], terminal["reasoning"]) == ("completed", "已保存正文", None)
     finally:
