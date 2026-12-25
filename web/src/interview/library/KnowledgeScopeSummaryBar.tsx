@@ -253,7 +253,12 @@ export function KnowledgeScopeSummaryBar({
             aria-hidden="true"
           />
           <strong className="cp-kb-scope-title">
-            {text("AI 对话可直接查证的私有资料", "Private Materials AI Can Cite Automatically")}
+            <span className="cp-kb-scope-title-desktop">
+              {text("AI 对话可直接查证的私有资料", "Private Materials AI Can Cite Automatically")}
+            </span>
+            <span className="cp-kb-scope-title-mobile">
+              {text("AI 自动检索", "AI Search")}
+            </span>
           </strong>
           <span
             className={`cp-kb-scope-total-pill cp-tabular${status === "error" ? " is-muted" : ""}`}

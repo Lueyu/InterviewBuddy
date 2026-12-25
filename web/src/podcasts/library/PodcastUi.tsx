@@ -35,15 +35,17 @@ export function PodcastHeading({
   title,
   sub,
   back,
+  className,
   children,
 }: {
   title: string;
   sub?: string;
   back?: { label: string; onClick: () => void };
+  className?: string;
   children?: ReactNode;
 }) {
   return (
-    <header className="podlib-heading">
+    <header className={`podlib-heading${className ? ` ${className}` : ""}`}>
       {back && (
         <button
           type="button"

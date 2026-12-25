@@ -868,7 +868,6 @@ async def test_m3_router_hybrid_reports_http_prototype_when_http_provider_active
     clear_route_decision_cache()
     monkeypatch.setenv("RAG_EMBEDDING_PROVIDER", "http")
     monkeypatch.setenv("RAG_EMBEDDING_BASE_URL", "https://embed.invalid/v1")
-    monkeypatch.setenv("RAG_DISABLE_LOCAL_ONNX", "1")
 
     class _FakeHttpEmbedder:
         provider_name = "http"

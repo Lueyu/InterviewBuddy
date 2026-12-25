@@ -6,9 +6,11 @@ from uuid import uuid4
 
 import pytest
 
+from rag_test_fakes import DeterministicHashEmbeddingProvider, DeterministicOverlapRerankProvider
+
 from app.ai.memory.long_term import build_memory_context, get_user_memory
 from app.ai.memory.long_term.ranking import memory_importance, memory_time_decay, rank_memories_hybrid
-from app.ai.rag.providers import reset_default_rag_providers
+from app.ai.rag.providers import reset_default_rag_providers, using_rag_providers
 from app.domains.bank.review_memory import load_review_feedback, record_review_feedback
 from app.domains.learning.memory import attach_learning_context
 from app.domains.study.context_snapshot import project_sources
@@ -17,11 +19,13 @@ from app.models.learning_feedback import LearningGoal
 
 
 @pytest.fixture(autouse=True)
-def _opt_in_local_onnx(monkeypatch: pytest.MonkeyPatch):
-    pytest.importorskip("fastembed")
-    monkeypatch.setenv("RAG_DISABLE_LOCAL_ONNX", "0")
+def _use_deterministic_rag_providers():
     reset_default_rag_providers()
-    yield
+    with using_rag_providers(
+        embedder=DeterministicHashEmbeddingProvider(),
+        reranker=DeterministicOverlapRerankProvider(),
+    ):
+        yield
     reset_default_rag_providers()
 
 
@@ -82,7 +86,7 @@ def test_six_month_old_core_goal_and_relevant_memory_beat_recent_trivial_noise()
 
     ranked = rank_memories_hybrid(
         [old_goal, old_relevant_gap, *recent_noise],
-        "怎么避免后台进程被强杀后重复花钱调接口",
+        "怎么用 Outbox 幂等重放防止进程崩溃重复扣费",
         now=now,
     )
     assert ranked[0][0].id == old_relevant_gap.id
@@ -252,7 +256,7 @@ async def test_a6_joint_ranking_across_chat_learning_bank_and_project(db_session
 
 
 def test_single_memory_item_skips_cross_encoder_rerank(monkeypatch):
-    """Single-item memory ranking cannot change order and must skip expensive Cross-Encoder ONNX pass."""
+    """Single-item memory ranking cannot change order and must skip expensive Cross-Encoder pass."""
     from app.ai.memory.long_term import ranking as ranking_mod
 
     class _FailReranker:

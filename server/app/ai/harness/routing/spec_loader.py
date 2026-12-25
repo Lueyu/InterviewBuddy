@@ -19,14 +19,18 @@ RouteMode = Literal[
     "deterministic",
     "live_llm",
     "live_llm_cache",
-    "offline_onnx_fallback",
+    "http_prototype_match",
+    "http_prototype_fallback",
+    "deterministic_fallback",
     "clarification",
 ]
 RouteTier = Literal[
     "deterministic_rule",
     "flash_llm",
     "flash_llm_cache",
-    "onnx_prototype_fallback",
+    "http_prototype_match",
+    "http_prototype_fallback",
+    "rule_default_fallback",
     "clarification_gate",
 ]
 

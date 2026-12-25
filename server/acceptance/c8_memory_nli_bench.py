@@ -430,9 +430,6 @@ async def run_benchmark(secrets_path: Path) -> dict[str, Any]:
     os.environ["LLM_BASE_URL"] = llm_base_url
     os.environ["LLM_API_KEY"] = llm_api_key
     os.environ["LLM_MODEL"] = llm_model
-    os.environ["RAG_DISABLE_LOCAL_ONNX"] = "false"
-    os.environ.setdefault("INTERVIEWBUDDY_FASTEMBED_CACHE", r"C:\Users\97956\AppData\Local\Temp\fastembed_cache")
-    os.environ.setdefault("HF_HUB_OFFLINE", "1")
 
     temp_db_name, temp_db_url = await _provision_temp_db(base_db_url)
     os.environ["DATABASE_URL"] = temp_db_url

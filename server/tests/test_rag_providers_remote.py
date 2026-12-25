@@ -1,4 +1,4 @@
-"""Unit tests for remote HTTP / SiliconFlow RAG providers, default ONNX disable, circuit breaker & BM25/router fallback."""
+"""Unit tests for remote HTTP / SiliconFlow RAG providers, retired ONNX fail-closed, circuit breaker & BM25/router fallback."""
 from __future__ import annotations
 
 from types import SimpleNamespace
@@ -9,10 +9,7 @@ import pytest
 from app.ai.harness import routing as routing_pkg
 from app.ai.harness.routing import router as router_mod
 from app.ai.rag import knowledge_v2
-from app.ai.rag.providers import remote_http as remote_http_mod
 from app.ai.rag.providers import (
-    FastEmbedOnnxProvider,
-    FastEmbedOnnxReranker,
     HttpRerankProvider,
     OpenAICompatibleEmbeddingProvider,
     RemoteRagUnavailableError,
@@ -20,15 +17,14 @@ from app.ai.rag.providers import (
     get_optional_embedding_provider,
     get_optional_rerank_provider,
     get_rerank_provider,
-    is_local_onnx_disabled,
     reset_default_rag_providers,
 )
+from app.ai.rag.providers import remote_http as remote_http_mod
 
 
 @pytest.fixture(autouse=True)
 def _clean_rag_env(monkeypatch: pytest.MonkeyPatch):
     for key in (
-        "RAG_DISABLE_LOCAL_ONNX",
         "RAG_EMBEDDING_PROVIDER",
         "RAG_EMBEDDING_BASE_URL",
         "RAG_EMBEDDING_API_KEY",
@@ -48,33 +44,24 @@ def _clean_rag_env(monkeypatch: pytest.MonkeyPatch):
     reset_default_rag_providers()
 
 
-def test_local_onnx_is_disabled_by_default_and_explicitly_opt_in(monkeypatch: pytest.MonkeyPatch) -> None:
-    assert is_local_onnx_disabled() is True
-    with pytest.raises(RuntimeError, match="RAG_DISABLE_LOCAL_ONNX=1"):
+def test_unconfigured_or_retired_onnx_provider_fails_closed_for_bm25_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
+    with pytest.raises(RemoteRagUnavailableError):
         get_embedding_provider()
-    with pytest.raises(RuntimeError, match="RAG_DISABLE_LOCAL_ONNX=1"):
+    with pytest.raises(RemoteRagUnavailableError):
         get_rerank_provider()
     assert get_optional_embedding_provider() is None
     assert get_optional_rerank_provider() is None
 
-    # Explicit local opt-in re-enables FastEmbed providers without touching remote HTTP
-    monkeypatch.setenv("RAG_DISABLE_LOCAL_ONNX", "0")
+    # Legacy ONNX env values cannot revive retired local ONNX providers
+    monkeypatch.setenv("RAG_EMBEDDING_PROVIDER", "onnx")
+    monkeypatch.setenv("RAG_RERANK_PROVIDER", "onnx")
     reset_default_rag_providers()
-    assert is_local_onnx_disabled() is False
-    assert isinstance(get_embedding_provider(), FastEmbedOnnxProvider)
-    assert isinstance(get_rerank_provider(), FastEmbedOnnxReranker)
-
-
-def test_disable_local_onnx_guard_blocks_local_models(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("RAG_DISABLE_LOCAL_ONNX", "1")
-    with pytest.raises(RuntimeError, match="RAG_DISABLE_LOCAL_ONNX=1"):
+    with pytest.raises(RemoteRagUnavailableError, match="retired"):
         get_embedding_provider()
-    with pytest.raises(RuntimeError, match="RAG_DISABLE_LOCAL_ONNX=1"):
+    with pytest.raises(RemoteRagUnavailableError, match="retired"):
         get_rerank_provider()
-    with pytest.raises(RuntimeError, match="RAG_DISABLE_LOCAL_ONNX=1"):
-        FastEmbedOnnxProvider().embed_query_sync("test")
-    with pytest.raises(RuntimeError, match="RAG_DISABLE_LOCAL_ONNX=1"):
-        FastEmbedOnnxReranker().rerank_sync("test", ["doc"])
+    assert get_optional_embedding_provider() is None
+    assert get_optional_rerank_provider() is None
 
 
 def test_siliconflow_preset_resolves_remote_embed_and_rerank_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -277,7 +264,7 @@ async def test_retrieve_knowledge_v2_degrades_gracefully_to_pg_bm25(monkeypatch:
     monkeypatch.setattr(knowledge_v2, "_load_bm25_stats_and_idf", fake_stats)
     monkeypatch.setattr(knowledge_v2, "_stage1a_okapi_bm25", fake_bm25)
 
-    # Case 1: Default RAG_DISABLE_LOCAL_ONNX=True and no SILICONFLOW_API_KEY
+    # Case 1: No SILICONFLOW_API_KEY configured (local ONNX retired)
     out = await knowledge_v2.retrieve_knowledge_v2(
         SimpleNamespace(),
         workspace_id=1,

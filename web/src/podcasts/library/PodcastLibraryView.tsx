@@ -20,6 +20,8 @@ export function PodcastLibraryView({
   onOpenPlayer,
   onAdd,
   onDelete,
+  synthesizerOpen,
+  onToggleSynthesizer,
 }: {
   library: PodcastLibrary;
   loading: boolean;
@@ -32,6 +34,8 @@ export function PodcastLibraryView({
   onOpenPlayer: () => void;
   onAdd: (id: number) => void;
   onDelete: (id: number) => void;
+  synthesizerOpen?: boolean;
+  onToggleSynthesizer?: () => void;
 }) {
   const [query, setQuery] = useState("");
   const [openMenu, setOpenMenu] = useState<number>();
@@ -61,7 +65,22 @@ export function PodcastLibraryView({
 
   return (
     <>
-      <PodcastHeading title="面试播客" sub={ready.length ? "接着上次听，或从题库添加新节目。" : "从题库选择问题，可先读讲稿，再合成音频。"}>
+      <PodcastHeading
+        className="is-library-home"
+        title="面试播客"
+        sub={ready.length ? "接着上次听，或从题库添加新节目。" : "从题库选择问题，可先读讲稿，再合成音频。"}
+      >
+        {onToggleSynthesizer && (
+          <button
+            type="button"
+            className="podlib-button podlib-tint podlib-mobile-synth-btn"
+            aria-expanded={Boolean(synthesizerOpen)}
+            data-testid="mobile-commute-synth-toggle"
+            onClick={onToggleSynthesizer}
+          >
+            {synthesizerOpen ? "收起资料合成" : "从资料合成"}
+          </button>
+        )}
         <button type="button" className="podlib-button podlib-primary" onClick={onImport}>
           <PodcastIcon name="plus" />
           从题库导入

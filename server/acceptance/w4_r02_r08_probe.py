@@ -152,7 +152,6 @@ async def run_probe() -> dict[str, Any]:
             f"-e API_TOKEN='{api_token}' "
             f"-e AUTH_SESSION_SECRET='{sess_secret}' "
             f"-e INTERVIEWBUDDY_SECRETS_KEY='{fernet_key}' "
-            f"-e RAG_DISABLE_LOCAL_ONNX=1 "
             f"-e AUTH_PUBLIC_ORIGIN='{origin}' "
             f"-e LOG_FILE='' "
             f"{IMAGE_TAG} sh -c \"{startup_sh}\""
