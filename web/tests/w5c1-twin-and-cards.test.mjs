@@ -266,7 +266,17 @@ test("JdBattlegroundCard, ProvenanceBadge, hairline lists, and narrow containers
   assert.match(editorialCss, /@container\s+jd-battleground\s*\(max-width:\s*760px\)/);
   assert.match(teachingCss, /@container\s*\(max-width:\s*620px\)\s*\{[\s\S]*?\.cp-tb-grid/);
   assert.match(chatCss, /@container\s*\(max-width:\s*620px\)\s*\{[\s\S]*?\.ia-mock-rail/);
+  assert.match(chatCss, /@container\s*\(max-width:\s*400px\)\s*\{[\s\S]*?\.ia-chat-workspace\[data-inspector-open="true"\]\s+\.ia-mock-rail/);
+  assert.ok(
+    chatCss.indexOf("@container (max-width: 400px)") > chatCss.indexOf("@media (max-width: 1120px)"),
+    ".ia-mock-rail 400px container rule must follow @media (max-width: 1120px)",
+  );
   assert.match(chatCss, /@container\s*\(max-width:\s*520px\)\s*\{[\s\S]*?\.cp-grill-stepper/);
+  assert.ok(
+    chatCss.indexOf("@container (max-width: 300px)") >
+      chatCss.indexOf(".cp-grill-exp-meter"),
+    ".cp-grill-stepper 300px container rule must follow its mobile @media override",
+  );
   assert.match(chatCss, /@container\s*\(max-width:\s*460px\)\s*\{[\s\S]*?\.cp-cfg-card__grid/);
 
   const lessonHtml = renderToStaticMarkup(

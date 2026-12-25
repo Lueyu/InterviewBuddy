@@ -601,6 +601,21 @@ async function assertBattlegroundGeometry(page, label, expectedZoneCols, opts = 
       ? getComputedStyle(grillStepper).gridTemplateColumns.trim().split(/\s+/).filter(Boolean).length
       : null;
 
+    const retakeCard = document.querySelector(".cp-coach-retake-card");
+    const retakeOuterTb = retakeCard?.closest(".cp-tb-card");
+    const retakeBadges = [...(retakeCard?.querySelectorAll(".ib-v5-prov-badge") || [])];
+    const retakeRect = retakeCard ? retakeCard.getBoundingClientRect() : null;
+    const retakeBadgeViolations = [];
+    for (const badge of retakeBadges) {
+      const br = badge.getBoundingClientRect();
+      if (retakeRect && (br.right > retakeRect.right + 1.5 || br.left < retakeRect.left - 1.5)) {
+        retakeBadgeViolations.push({
+          text: (badge.textContent || "").slice(0, 48),
+          overflowPx: Math.round(br.right - retakeRect.right),
+        });
+      }
+    }
+
     return {
       docOverflowX: Math.max(0, doc.scrollWidth - doc.clientWidth),
       paneOverflowX: studyPane ? Math.max(0, studyPane.scrollWidth - studyPane.clientWidth) : 0,
@@ -609,6 +624,9 @@ async function assertBattlegroundGeometry(page, label, expectedZoneCols, opts = 
       cardBeyondPaneRight: cardRect && paneRect ? Math.round(cardRect.right - paneRect.right) : 0,
       selfFramed: outerTb ? outerTb.classList.contains("is-self-framed") : null,
       duplicateHead: outerTb ? Boolean(outerTb.querySelector(".cp-tb-card-head")) : false,
+      retakeSelfFramed: retakeOuterTb ? retakeOuterTb.classList.contains("is-self-framed") : null,
+      retakeDuplicateHead: retakeOuterTb ? Boolean(retakeOuterTb.querySelector(".cp-tb-card-head")) : false,
+      retakeBadgeViolations,
       colTracks,
       overlaps,
       badgeCount: badges.length,
@@ -635,6 +653,9 @@ async function assertBattlegroundGeometry(page, label, expectedZoneCols, opts = 
   if (opts.expectSelfFramed) {
     assert.equal(m.selfFramed, true, `${label}: expected single-framed cp-tb-card.is-self-framed`);
     assert.equal(m.duplicateHead, false, `${label}: unexpected duplicate .cp-tb-card-head`);
+    assert.equal(m.retakeSelfFramed, true, `${label}: expected single-framed CoachRetakeCard`);
+    assert.equal(m.retakeDuplicateHead, false, `${label}: unexpected duplicate .cp-tb-card-head on CoachRetakeCard`);
+    assert.deepEqual(m.retakeBadgeViolations, [], `${label}: CoachRetakeCard badge overflow: ${JSON.stringify(m.retakeBadgeViolations)}`);
   }
   if (opts.expectLeftSplitCollapsed) {
     assert.equal(m.tbGridCols, 1, `${label}: expected narrow left split .cp-tb-grid to collapse to 1 col, got ${m.tbGridCols}`);
@@ -660,13 +681,26 @@ async function main() {
 
   const { server, baseUrl } = await startMockServer();
   const executablePath = requireChromiumExecutable();
-  const browser = await chromium.launch({ headless: true, executablePath });
+  const browser = await chromium.launch({
+    headless: true,
+    executablePath,
+    args: process.platform === "linux" ? ["--no-sandbox", "--disable-dev-shm-usage"] : [],
+  });
+
+  const attachErrorGuard = (page, errors) => {
+    page.on("pageerror", (err) => errors.push(`pageerror: ${err.message}`));
+    page.on("console", (msg) => {
+      if (msg.type() === "error") errors.push(`console.error: ${msg.text()}`);
+    });
+  };
 
   try {
     // 1. Desktop 1440x900 Split Study Mode — Dark (松烟) & Light (宣纸) + Start Mock wiring
     for (const theme of ["dark", "light"]) {
-      const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+      const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: "zh-CN" });
       const page = await ctx.newPage();
+      const errors = [];
+      attachErrorGuard(page, errors);
       await page.goto(`${baseUrl}/chat/10?study_note=32&tab=read`, { waitUntil: "networkidle" });
       await applyTheme(page, theme);
       await page.locator('[data-testid="jd-battleground-card"]').waitFor({ state: "visible", timeout: 10_000 });
@@ -689,6 +723,7 @@ async function main() {
         await page.locator('[data-testid="voice-call-pod"]').waitFor({ state: "visible", timeout: 8_000 });
         console.log("PASS 1440x900 study: clicking Start Voice Mock opens VoiceCallPod");
       }
+      assert.deepEqual(errors, [], `1440x900-study-${theme} unexpected browser errors: ${errors.join("; ")}`);
       await ctx.close();
     }
 
@@ -697,8 +732,10 @@ async function main() {
       { width: 1280, height: 720 },
       { width: 820, height: 768 },
     ]) {
-      const ctx = await browser.newContext({ viewport: vp });
+      const ctx = await browser.newContext({ viewport: vp, locale: "zh-CN" });
       const page = await ctx.newPage();
+      const errors = [];
+      attachErrorGuard(page, errors);
       await page.goto(`${baseUrl}/chat/10?study_note=32&tab=read`, { waitUntil: "networkidle" });
       await applyTheme(page, "dark");
       await page.locator('[data-testid="jd-battleground-card"]').waitFor({ state: "visible", timeout: 10_000 });
@@ -712,13 +749,16 @@ async function main() {
       if (SAVE_SCREENSHOTS_DIR) {
         await page.screenshot({ path: path.join(SAVE_SCREENSHOTS_DIR, `study-${vp.width}x${vp.height}-dark.png`) });
       }
+      assert.deepEqual(errors, [], `${vp.width}x${vp.height}-study-dark unexpected errors: ${errors.join("; ")}`);
       await ctx.close();
     }
 
     // 3. Full-width TwinProfile /twin (Projects tab, 1440x900): >760px container keeps 3 crisp columns with 0 overflow!
     for (const theme of ["dark", "light"]) {
-      const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+      const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: "zh-CN" });
       const page = await ctx.newPage();
+      const errors = [];
+      attachErrorGuard(page, errors);
       await page.goto(`${baseUrl}/twin`, { waitUntil: "networkidle" });
       await applyTheme(page, theme);
       await page.locator('[data-testid="twin-tab-projects"]').click();
@@ -731,6 +771,7 @@ async function main() {
       if (SAVE_SCREENSHOTS_DIR) {
         await page.screenshot({ path: path.join(SAVE_SCREENSHOTS_DIR, `twin-projects-1440x900-${theme}.png`) });
       }
+      assert.deepEqual(errors, [], `1440x900-twin-projects-${theme} unexpected errors: ${errors.join("; ")}`);
       await ctx.close();
     }
 
@@ -739,8 +780,15 @@ async function main() {
       { width: 360, height: 680, name: "360x680-android" },
       { width: 390, height: 700, name: "390x700-iphone" },
     ]) {
-      const ctx = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, hasTouch: true, isMobile: true });
+      const ctx = await browser.newContext({
+        viewport: { width: vp.width, height: vp.height },
+        hasTouch: true,
+        isMobile: true,
+        locale: "zh-CN",
+      });
       const page = await ctx.newPage();
+      const errors = [];
+      attachErrorGuard(page, errors);
       await page.goto(`${baseUrl}/chat/10?study_note=32&tab=read`, { waitUntil: "networkidle" });
       await applyTheme(page, "dark");
       const readerTab = page.locator('[data-testid="mobile-study-tab-reader"]');
@@ -759,6 +807,17 @@ async function main() {
       if (SAVE_SCREENSHOTS_DIR) {
         await page.screenshot({ path: path.join(SAVE_SCREENSHOTS_DIR, `study-${vp.name}-dark.png`) });
       }
+
+      // Also verify mobile /twin Projects tab (1-col battleground + 0px hairline list padding + 0 overflow)
+      await page.goto(`${baseUrl}/twin`, { waitUntil: "networkidle" });
+      await applyTheme(page, "dark");
+      await page.locator('[data-testid="twin-tab-projects"]').click();
+      await page.locator('[data-testid="jd-battleground-card"]').waitFor({ state: "visible", timeout: 10_000 });
+      await page.locator('[data-testid="jd-battleground-card"]').scrollIntoViewIfNeeded();
+      await page.waitForTimeout(150);
+      const mt = await assertBattlegroundGeometry(page, `${vp.name}-twin-projects-dark`, 1);
+      console.log(`PASS ${vp.name} twin projects (dark):`, JSON.stringify(mt));
+      assert.deepEqual(errors, [], `${vp.name} unexpected errors: ${errors.join("; ")}`);
       await ctx.close();
     }
 
