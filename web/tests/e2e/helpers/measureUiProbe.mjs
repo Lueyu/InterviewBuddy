@@ -99,6 +99,28 @@ export async function measureUiInPage(
             }`;
           }
         }
+        const gridCols =
+          css.display.includes("grid") && css.gridTemplateColumns !== "none"
+            ? css.gridTemplateColumns.trim().split(/\s+/).length
+            : null;
+        const borders = [
+          css.borderTopWidth,
+          css.borderRightWidth,
+          css.borderBottomWidth,
+          css.borderLeftWidth,
+        ].map((v) => round(parseFloat(v) || 0));
+        const style = { display: css.display, borders };
+        if (gridCols) style.gridCols = gridCols;
+        if (css.display.includes("flex")) style.flexDir = css.flexDirection;
+        if (borders.some((n) => n > 0)) {
+          style.borderColors = [
+            css.borderTopColor,
+            css.borderRightColor,
+            css.borderBottomColor,
+            css.borderLeftColor,
+          ];
+        }
+        if (css.boxShadow && css.boxShadow !== "none") style.boxShadow = css.boxShadow;
         return {
           state,
           box: {
@@ -111,6 +133,7 @@ export async function measureUiInPage(
           visibleBox: { w: round(w), h: round(h) },
           font: css.fontSize,
           line: css.lineHeight,
+          style,
           disabled: el.matches(":disabled") || !!el.closest('[inert],[aria-disabled="true"]'),
           fragments: el.getClientRects().length,
           hits,
@@ -156,13 +179,21 @@ export async function measureUiInPage(
 
       if (rowsSelector) {
         const counts = { matched: 0, hidden: 0, outside: 0, partial: 0, inside: 0, insideFiveHits: 0 };
+        let firstTop = Infinity;
         for (const row of document.querySelectorAll(rowsSelector)) {
           const data = sample(row, false);
           counts.matched += 1;
           counts[data.state] = (counts[data.state] || 0) + 1;
+          if (data.box && data.box.y < firstTop) firstTop = data.box.y;
           if (data.state === "inside" && Object.values(data.hits || {}).every((v) => v === "own")) {
             counts.insideFiveHits += 1;
           }
+        }
+        if (Number.isFinite(firstTop)) {
+          counts.firstTop = firstTop;
+          counts.aboveFoldPct = round(
+            (Math.max(0, Math.min(height, view.bottom - firstTop)) / (height || 1)) * 100,
+          );
         }
         report.rows = counts;
       }

@@ -275,7 +275,7 @@ export default function KnowledgeBaseWorkspace() {
           </p>
           <p className="cp-kb-dropzone-sub">自动保留章节标题、跨页数据表格与幻灯片演讲者备注</p>
           <p className="cp-kb-dropzone-mobile-sub">
-            {canRepoScan ? 'PDF · DOCX · MD · 图片 · 50 MB 内' : 'PDF · PPTX · DOCX · XLSX · 50 MB 内'}
+            {canRepoScan ? 'PDF · DOCX · MD · 图片（≤50 MB）' : 'PDF · PPTX · DOCX · XLSX（≤50 MB）'}
           </p>
         </div>
         <span className="cp-kb-dropzone-cta" aria-hidden="true">

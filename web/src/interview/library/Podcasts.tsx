@@ -52,7 +52,13 @@ function formatSpeedLabel(rate: number): string {
   return matched ? matched.label : `${Number(rate.toFixed(2))}x`;
 }
 
-export default function Podcasts() {
+export default function Podcasts({
+  synthesizerOpen,
+  onToggleSynthesizer,
+}: {
+  synthesizerOpen?: boolean;
+  onToggleSynthesizer?: () => void;
+} = {}) {
   const isMobile = useIsMobile();
   const [params, setParams] = useSearchParams();
   const [view, setView] = useState<View>({ kind: "library" });
@@ -274,6 +280,8 @@ export default function Podcasts() {
           onOpenPlayer={() => setShowPlayer(true)}
           onAdd={(episodeId) => go({ kind: "new", episodeId })}
           onDelete={(id) => setRemove({ kind: "episode", id })}
+          synthesizerOpen={synthesizerOpen}
+          onToggleSynthesizer={onToggleSynthesizer}
         />
       )}
       {screen.kind === "import" && (
