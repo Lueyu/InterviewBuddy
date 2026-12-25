@@ -81,8 +81,14 @@ function tierStatusExplanation(
 
 export default function CommuteSourceSynthesizer({
   defaultOpen = false,
+  expanded: controlledExpanded,
+  onExpandedChange,
+  hideCollapsedOnMobile = false,
 }: {
   defaultOpen?: boolean;
+  expanded?: boolean;
+  onExpandedChange?: (open: boolean) => void;
+  hideCollapsedOnMobile?: boolean;
 }) {
   const english = useLocale() === "en";
   const text = (zh: string, en: string) => (english ? en : zh);
@@ -91,7 +97,13 @@ export default function CommuteSourceSynthesizer({
   const summary = summaryQuery.data;
   const summaryLoading = summaryQuery.isPending && !summary;
 
-  const [expanded, setExpanded] = useState(defaultOpen);
+  const [internalExpanded, setInternalExpanded] = useState(defaultOpen);
+  const expanded = controlledExpanded ?? internalExpanded;
+  const setExpanded = (next: boolean | ((prev: boolean) => boolean)) => {
+    const resolved = typeof next === "function" ? next(expanded) : next;
+    if (controlledExpanded === undefined) setInternalExpanded(resolved);
+    onExpandedChange?.(resolved);
+  };
   const [sourceQuery, setSourceQuery] = useState("");
   const [selectedSourceId, setSelectedSourceId] = useState<string | null>(null);
   const [commuteTopicInput, setCommuteTopicInput] = useState("");
@@ -109,8 +121,9 @@ export default function CommuteSourceSynthesizer({
   const userSelectedSourceRef = useRef(false);
 
   useEffect(() => {
-    if (defaultOpen) setExpanded(true);
-  }, [defaultOpen]);
+    if (!defaultOpen || controlledExpanded !== undefined) return;
+    setInternalExpanded(true);
+  }, [controlledExpanded, defaultOpen]);
 
   const summarySources = summary?.sources;
   const sourceItems = useMemo<TraceableSourceItem[]>(() => {
@@ -299,7 +312,7 @@ export default function CommuteSourceSynthesizer({
 
   return (
     <section
-      className={`ial-panel cp-commute-synth-panel${expanded ? " is-expanded" : ""}`}
+      className={`ial-panel cp-commute-synth-panel${expanded ? " is-expanded" : ""}${hideCollapsedOnMobile ? " is-mobile-delegated" : ""}`}
       aria-label={text("挑选资料合成通勤播客", "Synthesize commute podcast from sources")}
       data-testid="commute-source-synthesizer"
     >

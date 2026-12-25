@@ -949,6 +949,10 @@ function PodcastsWorkspace() {
   const english = useLocale() === "en";
   const [params] = useSearchParams();
   const autoOpenCompose = params.get("compose") === "1";
+  const [synthOpen, setSynthOpen] = useState(autoOpenCompose);
+  useEffect(() => {
+    if (autoOpenCompose) setSynthOpen(true);
+  }, [autoOpenCompose]);
   return (
     <div data-testid="podcasts-pillar-workspace">
       <div className="cp-subhub-head">
@@ -956,8 +960,16 @@ function PodcastsWorkspace() {
           <h1>{english ? "Podcasts" : "播客"}</h1>
         </div>
       </div>
-      <CommuteSourceSynthesizer defaultOpen={autoOpenCompose} />
-      <Podcasts />
+      <CommuteSourceSynthesizer
+        defaultOpen={autoOpenCompose}
+        expanded={synthOpen}
+        onExpandedChange={setSynthOpen}
+        hideCollapsedOnMobile
+      />
+      <Podcasts
+        synthesizerOpen={synthOpen}
+        onToggleSynthesizer={() => setSynthOpen((open) => !open)}
+      />
     </div>
   );
 }

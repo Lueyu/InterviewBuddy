@@ -346,6 +346,8 @@ test("M1 static CSS & layout invariants: study split flex, dark contrast tokens,
     onboarding,
     auth,
     bento,
+    libraryCss,
+    podcastsCss,
     knowledge,
     composerPopovers,
     publicCss,
@@ -363,6 +365,8 @@ test("M1 static CSS & layout invariants: study split flex, dark contrast tokens,
     readFile(SRC("interview/onboarding/onboarding.css"), "utf8"),
     readFile(SRC("interview/auth/auth.css"), "utf8"),
     readFile(SRC("interview/library/library-v3-bento.css"), "utf8"),
+    readFile(SRC("interview/library/library.css"), "utf8"),
+    readFile(SRC("podcasts/podcasts.css"), "utf8"),
     readFile(SRC("interview/library/knowledge.css"), "utf8"),
     readFile(SRC("interview/chat/composerPopovers.css"), "utf8"),
     readFile(SRC("public/public.css"), "utf8"),
@@ -392,6 +396,13 @@ test("M1 static CSS & layout invariants: study split flex, dark contrast tokens,
   assert.match(mobileNative, /\.ib-v5-ask-stack\s*\{[\s\S]{0,160}--ia-mobile-nav-height/);
 
   assert.match(mobileControls, /\.ial-button\.ial-primary:not\(\.cp-pod-play-main\)/);
+  assert.doesNotMatch(mobileControls, /\.cp-bento-btn-ghost/, "mobile-controls.css must not paint inset border on ghost bento link");
+  assert.doesNotMatch(bento, /@media\s*\(max-width:\s*360px\)/, "library-v3-bento.css must reserve ultra-narrow fallback for <=340px, never <=360px");
+  assert.doesNotMatch(composerPopovers, /@media\s*\(max-width:\s*360px\)/, "composerPopovers.css must reserve ultra-narrow fallback for <=340px, never <=360px");
+  assert.doesNotMatch(bento, /border-block:\s*\d+px\s+solid\s+transparent/, "transparent touch border must zero border-inline via border: 0 solid transparent + border-block-width");
+  assert.doesNotMatch(libraryCss, /border-block:\s*\d+px\s+solid\s+transparent/, "library.css transparent touch border must zero border-inline");
+  assert.doesNotMatch(podcastsCss, /border-block:\s*\d+px\s+solid\s+transparent/, "podcasts.css transparent touch border must zero border-inline");
+  assert.match(libraryCss, /\.cp-notes-kind-pill:hover\s*\{[\s\S]{0,120}border-color:\s*transparent/, "mobile hover on .cp-notes-kind-pill must preserve transparent touch border");
   assert.match(studyPane, /@media\s*\(max-width:\s*768px\),\s*\(pointer:\s*coarse\)\s*and\s*\(max-width:\s*1120px\)\s*and\s*\(max-height:\s*500px\)/);
   assert.match(studyPane, /\.cp-study-antipeek-veil[\s\S]{0,220}overflow-y:\s*auto/);
   assert.match(studyPane, /\.cp-study-notes-editor[\s\S]{0,60}font-size:\s*16px/);

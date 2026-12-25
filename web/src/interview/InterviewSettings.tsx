@@ -584,7 +584,12 @@ export default function InterviewSettings() {
         </p>
         <div className="ib-v5-pill-strip">
           <span className="ib-v5-prov-badge is-rubric" data-testid="settings-career-binding-pill">
-            {label(`当前方向：${boundTrackName}`, `Track: ${boundTrackName}`)}
+            {isMobile
+              ? label(
+                  `方向：${boundTrackName.replace(/^互联网技术\s*\/\s*/, "")}`,
+                  `Track: ${boundTrackName}`,
+                )
+              : label(`当前方向：${boundTrackName}`, `Track: ${boundTrackName}`)}
           </span>
           <Link
             to={oppositeTrackRegisterPath(caps.packId)}
@@ -598,9 +603,11 @@ export default function InterviewSettings() {
               {label("能力包与设备 →", "Packs & devices →")}
             </Link>
           )}
-          <Link to="/twin" className="ib-v5-tab-pill" data-testid="settings-twin-link">
-            {label("备战档案与 JD →", "Profile & job fit →")}
-          </Link>
+          {!isMobile && (
+            <Link to="/twin" className="ib-v5-tab-pill" data-testid="settings-twin-link">
+              {label("备战档案与 JD →", "Profile & job fit →")}
+            </Link>
+          )}
         </div>
       </header>
 

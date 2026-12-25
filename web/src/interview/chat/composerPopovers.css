@@ -809,7 +809,7 @@
   }
 }
 
-@media (max-width: 360px) {
+@media (max-width: 340px) {
   .interview-app .cp-pop-upload-pair {
     grid-template-columns: 1fr;
   }
