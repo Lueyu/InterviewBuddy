@@ -19,6 +19,9 @@ test("useChatTurnEngine preserves sticky resume role on implicit follow-up turns
     "utf8",
   );
   assert.match(src, /const explicitSlashRole = \/\^\\\/\[a-z\]\+\(\?:\\s\+\|\$\)\/i\.test\(effectiveRaw\.trim\(\)\)/);
+  assert.match(src, /!roleClearedRef\.current/);
+  assert.match(src, /!activeReportId/);
+  assert.match(src, /!outgoingStudyContext\?\.action/);
   assert.match(src, /lastCompleted\?\.agent_role === "resume"/);
   assert.match(src, /await sendMessage\(parsed\.content, stickyRole,/);
 });

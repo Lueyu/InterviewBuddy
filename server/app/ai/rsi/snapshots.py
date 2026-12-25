@@ -384,16 +384,13 @@ def build_study_chat_snapshot(
         ],
         max_bytes=2000,
     )
+    total_tool_elapsed_ms = sum(max(0, int(round(float(s.get("elapsed_ms") or 0)))) for s in steps)
+    truncated_tool_count = sum(1 for s in steps if bool(s.get("truncated")))
     tool_outputs: list[dict[str, Any]] = []
-    total_tool_elapsed_ms = 0
-    truncated_tool_count = 0
     for s in steps[:6]:
         err_code = str(s.get("error_code") or "").strip()
         elapsed_ms = int(round(float(s.get("elapsed_ms") or 0)))
         was_truncated = bool(s.get("truncated"))
-        total_tool_elapsed_ms += max(0, elapsed_ms)
-        if was_truncated:
-            truncated_tool_count += 1
         item: dict[str, Any] = {
             "tool": s.get("tool"),
             "tool_target": s.get("tool_target") or s.get("tool"),
@@ -430,7 +427,7 @@ def build_study_chat_snapshot(
         {
             "note_id": sc_raw.get("note_id"),
             "note_title": _clean_text(sc_raw.get("note_title"), limit=120),
-            "active_section_id": sc_raw.get("active_section_id"),
+            "active_section_id": _clean_text(sc_raw.get("active_section_id"), limit=80),
             "selected_excerpt": _clean_text(sc_raw.get("selected_excerpt"), limit=260),
         }
         if sc_raw

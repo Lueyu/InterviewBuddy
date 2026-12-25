@@ -157,6 +157,8 @@ async def match_project_by_repo_name(
     if target.endswith(".git"):
         target = target[:-4]
     target_leaf = target.rsplit("/", 1)[-1]
+    if not target_leaf:
+        return NlProjectResolution()
     rows = (
         await session.scalars(
             select(Project)

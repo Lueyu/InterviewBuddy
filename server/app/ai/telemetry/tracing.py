@@ -248,7 +248,7 @@ async def finish_trace(
     finished_at: datetime | None = None,
 ) -> Trace:
     ended_dt = finished_at or datetime.now(timezone.utc)
-    started = trace.started_at
+    started = trace.__dict__.get("started_at")
     if started is not None:
         if started.tzinfo is None and ended_dt.tzinfo is not None:
             started = started.replace(tzinfo=timezone.utc)

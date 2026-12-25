@@ -59,10 +59,9 @@ def _wave_scope(
     return ctx.project_id, (repo or "").strip()
 
 
-def _is_parallel_safe_workflow_call(tc: Any) -> bool:
-    """Return True when a `run_workflow` call targets a pure read-only T0 op with no undo/secret side effects."""
+def _parse_workflow_call(tc: Any) -> tuple[str, str] | None:
     if getattr(tc, "name", "") != "run_workflow":
-        return False
+        return None
     raw_args = getattr(tc, "arguments", None)
     if isinstance(raw_args, Mapping):
         parsed = raw_args
@@ -70,20 +69,38 @@ def _is_parallel_safe_workflow_call(tc: Any) -> bool:
         try:
             parsed = json.loads(raw_args)
         except (ValueError, RecursionError):
-            return False
+            return None
     else:
-        return False
+        return None
     if not isinstance(parsed, Mapping):
-        return False
+        return None
     wf_name = str(parsed.get("workflow") or "").strip()
     action_name = str(parsed.get("action") or "").strip()
     if not wf_name or not action_name:
+        return None
+    return wf_name, action_name
+
+
+def _is_parallel_safe_workflow_call(tc: Any) -> bool:
+    """Return True when a `run_workflow` call targets a pure read-only T0 op with no undo/secret side effects."""
+    parsed = _parse_workflow_call(tc)
+    if parsed is None:
         return False
+    wf_name, action_name = parsed
     from app.ai.harness.tools.generic.errors import resolve_harness_registry
 
-    wf = resolve_harness_registry().workflows.get(wf_name)
+    try:
+        wf = resolve_harness_registry().workflows.get(wf_name)
+    except RuntimeError:
+        return False
     op = wf.actions.get(action_name) if wf is not None else None
-    return bool(op is not None and op.risk == "T0" and op.undo is None and not op.secret)
+    return bool(op is not None and op.readonly and op.risk == "T0" and op.undo is None and not op.secret)
+
+
+def _is_subagent_fanout_call(tc: Any) -> bool:
+    if getattr(tc, "name", "") == "deep_dive_project_source":
+        return True
+    return _parse_workflow_call(tc) == ("project_deep_dive", "start")
 
 
 def can_parallelize_round(
@@ -291,7 +308,7 @@ async def execute_parallel_readonly_round(
         seen_tool_signatures.discard(tc_sig)
 
     with tb_cm, sf_cm:
-        subagent_fanout = sum(1 for _, tc, _ in wave1 if tc.name == "deep_dive_project_source")
+        subagent_fanout = sum(1 for _, tc, _ in wave1 if _is_subagent_fanout_call(tc))
         prev_fanout = active_tb.pending_fanout_count
         if subagent_fanout > 1:
             active_tb.pending_fanout_count = subagent_fanout

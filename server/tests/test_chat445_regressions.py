@@ -90,6 +90,32 @@ def test_can_parallelize_round_allows_readonly_t0_workflow_ops_only():
     )
     assert can_parallelize_round([q1, deep], registry) is False
 
+    # T0 workflow op that writes DB (readonly=False, e.g. edge_code.scan_status) MUST stay serial
+    scan_status = SimpleNamespace(
+        id="c4",
+        name="run_workflow",
+        arguments='{"workflow":"edge_code","action":"scan_status","params":{"repo":"agent-interview"}}',
+    )
+    assert can_parallelize_round([q1, scan_status], registry) is False
+
+    # Unbootstrapped harness registry must fail closed (False) rather than raising RuntimeError
+    with patch(
+        "app.ai.harness.tools.generic.errors.resolve_harness_registry",
+        side_effect=RuntimeError("unbootstrapped"),
+    ):
+        assert can_parallelize_round([q1, q2], registry) is False
+
+    # project_deep_dive.start is counted as subagent fanout alongside deep_dive_project_source
+    from app.ai.harness.loop.react_batch import _is_subagent_fanout_call
+
+    dd_wf = SimpleNamespace(
+        id="c5",
+        name="run_workflow",
+        arguments='{"workflow":"project_deep_dive","action":"start","params":{"question":"x"}}',
+    )
+    assert _is_subagent_fanout_call(dd_wf) is True
+    assert _is_subagent_fanout_call(q1) is False
+
 
 def test_evidence_sync_strips_project_gap_and_clears_stale_gap_reason():
     existing = [
@@ -129,6 +155,18 @@ def test_evidence_sync_strips_project_gap_and_clears_stale_gap_reason():
     assert "project_synthesis" in trace["reason_codes"]
     assert trace["conditional_workflow"]["transition"] == "SYNTHESIZE_STAR_DEFENSE"
     assert trace["conditional_workflow"]["signals"]["project_bound"] is True
+
+    # Unknown reason_codes must not raise KeyError; explicit non-auto mode preserves custom reason
+    custom_trace = {
+        "mode": "deep_dive",
+        "reason_codes": ["project_evidence_gap", "custom_unmapped_code"],
+        "reason": "保留自定义说明",
+    }
+    update_evidence_telemetry(custom_trace, merged)
+    assert custom_trace["reason"] == "保留自定义说明"
+    auto_unknown = {"mode": "auto", "reason_codes": ["project_evidence_gap", "custom_unmapped_code"], "reason": "旧理由"}
+    update_evidence_telemetry(auto_unknown, merged)
+    assert "代码证据不足" not in auto_unknown["reason"]
 
 
 @pytest.mark.asyncio
@@ -171,6 +209,10 @@ async def test_match_project_by_repo_name_and_study_session_isolation(db_session
     res = await match_project_by_repo_name(db_session, workspace.id, "agent-interview")
     assert res.project_id == p1.id
     assert res.project_name == "agent-interview"
+
+    # Degenerate repo names that collapse to empty after stripping `.git` must never match
+    empty_res = await match_project_by_repo_name(db_session, workspace.id, ".git")
+    assert empty_res.project_id is None
 
     # Multi-lesson isolation: a session already bound to note_a must NOT steal last_study_session_id of note_b
     sess = StudySession(workspace_id=workspace.id, title="旧标题", status="active", active_mode="free", context={})
@@ -240,6 +282,13 @@ async def test_trace_timestamps_reflect_true_start_and_never_invert(db_session, 
     await finish_trace(db_session, tr, "SUCCESS", duration_ms=120_000, finished_at=t_start - timedelta(seconds=5))
     assert tr.finished_at >= tr.started_at
 
+    # Expired ORM Trace object must NOT trigger lazy-load MissingGreenlet when duration_ms is passed
+    tr2 = await start_trace(db_session, workspace.id, "study_chat", "expired_test")
+    await db_session.flush()
+    db_session.expire(tr2)
+    await finish_trace(db_session, tr2, "FAILED", duration_ms=42)
+    assert tr2.status == "FAILED"
+
     # Full persist_chat_otel_trace: root span ended_at <= now + 2s and started_at ~= now - total_ms
     from sqlalchemy import select
     from contextlib import asynccontextmanager
@@ -305,14 +354,19 @@ def test_online_judge_snapshot_surfaces_tool_elapsed_and_truncation():
                 "steps": [
                     {"tool": "run_workflow", "tool_target": "run_workflow:edge_code.query_evidence", "status": "ok", "round": 1, "elapsed_ms": 41531, "truncated": True},
                     {"tool": "run_workflow", "tool_target": "run_workflow:edge_code.query_evidence", "status": "ok", "round": 1, "elapsed_ms": 47031, "truncated": True},
+                    *[
+                        {"tool": "get_resource", "status": "ok", "round": 2, "elapsed_ms": 100, "truncated": False}
+                        for _ in range(10)
+                    ],
                 ],
             },
         },
         content="reply",
         message_id=2834,
     )
-    assert snap["react"]["total_tool_elapsed_ms"] == 88562
+    assert snap["react"]["total_tool_elapsed_ms"] == 89562
     assert snap["react"]["truncated_tool_count"] == 2
+    assert len(snap["tool_outputs"]) == 6
     assert snap["tool_outputs"][0]["elapsed_ms"] == 41531
     assert snap["tool_outputs"][0]["truncated"] is True
     assert snap["study_context"]["note_id"] == 7

@@ -113,19 +113,19 @@ _REDACT_ASSIGN_HINT_RE = re.compile(
     r"(?i)(?:api[_-]?key|access[_-]?key|client[_-]?secret|secret[_-]?key|password|passwd|token|authorization)"
 )
 _REDACT_ASSIGN_RE = re.compile(
-    r"""(?im)((?:["'][\w-]*|(?<![\w-])[\w-]*)(?:api[_-]?key|access[_-]?key|client[_-]?secret|secret[_-]?key|password|passwd|token|authorization)[\w-]*["']?[ \t]*(?::[^=\n]{0,30})?[ \t]*=\s*)([^\n]+)"""
+    r"""(?im)((?:["'][\w-]{0,64}|(?<![\w-])[\w-]{0,64})(?:api[_-]?key|access[_-]?key|client[_-]?secret|secret[_-]?key|password|passwd|token|authorization)[\w-]{0,64}["']?[ \t]*(?::[^=\n]{0,30})?[ \t]*=\s*)([^\n]+)"""
 )
 _REDACT_YAML_MULTILINE_COLON_RE = re.compile(
-    r"""(?im)(^[ \t]*["']?[\w-]*(?:api[_-]?key|access[_-]?key|client[_-]?secret|secret[_-]?key|password|passwd|token|authorization)[\w-]*["']?[ \t]*:[ \t]*\n[ \t]+)([^\n]+)"""
+    r"""(?im)(^[ \t]*["']?[\w-]{0,64}(?:api[_-]?key|access[_-]?key|client[_-]?secret|secret[_-]?key|password|passwd|token|authorization)[\w-]{0,64}["']?[ \t]*:[ \t]*\n[ \t]+)([^\n]+)"""
 )
 _REDACT_INLINE_COLON_RE = re.compile(
-    r"""(?im)((?:["'][\w-]*|(?<![\w.-])[\w-]*)(?:api[_-]?key|access[_-]?key|client[_-]?secret|secret[_-]?key|password|passwd|token|authorization)[\w-]*["']?[ \t]*:[ \t]*)((?:"[^"\n]*"|'[^'\n]*'|[^\s\n,}\];][^,\n}\];]*))"""
+    r"""(?im)((?:["'][\w-]{0,64}|(?<![\w.-])[\w-]{0,64})(?:api[_-]?key|access[_-]?key|client[_-]?secret|secret[_-]?key|password|passwd|token|authorization)[\w-]{0,64}["']?[ \t]*:[ \t]*)([^\s\n][^\n]*)"""
 )
 _NON_SECRET_TOKEN_KEY_RE = re.compile(
-    r"""(?i)^["'\s]*(?:[\w-]*_)?(?:tokens(?:_[\w-]*)?|token_(?:budget|count|counts|limit|limits|cap|caps|delta|deltas|fuse|rate|only|bucket|buckets|window|usage|cost|price|pricing|per|length|len|size|estimator|counter|threshold|ratio|reserve|headroom|allowance|margin)|(?:max|min|total|prompt|input|output|completion|cached|cache|budget|used|remaining|raw|base|round|turn|subagent|outer|fencing|estimated|target|effective|context|window|chunk|per_call|daily|monthly)_tokens?(?:_[\w-]*)?|tokenizer(?:_[\w-]*)?)["'\s]*$"""
+    r"""(?i)^["'\s]*(?:(?:default_outer_|outer_|subagent_|per_call_|daily_|monthly_|round_|turn_|base_|raw_|max_|min_|total_|prompt_|input_|output_|completion_|cached_|cache_|budget_|used_|remaining_|estimated_|target_|effective_|context_|window_|chunk_)+tokens(?:_(?:used|limit|cap|budget|count|delta|fuse|rate|ratio|reserve|headroom|allowance|margin|per_turn|per_call|saved|savings|created|creation))?|tokens_(?:used|limit|cap|budget|count|delta|fuse|rate|ratio|reserve|headroom|allowance|margin|per_turn|per_call|saved|savings)|(?:[a-z0-9_-]{1,32}_)?token_(?:budget|count|counts|limit|limits|cap|caps|delta|deltas|fuse|rate|only|bucket|buckets|window|usage|cost|price|pricing|per|length|len|size|estimator|counter|threshold|ratio|reserve|headroom|allowance|margin)|fencing_token|tokenizer(?:_[a-z0-9_-]{1,32})?)["'\s]*$"""
 )
 _HARD_SECRET_KEY_RE = re.compile(
-    r"(?i)(?:api[_-]?key|access[_-]?key|client[_-]?secret|secret[_-]?key|password|passwd|authorization|secret|private[_-]?key)"
+    r"(?i)(?:api[_-]?key|access[_-]?key|client[_-]?secret|secret[_-]?key|private[_-]?key|password|passwd|authorization|secret|auth|access|refresh|bearer|session|github|gitlab|gitee|pat|oauth|jwt|csrf|xsrf|api|login|signing|webhook|verify|reset|invite|cookie|cred|key|pass)"
 )
 _TYPE_ANNOTATION_VAL_RE = re.compile(
     r"""^(?:int|str|float|bool|bytes|Any|None|Optional|Union|Sequence|Mapping|Literal|Callable|list|dict|tuple|set|number|string|boolean|unknown|never|object|void)\b""",
@@ -139,8 +139,16 @@ def _is_non_secret_token_identifier(raw_key: str) -> bool:
 
 
 def _redact_assign(match: re.Match[str]) -> str:
-    prefix = match.group(1)
+    prefix, rhs = match.group(1), match.group(2)
     lhs = prefix.split("=", 1)[0].split(":", 1)[0].strip()
+    if _is_non_secret_token_identifier(lhs):
+        return prefix + _REDACT_ASSIGN_RE.sub(_redact_assign, rhs)
+    return prefix + '"[REDACTED]"'
+
+
+def _redact_yaml_multiline(match: re.Match[str]) -> str:
+    prefix = match.group(1)
+    lhs = prefix.split(":", 1)[0].strip()
     return match.group(0) if _is_non_secret_token_identifier(lhs) else prefix + '"[REDACTED]"'
 
 
@@ -148,10 +156,12 @@ def _redact_inline_colon(match: re.Match[str]) -> str:
     prefix, val = match.group(1), match.group(2)
     key_part = prefix.split(":", 1)[0].strip()
     is_quoted = len(key_part) >= 2 and key_part[0] in ("'", '"') and key_part[-1] == key_part[0]
-    if val.strip() == '"[REDACTED]"' or _is_non_secret_token_identifier(key_part):
+    if val.strip() == '"[REDACTED]"':
         return match.group(0)
-    if not is_quoted and (_TYPE_ANNOTATION_VAL_RE.match(val) or _FUNC_SIG_TAIL_RE.search(val)):
-        return match.group(0)
+    if _is_non_secret_token_identifier(key_part) or (
+        not is_quoted and (_TYPE_ANNOTATION_VAL_RE.match(val) or _FUNC_SIG_TAIL_RE.search(val))
+    ):
+        return prefix + _REDACT_INLINE_COLON_RE.sub(_redact_inline_colon, val)
     return prefix + '"[REDACTED]"'
 
 
@@ -174,7 +184,7 @@ def redact_source(text: str) -> str:
         text = _REDACT_URL_CRED_RE.sub(r"\1[REDACTED]@", text)
     if _REDACT_ASSIGN_HINT_RE.search(text):
         text = _REDACT_ASSIGN_RE.sub(_redact_assign, text)
-        text = _REDACT_YAML_MULTILINE_COLON_RE.sub(_redact_assign, text)
+        text = _REDACT_YAML_MULTILINE_COLON_RE.sub(_redact_yaml_multiline, text)
         text = _REDACT_INLINE_COLON_RE.sub(_redact_inline_colon, text)
     return text
 

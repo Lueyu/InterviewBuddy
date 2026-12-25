@@ -1,4 +1,4 @@
-import type { Dispatch, MutableRefObject, SetStateAction } from "react";
+import { useEffect, useRef, type Dispatch, type MutableRefObject, type SetStateAction } from "react";
 import type { NavigateFunction } from "react-router-dom";
 import { api, normalizeError, workspaceStorageKey, type BackgroundTaskItem } from "../../api/client";
 import type { CurriculumNoteDetail } from "../../api/curriculum";
@@ -214,6 +214,24 @@ export function useChatTurnEngine(opts: UseChatTurnEngineOptions) {
 
   const urlProjectId = positiveId(params.get("project_id"));
   const urlImportId = positiveId(params.get("import_id"));
+
+  const prevSessionIdRef = useRef<number | undefined>(sessionId);
+  const prevSelectedRoleRef = useRef<Role | null>(selectedRole);
+  const roleClearedRef = useRef(false);
+  useEffect(() => {
+    if (prevSessionIdRef.current !== sessionId) {
+      prevSessionIdRef.current = sessionId;
+      roleClearedRef.current = false;
+      prevSelectedRoleRef.current = selectedRole;
+      return;
+    }
+    if (selectedRole !== null) {
+      roleClearedRef.current = false;
+    } else if (prevSelectedRoleRef.current !== null) {
+      roleClearedRef.current = true;
+    }
+    prevSelectedRoleRef.current = selectedRole;
+  }, [sessionId, selectedRole]);
 
   function requestModelId(choice?: string, previous?: string | null) {
     if (choice) return choice;
@@ -878,6 +896,9 @@ export function useChatTurnEngine(opts: UseChatTurnEngineOptions) {
     const explicitSlashRole = /^\/[a-z]+(?:\s+|$)/i.test(effectiveRaw.trim());
     const stickyRole =
       !selectedRole &&
+      !roleClearedRef.current &&
+      !activeReportId &&
+      !outgoingStudyContext?.action &&
       !explicitSlashRole &&
       !isExplicitCoachReset &&
       !parsed.intent &&

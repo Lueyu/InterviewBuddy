@@ -258,7 +258,7 @@ class OpenAICompatibleEmbeddingProvider:
             return cached
         res = self.embed_documents_sync([q])
         vec = res[0] if res else [0.0] * self.dim
-        if res:
+        if res and res[0]:
             self._put_cached_query_vec(q, vec)
         return vec
 
@@ -292,7 +292,7 @@ class OpenAICompatibleEmbeddingProvider:
         async with model_client(url, timeout=self.query_timeout) as client:
             res = await self._post_batch_async(client, [q])
         vec = res[0] if res else [0.0] * self.dim
-        if res:
+        if res and res[0]:
             self._put_cached_query_vec(q, vec)
         return vec
 

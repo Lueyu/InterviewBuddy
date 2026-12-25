@@ -312,14 +312,28 @@ def update_evidence_telemetry(trace: dict[str, Any], sources: Sequence[Mapping[s
         }
         reason_codes = trace.get("reason_codes")
         if isinstance(reason_codes, list) and "project_evidence_gap" in reason_codes:
-            updated_codes = [
+            updated_codes = list(dict.fromkeys(
                 "project_synthesis" if rc == "project_evidence_gap" else rc
                 for rc in reason_codes
-            ]
-            trace["reason_codes"] = list(dict.fromkeys(updated_codes))
-            from app.platform.i18n.core import message as _localized_message
+            ))
+            trace["reason_codes"] = updated_codes
+            if trace.get("mode", "auto") == "auto":
+                from app.platform.i18n.core import message as _localized_message
 
-            trace["reason"] = "；".join(_localized_message(f"route.{rc}") for rc in trace["reason_codes"])
+                parts: list[str] = []
+                for rc in updated_codes:
+                    if not isinstance(rc, str) or not rc:
+                        continue
+                    try:
+                        parts.append(_localized_message(f"route.{rc}"))
+                    except KeyError:
+                        parts.append(rc)
+                if parts:
+                    try:
+                        sep = _localized_message("route.separator")
+                    except KeyError:
+                        sep = "；"
+                    trace["reason"] = sep.join(parts)
     cond = trace.get("conditional_workflow")
     if isinstance(cond, dict) and isinstance(cond.get("signals"), dict):
         code_span_count = sum(
