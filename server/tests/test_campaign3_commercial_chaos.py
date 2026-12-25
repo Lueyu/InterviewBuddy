@@ -593,7 +593,6 @@ def test_chaos_5_prod_config_drift_auditor_catches_drift_without_secret_echo(tmp
         "AUTH_SESSION_SECRET": strong_sess,
         "AUTH_ALLOW_REGISTRATION": "true",
         "DEBUG": "false",
-        "RAG_DISABLE_LOCAL_ONNX": "1",
         "SILICONFLOW_API_KEY": sf_key,
         "RAG_EMBEDDING_MODEL": "Qwen/Qwen3-Embedding-4B",
         "RAG_RERANK_MODEL": "Qwen/Qwen3-Reranker-4B",
@@ -609,7 +608,8 @@ def test_chaos_5_prod_config_drift_auditor_catches_drift_without_secret_echo(tmp
         "DATABASE_URL": "postgresql+asyncpg://postgres:postgres@127.0.0.1:5432/interviewbuddy",
         "AUTH_SESSION_SECRET": "short",
         "DEBUG": "true",
-        "RAG_DISABLE_LOCAL_ONNX": "0",
+        "RAG_EMBEDDING_PROVIDER": "onnx",
+        "RAG_DISABLE_LOCAL_ONNX": "1",
         "SILICONFLOW_API_KEY": sf_key,
         "RAG_EMBEDDING_MODEL": "BAAI/bge-small-zh-v1.5",
         "RAG_RERANK_MODEL": "BAAI/bge-reranker-base",
@@ -624,14 +624,15 @@ def test_chaos_5_prod_config_drift_auditor_catches_drift_without_secret_echo(tmp
         "LEGACY_BGE_EMBEDDING_PINNED",
         "LEGACY_BGE_RERANKER_PINNED",
         "RAG_EMBEDDING_DIM_MISMATCH",
-        "LOCAL_ONNX_NOT_DISABLED_IN_CLOUD",
+        "RETIRED_LOCAL_ONNX_PROVIDER",
         "INVALID_MEMORY_RECALL_MIN_SCORE",
         "WEAK_OR_MISSING_API_TOKEN",
         "WEAK_DATABASE_PASSWORD",
         "DEBUG_ENABLED_IN_CLOUD",
         "WEAK_OR_MISSING_AUTH_SESSION_SECRET",
     } <= codes
-    assert any(w["code"] == "DEPRECATED_ENV_PREFIX" for w in bad_res["warnings"])
+    assert any(w["code"] == "DEPRECATED_ENV_PREFIX" and w["key"] == "CAREERPILOT_ENV_FILE" for w in bad_res["warnings"])
+    assert any(w["code"] == "RETIRED_ENV_VAR" and w["key"] == "RAG_DISABLE_LOCAL_ONNX" for w in bad_res["warnings"])
 
     # CLI execution on dotenv file + strict zero-secret-echo check
     env_file = tmp_path / "prod.env"

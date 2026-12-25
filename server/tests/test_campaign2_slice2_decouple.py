@@ -375,7 +375,6 @@ async def test_pgvector_sql_queries_bind_embedding_model_filter(
 async def test_sqlalchemy_auto_recall_graceful_lexical_fallback_when_no_key(
     db_session, test_workspace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("RAG_DISABLE_LOCAL_ONNX", "1")
     monkeypatch.delenv("SILICONFLOW_API_KEY", raising=False)
     monkeypatch.delenv("RAG_EMBEDDING_API_KEY", raising=False)
     monkeypatch.delenv("RAG_EMBEDDING_BASE_URL", raising=False)

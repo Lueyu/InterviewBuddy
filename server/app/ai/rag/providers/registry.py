@@ -1,29 +1,23 @@
 """RAG Embedding 与 Rerank 提供方进程级单例注册表及测试上下文覆盖器。"""
 from __future__ import annotations
 
+import os
+import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
-import os
-import threading
 from typing import Any
 
-from app.ai.rag.providers.local_onnx import (
-    DEFAULT_LOCAL_EMBED_DIM,
-    DEFAULT_LOCAL_EMBED_MODEL,
-    DEFAULT_LOCAL_RERANK_MODEL,
+from app.ai.rag.providers.base import (
+    DEFAULT_EMBED_DIM,
     EmbeddingProvider,
-    FastEmbedOnnxProvider,
-    FastEmbedOnnxReranker,
     RerankProvider,
-    _assert_local_onnx_allowed,
-    is_local_onnx_disabled,
 )
 from app.ai.rag.providers.remote_http import (
+    _SILICONFLOW_DEFAULT_BASE_URL,
     HttpRerankProvider,
     OpenAICompatibleEmbeddingProvider,
     RemoteRagUnavailableError,
-    _SILICONFLOW_DEFAULT_BASE_URL,
 )
 
 _DEFAULT_EMBEDDER: EmbeddingProvider | None = None
@@ -133,10 +127,11 @@ def get_embedding_provider() -> EmbeddingProvider:
                         kind = "siliconflow" if not base_url or "siliconflow" in base_url.lower() else "http"
                     elif base_url:
                         kind = "http"
-                    elif not is_local_onnx_disabled():
-                        kind = "onnx"
                     else:
-                        _assert_local_onnx_allowed()
+                        raise RemoteRagUnavailableError(
+                            "Remote RAG embedding provider is not configured; "
+                            "set SILICONFLOW_API_KEY / RAG_EMBEDDING_BASE_URL or rely on PostgreSQL BM25 fallback."
+                        )
                 if kind in {"http", "siliconflow"}:
                     resolved_url = base_url or (_SILICONFLOW_DEFAULT_BASE_URL if (kind == "siliconflow" or sf_key) else "")
                     if not resolved_url:
@@ -154,15 +149,14 @@ def get_embedding_provider() -> EmbeddingProvider:
                         base_url=resolved_url,
                         api_key=api_key,
                         model_id=os.environ.get("RAG_EMBEDDING_MODEL", default_model).strip() or default_model,
-                        dim=int(os.environ.get("RAG_EMBEDDING_DIM", "512")),
+                        dim=int(os.environ.get("RAG_EMBEDDING_DIM", str(DEFAULT_EMBED_DIM))),
                         batch_size=int(os.environ.get("RAG_EMBEDDING_BATCH_SIZE", "24")),
                         query_timeout=float(os.environ.get("RAG_EMBEDDING_QUERY_TIMEOUT_SECONDS", "3.5")),
                     )
                 else:
-                    _assert_local_onnx_allowed()
-                    _DEFAULT_EMBEDDER = FastEmbedOnnxProvider(
-                        model_name=os.environ.get("RAG_EMBEDDING_MODEL", DEFAULT_LOCAL_EMBED_MODEL),
-                        dim=DEFAULT_LOCAL_EMBED_DIM,
+                    raise RemoteRagUnavailableError(
+                        f"Unsupported RAG_EMBEDDING_PROVIDER={kind!r}; local ONNX has been retired. "
+                        "Use 'siliconflow' or 'http'."
                     )
     return _DEFAULT_EMBEDDER
 
@@ -194,10 +188,11 @@ def get_rerank_provider() -> RerankProvider:
                         kind = "siliconflow" if not base_url or "siliconflow" in base_url.lower() else "http"
                     elif base_url:
                         kind = "http"
-                    elif not is_local_onnx_disabled():
-                        kind = "onnx"
                     else:
-                        _assert_local_onnx_allowed()
+                        raise RemoteRagUnavailableError(
+                            "Remote RAG rerank provider is not configured; "
+                            "set SILICONFLOW_API_KEY / RAG_RERANK_BASE_URL or rely on BM25/RRF fallback."
+                        )
                 if kind in {"http", "siliconflow"}:
                     resolved_url = base_url or (_SILICONFLOW_DEFAULT_BASE_URL if (kind == "siliconflow" or sf_key) else "")
                     if not resolved_url:
@@ -216,9 +211,9 @@ def get_rerank_provider() -> RerankProvider:
                         wall_budget=float(os.environ.get("RAG_RERANK_WALL_BUDGET_SECONDS", "3.0")),
                     )
                 else:
-                    _assert_local_onnx_allowed()
-                    _DEFAULT_RERANKER = FastEmbedOnnxReranker(
-                        model_name=os.environ.get("RAG_RERANK_MODEL", DEFAULT_LOCAL_RERANK_MODEL),
+                    raise RemoteRagUnavailableError(
+                        f"Unsupported RAG_RERANK_PROVIDER={kind!r}; local ONNX has been retired. "
+                        "Use 'siliconflow' or 'http'."
                     )
     return _DEFAULT_RERANKER
 

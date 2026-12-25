@@ -46,7 +46,6 @@ from app.ai.rag import providers as rag_providers_mod  # noqa: E402
 
 DEFAULT_SECRETS_PATH = Path(r"D:\agent-interview\personal\rsi-secrets.local.env")
 DEFAULT_LIVE_OUTPUT = REPO_ROOT / "docs" / "benchmarks" / "routing-b10-live-20261215.json"
-DEFAULT_FASTEMBED_CACHE = Path(r"C:\Users\97956\AppData\Local\Temp\fastembed_cache")
 
 
 class _LiveRoutingBenchAdapter:
@@ -464,26 +463,16 @@ def _compute_llm_cost_cny(model: str | None, usage: Mapping[str, Any]) -> dict[s
 
 
 @contextmanager
-def _arm_env_guard(
-    *,
-    enable_local_onnx: bool,
-    fastembed_cache: Path | None = None,
-) -> Iterator[None]:
+def _arm_env_guard() -> Iterator[None]:
     keys = (
-        "RAG_DISABLE_LOCAL_ONNX",
         "SILICONFLOW_API_KEY",
         "RAG_EMBEDDING_PROVIDER",
         "RAG_RERANK_PROVIDER",
-        "INTERVIEWBUDDY_FASTEMBED_CACHE",
     )
     prev = {k: os.environ.get(k) for k in keys}
     try:
-        os.environ["RAG_DISABLE_LOCAL_ONNX"] = "false" if enable_local_onnx else "true"
-        for k in ("SILICONFLOW_API_KEY", "RAG_EMBEDDING_PROVIDER", "RAG_RERANK_PROVIDER"):
+        for k in keys:
             os.environ.pop(k, None)
-        if enable_local_onnx and fastembed_cache is not None and fastembed_cache.exists():
-            os.environ.setdefault("INTERVIEWBUDDY_FASTEMBED_CACHE", str(fastembed_cache))
-            os.environ.setdefault("HF_HUB_OFFLINE", "1")
         rag_providers_mod.reset_default_rag_providers()
         vector_tier_mod._PROTO_VEC_CACHE.clear()
         yield
@@ -501,7 +490,6 @@ async def _run_routing_arm(
     arm_name: str,
     *,
     description: str,
-    enable_local_onnx: bool,
     flash_llm_config: dict[str, Any] | None,
     llm_model: str | None,
     legacy_preds: list[str],
@@ -514,7 +502,7 @@ async def _run_routing_arm(
     live_adapter = _LiveRoutingBenchAdapter() if flash_llm_config is not None else None
     orig_adapter_cls = routing_pkg.AgentAdapter
     orig_get_embedder = rag_providers_mod.get_embedding_provider
-    embed_counters = {"local_onnx": 0, "http_remote": 0}
+    embed_counters = {"http_remote": 0}
 
     if live_adapter is not None:
         routing_pkg.AgentAdapter = lambda: live_adapter  # type: ignore[assignment]
@@ -523,18 +511,15 @@ async def _run_routing_arm(
         prov = orig_get_embedder()
         if getattr(prov, "_w4_wrapped", False):
             return prov
-        cls_name = type(prov).__name__.lower()
-        is_local = "onnx" in cls_name or "fastembed" in cls_name
-        bucket = "local_onnx" if is_local else "http_remote"
         orig_q = prov.embed_query
         orig_d = prov.embed_documents
 
         async def _counted_q(text: str):
-            embed_counters[bucket] += 1
+            embed_counters["http_remote"] += 1
             return await orig_q(text)
 
         async def _counted_d(texts):
-            embed_counters[bucket] += 1
+            embed_counters["http_remote"] += 1
             return await orig_d(texts)
 
         prov.embed_query = _counted_q  # type: ignore[method-assign]
@@ -542,7 +527,7 @@ async def _run_routing_arm(
         prov._w4_wrapped = True  # type: ignore[attr-defined]
         return prov
 
-    with _arm_env_guard(enable_local_onnx=enable_local_onnx, fastembed_cache=DEFAULT_FASTEMBED_CACHE):
+    with _arm_env_guard():
         proto_mode_active = router_mod._semantic_prototype_mode()
         rag_providers_mod.get_embedding_provider = _counting_get_embedder
         try:
@@ -669,7 +654,7 @@ async def _run_routing_arm(
     all_latencies = [float(r["latency_ms"]) for r in per_case]
     t1_latencies = [float(r["latency_ms"]) for r in per_case if r["tier_used"] == "deterministic_rule"]
     t2_flash_latencies = [float(r["latency_ms"]) for r in per_case if r["tier_used"] == "flash_llm"]
-    t2_onnx_latencies = [float(r["latency_ms"]) for r in per_case if r["tier_used"] == "onnx_prototype_fallback"]
+    t2_http_proto_latencies = [float(r["latency_ms"]) for r in per_case if r["tier_used"] in {"http_prototype_match", "http_prototype_fallback"}]
     usage_dict = dict(live_adapter.total_usage) if live_adapter else {
         "prompt_tokens": 0, "completion_tokens": 0, "cached_tokens": 0, "total_tokens": 0
     }
@@ -721,7 +706,6 @@ async def _run_routing_arm(
             "llm_http_network_calls_repeat_pass": repeat_http,
             "llm_http_errors": live_adapter.http_errors if live_adapter else 0,
             "embedding_http_network_calls": embed_counters["http_remote"],
-            "local_onnx_embed_calls": embed_counters["local_onnx"],
             "cache_hit_sources": {
                 "in_process_lru_ttl_hits": cache_repeat_hits + sum(1 for r in per_case if r["cache_hit"]),
                 "provider_prompt_cache_calls": live_adapter.provider_prompt_cache_calls if live_adapter else 0,
@@ -734,7 +718,7 @@ async def _run_routing_arm(
             "overall": _latency_stats(all_latencies),
             "tier1_deterministic": _latency_stats(t1_latencies),
             "tier2_flash_llm": _latency_stats(t2_flash_latencies),
-            "tier2_onnx_fallback": _latency_stats(t2_onnx_latencies),
+            "tier2_http_prototype": _latency_stats(t2_http_proto_latencies),
             "tier2_flash_llm_cache_repeat_pass": {
                 "tested_count": len(flash_case_indices),
                 "cache_hits": cache_repeat_hits,
@@ -807,18 +791,7 @@ async def run_b2_routing_benchmark(
 
     arm_default = await _run_routing_arm(
         "default_rule",
-        description="Production default runtime (RAG_DISABLE_LOCAL_ONNX=true, no prototype embedder, no Flash override)",
-        enable_local_onnx=False,
-        flash_llm_config=None,
-        llm_model=None,
-        legacy_preds=legacy_preds,
-        golds=golds,
-        concurrency=concurrency,
-    )
-    arm_proto = await _run_routing_arm(
-        "prototype_onnx",
-        description="Local ONNX semantic prototype arm (RAG_DISABLE_LOCAL_ONNX=false, bge-small-zh-v1.5, no Flash)",
-        enable_local_onnx=True,
+        description="Production default runtime (no remote prototype embedder, no Flash override; local ONNX retired)",
         flash_llm_config=None,
         llm_model=None,
         legacy_preds=legacy_preds,
@@ -828,14 +801,12 @@ async def run_b2_routing_benchmark(
 
     arms: dict[str, Any] = {
         "default_rule": arm_default,
-        "prototype_onnx": arm_proto,
     }
-    primary = arm_proto
+    primary = arm_default
     if is_live and flash_llm_config is not None:
         arm_flash = await _run_routing_arm(
             "explicit_flash",
             description="Production Tier-1 rules + explicit live Flash LLM (`thinking=disabled`) + LRU/TTL cache repeat pass",
-            enable_local_onnx=False,
             flash_llm_config=flash_llm_config,
             llm_model=model_name,
             legacy_preds=legacy_preds,
@@ -865,7 +836,7 @@ async def run_b2_routing_benchmark(
             "clarification_gate_recall": v["clarification_gate_recall"],
             "should_clarify_but_executed_raw": v["clarification_metrics"]["should_clarify_but_executed_raw"],
             "http_network_calls": v["network_and_call_telemetry"]["llm_http_network_calls_pass1"],
-            "local_onnx_embed_calls": v["network_and_call_telemetry"]["local_onnx_embed_calls"],
+            "embedding_http_network_calls": v["network_and_call_telemetry"]["embedding_http_network_calls"],
             "cache_hit_sources": v["network_and_call_telemetry"]["cache_hit_sources"],
             "latency_overall_p50_ms": v["latency_ms"]["overall"]["p50"],
             "latency_overall_p95_ms": v["latency_ms"]["overall"]["p95"],
@@ -972,7 +943,7 @@ def main() -> None:
             f"  [{arm_k}] acc={summary['accuracy']} macro_f1={summary['macro_f1']} "
             f"misroute={summary['misroute_raw']} ({summary['misroute_rate']}) "
             f"clarify_missed={summary['should_clarify_but_executed_raw']} "
-            f"http_calls={summary['http_network_calls']} onnx_calls={summary['local_onnx_embed_calls']} "
+            f"http_calls={summary['http_network_calls']} embed_http_calls={summary['embedding_http_network_calls']} "
             f"cost_rmb={summary['cost_rmb_cny']} p50={summary['latency_overall_p50_ms']}ms b13={summary['b13_pred']}"
         )
     print(

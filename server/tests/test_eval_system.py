@@ -432,7 +432,6 @@ def test_eval_workspace_reset_seed_and_safety_guards(eval_env, monkeypatch):
         Workspace,
     )
 
-    monkeypatch.setenv("RAG_DISABLE_LOCAL_ONNX", "1")
     monkeypatch.delenv("SILICONFLOW_API_KEY", raising=False)
 
     async def _run():
@@ -1806,7 +1805,6 @@ def test_eval_seed_project_analysis_snapshot_and_backfill(eval_env, monkeypatch)
     from app.domains.study.project_evidence.matcher import collect_project_evidence
     from app.models import Project, ProjectAnalysis, Workspace
 
-    monkeypatch.setenv("RAG_DISABLE_LOCAL_ONNX", "1")
     monkeypatch.delenv("STUDY_PROJECT_ROOTS", raising=False)
     monkeypatch.setattr(get_settings(), "study_project_roots", {})
 

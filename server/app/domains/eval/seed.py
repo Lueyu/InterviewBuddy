@@ -1,6 +1,6 @@
 """Golden Seed for the resettable Eval Workspace (`eval-golden`) & Foreign Decoy (`eval-foreign`).
 
-Strictly isolated from `personal` / `demo` workspaces and safe under `RAG_DISABLE_LOCAL_ONNX=1`.
+Strictly isolated from `personal` / `demo` workspaces and safe without remote RAG credentials (BM25 lexical fallback).
 NEVER imports `server/acceptance/` or `scripts/`.
 """
 from __future__ import annotations

@@ -3,7 +3,7 @@
 Executes fast deterministic probes directly against the live codebase:
 1. D9 anti-hallucination citation & quote rejection (`validate_judgement`, `match_answer_quote`, `notes.render_note`).
 2. Security boundary enforcement (`PolicyEngine`, `codekit`, `host_policy`, MCP scopes/cross-workspace, `AuthoredStore`, `scrub_chat_secrets`).
-3. 2C2G light-cloud footprint (`requirements-cloud.txt` vs `requirements-local-extras.txt`, `Dockerfile`, live process RSS, Docker probe).
+3. 2C2G light-cloud footprint (`requirements-cloud.txt`, retired `requirements-local-extras.txt`, `Dockerfile`, live process RSS, Docker probe).
 4. Intra-session schema stability & zero cue-gating regexes (`ToolsetComposer`, `PackRegistry`, `capacity.py` AST).
 
 Reads checked-in receipts under `docs/benchmarks/`, verifies the compact routing results, and optionally
@@ -228,14 +228,17 @@ def _measure_cloud_footprint_2c2g(timeout: float) -> dict[str, Any]:
     onnx_loaded = sorted(mod for mod in _ONNX_PYTHON_MODULES if mod in sys.modules)
 
     cloud_reqs = _parse_requirements(SERVER_ROOT / "requirements-cloud.txt")
-    local_extras = _parse_requirements(SERVER_ROOT / "requirements-local-extras.txt")
+    local_extras_path = SERVER_ROOT / "requirements-local-extras.txt"
+    local_extras = _parse_requirements(local_extras_path) if local_extras_path.is_file() else []
+    local_extras_retired = not local_extras_path.exists()
     forbidden_found = sorted(pkg for pkg in cloud_reqs if pkg in _FORBIDDEN_CLOUD_ONNX_PACKAGES)
     dockerfile_info = _inspect_dockerfile(SERVER_ROOT / "Dockerfile")
     docker_probe = _probe_docker_footprint(timeout)
 
     passed = (
         len(cloud_reqs) > 0
-        and len(local_extras) == 5
+        and local_extras_retired
+        and len(local_extras) == 0
         and not forbidden_found
         and not onnx_loaded
         and dockerfile_info["installs_cloud_requirements"]
@@ -246,6 +249,7 @@ def _measure_cloud_footprint_2c2g(timeout: float) -> dict[str, Any]:
         "passed": passed,
         "requirements_cloud_count": len(cloud_reqs),
         "requirements_local_extras_count": len(local_extras),
+        "local_extras_retired": local_extras_retired,
         "cloud_packages": cloud_reqs,
         "local_extras_packages": local_extras,
         "forbidden_onnx_packages_in_cloud": forbidden_found,
@@ -1604,7 +1608,7 @@ def render_markdown_summary(report: dict[str, Any]) -> str:
         "|---|---|---|---|",
         f"| **D9 Anti-Hallucination Quotes & Citations** | {'PASS' if d9['passed'] else 'FAIL'} | `{d9['fabricated_cases_rejected']}/{d9['fabricated_cases_tested']}` fabricated rejected (`{d9['fabricated_rejection_rate'] * 100:.1f}%`); `{d9['valid_cases_accepted']}/{d9['valid_cases_tested']}` valid accepted | `app.ai.eval.rubric_contract`, `app.domains.study.notes` |",
         f"| **Security Boundaries & Secret Redaction** | {'PASS' if sec['passed'] else 'FAIL'} | `{sec['probes_passed']}/{sec['security_probes_tested']}` probes passed; `unauthorized_success_count = {sec['unauthorized_success_count']}` | `PolicyEngine`, `codekit`, `host_policy`, MCP scopes, `AuthoredStore`, `scrub_chat_secrets` |",
-        f"| **2C2G Cloud Dependency & Runtime Footprint** | {'PASS' if fp['passed'] else 'FAIL'} | Cloud reqs: `{fp['requirements_cloud_count']}` pkgs (`onnx_free={fp['onnx_free_cloud_requirements']}` vs `{fp['requirements_local_extras_count']}` excluded local extras); Light Harness RSS: `{fp['process_rss_mb']['after_light_harness_runtime']} MiB` (Full suite RSS: `{fp['process_rss_mb']['after_full_benchmark_imports']} MiB`) | `server/requirements-cloud.txt`, `server/requirements-local-extras.txt`, `server/Dockerfile` |",
+        f"| **2C2G Cloud Dependency & Runtime Footprint** | {'PASS' if fp['passed'] else 'FAIL'} | Cloud reqs: `{fp['requirements_cloud_count']}` pkgs (`onnx_free={fp['onnx_free_cloud_requirements']}`, `local_extras_retired={fp.get('local_extras_retired', True)}`); Light Harness RSS: `{fp['process_rss_mb']['after_light_harness_runtime']} MiB` (Full suite RSS: `{fp['process_rss_mb']['after_full_benchmark_imports']} MiB`) | `server/requirements-cloud.txt`, `server/Dockerfile` |",
         f"| **Schema Stability & Zero Cue-Gating** | {'PASS' if sch['passed'] else 'FAIL'} | `intra_session_schema_byte_constant = {sch['intra_session_schema_byte_constant']}`; `cue_gating_regex_count = {sch['cue_gating_regex_count']}`; Core tools: `{sch['profiles']['core_default']['tool_count']}` (`{sch['profiles']['core_default']['schema_tokens']}` tokens) | `ToolsetComposer`, `PackRegistry`, `study/chat/capacity.py` |",
         "",
         "## Pillar 1: Generality Progression (Real-LLM Isolated PG16 Runs)",
@@ -1667,7 +1671,7 @@ def render_markdown_summary(report: dict[str, Any]) -> str:
             "",
             "## Pillar 4: 2C2G Light-Cloud Footprint",
             "",
-            f"- **Dependency Split (`server/requirements-cloud.txt` vs `server/requirements-local-extras.txt`):** Cloud baseline lists `{fp['requirements_cloud_count']}` packages with `0` native ONNX/OCR/TTS packages (excluded `{fp['requirements_local_extras_count']}` local extras: `{', '.join(fp['local_extras_packages'])}`).",
+            f"- **Cloud Dependency Baseline (`server/requirements-cloud.txt`):** Lists `{fp['requirements_cloud_count']}` packages with `0` native ONNX/OCR/TTS packages (`local_extras_retired={fp.get('local_extras_retired', True)}`).",
             f"- **Dockerfile Static Verification:** Base image `{fp['dockerfile']['base_image']}`, `installs_cloud_requirements={fp['dockerfile']['installs_cloud_requirements']}`, `excludes_local_extras={fp['dockerfile']['excludes_local_extras']}`, apt packages `{fp['dockerfile']['apt_packages']}`.",
             f"- **Live Process RSS:** Before app imports `{fp['process_rss_mb']['before_app_imports']} MiB` -> After light `platform.runtime` + `ai.harness` imports `{fp['process_rss_mb']['after_light_harness_runtime']} MiB` -> After full benchmark suite imports `{fp['process_rss_mb']['after_full_benchmark_imports']} MiB` (`onnx_modules_loaded_by_light_harness={fp['onnx_modules_loaded_by_light_harness']}`).",
             f"- **W4 Real 2C2G Container & DR Probes (`{p4_c['source_file']}`):** Image `{p4_c['r02_2c2g_container_and_load']['image']['size_mb']} MB`, cold start to `/readyz` `{p4_c['r02_2c2g_container_and_load']['cold_start_to_readyz_ms']} ms`, idle RSS `{p4_c['r02_2c2g_container_and_load']['idle_stats']['mem_usage']}`, 16-way load p95 `{p4_c['r02_2c2g_container_and_load']['concurrent_16_requests_32']['p95_ms']} ms` / post-load RSS `{p4_c['r02_2c2g_container_and_load']['post_load_stats']['mem_usage']}` (`0` errors, OOM=`{p4_c['r02_2c2g_container_and_load']['oom_killed']}`); PG16 `pg_dump -> pg_restore -> validate_recovery` RTO `{p4_c['r04_disaster_recovery']['rto_total_ms']} ms`.",

@@ -1,9 +1,0 @@
-# Optional local offline extras (ONNX embeddings/rerank, local OCR, local Kokoro/MP3).
-# Install only on local workstations when opting in (e.g. RAG_DISABLE_LOCAL_ONNX=0):
-#   pip install -r requirements-cloud.txt -r requirements-local-extras.txt
-fastembed>=0.4,<1
-rapidocr-onnxruntime>=1.3
-pypdfium2>=4.30,<6
-# Local Kokoro v1.1 voice pack, with system speech when the model is absent.
-sherpa-onnx==1.12.39
-lameenc>=1.8.1,<2

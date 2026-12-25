@@ -1627,15 +1627,10 @@ async def run_industrial_benchmark_v2(session, *, allow_remote: bool = False) ->
 
 
 async def _main_async(output_path: Path | None, database_url: str, *, allow_remote: bool = False) -> int:
-    import os
-
     if not database_url:
         raise SystemExit("DATABASE_URL (pointing to an isolated PG instance) is required")
     if not allow_remote:
         _scrub_provider_env()
-        os.environ["RAG_DISABLE_LOCAL_ONNX"] = "false"
-        os.environ.setdefault("INTERVIEWBUDDY_FASTEMBED_CACHE", r"C:\Users\97956\AppData\Local\Temp\fastembed_cache")
-        os.environ.setdefault("HF_HUB_OFFLINE", "1")
     reset_default_rag_providers()
     test_url, admin_dsn, db_name = await _prepare_isolated_db(database_url, SERVER_DIR)
     engine = create_async_engine(test_url, poolclass=NullPool)

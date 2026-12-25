@@ -1,4 +1,4 @@
-"""三级混合意图路由主引擎（Tier-1 确定性规则 -> Tier-2 真轻量 LLM+TTL/LRU 缓存 / 离线 ONNX 原型回退 -> Tier-3 澄清门，B10）。"""
+"""三级混合意图路由主引擎（Tier-1 确定性规则 -> Tier-2 真轻量 LLM+TTL/LRU 缓存 / 远程语义原型回退 -> Tier-3 澄清门，B10）。"""
 from __future__ import annotations
 
 import asyncio
@@ -6,7 +6,6 @@ from collections import OrderedDict
 from collections.abc import Awaitable, Callable
 from dataclasses import replace
 import logging
-import os
 import re
 import sys
 import threading
@@ -101,35 +100,14 @@ def clear_route_decision_cache() -> None:
 
 
 def _semantic_prototype_mode() -> str:
-    """Return active semantic prototype backend: `'http'`, `'onnx'`, or `'disabled'`."""
+    """Return active semantic prototype backend: `'http'` or `'disabled'`."""
     try:
         from app.ai.rag.providers import get_embedding_provider
 
-        provider = get_embedding_provider()
-        cls_name = type(provider).__name__.lower()
-        if "onnx" in cls_name or "fastembed" in cls_name:
-            return "onnx"
-        if (
-            "http" in cls_name
-            or "openai" in cls_name
-            or "siliconflow" in cls_name
-            or "remote" in cls_name
-            or bool(getattr(provider, "base_url", None))
-        ):
-            return "http"
+        get_embedding_provider()
         return "http"
     except Exception:
         return "disabled"
-
-
-def _is_http_embedding_provider() -> bool:
-    mode = _semantic_prototype_mode()
-    if mode == "http":
-        return True
-    if mode == "onnx":
-        return False
-    kind = os.environ.get("RAG_EMBEDDING_PROVIDER", "").strip().lower()
-    return kind in {"http", "siliconflow"}
 
 
 def _pkg():
@@ -257,7 +235,7 @@ async def route_hybrid_intent(
 
     # Tier 2a: Check bounded TTL+LRU cache & invoke live lightweight Flash LLM.
     # - Explicit `flash_llm_config` always invokes live Flash (benchmarks & direct callers).
-    # - When semantic prototypes are active (remote SiliconFlow or opted-in local ONNX), gate
+    # - When remote semantic prototypes are active (SiliconFlow / HTTP embedding), gate
     #   lazy `flash_config_loader` on the gray zone [CLARIFICATION_CONFIDENCE_FLOOR=0.55, 0.78)
     #   so ordinary Q&A incurs 0 extra LLM calls while remote scoring errors escalate to Flash.
     # - When no embedding provider is configured (`proto_mode == "disabled"`), lazy
@@ -408,7 +386,7 @@ async def route_hybrid_intent(
             except Exception as exc:
                 logger.warning("intent_router flash_llm degraded to semantic prototype fallback (%s)", type(exc).__name__)
 
-    # Tier 2b: Honest Semantic Prototype Fallback (HTTP embedding provider, opt-in local ONNX, or deterministic fallback)
+    # Tier 2b: Honest Semantic Prototype Fallback (HTTP embedding provider or deterministic fallback)
     if proto_mode == "http":
         proto_source_label = "http_prototype_fallback"
         proto_match_tier = "http_prototype_match"
@@ -416,13 +394,6 @@ async def route_hybrid_intent(
         proto_fallback_tier = "http_prototype_fallback"
         proto_fallback_mode = "http_prototype_fallback"
         proto_desc = "HTTP semantic prototype"
-    elif proto_mode == "onnx":
-        proto_source_label = "onnx_prototype_fallback"
-        proto_match_tier = "onnx_prototype_fallback"
-        proto_match_mode = "offline_onnx_fallback"
-        proto_fallback_tier = "onnx_prototype_fallback"
-        proto_fallback_mode = "offline_onnx_fallback"
-        proto_desc = "offline local ONNX"
     else:
         proto_source_label = "rule_default_fallback"
         proto_match_tier = "rule_default_fallback"

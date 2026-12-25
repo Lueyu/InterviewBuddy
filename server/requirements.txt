@@ -1,3 +1,2 @@
-# Default lightweight baseline (remote SiliconFlow/OpenAI-compatible Embedding/Rerank/TTS/Vision).
-# For optional local offline ONNX packages, also install requirements-local-extras.txt.
+# Default lightweight baseline (remote SiliconFlow/OpenAI-compatible Embedding/Rerank/TTS/Vision; local ONNX retired).
 -r requirements-cloud.txt

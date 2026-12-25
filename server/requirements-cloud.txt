@@ -1,5 +1,5 @@
 # InterviewBuddy Cloud / Default Lightweight Baseline
-# Excludes heavy local ONNX / offline TTS extras (see requirements-local-extras.txt).
+# Zero heavy local ONNX / offline TTS extras (local ONNX permanently retired).
 fastapi>=0.115
 opentelemetry-api>=1.44.0,<1.46.0
 uvicorn[standard]>=0.32

@@ -81,7 +81,7 @@ flowchart LR
 
 1. [有界解析](server/app/platform/documents/runner.py) 限制子进程工作量。[图片解析](server/app/domains/study/import_extract.py) 校验输入并可请求视觉模型，是否可读图取决于模型和配置。提取结果仍需核对来源。
 2. [父子切块](server/app/ai/rag/knowledge_indexer/chunk_builder.py) 分别处理标题、段落、表格和代码。以小块匹配，回到父块解释。检索前先按工作区与题库可见性过滤。聊天和检索工具共用 [retrieve_library_hybrid](server/app/ai/rag/pipeline.py)，空查询浏览与带问题检索是两个分支。
-3. [检索主链](server/app/ai/rag/knowledge_v2.py) 结合查询改写、[词法和向量召回](server/app/ai/rag/bm25_and_hnsw.py)、倒数排名融合及[重排和证据门槛](server/app/ai/rag/rerank_gate.py)。仅有词法结果或缺少重排器时需单独解释结果。一次返回多个候选不能证明答案有依据。默认不加载[本地 ONNX](server/app/ai/rag/providers/local_onnx.py)，只有本机显式启用且模型可用时才走这一支。
+3. [检索主链](server/app/ai/rag/knowledge_v2.py) 结合查询改写、[词法和向量召回](server/app/ai/rag/bm25_and_hnsw.py)、倒数排名融合及[重排和证据门槛](server/app/ai/rag/rerank_gate.py)。仅有词法结果或缺少重排器时需单独解释结果。一次返回多个候选不能证明答案有依据。本地 ONNX 推理已彻底退役，向量与重排统一走[远程 HTTP Provider](server/app/ai/rag/providers/remote_http.py)，无远程凭据时自动降级到 PostgreSQL BM25。
 4. [记忆排序](server/app/ai/memory/long_term/ranking.py) 综合相关性、重要性与时间衰减。[冲突判断](server/app/ai/memory/long_term/nli_resolver.py) 与[写入策略](server/app/ai/memory/long_term/consolidator.py) 分离。区分本人陈述、代码观察和推断，撤回后应从新的召回上下文排除。历史对话中的原文和新一轮记忆召回要分别检查。
 5. [记忆整理](server/app/ai/memory/long_term/dreaming.py) 保留显式手动路径。自动运行已按 ADR 0020 冻结，旧偏好不再授权夜间扫描。模型提出的更改仍受审批控制。
 

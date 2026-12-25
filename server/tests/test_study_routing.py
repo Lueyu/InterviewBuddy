@@ -476,14 +476,14 @@ def test_default_study_flash_thinking_enabled_and_explicit_disable_respected():
 
 @pytest.mark.asyncio
 async def test_hybrid_router_degrades_gracefully_when_semantic_prototype_raises(monkeypatch):
-    """When RAG_DISABLE_LOCAL_ONNX=1 disables local ONNX without HTTP embeddings, routing must not 500."""
+    """When semantic prototype embedding fails or is unconfigured, routing must not 500."""
     from app.ai.harness import routing as routing_pkg
     from app.ai.harness.routing import router as router_mod
 
     router_mod.clear_route_decision_cache()
 
     async def _boom(_query: str):
-        raise RuntimeError("Local ONNX disabled")
+        raise RuntimeError("Remote embedding unavailable")
 
     monkeypatch.setattr(router_mod, "_score_semantic_prototypes_async", _boom)
 

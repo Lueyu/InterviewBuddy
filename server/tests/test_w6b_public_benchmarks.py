@@ -79,7 +79,8 @@ def test_run_public_benchmarks_live_deterministic_checks() -> None:
     assert fp["onnx_free_cloud_requirements"] is True
     assert fp["forbidden_onnx_packages_in_cloud"] == []
     assert fp["requirements_cloud_count"] >= 15
-    assert fp["requirements_local_extras_count"] == 5
+    assert fp["requirements_local_extras_count"] == 0
+    assert fp["local_extras_retired"] is True
     assert fp["dockerfile"]["installs_cloud_requirements"] is True
     assert fp["dockerfile"]["excludes_local_extras"] is True
     assert fp["process_rss_mb"]["after_light_harness_runtime"] > 0.0
