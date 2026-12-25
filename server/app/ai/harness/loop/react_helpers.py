@@ -11,7 +11,7 @@ from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.ai.harness.context.masking import ToolOutputBudget, bound_tool_output
+from app.ai.harness.context.masking import ToolOutputBudget, bound_tool_output, resolve_tool_output_budget
 from app.ai.harness.context.token_counter import DEFAULT_TOKEN_COUNTER
 from app.ai.harness.context.untrusted_envelope import source_json
 from app.ai.harness.loop.evidence_sync import extract_tool_evidence_sources
@@ -300,7 +300,7 @@ async def execute_single_agent_tool(
         path=str(raw_out.get("path")) if isinstance(raw_out, dict) and raw_out.get("path") else None,
         start_line=raw_out.get("start_line") if isinstance(raw_out, dict) else None,
         end_line=raw_out.get("end_line") if isinstance(raw_out, dict) else None,
-        budget=PER_TOOL_OUTPUT_BUDGET,
+        budget=resolve_tool_output_budget(tc_name, raw_out, default_budget=PER_TOOL_OUTPUT_BUDGET),
     )
     return (
         {"role": "tool", "tool_call_id": tc_id, "content": bounded.content},

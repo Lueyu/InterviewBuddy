@@ -34,12 +34,14 @@ import {
   type ModelOption,
   type Role,
   type Session,
+  type StudyQuoteMeta,
 } from "./model";
 import { PolicyDecisionCard } from "./PolicyDecisionCard";
 import { AgentPartsRail } from "./AgentPartsRail";
 import { ProjectImportCard } from "./ProjectImportCard";
 import { ReplyMoreMenu } from "./ReplyMoreMenu";
 import type { useReplyPresentation } from "./replyPresentation";
+import { UserStudyQuoteCard } from "./UserStudyQuoteCard";
 
 const ReplyProse = memo(UnifiedProse);
 
@@ -87,6 +89,7 @@ interface ChatMessageThreadProps {
   handleStartBattlegroundMock: (duration: 15 | 30 | 45) => void;
   dispatchChatClientEffects: (effects: ClientEffect[] | null | undefined, dedupKey?: string) => void;
   openInspector: (tab: InspectorTab, messageId?: number) => void;
+  onOpenStudyQuote?: (quote: StudyQuoteMeta) => void;
   navigate: NavigateFunction;
   refresh: () => Promise<unknown>;
 }
@@ -131,6 +134,7 @@ export function ChatMessageThread({
   handleStartBattlegroundMock,
   dispatchChatClientEffects,
   openInspector,
+  onOpenStudyQuote,
   navigate,
   refresh,
 }: ChatMessageThreadProps) {
@@ -148,6 +152,13 @@ export function ChatMessageThread({
               aria-label={t("interview.message.mine")}
             >
               <div className="cp-user-bubble-body">
+                {message.study_quote?.selected_excerpt ? (
+                  <UserStudyQuoteCard
+                    quote={message.study_quote}
+                    english={english}
+                    onJump={onOpenStudyQuote}
+                  />
+                ) : null}
                 {message.attachments?.length ? (
                   <div className="cp-user-attachments" data-testid="user-message-attachments">
                     {message.attachments.map((att, attIdx) => (

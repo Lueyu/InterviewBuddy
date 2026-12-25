@@ -310,7 +310,7 @@ export type WorkflowOperation =
   | { operation: "pause" | "resume" | "skip" | "advance" | "converge" }
   | { operation: "change"; step?: number; label: string };
 
-export type SessionActiveMode = "free" | "interview" | "mock" | "project" | "voice_mock";
+export type SessionActiveMode = "free" | "interview" | "mock" | "voice_mock";
 
 export interface MockConditionalState {
   mode?: "mock_adaptive" | string;
@@ -348,34 +348,22 @@ export interface MockConditionalState {
   };
 }
 
-export interface ProjectSubagentState {
-  mode?: "project_subagent" | string;
-  revision?: number;
-  project_id?: number | null;
-  transition?:
-    | "REQUIRE_PROJECT_BINDING"
-    | "LOCATE_ENTRY_SYMBOLS"
-    | "TRACE_CALL_CHAIN"
-    | "PROPOSE_GAP_REMEDIATION"
-    | "SYNTHESIZE_STAR_DEFENSE"
-    | string;
-  badge_code?: string;
-  signal_source?: string;
-  title_zh: string;
-  title_en: string;
-  reason_zh: string;
-  reason_en: string;
-  coach_title_zh?: string;
-  coach_title_en?: string;
-  coach_reason_zh?: string;
-  coach_reason_en?: string;
-  signals?: Record<string, unknown>;
-  _debug?: {
-    transition?: string;
-    badge_code?: string;
-    signal_source?: string;
-    signals?: Record<string, unknown>;
-  };
+export interface StudyQuoteCodeRef {
+  repo?: string | null;
+  path: string;
+  symbol?: string | null;
+  start_line?: number | null;
+  end_line?: number | null;
+}
+
+export interface StudyQuoteMeta {
+  note_id?: number | null;
+  note_title?: string | null;
+  active_section_id?: string | null;
+  section_title?: string | null;
+  selected_excerpt: string;
+  code_ref?: StudyQuoteCodeRef | null;
+  action?: "ask_excerpt" | "explain_with_live_source" | "ask_diagram_node" | string | null;
 }
 
 export interface WorkflowRun {
@@ -783,6 +771,7 @@ export interface Message {
   policy_cards?: PolicyDecisionCardPayload[] | null;
   client_effects?: ClientEffect[] | null;
   secret_redacted?: { detected_kinds?: string[]; suggested_card_kind?: string | null } | null;
+  study_quote?: StudyQuoteMeta | null;
   context_attachments?: ContextAttachment[] | null;
   nl_bound_project?: { id: number; name: string } | null;
   exam_review?: Record<string, unknown> | null;
@@ -816,11 +805,10 @@ export interface Session {
   status: "active" | "ended";
   active_mode?: SessionActiveMode;
   grill_state?: GrillSessionState | null;
-  conditional_workflow?: (MockConditionalState | ProjectSubagentState) | null;
+  conditional_workflow?: MockConditionalState | null;
   context: {
     archived_message_count?: number;
     interview_workflow?: WorkflowRun;
-    project_subagent_state?: ProjectSubagentState;
     interview_import?: ImportStagingState;
     grill_state?: GrillSessionState | null;
     project_id?: number | null;

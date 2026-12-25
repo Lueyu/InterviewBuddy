@@ -41,9 +41,6 @@ def _pkg():
     return sys.modules[__package__]
 
 
-_BG_CHECKPOINT_TASKS: set[asyncio.Task[object]] = set()
-
-
 def _log_study_chat_degraded(stage: str, exc: BaseException) -> None:
     get_logger("interviewbuddy.study_chat").warning(
         "study_chat.degraded",
@@ -104,7 +101,11 @@ async def _maybe_record_study_chat_diagnostic(turn: dict | None, trace: dict, *,
                 "input": {
                     "question": str(turn.get("question") or "")[:600],
                     "action": turn.get("action"),
-                    "active_mode": getattr(row, "active_mode", None),
+                    "active_mode": (
+                        "free"
+                        if getattr(row, "active_mode", None) in (None, "project")
+                        else getattr(row, "active_mode", None)
+                    ),
                 },
                 "llm_rounds": [
                     {
@@ -263,8 +264,7 @@ async def _execute_reply(message_id: int, attempt: int, *, submitted_at=None, ac
                     # after the user's streaming reply completes, never blocking pre-stream TTFT.
                     _compose_request(turn, trace, language)
                 if (
-                    turn.get("project_conditional_state") is not None
-                    or turn.get("grill_state") is not None
+                    turn.get("grill_state") is not None
                     or bool(turn.get("retired_habit_notices"))
                 ):
                     try:
@@ -274,30 +274,15 @@ async def _execute_reply(message_id: int, attempt: int, *, submitted_at=None, ac
 
                         async with _pkg().SessionLocal() as proj_session:
                             await proj_session.execute(sql_text("SET LOCAL lock_timeout = '150ms'"))
-                            if (turn.get("project_conditional_state") is not None or turn.get("grill_state") is not None):
+                            if turn.get("grill_state") is not None:
                                 ctx_expr = func.coalesce(StudySession.context, literal({}, type_=JSONB))
-                                if turn.get("project_conditional_state") is not None:
-                                    ctx_expr = func.jsonb_set(ctx_expr, array(["project_subagent_state"]), literal(turn["project_conditional_state"], type_=JSONB), True)
-                                if turn.get("grill_state") is not None:
-                                    ctx_expr = func.jsonb_set(ctx_expr, array(["grill_state"]), literal(turn["grill_state"], type_=JSONB), True)
+                                ctx_expr = func.jsonb_set(ctx_expr, array(["grill_state"]), literal(turn["grill_state"], type_=JSONB), True)
                                 await proj_session.execute(update(StudySession).where(StudySession.id == turn["row"].id).values(context=ctx_expr))
                             if turn.get("retired_habit_notices"):
                                 await ack_retired_habit_notices(
                                     proj_session, turn["row"].workspace_id, [int(n["memory_id"]) for n in turn["retired_habit_notices"] if n.get("memory_id")],
                                 )
                             await proj_session.commit()
-                        if turn.get("project_conditional_state") is not None and turn["row"].workspace_id is not None:
-                            from app.domains.study.chat.checkpoint_store import save_workflow_transition_checkpoint
-
-                            ckpt_task = asyncio.create_task(
-                                save_workflow_transition_checkpoint(
-                                    _pkg().SessionLocal, workspace_id=int(turn["row"].workspace_id),
-                                    session_id=int(turn["row"].id), workflow_kind="project",
-                                    workflow_state=turn["project_conditional_state"], message_id=message_id,
-                                )
-                            )
-                            _BG_CHECKPOINT_TASKS.add(ckpt_task)
-                            ckpt_task.add_done_callback(_BG_CHECKPOINT_TASKS.discard)
                     except Exception as proj_exc:
                         logging.getLogger(__name__).warning(
                             "session context metadata persistence skipped (%s: %s)",

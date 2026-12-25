@@ -413,6 +413,7 @@ EDGE_CODE_WORKFLOW_SPEC = WorkflowSpec(
             name="query_evidence",
             args_model=EdgeQueryEvidenceArgs,
             risk="T0",
+            readonly=True,
             handler=edge_query_evidence_wf,
             ui_navigate="/settings?tab=devices",
             description="问答时在本机跑轻量代码取证子代理，返回经行号校验的结论、文件起止行号与受控 <=50 行脱敏摘录。",

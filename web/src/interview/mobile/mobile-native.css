@@ -1004,6 +1004,16 @@
     font-weight: 500;
   }
 
+  .interview-app .cp-user-bubble-body {
+    max-width: min(86%, 100%);
+  }
+
+  .interview-app .cp-user-study-quote {
+    padding: 7px 10px 7px 17px;
+    background: var(--bg-surface);
+    border-color: var(--border-hairline);
+  }
+
   /* Keep a reply on its own sheet. Inline forms and approvals remain independent. */
   .interview-app .ia-chat-assistant > .ia-chat-prose,
   .interview-app .ia-chat-assistant > header:has(+ .ia-chat-prose) {

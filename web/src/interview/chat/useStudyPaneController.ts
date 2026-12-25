@@ -170,6 +170,10 @@ export function useStudyPaneController({
         navigate(`/chat/${lesson.last_study_session_id}?study_note=${lesson.id}&tab=read`);
         return;
       }
+      if (!lesson.last_study_session_id && sessionId) {
+        navigate(`/chat?study_note=${lesson.id}&tab=read`);
+        return;
+      }
       openStudyPane({ noteId: lesson.id, tab: "read" });
     },
     [navigate, openStudyPane, sessionId],

@@ -33,12 +33,13 @@ def _is_developer_principal(principal: AuthenticatedPrincipal | None, ws: Worksp
 
 
 def session_item(row, *, is_developer: bool = False):
-    from app.ai.harness.workflow import sanitize_conditional_state_for_audience
+    from app.ai.harness.workflow import normalize_active_mode, sanitize_conditional_state_for_audience
     from app.domains.study.authorized_folder import live_session_context
 
     norm_wf = _parent_attr("normalize_workflow", normalize_workflow)
     ctx = live_session_context(row)
     ctx.pop("voice_mock_checkpoint", None)
+    ctx.pop("project_subagent_state", None)
     if "voice_mock" in ctx:
         ctx["voice_mock"] = {k: ctx["voice_mock"].get(k) for k in ("status", "version", "duration_minutes")}
     if "interview_workflow" in ctx:
@@ -53,16 +54,11 @@ def session_item(row, *, is_developer: bool = False):
                     is_developer=is_developer,
                 )
             ctx["interview_workflow"] = wf_copy
-    if isinstance(ctx.get("project_subagent_state"), dict):
-        ctx["project_subagent_state"] = sanitize_conditional_state_for_audience(
-            ctx["project_subagent_state"],
-            is_developer=is_developer,
-        )
     return dict(
         id=row.id,
         title=row.title,
         status=row.status,
-        active_mode=getattr(row, "active_mode", None) or "free",
+        active_mode=normalize_active_mode(getattr(row, "active_mode", None)),
         context=ctx,
         mode=ctx.get("mode", "auto"),
         project_id=ctx.get("project_id"),
@@ -70,6 +66,36 @@ def session_item(row, *, is_developer: bool = False):
         created_at=row.created_at,
         updated_at=row.updated_at,
     )
+
+
+def extract_study_quote(study_ctx: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Extract compact user-visible quote metadata when a turn cites a lesson excerpt."""
+    if not isinstance(study_ctx, dict):
+        return None
+    raw_excerpt = str(study_ctx.get("selected_excerpt") or "").strip()
+    if not raw_excerpt:
+        return None
+    note_id = study_ctx.get("note_id")
+    active_sec = str(study_ctx.get("active_section_id") or "").strip() or None
+    section_title = str(study_ctx.get("section_title") or "").strip() or None
+    if not section_title and active_sec and isinstance(study_ctx.get("toc_outline"), list):
+        for entry in study_ctx["toc_outline"]:
+            if isinstance(entry, dict) and str(entry.get("id") or "").strip() == active_sec:
+                section_title = str(entry.get("title") or "").strip() or None
+                break
+    raw_code_ref = study_ctx.get("code_ref")
+    code_ref = dict(raw_code_ref) if isinstance(raw_code_ref, dict) and raw_code_ref.get("path") else None
+    action = str(study_ctx.get("action") or "").strip() or None
+    out: dict[str, Any] = {
+        "note_id": int(note_id) if isinstance(note_id, int) and not isinstance(note_id, bool) else None,
+        "note_title": str(study_ctx.get("note_title") or "").strip()[:160] or None,
+        "active_section_id": active_sec,
+        "section_title": section_title[:120] if section_title else None,
+        "selected_excerpt": raw_excerpt[:1200],
+        "code_ref": code_ref,
+        "action": action,
+    }
+    return {k: v for k, v in out.items() if v is not None}
 
 
 _INTERNAL_SOURCE_DEBUG_KEYS = frozenset({
@@ -129,7 +155,7 @@ def message_item(
         "parent_message_id", "mode", "agent_role", "library_inventory", "workflow",
         "error_detail", "exam_review", "pressure_control", "active_skill", "active_skills",
         "model_id", "thinking_mode", "context_attachments", "nl_bound_project", "project_import",
-        "config_cards", "client_effects", "secret_redacted",
+        "config_cards", "client_effects", "secret_redacted", "study_quote",
         "parts", "parts_meta", "process_timeline", "process_meta",
     )
     coach_data = row.coach or {}

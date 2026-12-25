@@ -2884,10 +2884,6 @@
   box-shadow: var(--cp-shadow-sm);
 }
 
-.cp-cond-banner--project {
-  border-color: var(--cp-accent-border, var(--cp-border-default));
-}
-
 .cp-cond-banner__pill {
   display: inline-flex;
   align-items: center;
@@ -3931,6 +3927,7 @@
 
 .cp-user-bubble-body {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 6px;
   min-width: 0;
   max-width: min(82%, 610px);
@@ -3942,6 +3939,127 @@
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: 6px;
+}
+
+/* User message quoted study excerpt card */
+
+.cp-user-study-quote {
+  position: relative;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 5px;
+  padding: 8px 11px 8px 18px;
+  border-radius: var(--cp-radius-md);
+  border: 1px solid var(--cp-border-subtle);
+  background: var(--cp-bg-surface);
+  text-align: left;
+}
+
+.cp-user-study-quote::before {
+  content: "";
+  position: absolute;
+  left: 8px;
+  top: 9px;
+  bottom: 9px;
+  width: 2.5px;
+  border-radius: var(--cp-radius-full);
+  background: var(--cp-accent-text);
+  opacity: 0.55;
+}
+
+.cp-user-study-quote__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.cp-user-study-quote__meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1;
+}
+
+.cp-user-study-quote__tag {
+  flex-shrink: 0;
+  padding: 1px 7px;
+  border-radius: var(--cp-radius-full);
+  background: var(--cp-accent-tint);
+  color: var(--cp-accent-text);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.cp-user-study-quote__loc {
+  font-size: 11.5px;
+  color: var(--cp-text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.cp-user-study-quote__loc.is-code {
+  font-family: var(--cp-font-mono);
+}
+
+.ia-chat button.cp-user-study-quote__jump {
+  flex-shrink: 0;
+  border: 0;
+  background: transparent;
+  color: var(--cp-accent-text);
+  font-size: 11.5px;
+  font-weight: 500;
+  padding: 2px 6px;
+  border-radius: var(--cp-radius-sm);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.ia-chat button.cp-user-study-quote__jump:hover {
+  background: var(--cp-accent-tint);
+}
+
+.ia-chat blockquote.cp-user-study-quote__body {
+  margin: 0;
+  padding: 0;
+  border-left: 0;
+  background: transparent;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--cp-text-secondary);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.ia-chat blockquote.cp-user-study-quote__body.is-clamped {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.ia-chat button.cp-user-study-quote__toggle {
+  justify-self: start;
+  border: 0;
+  background: transparent;
+  color: var(--cp-accent-text);
+  font-size: 11.5px;
+  font-weight: 500;
+  padding: 1px 0;
+  cursor: pointer;
+}
+
+.ia-chat button.cp-user-study-quote__toggle:hover {
+  text-decoration: underline;
 }
 
 /* Structured Citation Source Cards (Pack 1 P0-1) */

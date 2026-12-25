@@ -163,6 +163,7 @@ async def start_trace(
     trigger_ref: str | None = None,
     *,
     otel_trace_id: str | None = None,
+    started_at: datetime | None = None,
 ) -> Trace:
     if not short_code:
         short_code = f"TR-{uuid4().hex[:8].upper()}"
@@ -173,17 +174,11 @@ async def start_trace(
     rsi_attr = current_rsi_attribution()
     is_eval = await resolve_workspace_is_eval(workspace_id, session=session)
     trace = Trace(
-        workspace_id=workspace_id,
-        kind=kind,
-        title=title,
-        short_code=short_code,
-        trigger=trigger,
-        trigger_ref=trigger_ref,
-        otel_trace_id=resolved_otel_id,
-        release_sha=rsi_attr.release_sha,
-        experiment_id=rsi_attr.experiment_id,
-        variant=rsi_attr.variant,
-        is_eval=is_eval,
+        workspace_id=workspace_id, kind=kind, title=title, short_code=short_code,
+        trigger=trigger, trigger_ref=trigger_ref, otel_trace_id=resolved_otel_id,
+        release_sha=rsi_attr.release_sha, experiment_id=rsi_attr.experiment_id,
+        variant=rsi_attr.variant, is_eval=is_eval,
+        **({"started_at": started_at} if started_at is not None else {}),
     )
     session.add(trace)
     await session.flush()
@@ -242,18 +237,32 @@ def add_span(
     return span
 
 
-async def finish_trace(session: AsyncSession, trace: Trace, status: str, duration_ms: int | None = None, cost_cny: float = 0.0, fail_reason: str | None = None) -> Trace:
+async def finish_trace(
+    session: AsyncSession,
+    trace: Trace,
+    status: str,
+    duration_ms: int | None = None,
+    cost_cny: float = 0.0,
+    fail_reason: str | None = None,
+    *,
+    finished_at: datetime | None = None,
+) -> Trace:
+    ended_dt = finished_at or datetime.now(timezone.utc)
+    started = trace.__dict__.get("started_at")
+    if started is not None:
+        if started.tzinfo is None and ended_dt.tzinfo is not None:
+            started = started.replace(tzinfo=timezone.utc)
+        elif started.tzinfo is not None and ended_dt.tzinfo is None:
+            ended_dt = ended_dt.replace(tzinfo=timezone.utc)
+        if ended_dt < started:
+            ended_dt = started
     if duration_ms is None:
-        started = trace.started_at
-        if started is not None:
-            duration_ms = int((datetime.now(timezone.utc) - started).total_seconds() * 1000)
-        else:
-            duration_ms = 0
+        duration_ms = max(0, int((ended_dt - started).total_seconds() * 1000)) if started is not None else 0
     trace.status = status
     trace.duration_ms = duration_ms
     trace.cost_cny = cost_cny
     trace.fail_reason = fail_reason
-    trace.finished_at = datetime.now(timezone.utc)
+    trace.finished_at = ended_dt
     await session.flush()
     return trace
 

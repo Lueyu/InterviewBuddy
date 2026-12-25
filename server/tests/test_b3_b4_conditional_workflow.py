@@ -14,10 +14,11 @@ from app.ai.harness.workflow import (
     MOCK_SEMANTIC_SIGNAL_VERSION,
     MockAnswerSemanticSignals,
     evaluate_mock_turn_signals,
-    evaluate_project_subagent_signals,
     extract_mock_semantic_signals,
     fallback_structural_signals,
     mock_graph,
+    normalize_active_mode,
+    resolve_session_mode_on_send,
     sanitize_conditional_state_for_audience,
     session_mode,
 )
@@ -556,7 +557,7 @@ async def test_b9_extract_mock_semantic_signals_fallback_when_no_llm_config():
     assert sig.core_mechanism_depth == "none"
 
 
-def test_b3_b9_deterministic_evaluators_honest_cap_clarify_limit_and_project_subagent():
+def test_b3_b9_deterministic_evaluators_honest_cap_clarify_limit():
     # Clarifying question capped at 1 (second consecutive question does NOT loop forever)
     c1 = evaluate_mock_turn_signals("请问这里的目标范围和前提约束是什么？", step_index=2, step_name="技术问答", clarify_count=0)
     assert c1.transition == "HOLD_FOR_CLARIFICATION" and c1.clarify_count == 1
@@ -640,54 +641,264 @@ def test_b3_b9_deterministic_evaluators_honest_cap_clarify_limit_and_project_sub
     assert clean_dev["_debug"]["transition"] == "STAGE_CAP_REACHED"
     assert "prompt_directive" not in clean_dev
 
-    # Project read-only subagent conditional branches
-    ev_no_repo, _ = evaluate_project_subagent_signals(
-        project_id=None, sources=[], question="梳理我的项目", action="project"
-    )
-    assert ev_no_repo.transition == "REQUIRE_PROJECT_BINDING"
 
-    ev_locate, _ = evaluate_project_subagent_signals(
-        project_id=7, sources=[], question="梳理我的项目", action="project"
-    )
-    assert ev_locate.transition == "LOCATE_ENTRY_SYMBOLS"
-    assert "没有可引用的源码片段" in ev_locate.coach_reason_zh
-    ev_gap, _ = evaluate_project_subagent_signals(
-        project_id=7, sources=[{"kind": "scope_gap"}], question="梳理我的项目", action="project"
-    )
-    assert ev_gap.signals["code_span_count"] == 0
-    assert ev_gap.coach_title_zh == ev_locate.coach_title_zh
+@pytest.mark.asyncio
+async def test_retired_project_sticky_mode_never_locks_session_and_normalizes_legacy_rows(
+    monkeypatch, db_session, test_workspace
+):
+    from pydantic import ValidationError
+    from app.models.study_chat import StudySession
 
-    ev_chain, _ = evaluate_project_subagent_signals(
-        project_id=7,
-        sources=[{"kind": "project_code", "id": 1, "label": "worker.py:10-40", "text": "async def run(): ..."}],
-        question="追踪一下从 API 到 Worker 的调用链",
-        action="project",
-    )
-    assert ev_chain.transition == "TRACE_CALL_CHAIN"
-    assert "含 1 条代码引用" in ev_chain.coach_title_zh
-    assert "verified" not in ev_chain.coach_reason_en
+    factory = async_sessionmaker(db_session.bind, expire_on_commit=False, autoflush=False)
+    monkeypatch.setattr(worker, "SessionLocal", factory)
 
-    ev_remed, _ = evaluate_project_subagent_signals(
-        project_id=7,
-        sources=[
-            {"kind": "project_code", "id": 1, "label": "worker.py:10-40", "text": "pass"},
-            {"kind": "scope_gap", "id": 2, "label": "gap", "text": "missing outbox"},
-        ],
-        question="这个项目有哪些短板需要补强",
-        action="improve",
-    )
-    assert ev_remed.transition == "PROPOSE_GAP_REMEDIATION"
+    class StubCoachAdapter:
+        active = True
 
-    ev_star, state_star = evaluate_project_subagent_signals(
-        project_id=7,
-        sources=[
-            {"kind": "project_code", "id": 1, "label": "a.py:1-20", "text": "code1"},
-            {"kind": "project_code", "id": 2, "label": "b.py:1-20", "text": "code2"},
-        ],
-        question="总结成二面 STAR 亮点",
-        action="project",
-        prior_revision=2,
+        async def _effective(self):
+            return {
+                "provider": "openai",
+                "model": "gpt-4o-mini",
+                "base_url": "https://api.example.com/v1",
+                "api_key": "sk-project-retire-test",
+            }
+
+        async def _effective_for_workspace(self, workspace_id: int):
+            return await self._effective()
+
+        async def complete(self, messages, *, on_content=None, **kwargs):
+            txt = "好的，我来结合上下文为你解释。"
+            if on_content:
+                await on_content(txt)
+            return LLMCallResult(ok=True, content=txt, finish_reason="stop", usage={"total_tokens": 50})
+
+    monkeypatch.setattr(worker, "AgentAdapter", StubCoachAdapter)
+    monkeypatch.setattr(worker, "get_llm_config", lambda: StubCoachAdapter()._effective())
+
+    # 1. Pure mode resolver: project/resume questions stay in `free`, legacy `"project"` resets to `"free"`,
+    #    and project phrasing inside an active `interview` does NOT hijack interview mode.
+    assert normalize_active_mode("project") == "free"
+    assert (
+        resolve_session_mode_on_send(
+            "free",
+            explicit_action="project",
+            agent_role="resume",
+            has_running_mock_workflow=False,
+            content="结合我的项目说下我的项目是如何防止这种问题的",
+            inferred_teaching_action="project",
+        )
+        == "free"
     )
-    assert ev_star.transition == "SYNTHESIZE_STAR_DEFENSE"
-    assert state_star["revision"] == 3
-    assert "条件分支" not in state_star["coach_title_zh"]
+    assert (
+        resolve_session_mode_on_send(
+            "project",
+            explicit_action="explain",
+            agent_role="coach",
+            has_running_mock_workflow=False,
+            content="什么是 RRF 融合",
+            inferred_teaching_action="explain",
+        )
+        == "free"
+    )
+    assert (
+        resolve_session_mode_on_send(
+            "interview",
+            explicit_action="project",
+            agent_role="resume",
+            has_running_mock_workflow=False,
+            content="结合我的项目解释一下",
+            inferred_teaching_action="project",
+        )
+        == "interview"
+    )
+
+    # 2. Schema rejects setting `active_mode="project"`
+    with pytest.raises(ValidationError):
+        api.EditSession(active_mode="project")  # type: ignore[arg-type]
+
+    # 3. End-to-end turn: asking about "我的项目" stays `free`, never writes `project_subagent_state`,
+    #    and the next plain question stays `action="explain"`.
+    created = await api.create(api.StartSession(topic="精讲伴学"), db_session, test_workspace)
+    sid = created["id"]
+    t1 = await api.send(
+        sid,
+        api.NewMessage(
+            request_id="retire-proj-t1",
+            content="结合我的项目说下我的项目是如何防止这种问题的",
+            agent_role="resume",
+            action="project",
+        ),
+        BackgroundTasks(),
+        db_session,
+        test_workspace,
+    )
+    await worker.generate_reply(t1["assistant_message_id"], 1)
+    det1 = await api.detail(sid, db_session, test_workspace)
+    assert det1["active_mode"] == "free"
+    assert det1["conditional_workflow"] is None
+    assert "project_subagent_state" not in (det1["context"] or {})
+
+    t2 = await api.send(
+        sid,
+        api.NewMessage(
+            request_id="retire-proj-t2",
+            content="再帮我用一句话概括一下前缀缓存",
+            agent_role="coach",
+            action="explain",
+        ),
+        BackgroundTasks(),
+        db_session,
+        test_workspace,
+    )
+    await worker.generate_reply(t2["assistant_message_id"], 1)
+    msg2 = await db_session.scalar(
+        select(StudyMessage)
+        .where(StudyMessage.id == t2["assistant_message_id"])
+        .execution_options(populate_existing=True)
+    )
+    assert msg2 is not None and msg2.status == "completed"
+    assert ((msg2.coach or {}).get("trace") or {}).get("action") == "explain"
+
+    # 4. Legacy DB row with persisted `active_mode="project"` & `project_subagent_state` normalizes cleanly
+    legacy = StudySession(
+        workspace_id=test_workspace.id,
+        title="Legacy Project Mode Session",
+        active_mode="project",
+        context={"project_subagent_state": {"mode": "project_subagent", "revision": 2}},
+    )
+    db_session.add(legacy)
+    await db_session.flush()
+    legacy_det = await api.detail(legacy.id, db_session, test_workspace)
+    assert legacy_det["active_mode"] == "free"
+    assert legacy_det["conditional_workflow"] is None
+    assert "project_subagent_state" not in (legacy_det["context"] or {})
+
+
+@pytest.mark.asyncio
+async def test_study_quote_persisted_on_user_message_and_hydrated_for_legacy_turns(
+    db_session, test_workspace
+):
+    from app.api.v1.study_chat_schemas import StudyCodeRefIn, StudyContextIn, StudyTocItemIn
+    from app.models.study_notes import StudyNote
+
+    note = StudyNote(
+        workspace_id=test_workspace.id,
+        title="05 · Bounded ReAct 执行循环",
+        kind="curriculum",
+        topic_id="agent-core",
+        source_repo="agent-interview",
+    )
+    db_session.add(note)
+    await db_session.flush()
+
+    created = await api.create(api.StartSession(topic="精讲引用测试"), db_session, test_workspace)
+    sid = created["id"]
+
+    # 1. Quoted turn: persists compact `study_quote` on user message and exposes it in detail()
+    quoted_excerpt = "1. 死循环预算事故（原地鬼打墙）：裸循环只设了 max_steps=15，消耗超过 60,000 Token。"
+    t_quoted = await api.send(
+        sid,
+        api.NewMessage(
+            request_id="quote-turn-1",
+            content="结合我的项目说下我的项目是如何防止这种问题的",
+            agent_role="coach",
+            study_context=StudyContextIn(
+                note_id=note.id,
+                active_section_id="sec-1",
+                toc_outline=[
+                    StudyTocItemIn(id="sec-1", title="一、痛点现场与全局架构"),
+                    StudyTocItemIn(id="sec-2", title="二、底层原理"),
+                ],
+                selected_excerpt=quoted_excerpt,
+                code_ref=StudyCodeRefIn(path="server/app/ai/harness/loop/react.py", symbol="run_bounded_react_loop", start_line=42),
+                action="explain_with_live_source",
+            ),
+        ),
+        BackgroundTasks(),
+        db_session,
+        test_workspace,
+    )
+    # Mark generating reply completed so we can submit a second turn in the same session
+    reply1 = await db_session.get(StudyMessage, t_quoted["assistant_message_id"])
+    assert reply1 is not None
+    reply1.status = "completed"
+    reply1.content = "你的项目用四层防线拦截死循环。"
+    await db_session.commit()
+
+    # 2. Plain split-pane turn (no `selected_excerpt`): MUST NOT attach `study_quote`
+    t_plain = await api.send(
+        sid,
+        api.NewMessage(
+            request_id="quote-turn-2-plain",
+            content="这讲的整体目录结构是什么？",
+            agent_role="coach",
+            study_context=StudyContextIn(
+                note_id=note.id,
+                active_section_id="sec-1",
+                toc_outline=[StudyTocItemIn(id="sec-1", title="一、痛点现场与全局架构")],
+            ),
+        ),
+        BackgroundTasks(),
+        db_session,
+        test_workspace,
+    )
+    reply2 = await db_session.get(StudyMessage, t_plain["assistant_message_id"])
+    assert reply2 is not None
+    reply2.status = "completed"
+    reply2.content = "本讲分为四个部分。"
+
+    # 3. Legacy historical turn: user.coach has NO `study_quote`, only paired assistant.coach has `study_context`
+    legacy_user = StudyMessage(
+        session_id=sid,
+        request_id="quote-turn-3-legacy",
+        role="user",
+        action="explain",
+        content="这段历史引用怎么理解？",
+        status="completed",
+        coach={"mode": "auto", "agent_role": "coach"},
+    )
+    legacy_reply = StudyMessage(
+        session_id=sid,
+        request_id="quote-turn-3-legacy",
+        role="assistant",
+        action="explain",
+        content="这是历史回复。",
+        status="completed",
+        coach={
+            "mode": "auto",
+            "agent_role": "coach",
+            "study_context": {
+                "note_id": note.id,
+                "note_title": note.title,
+                "active_section_id": "sec-2",
+                "toc_outline": [{"id": "sec-2", "title": "二、底层原理"}],
+                "selected_excerpt": "外层物理保险丝与内层收口预算必须解耦。",
+                "action": "ask_excerpt",
+            },
+        },
+    )
+    db_session.add_all([legacy_user, legacy_reply])
+    await db_session.commit()
+
+    det = await api.detail(sid, db_session, test_workspace)
+    by_req_user = {m["request_id"]: m for m in det["messages"] if m["role"] == "user"}
+
+    q1 = by_req_user["quote-turn-1"].get("study_quote")
+    assert q1 is not None
+    assert q1["note_id"] == note.id
+    assert q1["note_title"] == "05 · Bounded ReAct 执行循环"
+    assert q1["active_section_id"] == "sec-1"
+    assert q1["section_title"] == "一、痛点现场与全局架构"
+    assert q1["selected_excerpt"] == quoted_excerpt
+    assert q1["code_ref"]["path"] == "server/app/ai/harness/loop/react.py"
+    assert q1["code_ref"]["symbol"] == "run_bounded_react_loop"
+    assert q1["action"] == "explain_with_live_source"
+    assert "toc_outline" not in q1
+
+    assert "study_quote" not in by_req_user["quote-turn-2-plain"]
+
+    q3 = by_req_user["quote-turn-3-legacy"].get("study_quote")
+    assert q3 is not None
+    assert q3["selected_excerpt"] == "外层物理保险丝与内层收口预算必须解耦。"
+    assert q3["section_title"] == "二、底层原理"
+    assert q3["note_id"] == note.id
