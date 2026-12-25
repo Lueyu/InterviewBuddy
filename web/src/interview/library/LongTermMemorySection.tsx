@@ -6,6 +6,7 @@ import { api } from "../../api/client";
 import { canInspectPromptDiagnostics, useWorkspaceSession } from "../../components/WorkspaceLogin";
 import { DreamReportCard } from "../chat/DreamReportCard";
 import { usePackCapabilities } from "../packCapabilities";
+import { useIsMobile } from "../mobile/useMobileViewport";
 import {
   ButtonLink,
   dateText,
@@ -175,6 +176,7 @@ export type MemoryHubTab = "memories" | "dreaming";
 export default function LongTermMemorySection({
   initialTab = "memories",
 }: { initialTab?: MemoryHubTab } = {}) {
+  const isMobile = useIsMobile();
   const canInspectPrompt = canInspectPromptDiagnostics(useWorkspaceSession());
   const caps = usePackCapabilities();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -371,17 +373,26 @@ export default function LongTermMemorySection({
           {activeTab === "dreaming" ? (
             <ButtonLink to="/settings">整理设置</ButtonLink>
           ) : (
-            <button
-              type="button"
-              className="ial-button ial-primary"
-              data-testid="ltm-add-toggle"
-              onClick={() => {
-                setShowCreate((open) => !open);
-                setNotice("");
-              }}
-            >
-              + 新增记忆
-            </button>
+            <>
+              {isMobile && (
+                <span className="cp-ltm-budget-pill" role="note">
+                  {coreBudget
+                    ? `置顶 · ${coreBudget.used_tokens} / ${coreBudget.limit_tokens}`
+                    : `核心置顶 · ${coreCount} 条`}
+                </span>
+              )}
+              <button
+                type="button"
+                className="ial-button ial-primary"
+                data-testid="ltm-add-toggle"
+                onClick={() => {
+                  setShowCreate((open) => !open);
+                  setNotice("");
+                }}
+              >
+                + 新增记忆
+              </button>
+            </>
           )}
         </div>
       </div>
@@ -397,12 +408,15 @@ export default function LongTermMemorySection({
         </div>
       ) : (
       <>
+      {(!isMobile || canInspectPrompt || legacyNoiseItems.length > 0) && (
       <div className="cp-ltm-banner-meta">
-        <span className="cp-ltm-budget-pill" role="note">
-          {coreBudget
-            ? `优先引用置顶 · ${coreBudget.used_tokens} / ${coreBudget.limit_tokens} tokens`
-            : `优先引用置顶 · ${coreCount} 条`}
-        </span>
+        {!isMobile && (
+          <span className="cp-ltm-budget-pill" role="note">
+            {coreBudget
+              ? `优先引用置顶 · ${coreBudget.used_tokens} / ${coreBudget.limit_tokens} tokens`
+              : `优先引用置顶 · ${coreCount} 条`}
+          </span>
+        )}
         {canInspectPrompt && <ButtonLink to="/chat?memory=1">查看 Prompt 透视</ButtonLink>}
         {legacyNoiseItems.length > 0 && (
           <details className="cp-ltm-noise-banner" data-testid="ltm-noise-cleanup-banner">
@@ -429,6 +443,7 @@ export default function LongTermMemorySection({
           </details>
         )}
       </div>
+      )}
 
       <section className="ial-panel">
         <div className="cp-ltm-filter-row">

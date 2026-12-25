@@ -286,7 +286,7 @@
     }
   }
 
-  .interview-app :is(.cp-bento-btn-ghost, .ib-v5-twin-exam-btn,
+  .interview-app :is(.ib-v5-twin-exam-btn,
     .ib-v5-twin-hero-actions .ib-v5-btn:not(.ib-v5-btn--primary),
     .ia-settings .lms-secondary-btn) {
     --trim: calc((var(--cp-touch) - var(--cp-tab-height)) / 2);

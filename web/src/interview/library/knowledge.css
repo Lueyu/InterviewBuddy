@@ -1201,7 +1201,8 @@
   }
 }
 
-.interview-app .cp-kb-scope-mobile-toggle {
+.interview-app .cp-kb-scope-mobile-toggle,
+.interview-app .cp-kb-scope-title-mobile {
   display: none;
 }
 
@@ -1273,6 +1274,9 @@
     align-items: center;
     gap: 6px;
   }
+  .interview-app .cp-kb-scope-head:has(.cp-kb-scope-retry-btn) {
+    flex-wrap: wrap;
+  }
   .interview-app .cp-kb-scope-title-group {
     flex-wrap: nowrap;
     gap: 6px;
@@ -1283,14 +1287,23 @@
     font-size: 12px;
     font-weight: 600;
     white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    flex-shrink: 0;
+  }
+  .interview-app .cp-kb-scope-title-desktop {
+    display: none;
+  }
+  .interview-app .cp-kb-scope-title-mobile {
+    display: inline;
   }
   .interview-app .cp-kb-scope-total-pill {
+    display: block;
     font-size: 11px;
     padding: 1px 7px;
+    min-width: 0;
+    flex: 0 1 auto;
     white-space: nowrap;
-    flex-shrink: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .interview-app .cp-kb-scope-hint {
     display: none;
