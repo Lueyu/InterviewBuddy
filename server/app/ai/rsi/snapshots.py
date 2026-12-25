@@ -385,13 +385,22 @@ def build_study_chat_snapshot(
         max_bytes=2000,
     )
     tool_outputs: list[dict[str, Any]] = []
+    total_tool_elapsed_ms = 0
+    truncated_tool_count = 0
     for s in steps[:6]:
         err_code = str(s.get("error_code") or "").strip()
+        elapsed_ms = int(round(float(s.get("elapsed_ms") or 0)))
+        was_truncated = bool(s.get("truncated"))
+        total_tool_elapsed_ms += max(0, elapsed_ms)
+        if was_truncated:
+            truncated_tool_count += 1
         item: dict[str, Any] = {
             "tool": s.get("tool"),
             "tool_target": s.get("tool_target") or s.get("tool"),
             "status": s.get("status"),
             "round": s.get("round"),
+            "elapsed_ms": elapsed_ms,
+            "truncated": was_truncated,
         }
         if err_code:
             item["error_code"] = err_code
@@ -415,6 +424,19 @@ def build_study_chat_snapshot(
         "managed_repos_count": len(turn.get("managed_repos") or ()),
     }
 
+    coach_obj = turn.get("coach") if isinstance(turn.get("coach"), Mapping) else {}
+    sc_raw = coach_obj.get("study_context") if isinstance(coach_obj.get("study_context"), Mapping) else None
+    study_ctx_snap = (
+        {
+            "note_id": sc_raw.get("note_id"),
+            "note_title": _clean_text(sc_raw.get("note_title"), limit=120),
+            "active_section_id": sc_raw.get("active_section_id"),
+            "selected_excerpt": _clean_text(sc_raw.get("selected_excerpt"), limit=260),
+        }
+        if sc_raw
+        else None
+    )
+
     return {
         "session_id": getattr(row, "id", None),
         "message_id": message_id,
@@ -427,13 +449,16 @@ def build_study_chat_snapshot(
         "source_count": len(sources),
         "source_labels": [_clean_text(s.get("label") or s.get("kind"), limit=80) for s in sources[:8]],
         "evidence_excerpts": evidence_excerpts,
-        "tool_outputs": _bounded_list_by_bytes(tool_outputs, max_bytes=2000),
+        "tool_outputs": _bounded_list_by_bytes(tool_outputs, max_bytes=2400),
         "device_status": device_status,
+        **({"study_context": study_ctx_snap} if study_ctx_snap else {}),
         "react": {
             "stop_reason": react.get("stop_reason"),
             "rounds_used": react.get("rounds_used"),
             "tool_calls_executed": react.get("tool_calls_executed"),
             "tool_error_count": len(err_steps),
+            "total_tool_elapsed_ms": total_tool_elapsed_ms,
+            "truncated_tool_count": truncated_tool_count,
             "tool_errors": [
                 {
                     "tool": s.get("tool"),

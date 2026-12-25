@@ -8,7 +8,11 @@ from sqlalchemy import func, select
 from app.config import get_settings
 from app.domains.study.chat.channels import branch_history, teaching_action
 from app.domains.study.chat.grill_turn import apply_persisted_grill_skill, resolve_turn_grill_state
-from app.domains.study.chat.nl_context_resolver import match_project_by_natural_language, resolve_turn_skills
+from app.domains.study.chat.nl_context_resolver import (
+    match_project_by_natural_language,
+    match_project_by_repo_name,
+    resolve_turn_skills,
+)
 from app.domains.study.chat.turn_memory import (
     _readonly_gather_session as _readonly_gather_session,
     _resolve_turn_hybrid_routing as _resolve_turn_hybrid_routing,
@@ -155,6 +159,10 @@ async def _load_turn(session, message_id, attempt, coach, trace):
     if resolved_project_id is None and not disable_nl_bind:
         nl_res = await match_project_by_natural_language(session, row.workspace_id, question)
         skip_repo_urls = set(nl_res.repo_urls)
+        if nl_res.project_id is None and not nl_res.ambiguous_names:
+            study_repo = str((coach.get("study_context") or {}).get("source_repo") or "").strip()
+            if study_repo:
+                nl_res = await match_project_by_repo_name(session, row.workspace_id, study_repo)
         if nl_res.project_id is not None:
             resolved_project_id = nl_res.project_id
             nl_bound_project_id = nl_res.project_id

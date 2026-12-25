@@ -145,6 +145,39 @@ def _matches_project_token(text_low: str, token: str) -> bool:
     return bool(re.search(rf"{_CJK_LEFT_OK}{re.escape(tok)}{_CJK_RIGHT_OK}", text_low))
 
 
+async def match_project_by_repo_name(
+    session: AsyncSession,
+    workspace_id: int,
+    repo_name: str | None,
+) -> NlProjectResolution:
+    """Resolve an unarchived workspace Project matching an explicit study-note `source_repo` name or URL slug."""
+    target = (repo_name or "").strip().rstrip("/").lower()
+    if not target:
+        return NlProjectResolution()
+    if target.endswith(".git"):
+        target = target[:-4]
+    target_leaf = target.rsplit("/", 1)[-1]
+    rows = (
+        await session.scalars(
+            select(Project)
+            .where(Project.workspace_id == workspace_id, Project.archived_at.is_(None))
+            .order_by(Project.id.asc())
+        )
+    ).all()
+    matched: list[Project] = []
+    for p in rows:
+        pname = (p.name or "").strip().lower()
+        rurl = (p.repo_url or "").strip().rstrip("/").lower()
+        if rurl.endswith(".git"):
+            rurl = rurl[:-4]
+        rleaf = rurl.rsplit("/", 1)[-1] if rurl else ""
+        if pname in (target, target_leaf) or (rleaf and rleaf in (target, target_leaf)):
+            matched.append(p)
+    if len(matched) == 1:
+        return NlProjectResolution(project_id=matched[0].id, project_name=matched[0].name)
+    return NlProjectResolution()
+
+
 async def match_project_by_natural_language(
     session: AsyncSession,
     workspace_id: int,

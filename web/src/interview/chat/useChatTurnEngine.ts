@@ -875,8 +875,18 @@ export function useChatTurnEngine(opts: UseChatTurnEngineOptions) {
     ) {
       trackUnlinkedExamReview(sessionId, Boolean(session?.exam_reports?.length));
     }
+    const explicitSlashRole = /^\/[a-z]+(?:\s+|$)/i.test(effectiveRaw.trim());
+    const stickyRole =
+      !selectedRole &&
+      !explicitSlashRole &&
+      !isExplicitCoachReset &&
+      !parsed.intent &&
+      parsed.role === "coach" &&
+      lastCompleted?.agent_role === "resume"
+        ? "resume"
+        : parsed.role;
     if (
-      await sendMessage(parsed.content, parsed.role, {
+      await sendMessage(parsed.content, stickyRole, {
         fromComposer: true,
         modelId: selectedModel?.id,
         authorizedFolder: pendingFolderPayload ?? undefined,

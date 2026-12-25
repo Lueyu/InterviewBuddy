@@ -218,7 +218,11 @@ def merge_react_evidence_with_index_map(
     stripped_any = False
     for old_idx, s in enumerate(existing_sources):
         src_dict = dict(s) if isinstance(s, Mapping) else {}
-        if (
+        is_superseded_project_gap = (
+            (has_live_code_observation or has_live_edge_verification)
+            and src_dict.get("kind") == "project_gap"
+        )
+        if is_superseded_project_gap or (
             strip_suffixes
             and src_dict.get("kind") == "scope_gap"
             and _matches_project_gap(str(src_dict.get("id") or ""), project_id, strip_suffixes)
@@ -306,9 +310,19 @@ def update_evidence_telemetry(trace: dict[str, Any], sources: Sequence[Mapping[s
             "status": "code_with_version_gap" if version_gap else "code_available",
             "code_files": len(code_paths),
         }
+        reason_codes = trace.get("reason_codes")
+        if isinstance(reason_codes, list) and "project_evidence_gap" in reason_codes:
+            updated_codes = [
+                "project_synthesis" if rc == "project_evidence_gap" else rc
+                for rc in reason_codes
+            ]
+            trace["reason_codes"] = list(dict.fromkeys(updated_codes))
+            from app.platform.i18n.core import message as _localized_message
+
+            trace["reason"] = "；".join(_localized_message(f"route.{rc}") for rc in trace["reason_codes"])
     cond = trace.get("conditional_workflow")
     if isinstance(cond, dict) and isinstance(cond.get("signals"), dict):
-        cond["signals"]["code_span_count"] = sum(
+        code_span_count = sum(
             1
             for s in sources
             if isinstance(s, Mapping)
@@ -316,9 +330,14 @@ def update_evidence_telemetry(trace: dict[str, Any], sources: Sequence[Mapping[s
             and s.get("path")
             and not _is_doc_path(_norm_path(s.get("path")))
         )
+        cond["signals"]["code_span_count"] = code_span_count
         cond["signals"]["scope_gap_count"] = sum(
             1 for s in sources if isinstance(s, Mapping) and s.get("kind") == "scope_gap"
         )
+        if code_span_count > 0 and cond.get("transition") == "REQUIRE_PROJECT_BINDING":
+            cond["signals"]["project_bound"] = True
+            cond["transition"] = "SYNTHESIZE_STAR_DEFENSE"
+            cond["badge_code"] = "EDGE_CODE -> VERIFIED"
 
 
 __all__ = [

@@ -38,6 +38,31 @@ class ToolOutputBudget:
 
 
 DEFAULT_TOOL_BUDGET = ToolOutputBudget()
+EVIDENCE_TOOL_OUTPUT_BUDGET = ToolOutputBudget(
+    max_chars=24_000,
+    max_lines=520,
+    head_lines=380,
+    tail_lines=100,
+)
+
+
+def resolve_tool_output_budget(
+    tool_name: str,
+    raw_out: Any = None,
+    *,
+    default_budget: ToolOutputBudget = DEFAULT_TOOL_BUDGET,
+) -> ToolOutputBudget:
+    """Select an appropriate tool output budget so grounded code excerpts and lesson sections are not prematurely severed."""
+    if isinstance(raw_out, Mapping):
+        if (
+            tool_name == "run_workflow"
+            and str(raw_out.get("workflow") or "").strip() == "edge_code"
+            and str(raw_out.get("action") or "").strip() == "query_evidence"
+        ):
+            return EVIDENCE_TOOL_OUTPUT_BUDGET
+        if tool_name == "get_resource" and str(raw_out.get("kind") or "").strip() == "note":
+            return EVIDENCE_TOOL_OUTPUT_BUDGET
+    return default_budget
 
 
 @dataclass(frozen=True)
@@ -95,7 +120,7 @@ def bound_tool_output(
         marker_ref = f"; ref={ref}" if ref else ""
         marker = (
             f"\n...[tool_output_truncated: omitted_lines={omitted_lines}{marker_ref}; "
-            f"re-call tool with narrower line range to inspect]...\n"
+            f"re-call tool with narrower range; do NOT attribute unseen details to this source or claim verbatim verification]...\n"
         )
         working = f"{head}{marker}{tail}" if tail else f"{head}{marker}"
         truncated = True
@@ -104,7 +129,7 @@ def bound_tool_output(
         marker_ref = f"; ref={ref}" if ref else ""
         full_notice = (
             f"\n...[tool_output_truncated: original_chars={orig_chars}, original_lines={orig_lines}"
-            f"{marker_ref}; narrow query or line range]...\n"
+            f"{marker_ref}; narrow query or line range; do NOT attribute unseen details to this source or claim verbatim verification]...\n"
         )
         short_notice = f"...[truncated {orig_chars} chars]..."
         if max_chars <= len(short_notice) + 8:

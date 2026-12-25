@@ -119,7 +119,13 @@ _REDACT_YAML_MULTILINE_COLON_RE = re.compile(
     r"""(?im)(^[ \t]*["']?[\w-]*(?:api[_-]?key|access[_-]?key|client[_-]?secret|secret[_-]?key|password|passwd|token|authorization)[\w-]*["']?[ \t]*:[ \t]*\n[ \t]+)([^\n]+)"""
 )
 _REDACT_INLINE_COLON_RE = re.compile(
-    r"""(?im)((?:["'][\w-]*|(?<![\w.-])[\w-]*)(?:api[_-]?key|access[_-]?key|client[_-]?secret|secret[_-]?key|password|passwd|token|authorization)[\w-]*["']?[ \t]*:[ \t]*)([^\s\n][^\n]*)"""
+    r"""(?im)((?:["'][\w-]*|(?<![\w.-])[\w-]*)(?:api[_-]?key|access[_-]?key|client[_-]?secret|secret[_-]?key|password|passwd|token|authorization)[\w-]*["']?[ \t]*:[ \t]*)((?:"[^"\n]*"|'[^'\n]*'|[^\s\n,}\];][^,\n}\];]*))"""
+)
+_NON_SECRET_TOKEN_KEY_RE = re.compile(
+    r"""(?i)^["'\s]*(?:[\w-]*_)?(?:tokens(?:_[\w-]*)?|token_(?:budget|count|counts|limit|limits|cap|caps|delta|deltas|fuse|rate|only|bucket|buckets|window|usage|cost|price|pricing|per|length|len|size|estimator|counter|threshold|ratio|reserve|headroom|allowance|margin)|(?:max|min|total|prompt|input|output|completion|cached|cache|budget|used|remaining|raw|base|round|turn|subagent|outer|fencing|estimated|target|effective|context|window|chunk|per_call|daily|monthly)_tokens?(?:_[\w-]*)?|tokenizer(?:_[\w-]*)?)["'\s]*$"""
+)
+_HARD_SECRET_KEY_RE = re.compile(
+    r"(?i)(?:api[_-]?key|access[_-]?key|client[_-]?secret|secret[_-]?key|password|passwd|authorization|secret|private[_-]?key)"
 )
 _TYPE_ANNOTATION_VAL_RE = re.compile(
     r"""^(?:int|str|float|bool|bytes|Any|None|Optional|Union|Sequence|Mapping|Literal|Callable|list|dict|tuple|set|number|string|boolean|unknown|never|object|void)\b""",
@@ -127,12 +133,22 @@ _TYPE_ANNOTATION_VAL_RE = re.compile(
 _FUNC_SIG_TAIL_RE = re.compile(r"""\)\s*(?:->\s*[^:\n]+)?:\s*$""")
 
 
-def _redact_inline_colon(match: re.Match[str]) -> str:
+def _is_non_secret_token_identifier(raw_key: str) -> bool:
+    key = raw_key.strip().strip("\"'")
+    return bool(key) and not _HARD_SECRET_KEY_RE.search(key) and bool(_NON_SECRET_TOKEN_KEY_RE.match(key))
+
+
+def _redact_assign(match: re.Match[str]) -> str:
     prefix = match.group(1)
-    val = match.group(2)
+    lhs = prefix.split("=", 1)[0].split(":", 1)[0].strip()
+    return match.group(0) if _is_non_secret_token_identifier(lhs) else prefix + '"[REDACTED]"'
+
+
+def _redact_inline_colon(match: re.Match[str]) -> str:
+    prefix, val = match.group(1), match.group(2)
     key_part = prefix.split(":", 1)[0].strip()
     is_quoted = len(key_part) >= 2 and key_part[0] in ("'", '"') and key_part[-1] == key_part[0]
-    if val.strip() == '"[REDACTED]"':
+    if val.strip() == '"[REDACTED]"' or _is_non_secret_token_identifier(key_part):
         return match.group(0)
     if not is_quoted and (_TYPE_ANNOTATION_VAL_RE.match(val) or _FUNC_SIG_TAIL_RE.search(val)):
         return match.group(0)
@@ -157,8 +173,8 @@ def redact_source(text: str) -> str:
     if "://" in text and "@" in text:
         text = _REDACT_URL_CRED_RE.sub(r"\1[REDACTED]@", text)
     if _REDACT_ASSIGN_HINT_RE.search(text):
-        text = _REDACT_ASSIGN_RE.sub(lambda m: m.group(1) + '"[REDACTED]"', text)
-        text = _REDACT_YAML_MULTILINE_COLON_RE.sub(lambda m: m.group(1) + '"[REDACTED]"', text)
+        text = _REDACT_ASSIGN_RE.sub(_redact_assign, text)
+        text = _REDACT_YAML_MULTILINE_COLON_RE.sub(_redact_assign, text)
         text = _REDACT_INLINE_COLON_RE.sub(_redact_inline_colon, text)
     return text
 
@@ -173,7 +189,7 @@ def redact_value(value: Any) -> Any:
         return {
             key: (
                 "[REDACTED]"
-                if _REDACT_ASSIGN_HINT_RE.search(str(key))
+                if _REDACT_ASSIGN_HINT_RE.search(str(key)) and not _is_non_secret_token_identifier(str(key))
                 else redact_value(item)
             )
             for key, item in value.items()

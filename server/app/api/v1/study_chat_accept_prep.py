@@ -123,7 +123,21 @@ async def _build_reply_coach_and_update_context(
             select(StudyNote).where(StudyNote.id == int(sc.note_id), StudyNote.workspace_id == ws.id)
         )
         if note_row is not None:
-            note_row.last_study_session_id = row.id
+            cur_ctx = dict(row.context or {})
+            bound_note_id = cur_ctx.get("bound_study_note_id")
+            if bound_note_id in (None, note_row.id):
+                note_row.last_study_session_id = row.id
+                if bound_note_id is None:
+                    cur_ctx["bound_study_note_id"] = note_row.id
+                    row.context = cur_ctx
+            prior_msg_cnt = await session.scalar(
+                select(func.count(StudyMessage.id)).where(
+                    StudyMessage.session_id == row.id,
+                    StudyMessage.id < user_id,
+                )
+            )
+            if int(prior_msg_cnt or 0) == 0 and note_row.title:
+                row.title = note_row.title[:160]
             if note_row.mastery_status == "UNSTARTED":
                 note_row.mastery_status = "IN_PROGRESS"
             coach["study_context"] = {

@@ -59,13 +59,40 @@ def _wave_scope(
     return ctx.project_id, (repo or "").strip()
 
 
+def _is_parallel_safe_workflow_call(tc: Any) -> bool:
+    """Return True when a `run_workflow` call targets a pure read-only T0 op with no undo/secret side effects."""
+    if getattr(tc, "name", "") != "run_workflow":
+        return False
+    raw_args = getattr(tc, "arguments", None)
+    if isinstance(raw_args, Mapping):
+        parsed = raw_args
+    elif isinstance(raw_args, str):
+        try:
+            parsed = json.loads(raw_args)
+        except (ValueError, RecursionError):
+            return False
+    else:
+        return False
+    if not isinstance(parsed, Mapping):
+        return False
+    wf_name = str(parsed.get("workflow") or "").strip()
+    action_name = str(parsed.get("action") or "").strip()
+    if not wf_name or not action_name:
+        return False
+    from app.ai.harness.tools.generic.errors import resolve_harness_registry
+
+    wf = resolve_harness_registry().workflows.get(wf_name)
+    op = wf.actions.get(action_name) if wf is not None else None
+    return bool(op is not None and op.risk == "T0" and op.undo is None and not op.secret)
+
+
 def can_parallelize_round(
     tool_calls: Sequence[Any],
     registry: Mapping[str, AgentToolSpec],
     *,
     wall_deadline: float | None = None,
 ) -> bool:
-    """Return True when a multi-call round consists purely of safe parallel READ_ONLY tools."""
+    """Return True when a multi-call round consists purely of safe parallel READ_ONLY tools or T0 read-only workflow ops."""
     if len(tool_calls) < 2:
         return False
     if wall_deadline is not None and (float(wall_deadline) - time.monotonic()) < 2.0:
@@ -75,7 +102,9 @@ def can_parallelize_round(
         if not name or name.startswith("render_") or name == "ui_navigate":
             return False
         spec = registry.get(name)
-        if spec is None or spec.side_effect_level != "READ_ONLY":
+        if spec is None:
+            return False
+        if spec.side_effect_level != "READ_ONLY" and not _is_parallel_safe_workflow_call(tc):
             return False
     return True
 
