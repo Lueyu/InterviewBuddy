@@ -5,10 +5,6 @@ from app.ai.harness.workflow.mock_graph import (
     evaluate_mock_turn_signals,
     sanitize_conditional_state_for_audience,
 )
-from app.ai.harness.workflow.project_graph import (
-    ProjectConditionalEval,
-    evaluate_project_subagent_signals,
-)
 from app.ai.harness.workflow.semantic_signals import (
     MOCK_SEMANTIC_SIGNAL_SYSTEM,
     MOCK_SEMANTIC_SIGNAL_VERSION,
@@ -22,11 +18,11 @@ from app.ai.harness.workflow.session_mode import (
     MAX_STAGE_FOLLOWUPS,
     MAX_STAGE_HINTS,
     MockTransition,
-    ProjectTransition,
     SessionActiveMode,
     VALID_ACTIVE_MODES,
     english_stage_name,
     is_explicit_mode_exit,
+    normalize_active_mode,
     resolve_session_mode_on_send,
 )
 
@@ -40,17 +36,15 @@ __all__ = [
     "MockAnswerSemanticSignals",
     "MockConditionalEval",
     "MockTransition",
-    "ProjectConditionalEval",
-    "ProjectTransition",
     "SessionActiveMode",
     "VALID_ACTIVE_MODES",
     "default_mock_conditional_state",
     "english_stage_name",
     "evaluate_mock_turn_signals",
-    "evaluate_project_subagent_signals",
     "extract_mock_semantic_signals",
     "fallback_structural_signals",
     "is_explicit_mode_exit",
+    "normalize_active_mode",
     "resolve_session_mode_on_send",
     "sanitize_conditional_state_for_audience",
 ]

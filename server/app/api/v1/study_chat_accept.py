@@ -254,7 +254,6 @@ async def accept_turn_short_tx(
         getattr(row, "active_mode", "free"),
         explicit_action=body.action,
         agent_role=body.agent_role,
-        project_id=project_id,
         has_running_mock_workflow=has_running_mock,
         content=body.content,
         inferred_teaching_action=inferred_action,
@@ -304,6 +303,12 @@ async def accept_turn_short_tx(
         exam_review_binding=exam_review_binding,
         pending_mock_prep=pending_mock_prep,
     )
+
+    from app.api.v1.study_chat_helpers import extract_study_quote
+
+    study_quote = extract_study_quote(coach.get("study_context"))
+    if study_quote is not None:
+        user.coach = {**(user.coach or {}), "study_quote": study_quote}
 
     reply = StudyMessage(
         session_id=row.id,

@@ -353,8 +353,6 @@ def sanitize_conditional_state_for_audience(
         }
         if "step" in state:
             out["step"] = state["step"]
-        if "project_id" in state:
-            out["project_id"] = state["project_id"]
         if "allow_same_stage_reanswer" in state or state.get("mode") == "mock_adaptive":
             out["allow_same_stage_reanswer"] = bool(state.get("allow_same_stage_reanswer", False))
         if can_converge or state.get("mode") == "mock_adaptive":

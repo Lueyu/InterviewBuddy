@@ -2,7 +2,6 @@ import { useLocale } from "../../i18n";
 import { Icon } from "../kit/Icon";
 import type {
   MockConditionalState,
-  ProjectSubagentState,
   SessionActiveMode,
   WorkflowRun,
 } from "./model";
@@ -10,9 +9,7 @@ import type {
 interface ConditionalWorkflowBannerProps {
   activeMode?: SessionActiveMode;
   workflowRun?: WorkflowRun;
-  projectState?: ProjectSubagentState;
-  projectReplyFailed?: boolean;
-  liveConditional?: (MockConditionalState | ProjectSubagentState) | null;
+  liveConditional?: MockConditionalState | null;
   disabled?: boolean;
   isDeveloper?: boolean;
   onExitMode?: () => void;
@@ -29,7 +26,7 @@ function cleanCoachCopy(raw: string | undefined, fallback: string): string {
 }
 
 function summarizeDevSignals(
-  state: MockConditionalState | ProjectSubagentState | undefined,
+  state: MockConditionalState | undefined,
 ): { source: string; transition: string; items: [string, string][] } | null {
   if (!state) return null;
   const dbg = state._debug;
@@ -48,9 +45,6 @@ function summarizeDevSignals(
       "ready_for_early_advance",
       "confidence",
       "missing_angle_hint",
-      "code_span_count",
-      "scope_gap_count",
-      "call_chain_requested",
     ];
     for (const k of preferredKeys) {
       if (k in sigs && sigs[k] !== "" && sigs[k] !== undefined && sigs[k] !== null) {
@@ -65,8 +59,6 @@ function summarizeDevSignals(
 export function ConditionalWorkflowBanner({
   activeMode = "free",
   workflowRun,
-  projectState,
-  projectReplyFailed = false,
   liveConditional,
   disabled = false,
   isDeveloper = false,
@@ -76,23 +68,22 @@ export function ConditionalWorkflowBanner({
   const en = locale === "en";
   const copy = (zh: string, enText: string) => (en ? enText : zh);
 
-  if (activeMode === "free") return null;
+  if (activeMode !== "mock" && activeMode !== "interview") return null;
 
   let pillLabel: string;
   let title: string;
   let reason: string;
   let badgeText: string;
   let exitLabel: string;
-  let variantClass = "cp-cond-banner--mock";
-  let devState: MockConditionalState | ProjectSubagentState | undefined;
+  const variantClass = "cp-cond-banner--mock";
+  let devState: MockConditionalState | undefined;
 
   if (activeMode === "mock") {
     const cs: MockConditionalState | undefined =
       (liveConditional &&
       liveConditional.mode === "mock_adaptive" &&
-      (workflowRun === undefined ||
-        (liveConditional as MockConditionalState).step === workflowRun.current)
-        ? (liveConditional as MockConditionalState)
+      (workflowRun === undefined || liveConditional.step === workflowRun.current)
+        ? liveConditional
         : undefined) ??
       (workflowRun?.conditional_state?.step === workflowRun?.current
         ? workflowRun?.conditional_state
@@ -121,7 +112,7 @@ export function ConditionalWorkflowBanner({
       : defaultReason;
     badgeText = `${cs?._debug?.badge_code ?? cs?.badge_code ?? `STAGE_${stageIdx} -> INIT`} (rev=${rev})`;
     exitLabel = copy("退出面试", "Exit interview");
-  } else if (activeMode === "interview") {
+  } else {
     pillLabel = copy("面试练习", "Interview Practice");
     title = copy("多轮面试官追问练习", "Multi-Turn Interview Practice");
     reason = copy(
@@ -130,33 +121,6 @@ export function ConditionalWorkflowBanner({
     );
     badgeText = "MODE=INTERVIEW";
     exitLabel = copy("退出面试", "Exit interview");
-  } else {
-    variantClass = "cp-cond-banner--project";
-    const ps =
-      (liveConditional && liveConditional.mode === "project_subagent"
-        ? (liveConditional as ProjectSubagentState)
-        : undefined) ?? projectState;
-    devState = ps;
-    const rev = ps?.revision ?? 1;
-    const spans = ps?.signals?.code_span_count ?? ps?._debug?.signals?.code_span_count;
-    const hasCode = typeof spans === "number" && Number.isSafeInteger(spans) && spans > 0;
-    pillLabel = copy("项目深挖", "Project Deep-Dive");
-    // A stored workflow step describes intent. It cannot certify an active tool call or verified code.
-    if (projectReplyFailed) {
-      title = copy("本轮回复未完成", "Reply incomplete");
-      reason = copy("请查看下方提示后重试。", "Check the message below before retrying.");
-    } else if (hasCode) {
-      title = copy(`记录中含 ${spans} 条代码引用`, `Recorded code references: ${spans}`);
-      reason = copy("可以对照引用讨论实现，个人贡献还需单独说明。", "Use the references to discuss the implementation and describe your own contribution separately.");
-    } else if (ps?.transition === "LOCATE_ENTRY_SYMBOLS" || ps?.signals?.project_bound === true) {
-      title = copy("源码证据待补充", "Code evidence needed");
-      reason = copy("当前没有可引用的源码片段，无法核实实现。", "No source excerpts are available to check the implementation.");
-    } else {
-      title = copy("梳理项目经历", "Discuss your project");
-      reason = copy("可以从你的职责、关键取舍和验证结果说起。", "Start with your role, key trade-offs and how you verified the outcome.");
-    }
-    badgeText = `${ps?._debug?.badge_code ?? ps?.badge_code ?? "INIT -> LOCATE"} (rev=${rev})`;
-    exitLabel = copy("退出项目深挖", "Exit project");
   }
 
   const devSummary = isDeveloper ? summarizeDevSignals(devState) : null;

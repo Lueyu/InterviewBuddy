@@ -78,9 +78,9 @@ async def _load_turn(session, message_id, attempt, coach, trace):
         action = teaching_action(reply.action, question)
         if action == "explain" and hybrid_decision.action != "explain" and not has_active_workflow:
             action = hybrid_decision.action
-        from app.ai.harness.workflow import is_explicit_mode_exit
+        from app.ai.harness.workflow import is_explicit_mode_exit, normalize_active_mode
 
-        session_mode = getattr(row, "active_mode", None) or "free"
+        session_mode = normalize_active_mode(getattr(row, "active_mode", None))
         if (
             reply.action == "explain"
             and action == "explain"
@@ -89,8 +89,6 @@ async def _load_turn(session, message_id, attempt, coach, trace):
         ):
             if session_mode == "interview" and hybrid_decision.panel_intent is None:
                 action = "interview"
-            elif session_mode == "project" and hybrid_decision.panel_intent is None:
-                action = "project"
         pinned_role = coach.get("agent_role")
         if pinned_role not in (None, "coach"):
             effective_role = pinned_role
@@ -251,7 +249,6 @@ async def _load_turn(session, message_id, attempt, coach, trace):
     project_relevant = bool(
         has_bound_project
         or action in ("project", "improve")
-        or getattr(row, "active_mode", None) == "project"
         or any(s in ("grill", "mianjing", "review", "repo", "sysdesign", "project", "star", "postmortem", "resume") for s in active_skill_ids)
         or (
             has_unarchived_projects
