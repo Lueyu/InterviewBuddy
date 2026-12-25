@@ -139,6 +139,12 @@ def message_item(
 
         if isinstance(item.get("parts"), list):
             item["parts"] = sanitize_parts_for_audience(item["parts"], is_developer=is_developer)
+            if "process_timeline" not in item:
+                activity = [p for p in item["parts"] if p.get("kind") in ("thought", "tool")]
+                if activity:
+                    item["process_timeline"] = activity
+                    if "process_meta" not in item and isinstance(item.get("parts_meta"), dict):
+                        item["process_meta"] = item["parts_meta"]
         if isinstance(item.get("process_timeline"), list):
             item["process_timeline"] = sanitize_parts_for_audience(item["process_timeline"], is_developer=is_developer)
     if row.role == "assistant" and str(row.request_id).startswith("voice:"):
