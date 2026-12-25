@@ -145,16 +145,19 @@ class Fixture:
 
 @pytest_asyncio.fixture
 async def assessment_process(tmp_path, monkeypatch):
+    import re
+
     url = make_url(os.environ['INTERVIEWBUDDY_TEST_DATABASE_URL'])
     assert url.database.endswith('_test')
     database = 'interviewbuddy_assessment_process_' + uuid4().hex[:12] + '_test'
     template_db = os.environ.get('INTERVIEWBUDDY_TEMPLATE_DB', '').strip()
+    valid_template = bool(template_db and template_db.endswith('_test') and re.fullmatch(r'\A[a-zA-Z0-9_-]{1,63}\Z', template_db))
     cloned_from_template = False
     options = dict(host=url.host, port=url.port or 5432, user=url.username, password=url.password)
     admin = await asyncpg.connect(database='postgres', **options)
     try:
         assert not await admin.fetchval('SELECT EXISTS(SELECT 1 FROM pg_database WHERE datname=$1)', database)
-        if template_db and template_db.endswith('_test'):
+        if valid_template:
             await admin.execute('SELECT pg_advisory_lock(2026122501)')
             try:
                 await admin.execute(f'CREATE DATABASE "{database}" TEMPLATE "{template_db}"')
@@ -168,36 +171,39 @@ async def assessment_process(tmp_path, monkeypatch):
     finally:await admin.close()
     isolated = url.set(database=database)
     engine = create_async_engine(isolated, pool_size=4, max_overflow=8)
-    if not cloned_from_template:
-        async with engine.begin() as conn:await conn.run_sync(Base.metadata.create_all)
-        connection = await asyncpg.connect(database=database, **options)
-        try:
-            for migration in sorted((SERVER / 'migrations').glob('*.sql')):await connection.execute(migration.read_text('utf-8'))
-        finally:await connection.close()
-    factory = async_sessionmaker(engine, expire_on_commit=False, autoflush=False)
-    token='assessment-process-fixture-'+uuid4().hex
-    async with factory() as session:
-        from credential_fixtures import enroll_token
+    fixture = None
+    try:
+        if not cloned_from_template:
+            async with engine.begin() as conn:await conn.run_sync(Base.metadata.create_all)
+            connection = await asyncpg.connect(database=database, **options)
+            try:
+                for migration in sorted((SERVER / 'migrations').glob('*.sql')):await connection.execute(migration.read_text('utf-8'))
+            finally:await connection.close()
+        factory = async_sessionmaker(engine, expire_on_commit=False, autoflush=False)
+        token='assessment-process-fixture-'+uuid4().hex
+        async with factory() as session:
+            from credential_fixtures import enroll_token
 
-        from app.platform.runtime.recovery_control import provision_known_installation
-        await provision_known_installation(session)
-        await enroll_token(session,token)
-        workspace = Workspace(slug='assessment-process-fixture', name='Explicit assessment process fixture')
-        session.add(workspace);await session.flush()
-        exam, run, _ = await prepared(session, workspace, monkeypatch, count=2)
-    env = {key: value for key, value in os.environ.items() if key.upper() in {
-        'PATH', 'SYSTEMROOT', 'WINDIR', 'COMSPEC', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA',
-        'PROGRAMFILES', 'PROGRAMFILES(X86)', 'SYSTEMDRIVE', 'TEMP', 'TMP', 'PATHEXT'}}
-    env.update(DATABASE_URL=isolated.render_as_string(hide_password=False), API_TOKEN=token,
-        DEFAULT_WORKSPACE_SLUG=workspace.slug, LLM_PROVIDER='', LLM_MODEL='', LLM_BASE_URL='', LLM_API_KEY='',
-        GITHUB_TOKEN='', GITCODE_TOKEN='', PYTHONIOENCODING='utf-8')
-    fixture = Fixture(tmp_path, database, exam.id, run.id, workspace.id, factory, env)
-    (tmp_path / 'fixture-identifiers.json').write_text(json.dumps({'verification': 'real_database_and_os_processes_fixture_model_no_live_provider',
-        'database': database, 'exam_id': exam.id, 'run_id': run.id, 'workspace_id': workspace.id}), encoding='utf-8')
-    try:yield fixture
+            from app.platform.runtime.recovery_control import provision_known_installation
+            await provision_known_installation(session)
+            await enroll_token(session,token)
+            workspace = Workspace(slug='assessment-process-fixture', name='Explicit assessment process fixture')
+            session.add(workspace);await session.flush()
+            exam, run, _ = await prepared(session, workspace, monkeypatch, count=2)
+        env = {key: value for key, value in os.environ.items() if key.upper() in {
+            'PATH', 'SYSTEMROOT', 'WINDIR', 'COMSPEC', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA',
+            'PROGRAMFILES', 'PROGRAMFILES(X86)', 'SYSTEMDRIVE', 'TEMP', 'TMP', 'PATHEXT'}}
+        env.update(DATABASE_URL=isolated.render_as_string(hide_password=False), API_TOKEN=token,
+            DEFAULT_WORKSPACE_SLUG=workspace.slug, LLM_PROVIDER='', LLM_MODEL='', LLM_BASE_URL='', LLM_API_KEY='',
+            GITHUB_TOKEN='', GITCODE_TOKEN='', PYTHONIOENCODING='utf-8')
+        fixture = Fixture(tmp_path, database, exam.id, run.id, workspace.id, factory, env)
+        (tmp_path / 'fixture-identifiers.json').write_text(json.dumps({'verification': 'real_database_and_os_processes_fixture_model_no_live_provider',
+            'database': database, 'exam_id': exam.id, 'run_id': run.id, 'workspace_id': workspace.id}), encoding='utf-8')
+        yield fixture
     finally:
-        for process in fixture.processes:fixture.stop(process)
-        for stream in fixture.streams:stream.close()
+        if fixture is not None:
+            for process in fixture.processes:fixture.stop(process)
+            for stream in fixture.streams:stream.close()
         await engine.dispose()
 
 

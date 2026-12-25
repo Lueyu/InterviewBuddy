@@ -20,8 +20,8 @@ from sqlalchemy.pool import NullPool
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-_XDIST_WORKER_RE = re.compile(r"^[a-zA-Z0-9_-]{1,16}$")
-_SAFE_DB_NAME_RE = re.compile(r"^[a-zA-Z0-9_-]{1,63}$")
+_XDIST_WORKER_RE = re.compile(r"\A[a-zA-Z0-9_-]{1,16}\Z")
+_SAFE_DB_NAME_RE = re.compile(r"\A[a-zA-Z0-9_-]{1,63}\Z")
 _PG_MAX_IDENT_BYTES = 63
 
 
@@ -31,7 +31,7 @@ def _resolve_worker_test_db_url(raw_url: str, worker_id: str) -> str:
         raise RuntimeError("Tests require an explicitly isolated database ending in _test")
     if not worker_id or worker_id == "master":
         return raw_url
-    if not _XDIST_WORKER_RE.match(worker_id):
+    if not _XDIST_WORKER_RE.fullmatch(worker_id):
         raise RuntimeError(f"Unsupported pytest-xdist worker id: {worker_id!r}")
     worker_suffix = f"_{worker_id}_test"
     if parsed.path.endswith(worker_suffix):
@@ -224,8 +224,10 @@ async def db_session(monkeypatch):
             yield session
             await session.rollback()
     finally:
-        await _drain_background_diag_tasks()
-        await engine.dispose()
+        try:
+            await _drain_background_diag_tasks()
+        finally:
+            await engine.dispose()
 
 
 @pytest_asyncio.fixture
@@ -253,6 +255,7 @@ async def test_workspace(db_session):
     await db_session.commit()
     workspace_id = workspace.id
     yield workspace
+    await db_session.rollback()
     await _drain_background_diag_tasks()
     for attempt in range(3):
         await db_session.rollback()

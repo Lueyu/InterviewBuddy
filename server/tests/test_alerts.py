@@ -2,11 +2,13 @@
 import asyncio
 import functools
 import json
+import logging
 import os
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from uuid import uuid4
 
+import asyncpg
 import pytest
 import pytest_asyncio
 from pydantic import ValidationError
@@ -24,6 +26,7 @@ from app.ai.telemetry.alerts.observers import MONITORS, Observation, Observation
 from app.platform.runtime.recovery_control import provision_known_installation
 
 _ALERT_SCHEMA_CACHE: dict[str, tuple[str, list[str]]] = {}
+_ALERT_LOG = logging.getLogger(__name__)
 
 
 def _drop_alert_schema_sync(url: str, schema: str) -> None:
@@ -39,8 +42,8 @@ def _drop_alert_schema_sync(url: str, schema: str) -> None:
 
     try:
         asyncio.run(_drop())
-    except Exception:
-        pass
+    except Exception as exc:
+        _ALERT_LOG.warning("failed to drop ephemeral alert test schema %s: %s", schema, exc)
     _ALERT_SCHEMA_CACHE.pop(url, None)
 
 
@@ -53,9 +56,18 @@ async def alert_db(request):
         schema = 'g3_' + uuid4().hex
         admin = create_async_engine(url, poolclass=NullPool)
         setup_engine = create_async_engine(url, poolclass=NullPool, connect_args={'server_settings': {'search_path': schema}})
+        schema_created = False
         try:
-            async with admin.begin() as db:
-                await db.execute(CreateSchema(schema))
+            try:
+                async with admin.begin() as db:
+                    await db.execute(CreateSchema(schema))
+            except asyncpg.InvalidCatalogNameError:
+                import conftest as test_conftest
+
+                await test_conftest._ensure_xdist_worker_database()
+                async with admin.begin() as db:
+                    await db.execute(CreateSchema(schema))
+            schema_created = True
             async with setup_engine.begin() as db:
                 await db.run_sync(Base.metadata.create_all)
                 await db.exec_driver_sql((Path(__file__).resolve().parents[1] /
@@ -66,8 +78,12 @@ async def alert_db(request):
                 )).all())
         except Exception:
             await setup_engine.dispose()
-            async with admin.begin() as db:
-                await db.execute(DropSchema(schema, cascade=True, if_exists=True))
+            if schema_created:
+                try:
+                    async with admin.begin() as db:
+                        await db.execute(DropSchema(schema, cascade=True, if_exists=True))
+                except Exception as drop_exc:
+                    _ALERT_LOG.warning("cleanup drop failed for alert schema %s: %s", schema, drop_exc)
             await admin.dispose()
             raise
         await setup_engine.dispose()
@@ -85,7 +101,8 @@ async def alert_db(request):
     )
     try:
         if tables:
-            quoted = ', '.join(f'"{schema}"."{tbl}"' for tbl in tables)
+            quoted_schema = schema.replace('"', '""')
+            quoted = ', '.join(f'"{quoted_schema}"."{tbl.replace(chr(34), chr(34) * 2)}"' for tbl in tables)
             async with engine.begin() as db:
                 await db.exec_driver_sql(f'TRUNCATE TABLE {quoted} RESTART IDENTITY CASCADE')
         factory = async_sessionmaker(engine, expire_on_commit=False, autoflush=False)

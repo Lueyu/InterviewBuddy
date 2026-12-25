@@ -130,11 +130,12 @@ async def isolated_learning_processes(folder, seed):
     assert url.database.endswith('_test')
     database=test_target('process')
     template_db=os.environ.get('INTERVIEWBUDDY_TEMPLATE_DB','').strip()
+    valid_template=bool(template_db and template_db.endswith('_test') and re.fullmatch(r'\A[a-zA-Z0-9_-]{1,63}\Z',template_db))
     cloned_from_template=False
     admin=await asyncpg.connect(database='postgres',**options(url))
     try:
         assert not await admin.fetchval('SELECT EXISTS(SELECT 1 FROM pg_database WHERE datname=$1)',database)
-        if template_db and template_db.endswith('_test'):
+        if valid_template:
             await admin.execute('SELECT pg_advisory_lock(2026122501)')
             try:
                 await admin.execute('CREATE DATABASE '+ident(database)+' TEMPLATE '+ident(template_db))

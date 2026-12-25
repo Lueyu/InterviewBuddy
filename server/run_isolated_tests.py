@@ -29,15 +29,16 @@ from sqlalchemy.pool import NullPool
 from app.config import get_settings
 
 SERVER_DIR = Path(__file__).resolve().parent
-_WORKER_ID_RE = re.compile(r"^[a-zA-Z0-9_-]{1,16}$")
+_WORKER_ID_RE = re.compile(r"\A[a-zA-Z0-9_-]{1,16}\Z")
+_SAFE_DB_NAME_RE = re.compile(r"\A[a-zA-Z0-9_-]{1,63}\Z")
 _PG_MAX_IDENT_BYTES = 63
 
 
 def worker_db_name(base_name: str, worker_id: str) -> str:
     """Derive a per-worker *_test database name from a base *_test database name."""
-    if not base_name.endswith("_test"):
-        raise ValueError(f"Base test database name must end with _test: {base_name!r}")
-    if not _WORKER_ID_RE.match(worker_id):
+    if not base_name.endswith("_test") or not _SAFE_DB_NAME_RE.fullmatch(base_name):
+        raise ValueError(f"Base test database name must be a safe *_test identifier: {base_name!r}")
+    if not _WORKER_ID_RE.fullmatch(worker_id):
         raise ValueError(f"Invalid xdist worker id: {worker_id!r}")
     derived = f"{base_name[:-5]}_{worker_id}_test"
     if len(derived.encode("utf-8")) > _PG_MAX_IDENT_BYTES:
@@ -146,7 +147,7 @@ async def main() -> int:
         connection = await asyncpg.connect(admin_url)
         try:
             await connection.execute(
-                "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
+                "SELECT pg_terminate_backend(pid, 5000) FROM pg_stat_activity "
                 "WHERE datname = $1 AND pid <> pg_backend_pid()",
                 name,
             )

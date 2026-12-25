@@ -314,6 +314,7 @@ async def test_actual_periodic_cli_ticks_restart_and_signal_shutdown(cli_db, smt
 
 @pytest_asyncio.fixture
 async def cli_db(monkeypatch):
+    import re
     from uuid import uuid4
 
     import asyncpg
@@ -329,11 +330,12 @@ async def cli_db(monkeypatch):
     admin_dsn = source.set(database='postgres').render_as_string(hide_password=False).replace('+asyncpg', '')
     cli_url = source.set(database=cli_db_name).render_as_string(hide_password=False)
     template_db = os.environ.get('INTERVIEWBUDDY_TEMPLATE_DB', '').strip()
+    valid_template = bool(template_db and template_db.endswith('_test') and re.fullmatch(r'\A[a-zA-Z0-9_-]{1,63}\Z', template_db))
     cloned_from_template = False
 
     admin = await asyncpg.connect(admin_dsn)
     try:
-        if template_db and template_db.endswith('_test'):
+        if valid_template:
             await admin.execute('SELECT pg_advisory_lock(2026122501)')
             try:
                 await admin.execute(f'CREATE DATABASE "{cli_db_name}" TEMPLATE "{template_db}"')
@@ -370,11 +372,11 @@ async def cli_db(monkeypatch):
         admin = await asyncpg.connect(admin_dsn)
         try:
             await admin.execute(
-                'SELECT pg_terminate_backend(pid) FROM pg_stat_activity '
+                'SELECT pg_terminate_backend(pid, 5000) FROM pg_stat_activity '
                 'WHERE datname = $1 AND pid <> pg_backend_pid()',
                 cli_db_name,
             )
-            await admin.execute(f'DROP DATABASE IF EXISTS "{cli_db_name}"')
+            await admin.execute(f'DROP DATABASE IF EXISTS "{cli_db_name}" WITH (FORCE)')
         finally:
             await admin.close()
 

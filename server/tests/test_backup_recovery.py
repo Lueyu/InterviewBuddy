@@ -224,7 +224,7 @@ async def test_actual_encrypted_drill_and_controlled_standby(db_session, test_wo
     await check.close()
     (RUN / 'worker-quarantine.json').write_text(json.dumps({'target': target, 'entrypoint': 'python -m app.project_worker --once',
         'exit_code': worker.returncode, 'note_job_id': note_job.id, 'original_status': 'RUNNING',
-        'generation': 7, 'expired_lease_unchanged': True, 'heartbeat_rows': 0,
+        'generation': 7, 'expired_lease_unchanged': True, 'heartbeat_rows': before_heartbeats, 'new_heartbeat_rows': 0,
         'direct_scheduler_reconcile_claim_paths': 'refused by recovery_probe', 'providers_called': 0}, indent=2))
     # Client acknowledgement can fail after a real successful COMMIT. Keep target and reconcile read-only.
     shim = tmp_path / 'ack-tools'

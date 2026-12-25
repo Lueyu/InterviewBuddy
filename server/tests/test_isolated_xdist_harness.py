@@ -42,7 +42,11 @@ def test_worker_db_name_preserves_test_suffix_and_pg_length_budget() -> None:
     with pytest.raises(ValueError):
         run_isolated_tests.worker_db_name("interviewbuddy_prod", "gw0")
     with pytest.raises(ValueError):
+        run_isolated_tests.worker_db_name('bad"name_test', "gw0")
+    with pytest.raises(ValueError):
         run_isolated_tests.worker_db_name(base, "gw0; DROP DATABASE postgres")
+    with pytest.raises(ValueError):
+        run_isolated_tests.worker_db_name(base, "gw0\n")
     with pytest.raises(ValueError, match="63-byte"):
         run_isolated_tests.worker_db_name(base, "worker_name_16ch")
 
