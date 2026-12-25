@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import React from "react";
@@ -5,6 +6,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 import { CoachRetakeCard } from "../src/interview/chat/CoachRetakeCard.tsx";
 import { JdBattlegroundCard } from "../src/interview/chat/JdBattlegroundCard.tsx";
+import { StudyCurriculumReader } from "../src/interview/study-pane/StudyCurriculumReader.tsx";
 import { TwinProfile } from "../src/interview/settings/TwinProfile.tsx";
 import { inferBlockLayout, blockCategoryMeta } from "../src/interview/teaching/teachingTypes.ts";
 import { TeachingBlockBody } from "../src/interview/teaching/TeachingRenderers.tsx";
@@ -238,4 +240,71 @@ test("TwinProfile does not invent readiness, metrics or narrative evidence from 
   assert.match(html, /尚未生成口述稿/);
   assert.match(html, /尚无分析结果/);
   assert.doesNotMatch(html, /84%|生产量化收益|均有实测代码|代码实证/);
+});
+
+test("JdBattlegroundCard, ProvenanceBadge, hairline lists, and narrow containers enforce anti-overflow CSS invariants", () => {
+  const editorialCss = readFileSync(new URL("../src/interview/styles/editorial-v5.css", import.meta.url), "utf8");
+  const teachingCss = readFileSync(new URL("../src/interview/teaching/teaching.css", import.meta.url), "utf8");
+  const chatCss = readFileSync(new URL("../src/interview/chat/chat.css", import.meta.url), "utf8");
+
+  const provBlock = editorialCss.slice(
+    editorialCss.indexOf(".interview-app .ib-v5-prov-badge {"),
+    editorialCss.indexOf(".interview-app .ib-v5-prov-badge.is-code"),
+  );
+  assert.doesNotMatch(provBlock, /white-space:\s*nowrap/);
+  assert.match(provBlock, /max-width:\s*100%/);
+  assert.match(provBlock, /overflow-wrap:\s*anywhere/);
+
+  const hairlineBlock = editorialCss.slice(
+    editorialCss.indexOf(".interview-app .ib-v5-hairline-list {"),
+    editorialCss.indexOf(".interview-app .ib-v5-hairline-row {"),
+  );
+  assert.match(hairlineBlock, /list-style:\s*none/);
+  assert.match(hairlineBlock, /padding:\s*0/);
+
+  assert.match(editorialCss, /container:\s*jd-battleground\s*\/\s*inline-size/);
+  assert.match(editorialCss, /@container\s+jd-battleground\s*\(max-width:\s*760px\)/);
+  assert.match(teachingCss, /@container\s*\(max-width:\s*620px\)\s*\{[\s\S]*?\.cp-tb-grid/);
+  assert.match(chatCss, /@container\s*\(max-width:\s*620px\)\s*\{[\s\S]*?\.ia-mock-rail/);
+  assert.match(chatCss, /@container\s*\(max-width:\s*520px\)\s*\{[\s\S]*?\.cp-grill-stepper/);
+  assert.match(chatCss, /@container\s*\(max-width:\s*460px\)\s*\{[\s\S]*?\.cp-cfg-card__grid/);
+
+  const lessonHtml = renderToStaticMarkup(
+    React.createElement(StudyCurriculumReader, {
+      note: {
+        id: 32,
+        version_id: 1,
+        note_id: 32,
+        title: "上海三大厂战况对标",
+        kind: "curriculum",
+        personal_notes_md: "",
+        personal_notes_updated_at: null,
+        sections: [],
+        due_cards_count: 0,
+        total_cards_count: 0,
+        updated_at: "2026-12-25T00:00:00Z",
+        body: [
+          "## 战况",
+          "```teaching-block",
+          JSON.stringify({
+            id: "bg_unit",
+            type: "jd_battleground_card",
+            title: "字节战况图",
+            company: "字节跳动",
+            green_home: [{ requirement: "多轮缓存", evidence: "server/app/domains/study/llm_gateway.py · 83%" }],
+            yellow_defense: [],
+            red_danger: [],
+          }),
+          "```",
+        ].join("\n"),
+      },
+      repoScanAllowed: true,
+      liveDeviceOnline: true,
+      cloudSourceAllowed: false,
+      onAsk: () => {},
+    }),
+  );
+  assert.match(lessonHtml, /class="cp-tb-card is-self-framed" data-block-type="jd_battleground_card"/);
+  assert.doesNotMatch(lessonHtml, /class="cp-tb-card-head"/);
+  assert.match(lessonHtml, /ib-v5-prov-badge is-code has-anchor/);
 });

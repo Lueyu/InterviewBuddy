@@ -917,6 +917,8 @@
   display: grid;
   gap: 8px;
   padding: 10px 14px;
+  min-width: 0;
+  container-type: inline-size;
   border-radius: var(--cp-radius-lg);
   border: 1px solid var(--cp-border-default);
   background: var(--cp-bg-glass);
@@ -997,6 +999,18 @@
 
 .ia-chat-workspace[data-inspector-open="true"] .ia-mock-rail {
   grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+@container (max-width: 620px) {
+  .ia-mock-rail {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@container (max-width: 400px) {
+  .ia-mock-rail {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 .ia-mock-rail li {
@@ -4123,7 +4137,9 @@
   border: 1px solid var(--cp-border-subtle);
   color: var(--cp-text-muted);
   font-size: 10.5px;
-  white-space: nowrap;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .cp-citation-body {
@@ -5847,6 +5863,8 @@
   gap: 10px;
   padding: 12px 14px;
   margin-bottom: 12px;
+  min-width: 0;
+  container-type: inline-size;
   border-radius: var(--cp-radius-md);
   background: var(--cp-bg-surface);
   border: 1px solid var(--cp-accent-border);
@@ -5999,6 +6017,18 @@
   accent-color: var(--cp-status-pass-fg);
 }
 
+@container (max-width: 520px) {
+  .cp-grill-stepper {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container (max-width: 300px) {
+  .cp-grill-stepper {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 @media (max-width: 768px), (pointer: coarse) and (max-width: 1120px) and (max-height: 500px) {
   .cp-grill-stepper {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -6032,6 +6062,9 @@
   display: flex;
   flex-direction: column;
   gap: 10px;
+  min-width: 0;
+  max-width: 100%;
+  container-type: inline-size;
 }
 
 .cp-cfg-card__head {
@@ -6128,6 +6161,19 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
+}
+
+@container (max-width: 460px) {
+  .cp-cfg-card__grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@container (max-width: 380px) {
+  .cp-cfg-card__row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
 }
 
 .cp-cfg-card__grid .cp-cfg-card__full {

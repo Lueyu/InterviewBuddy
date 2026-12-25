@@ -466,6 +466,9 @@
   color: var(--cp-text-muted);
   background: var(--cp-bg-well);
   border: 1px solid var(--cp-border-subtle);
+  max-width: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .interview-app .cp-study-title {
@@ -1677,7 +1680,7 @@
 
 .interview-app .cp-study-gate-dims {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 175px), 1fr));
   gap: 8px;
 }
 

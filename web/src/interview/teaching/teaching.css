@@ -7,6 +7,9 @@
   flex-direction: column;
   gap: 14px;
   margin-top: 14px;
+  min-width: 0;
+  max-width: 100%;
+  container-type: inline-size;
 }
 
 .interview-app .cp-tb-nav-bar {
@@ -140,6 +143,21 @@
   background: var(--cp-bg-elevated);
   box-shadow: var(--cp-shadow-ceramic);
   gap: 12px;
+}
+
+.interview-app .cp-tb-card.is-self-framed {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  border-radius: 0;
+}
+
+.interview-app .cp-tb-card:not(.is-self-framed) > .cp-tb-card-body > :is(.cp-jd-battleground-card, .cp-coach-retake-card) {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  border-radius: 0;
 }
 
 .interview-app .cp-tb-span-full {
@@ -858,6 +876,8 @@
 }
 
 .interview-app .cp-tb-kpi-box {
+  min-width: 0;
+  overflow-wrap: anywhere;
   padding: 8px 10px;
   border-radius: var(--cp-radius-sm);
   background: var(--cp-bg-elevated);
@@ -907,6 +927,8 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .interview-app .cp-tb-code-bar {
@@ -1217,6 +1239,8 @@
   display: flex;
   flex-direction: column;
   gap: 10px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .interview-app .cp-tb-pitch-box {
@@ -1408,7 +1432,7 @@
 
 .interview-app .cp-tb-term-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(236px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 236px), 1fr));
   gap: 10px;
 }
 
@@ -1627,6 +1651,12 @@
 }
 
 /* Container Queries: adapt split-pane desktop cards cleanly without relying on viewport width */
+@container (max-width: 620px) {
+  .interview-app .cp-tb-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 @container (max-width: 560px) {
   .interview-app .cp-tb-lab {
     grid-template-columns: minmax(0, 1fr);

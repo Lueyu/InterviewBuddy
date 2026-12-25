@@ -454,15 +454,31 @@
 /* ==================== PROVENANCE BADGES & EDITORIAL CARDS ==================== */
 .interview-app .ib-v5-prov-badge {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 5px;
+  gap: 2px 5px;
   padding: 2px 8px;
   border-radius: 6px;
   font-family: var(--font-mono);
   font-size: 11px;
   font-weight: 600;
+  line-height: 1.45;
   border: 1px solid var(--border-hairline, #ddd7c8);
-  white-space: nowrap;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.interview-app .ib-v5-prov-badge.has-anchor {
+  display: inline-block;
+  vertical-align: middle;
+}
+
+.interview-app .ib-v5-prov-badge.has-anchor > span {
+  display: inline;
 }
 
 .interview-app .ib-v5-prov-badge.is-code {
@@ -846,6 +862,11 @@
 .interview-app .ib-v5-hairline-list {
   display: flex;
   flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  min-width: 0;
+  max-width: 100%;
   border-top: 1px solid var(--border-hairline, #ddd7c8);
 }
 
@@ -859,6 +880,155 @@
   border-bottom: 1px solid var(--border-hairline, #ddd7c8);
   color: var(--text-primary, #1c1a17);
   min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  overflow-wrap: anywhere;
+}
+
+.interview-app .ib-v5-hairline-row > *,
+.interview-app .ib-v5-swiss-row > * {
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* ==================== JD BATTLEGROUND & COACH RETAKE CARDS ==================== */
+.interview-app .cp-jd-battleground-card {
+  border: 1px solid var(--cp-border-default, #ddd7c8);
+  border-radius: 12px;
+  padding: 16px;
+  background: var(--cp-bg-surface, #faf8f3);
+  color: var(--cp-text-primary, inherit);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  overflow-wrap: anywhere;
+  container: jd-battleground / inline-size;
+}
+
+.interview-app .cp-jd-battleground-head {
+  align-items: center;
+  gap: 10px 14px;
+}
+
+.interview-app .cp-jd-battleground-meta {
+  flex: 1 1 220px;
+  align-items: baseline;
+  gap: 4px 10px;
+}
+
+.interview-app .cp-jd-battleground-title {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--cp-text-primary, inherit);
+  overflow-wrap: anywhere;
+}
+
+.interview-app .cp-jd-battleground-company {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.interview-app .cp-jd-duration-group {
+  flex-shrink: 0;
+}
+
+.interview-app .cp-jd-zone-box {
+  border: 1px solid var(--cp-border-subtle, #e8e2d5);
+  border-top: 3px solid var(--cp-jd-zone-accent, var(--cp-border-strong, #c5beb0));
+  border-radius: 10px;
+  padding: 12px 14px;
+  background: var(--cp-bg-elevated, #fffefa);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+.interview-app .cp-jd-zone-head {
+  align-items: center;
+  gap: 8px 10px;
+}
+
+.interview-app .cp-jd-zone-row {
+  padding: 10px 0;
+}
+
+.interview-app .cp-jd-zone-row:last-child {
+  border-bottom: 0;
+  padding-bottom: 2px;
+}
+
+.interview-app .cp-jd-zone-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.interview-app .cp-jd-zone-req {
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.48;
+  color: var(--cp-text-primary, inherit);
+  overflow-wrap: anywhere;
+}
+
+.interview-app .cp-jd-zone-reason {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.58;
+  color: var(--cp-text-secondary, #57524a);
+  overflow-wrap: anywhere;
+}
+
+.interview-app .cp-coach-retake-card {
+  border: 1px solid var(--cp-border-default, #ddd7c8);
+  border-radius: 14px;
+  padding: 16px;
+  background: var(--cp-surface-card, #fffefa);
+  color: var(--cp-text-primary, #1c1a17);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  overflow-wrap: anywhere;
+}
+
+@container jd-battleground (max-width: 760px) {
+  .interview-app .cp-jd-battleground-zones {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+}
+
+@container jd-battleground (max-width: 460px) {
+  .interview-app .cp-jd-zone-box {
+    padding: 10px 12px;
+  }
+}
+
+@container (max-width: 720px) {
+  .interview-app .ib-v5-grid-3 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@container (max-width: 520px) {
+  .interview-app .ib-v5-grid-2 {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .interview-app .ib-v5-plugin-scope-input {
@@ -906,6 +1076,11 @@
 .interview-app .ib-v5-swiss-list {
   display: flex;
   flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  min-width: 0;
+  max-width: 100%;
   border-top: 1px solid var(--border-hairline, #ddd7c8);
 }
 
@@ -918,6 +1093,9 @@
   padding: 12px 4px;
   border-bottom: 1px solid var(--border-hairline, #ddd7c8);
   min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  overflow-wrap: anywhere;
 }
 
 .interview-app .ib-v5-graph-svg {
@@ -1926,6 +2104,12 @@
 
   .interview-app .ib-v32-swiss-format-row {
     padding-block: 4px;
+  }
+}
+
+@container twin (max-width: 46rem) {
+  .interview-app .ib-v32-jd-trio {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
