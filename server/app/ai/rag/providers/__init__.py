@@ -1,15 +1,10 @@
-"""可插拔本地 ONNX（FastEmbed）与远程 HTTP（SiliconFlow / OpenAI 兼容）向量及 Cross-Encoder 重排底座。"""
-from app.ai.rag.providers.local_onnx import (
-    DEFAULT_LOCAL_EMBED_DIM,
-    DEFAULT_LOCAL_EMBED_MODEL,
-    DEFAULT_LOCAL_RERANK_MODEL,
+"""可插拔远程 HTTP（SiliconFlow / OpenAI 兼容）向量与 Cross-Encoder 重排底座。"""
+from app.ai.rag.providers import base, registry, remote_http
+from app.ai.rag.providers.base import (
+    DEFAULT_EMBED_DIM,
     EmbeddingProvider,
-    FastEmbedOnnxProvider,
-    FastEmbedOnnxReranker,
     RerankProvider,
     cosine_similarity,
-    is_local_onnx_disabled,
-    resolve_fastembed_cache_dir,
     sigmoid_prob,
 )
 from app.ai.rag.providers.registry import (
@@ -29,28 +24,22 @@ from app.ai.rag.providers.remote_http import (
 )
 
 __all__ = [
-    "DEFAULT_LOCAL_EMBED_DIM",
-    "DEFAULT_LOCAL_EMBED_MODEL",
-    "DEFAULT_LOCAL_RERANK_MODEL",
+    "DEFAULT_EMBED_DIM",
     "EmbeddingProvider",
-    "FastEmbedOnnxProvider",
-    "FastEmbedOnnxReranker",
     "HttpRerankProvider",
     "OpenAICompatibleEmbeddingProvider",
     "RemoteRagUnavailableError",
     "RerankProvider",
+    "base",
     "cosine_similarity",
     "get_embedding_provider",
     "get_local_rag_override",
     "get_optional_embedding_provider",
     "get_optional_rerank_provider",
     "get_rerank_provider",
-    "is_local_onnx_disabled",
-    "local_onnx",
     "registry",
     "remote_http",
     "reset_default_rag_providers",
-    "resolve_fastembed_cache_dir",
     "set_local_rag_override",
     "sigmoid_prob",
     "using_rag_providers",

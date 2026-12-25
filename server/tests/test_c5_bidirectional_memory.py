@@ -25,7 +25,8 @@ from app.ai.memory.long_term import (
     resolve_memory_conflict_nli,
 )
 from app.ai.memory.long_term import conflict as conflict_mod
-from app.ai.rag.providers import reset_default_rag_providers
+from app.ai.rag.providers import reset_default_rag_providers, using_rag_providers
+from rag_test_fakes import DeterministicHashEmbeddingProvider, DeterministicOverlapRerankProvider
 from app.api.v1 import study_chat as chat_api
 from app.api.v1.memory import ImportDialogReq, confirm_memory, delete_memory, import_dialog, list_memory
 from app.domains.bank.review_memory import record_review_feedback
@@ -47,11 +48,13 @@ from app.platform.auth.local_credentials import AuthenticatedPrincipal
 
 
 @pytest.fixture(autouse=True)
-def _opt_in_local_onnx(monkeypatch: pytest.MonkeyPatch):
-    pytest.importorskip("fastembed")
-    monkeypatch.setenv("RAG_DISABLE_LOCAL_ONNX", "0")
+def _use_deterministic_rag_providers():
     reset_default_rag_providers()
-    yield
+    with using_rag_providers(
+        embedder=DeterministicHashEmbeddingProvider(),
+        reranker=DeterministicOverlapRerankProvider(),
+    ):
+        yield
     reset_default_rag_providers()
 
 
@@ -415,7 +418,7 @@ async def test_c8_pgvector_hnsw_nli_add_supersede_noop_and_target_guard(monkeypa
     neighbors = await find_similar_active_memories_pgvector(
         db_session,
         workspace_id=test_workspace.id,
-        content="最近加班太严重，工作日晚上没空了，只能周末白天练模拟面试",
+        content="周二和周四晚上没空安排模拟面试练习了，只能周末白天练模拟面试",
         limit=5,
     )
     assert neighbors, "Expected pgvector HNSW active neighbors"

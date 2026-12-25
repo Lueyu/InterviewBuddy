@@ -96,7 +96,6 @@ async def run_all_probes(db_url: str, secrets_path: Path) -> dict[str, Any]:
     os.environ["API_TOKEN"] = "ib_w4_risk_probe_token_" + uuid4().hex
     os.environ["INTERVIEWBUDDY_SECRETS_KEY"] = Fernet.generate_key().decode()
     os.environ["LOG_FILE"] = ""
-    os.environ.setdefault("RAG_DISABLE_LOCAL_ONNX", "1")
 
     admin_conn = await asyncpg.connect(admin_dsn)
     try:

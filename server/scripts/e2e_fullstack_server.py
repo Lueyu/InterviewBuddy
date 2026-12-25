@@ -87,7 +87,6 @@ def _configure_env(db_url: str, static_dir: Path, llm_port: int) -> None:
         "LLM_BASE_URL": f"http://127.0.0.1:{llm_port}/v1",
         "LLM_API_KEY": STUB_API_KEY,
         "LLM_MODEL": STUB_MODEL,
-        "RAG_DISABLE_LOCAL_ONNX": "1",
         "LOG_FILE": "",
         "RSI_ONLINE_JUDGE_ENABLED": "false",
         "API_RATE_LIMITS": json.dumps({

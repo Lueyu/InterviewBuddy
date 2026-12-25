@@ -46,7 +46,6 @@ from app.ai.rag import providers as rag_providers_mod  # noqa: E402
 
 DEFAULT_SECRETS_PATH = Path(r"D:\agent-interview\personal\rsi-secrets.local.env")
 DEFAULT_LIVE_OUTPUT = REPO_ROOT / "docs" / "benchmarks" / "routing-b10-live-20261215.json"
-DEFAULT_FASTEMBED_CACHE = Path(r"C:\Users\97956\AppData\Local\Temp\fastembed_cache")
 
 
 class _LiveRoutingBenchAdapter:
@@ -464,26 +463,16 @@ def _compute_llm_cost_cny(model: str | None, usage: Mapping[str, Any]) -> dict[s
 
 
 @contextmanager
-def _arm_env_guard(
-    *,
-    enable_local_onnx: bool,
-    fastembed_cache: Path | None = None,
-) -> Iterator[None]:
+def _arm_env_guard() -> Iterator[None]:
     keys = (
-        "RAG_DISABLE_LOCAL_ONNX",
         "SILICONFLOW_API_KEY",
         "RAG_EMBEDDING_PROVIDER",
         "RAG_RERANK_PROVIDER",
-        "INTERVIEWBUDDY_FASTEMBED_CACHE",
     )
     prev = {k: os.environ.get(k) for k in keys}
     try:
-        os.environ["RAG_DISABLE_LOCAL_ONNX"] = "false" if enable_local_onnx else "true"
-        for k in ("SILICONFLOW_API_KEY", "RAG_EMBEDDING_PROVIDER", "RAG_RERANK_PROVIDER"):
+        for k in keys:
             os.environ.pop(k, None)
-        if enable_local_onnx and fastembed_cache is not None and fastembed_cache.exists():
-            os.environ.setdefault("INTERVIEWBUDDY_FASTEMBED_CACHE", str(fastembed_cache))
-            os.environ.setdefault("HF_HUB_OFFLINE", "1")
         rag_providers_mod.reset_default_rag_providers()
         vector_tier_mod._PROTO_VEC_CACHE.clear()
         yield
@@ -501,7 +490,6 @@ async def _run_routing_arm(
     arm_name: str,
     *,
     description: str,
-    enable_local_onnx: bool,
     flash_llm_config: dict[str, Any] | None,
     llm_model: str | None,
     legacy_preds: list[str],
@@ -542,7 +530,7 @@ async def _run_routing_arm(
         prov._w4_wrapped = True  # type: ignore[attr-defined]
         return prov
 
-    with _arm_env_guard(enable_local_onnx=enable_local_onnx, fastembed_cache=DEFAULT_FASTEMBED_CACHE):
+    with _arm_env_guard():
         proto_mode_active = router_mod._semantic_prototype_mode()
         rag_providers_mod.get_embedding_provider = _counting_get_embedder
         try:
@@ -807,18 +795,7 @@ async def run_b2_routing_benchmark(
 
     arm_default = await _run_routing_arm(
         "default_rule",
-        description="Production default runtime (RAG_DISABLE_LOCAL_ONNX=true, no prototype embedder, no Flash override)",
-        enable_local_onnx=False,
-        flash_llm_config=None,
-        llm_model=None,
-        legacy_preds=legacy_preds,
-        golds=golds,
-        concurrency=concurrency,
-    )
-    arm_proto = await _run_routing_arm(
-        "prototype_onnx",
-        description="Local ONNX semantic prototype arm (RAG_DISABLE_LOCAL_ONNX=false, bge-small-zh-v1.5, no Flash)",
-        enable_local_onnx=True,
+        description="Production default runtime (no remote prototype embedder, no Flash override; local ONNX retired)",
         flash_llm_config=None,
         llm_model=None,
         legacy_preds=legacy_preds,
@@ -828,14 +805,12 @@ async def run_b2_routing_benchmark(
 
     arms: dict[str, Any] = {
         "default_rule": arm_default,
-        "prototype_onnx": arm_proto,
     }
-    primary = arm_proto
+    primary = arm_default
     if is_live and flash_llm_config is not None:
         arm_flash = await _run_routing_arm(
             "explicit_flash",
             description="Production Tier-1 rules + explicit live Flash LLM (`thinking=disabled`) + LRU/TTL cache repeat pass",
-            enable_local_onnx=False,
             flash_llm_config=flash_llm_config,
             llm_model=model_name,
             legacy_preds=legacy_preds,

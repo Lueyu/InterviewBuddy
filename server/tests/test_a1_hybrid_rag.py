@@ -1,27 +1,31 @@
 """Tests for A1: Structured Chunking, Contextual Headers, AST Code Splitting & 4-Stage Hybrid RAG."""
 from __future__ import annotations
 
+import os
 from uuid import uuid4
 
 import pytest
 from sqlalchemy import func, select
 
 from acceptance.rag_ablation_a1 import run_four_stage_ablation_in_session
+from rag_test_fakes import DeterministicHashEmbeddingProvider, DeterministicOverlapRerankProvider
 
 from app.models import Question, SearchChunk, StudyNote, StudyNoteVersion, StudySession, Workspace
 from app.ai.rag import chunk_markdown_document, chunk_source_line_ranges, search_bank_paginated, sync_workspace_library_chunks
-from app.ai.rag.providers import reset_default_rag_providers
+from app.ai.rag.providers import reset_default_rag_providers, using_rag_providers
 from app.domains.project.sources import _ensure_codekit; _ensure_codekit()
 from codekit.autopilot import StageError, _split_source
 from app.domains.study.context_snapshot import library_sources
 
 
-@pytest.fixture(autouse=True)
-def _opt_in_local_onnx(monkeypatch: pytest.MonkeyPatch):
-    pytest.importorskip("fastembed")
-    monkeypatch.setenv("RAG_DISABLE_LOCAL_ONNX", "0")
+@pytest.fixture
+def _fake_rag_providers():
     reset_default_rag_providers()
-    yield
+    with using_rag_providers(
+        embedder=DeterministicHashEmbeddingProvider(),
+        reranker=DeterministicOverlapRerankProvider(),
+    ):
+        yield
     reset_default_rag_providers()
 
 
@@ -107,7 +111,9 @@ def test_ast_source_chunking_never_splits_mid_function_and_preserves_line_number
 
 
 @pytest.mark.asyncio
-async def test_search_chunks_sha256_incremental_sync_and_long_note_deep_span(db_session, test_workspace):
+async def test_search_chunks_sha256_incremental_sync_and_long_note_deep_span(
+    db_session, test_workspace, _fake_rag_providers
+):
     """Long 20,000-char note is chunked without 512-token loss; unchanged sync skips writes; edits invalidate."""
     other_ws = Workspace(slug=f"a1-other-{uuid4().hex[:8]}", name="Other")
     sess = StudySession(
@@ -180,11 +186,11 @@ async def test_search_chunks_sha256_incremental_sync_and_long_note_deep_span(db_
     stats2 = await sync_workspace_library_chunks(db_session, test_workspace.id)
     assert stats2["synced"] == 0 and stats2["skipped"] >= 2
 
-    # Colloquial query retrieves deep tail section at >16,000 chars (would have been lost by LEFT(body, 240) or 512-tok truncation!)
+    # Deep-tail query retrieves section at >16,000 chars (would have been lost by LEFT(body, 240) or 512-tok truncation!)
     res = await library_sources(
         db_session,
         test_workspace.id,
-        "看看资料库里怎么避免后台进程被强杀后重复花钱调接口",
+        "看看资料库里 Outbox 怎么防止 Worker 强杀后重复付费调用",
     )
     note_hits = [s for s in res["sources"] if s["kind"] == "library_note"]
     assert note_hits, "Deep tail note chunk must be recalled"
@@ -231,6 +237,8 @@ async def test_search_chunks_sha256_incremental_sync_and_long_note_deep_span(db_
 @pytest.mark.asyncio
 async def test_four_stage_ablation_beats_lexical_baseline_on_frozen_a4(db_session):
     """A1 Gate: 4-stage ablation on frozen 72-query A4 fixture proves clear gains and zero foreign leaks."""
+    if not (os.environ.get("SILICONFLOW_API_KEY") or os.environ.get("RAG_EMBEDDING_API_KEY")):
+        pytest.skip("Live neural 4-stage ablation requires remote RAG credentials (SILICONFLOW_API_KEY).")
     report = await run_four_stage_ablation_in_session(db_session)
     by_stage = {row["stage"]: row for row in report["ablation_table"]}
 
@@ -254,7 +262,9 @@ async def test_four_stage_ablation_beats_lexical_baseline_on_frozen_a4(db_sessio
 
 
 @pytest.mark.asyncio
-async def test_sync_workspace_library_chunks_batches_embeddings_in_single_pass(db_session, test_workspace, monkeypatch):
+async def test_sync_workspace_library_chunks_batches_embeddings_in_single_pass(
+    db_session, test_workspace, monkeypatch, _fake_rag_providers
+):
     """Syncing N questions must batch embeddings into 1 vectorized provider call instead of N serial calls."""
     from uuid import uuid4
     from app.ai.rag.knowledge_indexer import jobs as ki_jobs

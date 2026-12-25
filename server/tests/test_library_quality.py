@@ -124,11 +124,13 @@ def test_metric_math_recall_mrr_ndcg_leaks_and_aggregation():
 
 
 @pytest.mark.asyncio
-async def test_evaluate_library_suite_against_isolated_pg(db_session, monkeypatch: pytest.MonkeyPatch):
-    pytest.importorskip("fastembed")
+async def test_evaluate_library_suite_against_isolated_pg(db_session):
+    import os
+
+    if not (os.environ.get("SILICONFLOW_API_KEY") or os.environ.get("RAG_EMBEDDING_API_KEY")):
+        pytest.skip("Live 72-query neural library evaluation requires remote RAG credentials (SILICONFLOW_API_KEY).")
     from app.ai.rag.providers import reset_default_rag_providers
 
-    monkeypatch.setenv("RAG_DISABLE_LOCAL_ONNX", "0")
     reset_default_rag_providers()
     try:
         fixture = lq.read_fixture()
@@ -144,7 +146,6 @@ async def test_evaluate_library_suite_against_isolated_pg(db_session, monkeypatc
         assert by_stratum["exact_term"]["recall_at"]["12"]["macro"] >= 0.85
         assert overall["mrr"] > 0.5
     finally:
-        monkeypatch.undo()
         reset_default_rag_providers()
 
 

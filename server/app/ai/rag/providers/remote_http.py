@@ -2,14 +2,14 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Sequence
 import threading
 import time
+from collections.abc import Sequence
 from typing import Any
 
 import httpx
 
-from app.ai.rag.providers.local_onnx import (
+from app.ai.rag.providers.base import (
     _BGE_ZH_QUERY_INSTRUCTION,
     _CJK_CHAR_RE,
     _l2_normalize,

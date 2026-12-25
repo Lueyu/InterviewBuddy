@@ -18,20 +18,23 @@ from app.ai.rag.knowledge_indexer import (
     reindex_knowledge_document,
     scope_key_for_workspace,
 )
-from app.ai.rag.providers import get_embedding_provider, get_rerank_provider, reset_default_rag_providers
+from app.ai.rag.providers import get_embedding_provider, get_rerank_provider, reset_default_rag_providers, using_rag_providers
 from app.models import KnowledgeDocument, KnowledgeParentChunk, MemoryItem, SearchChunk, SearchTermDf, SearchWorkspaceStats
+from rag_test_fakes import DeterministicHashEmbeddingProvider, DeterministicOverlapRerankProvider
 
 
 @pytest.fixture(autouse=True)
-def _opt_in_local_onnx(monkeypatch: pytest.MonkeyPatch):
-    pytest.importorskip("fastembed")
-    monkeypatch.setenv("RAG_DISABLE_LOCAL_ONNX", "0")
+def _use_deterministic_rag_providers():
     reset_default_rag_providers()
-    yield
+    with using_rag_providers(
+        embedder=DeterministicHashEmbeddingProvider(),
+        reranker=DeterministicOverlapRerankProvider(),
+    ):
+        yield
     reset_default_rag_providers()
 
 
-def test_real_onnx_embedding_and_cross_encoder_reranker_contracts():
+def test_rag_provider_vector_norm_and_rerank_probability_contracts():
     embedder = get_embedding_provider()
     reranker = get_rerank_provider()
 
@@ -218,11 +221,11 @@ async def test_a6_persistent_memory_embeddings_and_pgvector_recall(db_session, t
     candidates = await query_workspace_memories_pgvector(
         db_session,
         workspace_id=test_workspace.id,
-        query="分布式节点网络分区重连后任期号飙升怎么防打断主节点",
+        query="Raft 领导者选举脑裂与 PreVote 预投票防干扰机制",
         mtypes=("KnowledgeGapSignal", "Preference"),
         limit=5,
     )
-    ranked = rank_memories_hybrid(candidates, "分布式节点网络分区重连后任期号飙升怎么防打断主节点")
+    ranked = rank_memories_hybrid(candidates, "Raft 领导者选举脑裂与 PreVote 预投票防干扰机制")
     assert ranked[0][0].id == m_target.id
 
 

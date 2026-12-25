@@ -2,7 +2,7 @@
 
 Validates an `.env` file or process environment against InterviewBuddy's production invariants:
 1. RAG v3 & Slice 2 Memory vector alignment (`Qwen/Qwen3-Embedding-4B`, `Qwen/Qwen3-Reranker-4B`,
-   `RAG_EMBEDDING_DIM=512`, `RAG_DISABLE_LOCAL_ONNX=1` in `cloud_2c2g` profile).
+   `RAG_EMBEDDING_DIM=512`, retired local ONNX provider guard).
 2. Slice 2C calibrated memory recall threshold hygiene (`MEMORY_RECALL_MIN_SCORE=0.16`,
    secondary `MEMORY_RECALL_SECONDARY_MIN_SCORE=0.10`) and deprecated `CAREERPILOT_*` env prefix detection.
 3. G6 startup security preflight (`API_TOKEN >= 32`, `DATABASE_URL` asyncpg credential `>= 24`,
@@ -37,8 +37,11 @@ EXPECTED_EMBED_DIM = 512
 DEPRECATED_ENV_KEYS: tuple[str, ...] = (
     "CAREERPILOT_ENV_FILE",
     "CAREERPILOT_FASTEMBED_CACHE",
+    "INTERVIEWBUDDY_FASTEMBED_CACHE",
     "CAREERPILOT_DATA_DIR",
+    "RAG_DISABLE_LOCAL_ONNX",
 )
+RETIRED_LOCAL_RAG_PROVIDERS = frozenset({"onnx", "fastembed", "local"})
 
 
 def parse_env_file(path: Path) -> dict[str, str]:
@@ -97,7 +100,21 @@ def audit_env_mapping(
     embed_model = _get(env, "RAG_EMBEDDING_MODEL")
     rerank_model = _get(env, "RAG_RERANK_MODEL")
     embed_dim_raw = _get(env, "RAG_EMBEDDING_DIM")
-    disable_onnx = _get(env, "RAG_DISABLE_LOCAL_ONNX")
+    embed_provider = _get(env, "RAG_EMBEDDING_PROVIDER").lower()
+    rerank_provider = _get(env, "RAG_RERANK_PROVIDER").lower()
+
+    if embed_provider in RETIRED_LOCAL_RAG_PROVIDERS:
+        add_err(
+            "RETIRED_LOCAL_ONNX_PROVIDER",
+            "RAG_EMBEDDING_PROVIDER",
+            f"RAG_EMBEDDING_PROVIDER={embed_provider!r} is retired; local ONNX has been removed. Use 'siliconflow' or 'http'.",
+        )
+    if rerank_provider in RETIRED_LOCAL_RAG_PROVIDERS:
+        add_err(
+            "RETIRED_LOCAL_ONNX_PROVIDER",
+            "RAG_RERANK_PROVIDER",
+            f"RAG_RERANK_PROVIDER={rerank_provider!r} is retired; local ONNX has been removed. Use 'siliconflow' or 'http'.",
+        )
 
     if has_remote_rag_key or norm_profile == "cloud_2c2g":
         if embed_model and "bge" in embed_model.lower():
@@ -126,13 +143,7 @@ def audit_env_mapping(
             add_err("RAG_EMBEDDING_DIM_INVALID", "RAG_EMBEDDING_DIM", "RAG_EMBEDDING_DIM must be integer 512.")
 
     if norm_profile == "cloud_2c2g":
-        checked.append("cloud_2c2g_onnx_guard")
-        if not _is_truthy(disable_onnx):
-            add_err(
-                "LOCAL_ONNX_NOT_DISABLED_IN_CLOUD",
-                "RAG_DISABLE_LOCAL_ONNX",
-                "2C2G cloud profile must set RAG_DISABLE_LOCAL_ONNX=1 to prevent local ONNX OOM.",
-            )
+        checked.append("cloud_2c2g_remote_rag_guard")
         if not has_remote_rag_key:
             add_warn(
                 "NO_REMOTE_RAG_KEY_IN_CLOUD",
@@ -239,7 +250,7 @@ def audit_env_mapping(
             "has_api_token": bool(api_token),
             "has_database_url": bool(db_url),
             "has_remote_rag_key": has_remote_rag_key,
-            "rag_disable_local_onnx": _is_truthy(disable_onnx),
+            "rag_embedding_provider": embed_provider or "(auto:remote-or-bm25)",
             "rag_embedding_model": embed_model or "(default:Qwen/Qwen3-Embedding-4B)",
             "rag_rerank_model": rerank_model or "(default:Qwen/Qwen3-Reranker-4B)",
         },

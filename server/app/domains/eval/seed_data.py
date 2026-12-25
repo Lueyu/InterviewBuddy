@@ -239,7 +239,7 @@ async def parse_fixture_bytes(file_name: str, suffix: str, raw_bytes: bytes) -> 
 
 
 async def index_doc_resilient(session: AsyncSession, doc: KnowledgeDocument) -> None:
-    """Index chunks & BM25 stats; degrades safely to lexical vectors when `RAG_DISABLE_LOCAL_ONNX=1`."""
+    """Index chunks & BM25 stats; degrades safely to lexical fallback when no remote RAG provider is configured."""
     parents, children = build_small_to_big_chunks(
         doc_title=doc.title,
         markdown_text=doc.parsed_markdown,

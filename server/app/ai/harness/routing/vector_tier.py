@@ -1,4 +1,4 @@
-"""离线神经 ONNX 原型回退评分与多工作流冲突检测（B10，基于本地 BGE ONNX 向量）。"""
+"""远程语义原型回退评分与多工作流冲突检测（B10，基于远程 HTTP Embedding 向量）。"""
 from __future__ import annotations
 
 from collections.abc import Sequence

@@ -608,10 +608,8 @@ async def test_layered_memory_blocks_core_career_goal_and_schedule_bleed_on_off_
     db_session, test_workspace, monkeypatch, request
 ):
     """Fix C1: Only Identity/StandingRule stay always-on in Core; CareerGoal/schedule require relevance."""
-    pytest.importorskip("fastembed")
     from app.ai.rag.providers import reset_default_rag_providers
 
-    monkeypatch.setenv("RAG_DISABLE_LOCAL_ONNX", "0")
     reset_default_rag_providers()
     request.addfinalizer(lambda: (monkeypatch.undo(), reset_default_rag_providers()))
     now = dt.datetime.now(dt.timezone.utc)

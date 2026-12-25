@@ -269,7 +269,9 @@ async def test_card_import_emits_evidences_and_about_project_links(db_session, t
 
 @pytest.mark.asyncio
 async def test_rag_hybrid_expands_one_hop_knowledge_links(db_session, test_workspace, monkeypatch):
-    monkeypatch.setenv("RAG_DISABLE_LOCAL_ONNX", "1")
+    monkeypatch.delenv("SILICONFLOW_API_KEY", raising=False)
+    monkeypatch.delenv("RAG_EMBEDDING_API_KEY", raising=False)
+    monkeypatch.delenv("RAG_EMBEDDING_BASE_URL", raising=False)
     proj = Project(
         workspace_id=test_workspace.id,
         name="TwinSearchProject",
