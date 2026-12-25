@@ -1,5 +1,6 @@
 pytest>=8.3
 pytest-asyncio>=0.24
+pytest-xdist>=3.6
 ruff>=0.8
 aiosmtpd==1.4.6
 XlsxWriter>=3.1,<4

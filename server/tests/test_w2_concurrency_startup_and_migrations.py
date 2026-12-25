@@ -849,6 +849,29 @@ def _structured_log_fields(record: logging.LogRecord) -> dict[str, Any]:
     return {}
 
 
+@pytest.fixture(scope="module", autouse=True)
+def _ensure_stdlib_structlog_for_caplog():
+    """Route structlog through stdlib logging even on a fresh xdist worker before app lifespan runs."""
+    from app.ai.telemetry import http_middleware as obs
+
+    root = logging.getLogger()
+    handlers_before = list(root.handlers)
+    configured_before = obs._configured
+    structlog_mod = obs.structlog
+    structlog_before = structlog_mod.get_config() if structlog_mod is not None else None
+    obs.configure_logging(force=True, log_file="")
+    try:
+        yield
+    finally:
+        for handler in list(root.handlers):
+            if handler not in handlers_before:
+                root.removeHandler(handler)
+                handler.close()
+        obs._configured = configured_before
+        if structlog_mod is not None and structlog_before is not None:
+            structlog_mod.configure(**structlog_before)
+
+
 @pytest.mark.asyncio
 async def test_ib39_structured_degradation_logs_emit_stage_and_reason_without_secrets(caplog, monkeypatch):
     secret_sentinel = "sk-live-SUPER-SECRET-PROMPT-999999"

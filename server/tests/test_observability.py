@@ -63,6 +63,7 @@ def restored_logging():
     handlers_before = list(root.handlers)
     level_before = root.level
     configured_before = obs._configured
+    structlog_before = structlog.get_config()
     yield
     for handler in list(root.handlers):
         if handler not in handlers_before:
@@ -70,7 +71,10 @@ def restored_logging():
             handler.close()
     root.setLevel(level_before)
     obs._configured = configured_before
-    structlog.reset_defaults()
+    if configured_before:
+        structlog.configure(**structlog_before)
+    else:
+        structlog.reset_defaults()
 
 
 def _settings(**overrides) -> Settings:
