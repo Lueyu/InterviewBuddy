@@ -204,7 +204,11 @@ async def execute_react_turn(
     except Exception:
         effective_react_budget = base_react_budget
 
+    use_delta_stream = callable(getattr(ports, "publish_live_delta", None))
+
     def _push_timeline_snapshot() -> None:
+        if use_delta_stream:
+            return
         prev = None
         if ports.has_active_stream(message_id):
             latest_fn = getattr(ports, "latest_live_snapshot", None)
@@ -223,6 +227,8 @@ async def execute_react_turn(
             "reasoning": preserved_reasoning,
             "tool_steps": live_timeline.tool_steps_compat() or list(live_tool_steps),
             "process_timeline": live_timeline.snapshot(),
+            "parts": live_timeline.parts_snapshot(),
+            "parts_meta": live_timeline.summary_meta(),
         })
 
     active_round = [1]
@@ -243,8 +249,13 @@ async def execute_react_turn(
     def _handle_sub_progress(event: Mapping[str, Any]) -> None:
         kind = str(event.get("kind") or "")
         rno = int(event.get("round") or active_round[0] or 1)
+        raw_parent = event.get("parent_id")
+        parent_id = str(raw_parent).strip() if isinstance(raw_parent, str) and raw_parent.strip() else None
         if kind == "tool_start":
-            live_timeline.start_tool(rno, str(event.get("tc_id") or ""), str(event.get("tool") or "tool"), event.get("args"))
+            live_timeline.start_tool(
+                rno, str(event.get("tc_id") or ""), str(event.get("tool") or "tool"), event.get("args"),
+                parent_id=parent_id,
+            )
             _push_timeline_snapshot()
         elif kind == "tool_done" and event.get("step") is not None:
             step_obj = event["step"]
@@ -254,13 +265,13 @@ async def execute_react_turn(
                     step_obj = replace(step_obj, tool_call_id=tc_override, round_no=rno)
                 except Exception:
                     pass
-            live_timeline.finish_tool(step_obj)
+            live_timeline.finish_tool(step_obj, parent_id=parent_id)
             _push_timeline_snapshot()
         elif kind == "progress_note":
             detail = str(event.get("detail") or "").strip()
             raw_key = event.get("key")
             key_str = str(raw_key).strip() if isinstance(raw_key, str) and raw_key.strip() else None
-            if detail and live_timeline.record_progress_note(rno, detail, key=key_str) is not None:
+            if detail and live_timeline.record_progress_note(rno, detail, key=key_str, parent_id=parent_id) is not None:
                 _push_timeline_snapshot()
 
     ckpt_store_fn = getattr(ports, "get_checkpoint_store", None)

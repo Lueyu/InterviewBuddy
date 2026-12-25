@@ -167,17 +167,31 @@ async def test_first_body_precedes_checkpoint_and_live_cancel_survives_reload(
     generation = asyncio.create_task(tasks())
     try:
         await asyncio.wait_for(writing.wait(), 5)
-        first = await next_frame(stream)
-        assert first["content"] == " \n首段正文" and first["status"] == "generating"
+        streamed_text = ""
+        seen_types: list[str] = []
+        for _ in range(12):
+            ev = await next_frame(stream)
+            seen_types.append(str(ev.get("type") or "snapshot"))
+            if ev.get("type") == "part_start" and (ev.get("part") or {}).get("kind") == "text":
+                streamed_text += str((ev.get("part") or {}).get("text") or "")
+            elif ev.get("type") == "part_delta" and str(ev.get("part_id") or "").startswith("text:"):
+                streamed_text += str(ev.get("delta") or "")
+            elif ev.get("content"):
+                streamed_text = str(ev["content"])
+            if streamed_text == " \n首段正文":
+                break
+        assert streamed_text == " \n首段正文"
+        assert "part_start" in seen_types or "part_delta" in seen_types
         assert (await api.detail(sid, db, ws))["messages"][-1]["content"] == ""
 
         resumed = (await api.stream(sid, rid, db, ws)).body_iterator
         try:
-            assert (await next_frame(resumed))["content"] == first["content"]
+            resumed_init = await next_frame(resumed)
+            assert resumed_init["type"] == "snapshot" and resumed_init["content"] == streamed_text
             assert (await api.interrupt(sid, rid, db, ws))["status"] == "interrupted"
             terminal = await next_frame(resumed)
             assert (terminal["status"], terminal["content"], terminal["reasoning"]) == (
-                "interrupted", first["content"], None)
+                "interrupted", streamed_text, None)
             with pytest.raises(StopAsyncIteration):
                 await next_frame(resumed)
         finally:

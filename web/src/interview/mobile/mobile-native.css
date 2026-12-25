@@ -1834,10 +1834,6 @@
     color: var(--cp-accent-text);
   }
 
-  .interview-app.interview-app .ia-chat button.cp-ptl-header {
-    min-height: 44px;
-  }
-
   .interview-app.interview-app .ia-chat button.ia-chat-send:not(.ia-chat-send-label) {
     width: 44px;
     height: 44px;

@@ -15,7 +15,7 @@ from app.ai.harness.context.masking import ToolOutputBudget, bound_tool_output
 from app.ai.harness.context.token_counter import DEFAULT_TOKEN_COUNTER
 from app.ai.harness.context.untrusted_envelope import source_json
 from app.ai.harness.loop.evidence_sync import extract_tool_evidence_sources
-from app.ai.harness.loop.process_timeline import summarize_tool_args, summarize_tool_result
+from app.ai.harness.loop.part_stream import build_observation_preview, summarize_tool_args, summarize_tool_result
 from app.ai.harness.loop.trajectory import build_tool_observation_entry
 from app.ai.harness.loop.turn_fuse import (
     DEFAULT_MAX_CONCURRENT_SUBAGENTS,
@@ -35,7 +35,6 @@ PER_TOOL_OUTPUT_BUDGET = ToolOutputBudget(max_chars=8_000, max_lines=220, head_l
 @dataclass(frozen=True)
 class BoundedReActBudget:
     """Outer physical fuse limits for ReAct (no arbitrary internal round/tool-call magic caps)."""
-
     max_rounds: int | None = DEFAULT_OUTER_MAX_ROUNDS
     max_tool_calls: int | None = DEFAULT_OUTER_MAX_TOOL_CALLS
     max_total_tokens: int = DEFAULT_OUTER_MAX_TOTAL_TOKENS
@@ -47,9 +46,7 @@ class BoundedReActBudget:
     max_visual_blocks_per_turn: int = 3
     max_concurrent_subagents: int = DEFAULT_MAX_CONCURRENT_SUBAGENTS
 
-
 DEFAULT_REACT_BUDGET = BoundedReActBudget()
-
 
 @dataclass
 class ReActStepRecord:
@@ -73,6 +70,7 @@ class ReActStepRecord:
     client_effects: list[dict[str, Any]] = field(default_factory=list)
     visual_blocks: list[dict[str, Any]] = field(default_factory=list)
     evidence_sources: list[dict[str, Any]] = field(default_factory=list)
+    observation_preview: dict[str, Any] | None = None
 
 
 @dataclass
@@ -318,6 +316,9 @@ async def execute_single_agent_tool(
             idempotency_key=idem_key,
             arguments_preview=summarize_tool_args(tc_name, tc_arguments) or arg_preview,
             result_preview=summarize_tool_result(tc_name, raw_out, status=status, error_code=error_code),
+            observation_preview=build_observation_preview(
+                tc_name, raw_out, status=status, error_code=error_code, total_bytes=len(serialized.encode("utf-8")),
+            ),
             memory_event=memory_event if isinstance(memory_event, dict) else None,
             project_import=project_import_payload if isinstance(project_import_payload, dict) else None,
             imported_project_id=imported_pid,

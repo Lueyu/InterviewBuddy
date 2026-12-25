@@ -65,11 +65,16 @@ STREAM_HEARTBEAT_SECONDS = 15.0
 STREAM_LIVE_PUSH_SECONDS = 0.03
 _STREAM_BLOCK_FENCE = re.compile(r"(?:^|\n)```study-blocks\s*(?:\n|$)")
 
+STREAM_MAX_EVENT_BUFFER = 512
+
 @dataclass
 class _StreamChannel:
     listeners: set[asyncio.Event] = field(default_factory=set)
     worker_attempt: int | None = None
     latest: dict | None = None
+    seq: int = 0
+    events: list[dict] = field(default_factory=list)
+    events_attempt: int | None = None
 
 
 async def shutdown_active_generations(grace_seconds: float = 5.0) -> None:
@@ -96,6 +101,18 @@ def _release_channel(message_id, channel):
         _pkg()._STREAMS.pop(message_id, None)
 
 
+def _append_channel_event(channel: _StreamChannel, attempt: int, event: dict) -> dict:
+    if channel.events_attempt != attempt:
+        channel.events.clear()
+        channel.events_attempt = attempt
+    channel.seq += 1
+    stamped = {**event, "seq": channel.seq}
+    channel.events.append(stamped)
+    if len(channel.events) > STREAM_MAX_EVENT_BUFFER:
+        del channel.events[: len(channel.events) - STREAM_MAX_EVENT_BUFFER]
+    return stamped
+
+
 def _publish_live(message_id, snapshot):
     channel = _pkg()._STREAMS.get(message_id)
     if not channel:
@@ -108,7 +125,27 @@ def _publish_live(message_id, snapshot):
         return
     if channel.worker_attempt is not None and attempt < channel.worker_attempt:
         return
-    channel.latest = snapshot
+    ev_type = "done" if snapshot.get("status") != "generating" else "snapshot"
+    stamped = _append_channel_event(channel, attempt, {**snapshot, "type": ev_type})
+    channel.latest = stamped
+    for listener in channel.listeners:
+        listener.set()
+
+
+def _publish_delta(message_id, attempt, event, *, latest_state=None):
+    channel = _pkg()._STREAMS.get(message_id)
+    if not channel:
+        return
+    previous = channel.latest
+    if previous and (attempt < previous["attempt"] or (
+        attempt == previous["attempt"] and previous["status"] != "generating"
+    )):
+        return
+    if channel.worker_attempt is not None and attempt < channel.worker_attempt:
+        return
+    stamped = _append_channel_event(channel, attempt, {**event, "id": message_id, "attempt": attempt})
+    if isinstance(latest_state, dict):
+        channel.latest = {**latest_state, "id": message_id, "attempt": attempt, "seq": stamped["seq"]}
     for listener in channel.listeners:
         listener.set()
 
@@ -230,6 +267,10 @@ async def publish(message_id, attempt, **values):
     if row is not None:
         live_payload = {**row._mapping, "stage": stage or row.status, "reasoning": None}
         if isinstance(raw_coach, dict):
+            if raw_coach.get("parts"):
+                live_payload["parts"] = raw_coach["parts"]
+            if raw_coach.get("parts_meta"):
+                live_payload["parts_meta"] = raw_coach["parts_meta"]
             if raw_coach.get("process_timeline"):
                 live_payload["process_timeline"] = raw_coach["process_timeline"]
             if raw_coach.get("process_meta"):

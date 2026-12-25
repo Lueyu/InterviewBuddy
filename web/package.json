@@ -9,7 +9,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "test": "node --import ./tests/register.mjs --test tests/*.test.mjs",
-    "test:e2e": "node tests/e2e/chat-streaming.e2e.mjs",
+    "test:e2e": "node tests/e2e/chat-streaming.e2e.mjs && node tests/e2e/agent-parts-rail.e2e.mjs",
     "test:e2e:fullstack": "node tests/e2e/run-fullstack-matrix.mjs",
     "typecheck": "tsc --noEmit",
     "lint": "eslint src",

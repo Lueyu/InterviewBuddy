@@ -1,0 +1,425 @@
+import type {
+  MessagePart,
+  MessageStreamEvent,
+  MessageTextPart,
+  MessageThoughtPart,
+  MessageToolPart,
+  ProcessMeta,
+  ProcessTimelineItem,
+} from "../../api/client";
+import type { Message } from "./model";
+
+export interface StreamWireAccumulator {
+  id: number;
+  attempt: number;
+  status: string;
+  stage: string | null;
+  model: string | null;
+  content: string;
+  error: string | null;
+  error_detail?: MessageStreamEvent["error_detail"];
+  reasoning: string | null;
+  parts: MessagePart[];
+  parts_meta: ProcessMeta | null;
+  tool_steps?: MessageStreamEvent["tool_steps"];
+  memory_events?: MessageStreamEvent["memory_events"];
+  seq: number;
+}
+
+export interface ActivityToolNode {
+  part: MessageToolPart;
+  children: Array<MessageThoughtPart | MessageToolPart>;
+}
+
+export type ActivityRailItem =
+  | { kind: "thought"; part: MessageThoughtPart }
+  | { kind: "tool"; node: ActivityToolNode }
+  | { kind: "tool_batch"; batchId: string; round: number; nodes: ActivityToolNode[] };
+
+function deriveContentFromParts(parts: MessagePart[], fallbackContent: string): string {
+  const textChunks = parts
+    .filter((p): p is MessageTextPart => p.kind === "text" && typeof p.text === "string" && p.text.length > 0)
+    .map((p) => p.text as string);
+  if (textChunks.length > 0) return textChunks.join("\n\n");
+  return fallbackContent;
+}
+
+function deriveReasoningFromParts(parts: MessagePart[], fallback: string | null): string | null {
+  const thoughts = parts
+    .filter((p): p is MessageThoughtPart => p.kind === "thought" && Boolean(p.text?.trim()))
+    .map((p) => p.text.trim());
+  return thoughts.length > 0 ? thoughts.join("\n\n") : fallback;
+}
+
+/**
+ * Pure reducer handling BOTH Plan C incremental SSE frames (`snapshot`, `part_start`,
+ * `part_delta`, `part_update`, `meta`, `done`) and legacy full-snapshot frames.
+ */
+export function reduceStreamWireFrame(
+  prev: StreamWireAccumulator | null,
+  raw: Record<string, unknown>,
+): { next: StreamWireAccumulator; event: MessageStreamEvent } {
+  const frameType = typeof raw.type === "string" ? raw.type : "snapshot";
+  const id = Number(raw.id);
+  const attempt = typeof raw.attempt === "number" ? raw.attempt : prev?.attempt ?? 1;
+  const seq = typeof raw.seq === "number" ? raw.seq : prev?.seq ?? 0;
+
+  const base: StreamWireAccumulator =
+    prev && prev.id === id && prev.attempt === attempt
+      ? prev
+      : {
+          id,
+          attempt,
+          status: "generating",
+          stage: "generating",
+          model: null,
+          content: "",
+          error: null,
+          error_detail: null,
+          reasoning: null,
+          parts: [],
+          parts_meta: null,
+          seq: 0,
+        };
+
+  let next: StreamWireAccumulator;
+
+  if (frameType === "part_start" && raw.part && typeof raw.part === "object") {
+    const incoming = raw.part as MessagePart;
+    const idx = base.parts.findIndex((p) => p.id === incoming.id);
+    const parts =
+      idx >= 0
+        ? base.parts.map((p, i) => (i === idx ? ({ ...p, ...incoming } as MessagePart) : p))
+        : [...base.parts, incoming];
+    const content = deriveContentFromParts(parts, base.content);
+    next = {
+      ...base,
+      seq,
+      status: "generating",
+      stage: "generating",
+      parts,
+      content,
+      reasoning: deriveReasoningFromParts(parts, base.reasoning),
+    };
+  } else if (frameType === "part_delta" && typeof raw.part_id === "string") {
+    const partId = raw.part_id;
+    const delta = typeof raw.delta === "string" ? raw.delta : "";
+    const elapsedMs = typeof raw.elapsed_ms === "number" ? raw.elapsed_ms : undefined;
+    const title = typeof raw.title === "string" && raw.title ? raw.title : undefined;
+    let matched = false;
+    const parts = base.parts.map((p) => {
+      if (p.id !== partId) return p;
+      matched = true;
+      if (p.kind === "thought") {
+        return {
+          ...p,
+          text: `${p.text || ""}${delta}`,
+          ...(elapsedMs !== undefined ? { elapsed_ms: elapsedMs } : {}),
+          ...(title ? { title } : {}),
+        };
+      }
+      if (p.kind === "text") {
+        return { ...p, text: `${p.text || ""}${delta}` };
+      }
+      return p;
+    });
+    if (!matched && delta) {
+      if (partId.startsWith("thought:")) {
+        parts.push({
+          id: partId,
+          kind: "thought",
+          round: 0,
+          status: "streaming",
+          title: title || "",
+          text: delta,
+          elapsed_ms: elapsedMs ?? 0,
+        });
+      } else if (partId.startsWith("text:")) {
+        parts.push({ id: partId, kind: "text", round: 0, status: "streaming", text: delta });
+      }
+    }
+    const content = deriveContentFromParts(parts, base.content);
+    next = {
+      ...base,
+      seq,
+      status: "generating",
+      stage: "generating",
+      parts,
+      content,
+      reasoning: deriveReasoningFromParts(parts, base.reasoning),
+    };
+  } else if (frameType === "part_update" && typeof raw.part_id === "string" && raw.patch && typeof raw.patch === "object") {
+    const partId = raw.part_id;
+    const patch = raw.patch as Partial<MessagePart>;
+    const parts = base.parts.map((p) => (p.id === partId ? ({ ...p, ...patch } as MessagePart) : p));
+    const content = deriveContentFromParts(parts, base.content);
+    next = {
+      ...base,
+      seq,
+      parts,
+      content,
+      reasoning: deriveReasoningFromParts(parts, base.reasoning),
+    };
+  } else if (frameType === "meta") {
+    next = {
+      ...base,
+      seq,
+      stage: typeof raw.stage === "string" ? raw.stage : base.stage,
+      model: typeof raw.model === "string" ? raw.model : base.model,
+      parts_meta: (raw.parts_meta as ProcessMeta | null | undefined) ?? base.parts_meta,
+    };
+  } else {
+    // `snapshot`, `done`, or legacy snapshot frame without `type`
+    const rawParts = Array.isArray(raw.parts)
+      ? (raw.parts as MessagePart[])
+      : Array.isArray(raw.process_timeline)
+        ? (raw.process_timeline as MessagePart[])
+        : base.parts;
+    const rawContent = typeof raw.content === "string" ? raw.content : base.content;
+    const resolvedParts = resolveTextPointerParts(rawParts, rawContent);
+    const status = typeof raw.status === "string" ? raw.status : base.status;
+    next = {
+      ...base,
+      seq,
+      status,
+      stage: typeof raw.stage === "string" ? raw.stage : status !== "generating" ? status : base.stage,
+      model: raw.model !== undefined ? (raw.model as string | null) : base.model,
+      content: rawContent || deriveContentFromParts(resolvedParts, ""),
+      error: raw.error !== undefined ? (raw.error as string | null) : base.error,
+      error_detail: (raw.error_detail as MessageStreamEvent["error_detail"]) ?? base.error_detail ?? null,
+      reasoning:
+        raw.reasoning !== undefined
+          ? (raw.reasoning as string | null)
+          : deriveReasoningFromParts(resolvedParts, status === "generating" ? base.reasoning : null),
+      parts: resolvedParts,
+      parts_meta:
+        (raw.parts_meta as ProcessMeta | null | undefined) ??
+        (raw.process_meta as ProcessMeta | null | undefined) ??
+        base.parts_meta,
+      tool_steps: Array.isArray(raw.tool_steps)
+        ? (raw.tool_steps as MessageStreamEvent["tool_steps"])
+        : base.tool_steps,
+      memory_events: Array.isArray(raw.memory_events)
+        ? (raw.memory_events as MessageStreamEvent["memory_events"])
+        : undefined,
+    };
+  }
+
+  const activityParts = next.parts.filter(
+    (p): p is ProcessTimelineItem => p.kind === "thought" || p.kind === "tool",
+  );
+  const event: MessageStreamEvent = {
+    type: frameType as MessageStreamEvent["type"],
+    seq: next.seq,
+    id: next.id,
+    attempt: next.attempt,
+    status: next.status,
+    stage: next.stage,
+    model: next.model,
+    content: next.content,
+    error: next.error,
+    error_detail: next.error_detail,
+    reasoning: next.reasoning,
+    parts: next.parts,
+    parts_meta: next.parts_meta,
+    process_timeline: activityParts.length ? activityParts : undefined,
+    process_meta: next.parts_meta,
+    tool_steps: next.tool_steps,
+    memory_events: next.memory_events,
+  };
+  return { next, event };
+}
+
+function resolveTextPointerParts(parts: MessagePart[], content: string): MessagePart[] {
+  return parts.map((p) => {
+    if (p.kind === "text" && p.ref === "content") {
+      return { ...p, text: content };
+    }
+    return p;
+  });
+}
+
+interface LegacyReactStep {
+  tool?: string;
+  tool_name?: string;
+  status?: string;
+  ok?: boolean;
+  round?: number;
+  elapsed_ms?: number | null;
+  duration_ms?: number | null;
+  args_summary?: string;
+  arguments_preview?: string;
+  result_summary?: string;
+  result_preview?: string;
+  error_code?: string | null;
+}
+
+export function normalizeToolStatus(
+  raw?: string,
+  ok?: boolean,
+): "running" | "done" | "error" | "pending_approval" {
+  const s = (raw || "").toLowerCase();
+  if (s === "running" || s === "started" || s === "pending") return "running";
+  if (s === "pending_approval") return "pending_approval";
+  if (s === "error" || s === "failed" || s === "rejected" || ok === false) return "error";
+  return "done";
+}
+
+export function extractThoughtTitleClient(text: string): string {
+  const lines = (text || "").split(/\r?\n/);
+  for (const raw of lines) {
+    const cleaned = raw.replace(/^[#>*\-\d.\s`]+/, "").replace(/\*\*/g, "").trim();
+    if (!cleaned) continue;
+    const stopIdx = cleaned.search(/[。；！？]|\.\s|;\s/);
+    const sentence = stopIdx >= 8 && stopIdx <= 68 ? cleaned.slice(0, stopIdx).trim() : cleaned;
+    return sentence.length <= 68 ? sentence : `${sentence.slice(0, 67).trimEnd()}…`;
+  }
+  return "";
+}
+
+/**
+ * Canonical single entry point normalizing Plan C `message.parts`, legacy `process_timeline`,
+ * or fallback `trace.reasoning` + `agent_react.steps` into uniform `MessagePart[]` + `ProcessMeta`.
+ */
+export function normalizeMessageParts(message: Message): {
+  activityParts: Array<MessageThoughtPart | MessageToolPart>;
+  meta: ProcessMeta;
+} {
+  const directParts = message.parts ?? message.trace?.parts;
+  const legacyTimeline = message.process_timeline ?? message.trace?.process_timeline;
+  const rawList: MessagePart[] =
+    Array.isArray(directParts) && directParts.length > 0
+      ? directParts
+      : Array.isArray(legacyTimeline) && legacyTimeline.length > 0
+        ? legacyTimeline
+        : [];
+  const rawMeta =
+    message.parts_meta ??
+    message.process_meta ??
+    message.trace?.parts_meta ??
+    message.trace?.process_meta ??
+    null;
+
+  if (rawList.length > 0) {
+    const activity = rawList.filter(
+      (it): it is MessageThoughtPart | MessageToolPart => it.kind === "thought" || it.kind === "tool",
+    );
+    const toolItems = activity.filter((it): it is MessageToolPart => it.kind === "tool");
+    const thoughtItems = activity.filter((it): it is MessageThoughtPart => it.kind === "thought");
+    const meta: ProcessMeta = {
+      total_ms: rawMeta?.total_ms ?? message.trace?.totalMs ?? message.trace?.duration_ms ?? undefined,
+      thinking_ms:
+        rawMeta?.thinking_ms ??
+        thoughtItems.reduce((acc, it) => acc + (typeof it.elapsed_ms === "number" ? it.elapsed_ms : 0), 0),
+      tool_count: rawMeta?.tool_count ?? toolItems.length,
+      thought_count: rawMeta?.thought_count ?? thoughtItems.length,
+      step_count: rawMeta?.step_count ?? activity.length,
+      error_count:
+        rawMeta?.error_count ??
+        toolItems.filter((it) => normalizeToolStatus(it.status) === "error").length,
+      has_thought: rawMeta?.has_thought ?? thoughtItems.length > 0,
+    };
+    return { activityParts: activity, meta };
+  }
+
+  // Fallback for historical messages persisted before Plan C / ProcessTimeline
+  const activity: Array<MessageThoughtPart | MessageToolPart> = [];
+  const reasoning = message.trace?.reasoning?.trim();
+  if (reasoning) {
+    activity.push({
+      id: "legacy:thought",
+      kind: "thought",
+      round: 1,
+      status: message.status === "generating" ? "streaming" : "done",
+      title: extractThoughtTitleClient(reasoning),
+      text: reasoning,
+      elapsed_ms: message.trace?.totalMs ?? undefined,
+    });
+  }
+  const reactRaw = (message.trace?.agent_react as { steps?: LegacyReactStep[] } | undefined)?.steps;
+  const liveRaw = message.trace?.live_tool_steps as LegacyReactStep[] | undefined;
+  const fallbackSteps =
+    Array.isArray(liveRaw) && liveRaw.length > 0
+      ? liveRaw
+      : Array.isArray(reactRaw) && reactRaw.length > 0
+        ? reactRaw
+        : [];
+  fallbackSteps.forEach((st, idx) => {
+    const toolName = st.tool || st.tool_name || "tool";
+    const status = normalizeToolStatus(st.status, st.ok);
+    activity.push({
+      id: `legacy:tool:${idx}`,
+      kind: "tool",
+      round: st.round ?? 1,
+      tool: toolName,
+      args_summary: st.args_summary || st.arguments_preview || "",
+      status,
+      elapsed_ms: st.elapsed_ms ?? st.duration_ms ?? null,
+      result_summary: st.result_summary || st.result_preview || "",
+      error_code: st.error_code ?? null,
+    });
+  });
+
+  const toolItems = activity.filter((it): it is MessageToolPart => it.kind === "tool");
+  const thoughtItems = activity.filter((it): it is MessageThoughtPart => it.kind === "thought");
+  return {
+    activityParts: activity,
+    meta: {
+      total_ms: rawMeta?.total_ms ?? message.trace?.totalMs ?? message.trace?.duration_ms ?? undefined,
+      thinking_ms: rawMeta?.thinking_ms ?? undefined,
+      tool_count: toolItems.length,
+      thought_count: thoughtItems.length,
+      step_count: activity.length,
+      error_count: toolItems.filter((it) => normalizeToolStatus(it.status) === "error").length,
+      has_thought: Boolean(reasoning),
+    },
+  };
+}
+
+/**
+ * Assemble parent-child subagent trees (`parent_id`) and group adjacent parallel tools (`batch_id`)
+ * while preserving exact chronological order.
+ */
+export function buildActivityTree(
+  parts: Array<MessageThoughtPart | MessageToolPart>,
+): ActivityRailItem[] {
+  const toolNodeById = new Map<string, ActivityToolNode>();
+  const topLevel: Array<MessageThoughtPart | ActivityToolNode> = [];
+
+  for (const part of parts) {
+    if (part.parent_id && toolNodeById.has(part.parent_id)) {
+      toolNodeById.get(part.parent_id)!.children.push(part);
+      continue;
+    }
+    if (part.kind === "tool") {
+      const node: ActivityToolNode = { part, children: [] };
+      toolNodeById.set(part.id, node);
+      topLevel.push(node);
+    } else {
+      topLevel.push(part);
+    }
+  }
+
+  const rail: ActivityRailItem[] = [];
+  for (const entry of topLevel) {
+    if ("kind" in entry) {
+      rail.push({ kind: "thought", part: entry });
+      continue;
+    }
+    const batchId = entry.part.batch_id;
+    const prev = rail[rail.length - 1];
+    if (batchId && prev?.kind === "tool_batch" && prev.batchId === batchId) {
+      prev.nodes.push(entry);
+    } else if (batchId && prev?.kind === "tool" && prev.node.part.batch_id === batchId) {
+      rail[rail.length - 1] = {
+        kind: "tool_batch",
+        batchId,
+        round: entry.part.round,
+        nodes: [prev.node, entry],
+      };
+    } else {
+      rail.push({ kind: "tool", node: entry });
+    }
+  }
+  return rail;
+}

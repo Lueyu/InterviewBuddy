@@ -36,7 +36,7 @@ import {
   type Session,
 } from "./model";
 import { PolicyDecisionCard } from "./PolicyDecisionCard";
-import { ProcessTimeline } from "./ProcessTimeline";
+import { AgentPartsRail } from "./AgentPartsRail";
 import { ProjectImportCard } from "./ProjectImportCard";
 import { ReplyMoreMenu } from "./ReplyMoreMenu";
 import type { useReplyPresentation } from "./replyPresentation";
@@ -249,14 +249,17 @@ export function ChatMessageThread({
               )}
             </header>
 
-            <ProcessTimeline
+            <AgentPartsRail
               message={message}
+              sessionId={sessionId}
               english={english}
+              isDeveloper={isDeveloper}
               fallbackStageLabel={
                 message.status === "generating"
                   ? replyProgress(message.trace?.stage, english, t("interview.message.preparing"))
                   : undefined
               }
+              onNavigateSettings={() => navigate("/settings?tab=devices")}
             />
 
             {message.status !== "generating" && message.nl_bound_project && (

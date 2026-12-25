@@ -1,4 +1,5 @@
 import { t } from '../i18n';
+import { reduceStreamWireFrame, type StreamWireAccumulator } from '../interview/chat/streamPartsReducer';
 
 // InterviewBuddy API client — 后端 FastAPI (127.0.0.1:8000)
 // 认证: X-Api-Token; 工作空间: X-Workspace (默认 personal)
@@ -354,42 +355,101 @@ export async function synthesizeSpeechAudio(
 
 // ---------- SSE 流式读取(学习聊天) ----------
 
-/** 面向用户的过程时间线单条（思考片段或脱敏工具步骤），与后端 ProcessTimelineCollector 输出对齐。 */
-interface ProcessTimelineThoughtItem {
+/** 工具入参结构化键值芯片（Observation 抽屉 Input 区）。 */
+interface ToolInputField {
+  k: string;
+  v: string;
+}
+
+/** 工具脱敏结构化观察摘要（Observation 抽屉 Observation 区）。 */
+interface ToolObservationPreview {
+  items?: string[];
+  code_excerpt?: string;
+  recovery_hint?: string;
+  total_bytes?: number;
+  has_full_output?: boolean;
+}
+
+/** Plan C 思考部件。 */
+export interface MessageThoughtPart {
   id: string;
   kind: 'thought';
   round: number;
+  parent_id?: string | null;
   status: 'streaming' | 'done' | string;
+  title?: string;
   text: string;
   elapsed_ms?: number | null;
 }
 
-export interface ProcessTimelineToolItem {
+/** Plan C 工具调用与观察部件。 */
+export interface MessageToolPart {
   id: string;
   kind: 'tool';
   round: number;
+  batch_id?: string | null;
+  parent_id?: string | null;
   tool: string;
+  tool_call_id?: string;
   title_zh?: string;
   title_en?: string;
   args_summary?: string;
+  input_fields?: ToolInputField[];
   status: 'running' | 'done' | 'error' | 'pending_approval' | string;
   elapsed_ms?: number | null;
   result_summary?: string;
+  observation_preview?: ToolObservationPreview | null;
   error_code?: string | null;
+  recovery_kind?: 'device_offline' | 'authorize_folder' | string | null;
+  has_full_output?: boolean;
 }
 
-export type ProcessTimelineItem = ProcessTimelineThoughtItem | ProcessTimelineToolItem;
+/** Plan C 文本正文部件（单尾段落库时使用 ref:'content' 零冗余指针）。 */
+export interface MessageTextPart {
+  id: string;
+  kind: 'text';
+  round: number;
+  status: 'streaming' | 'done' | string;
+  text?: string;
+  ref?: 'content';
+}
+
+export type MessagePart = MessageThoughtPart | MessageToolPart | MessageTextPart;
+export type ProcessTimelineItem = MessageThoughtPart | MessageToolPart;
 
 export interface ProcessMeta {
+  version?: number;
   total_ms?: number;
   thinking_ms?: number;
   tool_count?: number;
+  thought_count?: number;
+  step_count?: number;
   error_count?: number;
   has_thought?: boolean;
 }
 
-/** 一条学习回复的流式快照, 与后端 study_chat.message_stream 的 data 帧对应。 */
+export interface ToolCallOutputDetail {
+  tool_call_id: string;
+  tool: string;
+  title_zh: string;
+  title_en: string;
+  status: string;
+  elapsed_ms?: number | null;
+  truncated: boolean;
+  summary: string;
+  items: string[];
+  code_excerpt?: string | null;
+  text_excerpt?: string | null;
+  recovery_hint?: string | null;
+  total_bytes: number;
+  error_code?: string | null;
+  raw_json?: string | null;
+}
+
+/** 一条学习回复的流式帧（已由 readMessageStream 归约为统一事件视图）。 */
 export interface MessageStreamEvent {
+  type?: 'snapshot' | 'part_start' | 'part_delta' | 'part_update' | 'meta' | 'done';
+  seq?: number;
   id: number;
   status: string;
   content: string;
@@ -410,21 +470,44 @@ export interface MessageStreamEvent {
     args_summary?: string;
     result_summary?: string;
   }>;
-  /** 穿插式透明思考与工具执行时间线。 */
+  /** Plan C 规范有序部件流（thought / tool / text）。 */
+  parts?: MessagePart[];
+  /** Plan C 部件汇总元信息。 */
+  parts_meta?: ProcessMeta | null;
+  /** 兼容旧版过程时间线视图。 */
   process_timeline?: ProcessTimelineItem[];
-  /** 过程时间线汇总元信息（用于流式态和折叠头）。 */
+  /** 兼容旧版过程元信息。 */
   process_meta?: ProcessMeta | null;
   /** 自主记忆写入事件 */
   memory_events?: Array<Record<string, unknown>>;
 }
 
-/** 用 fetch 消费 SSE(text/event-stream): EventSource 无法携带 X-Api-Token/X-Workspace 头。 */
+export function fetchToolCallOutput(
+  sessionId: number,
+  messageId: number,
+  toolCallId: string,
+): Promise<ToolCallOutputDetail> {
+  return api.get<ToolCallOutputDetail>(
+    `/study/sessions/${sessionId}/messages/${messageId}/tool-calls/${encodeURIComponent(toolCallId)}/output`,
+  );
+}
+
+/** 用 fetch 消费 SSE(text/event-stream): 支持 Plan C 增量帧与断线 last_event_id 续传。 */
 export async function readMessageStream(
   path: string,
   signal: AbortSignal,
   onEvent: (event: MessageStreamEvent) => void,
+  options?: { lastEventId?: number },
 ): Promise<void> {
-  const res = await localFetch(path, { signal, cache: 'no-store' });
+  const effectivePath =
+    options?.lastEventId && options.lastEventId > 0
+      ? `${path}${path.includes('?') ? '&' : '?'}last_event_id=${options.lastEventId}`
+      : path;
+  const headers: Record<string, string> = {};
+  if (options?.lastEventId && options.lastEventId > 0) {
+    headers['Last-Event-ID'] = String(options.lastEventId);
+  }
+  const res = await localFetch(effectivePath, { signal, cache: 'no-store', headers });
   if (!res.ok) {
     const err = await parseApiErrorResponse(res);
     if (!signal?.aborted) {
@@ -436,6 +519,7 @@ export async function readMessageStream(
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
   let buffer = '';
+  let accumulator: StreamWireAccumulator | null = null;
   const onAbort = () => {
     void reader.cancel().catch(() => {});
   };
@@ -457,13 +541,27 @@ export async function readMessageStream(
         const payload = block.split(/\r?\n/).filter(line => line.startsWith('data:'))
           .map(line => line.slice(5).trim()).join('\n');
         if (payload) {
-          const event: MessageStreamEvent = JSON.parse(payload);
-          if (!Number.isSafeInteger(event?.id) || typeof event.content !== 'string' ||
-              !['generating', 'completed', 'failed', 'interrupted'].includes(event.status)) {
+          const raw = JSON.parse(payload) as Record<string, unknown>;
+          const frameType = typeof raw?.type === 'string' ? raw.type : 'snapshot';
+          const isDeltaFrame =
+            frameType === 'part_start' ||
+            frameType === 'part_delta' ||
+            frameType === 'part_update' ||
+            frameType === 'meta';
+          if (!Number.isSafeInteger(raw?.id)) {
             throw new ApiError(0, t('shell.streamUnknown'));
           }
-          onEvent(event);
-          if (event.status !== 'generating') return;
+          if (
+            !isDeltaFrame &&
+            (typeof raw.content !== 'string' ||
+              !['generating', 'completed', 'failed', 'interrupted'].includes(String(raw.status)))
+          ) {
+            throw new ApiError(0, t('shell.streamUnknown'));
+          }
+          const reduced = reduceStreamWireFrame(accumulator, raw);
+          accumulator = reduced.next;
+          onEvent(reduced.event);
+          if (reduced.event.status !== 'generating') return;
         }
       }
     }

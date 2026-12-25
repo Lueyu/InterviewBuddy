@@ -16,6 +16,7 @@ from app.ai.harness.loop.checkpointer import (
     emit_react_checkpoint,
     init_react_counters_from_resume,
 )
+from app.ai.harness.loop.process_timeline import use_timeline_parent_tool
 from app.ai.harness.loop.trajectory import TrajectoryCapture, build_tool_observation_entry
 from app.ai.harness.tools import AgentToolContext, get_agent_tool_registry, get_visual_tools_runtime
 from app.ai.harness.tools.validation import extract_tool_target
@@ -334,7 +335,7 @@ async def run_bounded_react_loop(
             calls_before = int(active_tb.used_tool_calls)
             if on_tool_start is not None:
                 on_tool_start(rounds_used, tc.id, tc.name, tc.arguments)
-            with tb_cm, sf_cm:
+            with tb_cm, sf_cm, use_timeline_parent_tool(f"tool:{tc.id}" if tc.id else None):
                 wire_msg, step_rec, prop_blk, wall_expired = await _bg.execute_guarded_tool_call(
                     effective_tool_executor,
                     session_factory,

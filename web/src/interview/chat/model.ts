@@ -1,4 +1,5 @@
 import type {
+  MessagePart,
   ProcessMeta,
   ProcessTimelineItem,
   StructuredError,
@@ -238,6 +239,8 @@ export interface MessageTrace {
     args_summary?: string;
     result_summary?: string;
   }>;
+  parts?: MessagePart[];
+  parts_meta?: ProcessMeta | null;
   process_timeline?: ProcessTimelineItem[];
   process_meta?: ProcessMeta | null;
   [key: string]: unknown;
@@ -785,6 +788,8 @@ export interface Message {
   exam_review?: Record<string, unknown> | null;
   agent_question_id?: number | null;
   question_id?: number | null;
+  parts?: MessagePart[] | null;
+  parts_meta?: ProcessMeta | null;
   process_timeline?: ProcessTimelineItem[] | null;
   process_meta?: ProcessMeta | null;
   thinking_mode?: string | null;

@@ -1192,14 +1192,19 @@ async function run() {
       `Expected progressive SSE rendering (chunk 1 visible before final chunk). Intermediate=${JSON.stringify(intermediateSnapshot)}, snapshots=${JSON.stringify(streamSnapshots)}`,
     );
 
-    // 7. Verify settled ProcessTimeline expands to reveal completed tool-call status
+    // 7. Verify settled Antigravity compact rail shows completed tool-call status and opens Observation drawer
     const settledTimeline = page.locator('[data-testid="process-timeline"]');
     await settledTimeline.waitFor({ state: "visible", timeout: 5_000 });
-    await settledTimeline.locator('[data-testid="process-timeline-toggle"]').click();
+    const settledToggle = settledTimeline.locator('[data-testid="process-timeline-toggle"]');
+    if ((await settledToggle.count()) > 0) {
+      await settledToggle.click();
+    }
     const settledTool = settledTimeline.locator(
       '[data-testid="process-timeline-tool"][data-tool-name="search_knowledge"][data-tool-status="done"]',
     );
     await settledTool.waitFor({ state: "visible", timeout: 5_000 });
+    await settledTool.locator("button").first().click();
+    await settledTool.locator('[data-testid="process-timeline-observation"]').waitFor({ state: "visible", timeout: 5_000 });
 
     // 8. Verify real HITL Tool Proposal card (PolicyDecisionCard) visibly renders
     const hitlCard = page.locator('section[data-policy-card-kind="diff_approve"]');

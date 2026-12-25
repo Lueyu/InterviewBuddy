@@ -423,6 +423,10 @@ def stream_snapshot(row):
         snap["error_detail"] = coach["error_detail"]
     if coach.get("memory_events"):
         snap["memory_events"] = coach["memory_events"]
+    if coach.get("parts"):
+        snap["parts"] = coach["parts"]
+    if coach.get("parts_meta"):
+        snap["parts_meta"] = coach["parts_meta"]
     if coach.get("process_timeline"):
         snap["process_timeline"] = coach["process_timeline"]
     if coach.get("process_meta"):
@@ -442,12 +446,37 @@ async def expire_message_if_stale(message_id):
         return bool(result.rowcount)
 
 
-async def message_stream(message_id):
-    """Coalesce live snapshots and periodically reconcile with the durable reply."""
+def _coalesce_delta_events(events: list[dict]) -> list[dict]:
+    """Merge adjacent `part_delta` events for the same `part_id` queued during a busy loop tick."""
+    out: list[dict] = []
+    for ev in events:
+        if (
+            out
+            and ev.get("type") == "part_delta"
+            and out[-1].get("type") == "part_delta"
+            and ev.get("part_id") == out[-1].get("part_id")
+            and ev.get("attempt") == out[-1].get("attempt")
+        ):
+            merged = dict(out[-1])
+            merged["delta"] = str(merged.get("delta") or "") + str(ev.get("delta") or "")
+            merged["seq"] = ev["seq"]
+            if "elapsed_ms" in ev:
+                merged["elapsed_ms"] = ev["elapsed_ms"]
+            if ev.get("title"):
+                merged["title"] = ev["title"]
+            out[-1] = merged
+        else:
+            out.append(ev)
+    return out
+
+
+async def message_stream(message_id, *, last_event_id: int | None = None):
+    """Stream an initial authoritative snapshot (or delta resume) followed by incremental SSE events."""
     channel = _pkg()._STREAMS.setdefault(message_id, _StreamChannel())
     ready = asyncio.Event()
     channel.listeners.add(ready)
-    previous = None
+    cursor_seq = 0
+    sent_initial = False
     last_heartbeat = time.monotonic()
     next_poll = last_heartbeat
     durable = None
@@ -469,14 +498,38 @@ async def message_stream(message_id):
                 latest = channel.latest
                 next_poll = time.monotonic() + _pkg().STREAM_POLL_SECONDS
 
-            snapshot = durable
-            if latest and latest["attempt"] == durable["attempt"] and durable["status"] == "generating":
-                snapshot = latest
-            if snapshot != previous:
-                yield "data: " + json.dumps(snapshot, ensure_ascii=False) + "\n\n"
-                previous = snapshot
-            if snapshot["status"] != "generating":
+            if durable["status"] != "generating":
+                done_payload = {**durable, "type": "done", "seq": max(channel.seq, cursor_seq + 1)}
+                yield "data: " + json.dumps(done_payload, ensure_ascii=False) + "\n\n"
                 return
+
+            if not sent_initial:
+                can_resume = (
+                    isinstance(last_event_id, int)
+                    and last_event_id > 0
+                    and channel.events_attempt == durable["attempt"]
+                    and bool(channel.events)
+                    and channel.events[0]["seq"] <= last_event_id + 1 <= channel.seq
+                )
+                if can_resume:
+                    cursor_seq = last_event_id
+                else:
+                    use_live = bool(latest and latest["attempt"] == durable["attempt"])
+                    snap_base = latest if use_live else durable
+                    snap_seq = int(channel.seq) if use_live else 0
+                    init_frame = {**snap_base, "type": "snapshot", "seq": snap_seq}
+                    yield "data: " + json.dumps(init_frame, ensure_ascii=False) + "\n\n"
+                    cursor_seq = snap_seq
+                sent_initial = True
+
+            if channel.events_attempt == durable["attempt"] and channel.events:
+                pending = [ev for ev in channel.events if ev["seq"] > cursor_seq and ev.get("attempt") == durable["attempt"]]
+                for ev in _coalesce_delta_events(pending):
+                    cursor_seq = int(ev["seq"])
+                    yield "data: " + json.dumps(ev, ensure_ascii=False) + "\n\n"
+                    if ev.get("type") == "done" and ev.get("status") != "generating":
+                        return
+
             now = time.monotonic()
             if now - last_heartbeat >= STREAM_HEARTBEAT_SECONDS:
                 yield ": keep-alive\n\n"
