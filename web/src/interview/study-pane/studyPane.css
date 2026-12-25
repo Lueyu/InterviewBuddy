@@ -1272,6 +1272,9 @@
     width: 100%;
     justify-content: space-between;
   }
+  .interview-app .cp-study-switcher-menu {
+    width: min(360px, calc(100cqi - 24px));
+  }
   .interview-app .cp-study-head-tools {
     order: 2;
     flex-shrink: 0;

@@ -871,16 +871,17 @@ async function runSuite() {
       await mCtx.close();
     }
 
-    // 5. Study Split-Pane Mode (?study_note=6): zero horizontal scrollbar in chat pane & single-row composer across desktop widths
+    // 5. Study Split-Pane Mode (?study_note=6): zero horizontal scrollbar & single-row composer across desktop widths + default ratio
     for (const sp of [
       { name: "study-1440", width: 1440, height: 900, ratio: 0.42 },
       { name: "study-1280", width: 1280, height: 720, ratio: 0.42 },
-      { name: "study-820", width: 820, height: 768, ratio: 0.55 },
+      { name: "study-820-default", width: 820, height: 768, ratio: 0.42 },
+      { name: "study-820-wide55", width: 820, height: 768, ratio: 0.55, checkSwitcherMenu: true },
+      { name: "study-769-default", width: 769, height: 768, ratio: 0.42 },
     ]) {
       const sCtx = await browser.newContext({ viewport: { width: sp.width, height: sp.height }, locale: "zh-CN" });
       await sCtx.addInitScript(({ ratio }) => {
         localStorage.setItem("ib:study_split_chat_ratio_v1", String(ratio));
-        localStorage.setItem("cp:sidebar_collapsed_v1", "1");
       }, { ratio: sp.ratio });
       const sPage = await sCtx.newPage();
       const sErrors = [];
@@ -906,6 +907,7 @@ async function runSuite() {
           wsOverflowX: ws ? Math.max(0, ws.scrollWidth - ws.clientWidth) : -1,
           chatScrollOverflowX: scroll ? Math.max(0, scroll.scrollWidth - scroll.clientWidth) : -1,
           composerBarHeight: bar ? Math.round(bar.getBoundingClientRect().height) : -1,
+          composerBarOverflowX: bar ? Math.max(0, bar.scrollWidth - bar.clientWidth) : -1,
           toolRightInside: Boolean(scrollRect && toolRightRect && toolRightRect.right <= scrollRect.right + 1),
           closeBtnInside: Boolean(closeRect && closeRect.right <= window.innerWidth + 1 && closeRect.width > 0),
         };
@@ -914,17 +916,67 @@ async function runSuite() {
       assert.equal(splitMetrics.wsOverflowX, 0, `${sp.name}: study workspace must have 0 horizontal overflow`);
       assert.equal(splitMetrics.chatScrollOverflowX, 0, `${sp.name}: study chat scroll pane must have 0 horizontal overflow`);
       assert.ok(splitMetrics.composerBarHeight > 0 && splitMetrics.composerBarHeight <= 44, `${sp.name}: composer bar must stay single-row, got ${splitMetrics.composerBarHeight}px`);
+      assert.equal(splitMetrics.composerBarOverflowX, 0, `${sp.name}: composer bar must not overflow horizontally`);
       assert.equal(splitMetrics.toolRightInside, true, `${sp.name}: tool status/duration must stay inside chat scroll bounds`);
       assert.equal(splitMetrics.closeBtnInside, true, `${sp.name}: study pane close button must remain visible`);
+
+      if (sp.checkSwitcherMenu) {
+        await sPage.locator('[data-testid="study-lesson-switcher-btn"]').click();
+        await sPage.locator('[data-testid="study-lesson-menu"]').waitFor({ state: "visible", timeout: 5_000 });
+        const menuFits = await sPage.evaluate(() => {
+          const pane = document.querySelector(".cp-study-pane")?.getBoundingClientRect();
+          const menu = document.querySelector('[data-testid="study-lesson-menu"]')?.getBoundingClientRect();
+          return Boolean(pane && menu && menu.right <= pane.right + 1 && menu.left >= pane.left - 1);
+        });
+        assert.equal(menuFits, true, `${sp.name}: lesson switcher menu must stay inside study pane bounds`);
+        await sPage.keyboard.press("Escape");
+      }
+
       assert.deepEqual(sErrors, [], `Unexpected errors on ${sp.name}: ${sErrors.join("; ")}`);
       await sCtx.close();
+    }
+
+    // 6. Landscape mobile (844x390 coarse pointer): composer bar must NOT collapse to 0px under inline-size containment
+    {
+      const lCtx = await browser.newContext({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true, locale: "zh-CN" });
+      const lPage = await lCtx.newPage();
+      const lErrors = [];
+      lPage.on("pageerror", (err) => lErrors.push(err.message));
+      await lPage.goto(`${srv.baseUrl}/chat/1`, { waitUntil: "networkidle" });
+      await lPage.locator("textarea.ia-composer-input").waitFor({ state: "visible", timeout: 10_000 });
+      const landMetrics = await lPage.evaluate(() => {
+        const bar = document.querySelector(".ia-composer-minimal-bar");
+        const box = document.querySelector(".ia-chat-composer-box");
+        const barRect = bar?.getBoundingClientRect();
+        const btns = Array.from(document.querySelectorAll(".ia-composer-minimal-bar button"))
+          .filter((b) => getComputedStyle(b).display !== "none")
+          .map((b) => {
+            const r = b.getBoundingClientRect();
+            return { right: r.right, left: r.left, width: r.width };
+          });
+        return {
+          vpOverflowX: Math.max(0, document.documentElement.scrollWidth - document.documentElement.clientWidth),
+          barContainer: bar ? getComputedStyle(bar).containerType : null,
+          barWidth: barRect ? Math.round(barRect.width) : 0,
+          boxOverflowX: box ? Math.max(0, box.scrollWidth - box.clientWidth) : -1,
+          allButtonsInside: btns.length >= 4 && btns.every((b) => b.width > 0 && b.left >= 0 && b.right <= window.innerWidth + 1),
+        };
+      });
+      assert.equal(landMetrics.vpOverflowX, 0, "Landscape 844x390 must have 0 horizontal overflow");
+      assert.equal(landMetrics.barContainer, "normal", "Landscape mobile must not activate desktop composer-bar inline-size container");
+      assert.ok(landMetrics.barWidth >= 100, `Landscape mobile composer bar must not collapse, got ${landMetrics.barWidth}px`);
+      assert.equal(landMetrics.boxOverflowX, 0, `Landscape mobile composer box must not overflow, got ${landMetrics.boxOverflowX}px`);
+      assert.equal(landMetrics.allButtonsInside, true, "All landscape mobile composer buttons must stay inside viewport");
+      assert.deepEqual(lErrors, [], `Unexpected errors on landscape 844x390: ${lErrors.join("; ")}`);
+      await lCtx.close();
     }
 
     console.log(
       JSON.stringify({
         ok: true,
         desktopOverflowX: 0,
-        studySplitVerified: ["1440x900", "1280x720", "820x768"],
+        studySplitVerified: ["1440x900", "1280x720", "820x768(0.42/0.55)", "769x768(0.42)"],
+        landscapeMobileVerified: "844x390",
         sseDisconnectRecovered: true,
         longFoldVerified: true,
         developerRawJsonVerified: true,
