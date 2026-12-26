@@ -2,8 +2,9 @@
 import datetime as dt
 
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import LearningTask
+from app.models import LearningTask, SkillState
 from app.domains.assessment.retest_targets import goal_outcomes
 from app.domains.learning.task_memory import record_task_completion
 from app.ai.telemetry.tracing import emit_event
@@ -20,20 +21,69 @@ def retest_fields(task):
                 acceptance="独立提交一道不同题目的答案并重新评分；完成不等于通过。")
 
 
+def compute_adaptive_retest_intervals(
+    estimated_level: float | None,
+    *,
+    prior_failed_retests: int = 0,
+) -> tuple[int, int, int]:
+    """FSRS-inspired adaptive delayed-retest spacing based on skill mastery & prior lapses."""
+    if prior_failed_retests >= 2:
+        return (1, 2, 4)
+    if prior_failed_retests >= 1 or (estimated_level is not None and estimated_level < 2.5):
+        return (1, 2, 5)
+    if estimated_level is not None and estimated_level >= 4.0:
+        return (2, 5, 12)
+    return (1, 3, 7)
+
+
 async def schedule_retests(session, task):
     existing = (await session.execute(select(LearningTask).where(
         LearningTask.retest_of == task.id, LearningTask.retest_round > 0))).scalars().all()
     if existing:
         return existing
+    skill_state = None
+    prior_failed = 0
+    if task.skill_id is not None and isinstance(session, AsyncSession):
+        skill_state = (await session.execute(
+            select(SkillState).where(
+                SkillState.workspace_id == task.workspace_id,
+                SkillState.skill_id == task.skill_id,
+            ).limit(1)
+        )).scalar_one_or_none()
+        done_retests = (await session.execute(
+            select(LearningTask).where(
+                LearningTask.workspace_id == task.workspace_id,
+                LearningTask.skill_id == task.skill_id,
+                LearningTask.kind == "RETEST",
+                LearningTask.status == "DONE",
+            ).order_by(LearningTask.id.desc()).limit(10)
+        )).scalars().all()
+        prior_failed = sum(
+            1 for rt in done_retests
+            if isinstance(rt.content, dict)
+            and isinstance(rt.content.get("retest_result"), dict)
+            and (
+                rt.content["retest_result"].get("source_criterion_passed") is False
+                or (
+                    rt.content["retest_result"].get("source_criterion_passed") is None
+                    and rt.content["retest_result"].get("passed") is False
+                )
+            )
+        )
+    offsets = compute_adaptive_retest_intervals(
+        skill_state.estimated_level if skill_state is not None else None,
+        prior_failed_retests=prior_failed,
+    )
     completed = task.completed_at.astimezone(LOCAL_TZ).date()
     results = []
-    for round_no, offset in enumerate((1, 3, 7), 1):
+    for round_no, offset in enumerate(offsets, 1):
         retest = LearningTask(**retest_fields(task), retest_round=round_no,
                              title=f"{offset}天后复测：{task.source_criterion or task.title}",
                              why="学习完成后的延迟验证，需独立作答；尚未验证记忆保持。",
                              due_date=completed + dt.timedelta(days=offset),
                              content={"observation": (task.content or {}).get("observation"),
-                                      "verification_mode": "delayed", "scheduled_delay_days": offset})
+                                      "verification_mode": "delayed", "scheduled_delay_days": offset,
+                                      "scheduler": "fsrs-adaptive-v1"})
         session.add(retest)
         results.append(retest)
     await session.flush()

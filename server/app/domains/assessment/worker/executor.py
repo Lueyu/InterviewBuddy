@@ -397,9 +397,10 @@ async def _publish(factory,run_id,token):
             await finish_trace(session, trace, 'SUCCESS', 0)
         else:
             await exam_hooks.finalize_exam(session,ws,exam,trace,time.perf_counter())
+            from app.domains.assessment.competency import COMPETENCY_MODEL_VERSION
             states=(await session.scalars(select(SkillState).where(SkillState.workspace_id==ws.id))).all()
             session.add(CompetencySnapshot(workspace_id=ws.id,trigger='exam_completed',trigger_ref=f'scoring:{run.id}',
-                evidence_count=sum(s.evidence_coverage or 0 for s in states),model_version='observation-v2-heuristic',
+                evidence_count=sum(s.evidence_coverage or 0 for s in states),model_version=COMPETENCY_MODEL_VERSION,
                 skills=[{k:getattr(s,k) for k in ('skill_id','estimated_level','confidence','status','evidence_coverage','model_version')} for s in states]))
         run.status='COMPLETED';run.completed_at=jobs.now();run.error=None;run.error_category=None
         publication['attempts']=[{**a,'outcome':'SUCCEEDED','ended_at':jobs.now().isoformat()}

@@ -25,7 +25,7 @@ from app.api.v1.exams_shared import (
     _submitted_answer,
 )
 from app.db import get_session
-from app.domains.assessment.competency import recompute_skill_states
+from app.domains.assessment.competency import clamp_question_difficulty, recompute_skill_states
 from app.domains.assessment.report_scores import feedback_object
 from app.domains.learning.loop import complete_retest_for_exam
 from app.domains.learning.planner import plan_tasks_for_exam
@@ -316,6 +316,11 @@ async def _finalize_exam(session: AsyncSession, ws: Workspace, exam: Exam, trace
                 "canonical_question_id", q.canonical_question_id),
             "score": answer.points, "max_points": answer.max_points, "judge_version": answer.judge_version,
             "qtype": q.qtype,
+            "difficulty": int(round(clamp_question_difficulty(
+                (eq.frozen_snapshot or {}).get("difficulty")
+                if (eq.frozen_snapshot or {}).get("difficulty") is not None
+                else getattr(q, "difficulty", None)
+            ))),
             "ai_live": q.ai_live,
             "blank_answer": answer_excerpt(submitted) == "未作答",
             "criteria": criteria,
