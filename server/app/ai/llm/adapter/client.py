@@ -86,6 +86,7 @@ class AgentAdapter:
         cache_prefix: bool = True,
         prompt_cache_key: str | None = None,
         max_tokens: int | None = None,
+        max_retries: int | None = None,
     ) -> LLMCallResult:
         """Send a native multi-turn messages sequence and return an immutable LLMCallResult."""
         call_meta: dict[str, Any] = meta_sink if meta_sink is not None else {}
@@ -317,31 +318,15 @@ class AgentAdapter:
         outcome_sink: dict[str, Any] = {}
         try:
             outcome = await execute_transport_call(
-                cfg=cfg,
-                headers=headers,
-                payload=payload,
-                tools=tools,
-                stream=stream,
-                timeout=timeout,
-                total_timeout=total_timeout,
-                first_content_timeout=first_content_timeout,
-                on_content=on_content,
-                on_reasoning=on_reasoning,
-                call_meta=call_meta,
-                t0=t0,
-                record_transport_event=record_transport_event,
-                record_response_headers=record_response_headers,
-                outcome_sink=outcome_sink,
+                cfg=cfg, headers=headers, payload=payload, tools=tools, stream=stream, timeout=timeout,
+                total_timeout=total_timeout, first_content_timeout=first_content_timeout, on_content=on_content,
+                on_reasoning=on_reasoning, call_meta=call_meta, t0=t0, record_transport_event=record_transport_event,
+                record_response_headers=record_response_headers, outcome_sink=outcome_sink, max_retries=max_retries,
             )
-            ok = outcome['ok']
-            content_out = outcome['content_out']
-            tool_calls_out = outcome['tool_calls_out']
-            validated_usage = outcome['validated_usage']
-            billing_usage = outcome['billing_usage']
-            cache_info = outcome['cache_info']
-            error_info = outcome['error_info']
-            upstream_error_info = outcome['upstream_error_info']
-            outbound_reason_code = outcome['outbound_reason_code']
+            retries = int(outcome.get('retries') or 0)
+            ok, content_out, tool_calls_out = outcome['ok'], outcome['content_out'], outcome['tool_calls_out']
+            validated_usage, billing_usage, cache_info = outcome['validated_usage'], outcome['billing_usage'], outcome['cache_info']
+            error_info, upstream_error_info, outbound_reason_code = outcome['error_info'], outcome['upstream_error_info'], outcome['outbound_reason_code']
         except OutboundPolicyError as exc:
             outbound_reason_code = getattr(exc, 'reason_code', 'MODEL_OUTBOUND_POLICY')
             error_info = {'kind': 'outbound_policy', 'code': 'MODEL_OUTBOUND_POLICY'}

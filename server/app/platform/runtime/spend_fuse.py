@@ -6,17 +6,26 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 import hashlib
 import math
+import os
 from typing import Any
 
-from sqlalchemy import text
+from sqlalchemy import func, select, text
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.app_setting import AppSetting
+from app.models.private_model import PrivateModelCall
 from app.platform.runtime.profile import get_profile_defaults
 
 CHINA_TZ = timezone(timedelta(hours=8))
 NANO_CNY = 1_000_000_000
 SPEND_FUSE_SETTING_KEY = "spend_fuse"
+_DEGRADED_FEATURES: tuple[str, ...] = (
+    "rag_bm25_only",
+    "tts_browser_fallback",
+    "web_search_disabled",
+    "plan_b_relay_disabled",
+)
 _UNSET: Any = object()
 
 
@@ -115,8 +124,10 @@ def _today_china(now: datetime | None = None) -> str:
 
 
 def _parse_optional_limit(raw: Any) -> float | None:
-    if raw is None or raw == "":
+    if raw is None or (isinstance(raw, str) and raw.strip() == ""):
         return None
+    if isinstance(raw, bool):
+        return 0.0
     try:
         val = float(raw)
     except (TypeError, ValueError):
@@ -142,16 +153,107 @@ async def get_spend_fuse_status(
     daily_limit_cny: float | None = _UNSET,
     now: datetime | None = None,
 ) -> SpendFuseStatus:
-    """Billing & monetary spend fuse are disabled — always return an untripped status."""
+    """Resolve site-wide spend fuse status aligned with ADR-0018 & zero-billing opt-in.
+
+    Under default zero-billing (`daily_spend_fuse_cny=None` and no explicit limit/kill-switch),
+    returns an untripped status. When an explicit limit is supplied (via `daily_limit_cny`,
+    `SPEND_FUSE_DAILY_LIMIT_CNY`, or `AppSetting("spend_fuse")`) or the operator kill-switch
+    (`AppSetting("spend_fuse").tripped == True`) is active, evaluates real daily spend from
+    `private_model_calls` and fails closed if the billing ledger cannot be read.
+    """
     ref_dt = (now or datetime.now(CHINA_TZ)).astimezone(CHINA_TZ)
-    day_str = ref_dt.date().isoformat()
+    day_date = ref_dt.date()
+    day_str = day_date.isoformat()
+
+    env_raw = os.environ.get("SPEND_FUSE_DAILY_LIMIT_CNY")
+    env_limit = _parse_optional_limit(env_raw) if (env_raw is not None and env_raw.strip() != "") else None
+    profile_limit = _parse_optional_limit(get_profile_defaults().daily_spend_fuse_cny)
+    explicit_arg_limit = _parse_optional_limit(daily_limit_cny) if daily_limit_cny is not _UNSET else None
+    non_db_limit = (
+        explicit_arg_limit
+        if daily_limit_cny is not _UNSET
+        else (env_limit if env_limit is not None else profile_limit)
+    )
+
+    setting_val: dict[str, Any] = {}
+    if session is not None:
+        try:
+            row = await session.get(AppSetting, SPEND_FUSE_SETTING_KEY)
+            if row is not None and isinstance(row.value, dict):
+                setting_val = row.value
+        except SQLAlchemyError:
+            if non_db_limit is not None:
+                return SpendFuseStatus(
+                    tripped=True,
+                    spent_cny=0.0,
+                    daily_limit_cny=non_db_limit,
+                    day=day_str,
+                    reason="billing_ledger_unavailable",
+                    degraded_features=_DEGRADED_FEATURES,
+                )
+            return SpendFuseStatus(tripped=False, spent_cny=0.0, daily_limit_cny=None, day=day_str)
+
+    setting_limit = _parse_optional_limit(setting_val.get("daily_limit_cny")) if "daily_limit_cny" in setting_val else None
+    effective_limit = (
+        explicit_arg_limit
+        if daily_limit_cny is not _UNSET
+        else (setting_limit if setting_limit is not None else (env_limit if env_limit is not None else profile_limit))
+    )
+    manual_tripped = bool(setting_val.get("tripped") is True)
+
+    if effective_limit is None and not manual_tripped:
+        return SpendFuseStatus(
+            tripped=False,
+            spent_cny=0.0,
+            daily_limit_cny=None,
+            day=day_str,
+            reason=None,
+            degraded_features=(),
+        )
+
+    spent_cny: float | None = 0.0
+    if session is None:
+        spent_cny = None if effective_limit is not None else 0.0
+    else:
+        try:
+            raw_sum = await session.scalar(
+                select(func.coalesce(func.sum(PrivateModelCall.charged_nano_cny), 0)).where(
+                    PrivateModelCall.day == day_date,
+                    PrivateModelCall.is_eval.is_(False),
+                )
+            )
+            spent_cny = spend_total_cny(raw_sum)
+        except SQLAlchemyError:
+            spent_cny = None
+
+    if manual_tripped:
+        return SpendFuseStatus(
+            tripped=True,
+            spent_cny=spent_cny if spent_cny is not None else 0.0,
+            daily_limit_cny=effective_limit,
+            day=day_str,
+            reason=str(setting_val.get("reason") or "manual_override"),
+            degraded_features=_DEGRADED_FEATURES,
+        )
+
+    if spent_cny is None:
+        return SpendFuseStatus(
+            tripped=True,
+            spent_cny=0.0,
+            daily_limit_cny=effective_limit,
+            day=day_str,
+            reason="billing_ledger_unavailable",
+            degraded_features=_DEGRADED_FEATURES,
+        )
+
+    tripped = effective_limit is not None and spent_cny >= effective_limit
     return SpendFuseStatus(
-        tripped=False,
-        spent_cny=0.0,
-        daily_limit_cny=None,
+        tripped=tripped,
+        spent_cny=spent_cny,
+        daily_limit_cny=effective_limit,
         day=day_str,
-        reason=None,
-        degraded_features=(),
+        reason="daily_limit_reached" if tripped else None,
+        degraded_features=_DEGRADED_FEATURES if tripped else (),
     )
 
 

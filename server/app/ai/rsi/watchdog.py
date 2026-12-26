@@ -30,7 +30,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.rsi.attribution import compute_experiment_comparison
-from app.ai.rsi.overrides import invalidate_override_cache
+from app.ai.rsi.overrides import invalidate_experiment_prompt_pins, invalidate_override_cache
 from app.models import WorkerHeartbeat
 from app.models.metric import AgentMetric
 from app.models.rsi import RsiExperiment, RsiExperimentEvent
@@ -443,6 +443,7 @@ async def run_watchdog_once(
                 continue
             await session.commit()
             invalidate_override_cache()
+            invalidate_experiment_prompt_pins(int(exp_id))
             detail: dict[str, Any] = {"reasons": verdict["reasons"], "warnings": verdict.get("warnings") or [], "comparison": comparison}
             if exp_tier == RsiExperiment.TIER_2 and rollback_script and exp_backup and install_dir:
                 try:

@@ -71,3 +71,8 @@
 - 指定 OSS 后配置不完整即不可用，不回退本地磁盘。30 天元数据过期拒绝读取；物理回收仍须运维配置和验证 OSS 生命周期，代码不能证明已回收。
 - 300 MB 核算是 PG 内容字节估算，排除音频对象、索引和数据库开销。只展示已有资料库删除入口；归档 API 保留，但不宣称账户页已有完整入口。
 - 保留消费用户明确生成请求的播客队列；自动 Dreaming 与主动后台生成默认关闭由 D1 切片落实。未做真实供应商、生产对象存储或真机验收。
+
+## 2026-12-26 零计费与显式熔断对齐修订（Slice 1C）
+
+- 平台 LLM 账本（`server/app/ai/llm/billing/ledger.py`）已收敛为 `token_only` 模式（仅记真实 token 与状态，不阻塞未定单价模型），并移除空转的全局 `pg_advisory_xact_lock`（`settle` 仅保留单行主键 `FOR UPDATE`），消除多工作区/并行子代理并发串行瓶颈。
+- `spend_fuse.py` 与零计费策略对齐：默认 `daily_spend_fuse_cny=None`（零计费不误触发）；当运维通过环境变量 `SPEND_FUSE_DAILY_LIMIT_CNY`、`AppSetting("spend_fuse").daily_limit_cny`、显式 `daily_limit_cny` 参数或手动急停开关 `AppSetting("spend_fuse").tripped=True` 启用熔断时，真实聚合 `private_model_calls.charged_nano_cny`（账本不可读则 fail-closed 触发熔断）并下发降级列表；BYOK 音频与工作区自有 Key 仍按 D6A 独立核算。在 `ledger.py` 维持 `token_only`（新行 `charged_nano_cny=0`）期间，运维如需立即全局熔断应设置 `AppSetting("spend_fuse").tripped=True` 或 `SPEND_FUSE_DAILY_LIMIT_CNY=0`。
