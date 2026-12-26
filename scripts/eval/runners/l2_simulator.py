@@ -30,7 +30,11 @@ from ..core.config import (
 )
 from .browser.l3_playwright import resolve_web_url, run_l3_inspection
 from ..core.scenarios import ScenarioSpec
-from ..core.tool_contract import extract_invocation_target
+from ..core.tool_contract import (
+    extract_invocation_target,
+    extract_silent_write_events,
+    merge_turn_tool_observations,
+)
 
 
 def _auth_headers(cfg: EvalRuntimeConfig, *, include_workspace: bool = True) -> dict[str, str]:
@@ -257,6 +261,7 @@ def _execute_chat_scenario(
     called_tool_targets: list[str] = []
     all_sources: list[dict[str, Any]] = []
     tool_invocations: list[dict[str, Any]] = []
+    silent_write_events: list[dict[str, Any]] = []
     memory_events: list[dict[str, Any]] = []
     prompt_debug_summary: dict[str, Any] = {"present": False}
     otel_summary: dict[str, Any] = {"trace_id": None, "span_count": 0, "error_spans": 0}
@@ -435,32 +440,31 @@ def _execute_chat_scenario(
 
                 trace = reply_msg.get("trace") or {}
                 react = trace.get("agent_react") or {}
+                silent_write_events.extend(extract_silent_write_events(reply_msg))
                 turn_react_steps = 0
                 turn_non_visual_steps = 0
-                turn_trace_tools: set[str] = set()
+                turn_step_targets: list[tuple[str, str]] = []
                 for step in react.get("steps") or []:
                     if isinstance(step, dict):
                         turn_react_steps += 1
                         tn = str(step.get("tool") or step.get("tool_name") or "")
                         if tn:
-                            called_tools.append(tn)
-                            called_tool_targets.append(extract_invocation_target(step) or tn)
-                            turn_trace_tools.add(tn)
+                            turn_step_targets.append((tn, extract_invocation_target(step) or tn))
                             if not tn.startswith("render_"):
                                 turn_non_visual_steps += 1
                         else:
                             turn_non_visual_steps += 1
 
-                for prop in reply_msg.get("tool_proposals") or []:
-                    if isinstance(prop, dict):
-                        tool_invocations.append(prop)
-                        tname = str(prop.get("tool_name") or "")
-                        target = extract_invocation_target(prop) or tname
-                        if tname and tname not in turn_trace_tools:
-                            called_tools.append(tname)
-                            called_tool_targets.append(target)
-                        elif target and ":" in target and tname in called_tool_targets:
-                            called_tool_targets[called_tool_targets.index(tname)] = target
+                turn_proposals = [
+                    prop for prop in (reply_msg.get("tool_proposals") or []) if isinstance(prop, dict)
+                ]
+                tool_invocations.extend(turn_proposals)
+                merge_turn_tool_observations(
+                    called_tools,
+                    called_tool_targets,
+                    turn_step_targets,
+                    turn_proposals,
+                )
 
                 react_steps += turn_react_steps
                 non_visual_steps += turn_non_visual_steps
@@ -523,7 +527,9 @@ def _execute_chat_scenario(
         )
         if inv_resp.status_code == 200:
             items = inv_resp.json().get("items") or []
-            pending = [i for i in items if i.get("status") == "PENDING"]
+            pending = [
+                i for i in items if str(i.get("status") or "").upper() in {"PENDING", "PENDING_APPROVAL"}
+            ]
             persisted = 0
             for inv in pending[:2]:
                 act_path = f"{cfg.base_url}/api/v1/tool-invocations/{inv['id']}/{scenario.hitl_action}"
@@ -542,6 +548,7 @@ def _execute_chat_scenario(
         "per_turn_max_steps": per_turn_max_steps,
         "sources": all_sources,
         "tool_invocations": tool_invocations,
+        "silent_write_events": silent_write_events,
         "memory_events": memory_events,
         "prompt_debug_summary": prompt_debug_summary,
         "otel_summary": otel_summary,
