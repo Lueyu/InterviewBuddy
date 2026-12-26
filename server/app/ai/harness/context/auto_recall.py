@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import math
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any
@@ -142,6 +143,36 @@ def _render_recall_directive(
     return text, tokens
 
 
+def _collect_mid_session_updates(
+    rows: Sequence[dict[str, Any]],
+    since_utc: datetime | None,
+) -> list[dict[str, Any]]:
+    if since_utc is None:
+        return []
+    updates: list[dict[str, Any]] = []
+    for mem in rows:
+        meta = mem.get("meta") if isinstance(mem.get("meta"), dict) else {}
+        source = str(mem.get("source") or "")
+        prov = str(meta.get("provenance") or source or "memory")
+        mem_ts = mem.get("updated_at") or mem.get("created_at")
+        if isinstance(mem_ts, datetime) and _as_utc(mem_ts) >= since_utc:
+            if (
+                meta.get("corrected")
+                or source in ("user_statement", "voice_mock_report")
+                or mem.get("supersedes_id") is not None
+                or (str(mem.get("tier") or "") == _TIER_CORE and source in ("AI_AUTO", "USER", "CHAT_AUTO"))
+            ):
+                updates.append(
+                    {
+                        "id": mem.get("id"),
+                        "kind": "voice_mock_sync" if source == "voice_mock_report" else "memory_update",
+                        "provenance": prov,
+                        "content": str(mem.get("content") or "")[:200],
+                    }
+                )
+    return updates
+
+
 async def build_turn_auto_recall(
     store: AutoRecallStorePort,
     workspace_id: int,
@@ -151,94 +182,105 @@ async def build_turn_auto_recall(
     limit_memories: int = 5,
     max_tokens: int = 600,
     language: str = "zh-CN",
+    preloaded_memory_ids: Sequence[int] | None = None,
 ) -> AutoRecallResult:
-    """Retrieve 3-5 relevant memories, 1-hop KnowledgeLinks, and mid-session deltas via `AutoRecallStorePort`."""
-    tokens = _query_tokens(query)
+    """Retrieve 3-5 relevant memories, 1-hop KnowledgeLinks, and mid-session deltas via `AutoRecallStorePort`.
+
+    When `preloaded_memory_ids` is supplied (from the primary layered memory retriever), skip duplicate
+    active-memory scanning and rendering so study chat injects each memory once while preserving 1-hop
+    links and in-session deltas.
+    """
     since_utc = _as_utc(session_created_at) if session_created_at is not None else None
-    active_mems = await store.load_active_memories(workspace_id, query=query, limit=80)
-
-    sem_values: list[float] = []
-    for mem in active_mems:
-        if str(mem.get("mtype") or "") in ("Identity", "StandingRule"):
-            continue
-        raw_s = mem.get("semantic_score")
-        if isinstance(raw_s, (int, float)) and not isinstance(raw_s, bool) and math.isfinite(raw_s):
-            sem_values.append(float(raw_s))
-    top_sem_passed = bool(sem_values) and max(sem_values) >= _SEMANTIC_RECALL_CUTOFF
-
-    scored: list[tuple[bool, float, dict[str, Any]]] = []
+    memories_out: list[dict[str, Any]] = []
     mid_session_updates: list[dict[str, Any]] = []
-    for mem in active_mems:
-        meta = mem.get("meta") if isinstance(mem.get("meta"), dict) else {}
-        source = str(mem.get("source") or "")
-        prov = str(meta.get("provenance") or source or "memory")
-        mem_ts = mem.get("updated_at") or mem.get("created_at")
-        if since_utc is not None and isinstance(mem_ts, datetime) and _as_utc(mem_ts) >= since_utc:
-            if (
-                meta.get("corrected")
-                or source in ("user_statement", "voice_mock_report")
-                or mem.get("supersedes_id") is not None
-                or (str(mem.get("tier") or "") == _TIER_CORE and source in ("AI_AUTO", "USER", "CHAT_AUTO"))
-            ):
-                mid_session_updates.append(
-                    {
-                        "id": mem.get("id"),
-                        "kind": "voice_mock_sync" if source == "voice_mock_report" else "memory_update",
-                        "provenance": prov,
-                        "content": str(mem.get("content") or "")[:200],
-                    }
-                )
-        lex = _score_text(str(mem.get("content") or ""), tokens)
-        imp = float(mem.get("importance") or 0.7)
-        bonus = 0.15 if prov == "user_statement" else (0.12 if prov == "voice_mock_report" else 0.0)
-        raw_sem = mem.get("semantic_score")
-        sem = (
-            float(raw_sem)
-            if isinstance(raw_sem, (int, float)) and not isinstance(raw_sem, bool) and math.isfinite(raw_sem)
-            else None
-        )
-        if sem is not None:
-            combined = max(sem, lex * 1.6 + imp * 0.25) + bonus
-            eff_sem_cut = _SEMANTIC_SECONDARY_CUTOFF if top_sem_passed else _SEMANTIC_RECALL_CUTOFF
-            matched = (lex > 0.0) or (sem >= eff_sem_cut)
-        else:
-            combined = lex * 2.0 + imp * 0.4 + bonus
-            matched = (lex > 0.0) and (combined > _SEMANTIC_RECALL_CUTOFF)
-        scored.append((matched, combined, mem))
 
-    scored.sort(key=lambda pair: (pair[1], int(pair[2].get("id") or 0)), reverse=True)
-    top_n = max(1, min(int(limit_memories), 5))
-    candidates = [m for matched, _, m in scored if matched] if tokens else [m for _, _, m in scored[: min(top_n, 3)]]
-    selected_mems: list[dict[str, Any]] = []
-    overflow_mems: list[dict[str, Any]] = []
-    sess_counts: dict[str, int] = {}
-    for m in candidates:
-        skey = memory_session_group_key(m)
-        if skey and sess_counts.get(skey, 0) >= MEMORY_MAX_PER_SESSION:
-            overflow_mems.append(m)
-            continue
-        selected_mems.append(m)
-        if skey:
-            sess_counts[skey] = sess_counts.get(skey, 0) + 1
-        if len(selected_mems) >= top_n:
-            break
-    for m in overflow_mems:
-        if len(selected_mems) >= top_n:
-            break
-        selected_mems.append(m)
+    if preloaded_memory_ids is not None:
+        selected_ids = [
+            int(mid)
+            for mid in preloaded_memory_ids
+            if isinstance(mid, int) and not isinstance(mid, bool) and mid > 0
+        ]
+        if since_utc is not None:
+            loader = getattr(store, "load_mid_session_memory_updates", None)
+            if callable(loader):
+                recent_rows = await loader(workspace_id, since=since_utc, limit=32)
+                mid_session_updates.extend(_collect_mid_session_updates(recent_rows, since_utc))
+        seen_ids = set(selected_ids)
+        for upd in mid_session_updates:
+            uid = upd.get("id")
+            if isinstance(uid, int) and not isinstance(uid, bool) and uid > 0 and uid not in seen_ids:
+                seen_ids.add(uid)
+                selected_ids.append(uid)
+    else:
+        tokens = _query_tokens(query)
+        active_mems = await store.load_active_memories(workspace_id, query=query, limit=80)
 
-    memories_out = [
-        {
-            "id": m.get("id"),
-            "mtype": m.get("mtype"),
-            "content": str(m.get("content") or "")[:220],
-            "provenance": str(((m.get("meta") if isinstance(m.get("meta"), dict) else {}) or {}).get("provenance") or m.get("source") or "memory"),
-            "source": m.get("source"),
-        }
-        for m in selected_mems
-    ]
+        sem_values: list[float] = []
+        for mem in active_mems:
+            if str(mem.get("mtype") or "") in ("Identity", "StandingRule"):
+                continue
+            raw_s = mem.get("semantic_score")
+            if isinstance(raw_s, (int, float)) and not isinstance(raw_s, bool) and math.isfinite(raw_s):
+                sem_values.append(float(raw_s))
+        top_sem_passed = bool(sem_values) and max(sem_values) >= _SEMANTIC_RECALL_CUTOFF
 
-    selected_ids = [int(m["id"]) for m in selected_mems if m.get("id") is not None]
+        mid_session_updates.extend(_collect_mid_session_updates(active_mems, since_utc))
+        scored: list[tuple[bool, float, dict[str, Any]]] = []
+        for mem in active_mems:
+            meta = mem.get("meta") if isinstance(mem.get("meta"), dict) else {}
+            source = str(mem.get("source") or "")
+            prov = str(meta.get("provenance") or source or "memory")
+            lex = _score_text(str(mem.get("content") or ""), tokens)
+            imp = float(mem.get("importance") or 0.7)
+            bonus = 0.15 if prov == "user_statement" else (0.12 if prov == "voice_mock_report" else 0.0)
+            raw_sem = mem.get("semantic_score")
+            sem = (
+                float(raw_sem)
+                if isinstance(raw_sem, (int, float)) and not isinstance(raw_sem, bool) and math.isfinite(raw_sem)
+                else None
+            )
+            if sem is not None:
+                combined = max(sem, lex * 1.6 + imp * 0.25) + bonus
+                eff_sem_cut = _SEMANTIC_SECONDARY_CUTOFF if top_sem_passed else _SEMANTIC_RECALL_CUTOFF
+                matched = (lex > 0.0) or (sem >= eff_sem_cut)
+            else:
+                combined = lex * 2.0 + imp * 0.4 + bonus
+                matched = (lex > 0.0) and (combined > _SEMANTIC_RECALL_CUTOFF)
+            scored.append((matched, combined, mem))
+
+        scored.sort(key=lambda pair: (pair[1], int(pair[2].get("id") or 0)), reverse=True)
+        top_n = max(1, min(int(limit_memories), 5))
+        candidates = [m for matched, _, m in scored if matched] if tokens else [m for _, _, m in scored[: min(top_n, 3)]]
+        selected_mems: list[dict[str, Any]] = []
+        overflow_mems: list[dict[str, Any]] = []
+        sess_counts: dict[str, int] = {}
+        for m in candidates:
+            skey = memory_session_group_key(m)
+            if skey and sess_counts.get(skey, 0) >= MEMORY_MAX_PER_SESSION:
+                overflow_mems.append(m)
+                continue
+            selected_mems.append(m)
+            if skey:
+                sess_counts[skey] = sess_counts.get(skey, 0) + 1
+            if len(selected_mems) >= top_n:
+                break
+        for m in overflow_mems:
+            if len(selected_mems) >= top_n:
+                break
+            selected_mems.append(m)
+
+        memories_out = [
+            {
+                "id": m.get("id"),
+                "mtype": m.get("mtype"),
+                "content": str(m.get("content") or "")[:220],
+                "provenance": str(((m.get("meta") if isinstance(m.get("meta"), dict) else {}) or {}).get("provenance") or m.get("source") or "memory"),
+                "source": m.get("source"),
+            }
+            for m in selected_mems
+        ]
+        selected_ids = [int(m["id"]) for m in selected_mems if m.get("id") is not None]
+
     linked_items = await store.expand_one_hop_links(workspace_id, selected_ids, limit=4)
 
     if since_utc is not None:

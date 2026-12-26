@@ -737,7 +737,7 @@ async def test_chat_e2e_extract_confirm_conflict_supersede_and_withdraw(monkeypa
             assert reply is not None and reply.status == "completed"
             return reply
 
-        # Turn 1: Implicit career goal lands safely as CANDIDATE (never silent ACTIVE), then user confirms it
+        # Turn 1: Implicit career goal auto-activates directly as ACTIVE (no manual approval required)
         reply1 = await _run_turn("c5-t1", "我的求职目标岗位是北京 Java 后端开发工程师。")
         assert reply1.coach["trace"]["memory_context"]["injected_count"] == 0
 
@@ -745,13 +745,9 @@ async def test_chat_e2e_extract_confirm_conflict_supersede_and_withdraw(monkeypa
         assert len(mem_list_1) == 1
         mem1 = mem_list_1[0]
         assert mem1["mtype"] == "CareerGoal"
-        assert mem1["status"] == "CANDIDATE"
+        assert mem1["status"] == "ACTIVE"
         assert mem1["supersedes_id"] is None
         assert "北京 Java" in mem1["content"]
-
-        # Confirm candidate so it becomes ACTIVE for subsequent turns
-        conf1 = await confirm_memory(mem1["id"], ws=test_workspace, session=db_session)
-        assert conf1["status"] == "ACTIVE"
 
         # Turn 2a: Off-topic pure technical question in a fresh session must NOT bleed unrelated CareerGoal
         reply2_off = await _run_turn("c5-t2-off", "帮我讲讲什么是幂等键？")

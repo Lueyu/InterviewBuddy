@@ -138,7 +138,8 @@ class StudySessionMemoryStore:
                 llm_config=llm_cfg,
                 billing_scope=scope,
             )
-            if new_events or mem_session.dirty:
+            backfilled = int((getattr(mem_session, "info", None) or {}).pop("memory_embeddings_backfilled", 0))
+            if new_events or mem_session.dirty or backfilled > 0:
                 await mem_session.commit()
             return list(new_events or [])
 

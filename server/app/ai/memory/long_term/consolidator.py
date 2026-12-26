@@ -1,14 +1,13 @@
-"""Industrial 3-Tier Memory Consolidator & Atomic Lifecycle Engine (Anti-Pollution Rebuild).
+"""Industrial 3-Tier Memory Consolidator & Atomic Lifecycle Engine (Auto-Active + HNSW/NLI).
 
-1. Explicit memory commands (`记住...`, `以后回答请...`, `更正一下...`, `forget...`) can write
-   `ACTIVE` memories for user-writable categories, while strictly protecting `USER`/`MANUAL`/`CONFIRMED`
-   records unless an explicit correction/forget instruction is given.
-2. Implicit/casual chat turns NEVER silently write `ACTIVE` memories or overwrite user-edited facts;
-   validated extractions are queued as `STATUS_CANDIDATE` for review in `/twin`.
+1. Both explicit memory commands and high-confidence implicit chat facts (`confidence >= 0.75`)
+   write `ACTIVE` memories directly with full provenance, superseding links, and one-click rollback.
+2. Semantic conflict evolution runs through pgvector HNSW neighbor recall + LLM NLI (`ADD | SUPERSEDE | NOOP`)
+   before persisting, preventing duplicate spam and atomically superseding older conflicting facts.
 3. LLM-only fail-closed consolidation: when LLM is unavailable or fails, returns `[]` with ZERO
    regex fallback pollution.
 4. Strict protection of system-evidenced types (`LearningObservation`, `ProjectUnderstanding`,
-   `ProjectIssue`, `TaskCompletion`, `BankReviewFeedback`).
+   `ProjectIssue`, `TaskCompletion`, `BankReviewFeedback`); `FORGET` remains explicit-command only.
 5. Atomic conflict superseding, atomic rollback (`rollback_memory_item`), short-term TTL & write-time embeddings.
 """
 from __future__ import annotations
@@ -19,12 +18,12 @@ import re
 from collections.abc import Sequence
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.ai.harness.context.untrusted_envelope import SOURCE_AUTHORITY_CONTRACT, source_json
+from app.ai.harness.context.untrusted_envelope import source_json
 from app.ai.llm.adapter import AgentAdapter, prompt_messages
+from app.ai.llm.billing import BudgetPolicyError
 from app.ai.memory.long_term.conflict import (
     _IMPORTANCE_BY_TYPE,
     _normalize_text,
@@ -32,6 +31,13 @@ from app.ai.memory.long_term.conflict import (
     detect_conflicting_active_memory,
     infer_memory_slot,
 )
+from app.ai.memory.long_term.consolidation_nli import (
+    IMPLICIT_AUTO_ACTIVE_MIN_CONFIDENCE,
+    MEMORY_CONSOLIDATOR_SYSTEM,
+    load_consolidation_active_context,
+    resolve_consolidation_op_nli,
+)
+from app.ai.memory.long_term.consolidation_nli import ConsolidationBatch as _ConsolidationBatch
 from app.ai.memory.long_term.ranking import ensure_memory_embeddings
 from app.ai.memory.long_term.taxonomy import (
     AUTONOMOUS_WRITABLE_TYPES,
@@ -46,43 +52,9 @@ from app.ai.memory.long_term.taxonomy import (
 )
 from app.ai.telemetry.tracing import emit_event
 from app.models import MemoryItem
+from app.platform.security.outbound import OutboundPolicyError
 
 logger = logging.getLogger(__name__)
-
-
-class _ConsolidationOp(BaseModel):
-    action: Literal["ADD", "UPDATE", "MERGE", "FORGET", "NOOP"] = "NOOP"
-    mtype: Literal[
-        "Identity", "StandingRule", "WorkingFocus", "EpisodicNote", "CareerGoal",
-        "Preference", "LearningPreference", "ProjectDecision", "KnowledgeGapSignal", "Feedback",
-    ] = "EpisodicNote"
-    tier: Literal["core", "long_term", "short_term"] = "long_term"
-    content: str = Field(default="", max_length=600)
-    slot_key: str | None = Field(default=None, max_length=64)
-    target_memory_id: int | None = Field(default=None, gt=0)
-    ttl_days: int | None = Field(default=None, ge=1, le=90)
-    importance: float = Field(default=0.82, ge=0.1, le=1.0)
-    reason: str = Field(default="", max_length=200)
-
-
-class _ConsolidationBatch(BaseModel):
-    operations: list[_ConsolidationOp] = Field(default_factory=list, max_length=5)
-
-
-MEMORY_CONSOLIDATOR_SYSTEM = (
-    "You are InterviewBuddy's Memory 2.0 curator. Save ONLY high-value, cross-session facts:\n"
-    "1. Capability & Blindspot Evolution (`KnowledgeGapSignal`, `Feedback`): concrete technical blindspots or mastery upgrades.\n"
-    "2. Project Ownership & Trade-offs (`ProjectDecision`): what the user personally designed/decided and real metrics.\n"
-    "3. Core Profile & Constraints (`Identity`, `CareerGoal` -> `tier=core` for Identity/StandingRule): target role, seniority, timeline.\n"
-    "4. Working Focus & Coaching Rules (`WorkingFocus` [short_term, ttl_days=14], `StandingRule`, `LearningPreference`, `Preference`).\n\n"
-    "ANTI-POLLUTION RULES (return {\"operations\": []} when unsure):\n"
-    "- When `turn_intent` is `implicit`, be VERY conservative: ignore casual remarks ('我最近想看看...', '我想问...', '我准备练一下...'), "
-    "transient moods, greetings, slash commands, raw questions, or one-off practice chatter.\n"
-    "- NEVER store activity logs, README marketing copy, empty placeholders, or raw `[Grill 场景 ...]` headers.\n"
-    "- NEVER emit `FORGET` or overwrite `user_authored=true` memories unless `turn_intent` is `explicit_correction`.\n"
-    "- Write concise third-person Chinese (or user's language) statements (<= 160 chars). Return ONLY valid JSON {\"operations\": [...]}.\n"
-    + SOURCE_AUTHORITY_CONTRACT
-)
 
 
 async def _safe_persist_embeddings(session: AsyncSession, rows: Sequence[MemoryItem]) -> None:
@@ -188,6 +160,7 @@ async def apply_autonomous_memory_write(
     target_status: Literal["ACTIVE", "CANDIDATE"] = MemoryItem.STATUS_ACTIVE,
     allow_overwrite_user_authored: bool = True,
     independent_observation: bool = False,
+    skip_heuristic_conflict_check: bool = False,
 ) -> dict[str, Any]:
     """Create, merge, supersede, or queue a user-writable `MemoryItem` with anti-pollution guards."""
     clean_mtype = (mtype or "").strip()
@@ -241,9 +214,17 @@ async def apply_autonomous_memory_write(
         is_exact = (conflicting.content == clean_content if authoritative_writer
                     else _normalize_text(conflicting.content) == _normalize_text(clean_content))
     elif target_merge is None and not (independent_observation and clean_mtype == "KnowledgeGapSignal"):
-        conflicting, is_exact = detect_conflicting_active_memory(
-            eligible_active, mtype=clean_mtype, content=clean_content, slot=resolved_slot,
-        )
+        if skip_heuristic_conflict_check:
+            norm_clean = _normalize_text(clean_content)
+            exact_row = next(
+                (r for r in eligible_active if r.mtype == clean_mtype and _normalize_text(r.content) == norm_clean),
+                None,
+            )
+            conflicting, is_exact = (exact_row, True) if exact_row is not None else (None, False)
+        else:
+            conflicting, is_exact = detect_conflicting_active_memory(
+                eligible_active, mtype=clean_mtype, content=clean_content, slot=resolved_slot,
+            )
 
     # Implicit turns or candidate-only writes NEVER mutate ACTIVE rows or write STATUS_ACTIVE
     if target_status == MemoryItem.STATUS_CANDIDATE:
@@ -378,12 +359,13 @@ async def rollback_memory_item(session: AsyncSession, workspace_id: int, item_id
         return None
 
     now = dt.datetime.now(dt.timezone.utc)
+    was_active = row.status == MemoryItem.STATUS_ACTIVE
     restored_id: int | None = None
     if row.status != MemoryItem.STATUS_DISMISSED:
         row.status, row.freshness, row.revision, row.updated_at = MemoryItem.STATUS_DISMISSED, "OUTDATED", row.revision + 1, now
 
     prev_id = row.supersedes_id or (row.meta or {}).get("supersedes_id")
-    if isinstance(prev_id, int) and prev_id > 0 and prev_id != row.id:
+    if was_active and isinstance(prev_id, int) and prev_id > 0 and prev_id != row.id:
         prev = (await session.execute(
             select(MemoryItem).where(MemoryItem.id == prev_id, MemoryItem.workspace_id == workspace_id)
             .with_for_update().execution_options(populate_existing=True)
@@ -418,14 +400,13 @@ async def consolidate_turn_memories(
     already_written_norms = {_normalize_text(str(e.get("content") or "")) for e in existing_turn_events}
     already_written_slots = {str(e.get("slot_key") or "") for e in existing_turn_events if e.get("slot_key")}
     now = dt.datetime.now(dt.timezone.utc)
-    existing_active = [
-        r for r in (await session.scalars(
-            select(MemoryItem)
-            .where(MemoryItem.workspace_id == workspace_id, MemoryItem.status == MemoryItem.STATUS_ACTIVE, MemoryItem.freshness == "CURRENT")
-            .order_by(MemoryItem.confirmed_at.desc().nullslast(), MemoryItem.id.desc()).limit(20)
-        )).all()
-        if eligible(r, now=now) and r.mtype in AUTONOMOUS_WRITABLE_TYPES
-    ]
+    existing_active = await load_consolidation_active_context(
+        session,
+        workspace_id=workspace_id,
+        user_text=clean_text,
+        writable_types=AUTONOMOUS_WRITABLE_TYPES,
+        now=now,
+    )
 
     try:
         payload = {
@@ -438,7 +419,7 @@ async def consolidate_turn_memories(
                     "source": m.source, "user_authored": is_user_authoritative_source(m.source),
                     "content": m.content[:200], "mention_count": m.mention_count,
                 }
-                for m in existing_active[:12]
+                for m in existing_active[:16]
             ],
         }
         out = await llm_adapter.complete_structured(
@@ -448,24 +429,30 @@ async def consolidate_turn_memories(
         if not out.ok or out.parsed is None:
             return []
         llm_ops = list(out.parsed.operations)
+    except (BudgetPolicyError, OutboundPolicyError):
+        raise
     except Exception as exc:
         logger.debug("LLM memory consolidator failed closed (%s)", type(exc).__name__)
         return []
 
+    await lock_project_memories(session, workspace_id)
     events: list[dict[str, Any]] = []
+    created_this_turn_ids: set[int] = set()
+    any_nli_degraded = False
     is_implicit = turn_intent == "implicit"
-    allow_overwrite_user = turn_intent == "explicit_correction"
+    allow_forget = turn_intent == "explicit_correction"
 
     for op in llm_ops[:5]:
         if op.action == "NOOP":
             continue
         if op.action == "FORGET":
-            if is_implicit or not op.target_memory_id:
+            if not allow_forget or not op.target_memory_id:
                 continue
             target = next((m for m in existing_active if m.id == op.target_memory_id), None)
             if target is None or target.mtype not in AUTONOMOUS_WRITABLE_TYPES:
                 continue
-            if is_user_authoritative_source(target.source) and not allow_overwrite_user:
+            await session.refresh(target)
+            if target.status != MemoryItem.STATUS_ACTIVE:
                 continue
             target.status, target.freshness, target.revision, target.updated_at = MemoryItem.STATUS_DISMISSED, "OUTDATED", target.revision + 1, now
             await session.flush()
@@ -474,21 +461,66 @@ async def consolidate_turn_memories(
 
         if not (op.content or "").strip():
             continue
+        if is_implicit and float(op.confidence) < IMPLICIT_AUTO_ACTIVE_MIN_CONFIDENCE:
+            continue
         norm_c = _normalize_text(op.content)
         cand_slot = (op.slot_key or "").strip() or infer_memory_slot(op.mtype, op.content)
         if norm_c in already_written_norms or (cand_slot and cand_slot in already_written_slots):
             continue
+
+        supersedes_id = op.target_memory_id if op.action == "UPDATE" else None
+        merge_target_id: int | None = None
+        if op.action == "MERGE" and op.target_memory_id:
+            target_m = next((m for m in existing_active if m.id == op.target_memory_id), None)
+            if target_m is not None and _normalize_text(target_m.content) == norm_c:
+                merge_target_id = op.target_memory_id
+            else:
+                # Preserve atomic rollback history instead of mutating previous text in place.
+                supersedes_id = op.target_memory_id
+
+        op_reason = op.reason
+        skip_heuristic = False
+        if supersedes_id is None and merge_target_id is None:
+            verdict = await resolve_consolidation_op_nli(
+                session,
+                workspace_id=workspace_id,
+                mtype=op.mtype,
+                content=op.content,
+                slot_key=cand_slot,
+                is_correction=(turn_intent == "explicit_correction"),
+                protected_types=SYSTEM_PROTECTED_TYPES,
+                adapter=llm_adapter,
+                llm_config=llm_config,
+                billing_scope=billing_scope,
+                exclude_ids=created_this_turn_ids,
+            )
+            if verdict.get("degraded"):
+                any_nli_degraded = True
+            if verdict["decision"] == "NOOP":
+                continue
+            if verdict["decision"] == "SUPERSEDE" and isinstance(verdict.get("target_memory_id"), int):
+                supersedes_id = int(verdict["target_memory_id"])
+                if not op_reason and verdict.get("rationale"):
+                    op_reason = str(verdict["rationale"])
+            else:
+                # NLI explicitly approved ADD (or degraded fail-closed): do not let legacy Jaccard/slot overwrite ACTIVE rows.
+                skip_heuristic = True
+
         res = await apply_autonomous_memory_write(
             session, workspace_id, mtype=op.mtype, content=op.content, tier=op.tier, slot_key=cand_slot,
             ttl_days=op.ttl_days, importance=op.importance, source="CHAT_AUTO" if is_implicit else "AI_AUTO",
-            source_ref=source_ref, confidence=0.82 if is_implicit else 0.92, reason=op.reason,
-            supersedes_id=op.target_memory_id if op.action == "UPDATE" else None,
-            merge_target_id=(op.target_memory_id if (op.action == "MERGE" and not is_implicit) else None),
-            target_status=MemoryItem.STATUS_CANDIDATE if is_implicit else MemoryItem.STATUS_ACTIVE,
-            allow_overwrite_user_authored=allow_overwrite_user,
+            source_ref=source_ref, confidence=float(op.confidence) if is_implicit else max(0.92, float(op.confidence)),
+            reason=op_reason,
+            supersedes_id=supersedes_id,
+            merge_target_id=merge_target_id,
+            target_status=MemoryItem.STATUS_ACTIVE,
+            allow_overwrite_user_authored=True,
+            skip_heuristic_conflict_check=skip_heuristic,
         )
         if res.get("event"):
             events.append(res["event"])
+            if isinstance(res["event"].get("memory_id"), int):
+                created_this_turn_ids.add(int(res["event"]["memory_id"]))
             already_written_norms.add(norm_c)
             if cand_slot:
                 already_written_slots.add(cand_slot)
@@ -496,7 +528,14 @@ async def consolidate_turn_memories(
     if events:
         await emit_event(
             session, workspace_id, "memory.autonomous_consolidated",
-            {"count": len(events), "actions": [e["action"] for e in events], "tiers": [e["tier"] for e in events], "turn_intent": turn_intent, "engine": "llm"},
+            {
+                "count": len(events),
+                "actions": [e["action"] for e in events],
+                "tiers": [e["tier"] for e in events],
+                "turn_intent": turn_intent,
+                "nli_degraded": any_nli_degraded,
+                "engine": "llm_nli_auto_active_degraded" if any_nli_degraded else "llm_nli_auto_active",
+            },
             "study_session", session_id,
         )
     return events

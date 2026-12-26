@@ -302,7 +302,7 @@ async def generate_voice_mock_battle_report(
 ) -> tuple[dict[str, Any], VoiceGroundingBundle, list[dict[str, Any]]]:
     """Generate a real-LLM grounded battle report, or explicitly degrade with zero fake scores."""
     vm = (sess_row.context or {}).get("voice_mock") or {}
-    grounding = await load_voice_grounding_bundle(session, ws)
+    grounding = await load_voice_grounding_bundle(session, ws, include_twin_context=False, language=language)
     answered_turns = _collect_answered_turns(vm, cal_results)
     vm = {**vm, "habit_hits": confirmed_habits(vm, answered_turns), "valid_qa_count": len(answered_turns)}
     rag_matches = await _retrieve_rag_matches(session, ws.id, answered_turns, grounding) if answered_turns else []

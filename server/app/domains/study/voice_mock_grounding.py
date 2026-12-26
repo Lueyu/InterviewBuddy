@@ -32,9 +32,12 @@ class VoiceGroundingBundle:
     known_gaps: list[str] = field(default_factory=list)
     rag_doc_titles: list[str] = field(default_factory=list)
     rag_doc_ids: list[int] = field(default_factory=list)
+    combat_power_summary: list[str] = field(default_factory=list)
+    pinned_habits_summary: list[str] = field(default_factory=list)
+    interview_rubric_hint: str = ""
 
     def to_interviewer_context(self) -> dict[str, Any]:
-        """Return a compact, sanitized candidate brief safe for per-turn interviewer prompts."""
+        """Return a compact, sanitized, non-duplicated candidate brief safe for per-turn interviewer prompts."""
         out: dict[str, Any] = {}
         if self.target_role or self.target_level:
             out["target_role"] = " / ".join(filter(None, (self.target_role, self.target_level)))[:96]
@@ -55,6 +58,12 @@ class VoiceGroundingBundle:
             out["recent_gaps"] = [g[:96] for g in self.known_gaps[:3]]
         if self.rag_doc_titles:
             out["study_materials"] = [t[:64] for t in self.rag_doc_titles[:3]]
+        if self.combat_power_summary:
+            out["combat_power"] = [item[:120] for item in self.combat_power_summary[:3]]
+        if self.pinned_habits_summary:
+            out["pinned_habits"] = [item[:100] for item in self.pinned_habits_summary[:2]]
+        if self.interview_rubric_hint:
+            out["interview_rubric_hint"] = self.interview_rubric_hint[:300]
         return out
 
     def to_snapshot(self) -> dict[str, Any]:
@@ -70,6 +79,8 @@ class VoiceGroundingBundle:
             "weak_skill_names": list(self.weak_skill_names[:5]),
             "rag_doc_ids": list(self.rag_doc_ids[:5]),
             "rag_doc_titles": list(self.rag_doc_titles[:5]),
+            "has_twin_profile": bool(self.combat_power_summary or self.pinned_habits_summary),
+            "has_agent_md": bool(self.interview_rubric_hint),
         }
 
 
@@ -96,7 +107,13 @@ def _extract_jd_requirements(jd: JdSource) -> list[str]:
     return reqs
 
 
-async def load_voice_grounding_bundle(session: AsyncSession, ws: Workspace) -> VoiceGroundingBundle:
+async def load_voice_grounding_bundle(
+    session: AsyncSession,
+    ws: Workspace,
+    *,
+    include_twin_context: bool = True,
+    language: str = "zh-CN",
+) -> VoiceGroundingBundle:
     """Collect workspace Projects, Active JD, Weak Skills, Gap Memories, and Knowledge Base titles."""
     bundle = VoiceGroundingBundle(
         target_role=str(getattr(ws, "target_role", "") or "").strip(),
@@ -244,6 +261,16 @@ async def load_voice_grounding_bundle(session: AsyncSession, ws: Workspace) -> V
         if doc.title:
             bundle.rag_doc_ids.append(int(doc.id))
             bundle.rag_doc_titles.append(str(doc.title)[:80])
+
+    # 6. Incremental non-overlapping Digital Twin combat power, habits & external exam rubric hint
+    if include_twin_context:
+        from app.domains.learning.twin_context import load_unified_twin_context
+
+        twin_ctx = await load_unified_twin_context(session, ws.id, language=language, max_agent_md_chars=800)
+        if not twin_ctx.is_empty:
+            bundle.combat_power_summary = [str(v)[:120] for v in (twin_ctx.blocks.get("combat_power") or [])[:3]]
+            bundle.pinned_habits_summary = [str(v)[:100] for v in (twin_ctx.blocks.get("pinned_habits") or [])[:2]]
+            bundle.interview_rubric_hint = twin_ctx.exam_rubric_hint(max_chars=300)
 
     return bundle
 
