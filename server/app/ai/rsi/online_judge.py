@@ -6,10 +6,10 @@ Never blocks or fails user-facing requests.
 """
 from __future__ import annotations
 
-from collections.abc import Mapping
-from datetime import datetime, timedelta, timezone
 import json
 import time
+from collections.abc import Mapping
+from datetime import datetime, timedelta, timezone
 from typing import Any, Literal
 
 from pydantic import BaseModel
@@ -19,22 +19,18 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.rsi.context import bind_rsi_attribution, current_rsi_attribution
 from app.ai.rsi.judge_rubrics import (
-    ChatFailureTag,
-    ExamGenFailureTag,
-    ExamGenJudgeResult,
-    ExamScoringFailureTag,
-    ExamScoringJudgeResult,
-    RUBRIC_VERSION_CHAT,
-    RUBRIC_VERSION_EXAM_GEN,
-    RUBRIC_VERSION_EXAM_SCORING,
-    RUBRIC_VERSION_VOICE_REPORT,
-    StudyChatJudgeResult,
-    VoiceReportJudgeResult,
     _CHAT_JUDGE_SYSTEM,
     _EXAM_GEN_JUDGE_SYSTEM,
     _EXAM_SCORING_JUDGE_SYSTEM,
     _VOICE_REPORT_JUDGE_SYSTEM,
-    infer_model_family,
+    RUBRIC_VERSION_CHAT,
+    RUBRIC_VERSION_EXAM_GEN,
+    RUBRIC_VERSION_EXAM_SCORING,
+    RUBRIC_VERSION_VOICE_REPORT,
+    ExamGenJudgeResult,
+    ExamScoringJudgeResult,
+    StudyChatJudgeResult,
+    VoiceReportJudgeResult,
     is_same_model_family,
 )
 from app.ai.telemetry.diagnostics import record_diagnostic, redact_sensitive_payload
@@ -369,7 +365,7 @@ async def evaluate_rsi_job(
     user_payload = json.dumps(
         {"target_kind": job.target_kind, "target_id": job.target_id, "snapshot": snap},
         ensure_ascii=False,
-    )[:12000]
+    )[:18000]
     job_id = int(job.id)
     claimed_owner = job.lease_owner
     job_target_kind = job.target_kind

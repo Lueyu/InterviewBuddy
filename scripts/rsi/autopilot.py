@@ -20,6 +20,7 @@ from scripts.rsi.client import (
     redact_obj,
     redact_text,
     resolve_workspace,
+    safe_int,
 )
 from scripts.rsi.gates import verify_blind_holdout_integrity
 from scripts.rsi.ledger import load_ledger, load_today_gate_spend_cny, summarize_ledger
@@ -160,7 +161,7 @@ def render_daily_markdown(report: Mapping[str, Any]) -> str:
             lines.append(
                 f"| {idx} | `{_sanitize_md_cell(item.get('candidate_id'), max_len=64)}` | `{_sanitize_md_cell(item.get('source'), max_len=32)}` | "
                 f"`{_sanitize_md_cell(item.get('verdict_class'), max_len=40)}` | `{_sanitize_md_cell(shas, max_len=32)}` | "
-                f"{item.get('occurrence_count', 1)} | {_sanitize_md_cell(item.get('summary'), max_len=120)} |"
+                f"{safe_int(item.get('occurrence_count'), 1)} | {_sanitize_md_cell(item.get('summary'), max_len=120)} |"
             )
 
     lines.extend(["", "## Track B · AI 质量优化提案（需真模型 Dev + SHA-256 盲测门禁 + 人工审批）"])

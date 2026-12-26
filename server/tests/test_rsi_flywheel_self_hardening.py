@@ -15,10 +15,11 @@ from scripts.rsi.classifiers import classify_ship_track, resolve_tool_error_fami
 from scripts.rsi.client import redact_obj  # noqa: E402
 from scripts.rsi.triage import TriageEngine, triage_all, triage_pull_bundle  # noqa: E402
 
-from app.ai.rsi import bad_cases  # noqa: E402
+from app.ai.rsi import bad_cases, tool_reliability  # noqa: E402
 from app.ai.rsi.judge_rubrics import _CHAT_JUDGE_SYSTEM  # noqa: E402
 from app.ai.rsi.snapshots import build_study_chat_snapshot  # noqa: E402
 from app.ai.rsi.tool_reliability import classify_tool_error_code  # noqa: E402
+from app.ai.telemetry.diagnostics import redact_sensitive_payload  # noqa: E402
 
 
 def test_study_chat_snapshot_includes_injected_context_and_truncation_flags() -> None:
@@ -61,6 +62,7 @@ def test_study_chat_snapshot_includes_injected_context_and_truncation_flags() ->
 
     assert snap["reply_truncated"] is True
     assert snap["reply_total_chars"] >= 3200
+    assert len(snap["reply"].encode("utf-8")) <= 8192  # Never silently chopped by enqueue_rsi_eval_job 8192B cap
     injected = snap.get("injected_context")
     assert isinstance(injected, dict)
     assert "可答率 53%" in injected["pinned_profile_card"]
@@ -70,6 +72,23 @@ def test_study_chat_snapshot_includes_injected_context_and_truncation_flags() ->
     assert injected["core_memories"] and "TargetGoal" in str(injected["core_memories"])
     assert injected["project_dossiers"] and injected["project_dossiers"][0]["name"] == "agent-interview"
     assert injected["curriculum_summary"]["total_lessons"] == 28
+
+    # 2800-char Chinese reply (>8192 UTF-8 bytes) must be flagged reply_truncated=True AND fit inside 8192B after redact_sensitive_payload
+    cjk_2800 = "中" * 2800
+    cjk_snap = build_study_chat_snapshot(
+        turn={
+            "row": SimpleNamespace(id=2),
+            "sources": [],
+            "project_dossier_summary": [{"name": "malformed", "summary": "ok", "findings": {"bad": 1}}],
+        },
+        trace={},
+        content=cjk_2800,
+        message_id=2,
+    )
+    assert cjk_snap["reply_truncated"] is True
+    assert len(cjk_snap["reply"].encode("utf-8")) <= 8192
+    redacted_cjk = redact_sensitive_payload(cjk_snap, max_str_bytes=8192)
+    assert "[TRUNCATED_AT_64KB]" not in redacted_cjk["reply"]
 
     short_snap = build_study_chat_snapshot(turn={"row": SimpleNamespace(id=1), "sources": []}, trace={}, content="简短回复", message_id=1)
     assert short_snap["reply_truncated"] is False
@@ -81,12 +100,18 @@ def test_study_chat_snapshot_includes_injected_context_and_truncation_flags() ->
 
 
 def test_server_sha_prefix_match_and_tool_error_family_classification() -> None:
-    """Server bad_cases SHA matching must tolerate 7/8-char prefixes; real CLI tool errors must not be unknown."""
+    """Server bad_cases & tool_reliability SHA matching must tolerate 7/8-char prefixes; real CLI tool errors must not be unknown."""
     matcher = getattr(bad_cases, "_release_sha_matches", None)
     assert callable(matcher), "_release_sha_matches missing from app.ai.rsi.bad_cases"
     assert matcher("635e891e", ["635e891"]) is True
     assert matcher("635e891", ["635e891e"]) is True
     assert matcher("635e891e", ["0c410c70"]) is False
+    assert getattr(tool_reliability, "release_sha_matches", None) is matcher
+
+    srv_redacted = redact_sensitive_payload({"session_id": None, "study_session_id": 42, "session_id_cookie": "raw"})
+    assert srv_redacted["session_id"] is None
+    assert srv_redacted["study_session_id"] == 42
+    assert srv_redacted["session_id_cookie"] == "[REDACTED]"
 
     for code in ("EVIDENCE_FINALIZE_FAILED", "INVALID_DEEP_RESEARCH_JSON", "EDGE_RPC_TIMEOUT"):
         assert classify_tool_error_code(code) == "runtime_bug"

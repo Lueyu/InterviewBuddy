@@ -10,6 +10,7 @@ from typing import Any
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai.rsi.context import release_sha_matches
 from app.models.trace import Trace, TraceSpan
 from app.models.workspace import Workspace
 from app.platform.security.chat_secret_guard import SECRET_ERROR_CODES, redact_telemetry_text
@@ -416,7 +417,7 @@ async def collect_tool_call_clusters(
         entry["affected_workspace_count"] = len(ws_set)
         entry["affected_trace_count"] = len(trace_set)
         entry["models"] = target_models_list[:10]
-        entry["seen_on_current_release"] = True if (not current_sha or not shas) else (current_sha in shas)
+        entry["seen_on_current_release"] = True if (not current_sha or not shas) else release_sha_matches(current_sha, shas)
         out_clusters.append(entry)
 
     out_clusters.sort(
