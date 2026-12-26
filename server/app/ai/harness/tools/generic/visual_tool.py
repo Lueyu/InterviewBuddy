@@ -1,8 +1,8 @@
 """Generic declarative visual teaching tool (`render_visual`) backed by VisualRegistry."""
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
 import json
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from pydantic import Field, ValidationError
@@ -26,14 +26,66 @@ class RenderVisualArgs(StrictToolArgs):
     spec: dict[str, Any] = Field(description="Declarative JSON payload matching the visual kind schema.")
 
 
+_SAFE_VALIDATOR_REASONS: frozenset[str] = frozenset({
+    "must be an integer (not bool)",
+    "must be a finite number",
+    "sources must be a list",
+    "layered_architecture requires at least 2 layers",
+    "invalid node label",
+    "diagram requires at least 2 nodes",
+    "non-layered diagram requires at least 1 edge",
+    "edge must be [from_idx, to_idx] or [from_idx, to_idx, label]",
+    "edge index out of range",
+    "edge label invalid",
+    "invalid column header",
+    "table row length must match columns",
+    "table cell too long",
+    "highlight_row out of bounds",
+    "badge coordinates out of bounds",
+    "default must be finite",
+    "segmented control requires >=2 non-empty options <= 64 chars",
+    "segmented default must be a string matching options",
+    "toggle default must be bool",
+    "slider/knob requires min and max",
+    "slider/knob range or default invalid",
+    "slider/knob step invalid",
+    "when must be a bounded dict",
+    "invalid when key",
+    "invalid when value",
+    "preset lab cannot mix declarative controls or scenarios",
+    "interactive_lab requires either preset or declarative controls + scenarios",
+    "duplicate control ids",
+    "scenario references unknown control id",
+    "line number out of bounds",
+    "invalid language token",
+    "path must be list",
+    "invalid metric path segment",
+    "accepted_keywords cannot be empty",
+    "single_choice requires 2..5 non-empty options",
+    "single_choice requires integer answer_index",
+    "answer_index out of range",
+    "single_choice must not include blanks",
+    "fill_blank requires at least 1 blank",
+    "blank placeholders must be unique and contiguous from blank_0",
+    "red_flags cannot be empty",
+    "disallowed LaTeX macro",
+})
+
+
 def _spec_issue(exc: ValidationError, schema: dict[str, Any]) -> str:
-    # Extra keys and validator messages can echo arbitrary model input into the trace.
+    # Extra keys and arbitrary validator messages can echo untrusted model input; only surface static allowlisted reasons.
     fields = schema.get("properties", {})
     issues = []
     for error in exc.errors(include_input=False, include_context=False, include_url=False)[:3]:
         path = error["loc"]
         field = f"spec.{path[0]}" if path and path[0] in fields else "spec"
-        issues.append(f"{field} {error['type']}")
+        err_type = error["type"]
+        if err_type == "value_error":
+            raw_msg = str(error.get("msg") or "").removeprefix("Value error, ").strip()
+            if raw_msg in _SAFE_VALIDATOR_REASONS:
+                issues.append(f"{field}: {raw_msg}")
+                continue
+        issues.append(f"{field} {err_type}")
     allowed = ", ".join(fields)[:180]
     return "，".join(issues) + (f"。spec 只接受 {allowed}。" if allowed else "")
 
