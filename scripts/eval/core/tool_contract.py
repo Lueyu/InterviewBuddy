@@ -255,9 +255,9 @@ def merge_turn_tool_observations(
     turn_step_targets: Sequence[tuple[str, str]],
     turn_proposals: Sequence[Mapping[str, Any]],
 ) -> None:
-    """Merge a single turn's ReAct steps and tool proposals without cross-turn laundering or double-counting."""
+    """Merge a single turn's ReAct steps and tool proposals using two-pass qualified-then-bare matching."""
     turn_start = len(called_tool_targets)
-    step_target_counts: Counter[str] = Counter()
+    step_exact_counts: Counter[str] = Counter()
     step_base_counts: Counter[str] = Counter()
 
     for tn, target in turn_step_targets:
@@ -267,9 +267,11 @@ def merge_turn_tool_observations(
             continue
         called_tools.append(clean_tn)
         called_tool_targets.append(clean_target)
-        step_target_counts[clean_target] += 1
+        step_exact_counts[clean_target] += 1
         step_base_counts[clean_tn] += 1
 
+    qualified_props: list[tuple[str, str]] = []
+    bare_props: list[str] = []
     for prop in turn_proposals:
         if not isinstance(prop, Mapping):
             continue
@@ -277,20 +279,37 @@ def merge_turn_tool_observations(
         if not tn:
             continue
         target = extract_invocation_target(prop) or tn
-        if step_target_counts[target] > 0:
-            step_target_counts[target] -= 1
+        if ":" in target:
+            qualified_props.append((tn, target))
+        else:
+            bare_props.append(tn)
+
+    # Pass 1: match exact qualified steps or upgrade a same-turn bare step; else append.
+    for tn, target in qualified_props:
+        if step_exact_counts[target] > 0:
+            step_exact_counts[target] -= 1
             step_base_counts[tn] -= 1
             continue
-        if step_base_counts[tn] > 0:
+        if step_exact_counts[tn] > 0:
+            for idx in range(turn_start, len(called_tool_targets)):
+                if called_tool_targets[idx] == tn:
+                    called_tool_targets[idx] = target
+                    break
+            step_exact_counts[tn] -= 1
             step_base_counts[tn] -= 1
-            if ":" in target:
-                for idx in range(turn_start, len(called_tool_targets)):
-                    if called_tool_targets[idx] == tn:
-                        called_tool_targets[idx] = target
-                        break
             continue
         called_tools.append(tn)
         called_tool_targets.append(target)
+
+    # Pass 2: bare proposals consume any remaining step of the same base tool; else append.
+    for tn in bare_props:
+        if step_base_counts[tn] > 0:
+            step_base_counts[tn] -= 1
+            if step_exact_counts[tn] > 0:
+                step_exact_counts[tn] -= 1
+            continue
+        called_tools.append(tn)
+        called_tool_targets.append(tn)
 
 
 def extract_silent_write_events(reply_msg: Mapping[str, Any]) -> list[dict[str, Any]]:
@@ -357,24 +376,44 @@ def collect_observed_tool_calls(execution_result: Mapping[str, Any]) -> list[tup
             _append(t)
             raw_target_counts[t] += 1
 
-    # Preserve exact multiplicity for tool_invocations beyond what called_tool_targets already records,
-    # and never let an already-counted qualified target overwrite an unrelated bare call.
-    remaining_raw = Counter(raw_target_counts)
+    # Two-pass qualified-then-bare reconciliation between called_tool_targets and tool_invocations:
+    # preserves multiplicity, never launders unrelated bare calls, and avoids bare re-injection.
+    remaining_raw_exact = Counter(raw_target_counts)
+    remaining_raw_base = Counter(base_counts)
+    qualified_invs: list[tuple[str, str]] = []
+    bare_invs: list[str] = []
     for inv in execution_result.get("tool_invocations") or []:
         if not isinstance(inv, Mapping):
             continue
         target = extract_invocation_target(inv)
         if not target:
             continue
-        if remaining_raw[target] > 0:
-            remaining_raw[target] -= 1
-            continue
         base = target.split(":", 1)[0].strip()
-        if ":" in target and (base, base) in observed:
+        if ":" in target:
+            qualified_invs.append((base, target))
+        else:
+            bare_invs.append(base)
+
+    for base, target in qualified_invs:
+        if remaining_raw_exact[target] > 0:
+            remaining_raw_exact[target] -= 1
+            remaining_raw_base[base] -= 1
+            continue
+        if remaining_raw_exact[base] > 0 and (base, base) in observed:
             idx = observed.index((base, base))
             observed[idx] = (base, target)
-        else:
-            _append(target)
+            remaining_raw_exact[base] -= 1
+            remaining_raw_base[base] -= 1
+            continue
+        _append(target)
+
+    for base in bare_invs:
+        if remaining_raw_base[base] > 0:
+            remaining_raw_base[base] -= 1
+            if remaining_raw_exact[base] > 0:
+                remaining_raw_exact[base] -= 1
+            continue
+        _append(base)
 
     # Fold `called_tools` entries that were not already represented by targets/invocations.
     observed_exact = Counter(t for _, t in observed)

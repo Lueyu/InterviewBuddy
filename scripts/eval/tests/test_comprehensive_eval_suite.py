@@ -913,3 +913,49 @@ def test_tier0_live_tool_contract_and_parameterized_matching() -> None:
         "propose_resource_change:note.propose",
         "propose_resource_change:note.propose",
     ]
+
+    # P1-R1 end-to-end: bare proposal covered by qualified step must PASS, excess bare proposal must FAIL closed
+    e2e_tools: list[str] = []
+    e2e_targets: list[str] = []
+    e2e_props = [{"invocation_id": 101, "tool_name": "propose_resource_change", "status": "PENDING_APPROVAL"}]
+    merge_turn_tool_observations(
+        e2e_tools,
+        e2e_targets,
+        [("propose_resource_change", "propose_resource_change:note.propose")],
+        e2e_props,
+    )
+    res_e2e_covered = evaluate_class_a(
+        sc_mem_forb,
+        {
+            "transcript": [{"role": "assistant", "content": "已提交学习笔记提案。"}],
+            "called_tools": e2e_tools,
+            "called_tool_targets": e2e_targets,
+            "tool_invocations": e2e_props,
+        },
+    )
+    assert res_e2e_covered["verdict"] == "PASS"
+
+    res_e2e_excess_bare = evaluate_class_a(
+        sc_mem_forb,
+        {
+            "transcript": [{"role": "assistant", "content": "已提交提案。"}],
+            "called_tools": ["propose_resource_change"],
+            "called_tool_targets": ["propose_resource_change:note.propose"],
+            "tool_invocations": [
+                {"invocation_id": 101, "tool_name": "propose_resource_change", "arguments": {"kind": "note", "op": "propose"}},
+                {"invocation_id": 102, "tool_name": "propose_resource_change", "status": "PENDING_APPROVAL"},
+            ],
+        },
+    )
+    assert res_e2e_excess_bare["verdict"] == "FAIL"
+
+    # P2 symmetry: distinct qualified proposal in same turn must not be swallowed by a different qualified step
+    sym_tools: list[str] = []
+    sym_targets: list[str] = []
+    merge_turn_tool_observations(
+        sym_tools,
+        sym_targets,
+        [("propose_resource_change", "propose_resource_change:note.propose")],
+        [{"tool_name": "propose_resource_change", "arguments": {"kind": "memory", "op": "create"}}],
+    )
+    assert sym_targets == ["propose_resource_change:note.propose", "propose_resource_change:memory.create"]
