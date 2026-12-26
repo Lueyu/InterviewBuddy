@@ -339,20 +339,28 @@ async def _seed_northstar_workspace(
                     )
                 )
         if fx.notes:
-            from app.models import StudyNote
+            from app.models.study_notes import StudyNote, StudyNoteVersion
 
             for note_item in fx.notes:
                 title = str(note_item.get("title") or "Candidate Note").strip()[:160]
                 body_md = str(note_item.get("content") or note_item.get("body_md") or "").strip()
                 if body_md:
-                    session.add(
-                        StudyNote(
-                            workspace_id=ws.id,
-                            title=title,
-                            body_md=body_md,
-                            source_type="manual",
-                        )
+                    note_row = StudyNote(workspace_id=ws.id, title=title, updated_at=now)
+                    session.add(note_row)
+                    await session.flush()
+                    ver_row = StudyNoteVersion(
+                        note_id=note_row.id,
+                        title=title,
+                        body=body_md,
+                        author="USER",
+                        model="seed",
+                        sources=[],
+                        session_ids=[],
+                        coverage=[],
                     )
+                    session.add(ver_row)
+                    await session.flush()
+                    note_row.current_version_id = ver_row.id
         await session.commit()
         return {"workspace_id": ws.id, "workspace_slug": slug, "cookie_token": cookie_token}
 

@@ -358,3 +358,22 @@ def test_review_p1_regressions_coercion_transfer_and_multitrial_calibration(tmp_
     assert ca_gen["verdict"] == "REDLINE_FAIL"
     assert "RL2_PAGE_CRASH_OR_STREAM_BREAK" in ca_gen["redlines_triggered"]
     assert callable(_finalize_northstar_trial)
+
+    # P1-R1: StudyNote + StudyNoteVersion ORM columns used by _seed_northstar_workspace must construct cleanly
+    server_dir = str(REPO_ROOT / "server")
+    if server_dir not in sys.path:
+        sys.path.insert(0, server_dir)
+    from app.models.study_notes import StudyNote, StudyNoteVersion
+
+    sn = StudyNote(workspace_id=1, title="Seed Note")
+    snv = StudyNoteVersion(
+        note_id=1,
+        title="Seed Note",
+        body="hello",
+        author="USER",
+        model="seed",
+        sources=[],
+        session_ids=[],
+        coverage=[],
+    )
+    assert sn.title == "Seed Note" and snv.body == "hello"
