@@ -10,6 +10,7 @@ from datetime import timedelta
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisconnect
+from sqlalchemy import or_, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import db
@@ -143,6 +144,7 @@ async def device_outbound_ws_endpoint(websocket: WebSocket) -> None:
     )
 
     async def _ping_loop() -> None:
+        last_persisted_seen = conn.last_seen_at
         while True:
             await _parent_attr("asyncio", asyncio).sleep(20.0)
             if not hub.is_connected(dev_id, conn.conn_token):
@@ -151,6 +153,21 @@ async def device_outbound_ws_endpoint(websocket: WebSocket) -> None:
                 await hub.send_ping(dev_id)
             except Exception:
                 return
+            seen_at = conn.last_seen_at
+            if seen_at > last_persisted_seen:
+                with suppress(Exception):
+                    async with db_mod.SessionLocal() as s:
+                        await s.execute(
+                            update(Device)
+                            .where(
+                                Device.id == dev_id,
+                                Device.revoked_at.is_(None),
+                                or_(Device.last_seen_at.is_(None), Device.last_seen_at < seen_at),
+                            )
+                            .values(last_seen_at=seen_at)
+                        )
+                        await s.commit()
+                    last_persisted_seen = seen_at
 
     ping_task = asyncio.create_task(_ping_loop())
     try:
@@ -285,8 +302,15 @@ async def device_outbound_ws_endpoint(websocket: WebSocket) -> None:
             await ping_task
         if hub.unregister_connection(dev_id, conn.conn_token):
             with suppress(Exception):
-                async with db_mod.SessionLocal() as s:
-                    row = await s.get(Device, dev_id)
-                    if row is not None:
-                        row.last_seen_at = _parent_attr("utcnow", utcnow)() - timedelta(seconds=120)
+                if not hub.is_connected(dev_id):
+                    offline_ts = _parent_attr("utcnow", utcnow)() - timedelta(seconds=120)
+                    async with db_mod.SessionLocal() as s:
+                        await s.execute(
+                            update(Device)
+                            .where(
+                                Device.id == dev_id,
+                                or_(Device.last_seen_at.is_(None), Device.last_seen_at <= conn.last_seen_at),
+                            )
+                            .values(last_seen_at=offline_ts)
+                        )
                         await s.commit()

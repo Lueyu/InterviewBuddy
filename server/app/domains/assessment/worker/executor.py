@@ -35,6 +35,14 @@ def _pkg():
 _CURRENT_STOP_EVENT: ContextVar[asyncio.Event | None] = ContextVar("_assessment_stop_event", default=None)
 
 
+def _prior_sandbox_verification(step):
+    for attempt in reversed(step.attempts or []):
+        sbx = (attempt.get('request_meta') or {}).get('sandbox_verification') if isinstance(attempt, dict) else None
+        if isinstance(sbx, dict) and (sbx.get('executed') is True or sbx.get('reason_code') == 'EXECUTION_UNCONFIRMED'):
+            return sbx
+    return None
+
+
 def _repair_diagnostic(step):
     """Reuse only a controlled diagnostic from the same frozen input."""
     attempts = step.attempts or []
@@ -86,6 +94,7 @@ async def execute_claim(claim,worker_id,factory,lease_seconds=45,heartbeat_secon
                         return
                 step=await session.get(ScoringStep,claim.step_id)
                 repair = _repair_diagnostic(step)
+                prior_sandbox = _prior_sandbox_verification(step)
                 unknown=bool(step.attempts and step.attempts[-1].get('outcome')=='OUTCOME_UNKNOWN')
                 local_mirror=_pkg().OUTBOX_ROOT!=_DEFAULT_OUTBOX_ROOT
                 path=outbox_path(str(session.get_bind().url),claim) if local_mirror else None
@@ -154,7 +163,8 @@ async def execute_claim(claim,worker_id,factory,lease_seconds=45,heartbeat_secon
             if unknown:
                 raise AssessmentJudgeError('OUTCOME_UNKNOWN','调用结果与费用未知，未自动重复调用；请检查后显式重试')
             dispatch_started=True
-            result=await _pkg().evaluate(claim,cfg,repair)
+            eval_kwargs = {'prior_sandbox': prior_sandbox} if prior_sandbox is not None else {}
+            result=await _pkg().evaluate(claim,cfg,repair,**eval_kwargs)
             if lease.remaining()<=0:raise LostLease
             identity=await save_pg_outbox(factory,claim,result)
             outbox_persisted=True

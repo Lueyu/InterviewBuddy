@@ -247,7 +247,7 @@ async def _semantic_fill_blank_matches(claim, cfg, payload, blanks, unmatched_in
     return set(), None
 
 
-async def evaluate(claim, cfg, repair=None, *, use_cache: bool = True):
+async def evaluate(claim, cfg, repair=None, *, use_cache: bool = True, sandbox_executor=None, prior_sandbox=None):
     payload = claim.payload
     qtype = payload['qtype']
     submitted = payload.get('submitted_answer') or {}
@@ -277,20 +277,45 @@ async def evaluate(claim, cfg, repair=None, *, use_cache: bool = True):
     from app.domains.assessment.grading.cache import lookup_cached_judgement, store_cached_judgement
 
     sandbox_verification = None
-    if qtype in ('code', 'coding') and (submitted.get('text_answer') or '').strip():
-        try:
-            from app.config import get_settings
+    sandbox_evidence_hash = None
+    effective_format = str(payload.get('answer_format') or qtype)
+    if effective_format in ('code', 'coding') and (submitted.get('text_answer') or '').strip():
+        from app.domains.assessment.grading.sandbox_runner import (
+            make_not_executed_sandbox_record,
+            verify_claim_code_with_device,
+        )
 
-            if getattr(get_settings(), 'sandbox_enabled', False):
-                from app.domains.assessment.grading.sandbox_runner import run_code_for_claim
-
-                sandbox_verification = await run_code_for_claim(
+        # Never auto-re-execute code on LLM retry/repair after a prior execution or unconfirmed outcome.
+        if isinstance(prior_sandbox, dict) and (
+            prior_sandbox.get('executed') is True
+            or prior_sandbox.get('reason_code') == 'EXECUTION_UNCONFIRMED'
+        ):
+            sandbox_verification = deepcopy(prior_sandbox)
+        else:
+            try:
+                sandbox_verification = await verify_claim_code_with_device(
                     payload,
+                    workspace_id=claim.workspace_id,
                     code=submitted.get('text_answer') or '',
+                    executor=sandbox_executor,
                 )
-        except Exception:
-            log.warning('sandbox verification failed open to rubric grading', exc_info=True)
-            sandbox_verification = None
+            except Exception as exc:
+                log.warning('sandbox verification failed open to rubric grading', exc_info=True)
+                sandbox_verification = make_not_executed_sandbox_record(
+                    reason_code='SANDBOX_DISPATCH_ERROR',
+                    total_count=len(payload.get('test_cases') or ()),
+                    detail=type(exc).__name__,
+                )
+        if isinstance(sandbox_verification, dict) and sandbox_verification.get('executed') is True:
+            sandbox_evidence_hash = digest({
+                'status': sandbox_verification.get('status'),
+                'ok': sandbox_verification.get('ok'),
+                'passed_count': sandbox_verification.get('passed_count'),
+                'total_count': sandbox_verification.get('total_count'),
+                'exit_code': sandbox_verification.get('exit_code'),
+                'test_results': sandbox_verification.get('test_results') or [],
+                'stderr_excerpt': sandbox_verification.get('stderr_excerpt') or '',
+            })
 
     if use_cache and not repair:
         cached = await lookup_cached_judgement(
@@ -304,6 +329,7 @@ async def evaluate(claim, cfg, repair=None, *, use_cache: bool = True):
             cfg=cfg,
             language=lang,
             question_version=qv,
+            sandbox_evidence_hash=sandbox_evidence_hash,
         )
         if cached is not None:
             try:
@@ -319,20 +345,31 @@ async def evaluate(claim, cfg, repair=None, *, use_cache: bool = True):
                 return validated_cached
             except AssessmentJudgeError:
                 pass
-    result = await _pkg().judge_frozen_answer(
-        AgentAdapter(),
-        question_id=payload['question_id'],
-        answer_revision_id=payload['answer_revision_id'],
-        title=payload['title'],
-        skill_name=payload.get('skill_name'),
-        rubric=payload['rubric'],
-        text=submitted.get('text_answer'),
-        llm_config=cfg,
-        timeout=180,
-        repair_diagnostic=repair,
-        billing_scope=BillingScope(claim.workspace_id, f"assessment:{claim.run_id}:step:{claim.step_id}"),
-        language=lang,
+    judge_extra = (
+        {'sandbox_verification': sandbox_verification}
+        if isinstance(sandbox_verification, dict) and sandbox_verification.get('executed') is True
+        else {}
     )
+    try:
+        result = await _pkg().judge_frozen_answer(
+            AgentAdapter(),
+            question_id=payload['question_id'],
+            answer_revision_id=payload['answer_revision_id'],
+            title=payload['title'],
+            skill_name=payload.get('skill_name'),
+            rubric=payload['rubric'],
+            text=submitted.get('text_answer'),
+            llm_config=cfg,
+            timeout=180,
+            repair_diagnostic=repair,
+            billing_scope=BillingScope(claim.workspace_id, f"assessment:{claim.run_id}:step:{claim.step_id}"),
+            language=lang,
+            **judge_extra,
+        )
+    except AssessmentJudgeError as exc:
+        if sandbox_verification is not None:
+            exc.request_meta = {**(exc.request_meta or {}), 'sandbox_verification': sandbox_verification}
+        raise
     validated = _validate_project_result(result, payload)
     if sandbox_verification is not None:
         validated = {
@@ -354,6 +391,7 @@ async def evaluate(claim, cfg, repair=None, *, use_cache: bool = True):
             result=validated,
             language=lang,
             question_version=qv,
+            sandbox_evidence_hash=sandbox_evidence_hash,
         )
     return validated
 

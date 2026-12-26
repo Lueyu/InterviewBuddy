@@ -221,7 +221,14 @@ async def start_retest(task_id: int, ws: Workspace = Depends(get_workspace),
                        session: AsyncSession = Depends(get_session)):
     """Open a new-question exam; completion never supplies its result."""
     from app.api.v1.exams import CreateExamReq, create_exam
+    from app.domains.assessment.retest_auto_mapper import (
+        apply_auto_retest_mappings,
+        propose_auto_retest_mappings_for_task_id,
+    )
     from app.domains.learning.loop import retest_fields
+    from app.models import Exam
+
+    retest_proposal = await propose_auto_retest_mappings_for_task_id(session, ws, task_id, today=_today())
 
     await session.execute(select(Workspace.id).where(Workspace.id == ws.id).with_for_update())
     await session.execute(select(LearningTask.id).where(
@@ -259,13 +266,19 @@ async def start_retest(task_id: int, ws: Workspace = Depends(get_workspace),
     if check.status == "PENDING":
         check.status = "IN_PROGRESS"
     await session.flush()
-    from app.models import Exam
     attempts = (await session.execute(select(Exam).where(
         Exam.workspace_id == ws.id, Exam.retest_task_id == check.id).order_by(Exam.id.desc()))).scalars().all()
     reusable = next((item for item in attempts if item.status not in ("ABORTED", "EXPIRED")), None)
+    if reusable is None and retest_proposal is not None and retest_proposal.mappings:
+        await apply_auto_retest_mappings(session, ws.id, retest_proposal)
     key = reusable.idempotency_key if reusable else f"retest-{check.id}-{len(attempts) + 1}"
-    exam = await create_exam(CreateExamReq(kind="focused", question_count=1,
-        retest_task_id=check.id, idempotency_key=key), ws=ws, session=session)
+    done_ids = session.info.setdefault("_retest_auto_map_done_task_ids", set())
+    done_ids.add(check.id)
+    try:
+        exam = await create_exam(CreateExamReq(kind="focused", question_count=1,
+            retest_task_id=check.id, idempotency_key=key), ws=ws, session=session)
+    finally:
+        done_ids.discard(check.id)
     return {
         "exam_id": exam["id"],
         "task_id": check.id,
