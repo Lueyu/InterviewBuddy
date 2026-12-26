@@ -30,6 +30,7 @@ from ..core.config import (
 )
 from .browser.l3_playwright import resolve_web_url, run_l3_inspection
 from ..core.scenarios import ScenarioSpec
+from ..core.tool_contract import extract_invocation_target
 
 
 def _auth_headers(cfg: EvalRuntimeConfig, *, include_workspace: bool = True) -> dict[str, str]:
@@ -253,6 +254,7 @@ def _execute_chat_scenario(
     http_errors: list[dict[str, Any]] = []
     transcript: list[dict[str, Any]] = []
     called_tools: list[str] = []
+    called_tool_targets: list[str] = []
     all_sources: list[dict[str, Any]] = []
     tool_invocations: list[dict[str, Any]] = []
     memory_events: list[dict[str, Any]] = []
@@ -442,6 +444,7 @@ def _execute_chat_scenario(
                         tn = str(step.get("tool") or step.get("tool_name") or "")
                         if tn:
                             called_tools.append(tn)
+                            called_tool_targets.append(extract_invocation_target(step) or tn)
                             turn_trace_tools.add(tn)
                             if not tn.startswith("render_"):
                                 turn_non_visual_steps += 1
@@ -452,8 +455,12 @@ def _execute_chat_scenario(
                     if isinstance(prop, dict):
                         tool_invocations.append(prop)
                         tname = str(prop.get("tool_name") or "")
+                        target = extract_invocation_target(prop) or tname
                         if tname and tname not in turn_trace_tools:
                             called_tools.append(tname)
+                            called_tool_targets.append(target)
+                        elif target and ":" in target and tname in called_tool_targets:
+                            called_tool_targets[called_tool_targets.index(tname)] = target
 
                 react_steps += turn_react_steps
                 non_visual_steps += turn_non_visual_steps
@@ -529,6 +536,7 @@ def _execute_chat_scenario(
         "session_id": session_id,
         "transcript": transcript,
         "called_tools": called_tools,
+        "called_tool_targets": called_tool_targets,
         "react_steps": react_steps,
         "non_visual_steps": non_visual_steps,
         "per_turn_max_steps": per_turn_max_steps,

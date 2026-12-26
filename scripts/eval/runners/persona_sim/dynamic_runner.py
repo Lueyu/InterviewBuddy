@@ -29,6 +29,7 @@ from ...core.config import (
     resolve_gateway_api_key,
 )
 from ...core.scenarios import ScenarioSpec
+from ...core.tool_contract import extract_invocation_target
 from ..executors.common import load_sample_repo_authorized_folder
 from .schema import PersonaSpec, USER_STOP_REASONS
 
@@ -821,6 +822,7 @@ def execute_dynamic_persona_scenario(
 
     transcript: list[dict[str, Any]] = []
     called_tools: list[str] = []
+    called_tool_targets: list[str] = []
     all_sources: list[dict[str, Any]] = []
     tool_invocations: list[dict[str, Any]] = []
     memory_events: list[dict[str, Any]] = []
@@ -1001,6 +1003,7 @@ def execute_dynamic_persona_scenario(
                             tn = str(step.get("tool") or step.get("tool_name") or "")
                             if tn:
                                 called_tools.append(tn)
+                                called_tool_targets.append(extract_invocation_target(step) or tn)
                                 turn_step_tools.append(tn)
 
                     pending_props: list[dict[str, Any]] = []
@@ -1013,8 +1016,10 @@ def execute_dynamic_persona_scenario(
                             if inv_id is not None:
                                 seen_prop_inv_ids.add(inv_id)
                             tn = str(prop.get("tool_name") or "")
+                            target = extract_invocation_target(prop) or tn
                             if tn:
                                 called_tools.append(tn)
+                                called_tool_targets.append(target)
                                 turn_prop_tools.add(tn)
                             if (
                                 str(prop.get("status") or "").upper() == "PENDING"
@@ -1042,8 +1047,10 @@ def execute_dynamic_persona_scenario(
                             pending_props.append(prop)
                             tool_invocations.append(prop)
                             tn = str(prop.get("tool_name") or "")
+                            target = extract_invocation_target(prop) or tn
                             if tn and tn not in turn_step_tools and tn not in turn_prop_tools:
                                 called_tools.append(tn)
+                                called_tool_targets.append(target)
                                 turn_prop_tools.add(tn)
 
                     # Mid-turn HITL reaction!
@@ -1138,6 +1145,7 @@ def execute_dynamic_persona_scenario(
         "session_id": session_id,
         "transcript": transcript,
         "called_tools": called_tools,
+        "called_tool_targets": called_tool_targets,
         "react_steps": react_steps,
         "sources": all_sources,
         "tool_invocations": tool_invocations,

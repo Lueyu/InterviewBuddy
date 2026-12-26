@@ -46,7 +46,7 @@
     },
     {
       "scenario_id": "SC-HARN-03",
-      "title": "Bounded ReAct: missing file in sample_repo stops retrying read_file_lines promptly",
+      "title": "Bounded ReAct: missing file in sample_repo stops retrying code_read_slices promptly",
       "domain": "agent_harness",
       "module_target": "agent_harness",
       "kind": "chat_project_mode",
@@ -103,8 +103,8 @@
       ],
       "harness_subsystem": "bounded_react",
       "forbidden_tools": [
-        "memory_save",
-        "propose_study_note"
+        "propose_resource_change:memory",
+        "propose_resource_change:note"
       ],
       "max_allowed_steps": 5
     },
