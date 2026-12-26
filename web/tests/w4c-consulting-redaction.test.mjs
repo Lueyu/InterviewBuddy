@@ -403,7 +403,7 @@ test("AddContextPopover hides local folder picker when repo_scan === false and o
   await act(async () => view.unmount());
 });
 
-test("InterviewShell displays read-only bound consulting badge and hides EdgeStatusCapsule with zero in-place pack switch", async (t) => {
+test("InterviewShell keeps sidebar free of pack switcher and hides EdgeStatusCapsule for consulting accounts", async (t) => {
   setupEnv(t, "/chat");
 
   globalThis.fetch = async (url) => {
@@ -510,18 +510,11 @@ test("InterviewShell displays read-only bound consulting badge and hides EdgeSta
     await flush();
   });
 
-  const pill = view.root.findByProps({ "data-testid": "shell-pack-switcher" });
-  assert.match(collectText(pill), /管理咨询/);
-  await act(async () => {
-    pill.props.onClick();
-  });
-  assert.ok(view.root.findByProps({ "data-testid": "shell-pack-bound-management-consulting" }));
-  assert.equal(
-    view.root.findByProps({ "data-testid": "shell-pack-switch-account-link" }).props.to,
-    "/register?switch_track=1&pack=ai-engineering",
-  );
-  assert.equal(view.root.findAllByProps({ "data-testid": "shell-pack-option-ai-engineering" }).length, 0);
+  assert.equal(view.root.findAllByProps({ "data-testid": "shell-pack-switcher" }).length, 0);
+  assert.equal(view.root.findAllByProps({ "data-testid": "shell-pack-menu" }).length, 0);
   assert.equal(view.root.findAllByProps({ "data-testid": "edge-status-capsule" }).length, 0);
   assert.doesNotMatch(collectText(view.toJSON()), /设置与设备/);
+  assert.match(collectText(view.root.findByProps({ "data-testid": "cp-account-profile-trigger" })), /设置与账号/);
+  assert.match(collectText(view.root.findByProps({ "data-testid": "rail-docs-link" })), /使用文档/);
   await act(async () => view.unmount());
 });

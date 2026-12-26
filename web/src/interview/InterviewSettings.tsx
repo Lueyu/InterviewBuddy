@@ -21,6 +21,7 @@ import AccountSecuritySection, {
   DeveloperTokensCard,
   OnboardingReplayCard,
 } from "./settings/AccountSecuritySection";
+import { CareerTrackCard } from "./settings/CareerTrackCard";
 import { DevicesPanel } from "./settings/DevicesPanel";
 import ModelsRegistryPanel from "./settings/ModelsRegistryPanel";
 import { StorageQuotaCard } from "./settings/StorageQuotaCard";
@@ -749,35 +750,15 @@ export default function InterviewSettings() {
 
           {activeTab === "account" && (
             <div className="ia-settings-panel-stack">
-              <SettingsCard
-                title={label("当前账号求职方向", "Account Career Track")}
-                detail={label(caps.packBinding.message_zh, caps.packBinding.message_en)}
-                icon="target"
-                sectionId="career-binding"
-                badge={
-                  <span className="ib-v5-prov-badge is-rubric" data-testid="settings-career-binding-badge">
-                    {caps.isPackLocked
-                      ? label(`已绑定 · ${boundTrackName}`, `Bound · ${boundTrackName}`)
-                      : boundTrackName}
-                  </span>
-                }
-                actions={
-                  <Link
-                    to={oppositeTrackRegisterPath(caps.packId)}
-                    className="ia-secondary"
-                    data-testid="settings-switch-track-btn"
-                  >
-                    {label("换方向？新建账号 →", "Switch track? New account →")}
-                  </Link>
-                }
-              >
-                <div data-testid="settings-career-binding-card" className="ia-diag-muted">
-                  {label(
-                    "单账号专注单一方向，确保题库、能力评估与长期记忆互不干扰。",
-                    "One account focuses on one career track so your question bank, skill evidence, and memory stay clean.",
-                  )}
-                </div>
-              </SettingsCard>
+              <CareerTrackCard
+                overview={overviewQuery.data}
+                caps={caps}
+                english={english}
+                label={label}
+                onPackChanged={() => {
+                  void overviewQuery.refetch();
+                }}
+              />
               <StorageQuotaCard />
               <AccountSecuritySection showOnboarding={false} showSignOut={false} />
               <AccountForm label={label} />

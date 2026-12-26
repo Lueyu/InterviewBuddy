@@ -737,7 +737,7 @@
 
   .interview-app .ia-rail :is(.ia-brand, .ia-rail-toggle, .ia-new, .ia-nav a, .ia-recent a,
     .ia-account-switch, .ia-rail-feedback, .ia-signout, .ia-dev-entry,
-    .ib-v5-rail-link, .ib-v32-rail-pack-pill, .cp-checklist-item-btn, .cp-checklist-dismiss),
+    .ib-v5-rail-link, .cp-checklist-item-btn, .cp-checklist-dismiss),
   .interview-app .ia-topbar :is(.ib-v5-edge-capsule, .ia-cmdk-trigger, .ib-v5-theme-seg, .ia-task-center-trigger) {
     min-width: 44px;
     min-height: 44px;
@@ -3644,125 +3644,72 @@
 }
 
 /* -------------------------------------------------------------------------- */
-/* Domain Pack Switcher & NDA Privacy Redaction Modal (W4-C)                  */
+/* Settings Career Track Binding & Unlocked Track Picker                      */
 /* -------------------------------------------------------------------------- */
 
-.interview-app .cp-pack-switcher {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  flex: 0 1 auto;
-  min-width: 0;
-  max-width: 100%;
+.interview-app .ia-career-binding-body {
+  display: grid;
+  gap: 12px;
 }
 
-.interview-app .cp-pack-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 28px;
-  min-width: 0;
-  max-width: 158px;
-  overflow: hidden;
-  padding: 0 9px;
-  border-radius: var(--cp-radius-full);
-  border: 1px solid var(--cp-border-default);
+.interview-app .ia-career-pack-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+@media (max-width: 768px), (pointer: coarse) and (max-width: 1120px) and (max-height: 500px) {
+  .interview-app .ia-career-pack-options {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.interview-app .ia-career-pack-option {
+  width: 100%;
+  min-height: 56px;
+  padding: 10px 12px;
+  border-radius: var(--cp-radius-md);
+  border: 1px solid var(--cp-border-control, var(--cp-border-default));
   background: var(--cp-bg-elevated);
-  color: var(--cp-text-secondary);
-  font-size: 12px;
-  font-weight: 600;
+  color: var(--cp-text-primary);
+  text-align: left;
+  display: grid;
+  gap: 3px;
   cursor: pointer;
-  white-space: nowrap;
   transition:
     background-color var(--cp-dur-fast) var(--cp-ease-out),
     border-color var(--cp-dur-fast) var(--cp-ease-out),
     color var(--cp-dur-fast) var(--cp-ease-out);
 }
 
-.interview-app .cp-pack-pill:hover,
-.interview-app .cp-pack-pill.is-open {
+.interview-app .ia-career-pack-option:not(:disabled):hover {
+  background: var(--cp-bg-hover);
+  border-color: var(--cp-accent-border);
+}
+
+.interview-app .ia-career-pack-option.is-selected {
   background: var(--cp-accent-tint);
   border-color: var(--cp-accent-border);
   color: var(--cp-accent-text);
 }
 
-.interview-app .cp-pack-pill-label {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.interview-app .cp-pack-menu {
-  position: absolute;
-  top: calc(100% + 6px);
-  left: 0;
-  z-index: 45;
-  min-width: 240px;
-  max-width: min(300px, calc(100vw - 32px));
-  padding: 6px;
-  border-radius: var(--cp-radius-md);
-  border: 1px solid var(--cp-border-default);
-  background-color: var(--bg-surface, var(--cp-bg-elevated));
-  box-shadow: var(--cp-shadow-popover), var(--cp-rim-highlight);
-  display: grid;
-  gap: 4px;
-}
-
-.interview-app .cp-pack-menu-item {
-  width: 100%;
-  text-align: left;
-  display: grid;
-  gap: 2px;
-  padding: 8px 10px;
-  border: 0;
-  border-radius: var(--cp-radius-sm);
-  background: transparent;
-  color: var(--cp-text-primary);
-  cursor: pointer;
-}
-
-.interview-app .cp-pack-menu-item:not(:disabled):hover {
-  background: var(--cp-bg-hover);
-}
-
-.interview-app .cp-pack-menu-item.is-selected {
-  background: var(--cp-accent-tint);
-  color: var(--cp-accent-text);
-}
-
-.interview-app .cp-pack-menu-item:disabled {
+.interview-app .ia-career-pack-option:disabled {
   opacity: 0.65;
   cursor: not-allowed;
 }
 
-.interview-app .cp-pack-menu-title {
+.interview-app .ia-career-pack-option-title {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  font-size: 13px;
+  font-size: 13.5px;
+  line-height: 1.35;
 }
 
-.interview-app .cp-pack-menu-item small {
-  font-size: 11.5px;
+.interview-app .ia-career-pack-option small {
+  font-size: 12px;
   color: var(--cp-text-muted);
-}
-
-.interview-app .cp-pack-menu-note {
-  padding: 6px 10px 4px;
-  font-size: 11.5px;
-  color: var(--cp-text-muted);
-  border-top: 1px solid var(--cp-border-subtle);
-}
-
-@media (max-width: 768px), (pointer: coarse) and (max-width: 1120px) and (max-height: 500px) {
-  .interview-app .cp-pack-pill {
-    max-width: 88px;
-    height: 26px;
-    padding: 0 6px;
-    font-size: 11px;
-  }
 }
 
 .interview-app .cp-ob-upload-row {
