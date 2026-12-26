@@ -29,7 +29,7 @@ RESOURCE_SCOPED_TOOLS: frozenset[str] = frozenset(
 LIVE_RESOURCE_KINDS: frozenset[str] = frozenset({
     "exam", "skill", "pack", "profile_doc", "question", "workspace",
     "device_task", "jd", "profile_experience", "memory", "commute_podcast",
-    "project", "note", "plan_task", "competency",
+    "project", "note", "plan_task", "competency", "knowledge_doc",
 })
 
 RETIRED_TOOL_HINTS: Mapping[str, str] = {

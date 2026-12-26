@@ -2,9 +2,9 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 from collections.abc import Sequence
 from datetime import datetime, timedelta, timezone
-import hashlib
 from pathlib import Path
 from typing import Any
 
@@ -25,12 +25,14 @@ from app.ai.rag.knowledge_indexer.tokenizer import (
     _WORKER_ID,
     log,
 )
+from app.ai.rag.knowledge_indexer.vlm_extract import maybe_extract_with_remote_vlm
 from app.ai.rag.providers import get_embedding_provider
 from app.db import SessionLocal
 from app.models import KnowledgeDocument, Question
 from app.models.study_notes import StudyNote, StudyNoteVersion
 from app.platform.documents.policy import KNOWLEDGE_POLICY
 from app.platform.documents.runner import parse_document_async
+
 
 async def create_pending_knowledge_document(
     session: AsyncSession,
@@ -71,12 +73,19 @@ async def _run_async_ingest_job(doc_id: int, raw_bytes: bytes, fencing_token: in
             doc = await session.get(KnowledgeDocument, doc_id)
             if doc is None or doc.fencing_token != fencing_token:
                 return
+            doc_ws_id, doc_suffix, doc_file_name = doc.workspace_id, doc.file_suffix, doc.file_name
             doc.status = KnowledgeDocument.STATUS_PARSING
             doc.progress_pct = 25
             doc.lease_until = datetime.now(timezone.utc) + _LEASE_DURATION
             await session.commit()
 
-        parse_res = await parse_document_async(doc.file_suffix, raw_bytes, KNOWLEDGE_POLICY)
+        # Run parsing & optional remote VLM extraction strictly outside any DB transaction/row lock.
+        parse_res = await parse_document_async(doc_suffix, raw_bytes, KNOWLEDGE_POLICY)
+        if not parse_res.ok:
+            parse_res = await maybe_extract_with_remote_vlm(
+                None, workspace_id=doc_ws_id, file_suffix=doc_suffix,
+                raw_bytes=raw_bytes, file_name=doc_file_name, parse_res=parse_res,
+            )
 
         async with SessionLocal() as session:
             doc = await session.get(KnowledgeDocument, doc_id, with_for_update=True)

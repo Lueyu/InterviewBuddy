@@ -129,7 +129,7 @@ async def run_turn(
     make_cc = getattr(ports, "make_cancel_check", None)
     cfg_idle = float(getattr(settings, "study_first_content_timeout_seconds", DEFAULT_STREAM_IDLE_TIMEOUT_SECONDS) or DEFAULT_STREAM_IDLE_TIMEOUT_SECONDS)
     fuse = TurnFuse(
-        wall_deadline=deadline, stream_idle_timeout=min(DEFAULT_STREAM_IDLE_TIMEOUT_SECONDS, cfg_idle),
+        wall_deadline=deadline, stream_idle_timeout=max(1.0, cfg_idle),
         max_concurrent_subagents=max(1, int(getattr(settings, "subagent_max_concurrent", 3) or 3)),
         cancel_check=make_cc(message_id=message_id, attempt=attempt) if callable(make_cc) else None,
     )

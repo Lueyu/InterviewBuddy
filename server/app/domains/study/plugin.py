@@ -9,6 +9,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import Field
 from sqlalchemy import select
+
 from app.ai.harness.contracts import (
     CapabilityPlugin,
     OpSpec,
@@ -21,17 +22,20 @@ from app.ai.harness.policy.mode_guard import (
     apply_guarded_session_write_mode,
     session_write_mode_risk,
 )
-from app.models import Workspace
 from app.domains.study import voice_mock_workflow as _vmw
 from app.domains.study import voice_session as _voice_session
 from app.domains.study.case_workflow import CASE_WORKFLOW_SPEC
-from app.domains.study.curriculum.mastery_gate import STUDY_MASTERY_WORKFLOW_SPEC
 from app.domains.study.coach_contract import (
     COACH_RETAKE_VISUAL_SPEC,
     JD_BATTLEGROUND_VISUAL_SPEC,
     SESSION_COACH_FEEDBACK_SETTING,
 )
-from app.domains.study.voice_mock_workflow import VOICE_MOCK_WORKFLOW_SPEC
+from app.domains.study.curriculum.mastery_gate import STUDY_MASTERY_WORKFLOW_SPEC
+from app.domains.study.knowledge_doc_resource import (
+    KnowledgeDocItemModel,
+    get_knowledge_doc_res,
+    list_knowledge_docs_res,
+)
 from app.domains.study.plugin_helpers import (
     EmptyWorkflowArgs,
     GrillStartArgs,
@@ -75,11 +79,13 @@ from app.domains.study.plugin_resources import (
     update_plan_task_op,
 )
 from app.domains.study.teaching_tools.registry import (
+    _TOOL_REGISTRY,
     BLOCK_TYPE_ALIASES,
     TOOL_NAME_BY_TYPE,
-    _TOOL_REGISTRY,
     validate_visual_tool_call,
 )
+from app.domains.study.voice_mock_workflow import VOICE_MOCK_WORKFLOW_SPEC
+from app.models import Workspace
 
 
 def _make_visual_validator(tool_name: str):
@@ -481,6 +487,15 @@ STUDY_PLUGIN = CapabilityPlugin(
             item_model=CompetencyItemModel,
             list_handler=list_competency_res,
             get_handler=get_competency_res,
+            ops={},
+            readonly=True,
+        ),
+        ResourceKind(
+            kind="knowledge_doc",
+            description="工作区知识库文档渐进式探索（只读：目录大纲、按章节精读 #p0/#p1-p3、文档内检索 ?grep=词）。",
+            item_model=KnowledgeDocItemModel,
+            list_handler=list_knowledge_docs_res,
+            get_handler=get_knowledge_doc_res,
             ops={},
             readonly=True,
         ),
