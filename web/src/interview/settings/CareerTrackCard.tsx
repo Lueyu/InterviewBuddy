@@ -21,7 +21,7 @@ export type CareerTrackCardProps = {
   caps: ResolvedPackCapabilities;
   english: boolean;
   label: Label;
-  onPackChanged?: () => void;
+  onPackChanged?: () => void | Promise<unknown>;
 };
 
 export function CareerTrackCard({
@@ -32,9 +32,10 @@ export function CareerTrackCard({
   onPackChanged,
 }: CareerTrackCardProps) {
   const { state: onboardingState, refresh: refreshOnboarding } = useOnboarding();
+  const canSwitchPack = caps.hydrated && !caps.isPackLocked;
   const packsQuery = useAppQuery({
     ...packsListQuery(),
-    enabled: !caps.isPackLocked,
+    enabled: canSwitchPack,
   });
   const packCatalog = useMemo(
     () => normalizePackCatalogResponse(packsQuery.data),
@@ -88,7 +89,7 @@ export function CareerTrackCard({
       : activePack.zh_name || activePack.name || caps.packNameZh;
 
   async function handleSelectPack(pack: DomainPackItem) {
-    if (caps.isPackLocked || switchingPack || pack.id === activePack.id) return;
+    if (!canSwitchPack || switchingPack || pack.id === activePack.id) return;
     setSwitchError(null);
     setOptimisticPackId(pack.id);
     setSwitchingPack(true);
@@ -110,19 +111,18 @@ export function CareerTrackCard({
           "senior_3_5",
         ...(defaultFocus && defaultFocus.length > 0 ? { focus_domains: defaultFocus } : {}),
       });
-      await refreshOnboarding();
-      setOptimisticPackId(null);
       window.dispatchEvent(
         new CustomEvent("interview-pack-changed", { detail: { packId: pack.id } }),
       );
       window.dispatchEvent(new Event("interview-context-changed"));
-      onPackChanged?.();
+      await Promise.all([refreshOnboarding(), Promise.resolve(onPackChanged?.())]);
+      setOptimisticPackId(null);
     } catch (err) {
       setOptimisticPackId(null);
       setSwitchError(err instanceof Error ? err : String(err));
       void refreshOnboarding();
       void packsQuery.refetch();
-      onPackChanged?.();
+      void onPackChanged?.();
     } finally {
       setSwitchingPack(false);
     }
@@ -157,7 +157,7 @@ export function CareerTrackCard({
       </header>
 
       <div data-testid="settings-career-binding-card" className="ia-career-binding-body">
-        {!caps.isPackLocked && (
+        {canSwitchPack && (
           <div
             className="ia-career-pack-options"
             role="radiogroup"

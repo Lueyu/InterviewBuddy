@@ -755,9 +755,7 @@ export default function InterviewSettings() {
                 caps={caps}
                 english={english}
                 label={label}
-                onPackChanged={() => {
-                  void overviewQuery.refetch();
-                }}
+                onPackChanged={() => overviewQuery.refetch()}
               />
               <StorageQuotaCard />
               <AccountSecuritySection showOnboarding={false} showSignOut={false} />

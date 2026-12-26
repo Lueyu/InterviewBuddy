@@ -3682,9 +3682,14 @@
     color var(--cp-dur-fast) var(--cp-ease-out);
 }
 
-.interview-app .ia-career-pack-option:not(:disabled):hover {
+.interview-app .ia-career-pack-option:not(:disabled):not(.is-selected):hover {
   background: var(--cp-bg-hover);
   border-color: var(--cp-accent-border);
+}
+
+.interview-app .ia-career-pack-option:focus-visible {
+  outline: 2px solid var(--cp-accent-solid);
+  outline-offset: 2px;
 }
 
 .interview-app .ia-career-pack-option.is-selected {

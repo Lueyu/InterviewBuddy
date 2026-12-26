@@ -538,6 +538,7 @@ test("InterviewSettings hides devices tab & /plugins for consulting, handles ?ta
       assert.ok(view.root.findByProps({ "data-testid": "settings-plugins-link" }));
       assert.ok(view.root.findByProps({ "data-testid": "settings-career-binding-card" }));
       assert.equal(view.root.findAllByProps({ "data-testid": "settings-pack-switcher" }).length, 0);
+      assert.equal(fetchedUrls.some((u) => u.includes("/packs")), false, "Direct /settings?tab=account locked load must not fetch /packs");
       assert.match(collectText(view.root.findByProps({ "data-testid": "settings-career-binding-badge" })), /AI 工程/);
       assert.equal(
         view.root.findByProps({ "data-testid": "settings-switch-track-btn" }).props.to,
@@ -548,6 +549,80 @@ test("InterviewSettings hides devices tab & /plugins for consulting, handles ?ta
     await act(async () => view.unmount());
     client.clear();
   }
+});
+
+test("CareerTrackCard delays unlocked switcher and /packs fetch until pack capabilities hydrate on cold /settings?tab=account load", async (t) => {
+  setupEnv(t, "/settings", "?tab=account");
+  const fetchedUrls = [];
+  const lockedPayload = makeTrackPayload(AI_ENGINEERING_PACK_ID, { locked: true });
+  let resolveHydration;
+  const pendingHydration = new Promise((resolve) => {
+    resolveHydration = resolve;
+  });
+
+  globalThis.fetch = async (url) => {
+    const raw = String(url);
+    fetchedUrls.push(raw);
+    if (raw.includes("/onboarding/state")) {
+      await pendingHydration;
+      return Response.json(lockedPayload);
+    }
+    if (raw.includes("/settings/overview")) {
+      await pendingHydration;
+      return Response.json({
+        account: { display_name: "Locked", username: "locked" },
+        pack_binding: lockedPayload.pack_binding,
+        ui_capabilities: lockedPayload.ui_capabilities,
+        workspace: lockedPayload.workspace,
+        counts: {},
+      });
+    }
+    if (raw.includes("/settings/storage")) return Response.json({ used_bytes: 0, quota_bytes: 1000000 });
+    if (raw.includes("/auth/me")) return Response.json({ authenticated: true, account: { id: 1, username: "locked" } });
+    return Response.json({});
+  };
+
+  const client = createAppQueryClient();
+  let view;
+  await act(async () => {
+    view = create(
+      h(
+        AppQueryProvider,
+        { client },
+        h(
+          WorkspaceSessionProviderForTest,
+          { activeWorkspace: lockedPayload.workspace.slug },
+          h(
+            AppStateProvider,
+            null,
+            h(
+              InterviewAppearance,
+              null,
+              h(
+                MemoryRouter,
+                { initialEntries: ["/settings?tab=account"] },
+                h(OnboardingProvider, null, h(InterviewSettings)),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await flush();
+  });
+
+  assert.equal(view.root.findAllByProps({ "data-testid": "settings-pack-switcher" }).length, 0, "Pre-hydration must not flash unlocked pack switcher");
+  assert.equal(fetchedUrls.some((u) => u.includes("/packs")), false, "Pre-hydration must not fetch /packs");
+
+  await act(async () => {
+    resolveHydration();
+    await flush();
+  });
+
+  assert.equal(view.root.findAllByProps({ "data-testid": "settings-pack-switcher" }).length, 0, "Post-hydration locked account must hide switcher");
+  assert.equal(fetchedUrls.some((u) => u.includes("/packs")), false, "Locked account must never fetch /packs");
+  await act(async () => view.unmount());
+  client.clear();
 });
 
 test("InterviewSettings converges unlocked career-track switching into Account tab with PATCH sync and honest error recovery", async (t) => {
