@@ -171,7 +171,10 @@ function DiagramView({
     nodeDetails[selectedIdx]?.detail,
     ...edges
       .filter(([from, to]) => from === selectedIdx || to === selectedIdx)
-      .map(([from, to, lbl]) => `${nodes[from]} → ${nodes[to]} (${lbl})`)
+      .map(([from, to, lbl]) => {
+        const cleanLbl = String(lbl ?? "").trim();
+        return cleanLbl ? `${nodes[from]} → ${nodes[to]} (${cleanLbl})` : `${nodes[from]} → ${nodes[to]}`;
+      })
   ].filter(Boolean).join(" · ");
 
   return (

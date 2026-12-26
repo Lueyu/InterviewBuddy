@@ -220,7 +220,8 @@ function layoutSequence(block: DiagramBlock, available: number): DiagramLayoutRe
     const a = nodes[from] ?? nodes[0];
     const b = nodes[to] ?? nodes[0];
     const y = rowStart + i * rowGap;
-    const text = `${i + 1}. ${rawLabel}`;
+    const cleanLabel = String(rawLabel || "").trim();
+    const text = cleanLabel ? `${i + 1}. ${cleanLabel}` : `${i + 1}`;
     const isSelf = from === to;
     const path = isSelf
       ? `M ${a.x} ${y - 8} H ${a.x + 42} V ${y + 12} H ${a.x + 4}`
@@ -436,13 +437,14 @@ export function computeDiagramLayout(block: DiagramBlock, available: number): Di
 
   block.edges.forEach(([from, to, label], i) => {
     if (from < 0 || from >= block.nodes.length || to < 0 || to >= block.nodes.length || from === to) return;
+    const cleanLabel = String(label || "").trim();
     g.setEdge(
       `n_${from}`,
       `n_${to}`,
       {
-        label,
-        width: label ? estimatePillWidth(label) : 12,
-        height: label ? 22 : 8,
+        label: cleanLabel,
+        width: cleanLabel ? estimatePillWidth(cleanLabel) : 12,
+        height: cleanLabel ? 22 : 8,
         labelpos: "c",
       },
       `e_${i}`,
