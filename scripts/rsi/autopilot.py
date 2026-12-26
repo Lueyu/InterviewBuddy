@@ -147,6 +147,22 @@ def render_daily_markdown(report: Mapping[str, Any]) -> str:
     else:
         lines.append("- 今日无待处理的确定性工程 Bug 候选。")
 
+    recent_prior = triage.get("recent_prior_release") or []
+    if recent_prior:
+        lines.extend([
+            "",
+            "## 近期前版未修复告警（72h 内前版出现，新发布尚未复现）",
+            "| # | 候选 ID | 来源 | 分类 | 前版 SHA | 频次 | 摘要 |",
+            "| --- | --- | --- | --- | --- | --- | --- |",
+        ])
+        for idx, item in enumerate(recent_prior, start=1):
+            shas = ",".join(str(s) for s in (item.get("release_shas") or [])[:2]) or "-"
+            lines.append(
+                f"| {idx} | `{_sanitize_md_cell(item.get('candidate_id'), max_len=64)}` | `{_sanitize_md_cell(item.get('source'), max_len=32)}` | "
+                f"`{_sanitize_md_cell(item.get('verdict_class'), max_len=40)}` | `{_sanitize_md_cell(shas, max_len=32)}` | "
+                f"{item.get('occurrence_count', 1)} | {_sanitize_md_cell(item.get('summary'), max_len=120)} |"
+            )
+
     lines.extend(["", "## Track B · AI 质量优化提案（需真模型 Dev + SHA-256 盲测门禁 + 人工审批）"])
     if track_b:
         lines.extend(["| # | 候选 ID | 领域 | 层级 | 样本数 | 优先级 | 门禁资格 | 摘要 |", "| --- | --- | --- | --- | --- | --- | --- | --- |"])

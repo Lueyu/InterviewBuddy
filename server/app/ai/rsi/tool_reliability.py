@@ -1,10 +1,10 @@
 """TraceSpan-backed Tool Call Reliability aggregator for the RSI pull bundle (zero new tables)."""
 from __future__ import annotations
 
+import hashlib
 from collections import Counter, defaultdict
 from collections.abc import Mapping, Sequence
 from datetime import datetime, timezone
-import hashlib
 from typing import Any
 
 from sqlalchemy import or_, select
@@ -47,6 +47,7 @@ EXPECTED_GUARD_ERROR_CODES: frozenset[str] = frozenset({
     "TURN_CANCELLED",
     "BUDGET_EXHAUSTED",
     "DAILY_BUDGET_EXHAUSTED",
+    "SOURCE_ANALYSIS_LOCAL_ONLY",
 })
 
 # Schema, parameter, discovery, or validation friction: typically fixed in tool contracts/schemas/hints.
@@ -89,6 +90,9 @@ RUNTIME_BUG_ERROR_CODES: frozenset[str] = frozenset({
     "DEVICE_MAILBOX_UNAVAILABLE",
     "DEVICE_TASK_ENQUEUE_FAILED",
     "WEB_SEARCH_PROVIDER_FAILED",
+    "EVIDENCE_FINALIZE_FAILED",
+    "INVALID_DEEP_RESEARCH_JSON",
+    "EDGE_RPC_TIMEOUT",
 })
 
 # ReAct loop / repeat caps: route to ReAct/prompt tuning.

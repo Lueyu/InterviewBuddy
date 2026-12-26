@@ -1,10 +1,10 @@
 """Bounded, secret-scrubbed payload snapshot builders for all 4 Online Judge surfaces (ai layer)."""
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
 import html
 import json
 import re
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from app.platform.security.chat_secret_guard import (
@@ -434,6 +434,57 @@ def build_study_chat_snapshot(
         else None
     )
 
+    injected_context: dict[str, Any] = {}
+    pinned_card = _clean_text(turn.get("pinned_profile_card"), limit=1200)
+    if pinned_card:
+        injected_context["pinned_profile_card"] = pinned_card
+    auto_recall = _clean_text(turn.get("auto_recall_text"), limit=700)
+    if auto_recall:
+        injected_context["auto_recall"] = auto_recall
+    raw_core = turn.get("core_memories")
+    if isinstance(raw_core, Sequence) and not isinstance(raw_core, (str, bytes)):
+        core_items = _bounded_list_by_bytes(
+            [
+                {
+                    "type": _clean_text(m.get("type") or m.get("memory_type") or m.get("kind"), limit=40),
+                    "content": _clean_text(m.get("content") or m.get("text") or m.get("summary"), limit=200),
+                }
+                for m in list(raw_core)[:4]
+                if isinstance(m, Mapping)
+            ],
+            max_bytes=900,
+        )
+        if core_items:
+            injected_context["core_memories"] = core_items
+    raw_dossiers = turn.get("project_dossier_summary")
+    if isinstance(raw_dossiers, Sequence) and not isinstance(raw_dossiers, (str, bytes)):
+        dossier_items = _bounded_list_by_bytes(
+            [
+                {
+                    "name": _clean_text(d.get("name"), limit=80),
+                    "summary": _clean_text(d.get("summary") or d.get("description"), limit=220),
+                    "findings": [
+                        _clean_text(f.get("title"), limit=80)
+                        for f in (d.get("findings") or [])[:3]
+                        if isinstance(f, Mapping) and f.get("title")
+                    ],
+                }
+                for d in list(raw_dossiers)[:3]
+                if isinstance(d, Mapping)
+            ],
+            max_bytes=900,
+        )
+        if dossier_items:
+            injected_context["project_dossiers"] = dossier_items
+    if isinstance(turn.get("curriculum_summary"), Mapping):
+        curr_snap = _sanitize_bounded_obj(turn.get("curriculum_summary"), max_bytes=400)
+        if curr_snap:
+            injected_context["curriculum_summary"] = curr_snap
+
+    raw_reply_compact = _WS_RE.sub(" ", str(content or "")).strip()
+    reply_total_chars = len(raw_reply_compact)
+    reply_truncated = reply_total_chars > 3000
+
     return {
         "session_id": getattr(row, "id", None),
         "message_id": message_id,
@@ -447,9 +498,12 @@ def build_study_chat_snapshot(
         "model": last_call.get("reported_model") or last_call.get("requested_model"),
         "question": _clean_text(turn.get("question"), limit=1000),
         "reply": _clean_text(content, limit=3000),
+        "reply_total_chars": reply_total_chars,
+        "reply_truncated": reply_truncated,
         "source_count": len(sources),
         "source_labels": [_clean_text(s.get("label") or s.get("kind"), limit=80) for s in sources[:8]],
         "evidence_excerpts": evidence_excerpts,
+        **({"injected_context": injected_context} if injected_context else {}),
         "tool_outputs": _bounded_list_by_bytes(tool_outputs, max_bytes=2400),
         "device_status": device_status,
         **({"study_context": study_ctx_snap} if study_ctx_snap else {}),

@@ -203,6 +203,41 @@ class TriageEngine:
         track_b.sort(key=lambda x: (-safe_float(x["priority_score"]), -safe_int(x["occurrence_count"], 1), str(x["candidate_id"])))
         cap_k = max(1, safe_int(top_k, 5))
 
+        recent_prior: list[dict[str, Any]] = []
+        for b in err_res.get("recent_prior_release") or []:
+            fp = str(b.get("fingerprint") or "")
+            recent_prior.append({
+                "candidate_id": f"err:{fp}",
+                "source": "system_error",
+                "fingerprint": fp,
+                "verdict_class": str(b.get("prior_verdict_class") or "REAL_BUG_CANDIDATE"),
+                "priority_score": safe_float(b.get("priority_score")),
+                "occurrence_count": max(1, safe_int(b.get("occurrence_count"), 1)),
+                "release_shas": list(b.get("release_shas") or [])[:3],
+                "last_seen_at": b.get("last_seen_at"),
+                "summary": redact_text(
+                    f"{b.get('category')}/{b.get('error_code')} {b.get('request_path') or ''} ({safe_int(b.get('occurrence_count'), 1)}x)".strip(),
+                    max_len=180,
+                ),
+            })
+        for t in tool_res.get("recent_prior_release") or []:
+            fp = str(t.get("fingerprint") or "")
+            recent_prior.append({
+                "candidate_id": fp if fp.startswith("tool:") else f"tool:{fp}",
+                "source": "tool_reliability",
+                "fingerprint": fp,
+                "verdict_class": str(t.get("prior_verdict_class") or "TOOL_CONTRACT_FRICTION"),
+                "priority_score": safe_float(t.get("priority_score")),
+                "occurrence_count": max(1, safe_int(t.get("occurrence_count"), 1)),
+                "release_shas": list(t.get("release_shas") or [])[:3],
+                "last_seen_at": t.get("last_seen_at"),
+                "summary": redact_text(
+                    f"{t.get('tool_target')} {t.get('error_code')} ({safe_int(t.get('occurrence_count'), 1)}x)".strip(),
+                    max_len=180,
+                ),
+            })
+        recent_prior.sort(key=lambda x: (-safe_float(x["priority_score"]), -safe_int(x["occurrence_count"], 1), str(x["candidate_id"])))
+
         return {
             "schema": "interviewbuddy.rsi_unified_triage.v1",
             "current_release_sha": bundle.get("current_release_sha"),
@@ -229,6 +264,8 @@ class TriageEngine:
             "track_b_ai_quality": track_b[:cap_k],
             "track_a_total": len(track_a),
             "track_b_total": len(track_b),
+            "recent_prior_release": recent_prior[:cap_k],
+            "recent_prior_release_total": len(recent_prior),
             "needs_investigation": (err_res["needs_investigation"] + tool_res["needs_investigation"])[:cap_k],
             "tracks": {"errors": err_res, "tools": tool_res, "feedback": fb_res, "bad_cases": bc_res},
         }

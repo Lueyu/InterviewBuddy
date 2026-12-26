@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.rsi.attribution import build_rsi_overview
 from app.ai.rsi.context import get_release_sha
+from app.ai.rsi.context import release_sha_matches as _release_sha_matches
 from app.ai.rsi.tool_reliability import collect_tool_call_clusters
 from app.ai.rsi.user_feedback import collect_user_feedback_items
 from app.ai.telemetry.diagnostics import compute_error_fingerprint, redact_sensitive_payload
@@ -366,7 +367,7 @@ async def build_rsi_pull_bundle(
         seen_on_current = (
             True
             if (not current_sha or not shas)
-            else (current_sha in shas)
+            else _release_sha_matches(current_sha, shas)
         )
         entry["affected_workspace_count"] = len(ws_set)
         entry["seen_on_current_release"] = seen_on_current
