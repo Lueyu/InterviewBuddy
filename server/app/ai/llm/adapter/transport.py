@@ -4,6 +4,8 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Mapping, Sequence
 import hashlib
+import math
+import random
 import sys
 import time
 from typing import Any
@@ -17,6 +19,35 @@ from app.platform.errors import CONTEXT_LENGTH_MARKERS, parse_upstream_error_bod
 from app.platform.runtime.failure_signals import FailureCode, record_failure
 from app.platform.security.outbound import OutboundPolicyError
 from app.platform.security.redaction import retry_seconds, safe_request_id
+
+_RETRYABLE_HTTP_STATUSES: frozenset[int] = frozenset({429, 500, 502, 503, 504})
+_MAX_RETRY_AFTER_SLEEP_SECONDS = 8.0
+_MAX_BACKOFF_BASE_SECONDS = 4.0
+
+
+def _compute_retry_delay(
+    attempt: int,
+    *,
+    retry_after: int | float | None,
+    remaining_timeout: float,
+) -> float | None:
+    """Compute bounded jittered backoff delay, or None when budget/Retry-After forbids sleeping."""
+    if retry_after is not None:
+        if isinstance(retry_after, bool):
+            return None
+        try:
+            ra = float(retry_after)
+        except (TypeError, ValueError):
+            ra = 0.0
+        if not math.isfinite(ra) or ra > _MAX_RETRY_AFTER_SLEEP_SECONDS:
+            return None
+        delay = max(0.05, ra)
+    else:
+        base = min(_MAX_BACKOFF_BASE_SECONDS, 0.25 * (2 ** max(0, attempt)))
+        delay = random.uniform(base * 0.5, base)
+    if delay + 1.5 >= remaining_timeout:
+        return None
+    return delay
 
 def _pkg():
     return sys.modules[__package__]
@@ -84,6 +115,107 @@ def build_transport_hooks(call_meta: dict[str, Any], t0_ref: list[float]):
     return record_transport_event, record_response_headers
 
 async def execute_transport_call(
+    *,
+    cfg: Mapping[str, Any],
+    headers: Mapping[str, str],
+    payload: dict[str, Any],
+    tools: Sequence[Mapping[str, Any]] | None,
+    stream: bool,
+    timeout: float,
+    total_timeout: float | None,
+    first_content_timeout: float | None,
+    on_content: Any,
+    on_reasoning: Any,
+    call_meta: dict[str, Any],
+    t0: float,
+    record_transport_event: Any,
+    record_response_headers: Any,
+    outcome_sink: dict[str, Any] | None = None,
+    max_retries: int | None = None,
+) -> dict[str, Any]:
+    raw_retries = max_retries if max_retries is not None else cfg.get("max_retries")
+    if isinstance(raw_retries, int) and not isinstance(raw_retries, bool):
+        eff_max_retries = max(0, min(3, raw_retries))
+    else:
+        # Streaming callers manage model/provider failover externally; non-streaming retries transient 429/5xx.
+        eff_max_retries = 0 if stream else 2
+    retries = 0
+    outer_budget = float(total_timeout if (stream and total_timeout is not None) else timeout)
+    while True:
+        remaining = max(0.5, outer_budget - (time.perf_counter() - t0))
+        attempt_timeout = min(timeout, remaining) if retries > 0 else timeout
+        attempt_total_timeout = (
+            min(total_timeout, remaining) if (retries > 0 and total_timeout is not None) else total_timeout
+        )
+        outcome = await _execute_transport_attempt(
+            cfg=cfg,
+            headers=headers,
+            payload=payload,
+            tools=tools,
+            stream=stream,
+            timeout=attempt_timeout,
+            total_timeout=attempt_total_timeout,
+            first_content_timeout=first_content_timeout,
+            on_content=on_content,
+            on_reasoning=on_reasoning,
+            call_meta=call_meta,
+            t0=t0,
+            record_transport_event=record_transport_event,
+            record_response_headers=record_response_headers,
+            outcome_sink=outcome_sink,
+        )
+        if outcome["ok"] or retries >= eff_max_retries or str(cfg.get("transport") or "") == "edge_daemon":
+            if retries > 0:
+                call_meta["retries"] = retries
+            outcome["retries"] = retries
+            return outcome
+        err = outcome.get("error_info") or {}
+        status = err.get("status")
+        if err.get("kind") != "http" or status not in _RETRYABLE_HTTP_STATUSES:
+            if retries > 0:
+                call_meta["retries"] = retries
+            outcome["retries"] = retries
+            return outcome
+        if "first_content_ms" in call_meta or "first_tool_call_ms" in call_meta or call_meta.get("output_chars"):
+            if retries > 0:
+                call_meta["retries"] = retries
+            outcome["retries"] = retries
+            return outcome
+        elapsed = time.perf_counter() - t0
+        delay = _compute_retry_delay(
+            retries,
+            retry_after=err.get("retry_after"),
+            remaining_timeout=outer_budget - elapsed,
+        )
+        if delay is None:
+            if retries > 0:
+                call_meta["retries"] = retries
+            outcome["retries"] = retries
+            return outcome
+        await asyncio.sleep(delay)
+        if outer_budget - (time.perf_counter() - t0) <= 0.5:
+            if retries > 0:
+                call_meta["retries"] = retries
+            outcome["retries"] = retries
+            return outcome
+        retries += 1
+        reasons = call_meta.setdefault("retry_reasons", [])
+        if isinstance(reasons, list):
+            reasons.append(f"http_{status}")
+        for stale_key in (
+            "status",
+            "retry_after",
+            "request_id",
+            "response_headers_ms",
+            "response_body_ms",
+            "content_type",
+        ):
+            call_meta.pop(stale_key, None)
+        call_meta["response_headers_received"] = False
+        call_meta["response_body_complete"] = False
+
+
+async def _execute_transport_attempt(
     *,
     cfg: Mapping[str, Any],
     headers: Mapping[str, str],

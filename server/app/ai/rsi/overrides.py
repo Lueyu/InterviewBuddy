@@ -10,6 +10,7 @@ Fails open to `control` on any parse/DB error so user traffic is never interrupt
 from __future__ import annotations
 
 import asyncio
+from collections import OrderedDict
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 import hashlib
@@ -46,14 +47,44 @@ class ActiveTier1Experiment:
 _LOCK = threading.Lock()
 _CACHED_AT: float = 0.0
 _CACHED_EXPERIMENTS: tuple[ActiveTier1Experiment, ...] = ()
+_MAX_SESSION_PROMPT_PINS = 2048
+# Pin per-(workspace_id, session_key, bundle_id) prompt override decision `(override_text | None, attr)`
+# so 15s RSI experiment refreshes never mutate a live session's system prompt and bust Prefix KV-Cache.
+_SESSION_PROMPT_PINS: OrderedDict[tuple[int | None, str, str], tuple[str | None, RsiAttribution | None]] = OrderedDict()
 
 
-def invalidate_override_cache() -> None:
+def invalidate_session_prompt_pins(session_key: str | int | None = None) -> None:
+    """Clear pinned per-session prompt decisions (all sessions or one specific session_key)."""
+    with _LOCK:
+        if session_key is None:
+            _SESSION_PROMPT_PINS.clear()
+            return
+        target = str(session_key).strip()
+        for key in [k for k in _SESSION_PROMPT_PINS if k[1] == target]:
+            _SESSION_PROMPT_PINS.pop(key, None)
+
+
+def invalidate_experiment_prompt_pins(experiment_id: int) -> int:
+    """Unpin active sessions bound to a rolled-back experiment without disturbing unrelated sessions."""
+    removed = 0
+    with _LOCK:
+        for key in [
+            k for k, (_txt, attr) in _SESSION_PROMPT_PINS.items()
+            if attr is not None and attr.experiment_id == experiment_id
+        ]:
+            _SESSION_PROMPT_PINS.pop(key, None)
+            removed += 1
+    return removed
+
+
+def invalidate_override_cache(*, clear_session_pins: bool = False) -> None:
     """Immediately drop cached Tier 1 overrides (called on experiment promotion or rollback)."""
     global _CACHED_AT, _CACHED_EXPERIMENTS
     with _LOCK:
         _CACHED_AT = 0.0
         _CACHED_EXPERIMENTS = ()
+        if clear_session_pins:
+            _SESSION_PROMPT_PINS.clear()
 
 
 def set_cached_experiments(items: Sequence[ActiveTier1Experiment]) -> None:
@@ -182,25 +213,61 @@ def resolve_prompt_override(
     *,
     workspace_id: int | None = None,
     is_developer_or_owner: bool = False,
+    session_key: str | int | None = None,
 ) -> tuple[str, RsiAttribution | None]:
-    """Central Hook 1: Resolve optional Tier 1 prompt override for `bundle_id`."""
+    """Central Hook 1: Resolve optional Tier 1 prompt override for `bundle_id`.
+
+    When `session_key` is provided, pins the resolved override decision (`override_text | None`,
+    `attribution`) for the lifetime of that session so periodic 15s RSI cache refreshes never
+    flip a live conversation's system prompt and bust Prefix KV-Cache.
+    """
+    clean_sess = str(session_key).strip() if session_key is not None and str(session_key).strip() else None
+    pin_key = (workspace_id, clean_sess, bundle_id) if clean_sess is not None else None
+    if pin_key is not None:
+        with _LOCK:
+            pinned = _SESSION_PROMPT_PINS.get(pin_key)
+            if pinned is not None:
+                _SESSION_PROMPT_PINS.move_to_end(pin_key)
+                pinned_override, pinned_attr = pinned
+                if pinned_attr is not None:
+                    _propagate_attribution(pinned_attr)
+                return (pinned_override if pinned_override is not None else default_text), pinned_attr
+
     exp, variant = select_variant_for_domain(
-        "prompt", workspace_id=workspace_id, is_developer_or_owner=is_developer_or_owner
+        "prompt",
+        workspace_id=workspace_id,
+        is_developer_or_owner=is_developer_or_owner,
+        session_key=clean_sess,
     )
-    if exp is None:
-        return default_text, None
-    attr = _propagate_attribution(RsiAttribution(release_sha=get_release_sha(), experiment_id=exp.id, variant=variant))
-    if variant != "canary":
-        return default_text, attr
-    try:
-        overrides = exp.override_payload.get("prompts")
-        if isinstance(overrides, Mapping) and isinstance(overrides.get(bundle_id), str):
-            candidate = overrides[bundle_id].strip()
-            if candidate:
-                return candidate, attr
-    except Exception:
-        record_failure(FailureCode.RSI_OVERRIDE)
-    return default_text, attr
+    override_text: str | None = None
+    attr: RsiAttribution | None = None
+    if exp is not None:
+        attr = _propagate_attribution(RsiAttribution(release_sha=get_release_sha(), experiment_id=exp.id, variant=variant))
+        if variant == "canary":
+            try:
+                overrides = exp.override_payload.get("prompts")
+                if isinstance(overrides, Mapping) and isinstance(overrides.get(bundle_id), str):
+                    candidate = overrides[bundle_id].strip()
+                    if candidate:
+                        override_text = candidate
+            except Exception:
+                record_failure(FailureCode.RSI_OVERRIDE)
+
+    if pin_key is not None:
+        with _LOCK:
+            existing = _SESSION_PROMPT_PINS.get(pin_key)
+            if existing is not None:
+                _SESSION_PROMPT_PINS.move_to_end(pin_key)
+                override_text, attr = existing
+                if attr is not None:
+                    _propagate_attribution(attr)
+            else:
+                _SESSION_PROMPT_PINS[pin_key] = (override_text, attr)
+                _SESSION_PROMPT_PINS.move_to_end(pin_key)
+                while len(_SESSION_PROMPT_PINS) > _MAX_SESSION_PROMPT_PINS:
+                    _SESSION_PROMPT_PINS.popitem(last=False)
+
+    return (override_text if override_text is not None else default_text), attr
 
 
 def resolve_react_budget(

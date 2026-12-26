@@ -335,7 +335,7 @@ async def judge_frozen_answer(adapter, *, question_id, answer_revision_id, title
         meta['sandbox_executed'] = True
     if meta['input_chars'] > _MAX_JUDGE_INPUT_CHARS:
         raise AssessmentJudgeError('INPUT_TOO_LARGE', '完整评分输入超出单次上限，未截断原答或标准', request_meta=meta)
-    options = {'json_mode': True, 'timeout': timeout, 'billing_scope': billing_scope}
+    options = {'json_mode': True, 'timeout': timeout, 'billing_scope': billing_scope, 'max_retries': 0}
     # A reasoning model can exhaust the entire limit before emitting any JSON.
     # Only the already-budgeted repair may ask for visible output in auto mode.
     if (empty_truncation and llm_config and llm_config.get('source') == 'local_byok'

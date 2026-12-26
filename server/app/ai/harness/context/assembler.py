@@ -361,7 +361,12 @@ def compose_context_request(
     try:
         from app.ai.llm.prompts.registry import resolve_effective_prompt
 
-        instruction = resolve_effective_prompt("study_chat_system", instruction, workspace_id=getattr(row, "workspace_id", None))
+        instruction = resolve_effective_prompt(
+            "study_chat_system",
+            instruction,
+            workspace_id=workspace_id,
+            session_key=getattr(row, "id", None) or turn.get("session_id"),
+        )
     except Exception:
         pass
 

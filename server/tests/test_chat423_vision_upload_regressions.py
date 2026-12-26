@@ -370,7 +370,7 @@ async def test_batched_vision_partial_failure_survives_and_21_files_rejected(
         nonlocal call_count
         call_count += 1
         body = json.loads(request.content)
-        if call_count == 2:
+        if call_count >= 2:
             return httpx.Response(429, json={"error": {"message": "rate limit exceeded", "type": "rate_limit_error"}})
         return httpx.Response(
             200,

@@ -250,7 +250,7 @@ async def ops_rsi_experiment_transition(
     _owner=Depends(require_local_owner),
 ):
     from app.ai.rsi.attribution import compute_experiment_comparison, serialize_experiment
-    from app.ai.rsi.overrides import invalidate_override_cache
+    from app.ai.rsi.overrides import invalidate_experiment_prompt_pins, invalidate_override_cache
     from app.models.rsi import RsiExperiment, RsiExperimentEvent
 
     exp = await session.get(RsiExperiment, exp_id)
@@ -290,6 +290,8 @@ async def ops_rsi_experiment_transition(
     )
     await session.commit()
     invalidate_override_cache()
+    if body.target_status == RsiExperiment.STATUS_ROLLED_BACK:
+        invalidate_experiment_prompt_pins(int(exp.id))
     comp = await compute_experiment_comparison(session, exp)
     return serialize_experiment(exp, comp)
 

@@ -17,6 +17,7 @@ from app.ai.rag.bm25_and_hnsw import (
     _load_bm25_stats_and_idf,
     _stage1a_okapi_bm25,
     _stage1b_pgvector_hnsw,
+    detect_embedding_model_mismatch,
 )
 from app.ai.rag.chunking import (
     CHUNKER_VERSION,
@@ -222,18 +223,23 @@ async def retrieve_knowledge_v2(
         degraded_reasons.append(dense_err)
 
     hnsw_ms = 0.0
+    mismatched_embed_models: list[str] = []
     if q_vec is not None and not degraded_dense:
         th = time.perf_counter()
         try:
             dense_list = await _stage1b_pgvector_hnsw(
-                session,
-                workspace_id=workspace_id,
-                include_public=include_public,
-                query_vec=q_vec,
-                embedding_model=embed_model_id,
-                document_id=document_id,
-                source_kinds=source_kinds,
+                session, workspace_id=workspace_id, include_public=include_public,
+                query_vec=q_vec, embedding_model=embed_model_id, document_id=document_id, source_kinds=source_kinds,
             )
+            if not dense_list and total_chunks > 0 and embed_model_id:
+                mismatched_embed_models = await detect_embedding_model_mismatch(
+                    session, workspace_id=workspace_id, include_public=include_public,
+                    active_embedding_model=embed_model_id, document_id=document_id, source_kinds=source_kinds,
+                )
+                if mismatched_embed_models:
+                    degraded_dense = True
+                    degraded_reasons.append(f"dense:embedding_model_mismatch(active={embed_model_id},indexed={','.join(mismatched_embed_models)})")
+                    logger.warning("rag_dense_embedding_model_mismatch active=%s indexed=%s ws=%s", embed_model_id, mismatched_embed_models, workspace_id)
         except Exception as exc:
             degraded_dense = True
             embed_model_id = "bm25_degraded"
@@ -467,6 +473,10 @@ async def retrieve_knowledge_v2(
     if is_degraded:
         response["degraded"] = True
         response["rerank_unavailable"] = bool(rerank_unavailable)
+    if mismatched_embed_models:
+        response["embedding_model_mismatch"] = True
+        response["indexed_embedding_models"] = mismatched_embed_models
+        response["reindex_required"] = True
     if include_debug:
         response["diagnostics"] = {
             "mode": active_mode,
@@ -492,6 +502,8 @@ async def retrieve_knowledge_v2(
                 "documents_returned": len(results),
             },
             "embedding_model": embed_model_id,
+            "embedding_model_mismatch": bool(mismatched_embed_models),
+            "indexed_embedding_models": mismatched_embed_models,
             "rerank_model": rerank_model_id,
             "retrieval_confidence": retrieval_confidence,
             "rag_lineage": rag_lineage,

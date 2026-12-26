@@ -8,7 +8,7 @@ import math
 import re
 from typing import Any
 
-from sqlalchemy import or_, select, text
+from sqlalchemy import func, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import defer
 
@@ -331,3 +331,47 @@ async def _stage1b_pgvector_hnsw(
 
     top = await asyncio.to_thread(_score_vectors)
     return [{"row": rows[idx], "dense_sim": sim} for idx, sim in top]
+
+
+async def detect_embedding_model_mismatch(
+    session: AsyncSession,
+    *,
+    workspace_id: int,
+    include_public: bool,
+    active_embedding_model: str | None,
+    document_id: int | None = None,
+    source_kinds: Sequence[str] | None = None,
+) -> list[str]:
+    """Return distinct indexed embedding_model IDs that differ from the active query model."""
+    clean_active = (active_embedding_model or "").strip()
+    if not clean_active:
+        return []
+    ws_pred = (
+        or_(SearchChunk.workspace_id == workspace_id, SearchChunk.workspace_id.is_(None))
+        if include_public
+        else (SearchChunk.workspace_id == workspace_id)
+    )
+    preds: list[Any] = [
+        ws_pred,
+        func.coalesce(SearchChunk.embedding_model, "") != clean_active,
+        or_(func.coalesce(SearchChunk.embedding_model, "") != "", SearchChunk.embedding_json.is_not(None)),
+    ]
+    if document_id is not None:
+        preds.append(SearchChunk.document_id == document_id)
+    if source_kinds:
+        preds.append(SearchChunk.source_kind.in_(list(source_kinds)))
+    try:
+        async with session.begin_nested():
+            rows = (
+                await session.scalars(
+                    select(SearchChunk.embedding_model).distinct().where(*preds).limit(5)
+                )
+            ).all()
+    except Exception:
+        return []
+    out: list[str] = []
+    for raw in rows:
+        label = str(raw or "").strip() or "legacy_unlabeled"
+        if label not in out:
+            out.append(label)
+    return sorted(out)

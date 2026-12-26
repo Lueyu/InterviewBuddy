@@ -250,8 +250,9 @@ def resolve_effective_prompt(
     *,
     workspace_id: int | None = None,
     is_developer_or_owner: bool = False,
+    session_key: str | int | None = None,
 ) -> str:
-    """Tier 1 centralized prompt hook: apply active RSI override when bucketed into canary."""
+    """Tier 1 centralized prompt hook: apply active RSI override (pinned per session when session_key given)."""
     try:
         from app.ai.rsi.overrides import resolve_prompt_override
 
@@ -260,6 +261,7 @@ def resolve_effective_prompt(
             default_text,
             workspace_id=workspace_id,
             is_developer_or_owner=is_developer_or_owner,
+            session_key=session_key,
         )
         return text
     except Exception:
