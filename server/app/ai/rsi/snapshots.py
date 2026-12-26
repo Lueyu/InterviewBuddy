@@ -1,10 +1,10 @@
 """Bounded, secret-scrubbed payload snapshot builders for all 4 Online Judge surfaces (ai layer)."""
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
 import html
 import json
 import re
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from app.platform.security.chat_secret_guard import (
@@ -434,6 +434,55 @@ def build_study_chat_snapshot(
         else None
     )
 
+    injected_context: dict[str, Any] = {}
+    pinned_card = _clean_text(turn.get("pinned_profile_card"), limit=1000)
+    if pinned_card:
+        injected_context["pinned_profile_card"] = pinned_card
+    auto_recall = _clean_text(turn.get("auto_recall_text"), limit=600)
+    if auto_recall:
+        injected_context["auto_recall"] = auto_recall
+    raw_core = turn.get("core_memories")
+    if isinstance(raw_core, Sequence) and not isinstance(raw_core, (str, bytes)):
+        core_items = _bounded_list_by_bytes(
+            [
+                {
+                    "type": _clean_text(m.get("type") or m.get("memory_type") or m.get("kind"), limit=40),
+                    "content": _clean_text(m.get("content") or m.get("text") or m.get("summary"), limit=180),
+                }
+                for m in list(raw_core)[:4]
+                if isinstance(m, Mapping)
+            ],
+            max_bytes=700,
+        )
+        if core_items:
+            injected_context["core_memories"] = core_items
+    raw_dossiers = turn.get("project_dossier_summary")
+    if isinstance(raw_dossiers, Sequence) and not isinstance(raw_dossiers, (str, bytes)):
+        dossier_rows: list[dict[str, Any]] = []
+        for d in list(raw_dossiers)[:3]:
+            if not isinstance(d, Mapping):
+                continue
+            raw_f = d.get("findings")
+            f_seq = list(raw_f)[:3] if (isinstance(raw_f, Sequence) and not isinstance(raw_f, (str, bytes))) else []
+            dossier_rows.append({
+                "name": _clean_text(d.get("name"), limit=80),
+                "summary": _clean_text(d.get("summary") or d.get("description"), limit=200),
+                "findings": [_clean_text(f.get("title"), limit=80) for f in f_seq if isinstance(f, Mapping) and f.get("title")],
+            })
+        dossier_items = _bounded_list_by_bytes(dossier_rows, max_bytes=700)
+        if dossier_items:
+            injected_context["project_dossiers"] = dossier_items
+    if isinstance(turn.get("curriculum_summary"), Mapping):
+        curr_snap = _sanitize_bounded_obj(turn.get("curriculum_summary"), max_bytes=350)
+        if curr_snap:
+            injected_context["curriculum_summary"] = curr_snap
+
+    # Keep reply <= 2500 chars (<= 7500 UTF-8 bytes) so enqueue_rsi_eval_job's 8192B cap never silently truncates CJK replies.
+    scrubbed_full = _clean_text(content, limit=16_000)
+    reply_total_chars = len(scrubbed_full)
+    reply_truncated = reply_total_chars > 2500
+    reply_text = (scrubbed_full[:2499] + "…") if reply_truncated else scrubbed_full
+
     return {
         "session_id": getattr(row, "id", None),
         "message_id": message_id,
@@ -446,7 +495,9 @@ def build_study_chat_snapshot(
         ),
         "model": last_call.get("reported_model") or last_call.get("requested_model"),
         "question": _clean_text(turn.get("question"), limit=1000),
-        "reply": _clean_text(content, limit=3000),
+        "reply": reply_text,
+        "reply_total_chars": reply_total_chars,
+        "reply_truncated": reply_truncated,
         "source_count": len(sources),
         "source_labels": [_clean_text(s.get("label") or s.get("kind"), limit=80) for s in sources[:8]],
         "evidence_excerpts": evidence_excerpts,
@@ -476,6 +527,7 @@ def build_study_chat_snapshot(
             if trace.get("rag_diagnostics") is not None
             else None
         ),
+        **({"injected_context": injected_context} if injected_context else {}),
     }
 
 

@@ -136,12 +136,15 @@ def is_same_model_family(judge_model: str | None, target_model: str | None) -> b
 _CHAT_JUDGE_SYSTEM = (
     "You are an independent strict AI engineering quality auditor for InterviewBuddy. "
     "Evaluate the assistant reply across 4 dimensions on a 1-5 integer scale: "
-    "groundedness (faithfulness to supplied sources / zero fabricated claims; penalize and tag 'hallucination' "
-    "if the reply claims verbatim verification for lines omitted by truncated tool outputs or attributes unseen/fabricated details to study notes or external docs), "
+    "groundedness (faithfulness to ALL supplied context — check evidence_excerpts, tool_outputs, AND injected_context "
+    "[pinned_profile_card, auto_recall, core_memories, project_dossiers, curriculum_summary] — with zero fabricated claims; "
+    "penalize and tag 'hallucination' if the reply claims verbatim verification for lines omitted by truncated tool outputs "
+    "or attributes unseen/fabricated details not present in any supplied context or tool output), "
     "tool_efficiency (no redundant tool loops, avoided schema/parameter tool errors, called tools when needed, "
     "and consider elapsed_ms / truncated tool outputs — do NOT award 5 when slow redundant retries or truncated calls forced missing evidence; "
     "do NOT penalize expected policy/device-offline/auth guard blocks), "
-    "instruction_following (followed mode/role/protocol constraints), "
+    "instruction_following (followed mode/role/protocol constraints; do NOT tag 'format_broken' solely for trailing ellipsis "
+    "or mid-sentence cutoff when reply_truncated=true, as that indicates snapshot length capping), "
     "helpfulness (clear, actionable, technically sound). "
     "Keep rationale concise (<=300 chars). Return ONLY valid JSON matching the schema."
 )
