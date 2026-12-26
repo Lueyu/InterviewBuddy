@@ -1245,59 +1245,6 @@
   pointer-events: none;
 }
 
-.interview-app .ib-v32-rail-pack-switcher {
-  position: relative;
-  width: 100%;
-}
-
-.interview-app .ib-v32-rail-pack-pill {
-  width: 100%;
-  min-height: 36px;
-  padding: 6px 11px;
-  border-radius: 8px;
-  border: 1px solid var(--border-hairline, #ddd7c8);
-  background-color: var(--bg-surface, #fffefa);
-  color: var(--text-primary, #1c1a17);
-  font-size: 12.5px;
-  font-weight: 600;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  cursor: pointer;
-  transition: border-color 140ms ease, background-color 140ms ease;
-}
-
-.interview-app .ib-v32-rail-pack-pill:hover:not(:disabled) {
-  border-color: var(--border-strong, #c5bda9);
-}
-
-.interview-app .ib-v32-rail-pack-label {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.interview-app .ib-v32-rail-pack-caret {
-  color: var(--text-muted, #787166);
-  font-size: 12px;
-  flex-shrink: 0;
-}
-
-.interview-app .ib-v32-rail-pack-menu {
-  bottom: calc(100% + 6px) !important;
-  top: auto !important;
-  left: 0 !important;
-  right: 0 !important;
-  min-width: 0;
-  max-height: min(52dvh, 360px);
-  overflow-y: auto;
-  overflow-wrap: anywhere;
-  z-index: 65;
-  background-color: var(--bg-surface, #fffefa) !important;
-}
-
 .interview-app .ib-v32-rail-feedback-btn {
   gap: 3px;
   background: transparent;
