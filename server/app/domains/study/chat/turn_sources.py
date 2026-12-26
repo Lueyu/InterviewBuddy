@@ -84,8 +84,28 @@ async def _gather_sources(session, turn, timeout, save):
                 timeout=min(PROJECT_EVIDENCE_TIMEOUT_SECONDS, timeout),
             )
 
-    async def _fetch_memory():
-        return await _fetch_turn_memory(session, turn, use_parallel=use_parallel)
+    async def _fetch_memory_and_tail():
+        from app.domains.study.coach_contract import load_twin_turn_tail_context
+
+        layered = await _fetch_turn_memory(session, turn, use_parallel=use_parallel)
+        recalled_ids_inner = [
+            int(mid)
+            for mid in ((layered or {}).get("recalled_ids") or [])
+            if isinstance(mid, int) and not isinstance(mid, bool)
+        ]
+        core_ids_inner = [
+            int(mid)
+            for mid in ((layered or {}).get("core_ids") or [])
+            if isinstance(mid, int) and not isinstance(mid, bool)
+        ]
+        seed_ids = recalled_ids_inner or core_ids_inner[:3]
+        t_tail = time.perf_counter()
+        try:
+            async with _readonly_gather_session(session, force_independent=use_parallel) as sub:
+                tail = await load_twin_turn_tail_context(sub, row, question, preloaded_memory_ids=seed_ids)
+        finally:
+            branch_timings["twin_tail"] = round((time.perf_counter() - t_tail) * 1000, 2)
+        return layered, tail
 
     async def _fetch_dossier():
         async with _readonly_gather_session(session, force_independent=use_parallel) as sub:
@@ -118,12 +138,6 @@ async def _gather_sources(session, turn, timeout, save):
                 rubric_criterion=exam_review.get("rubric_criterion"),
             )
 
-    async def _fetch_twin_tail():
-        from app.domains.study.coach_contract import load_twin_turn_tail_context
-
-        async with _readonly_gather_session(session, force_independent=True) as sub:
-            return await load_twin_turn_tail_context(sub, row, question)
-
     branch_timings: dict[str, float] = {}
 
     async def _timed_branch(branch_key: str, coro):
@@ -134,8 +148,7 @@ async def _gather_sources(session, turn, timeout, save):
             branch_timings[branch_key] = round((time.perf_counter() - t0) * 1000, 2)
 
     tasks: dict[str, Any] = {
-        "memory": _timed_branch("memory", _fetch_memory()),
-        "twin_tail": _timed_branch("twin_tail", _fetch_twin_tail()),
+        "memory": _timed_branch("memory", _fetch_memory_and_tail()),
     }
     if need_project_fetch:
         tasks["project"] = _timed_branch("project", _fetch_project())
@@ -170,7 +183,8 @@ async def _gather_sources(session, turn, timeout, save):
                        project_id and s not in sources)
 
     sources = turn["sources"]
-    memory_layered = results["memory"] or {}
+    memory_layered, twin_tail_result = results["memory"] or ({}, {})
+    memory_layered = memory_layered or {}
     core_memories = memory_layered.get("core_memories") or []
     memory_excerpts = memory_layered.get("recalled_excerpts") or []
     if memory_layered.get("retrieval_meta"):
@@ -180,14 +194,23 @@ async def _gather_sources(session, turn, timeout, save):
     if memory_excerpts:
         sources.extend(memory_excerpts)
     all_mem_ids = memory_layered.get("all_memory_ids") or [m["id"] for m in memory_excerpts if m.get("id")]
+    recalled_ids_list = [
+        int(mid) for mid in (memory_layered.get("recalled_ids") or [])
+        if isinstance(mid, int) and not isinstance(mid, bool)
+    ]
+    core_ids_list = [
+        int(mid) for mid in (memory_layered.get("core_ids") or [])
+        if isinstance(mid, int) and not isinstance(mid, bool)
+    ]
     trace_obj = turn["coach"].setdefault("trace", {})
     trace_obj["memory_context"] = {
         "injected_count": len(core_memories) + len(memory_excerpts),
         "core_count": len(core_memories),
         "core_tokens": int(memory_layered.get("core_tokens") or 0),
-        "core_ids": list(memory_layered.get("core_ids") or []),
-        "recalled_ids": list(memory_layered.get("recalled_ids") or []),
+        "core_ids": core_ids_list,
+        "recalled_ids": recalled_ids_list,
         "memory_ids": all_mem_ids,
+        "deduped_auto_recall": True,
     }
     if need_jd_fetch:
         jd = results["jd"]
@@ -208,8 +231,8 @@ async def _gather_sources(session, turn, timeout, save):
         turn["voice_companion_project_cards"] = results["voice_cards"]
     if "inline_urls" in results and results["inline_urls"]:
         sources.extend(results["inline_urls"])
-    if isinstance(results.get("twin_tail"), dict):
-        turn.update(results["twin_tail"])
+    if isinstance(twin_tail_result, dict):
+        turn.update(twin_tail_result)
     gather_ms = round((time.perf_counter() - gather_started) * 1000, 2)
     trace_obj.setdefault("latency", {})["gather_sources_ms"] = gather_ms
     trace_obj["gather_mode"] = "parallel" if use_parallel else "single"

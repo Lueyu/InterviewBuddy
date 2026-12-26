@@ -7,6 +7,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator
 
+from ...core.tool_contract import validate_tool_spec
+
 DOMAIN_INTENTS = (
     "concept_coaching",
     "project_deep_dive",
@@ -92,6 +94,13 @@ class PersonaSpec(BaseModel):
     browser_probe: bool = False
     sim2real_snapshot_id: str | None = None
     synthetic: bool = True
+
+    @field_validator("forbidden_tools")
+    @classmethod
+    def _validate_live_forbidden_tools(cls, values: list[str], info: Any) -> list[str]:
+        pid = str(info.data.get("persona_id") or "")
+        ctx = f"{pid}.forbidden_tools" if pid else "forbidden_tools"
+        return [validate_tool_spec(v, context=ctx) for v in values]
 
     @field_validator("max_turns")
     @classmethod

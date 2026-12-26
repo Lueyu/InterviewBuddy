@@ -7,7 +7,7 @@ import sys
 from typing import Any
 from uuid import uuid4
 
-from sqlalchemy import func, select, text
+from sqlalchemy import func, select
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.ai.llm.billing.pricing import (
@@ -48,10 +48,6 @@ async def billing_today_spent_cny(db) -> float:
     return total
 
 
-async def _lock(db):
-    await db.execute(text("SELECT pg_advisory_xact_lock(2026112802)"))
-
-
 async def reserve(
     scope: BillingScope | None,
     cfg: dict,
@@ -61,7 +57,7 @@ async def reserve(
     tools: Sequence[Mapping[str, Any]] | None = None,
     billing_override: BillingOverride | None = None,
 ) -> str:
-    # Check before config errors too; recheck under the admission lock for workers.
+    # Check before config errors too; recheck inside the short write transaction for workers.
     try:
         await require_normal()
     except RecoveryBlocked:
@@ -93,7 +89,7 @@ async def reserve(
     call_id = str(uuid4())
     try:
         async with _pkg().SessionLocal.begin() as db:
-            await _lock(db)
+            # Token-only ledger inserts a fresh UUID row; no global advisory lock needed.
             try:
                 await require_normal(db)
             except RecoveryBlocked:
@@ -161,10 +157,8 @@ async def settle(
     explicit pre-execution schema parameter rejection settles at zero actual tokens."""
     try:
         async with _pkg().SessionLocal.begin() as db:
-            call = await db.get(PrivateModelCall, call_id)
-            if call is not None:
-                await _lock(db)
-                call = await db.get(PrivateModelCall, call_id, with_for_update=True, populate_existing=True)
+            # Row-level FOR UPDATE on the call PK guarantees idempotent settlement without global contention.
+            call = await db.get(PrivateModelCall, call_id, with_for_update=True, populate_existing=True)
             if call is None:
                 raise BudgetPolicyError("BILLING_CALL_MISSING", status=503, phase="settlement", call_id=call_id)
             if call.state == "RESERVED":

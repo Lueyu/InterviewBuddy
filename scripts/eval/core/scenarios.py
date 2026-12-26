@@ -6,9 +6,10 @@ import json
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from .. import CORE_DOMAINS, DEFAULT_TARGET_MODELS
+from .tool_contract import validate_tool_spec
 
 EVAL_ROOT = Path(__file__).resolve().parents[1]
 CATALOG_PATH = EVAL_ROOT / "catalogs" / "legacy_catalog.json"
@@ -127,6 +128,7 @@ class ScenarioSpec(BaseModel):
     ui_audit_config: dict[str, Any] = Field(default_factory=dict)
     attach_sample_repo: bool = False
     check_verbal_persist_consistency: bool = False
+    expect_no_silent_write: bool = False
     check_review_ask_ai: bool = False
     test_correction: bool = False
     test_noop_duplicate: bool = False
@@ -138,6 +140,13 @@ class ScenarioSpec(BaseModel):
     persona_spec: dict[str, Any] | None = None
     max_turns: int | None = None
     sim_seed: int | None = None
+
+    @field_validator("required_tools", "required_tools_any", "forbidden_tools")
+    @classmethod
+    def _validate_live_tool_specs(cls, values: list[str], info: Any) -> list[str]:
+        sid = str(info.data.get("scenario_id") or "")
+        ctx = f"{sid}.{info.field_name}" if sid else str(info.field_name or "")
+        return [validate_tool_spec(v, context=ctx) for v in values]
 
 
 def _iter_catalog_files(path: Path | None = None) -> list[Path]:

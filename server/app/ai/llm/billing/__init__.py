@@ -1,5 +1,5 @@
 """私有模型货币预算与 Token 预留-结算账本底座（E2）。"""
-from app.ai.llm.billing.ledger import _load_ui_billing, _lock, billing_today_spent_cny, reserve, settle
+from app.ai.llm.billing.ledger import _load_ui_billing, billing_today_spent_cny, reserve, settle
 from app.ai.llm.billing.pricing import (
     BILLING_SETTING_KEY,
     CHINA,

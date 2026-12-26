@@ -255,11 +255,18 @@ async def test_dreaming_idle_idempotency_and_spend_fuse_gates(db_session, test_w
     forced_res = await dreaming.run_workspace_dream(db_session, test_workspace, force=True, now=now + timedelta(hours=3))
     assert forced_res["status"] == "completed"
 
-    # Monetary spend fuse is removed, so legacy spend_fuse rows never block Dreaming
-    db_session.add(AppSetting(key="spend_fuse", value={"tripped": True, "reason": "test_cap"}))
+    # Explicit manual spend_fuse kill-switch (`tripped=True`) blocks Dreaming until cleared
+    fuse_row = AppSetting(key="spend_fuse", value={"tripped": True, "reason": "test_cap"})
+    db_session.add(fuse_row)
     await db_session.flush()
     fuse_res = await dreaming.run_workspace_dream(db_session, test_workspace, force=True, now=now)
-    assert fuse_res["status"] == "completed"
+    assert fuse_res["status"] == "skipped"
+    assert fuse_res["reason_code"] == "SPEND_FUSE_TRIPPED"
+
+    await db_session.delete(fuse_row)
+    await db_session.flush()
+    cleared_res = await dreaming.run_workspace_dream(db_session, test_workspace, force=True, now=now)
+    assert cleared_res["status"] == "completed"
 
 
 @pytest.mark.asyncio

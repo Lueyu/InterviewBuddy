@@ -74,6 +74,7 @@ from interviewbuddy_cli.daemon_rpc_dispatch import DaemonRpcDispatchMixin
 from interviewbuddy_cli.daemon_rpc_exec import DaemonExecRpcMixin
 from interviewbuddy_cli.daemon_rpc_repo import DaemonRepoRpcMixin
 from interviewbuddy_cli.daemon_rpc_search import DaemonSearchRpcMixin
+from interviewbuddy_cli.daemon_sandbox_pool import DaemonSandboxPoolManager
 from interviewbuddy_cli.device_agent import DeviceAgentWorker, _safe_clone_slug  # noqa: F401
 from interviewbuddy_cli.edge_evidence_agent import run_edge_deep_scan, run_edge_evidence_query  # noqa: F401
 from interviewbuddy_cli.grill import run_research  # noqa: F401
@@ -142,6 +143,8 @@ class EdgeDaemonWsClient(
         docker_probe: Callable[[], bool] | None = None,
         git_probe: Callable[[], bool] | None = None,
         policy_watch_interval_s: float = 2.0,
+        sandbox_pool: Any = None,
+        enable_sandbox_warm_pool: bool = True,
     ) -> None:
         self.ib_home = ensure_ib_layout(ib_home)
         cfg = load_config(self.ib_home)
@@ -165,6 +168,11 @@ class EdgeDaemonWsClient(
         self._local_agent_llm_caller = local_agent_llm_caller
         self._docker_probe = docker_probe or probe_docker_available
         self._git_probe = git_probe or probe_git_available
+        self._sandbox_pool_mgr = DaemonSandboxPoolManager(
+            pool=sandbox_pool,
+            enabled=enable_sandbox_warm_pool,
+            docker_probe=self._docker_probe,
+        )
         self._process_started_at = _utc_iso()
         self.plugin_host = LocalPluginHost(self.ib_home, home_dir=self.home_dir)
 
@@ -225,6 +233,7 @@ class EdgeDaemonWsClient(
         if ws is not None:
             with suppress(Exception):
                 await ws.close()
+        await self._sandbox_pool_mgr.shutdown()
 
     async def _send_json(self, payload: Mapping[str, Any]) -> None:
         ws = self._ws
@@ -343,65 +352,67 @@ class EdgeDaemonWsClient(
         attempt = 0
         last_err_msg: str | None = None
         self._stop_event.clear()
-        while not self._stop_event.is_set():
-            try:
-                await self._connect_and_serve()
-                attempt = 0
-                last_err_msg = None
-            except asyncio.CancelledError:
-                raise
-            except Exception as exc:
-                last_err_msg = f"{type(exc).__name__}: {str(exc)[:220]}"
-            finally:
-                self._connected_event.clear()
-                self._hello_ack_event.clear()
-                self._ws = None
-                self._connection_epoch = None
-                self._local_connect_seq += 1
-                for entry in list(self._pending_approvals.values()):
-                    fut = entry.get("future") if isinstance(entry, dict) else entry
-                    if fut is not None and not fut.done():
-                        fut.set_result("disconnected")
-                self._pending_approvals.clear()
-                rpc_tasks = list(self._rpc_tasks.values())
-                self._rpc_tasks.clear()
-                for task in rpc_tasks:
-                    if not task.done():
-                        task.cancel()
-                if rpc_tasks:
-                    await asyncio.gather(*rpc_tasks, return_exceptions=True)
+        try:
+            while not self._stop_event.is_set():
+                try:
+                    await self._connect_and_serve()
+                    attempt = 0
+                    last_err_msg = None
+                except asyncio.CancelledError:
+                    raise
+                except Exception as exc:
+                    last_err_msg = f"{type(exc).__name__}: {str(exc)[:220]}"
+                finally:
+                    self._connected_event.clear()
+                    self._hello_ack_event.clear()
+                    self._ws = None
+                    self._connection_epoch = None
+                    self._local_connect_seq += 1
+                    for entry in list(self._pending_approvals.values()):
+                        fut = entry.get("future") if isinstance(entry, dict) else entry
+                        if fut is not None and not fut.done():
+                            fut.set_result("disconnected")
+                    self._pending_approvals.clear()
+                    rpc_tasks = list(self._rpc_tasks.values())
+                    self._rpc_tasks.clear()
+                    for task in rpc_tasks:
+                        if not task.done():
+                            task.cancel()
+                    if rpc_tasks:
+                        await asyncio.gather(*rpc_tasks, return_exceptions=True)
 
-            if self._stop_event.is_set():
-                break
-            delay = min(self.reconnect_max_seconds, self.reconnect_base_seconds * (2 ** min(attempt, 6)))
-            jitter = delay * random.uniform(0.0, 0.2)
-            attempt += 1
+                if self._stop_event.is_set():
+                    break
+                delay = min(self.reconnect_max_seconds, self.reconnect_base_seconds * (2 ** min(attempt, 6)))
+                jitter = delay * random.uniform(0.0, 0.2)
+                attempt += 1
+                write_daemon_state(
+                    self.ib_home,
+                    {
+                        "pid": os.getpid(),
+                        "status": "reconnecting",
+                        "transport": "offline",
+                        "server_url": self.server_url,
+                        "ws_url": self.ws_url,
+                        "last_error": last_err_msg,
+                        "updated_at": _utc_iso(),
+                    },
+                )
+                with suppress(asyncio.TimeoutError):
+                    await asyncio.wait_for(self._stop_event.wait(), timeout=delay + jitter)
+        finally:
+            await self._sandbox_pool_mgr.shutdown()
             write_daemon_state(
                 self.ib_home,
                 {
                     "pid": os.getpid(),
-                    "status": "reconnecting",
+                    "status": "stopped",
                     "transport": "offline",
                     "server_url": self.server_url,
                     "ws_url": self.ws_url,
-                    "last_error": last_err_msg,
                     "updated_at": _utc_iso(),
                 },
             )
-            with suppress(asyncio.TimeoutError):
-                await asyncio.wait_for(self._stop_event.wait(), timeout=delay + jitter)
-
-        write_daemon_state(
-            self.ib_home,
-            {
-                "pid": os.getpid(),
-                "status": "stopped",
-                "transport": "offline",
-                "server_url": self.server_url,
-                "ws_url": self.ws_url,
-                "updated_at": _utc_iso(),
-            },
-        )
 
     async def _connect_and_serve(self) -> None:
         headers = {"Authorization": f"Bearer {self.device_token}"}
@@ -456,6 +467,7 @@ class EdgeDaemonWsClient(
                 },
             )
             await self._send_json(self._build_hello_frame())
+            self._sandbox_pool_mgr.schedule_warmup(active_tasks=self._active_tasks, dev_agent_mod=device_agent)
 
             stop_waiter = asyncio.create_task(self._stop_event.wait())
             watch_task = asyncio.create_task(self._policy_watch_loop())

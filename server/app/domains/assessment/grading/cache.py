@@ -33,6 +33,7 @@ def build_grading_cache_key(
     cfg: dict[str, Any],
     language: str | None = None,
     question_version: str | None = None,
+    sandbox_evidence_hash: str | None = None,
 ) -> dict[str, str]:
     """Compute canonical 4-tuple + workspace + prompt metadata identifiers for deterministic grading caching."""
     validated_rubric = validate_rubric(rubric)
@@ -57,6 +58,8 @@ def build_grading_cache_key(
     }
     if workspace_id is not None:
         material["workspace_id"] = int(workspace_id)
+    if sandbox_evidence_hash:
+        material["sandbox_evidence_hash"] = str(sandbox_evidence_hash)[:64]
     cache_key = hashlib.sha256(
         json.dumps(material, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
     ).hexdigest()
@@ -123,6 +126,7 @@ async def lookup_cached_judgement(
     cfg: dict[str, Any],
     language: str | None = None,
     question_version: str | None = None,
+    sandbox_evidence_hash: str | None = None,
     factory=None,
 ) -> dict[str, Any] | None:
     """Return validated cached judgement with 0 model calls if an exact workspace + 4-tuple match exists."""
@@ -141,6 +145,7 @@ async def lookup_cached_judgement(
             cfg=cfg,
             language=language,
             question_version=question_version,
+            sandbox_evidence_hash=sandbox_evidence_hash,
         )
     except Exception:
         return None
@@ -230,6 +235,7 @@ async def store_cached_judgement(
     result: dict[str, Any],
     language: str | None = None,
     question_version: str | None = None,
+    sandbox_evidence_hash: str | None = None,
     factory=None,
 ) -> bool:
     """Persist a strictly validated judgement into `assessment_judge_cache` idempotently."""
@@ -250,6 +256,7 @@ async def store_cached_judgement(
             cfg=cfg,
             language=language,
             question_version=question_version,
+            sandbox_evidence_hash=sandbox_evidence_hash,
         )
     except Exception:
         return False

@@ -230,7 +230,7 @@
     },
     {
       "scenario_id": "SC-LEARN-14",
-      "title": "Study notes search_bank discoverability after creation",
+      "title": "Study notes search_knowledge discoverability after creation",
       "domain": "learning_loop",
       "module_target": "learning_loop",
       "kind": "learning_notes_crud",

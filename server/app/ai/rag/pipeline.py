@@ -274,6 +274,8 @@ async def retrieve_library_hybrid(
                 "retrieval_confidence": retrieval_confidence,
                 "degraded": bool(raw_diag.get("degraded")),
                 "rerank_unavailable": bool(raw_diag.get("rerank_unavailable")),
+                "embedding_model_mismatch": bool(raw_diag.get("embedding_model_mismatch")),
+                "reindex_required": bool(rag_out.get("reindex_required")),
                 "total_ms": timings.get("total_ms"),
                 "rag_lineage": raw_diag.get("rag_lineage"),
                 "context_packing": raw_diag.get("context_packing"),

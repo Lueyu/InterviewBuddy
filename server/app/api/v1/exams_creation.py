@@ -36,6 +36,10 @@ from app.domains.assessment.exams import (
     require_exam_pack_capabilities,
     select_interview_paper,
 )
+from app.domains.assessment.retest_auto_mapper import (
+    apply_auto_retest_mappings,
+    propose_auto_retest_mappings_for_task_id,
+)
 from app.domains.assessment.retest_targets import load_retest_plan
 from app.domains.bank.experienced_pack import catalog_questions, is_owned_question, load_catalog
 from app.domains.bank.practice import (
@@ -163,6 +167,19 @@ async def issue_exam(
             session, ws.id, config, effective_count, persist=False
         )
 
+    precomputed_retest_proposal = None
+    auto_map_done_ids = session.info.get("_retest_auto_map_done_task_ids") or set()
+    if req.retest_task_id and req.retest_task_id not in auto_map_done_ids:
+        precomputed_retest_proposal = await propose_auto_retest_mappings_for_task_id(
+            session,
+            ws,
+            req.retest_task_id,
+            today=_dt.date.today(),
+            require_retest_kind=True,
+            idempotency_key=req.idempotency_key,
+            skill_key=req.skill_key,
+        )
+
     # Serialize retries and concurrent creates in the workspace transaction (DB writes only).
     await session.execute(select(Workspace.id).where(Workspace.id == ws.id).with_for_update())
     experienced_rows = None
@@ -250,6 +267,8 @@ async def issue_exam(
         skill_key = skill.key
         attempted = (await session.execute(select(ExamQuestion.question_id).join(Exam).where(Exam.workspace_id == ws.id))).scalars().all()
         excluded.extend(attempted)
+        if precomputed_retest_proposal is not None and precomputed_retest_proposal.mappings:
+            await apply_auto_retest_mappings(session, ws.id, precomputed_retest_proposal)
         retest_plan = await load_retest_fn(session, ws, task)
     selected = None
     experienced_practice = False

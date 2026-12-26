@@ -42,6 +42,16 @@ class _InMemoryAutoRecallStore:
         del workspace_id, query
         return list(self._memories[:limit])
 
+    async def load_mid_session_memory_updates(
+        self,
+        workspace_id: int,
+        *,
+        since: datetime,
+        limit: int = 32,
+    ) -> list[dict[str, Any]]:
+        del workspace_id, since
+        return list(self._memories[:limit])
+
     async def expand_one_hop_links(
         self,
         workspace_id: int,

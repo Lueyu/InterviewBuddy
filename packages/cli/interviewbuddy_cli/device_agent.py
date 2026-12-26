@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 import hashlib
 from pathlib import Path
@@ -250,13 +250,10 @@ def _create_local_sandbox() -> DockerSandbox:
     return DockerSandbox(SandboxConfig.from_settings())
 
 
-def _run_local_sandbox(
-    req: SandboxExecRequest,
-    *,
-    registered_repos: list[Path] | None = None,
-) -> dict[str, Any]:
-    sandbox = _create_local_sandbox()
-    res = asyncio.run(sandbox.execute_cold(req, registered_repos=registered_repos))
+_default_create_local_sandbox = _create_local_sandbox
+
+
+def _serialize_sandbox_result(res: Any) -> dict[str, Any]:
     return {
         "ok": res.ok,
         "status": res.status,
@@ -264,6 +261,8 @@ def _run_local_sandbox(
         "stdout": res.stdout,
         "stderr": res.stderr,
         "duration_ms": res.duration_ms,
+        "acquire_ms": float(getattr(res, "acquire_ms", 0.0) or 0.0),
+        "exec_mode": str(getattr(res, "exec_mode", "cold") or "cold"),
         "passed_count": res.passed_count,
         "total_count": res.total_count,
         "test_results": list(res.test_results),
@@ -271,11 +270,21 @@ def _run_local_sandbox(
     }
 
 
-def _handle_sandbox_verify_code(task: dict[str, Any], _decision: LocalPolicyDecision, _ctx: DeviceTaskContext) -> dict[str, Any]:
+def _build_sandbox_verify_request(task: dict[str, Any]) -> SandboxExecRequest:
     params = task.get("params") or {}
-    cases = [CodeTestCase.model_validate(tc) for tc in (params.get("test_cases") or ())]
+    cases: list[CodeTestCase] = []
+    for raw_tc in params.get("test_cases") or ():
+        if isinstance(raw_tc, Mapping):
+            tc_data = dict(raw_tc)
+            if tc_data.get("stdin") is None:
+                tc_data["stdin"] = ""
+            if tc_data.get("input_code") is None:
+                tc_data["input_code"] = ""
+            cases.append(CodeTestCase.model_validate(tc_data))
+        else:
+            cases.append(CodeTestCase.model_validate(raw_tc))
     raw_timeout = params.get("timeout_seconds")
-    req = SandboxExecRequest(
+    return SandboxExecRequest(
         purpose=str(params.get("purpose") or "snippet_verify"),  # type: ignore[arg-type]
         language="python",
         code=str(params.get("code") or ""),
@@ -284,7 +293,23 @@ def _handle_sandbox_verify_code(task: dict[str, Any], _decision: LocalPolicyDeci
         timeout_seconds=min(15.0, float(raw_timeout)) if raw_timeout is not None else None,
         stdin=params.get("stdin"),
     )
-    return _run_local_sandbox(req)
+
+
+def _run_local_sandbox(
+    req: SandboxExecRequest,
+    *,
+    registered_repos: list[Path] | None = None,
+) -> dict[str, Any]:
+    sandbox = _create_local_sandbox()
+    res = asyncio.run(sandbox.execute_cold(req, registered_repos=registered_repos))
+    return _serialize_sandbox_result(res)
+
+
+def _handle_sandbox_verify_code(task: dict[str, Any], _decision: LocalPolicyDecision, _ctx: DeviceTaskContext) -> dict[str, Any]:
+    return _run_local_sandbox(_build_sandbox_verify_request(task))
+
+
+_default_handle_sandbox_verify_code = _handle_sandbox_verify_code
 
 
 def _handle_sandbox_run_repo_tests(task: dict[str, Any], decision: LocalPolicyDecision, _ctx: DeviceTaskContext) -> dict[str, Any]:

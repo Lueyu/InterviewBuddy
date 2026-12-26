@@ -24,6 +24,10 @@ from app.domains.assessment.exam_hooks import (
     has_exam_lifecycle_adapter,
     register_exam_lifecycle_adapter,
 )
+from app.domains.assessment.grading.sandbox_runner import (
+    has_claim_sandbox_executor_factory,
+    register_claim_sandbox_executor_factory,
+)
 
 
 def _bootstrap_plugins_entrypoint(
@@ -52,6 +56,15 @@ async def _lazy_store_cached_judgement(*args: Any, **kwargs: Any) -> Any:
     from app.domains.assessment.grading.cache import store_cached_judgement
 
     return await store_cached_judgement(*args, **kwargs)
+
+
+def _paired_device_sandbox_executor_factory(workspace_id: int) -> Any:
+    async def _executor(req_payload: dict[str, Any]) -> dict[str, Any]:
+        from app.domains.devices.sandbox_dispatch import dispatch_workspace_sandbox_verify
+
+        return await dispatch_workspace_sandbox_verify(workspace_id, req_payload)
+
+    return _executor
 
 
 class _LazyExamLifecycleAdapter:
@@ -88,6 +101,8 @@ def register_runtime_hooks(*, force: bool = False) -> None:
         register_grading_cache_hooks(_lazy_lookup_cached_judgement, _lazy_store_cached_judgement)
     if force or not has_exam_lifecycle_adapter():
         register_exam_lifecycle_adapter(_LazyExamLifecycleAdapter())
+    if force or not has_claim_sandbox_executor_factory():
+        register_claim_sandbox_executor_factory(_paired_device_sandbox_executor_factory)
 
 
 def assemble_web_runtime() -> HarnessRegistry:

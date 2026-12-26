@@ -17,12 +17,30 @@ def _non_neg_int(value: Any) -> int | None:
     return value if type(value) is int and value >= 0 else None
 
 
-def _omits_custom_temperature(model: Any) -> bool:
-    """Models that reject non-default `temperature` (e.g. `temperature=0.2` -> HTTP 400)."""
+def _omits_custom_temperature(
+    model: Any,
+    *,
+    payload: Mapping[str, Any] | None = None,
+    dialect_name: str = "",
+) -> bool:
+    """Models/modes that reject non-default `temperature` (e.g. `temperature=0.2` -> HTTP 400)."""
     bare = str(model or "").strip().lower()
     if "/" in bare:
         bare = bare.rsplit("/", 1)[1].strip()
-    return bare.startswith(("kimi-k3", "kimi-k2.5"))
+    base_name = bare.split(":", 1)[0].strip()
+    if base_name.startswith(("kimi-k3", "kimi-k2.5")):
+        return True
+    if base_name in {"o1", "o3", "o4", "gpt-5", "deepseek-reasoner", "deepseek-r1"} or base_name.startswith(
+        ("o1-", "o3-", "o4-", "gpt-5-", "gpt-5.", "deepseek-r1-", "deepseek-reasoner-")
+    ):
+        if base_name.startswith("gpt-5.") and isinstance(payload, Mapping) and payload.get("reasoning_effort") == "none":
+            return False
+        return True
+    if dialect_name == "anthropic" and isinstance(payload, Mapping):
+        thinking_obj = payload.get("thinking")
+        if isinstance(thinking_obj, Mapping) and thinking_obj.get("type") == "enabled":
+            return True
+    return False
 
 
 def extract_usage_metrics(raw_usage: Mapping[str, Any] | None) -> tuple[dict[str, Any] | None, dict[str, int] | None, dict[str, Any]]:
@@ -149,7 +167,11 @@ class ProviderDialect:
                 payload["tool_choice"] = dict(tool_choice) if isinstance(tool_choice, Mapping) else tool_choice
         if stream:
             payload["stream"] = True
-        if _omits_custom_temperature(cfg.get("model") or payload.get("model")):
+        if _omits_custom_temperature(
+            cfg.get("model") or payload.get("model"),
+            payload=payload,
+            dialect_name=self.name,
+        ):
             payload.pop("temperature", None)
         self._sanitize_messages(payload, cfg=cfg)
         if cache_prefix and self.supports_prefix_cache:

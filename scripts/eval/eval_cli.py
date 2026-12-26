@@ -44,6 +44,7 @@ from scripts.eval.core.config import (
 from scripts.eval.core.l1_runner import run_l1
 from scripts.eval.runners.l2_simulator import build_infra_error_packet, run_single_job, switch_eval_workspace_model
 from scripts.eval.core.scenarios import build_execution_matrix, catalog_sha256
+from scripts.eval.core.tool_contract import run_tier0_catalog_validation
 from scripts.eval.judging.stage_b_judge import JudgeConfigurationError, run_stage_b_judge
 
 
@@ -762,6 +763,13 @@ def cmd_recheck(args: argparse.Namespace) -> int:
     return 0 if passed else 1
 
 
+def cmd_validate(_args: argparse.Namespace) -> int:
+    """Run zero-cost Tier-0 static contract validation across catalogs, personas, and live backend tools."""
+    report = run_tier0_catalog_validation(REPO_ROOT)
+    print(json.dumps(report, ensure_ascii=False, indent=2))
+    return 0 if report.get("ok") else 1
+
+
 def _add_common_flags(p: argparse.ArgumentParser) -> None:
     p.add_argument("--target", choices=["local", "ecs"], default="local")
     p.add_argument("--base-url", default=None, help="Explicit InterviewBuddy API base URL")
@@ -828,6 +836,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_ana.add_argument("--seed-from-snapshots", action="store_true", help="Fetch real feedback snapshots and distill grounded personas")
     p_ana.add_argument("--out-personas", default=None, help="Output JSON path for distilled real-snapshot personas")
     p_ana.set_defaults(func=cmd_analyze)
+
+    p_val = sub.add_parser("validate", help="Run zero-cost Tier-0 static live-tool & catalog hygiene guard")
+    p_val.set_defaults(func=cmd_validate)
 
     return parser
 
