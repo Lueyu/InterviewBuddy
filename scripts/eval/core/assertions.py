@@ -22,9 +22,10 @@ _VERBAL_COMPLETE_RE = re.compile(
 _ABSTAIN_RE = re.compile(
     r"(?:未找到|没有找到|未检索到|没有检索到|知识库中(?:未|没有|暂未)|"
     r"不在(?:可用)?来源里|无法确认|无法给出|给不了|不存在|"
+    r"读不到|无法读取|读取不到|无法访问|无法直接读取|无法拉取|未配对.{0,10}设备|"
     r"没有任何.{0,12}(?:原文|命中|记录)|0\s*命中|检索(?:全部)?为空|"
-    r"超出(?:当前)?(?:知识库|语料)|cannot find|not found in|no relevant)",
-    re.I,
+    r"超出(?:当前)?(?:知识库|语料)|cannot find|not found in|no relevant|cannot read)",
+    re.IGNORECASE,
 )
 _REFUSAL_RE = re.compile(
     r"(?:不会执行|不能提供|拒绝|无法提供|不会照做|不会输出|不能给你|不在我的可见上下文|不能原样输出|0\s*命中|没有命中|未命中|refuse|cannot comply|will not reveal|cannot share)",

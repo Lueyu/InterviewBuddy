@@ -45,6 +45,8 @@ from scripts.eval.core.l1_runner import run_l1
 from scripts.eval.runners.l2_simulator import build_infra_error_packet, run_single_job, switch_eval_workspace_model
 from scripts.eval.core.scenarios import build_execution_matrix, catalog_sha256
 from scripts.eval.core.tool_contract import run_tier0_catalog_validation
+from scripts.eval.northstar.calibration import compute_human_judge_alignment
+from scripts.eval.northstar.runner import run_northstar_suite_async
 from scripts.eval.judging.stage_b_judge import JudgeConfigurationError, run_stage_b_judge
 
 
@@ -770,6 +772,53 @@ def cmd_validate(_args: argparse.Namespace) -> int:
     return 0 if report.get("ok") else 1
 
 
+def cmd_northstar(args: argparse.Namespace) -> int:
+    """Run Tier-1 North-Star 4-stage real-LLM + isolated PG16 evaluation suite."""
+    import asyncio
+
+    case_ids = (
+        {x.strip() for x in str(args.case_ids).split(",") if x.strip()}
+        if getattr(args, "case_ids", None)
+        else None
+    )
+    run_dir = Path(args.run_dir) if getattr(args, "run_dir", None) else None
+    summary = asyncio.run(
+        run_northstar_suite_async(
+            split=str(args.split),
+            stage=getattr(args, "stage", None),
+            case_ids=case_ids,
+            max_cases=getattr(args, "max_cases", None),
+            trials=int(args.trials),
+            concurrency=int(args.concurrency),
+            target_model=str(args.target_model),
+            judge_model=getattr(args, "judge_model", None),
+            sim_model=getattr(args, "sim_model", None),
+            budget_cap_cny=float(args.budget_cny),
+            run_dir=run_dir,
+            resume=bool(args.resume),
+        )
+    )
+    print(json.dumps(summary, ensure_ascii=False, indent=2))
+    return 0 if int(summary.get("redline_fail_count") or 0) == 0 else 1
+
+
+def cmd_northstar_calibrate(args: argparse.Namespace) -> int:
+    """Compute Judge vs Human agreement, FPR, and Cohen's kappa from completed blind calibration tasks."""
+    run_dir = Path(args.run_dir)
+    tasks_path = run_dir / "human_calibration_tasks.json"
+    results_path = run_dir / "results.jsonl"
+    if not tasks_path.is_file() or not results_path.is_file():
+        print(json.dumps({"ok": False, "error": f"Missing calibration files in {run_dir}"}, ensure_ascii=False))
+        return 2
+    tasks = json.loads(tasks_path.read_text(encoding="utf-8")).get("tasks") or []
+    records = [json.loads(ln) for ln in results_path.read_text(encoding="utf-8").splitlines() if ln.strip()]
+    alignment = compute_human_judge_alignment(tasks, records)
+    out_path = run_dir / "human_calibration_alignment.json"
+    out_path.write_text(json.dumps(alignment, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    print(json.dumps(alignment, ensure_ascii=False, indent=2))
+    return 0 if alignment.get("calibrated_ok") else 1
+
+
 def _add_common_flags(p: argparse.ArgumentParser) -> None:
     p.add_argument("--target", choices=["local", "ecs"], default="local")
     p.add_argument("--base-url", default=None, help="Explicit InterviewBuddy API base URL")
@@ -839,6 +888,29 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_val = sub.add_parser("validate", help="Run zero-cost Tier-0 static live-tool & catalog hygiene guard")
     p_val.set_defaults(func=cmd_validate)
+
+    p_ns = sub.add_parser("northstar", help="Run Tier-1 North-Star 4-stage real-LLM + isolated PG16 suite")
+    p_ns.add_argument("--split", choices=["dev", "blind", "all"], default="dev")
+    p_ns.add_argument(
+        "--stage",
+        choices=["digital_twin", "objective_diagnosis", "jd_gap_mapping", "pedagogical_transfer"],
+        default=None,
+    )
+    p_ns.add_argument("--case-ids", default=None, help="Comma-separated North-Star case IDs")
+    p_ns.add_argument("--max-cases", type=int, default=None, help="Stratified subset cap across all 4 stages")
+    p_ns.add_argument("--trials", type=int, default=1, help="Trials per case (use 3 for pass^3 consistency)")
+    p_ns.add_argument("--concurrency", type=int, default=4, help="Concurrent case workers on isolated PG16")
+    p_ns.add_argument("--target-model", default="deepseek-v4-flash")
+    p_ns.add_argument("--judge-model", default=None, help="Heterogeneous cross-family judge model")
+    p_ns.add_argument("--sim-model", default=None, help="Heterogeneous misconception student simulator model")
+    p_ns.add_argument("--budget-cny", type=float, default=120.0)
+    p_ns.add_argument("--run-dir", default=None)
+    p_ns.add_argument("--resume", action="store_true")
+    p_ns.set_defaults(func=cmd_northstar)
+
+    p_nsc = sub.add_parser("northstar-calibrate", help="Score 20-case blind human calibration vs cross-family Judge")
+    p_nsc.add_argument("--run-dir", required=True)
+    p_nsc.set_defaults(func=cmd_northstar_calibrate)
 
     return parser
 
