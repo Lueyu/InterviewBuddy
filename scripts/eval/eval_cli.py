@@ -799,6 +799,8 @@ def cmd_northstar(args: argparse.Namespace) -> int:
         )
     )
     print(json.dumps(summary, ensure_ascii=False, indent=2))
+    if str(summary.get("status") or "").upper() == "BUDGET_ABORTED":
+        return 3
     return 0 if int(summary.get("redline_fail_count") or 0) == 0 else 1
 
 

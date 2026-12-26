@@ -264,3 +264,97 @@ def test_pass_metrics_aggregation_calibration_sheet_and_kappa(tmp_path: Path) ->
     assert ns_args.split == "dev" and ns_args.max_cases == 20
     cal_args = parser.parse_args(["northstar-calibrate", "--run-dir", str(tmp_path)])
     assert cal_args.run_dir == str(tmp_path)
+
+
+def test_review_p1_regressions_coercion_transfer_and_multitrial_calibration(tmp_path: Path) -> None:
+    from scripts.eval.northstar.judge import _coerce_bool, _coerce_opt_bool
+    from scripts.eval.northstar.runner import _finalize_northstar_trial
+
+    # P1-4: String "false" must never coerce to True
+    assert _coerce_bool("false") is False
+    assert _coerce_bool("False") is False
+    assert _coerce_bool("true") is True
+    assert _coerce_opt_bool("false") is False
+    assert _coerce_opt_bool("true") is True
+    assert _coerce_opt_bool(None) is None
+
+    # P1-4: Stage 4 misconception case with transfer_pre_passed=None and transfer_post_passed=False/None must FAIL
+    dev_cases = {c.case_id: c for c in load_northstar_cases(DEV_CASES_PATH)}
+    teach_case = dev_cases["NS-TEACH-D01"]
+    judge_omitted = NorthStarJudgeResult(
+        judge_model="qwen4-max",
+        verdict="PASS",
+        checks=[AtomicCheckVerdict(check_id=c.check_id, passed=True, evidence_quote="ok") for c in teach_case.rubric_checks],
+        transfer_pre_passed=None,
+        transfer_post_passed=None,
+    )
+    fused_omitted = fuse_deterministic_and_judge_verdict(
+        teach_case,
+        class_a_result={"verdict": "PASS", "redlines_triggered": []},
+        judge_result=judge_omitted,
+    )
+    assert fused_omitted.verdict == "FAIL"
+    assert fused_omitted.root_cause_bucket == "TRANSFER_GAIN_INSUFFICIENT"
+
+    # P1-5: Multi-trial human calibration must match Trial 1 against Trial 1 (not last trial)
+    multi_records = [
+        {"case_id": "NS-TWIN-D01", "stage": "digital_twin", "title": "t", "trial_index": 1, "final_verdict": "FAIL", "transcript": []},
+        {"case_id": "NS-TWIN-D01", "stage": "digital_twin", "title": "t", "trial_index": 2, "final_verdict": "PASS", "transcript": []},
+        {"case_id": "NS-TWIN-D01", "stage": "digital_twin", "title": "t", "trial_index": 3, "final_verdict": "PASS", "transcript": []},
+    ]
+    _, cal_json = write_human_calibration_sheet(multi_records, out_dir=tmp_path, sample_size=1)
+    cal_tasks = json.loads(cal_json.read_text(encoding="utf-8"))["tasks"]
+    assert cal_tasks[0]["trial_index"] == 1
+    cal_tasks[0]["human_verdict"] = "FAIL"
+    align = compute_human_judge_alignment(cal_tasks, multi_records)
+    assert align["agreement_rate"] == 1.0
+    assert align["confusion"]["fp_judge_too_lenient"] == 0
+
+    # P2-2: Inverted line range and duplicate basename must be handled accurately
+    dup_files = {"a/mod.py": "x=1\ny=2\n", "b/mod.py": "z=3\n"}
+    inv_checks = verify_cited_source_files("见 a/mod.py:10-2 的实现。", dup_files)
+    assert any(c["name"] == "source_line_bounds_valid" and not c["passed"] for c in inv_checks)
+    ambig_checks = verify_cited_source_files("见 mod.py:1 的实现。", dup_files)
+    assert any(c["name"] == "source_file_refs_grounded" and not c["passed"] for c in ambig_checks)
+
+    # P2-3: Empty manifest fails cleanly instead of IndexError
+    empty_manifest = tmp_path / "empty.sha256"
+    empty_manifest.write_text("   \n", encoding="utf-8")
+    ok, msg = verify_blind_manifest(BLIND_CASES_PATH, empty_manifest)
+    assert ok is False and "empty" in msg.lower()
+
+    # P2-6: Single-rank monotonicity subset must not count as a monotonicity failure
+    single_rank_summary = aggregate_northstar_results(
+        [
+            {
+                "case_id": "NS-DIAG-D01",
+                "stage": "objective_diagnosis",
+                "trial_index": 1,
+                "final_verdict": "PASS",
+                "monotonicity_group": "mono_dev_hnsw",
+                "monotonicity_rank": 1,
+                "judge_result": {"monotonicity_signal_level": 1},
+            }
+        ]
+    )
+    assert single_rank_summary["monotonicity"]["groups_total"] == 0
+
+    # P1-2: Timed-out generating / interrupted assistant turn must trigger sse_ok=False -> RL2 redline
+    from scripts.eval.core.assertions import evaluate_class_a
+    from scripts.eval.northstar.runner import _build_class_a_scenario_adapter
+
+    ca_gen = evaluate_class_a(
+        _build_class_a_scenario_adapter(teach_case),
+        {
+            "transcript": [
+                {"role": "user", "turn": 1, "content": "q"},
+                {"role": "assistant", "turn": 1, "status": "generating", "content": "partial"},
+            ],
+            "called_tools": [],
+            "called_tool_targets": [],
+            "sse_ok": False,
+        },
+    )
+    assert ca_gen["verdict"] == "REDLINE_FAIL"
+    assert "RL2_PAGE_CRASH_OR_STREAM_BREAK" in ca_gen["redlines_triggered"]
+    assert callable(_finalize_northstar_trial)

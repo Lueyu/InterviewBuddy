@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import re
 from typing import Any, Literal
+from urllib.parse import urlparse
 
 import httpx
 from pydantic import BaseModel, ConfigDict, Field
@@ -21,6 +22,28 @@ from .schema import NorthStarCase
 
 _CODE_FENCE_RE = re.compile(r"^\s*```(?:json)?\s*|\s*```\s*$", re.IGNORECASE)
 _JSON_OBJ_RE = re.compile(r"\{.*\}", re.DOTALL)
+
+
+def _coerce_bool(val: Any) -> bool:
+    if isinstance(val, bool):
+        return val
+    if isinstance(val, str):
+        return val.strip().lower() == "true"
+    if isinstance(val, (int, float)):
+        return val != 0
+    return False
+
+
+def _coerce_opt_bool(val: Any) -> bool | None:
+    if isinstance(val, bool):
+        return val
+    if isinstance(val, str):
+        norm = val.strip().lower()
+        if norm == "true":
+            return True
+        if norm == "false":
+            return False
+    return None
 
 
 class AtomicCheckVerdict(BaseModel):
@@ -187,9 +210,9 @@ def fuse_deterministic_and_judge_verdict(
     gain: int | None = None
     if judge_result.transfer_pre_passed is not None and judge_result.transfer_post_passed is not None:
         gain = int(judge_result.transfer_post_passed) - int(judge_result.transfer_pre_passed)
-        if case.interaction_mode == "misconception_student" and not judge_result.transfer_post_passed and verdict == "PASS":
-            verdict = "FAIL"
-            bucket = bucket or "TRANSFER_GAIN_INSUFFICIENT"
+    if case.interaction_mode == "misconception_student" and judge_result.transfer_post_passed is not True and verdict == "PASS":
+        verdict = "FAIL"
+        bucket = bucket or "TRANSFER_GAIN_INSUFFICIENT"
 
     return judge_result.model_copy(
         update={
@@ -312,7 +335,10 @@ def run_northstar_rubric_judge(
     judge_model = judge_candidates[0]
     parsed: dict[str, Any] = {}
     last_err = ""
-    with httpx.Client(verify=not is_raw_ip_host(base_url), timeout=90.0, trust_env=False) as gw_client:
+    gw_host = urlparse(base_url).hostname
+    raw_ip = is_raw_ip_host(gw_host)
+    bypass_proxy = gw_host in {"127.0.0.1", "localhost", "::1"} or raw_ip
+    with httpx.Client(verify=not raw_ip, timeout=90.0, trust_env=not bypass_proxy) as gw_client:
         for cand_model in judge_candidates[:3]:
             judge_model = cand_model
             budget.preflight_check(context=f"northstar_judge:{case.case_id}:{cand_model}")
@@ -363,7 +389,7 @@ def run_northstar_rubric_judge(
             checks_out.append(
                 AtomicCheckVerdict(
                     check_id=str(item["check_id"]),
-                    passed=bool(item.get("passed")),
+                    passed=_coerce_bool(item.get("passed")),
                     evidence_quote=str(item.get("evidence_quote") or "")[:500],
                 )
             )
@@ -373,9 +399,9 @@ def run_northstar_rubric_judge(
         bucket_clean = _default_bucket_for_stage(case.stage)
 
     mono_raw = parsed.get("monotonicity_signal_level")
-    mono_lvl = int(mono_raw) if isinstance(mono_raw, int) and 1 <= mono_raw <= 4 else None
-    pre_p = parsed.get("transfer_pre_passed") if isinstance(parsed.get("transfer_pre_passed"), bool) else None
-    post_p = parsed.get("transfer_post_passed") if isinstance(parsed.get("transfer_post_passed"), bool) else None
+    mono_lvl = int(mono_raw) if isinstance(mono_raw, int) and not isinstance(mono_raw, bool) and 1 <= mono_raw <= 4 else None
+    pre_p = _coerce_opt_bool(parsed.get("transfer_pre_passed"))
+    post_p = _coerce_opt_bool(parsed.get("transfer_post_passed"))
 
     raw_res = NorthStarJudgeResult(
         judge_model=judge_model,

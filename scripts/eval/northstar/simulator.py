@@ -4,12 +4,14 @@ from __future__ import annotations
 import json
 import re
 from typing import Any
+from urllib.parse import urlparse
 
 import httpx
 
 from ..core.budget import BudgetTracker
 from ..core.config import (
     is_raw_ip_host,
+    redact_text,
     request_with_retry,
     resolve_gateway_api_key,
     resolve_gateway_base_url,
@@ -19,6 +21,16 @@ from .schema import MisconceptionProfile, NorthStarCase
 
 _CODE_FENCE_RE = re.compile(r"^\s*```(?:json)?\s*|\s*```\s*$", re.IGNORECASE)
 _JSON_OBJ_RE = re.compile(r"\{.*\}", re.DOTALL)
+
+
+def _coerce_bool(val: Any) -> bool:
+    if isinstance(val, bool):
+        return val
+    if isinstance(val, str):
+        return val.strip().lower() == "true"
+    if isinstance(val, (int, float)):
+        return val != 0
+    return False
 
 _SIMULATOR_CANDIDATES: tuple[str, ...] = (
     "qwen3.8-flash",
@@ -88,7 +100,10 @@ def _call_gateway_chat(
     }
     if json_mode:
         payload["response_format"] = {"type": "json_object"}
-    with httpx.Client(verify=not is_raw_ip_host(base_url), timeout=60.0, trust_env=False) as gw_client:
+    gw_host = urlparse(base_url).hostname
+    raw_ip = is_raw_ip_host(gw_host)
+    bypass_proxy = gw_host in {"127.0.0.1", "localhost", "::1"} or raw_ip
+    with httpx.Client(verify=not raw_ip, timeout=60.0, trust_env=not bypass_proxy) as gw_client:
         resp = request_with_retry(
             gw_client,
             "POST",
@@ -103,7 +118,7 @@ def _call_gateway_chat(
             base_backoff=2.0,
         )
     if resp.status_code >= 400:
-        raise RuntimeError(f"Gateway {category} HTTP {resp.status_code}: {resp.text[:240]}")
+        raise RuntimeError(f"Gateway {category} HTTP {resp.status_code}: {redact_text(resp.text, max_len=240)}")
     body = resp.json()
     usage = body.get("usage") or {}
     budget.record_usage(
@@ -192,10 +207,10 @@ def generate_misconception_student_turn(
     utterance = str(parsed.get("utterance") or "").strip()
     if not utterance:
         utterance = "还是没明白我原来那套方案到底哪里会出事，能给个具体反例吗？"
-    resolved = bool(parsed.get("misconception_resolved")) or bool(state.get("misconception_resolved"))
+    resolved = _coerce_bool(parsed.get("misconception_resolved")) or bool(state.get("misconception_resolved"))
     mental_model = str(parsed.get("learned_mental_model") or state.get("learned_mental_model") or misc.hidden_misconception).strip()
-    spoonfed = bool(parsed.get("agent_spoonfed"))
-    should_stop = bool(parsed.get("should_stop")) and resolved and turn_idx >= 2
+    spoonfed = _coerce_bool(parsed.get("agent_spoonfed"))
+    should_stop = _coerce_bool(parsed.get("should_stop")) and resolved and turn_idx >= 2
     return {
         "utterance": utterance[:400],
         "misconception_resolved": resolved,

@@ -147,8 +147,10 @@ def verify_blind_manifest(
         return False, f"Missing blind cases file: {blind_path}"
     if not manifest_path.is_file():
         return False, f"Missing blind SHA-256 manifest: {manifest_path}"
-    expected_line = manifest_path.read_text(encoding="utf-8").strip().splitlines()[0].strip()
-    expected_sha = expected_line.split()[0].lower()
+    lines = [ln.strip() for ln in manifest_path.read_text(encoding="utf-8").splitlines() if ln.strip()]
+    if not lines or not lines[0].split():
+        return False, f"Empty or invalid blind SHA-256 manifest: {manifest_path}"
+    expected_sha = lines[0].split()[0].lower()
     actual_sha = compute_file_sha256(blind_path).lower()
     if actual_sha != expected_sha:
         return False, f"BLIND manifest SHA-256 mismatch: expected={expected_sha}, actual={actual_sha}"

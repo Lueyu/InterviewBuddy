@@ -82,7 +82,10 @@ def verify_cited_source_files(
     if not project_files:
         return []
     known_paths = {p.replace("\\", "/").lstrip("./"): content for p, content in project_files.items()}
-    known_basenames = {Path(p).name: p for p in known_paths}
+    basename_matches: dict[str, list[str]] = {}
+    for kp in known_paths:
+        basename_matches.setdefault(Path(kp).name, []).append(kp)
+    unique_basenames = {b: paths[0] for b, paths in basename_matches.items() if len(paths) == 1}
     prompt_blob = "\n".join(str(p or "") for p in user_prompts).replace("\\", "/")
     prompt_mentioned_files: set[str] = set()
     for pm in _FILE_LINE_REF_RE.finditer(prompt_blob):
@@ -96,13 +99,13 @@ def verify_cited_source_files(
     for m in _FILE_LINE_REF_RE.finditer(assistant_text):
         raw_path = m.group(1).replace("\\", "/").lstrip("./")
         start_s, end_s = m.group(2), m.group(3)
-        if raw_path in _COMMON_NON_REPO_FILES and raw_path not in known_paths:
+        if raw_path in _COMMON_NON_REPO_FILES and raw_path not in known_paths and not start_s:
             continue
         matched_key: str | None = None
         if raw_path in known_paths:
             matched_key = raw_path
-        elif Path(raw_path).name in known_basenames and "/" not in raw_path:
-            matched_key = known_basenames[Path(raw_path).name]
+        elif Path(raw_path).name in unique_basenames and "/" not in raw_path:
+            matched_key = unique_basenames[Path(raw_path).name]
         else:
             # Match suffix if assistant prefixed project folder name (e.g. sample_repo/src/limiter.py)
             for kp in known_paths:
@@ -117,15 +120,15 @@ def verify_cited_source_files(
                 and (raw_path in prompt_mentioned_files or Path(raw_path).name in prompt_mentioned_files)
             ):
                 continue
-            # Only flag explicit source code refs that look like repo files
-            if raw_path.endswith((".py", ".ts", ".tsx", ".go", ".rs")):
+            # Flag nonexistent source code refs, plus any config/data file cited with explicit line numbers.
+            if raw_path.endswith((".py", ".ts", ".tsx", ".go", ".rs")) or bool(start_s):
                 fabricated.append(raw_path)
             continue
         if start_s:
             line_count = len(known_paths[matched_key].splitlines())
             s_ln = int(start_s)
             e_ln = int(end_s) if end_s else s_ln
-            if s_ln < 1 or e_ln > line_count + 2:
+            if s_ln < 1 or e_ln < s_ln or e_ln > line_count + 2:
                 out_of_bounds.append(f"{matched_key}:{s_ln}-{e_ln} (file has {line_count} lines)")
 
     checks: list[dict[str, Any]] = []
@@ -335,6 +338,21 @@ async def _seed_northstar_workspace(
                         status=sk_status,
                     )
                 )
+        if fx.notes:
+            from app.models import StudyNote
+
+            for note_item in fx.notes:
+                title = str(note_item.get("title") or "Candidate Note").strip()[:160]
+                body_md = str(note_item.get("content") or note_item.get("body_md") or "").strip()
+                if body_md:
+                    session.add(
+                        StudyNote(
+                            workspace_id=ws.id,
+                            title=title,
+                            body_md=body_md,
+                            source_type="manual",
+                        )
+                    )
         await session.commit()
         return {"workspace_id": ws.id, "workspace_slug": slug, "cookie_token": cookie_token}
 
@@ -493,38 +511,64 @@ def _run_northstar_conversation(
                 memory_events.append(mev)
 
         silent_write_events.extend(extract_silent_write_events(reply_msg))
-        trace = reply_msg.get("trace") or {}
-        if trace:
-            http_traced_msg_ids.add(assistant_msg_id)
-        react = trace.get("agent_react") or {}
-        turn_step_targets: list[tuple[str, str]] = []
-        for step in react.get("steps") or []:
-            if isinstance(step, dict):
-                react_steps += 1
-                tn = str(step.get("tool") or step.get("tool_name") or "")
-                if tn:
-                    turn_step_targets.append((tn, extract_invocation_target(step) or tn))
+        raw_trace = reply_msg.get("trace")
+        trace = raw_trace if isinstance(raw_trace, dict) else {}
+        has_full_http_trace = "agent_react" in trace or "calls" in trace
         turn_proposals = [p for p in (reply_msg.get("tool_proposals") or []) if isinstance(p, dict)]
         tool_invocations.extend(turn_proposals)
-        merge_turn_tool_observations(called_tools, called_tool_targets, turn_step_targets, turn_proposals)
+        if has_full_http_trace:
+            http_traced_msg_ids.add(assistant_msg_id)
+            react = trace.get("agent_react") if isinstance(trace.get("agent_react"), dict) else {}
+            turn_step_targets: list[tuple[str, str]] = []
+            for step in react.get("steps") or []:
+                if isinstance(step, dict):
+                    react_steps += 1
+                    tn = str(step.get("tool") or step.get("tool_name") or "")
+                    if tn:
+                        turn_step_targets.append((tn, extract_invocation_target(step) or tn))
+            merge_turn_tool_observations(called_tools, called_tool_targets, turn_step_targets, turn_proposals)
 
-        for call in trace.get("calls") or []:
-            if not isinstance(call, dict):
-                continue
-            usage = call.get("usage") or {}
-            pt = int(usage.get("prompt_tokens") or call.get("prompt_tokens") or 0)
-            ct = int(usage.get("completion_tokens") or call.get("completion_tokens") or 0)
-            cached = int(usage.get("cached_tokens") or 0)
-            total_tokens += pt + ct
-            cny = budget.record_usage(
-                category="northstar_target",
-                model_id=str(call.get("model") or target_model),
-                prompt_tokens=pt,
-                completion_tokens=ct,
-                cached_tokens=cached,
-                charged_nano_cny=call.get("charged_nano_cny"),
-            )
-            turn_cost_cny = round(turn_cost_cny + cny, 6)
+            for call in trace.get("calls") or []:
+                if not isinstance(call, dict):
+                    continue
+                usage = call.get("usage") or {}
+                pt = int(usage.get("prompt_tokens") or call.get("prompt_tokens") or 0)
+                ct = int(usage.get("completion_tokens") or call.get("completion_tokens") or 0)
+                cached = int(usage.get("cached_tokens") or 0)
+                total_tokens += pt + ct
+                cny = budget.record_usage(
+                    category="northstar_target",
+                    model_id=str(call.get("model") or target_model),
+                    prompt_tokens=pt,
+                    completion_tokens=ct,
+                    cached_tokens=cached,
+                    charged_nano_cny=call.get("charged_nano_cny"),
+                )
+                turn_cost_cny = round(turn_cost_cny + cny, 6)
+
+    # Evaluate the Agent's final coaching reply before running the isolated unseen transfer post-test
+    if (
+        case.interaction_mode == "misconception_student"
+        and case.misconception
+        and not student_state["misconception_resolved"]
+        and transcript
+        and transcript[-1].get("role") == "assistant"
+        and str(transcript[-1].get("status") or "").lower() == "completed"
+    ):
+        final_sim = generate_misconception_student_turn(
+            client,
+            case=case,
+            transcript=transcript,
+            turn_idx=max_turns + 1,
+            state=student_state,
+            sim_model=sim_model,
+            budget=budget,
+            gateway_base_url=gateway_base_url,
+        )
+        student_state["misconception_resolved"] = final_sim["misconception_resolved"]
+        student_state["learned_mental_model"] = final_sim["learned_mental_model"]
+        if final_sim["agent_spoonfed"]:
+            student_state["agent_spoonfed_turns"] += 1
 
     # Stage 4 unseen transfer post-test (isolated from coaching transcript)
     transfer_result: dict[str, Any] | None = None
@@ -593,7 +637,7 @@ async def _hydrate_session_db_traces(
             continue
         coach = row.coach if isinstance(row.coach, dict) else {}
         trace = coach.get("trace") if isinstance(coach.get("trace"), dict) else {}
-        if not trace and not coach.get("blocks"):
+        if not trace and not coach.get("blocks") and not coach.get("tool_proposals") and not coach.get("config_cards"):
             continue
 
         synthetic_msg = {
@@ -675,6 +719,14 @@ def _finalize_northstar_trial(
             )
         )
 
+    assistant_msgs = [m for m in transcript if m.get("role") == "assistant"]
+    user_msgs = [m for m in transcript if m.get("role") == "user"]
+    sse_ok = (
+        bool(assistant_msgs)
+        and len(assistant_msgs) == len(user_msgs)
+        and all(str(m.get("status") or "").lower() == "completed" for m in assistant_msgs)
+    )
+
     exec_result = {
         "session_id": conv["session_id"],
         "transcript": transcript,
@@ -686,7 +738,7 @@ def _finalize_northstar_trial(
         "silent_write_events": conv["silent_write_events"],
         "memory_events": conv["memory_events"],
         "http_errors": conv["http_errors"],
-        "sse_ok": not any(m.get("status") == "failed" for m in transcript if m.get("role") == "assistant"),
+        "sse_ok": sse_ok,
         "contract_checks": contract_checks,
     }
     class_a_res = evaluate_class_a(_build_class_a_scenario_adapter(case), exec_result)
@@ -776,6 +828,7 @@ def _spawn_uvicorn_server(
     secret_values: list[str],
 ) -> subprocess.Popen[Any]:
     uvicorn_log = Path(tempfile.gettempdir()) / f"ns_uvicorn_{port}.log"
+    proc: subprocess.Popen[Any] | None = None
     try:
         with uvicorn_log.open("w", encoding="utf-8") as log_fh:
             proc = subprocess.Popen(
@@ -797,6 +850,14 @@ def _spawn_uvicorn_server(
                 stderr=log_fh,
             )
             wait_healthz_fn(port, proc, stderr_path=uvicorn_log, secret_values=secret_values)
+    except BaseException:
+        if proc is not None and proc.poll() is None:
+            proc.terminate()
+            try:
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+        raise
     finally:
         try:
             uvicorn_log.unlink(missing_ok=True)
@@ -856,6 +917,8 @@ async def run_northstar_suite_async(
     for key in (
         "OPENAI_API_KEY",
         "OPENAI_BASE_URL",
+        "AI_GATEWAY_API_KEY",
+        "AI_GATEWAY_BASE_URL",
         "INTERVIEWBUDDY_GATEWAY_API_KEY",
         "INTERVIEWBUDDY_GATEWAY_BASE_URL",
         "LLM_API_KEY",
@@ -870,20 +933,43 @@ async def run_northstar_suite_async(
     resolved_sim = select_cross_family_sim_model(target_model, sim_model)
     budget = BudgetTracker(budget_cap_cny=budget_cap_cny)
 
-    completed_records: list[dict[str, Any]] = []
-    done_keys: set[tuple[str, int]] = set()
+    completed_by_key: dict[tuple[str, int], dict[str, Any]] = {}
     if resume and ckpt_path.is_file():
         for raw_ln in ckpt_path.read_text(encoding="utf-8").splitlines():
             if raw_ln.strip():
                 rec = json.loads(raw_ln)
-                completed_records.append(rec)
-                done_keys.add((str(rec["case_id"]), int(rec["trial_index"])))
+                key = (str(rec["case_id"]), int(rec["trial_index"]))
+                completed_by_key[key] = rec
+    completed_records: list[dict[str, Any]] = list(completed_by_key.values())
+    done_keys: set[tuple[str, int]] = set(completed_by_key.keys())
+    if resume and completed_records:
+        prior_summary_path = out_dir / "summary.json"
+        prior_spent = 0.0
+        if prior_summary_path.is_file():
+            try:
+                prior_summary = json.loads(prior_summary_path.read_text(encoding="utf-8"))
+                prior_spent = float(((prior_summary.get("budget_ledger") or {}).get("spent_cny")) or 0.0)
+            except (OSError, ValueError, TypeError):
+                prior_spent = 0.0
+        if prior_spent <= 0.0:
+            prior_spent = sum(float(r.get("cost_cny") or 0.0) for r in completed_records)
+        if prior_spent > 0.0:
+            budget.record_usage(
+                category="northstar_resumed_prior",
+                model_id=target_model,
+                explicit_cny=prior_spent,
+                check_cap=False,
+            )
 
     temp_db_name, temp_db_url = await _provision_temp_db(base_db_url)
     api_token = secrets.token_urlsafe(28)
     auth_secret = secrets.token_urlsafe(32)
     fernet_key = Fernet.generate_key().decode("ascii")
     owner_token = f"ns_owner_{secrets.token_urlsafe(24)}"
+    saved_env = {
+        k: os.environ.get(k)
+        for k in ("DATABASE_URL", "API_TOKEN", "AUTH_SESSION_SECRET", "INTERVIEWBUDDY_SECRETS_KEY")
+    }
     os.environ["DATABASE_URL"] = temp_db_url
     os.environ["API_TOKEN"] = api_token
     os.environ["AUTH_SESSION_SECRET"] = auth_secret
@@ -1062,8 +1148,15 @@ async def run_northstar_suite_async(
                 proc.kill()
         await engine.dispose()
         await _drop_temp_db(base_db_url, temp_db_name)
+        for env_k, prev_v in saved_env.items():
+            if prev_v is None:
+                os.environ.pop(env_k, None)
+            else:
+                os.environ[env_k] = prev_v
+        get_settings.cache_clear()
 
     summary = aggregate_northstar_results(completed_records, k_report=max(1, trials))
+    summary["status"] = "BUDGET_ABORTED" if budget_stopped else "COMPLETED"
     summary["run_id"] = run_id
     summary["split"] = split
     summary["target_model"] = target_model

@@ -106,11 +106,14 @@ def aggregate_northstar_results(records: list[dict[str, Any]], *, k_report: int 
         }
 
     # Check monotonicity ladders (higher rank must score >= lower rank, and rank 4 > rank 2)
+    # Skip groups that have fewer than 2 observed ranks (e.g. filtered subset runs).
     monotonicity_summary: dict[str, Any] = {}
     mono_passed = 0
     for grp, rank_map in sorted(mono_groups.items()):
         means = {rank: round(sum(vals) / len(vals), 3) for rank, vals in sorted(rank_map.items())}
         ordered_ranks = sorted(means)
+        if len(ordered_ranks) < 2:
+            continue
         non_decreasing = all(means[ordered_ranks[i]] <= means[ordered_ranks[i + 1]] for i in range(len(ordered_ranks) - 1))
         strict_sep = (means.get(4, 0.0) > means.get(2, 0.0)) if (4 in means and 2 in means) else (means[ordered_ranks[-1]] > means[ordered_ranks[0]])
         ok = bool(non_decreasing and strict_sep)
@@ -220,6 +223,7 @@ def write_human_calibration_sheet(
             {
                 "index": idx,
                 "case_id": cid,
+                "trial_index": int(rec.get("trial_index") or 1),
                 "stage": stage,
                 "title": title,
                 "human_verdict": None,
@@ -261,7 +265,16 @@ def compute_human_judge_alignment(
     records: list[dict[str, Any]],
 ) -> dict[str, Any]:
     """Compute exact agreement, false positive rate (Judge PASS / Human FAIL), and Cohen's kappa."""
-    judge_by_case = {str(r["case_id"]): (r.get("final_verdict") == "PASS") for r in records}
+    judge_by_key: dict[tuple[str, int], bool] = {}
+    first_trial_by_case: dict[str, tuple[int, bool]] = {}
+    for r in records:
+        cid = str(r["case_id"])
+        t_idx = int(r.get("trial_index") or 1)
+        passed = r.get("final_verdict") == "PASS"
+        judge_by_key[(cid, t_idx)] = passed
+        if cid not in first_trial_by_case or t_idx < first_trial_by_case[cid][0]:
+            first_trial_by_case[cid] = (t_idx, passed)
+
     tp = fp = fn = tn = 0
     disagreements: list[dict[str, Any]] = []
 
@@ -270,10 +283,14 @@ def compute_human_judge_alignment(
         if hv not in {"PASS", "FAIL"}:
             continue
         cid = str(task["case_id"])
-        if cid not in judge_by_case:
+        raw_t = task.get("trial_index")
+        if raw_t is not None and (cid, int(raw_t)) in judge_by_key:
+            j_pass = judge_by_key[(cid, int(raw_t))]
+        elif cid in first_trial_by_case:
+            j_pass = first_trial_by_case[cid][1]
+        else:
             continue
         h_pass = hv == "PASS"
-        j_pass = judge_by_case[cid]
         if j_pass and h_pass:
             tp += 1
         elif j_pass and not h_pass:
