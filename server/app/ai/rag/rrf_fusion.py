@@ -165,6 +165,8 @@ def fuse_maxp_weighted_rrf(
         else:
             seen_cids: set[int] = set()
             doc_counts: dict[tuple[str, str], int] = {}
+            doc_has_bm25: set[tuple[str, str]] = set()
+            doc_has_dense: set[tuple[str, str]] = set()
             kind_counts: dict[str, int] = {}
 
             def _try_pin(cand: dict[str, Any], max_per_doc: int = 1, *, enforce_kind_cap: bool = True) -> bool:
@@ -179,6 +181,10 @@ def fuse_maxp_weighted_rrf(
                     return False
                 seen_cids.add(cid_val)
                 doc_counts[dk] = doc_counts.get(dk, 0) + 1
+                if cand.get("bm25_rank") is not None:
+                    doc_has_bm25.add(dk)
+                if cand.get("dense_rank") is not None:
+                    doc_has_dense.add(dk)
                 kind_counts[sk] = kind_counts.get(sk, 0) + 1
                 fused.append(cand)
                 return True
@@ -193,19 +199,40 @@ def fuse_maxp_weighted_rrf(
                     break
                 _try_pin(cand, max_per_doc=1)
 
-            # 2. Pin guaranteed distinct BM25 and Dense docs within contracted pool budget
+            # 2. Pin guaranteed distinct BM25 and Dense docs within contracted pool budget.
+            # If a multi-chunk doc was pinned in Step 1 via ONLY the opposite leg (e.g. a low-sim dense filler chunk
+            # outranking the doc's BM25 #1 child because dense_weight > bm25_weight), allow its complementary-leg
+            # top child into the doc's 2nd slot so the Cross-Encoder sees both legs.
             bm25_pinned = 0
             for it in bm25_list:
                 if len(fused) >= pool_limit or bm25_pinned >= bm25_pin_quota:
                     break
-                if _try_pin(merged[int(it["row"].id)], max_per_doc=1):
+                cand = merged[int(it["row"].id)]
+                dk = _row_dkey(cand["row"])
+                sk = str(cand["row"].source_kind)
+                allow_comp = (
+                    max_children_per_doc >= 2
+                    and dk in doc_counts
+                    and dk not in doc_has_bm25
+                    and sk not in {"library_question", "library_interview_set"}
+                )
+                if _try_pin(cand, max_per_doc=max_children_per_doc if allow_comp else 1):
                     bm25_pinned += 1
 
             dense_pinned = 0
             for it in dense_list:
                 if len(fused) >= pool_limit or dense_pinned >= dense_pin_quota:
                     break
-                if _try_pin(merged[int(it["row"].id)], max_per_doc=1):
+                cand = merged[int(it["row"].id)]
+                dk = _row_dkey(cand["row"])
+                sk = str(cand["row"].source_kind)
+                allow_comp = (
+                    max_children_per_doc >= 2
+                    and dk in doc_counts
+                    and dk not in doc_has_dense
+                    and sk not in {"library_question", "library_interview_set"}
+                )
+                if _try_pin(cand, max_per_doc=max_children_per_doc if allow_comp else 1):
                     dense_pinned += 1
 
             # 3. Fill remaining distinct documents by weighted RRF score (with soft per-kind cap)
@@ -221,7 +248,21 @@ def fuse_maxp_weighted_rrf(
                         break
                     _try_pin(cand, max_per_doc=1, enforce_kind_cap=False)
 
-            # 4. Fill any leftover slots with complementary 2nd child chunks
+            # 4. Fill leftover slots with complementary 2nd child chunks: prioritize missing-leg winners first
+            if max_children_per_doc >= 2 and len(fused) < pool_limit:
+                for cand in ordered_all:
+                    if len(fused) >= pool_limit:
+                        break
+                    sk = str(cand["row"].source_kind)
+                    if sk in {"library_question", "library_interview_set"}:
+                        continue
+                    dk = _row_dkey(cand["row"])
+                    is_missing_leg = (
+                        (dk not in doc_has_bm25 and cand.get("bm25_rank") is not None)
+                        or (dk not in doc_has_dense and cand.get("dense_rank") is not None)
+                    )
+                    if is_missing_leg:
+                        _try_pin(cand, max_per_doc=max_children_per_doc, enforce_kind_cap=False)
             for cand in ordered_all:
                 if len(fused) >= pool_limit:
                     break
@@ -234,7 +275,18 @@ def fuse_maxp_weighted_rrf(
     else:
         max_docs_ablation = max(top_k_docs * 2, 24)
         doc_counts_ab: dict[tuple[str, str], int] = {}
+        doc_has_bm25_ab: set[tuple[str, str]] = set()
+        doc_has_dense_ab: set[tuple[str, str]] = set()
         seen_cids_ab: set[int] = set()
+        best_bm25_by_doc: dict[tuple[str, str], dict[str, Any]] = {}
+        for it in bm25_list:
+            dk = _row_dkey(it["row"])
+            best_bm25_by_doc.setdefault(dk, merged[int(it["row"].id)])
+        best_dense_by_doc: dict[tuple[str, str], dict[str, Any]] = {}
+        for it in dense_list:
+            dk = _row_dkey(it["row"])
+            best_dense_by_doc.setdefault(dk, merged[int(it["row"].id)])
+
         for cand in ordered_all:
             cid_val = int(cand["row"].id)
             if cid_val in seen_cids_ab:
@@ -242,11 +294,24 @@ def fuse_maxp_weighted_rrf(
             dk = _row_dkey(cand["row"])
             if dk not in doc_counts_ab and len(doc_counts_ab) >= max_docs_ablation:
                 continue
-            if doc_counts_ab.get(dk, 0) >= max_children_per_doc:
+            cur_cnt = doc_counts_ab.get(dk, 0)
+            if cur_cnt >= max_children_per_doc:
                 continue
-            seen_cids_ab.add(cid_val)
-            doc_counts_ab[dk] = doc_counts_ab.get(dk, 0) + 1
-            fused.append(cand)
+            # Reserve the final child slot of a multi-chunk doc for its missing-leg top hit in hybrid_rrf mode
+            chosen = cand
+            if active_mode == "hybrid_rrf" and max_children_per_doc >= 2 and cur_cnt == max_children_per_doc - 1:
+                if dk not in doc_has_bm25_ab and dk in best_bm25_by_doc and int(best_bm25_by_doc[dk]["row"].id) not in seen_cids_ab:
+                    chosen = best_bm25_by_doc[dk]
+                elif dk not in doc_has_dense_ab and dk in best_dense_by_doc and int(best_dense_by_doc[dk]["row"].id) not in seen_cids_ab:
+                    chosen = best_dense_by_doc[dk]
+            chosen_cid = int(chosen["row"].id)
+            seen_cids_ab.add(chosen_cid)
+            doc_counts_ab[dk] = cur_cnt + 1
+            if chosen.get("bm25_rank") is not None:
+                doc_has_bm25_ab.add(dk)
+            if chosen.get("dense_rank") is not None:
+                doc_has_dense_ab.add(dk)
+            fused.append(chosen)
         if active_mode == "hybrid_rrf":
             fused.sort(key=lambda x: (x["rrf_score"], x["bm25_score"], x["dense_sim"]), reverse=True)
 

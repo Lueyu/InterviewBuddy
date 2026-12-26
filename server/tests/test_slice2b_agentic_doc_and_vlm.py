@@ -11,7 +11,7 @@ import httpx
 import pytest
 from model_transport_fixtures import install_model_transport
 from PIL import Image
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
 from app.ai.harness.tools.generic.resource_tools import (
     GetResourceArgs,
@@ -226,25 +226,30 @@ async def test_knowledge_doc_resource_supports_outline_section_read_grep_and_ten
     db_session.add_all([failed_doc, public_doc, isolated_ws])
     await db_session.commit()
 
-    non_ready = await get_resource_tool(db_session, ctx, GetResourceArgs(kind="knowledge_doc", id=failed_doc.id))
-    assert non_ready["ok"] is False and non_ready["error_code"] == "RESOURCE_NOT_FOUND"
+    try:
+        non_ready = await get_resource_tool(db_session, ctx, GetResourceArgs(kind="knowledge_doc", id=failed_doc.id))
+        assert non_ready["ok"] is False and non_ready["error_code"] == "RESOURCE_NOT_FOUND"
 
-    huge_idx = await get_resource_tool(db_session, ctx, GetResourceArgs(kind="knowledge_doc", id=f"{doc.id}#p9999999999"))
-    assert huge_idx["ok"] is True and huge_idx["item"]["section_not_found"] == "p9999999999"
+        huge_idx = await get_resource_tool(db_session, ctx, GetResourceArgs(kind="knowledge_doc", id=f"{doc.id}#p9999999999"))
+        assert huge_idx["ok"] is True and huge_idx["item"]["section_not_found"] == "p9999999999"
 
-    bad_filter = await query_resources_tool(
-        db_session, ctx, QueryResourcesArgs(kind="knowledge_doc", filters={"grep": "iterative_scan", "document_id": "bad"}, limit=10)
-    )
-    assert bad_filter["ok"] is True and bad_filter["items"] == []
+        bad_filter = await query_resources_tool(
+            db_session, ctx, QueryResourcesArgs(kind="knowledge_doc", filters={"grep": "iterative_scan", "document_id": "bad"}, limit=10)
+        )
+        assert bad_filter["ok"] is True and bad_filter["items"] == []
 
-    # Isolated `u-*` workspace MUST NEVER see `workspace_id IS NULL` rows even with include_public=True
-    iso_ctx = AgentToolContext(workspace_id=isolated_ws.id, pack_id="ai-engineering")
-    iso_list = await query_resources_tool(
-        db_session, iso_ctx, QueryResourcesArgs(kind="knowledge_doc", filters={"include_public": True}, limit=10)
-    )
-    assert iso_list["ok"] is True and public_doc.id not in [it["id"] for it in iso_list["items"]]
-    iso_get = await get_resource_tool(db_session, iso_ctx, GetResourceArgs(kind="knowledge_doc", id=public_doc.id))
-    assert iso_get["ok"] is False and iso_get["error_code"] == "RESOURCE_NOT_FOUND"
+        # Isolated `u-*` workspace MUST NEVER see `workspace_id IS NULL` rows even with include_public=True
+        iso_ctx = AgentToolContext(workspace_id=isolated_ws.id, pack_id="ai-engineering")
+        iso_list = await query_resources_tool(
+            db_session, iso_ctx, QueryResourcesArgs(kind="knowledge_doc", filters={"include_public": True}, limit=10)
+        )
+        assert iso_list["ok"] is True and public_doc.id not in [it["id"] for it in iso_list["items"]]
+        iso_get = await get_resource_tool(db_session, iso_ctx, GetResourceArgs(kind="knowledge_doc", id=public_doc.id))
+        assert iso_get["ok"] is False and iso_get["error_code"] == "RESOURCE_NOT_FOUND"
+    finally:
+        await db_session.execute(delete(KnowledgeDocument).where(KnowledgeDocument.id.in_([public_doc.id, secret_doc.id])))
+        await db_session.execute(delete(Workspace).where(Workspace.id.in_([other_ws.id, isolated_ws.id])))
+        await db_session.commit()
 
 
 @pytest.mark.asyncio
@@ -405,4 +410,37 @@ def test_turn_runner_honors_configured_180s_stream_idle_timeout() -> None:
     fuse = TurnFuse(wall_deadline=1000.0 + 300.0, stream_idle_timeout=180.0)
     assert fuse.effective_stream_idle_timeout(now=1000.0) == pytest.approx(180.0)
     assert fuse.effective_stream_idle_timeout(now=1250.0) == pytest.approx(50.0)
+
+
+def test_rrf_fusion_preserves_complementary_bm25_tail_when_dense_returns_filler_chunks() -> None:
+    """Long-doc dense filler chunks must never evict the doc's BM25 #1 deep-tail chunk from the rerank pool."""
+    from types import SimpleNamespace
+
+    from app.ai.rag.rrf_fusion import fuse_maxp_weighted_rrf
+
+    tail_row = SimpleNamespace(id=999, source_kind="library_note", source_id="10", chunk_index=103)
+    filler_rows = [
+        SimpleNamespace(id=100 + i, source_kind="library_note", source_id="10", chunk_index=i)
+        for i in range(10)
+    ]
+    q_row = SimpleNamespace(id=500, source_kind="library_question", source_id="20", chunk_index=0)
+
+    bm25_list = [{"row": tail_row, "bm25_score": 18.5}, {"row": q_row, "bm25_score": 8.2}]
+    dense_list = [{"row": q_row, "dense_sim": 0.232}] + [{"row": r, "dense_sim": 0.0076} for r in filler_rows]
+
+    for mode in ("hybrid_rrf_rerank", "hybrid_rrf"):
+        fused = fuse_maxp_weighted_rrf(
+            bm25_list=bm25_list,
+            dense_list=dense_list,
+            active_mode=mode,
+            rrf_k=20,
+            bm25_weight=0.35,
+            dense_weight=0.65,
+            rerank_pool_limit=16,
+            max_children_per_doc=2,
+            top_k_docs=24,
+            max_per_source_kind=8,
+        )
+        fused_ids = [int(e["row"].id) for e in fused]
+        assert 999 in fused_ids, f"BM25 #1 deep-tail chunk must enter fused pool in mode={mode}"
 
