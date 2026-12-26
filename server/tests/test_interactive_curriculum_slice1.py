@@ -435,8 +435,8 @@ async def test_curriculum_import_endpoint_returns_422_and_dedupes_cards(
         assert update_resp.json()["items"][0]["cards_updated"] == 1
 
         note_id = update_resp.json()["items"][0]["note_id"]
-        db_session.expire_all()
-        persisted_note = await db_session.get(StudyNote, note_id)
+        async with factory() as verify_db:
+            persisted_note = await verify_db.get(StudyNote, note_id)
         assert persisted_note is not None
         assert persisted_note.topic_id is not None and len(persisted_note.topic_id) <= 80
         assert "\x00" not in persisted_note.title and "😀" in persisted_note.title
