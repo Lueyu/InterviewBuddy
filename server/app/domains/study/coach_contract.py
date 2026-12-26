@@ -395,6 +395,7 @@ async def load_twin_turn_tail_context(
     question: str,
     *,
     preloaded_memory_ids: list[int] | None = None,
+    exclude_project_context: bool = False,
 ) -> dict[str, Any]:
     """Fetch per-turn tail links, mid-session deltas, and retired habit notices without duplicating memory recall."""
     from app.domains.study.chat.auto_recall_port import SqlAlchemyAutoRecallStore
@@ -405,6 +406,7 @@ async def load_twin_turn_tail_context(
         SqlAlchemyAutoRecallStore(session), row.workspace_id, question,
         session_created_at=row.created_at, limit_memories=5, max_tokens=550,
         language=lang, preloaded_memory_ids=preloaded_memory_ids,
+        exclude_project_context=exclude_project_context,
     )
     retired = await peek_retired_habit_notices(session, row.workspace_id)
     return {

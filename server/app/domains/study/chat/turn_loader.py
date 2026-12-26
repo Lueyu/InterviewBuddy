@@ -171,17 +171,15 @@ async def _load_turn(session, message_id, attempt, coach, trace):
         elif nl_res.ambiguous_names:
             nl_ambiguous_projects = list(nl_res.ambiguous_names)
             trace["nl_ambiguous_projects"] = nl_ambiguous_projects
-    from app.domains.study.chat.nl_context_resolver import extract_inline_urls
+    from app.domains.study.chat.nl_context_resolver import NEW_PROJECT_IMPORT_VERB_RE, extract_inline_urls
 
+    explicit_new_import_verb = bool(
+        "profile" in active_skill_ids or NEW_PROJECT_IMPORT_VERB_RE.search(question)
+    )
     explicit_import_intent = bool(
-        "profile" in active_skill_ids
+        explicit_new_import_verb
         or "repo" in active_skill_ids
-        or re.search(
-            r"(?:导入|添加|录入|同步|扫描).{0,10}(?:我的)?(?:新)?(?:项目|仓库|简历|经历)|"
-            r"(?:项目|仓库|简历).{0,8}(?:导入|录入|入库)|\bimport[_\s]+project\b",
-            question,
-            re.I,
-        )
+        or re.search(r"(?:同步|扫描).{0,10}(?:我的)?(?:新)?(?:项目|仓库|简历|经历)", question, re.I)
     )
     inline_urls_found = extract_inline_urls(question)
     new_external_url_for_import = False
@@ -210,7 +208,12 @@ async def _load_turn(session, message_id, attempt, coach, trace):
             )
         )
     )
-    if is_project_import_turn and new_external_url_for_import and nl_bound_project_id is None:
+    isolate_new_project_import = bool(
+        is_project_import_turn
+        and nl_bound_project_id is None
+        and (new_external_url_for_import or explicit_new_import_verb)
+    )
+    if isolate_new_project_import:
         resolved_project_id = None
 
     has_bound_project = resolved_project_id is not None
@@ -392,7 +395,9 @@ async def _load_turn(session, message_id, attempt, coach, trace):
             "history": history, "question": question, "action": action, "prior": prior,
             "project_id": resolved_project_id, "has_bound_project": has_bound_project,
             "has_unarchived_projects": has_unarchived_projects, "project_relevant": project_relevant,
-            "is_project_import_turn": is_project_import_turn, "inline_urls": inline_urls_found,
+            "is_project_import_turn": is_project_import_turn,
+            "isolate_new_project_import": isolate_new_project_import,
+            "inline_urls": inline_urls_found,
             "nl_bound_project_id": nl_bound_project_id, "nl_bound_project_name": nl_bound_project_name,
             "nl_ambiguous_projects": nl_ambiguous_projects, "skip_repo_urls": skip_repo_urls,
             "active_skills": active_skill_ids, "grill_state": grill_state, "exam_review": exam_review,

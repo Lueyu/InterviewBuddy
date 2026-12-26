@@ -438,6 +438,8 @@ async def query_workspace_memories_pgvector(
 
         if row_pid_int is not None and row_pid_int in archived_project_ids:
             continue
+        if include_project_memories is False and (row.mtype in PROJECT_TYPES or row.mtype == "ProjectDecision"):
+            continue
 
         if row.mtype in PROJECT_TYPES:
             if project_id is not None:

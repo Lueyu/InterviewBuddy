@@ -157,7 +157,7 @@ def redact_sensitive_payload(
                 out["__truncated_keys__"] = True
                 break
             ks = str(k)
-            if ks.strip().lower() in _NUMERIC_ID_SAFE_KEYS and isinstance(v, int) and not isinstance(v, bool):
+            if ks.strip().lower() in _NUMERIC_ID_SAFE_KEYS and (v is None or (isinstance(v, int) and not isinstance(v, bool))):
                 out[ks] = v
             elif _is_sensitive_key(ks):
                 out[ks] = "[REDACTED]"

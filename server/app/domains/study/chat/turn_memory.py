@@ -229,7 +229,8 @@ async def _fetch_turn_memory(session, turn, *, use_parallel: bool) -> dict:
 
     row = turn["row"]
     question = turn["question"]
-    project_id = turn["project_id"]
+    isolate_import = bool(turn.get("isolate_new_project_import"))
+    project_id = None if isolate_import else turn["project_id"]
     skill_ids = row.context.get("skill_ids", [])
 
     async with _readonly_gather_session(session, force_independent=use_parallel) as sub:
@@ -257,7 +258,10 @@ async def _fetch_turn_memory(session, turn, *, use_parallel: bool) -> dict:
             query=question,
             project_id=project_id,
             skill_ids=skill_ids,
-            include_project_memories=bool(turn.get("project_relevant") or turn.get("has_bound_project")),
+            include_project_memories=bool(
+                not isolate_import
+                and (turn.get("project_relevant") or turn.get("has_bound_project"))
+            ),
             ambiguous_project_names=turn.get("nl_ambiguous_projects") or (),
             enable_multihop_decompose=True,
             is_owner=turn.get("is_owner_ws"),

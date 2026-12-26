@@ -1,17 +1,36 @@
 """Idempotent curriculum lesson & SRS seed importer preserving personal notes and SRS progress."""
 from __future__ import annotations
 
+import hashlib
+import re
 from datetime import datetime, timezone
 from typing import Any, Literal
 
 from fastapi import HTTPException
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domains.study.curriculum.sections import extract_sections
 from app.models import Workspace
 from app.models.study_notes import StudyCard, StudyNote, StudyNoteVersion
+
+_TOPIC_ID_MAX_LEN = 80
+_PG_UNSAFE_TEXT_RE = re.compile(r"[\x00\ud800-\udfff]")
+
+
+def _sanitize_pg_text(value: Any) -> Any:
+    if isinstance(value, str):
+        return _PG_UNSAFE_TEXT_RE.sub("", value)
+    return value
+
+
+def _resolve_topic_id(topic_id: str | None, external_key: str) -> str:
+    raw = _sanitize_pg_text(topic_id or external_key).strip()
+    if len(raw) <= _TOPIC_ID_MAX_LEN:
+        return raw
+    digest = hashlib.sha256(raw.encode("utf-8", errors="ignore")).hexdigest()[:8]
+    return f"{raw[: _TOPIC_ID_MAX_LEN - 9]}_{digest}"
 
 
 def _utcnow() -> datetime:
@@ -28,6 +47,18 @@ class CurriculumCardIn(BaseModel):
     card_kind: Literal["concept", "tradeoff", "code_mechanism", "failure_mode", "metric"] = "concept"
     requires_dimensions: list[str] = Field(default_factory=list, max_length=8)
 
+    @field_validator("external_card_key", "question", "answer", "knowledge_point", mode="before")
+    @classmethod
+    def _clean_text_fields(cls, v: Any) -> Any:
+        return _sanitize_pg_text(v)
+
+    @field_validator("requires_dimensions", mode="before")
+    @classmethod
+    def _clean_dimensions(cls, v: Any) -> Any:
+        if isinstance(v, (list, tuple)):
+            return [_sanitize_pg_text(item) for item in v]
+        return v
+
 
 class CurriculumLessonIn(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
@@ -41,6 +72,11 @@ class CurriculumLessonIn(BaseModel):
     body_markdown: str = Field(min_length=1, max_length=120_000)
     cards: list[CurriculumCardIn] = Field(default_factory=list, max_length=40)
 
+    @field_validator("external_key", "title", "domain_id", "topic_id", "source_repo", "body_markdown", mode="before")
+    @classmethod
+    def _clean_text_fields(cls, v: Any) -> Any:
+        return _sanitize_pg_text(v)
+
 
 class CurriculumImportBatchIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -53,6 +89,11 @@ class PersonalNotesPatchIn(BaseModel):
 
     personal_notes_md: str = Field(default="", max_length=80_000)
     expected_updated_at: datetime | None = None
+
+    @field_validator("personal_notes_md", mode="before")
+    @classmethod
+    def _clean_personal_notes(cls, v: Any) -> Any:
+        return _sanitize_pg_text(v)
 
 
 def _ensure_writable_workspace(ws: Workspace) -> None:
@@ -91,7 +132,7 @@ async def import_curriculum_items(
                 kind="curriculum",
                 external_key=item.external_key,
                 domain_id=item.domain_id,
-                topic_id=item.topic_id or item.external_key,
+                topic_id=_resolve_topic_id(item.topic_id, item.external_key),
                 order_no=item.order_no,
                 source_repo=item.source_repo,
                 mastery_status="UNSTARTED",
@@ -122,7 +163,7 @@ async def import_curriculum_items(
             note = existing
             note.kind = "curriculum"
             note.domain_id = item.domain_id
-            note.topic_id = item.topic_id or item.external_key
+            note.topic_id = _resolve_topic_id(item.topic_id, item.external_key)
             note.order_no = item.order_no
             note.source_repo = item.source_repo
             active_ver = (

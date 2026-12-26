@@ -489,7 +489,7 @@ def compose_context_request(
         turn_directives["nl_project_attribution"] = f"Project '{nl_pname}' (project_id={nl_pid}) was matched from context. Ground claims in retrieved evidence."
     ambiguous_names = turn.get("nl_ambiguous_projects") or []
     dossier_summary = turn.get("project_dossier_summary") or context.get("project_dossier_summary")
-    if dossier_summary and not ambiguous_names:
+    if dossier_summary and not ambiguous_names and not turn.get("isolate_new_project_import"):
         request_data["project_dossier_summary"] = dossier_summary
         if project_id is None and turn.get("project_relevant"):
             turn_directives["project_context_cue"] = (
@@ -500,10 +500,15 @@ def compose_context_request(
         joined = ", ".join(str(n) for n in ambiguous_names[:5])
         turn_directives["project_disambiguation_gate"] = f"Multiple workspace projects ({joined}) were mentioned, so no single repo was auto-bound. Answer neutrally or confirm target."
     if turn.get("is_project_import_turn"):
+        iso_note = (
+            " Ignore unrelated existing projects in `<profile_card>` or earlier turns unless the user explicitly asks to compare."
+            if turn.get("isolate_new_project_import")
+            else ""
+        )
         turn_directives["project_import_mode"] = (
             "The user wants to import a project or provided a repo/profile URL or pasted experience text. "
             "Invoke `propose_resource_change(kind='project', op='import_url', params=...)` or `propose_resource_change(kind='project', op='import_text', params=...)` when source content is present, "
-            "or guide them to share a URL, pasted text, or upload in `/library/projects`."
+            "or guide them to share a URL, pasted text, or upload in `/library/projects`." + iso_note
         )
     if turn_directives:
         request_data["turn_directives"] = turn_directives

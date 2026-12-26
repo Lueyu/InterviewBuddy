@@ -168,10 +168,22 @@ async def import_url_op(session: AsyncSession, ctx: Any, params: Any, *, commit:
         repo=str(dossier.get("repo") or ""),
         kind=provider,
         name_override=args.name,
-        commit=commit,
+        commit=False,
         created_ids=created_ids,
     )
     await session.flush()
+    sess_id = getattr(ctx, "session_id", None)
+    if sess_id is not None:
+        study_sess = await session.get(StudySession, int(sess_id))
+        if study_sess is not None and study_sess.workspace_id == ws.id:
+            study_sess.context = {
+                **(study_sess.context or {}),
+                "project_id": project.id,
+                "last_imported_project_id": project.id,
+            }
+            await session.flush()
+    if commit:
+        await session.commit()
     return {
         "ok": True,
         "project_id": project.id,
@@ -211,6 +223,16 @@ async def import_text_op(session: AsyncSession, ctx: Any, params: Any) -> dict[s
         )
         views.append(_serialize_project(proj))
     await session.flush()
+    sess_id = getattr(ctx, "session_id", None)
+    if sess_id is not None and views:
+        study_sess = await session.get(StudySession, int(sess_id))
+        if study_sess is not None and study_sess.workspace_id == ws.id:
+            study_sess.context = {
+                **(study_sess.context or {}),
+                "project_id": views[0]["id"],
+                "last_imported_project_id": views[0]["id"],
+            }
+            await session.flush()
     return {
         "ok": True,
         "project_id": views[0]["id"],

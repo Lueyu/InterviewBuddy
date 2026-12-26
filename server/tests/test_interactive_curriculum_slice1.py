@@ -398,3 +398,77 @@ async def test_curriculum_import_endpoint_returns_422_and_dedupes_cards(
 
         bad_batch = await client.post("/study/curriculum/import", json={"items": []})
         assert bad_batch.status_code == 422, bad_batch.text
+
+        # Real PostgreSQL/asyncpg DBAPIError regression (fp=94275e3fe9c1d28d):
+        # 1) CJK >80 external_key + NUL bytes in all text & JSONB fields + valid emoji must persist cleanly (create + update)
+        long_cjk_key = "课程体系_深度学习与检索增强架构专题_" + ("测" * 70)
+        assert 80 < len(long_cjk_key) <= 120
+        http_payload = {
+            "external_key": f"{long_cjk_key}\u0000",
+            "title": "第 1 讲\u0000：混合检索精讲 😀",
+            "domain_id": "d4_rag\u0000",
+            "topic_id": "\u0000   ",
+            "source_repo": "InterviewBuddy\u0000",
+            "body_markdown": "## 1. 核心原理 {#s1}\n\n带零字节\u0000和表情😀的真实落库内容。",
+            "cards": [
+                {
+                    "external_card_key": "pg_nul_card_1\u0000",
+                    "question": "为什么 PG 拒绝 NUL\u0000？",
+                    "answer": "TEXT 与 JSONB 均不允许 \\u0000\u0000，但保留 😀。",
+                    "knowledge_point": "PG UTF-8\u0000",
+                    "card_kind": "failure_mode",
+                    "requires_dimensions": ["mechanism\u0000", "tradeoffs_or_cost"],
+                }
+            ],
+        }
+        create_resp = await client.post("/study/curriculum/import", json=http_payload)
+        assert create_resp.status_code == 200, create_resp.text
+        assert create_resp.json()["imported"] == 1
+        assert create_resp.json()["items"][0]["cards_created"] == 1
+
+        # Second POST updates both existing StudyNote and existing StudyCard cleanly in PostgreSQL
+        http_payload["title"] = "第 1 讲更新\u0000 😀"
+        http_payload["cards"][0]["answer"] = "更新后的答案\u0000 😀"
+        update_resp = await client.post("/study/curriculum/import", json=http_payload)
+        assert update_resp.status_code == 200, update_resp.text
+        assert update_resp.json()["updated"] == 1
+        assert update_resp.json()["items"][0]["cards_updated"] == 1
+
+        note_id = update_resp.json()["items"][0]["note_id"]
+        async with factory() as verify_db:
+            persisted_note = await verify_db.get(StudyNote, note_id)
+        assert persisted_note is not None
+        assert persisted_note.topic_id is not None and len(persisted_note.topic_id) <= 80
+        assert "\x00" not in persisted_note.title and "😀" in persisted_note.title
+
+        # Explicit topic_id > 80 and NUL-only required fields must return HTTP 422 (never 500)
+        bad_topic = await client.post(
+            "/study/curriculum/import",
+            json={"external_key": "ok-key", "topic_id": "t" * 81, "title": "标题", "body_markdown": "内容"},
+        )
+        assert bad_topic.status_code == 422, bad_topic.text
+
+        bad_nul_title = await client.post(
+            "/study/curriculum/import",
+            json={"external_key": "ok-key-2", "title": "\u0000  ", "body_markdown": "内容"},
+        )
+        assert bad_nul_title.status_code == 422, bad_nul_title.text
+
+    # Direct service-level lone UTF-16 surrogate must also persist cleanly in real PostgreSQL
+    surrogate_lesson = CurriculumLessonIn(
+        external_key="pg_surrogate_" + ("s" * 80),
+        title="孤立代理\ud800清洗",
+        body_markdown="## 1. 边界 {#s_sur}\n\n孤立代理\udfff会被剥离，正常😀保留。",
+        cards=[
+            CurriculumCardIn(
+                external_card_key="pg_sur_card_1",
+                question="代理对\ud800？",
+                answer="清洗后\udfff可落库😀。",
+                knowledge_point="UTF-8\ud800",
+                requires_dimensions=("mechanism\ud800",),
+            )
+        ],
+    )
+    sur_res = await import_curriculum_items(db_session, test_workspace, [surrogate_lesson])
+    assert sur_res["imported"] == 1
+    assert sur_res["items"][0]["cards_created"] == 1

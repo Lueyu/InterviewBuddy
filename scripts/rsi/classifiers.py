@@ -42,6 +42,7 @@ _TOOL_EXPECTED_GUARD_CODES = frozenset({
     "MISSING_CONFIRM_PHRASE", "BYOK_KEY_REQUIRED", "POLICY_DENY", "UNAUTHORIZED_NAVIGATE_TARGET",
     "NO_CODE_SOURCE", "WEB_SEARCH_RATE_LIMITED", "WEB_SEARCH_DAILY_QUOTA_EXCEEDED",
     "WEB_SEARCH_QUOTA_OR_AUTH_FAILED", "TURN_CANCELLED", "BUDGET_EXHAUSTED", "DAILY_BUDGET_EXHAUSTED",
+    "SOURCE_ANALYSIS_LOCAL_ONLY",
 })
 
 _TOOL_CONTRACT_FRICTION_CODES = frozenset({
@@ -57,7 +58,7 @@ _TOOL_CONTRACT_FRICTION_CODES = frozenset({
 _TOOL_RUNTIME_BUG_CODES = frozenset({
     "TOOL_EXECUTION_FAILED", "TOOL_TIMEOUT", "WALL_TIME_EXHAUSTED", "CODE_BRIDGE_INVALID_RESPONSE",
     "CODE_BRIDGE_ERROR", "EDGE_RPC_ERROR", "DEVICE_MAILBOX_UNAVAILABLE", "DEVICE_TASK_ENQUEUE_FAILED",
-    "WEB_SEARCH_PROVIDER_FAILED",
+    "WEB_SEARCH_PROVIDER_FAILED", "EVIDENCE_FINALIZE_FAILED", "INVALID_DEEP_RESEARCH_JSON", "EDGE_RPC_TIMEOUT",
 })
 
 _TOOL_LOOP_BUDGET_CODES = frozenset({
@@ -463,7 +464,7 @@ def classify_ship_track(
     is_track_a = (
         source == "system_error"
         or verdict_class in {"REAL_BUG_CANDIDATE", "TOOL_RUNTIME_BUG", "TOOL_CONTRACT_FRICTION"}
-        or (source == "user_feedback" and suggested_track in {"product_bug_or_ux", "ux_and_agent"})
+        or (source == "user_feedback" and suggested_track == "product_bug_or_ux")
     )
     if is_track_a:
         return {

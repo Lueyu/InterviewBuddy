@@ -177,7 +177,9 @@ def redact_obj(obj: Any, *, _depth: int = 12) -> Any:
         cleaned: dict[str, Any] = {}
         for k, v in obj.items():
             ks = str(k)
-            if ks.strip().lower() in _NUMERIC_ID_SAFE_KEYS and isinstance(v, int) and not isinstance(v, bool):
+            if ks.strip().lower() in _NUMERIC_ID_SAFE_KEYS and (
+                v is None or (isinstance(v, int) and not isinstance(v, bool))
+            ):
                 cleaned[ks] = v
             elif _is_sensitive_key(ks):
                 cleaned[ks] = "[REDACTED]"

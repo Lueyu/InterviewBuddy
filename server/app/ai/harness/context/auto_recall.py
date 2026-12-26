@@ -173,6 +173,17 @@ def _collect_mid_session_updates(
     return updates
 
 
+_PROJECT_AUTO_RECALL_TYPES = frozenset({"ProjectUnderstanding", "ProjectIssue", "ProjectDecision"})
+_PROJECT_LINK_KINDS = frozenset({"project", "project_card"})
+
+
+def _is_project_memory_row(mem: dict[str, Any]) -> bool:
+    if str(mem.get("mtype") or "") in _PROJECT_AUTO_RECALL_TYPES:
+        return True
+    meta = mem.get("meta") if isinstance(mem.get("meta"), dict) else {}
+    return meta.get("project_id") is not None
+
+
 async def build_turn_auto_recall(
     store: AutoRecallStorePort,
     workspace_id: int,
@@ -183,6 +194,7 @@ async def build_turn_auto_recall(
     max_tokens: int = 600,
     language: str = "zh-CN",
     preloaded_memory_ids: Sequence[int] | None = None,
+    exclude_project_context: bool = False,
 ) -> AutoRecallResult:
     """Retrieve 3-5 relevant memories, 1-hop KnowledgeLinks, and mid-session deltas via `AutoRecallStorePort`.
 
@@ -204,6 +216,8 @@ async def build_turn_auto_recall(
             loader = getattr(store, "load_mid_session_memory_updates", None)
             if callable(loader):
                 recent_rows = await loader(workspace_id, since=since_utc, limit=32)
+                if exclude_project_context:
+                    recent_rows = [r for r in recent_rows if not _is_project_memory_row(r)]
                 mid_session_updates.extend(_collect_mid_session_updates(recent_rows, since_utc))
         seen_ids = set(selected_ids)
         for upd in mid_session_updates:
@@ -214,6 +228,8 @@ async def build_turn_auto_recall(
     else:
         tokens = _query_tokens(query)
         active_mems = await store.load_active_memories(workspace_id, query=query, limit=80)
+        if exclude_project_context:
+            active_mems = [m for m in active_mems if not _is_project_memory_row(m)]
 
         sem_values: list[float] = []
         for mem in active_mems:
@@ -282,6 +298,10 @@ async def build_turn_auto_recall(
         selected_ids = [int(m["id"]) for m in selected_mems if m.get("id") is not None]
 
     linked_items = await store.expand_one_hop_links(workspace_id, selected_ids, limit=4)
+    if exclude_project_context:
+        linked_items = [
+            it for it in linked_items if str(it.get("entity_kind") or "") not in _PROJECT_LINK_KINDS
+        ]
 
     if since_utc is not None:
         miss_rows = await store.load_recent_exam_misses(workspace_id, since=since_utc, limit=3)

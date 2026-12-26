@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Mapping, Sequence
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from scripts.rsi.classifiers import (
@@ -26,9 +26,31 @@ from scripts.rsi.signals import (
 )
 
 
+_PRIOR_RELEASE_GRACE_HOURS = 72
+_INFRA_DIAG_CATEGORIES = frozenset({"api_error", "client_error", "online_eval", "edge_daemon", "podcast", "voice_mock"})
+
+
 def _sort_dt_key(raw_ts: Any) -> float:
     dt = parse_iso_dt(raw_ts)
     return dt.timestamp() if dt is not None else 0.0
+
+
+def _is_recent_unfixed_prior(
+    cluster: Mapping[str, Any],
+    fp_state: Mapping[str, Any] | None,
+    *,
+    now_utc: datetime,
+) -> bool:
+    last_dt = parse_iso_dt(cluster.get("last_seen_at"))
+    if last_dt is None or (now_utc - last_dt) > timedelta(hours=_PRIOR_RELEASE_GRACE_HOURS):
+        return False
+    if fp_state and fp_state.get("in_cooldown"):
+        return False
+    if fp_state and fp_state.get("last_keep_ts"):
+        keep_dt = parse_iso_dt(fp_state.get("last_keep_ts"))
+        if keep_dt is not None and last_dt <= keep_dt:
+            return False
+    return True
 
 
 def run_error_triage(
@@ -53,6 +75,7 @@ def run_error_triage(
     needs_investigation: list[dict[str, Any]] = []
     filtered_noise: list[dict[str, Any]] = []
     stale_release: list[dict[str, Any]] = []
+    recent_prior_release: list[dict[str, Any]] = []
     already_fixed: list[dict[str, Any]] = []
     skipped_cooldown: list[dict[str, Any]] = []
 
@@ -70,6 +93,10 @@ def run_error_triage(
         })
         if cls["verdict_class"] == "STALE_RELEASE":
             stale_release.append(enriched)
+            if _is_recent_unfixed_prior(cluster, fp_state, now_utc=now_utc):
+                prior_cls = classify_error_cluster({**dict(cluster), "seen_on_current_release": True}, current_release_sha=None)
+                if prior_cls["verdict_class"] == "REAL_BUG_CANDIDATE":
+                    recent_prior_release.append({**enriched, "prior_verdict_class": "REAL_BUG_CANDIDATE", "prior_reason": prior_cls["reason"]})
             continue
         if cls["verdict_class"] in {"LIKELY_NOISE_EXTERNAL", "LIKELY_NOISE_USER_CONFIG"}:
             filtered_noise.append(enriched)
@@ -101,6 +128,7 @@ def run_error_triage(
 
     real_bugs.sort(key=lambda x: (-safe_float(x["priority_score"]), -safe_int(x.get("occurrence_count"), 1), str(x.get("fingerprint") or "")))
     needs_investigation.sort(key=lambda x: (-safe_float(x["priority_score"]), str(x.get("fingerprint") or "")))
+    recent_prior_release.sort(key=lambda x: (-safe_float(x["priority_score"]), -safe_int(x.get("occurrence_count"), 1), str(x.get("fingerprint") or "")))
     noise_by_class = Counter(str(item.get("verdict_class") or "") for item in filtered_noise)
 
     return {
@@ -111,10 +139,12 @@ def run_error_triage(
         "filtered_noise_count": len(filtered_noise),
         "filtered_noise_by_class": dict(noise_by_class),
         "stale_release_count": len(stale_release),
+        "recent_prior_release_count": len(recent_prior_release),
         "already_fixed_count": len(already_fixed),
         "skipped_cooldown_count": len(skipped_cooldown),
         "real_bugs": real_bugs[: max(1, safe_int(top_k, 5))],
         "needs_investigation": needs_investigation[: max(1, safe_int(top_k, 5))],
+        "recent_prior_release": recent_prior_release[: max(1, safe_int(top_k, 5))],
         "skipped_by_cooldown": skipped_cooldown,
         "already_fixed": already_fixed,
         "stale_release": stale_release[:10],
@@ -144,6 +174,7 @@ def run_tool_triage(
     needs_investigation: list[dict[str, Any]] = []
     expected_guards: list[dict[str, Any]] = []
     stale_release: list[dict[str, Any]] = []
+    recent_prior_release: list[dict[str, Any]] = []
     already_fixed: list[dict[str, Any]] = []
     skipped_cooldown: list[dict[str, Any]] = []
 
@@ -169,6 +200,17 @@ def run_tool_triage(
 
         if v_cls == "STALE_RELEASE":
             stale_release.append(enriched)
+            if _is_recent_unfixed_prior(cluster, fp_state, now_utc=now_utc):
+                prior_cls = classify_tool_call_cluster({**dict(cluster), "seen_on_current_release": True}, current_release_sha=None)
+                if prior_cls.get("actionable"):
+                    p_cls = str(prior_cls["verdict_class"])
+                    p_score = tool_cluster_priority(cluster, verdict_class=p_cls, now_utc=now_utc)
+                    recent_prior_release.append({
+                        **enriched,
+                        "prior_verdict_class": p_cls,
+                        "prior_reason": prior_cls["reason"],
+                        "priority_score": p_score,
+                    })
             continue
         if v_cls == "EXPECTED_GUARD_BLOCK":
             expected_guards.append(enriched)
@@ -204,6 +246,7 @@ def run_tool_triage(
 
     actionable.sort(key=lambda x: (-safe_float(x["priority_score"]), -safe_int(x.get("occurrence_count"), 1), str(x.get("fingerprint") or "")))
     needs_investigation.sort(key=lambda x: (-safe_float(x["priority_score"]), str(x.get("fingerprint") or "")))
+    recent_prior_release.sort(key=lambda x: (-safe_float(x["priority_score"]), -safe_int(x.get("occurrence_count"), 1), str(x.get("fingerprint") or "")))
     by_class = Counter(str(item.get("verdict_class") or "") for item in actionable)
 
     raw_tool_sum = bundle.get("tool_reliability_summary")
@@ -216,10 +259,12 @@ def run_tool_triage(
         "needs_investigation_count": len(needs_investigation),
         "expected_guard_count": len(expected_guards),
         "stale_release_count": len(stale_release),
+        "recent_prior_release_count": len(recent_prior_release),
         "already_fixed_count": len(already_fixed),
         "skipped_cooldown_count": len(skipped_cooldown),
         "actionable_clusters": actionable[: max(1, safe_int(top_k, 5))],
         "needs_investigation": needs_investigation[: max(1, safe_int(top_k, 5))],
+        "recent_prior_release": recent_prior_release[: max(1, safe_int(top_k, 5))],
         "skipped_by_cooldown": skipped_cooldown,
         "already_fixed": already_fixed,
         "stale_release": stale_release[:10],
@@ -347,6 +392,12 @@ def run_bad_case_triage(
 
     for bc in bad_cases:
         if not isinstance(bc, Mapping):
+            continue
+        if (
+            str(bc.get("source") or "").strip().lower() == "system_diagnostic"
+            and str(bc.get("outcome") or "").strip().lower() == "failed"
+            and str(bc.get("category") or "").strip().lower() in _INFRA_DIAG_CATEGORIES
+        ):
             continue
         dom = infer_domain(bc)
         tags = bc.get("failure_tags")

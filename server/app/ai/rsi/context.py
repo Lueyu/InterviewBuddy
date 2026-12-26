@@ -1,15 +1,17 @@
 """Zero-intrusion RSI release & experiment attribution context (ContextVar)."""
 from __future__ import annotations
 
+import json
+import os
+import subprocess
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from functools import lru_cache
-import json
-import os
 from pathlib import Path
-import subprocess
-from typing import Iterator
+
+_HEX_CHARS = frozenset("0123456789abcdef")
 
 
 @dataclass(frozen=True)
@@ -72,6 +74,23 @@ def get_release_sha() -> str:
     if git_sha:
         return git_sha
     return "dev-local"
+
+
+def release_sha_matches(current_sha: str | None, shas: Sequence[str]) -> bool:
+    """Match release SHAs tolerating 7-char vs 8/12/40-char git short-prefix variance."""
+    cur = str(current_sha or "").strip().lower()
+    if not cur:
+        return False
+    cur_hex = 7 <= len(cur) <= 40 and all(ch in _HEX_CHARS for ch in cur)
+    for raw in shas:
+        s = str(raw or "").strip().lower()
+        if not s:
+            continue
+        if s == cur:
+            return True
+        if cur_hex and 7 <= len(s) <= 40 and all(ch in _HEX_CHARS for ch in s) and (s.startswith(cur) or cur.startswith(s)):
+            return True
+    return False
 
 
 def current_rsi_attribution() -> RsiAttribution:
