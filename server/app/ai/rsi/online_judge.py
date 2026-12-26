@@ -33,6 +33,10 @@ from app.ai.rsi.judge_rubrics import (
     VoiceReportJudgeResult,
     is_same_model_family,
 )
+from app.ai.rsi.judge_rubrics import ChatFailureTag as ChatFailureTag
+from app.ai.rsi.judge_rubrics import ExamGenFailureTag as ExamGenFailureTag
+from app.ai.rsi.judge_rubrics import ExamScoringFailureTag as ExamScoringFailureTag
+from app.ai.rsi.judge_rubrics import infer_model_family as infer_model_family
 from app.ai.telemetry.diagnostics import record_diagnostic, redact_sensitive_payload
 from app.config import get_settings
 from app.models.rsi import RsiEvalJob, RsiOnlineEval
