@@ -10,7 +10,7 @@ from sqlalchemy import and_, desc, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.memory.long_term.conflict import _default_rank_memories
-from app.ai.memory.long_term.taxonomy import CORE_DEFAULT_TYPES
+from app.ai.memory.long_term.taxonomy import CHAT_MEMORY_TYPES, CORE_DEFAULT_TYPES, eligible
 from app.models import (
     Exam,
     ExamAnswer,
@@ -122,6 +122,58 @@ class SqlAlchemyAutoRecallStore:
                 }
             )
         return records
+
+    async def load_mid_session_memory_updates(
+        self,
+        workspace_id: int,
+        *,
+        since: datetime,
+        limit: int = 32,
+    ) -> list[dict[str, Any]]:
+        since_utc = _as_utc(since)
+        now_utc = datetime.now(timezone.utc)
+        bounded_limit = max(1, min(int(limit), 64))
+        rows = (
+            await self._session.scalars(
+                select(MemoryItem)
+                .where(
+                    MemoryItem.workspace_id == workspace_id,
+                    MemoryItem.status == MemoryItem.STATUS_ACTIVE,
+                    MemoryItem.freshness == "CURRENT",
+                    MemoryItem.mtype.in_(CHAT_MEMORY_TYPES),
+                    MemoryItem.slot_key.is_distinct_from("twin:friction_signals"),
+                    or_(MemoryItem.expires_at.is_(None), MemoryItem.expires_at > now_utc),
+                    or_(MemoryItem.updated_at >= since_utc, MemoryItem.created_at >= since_utc),
+                    or_(
+                        MemoryItem.source.in_(("user_statement", "voice_mock_report")),
+                        MemoryItem.supersedes_id.is_not(None),
+                        and_(
+                            MemoryItem.tier == MemoryItem.TIER_CORE,
+                            MemoryItem.source.in_(("AI_AUTO", "USER", "CHAT_AUTO")),
+                        ),
+                        MemoryItem.meta["corrected"].astext == "true",
+                    ),
+                )
+                .order_by(desc(MemoryItem.updated_at), desc(MemoryItem.id))
+                .limit(bounded_limit)
+            )
+        ).all()
+        return [
+            {
+                "id": mem.id,
+                "mtype": mem.mtype,
+                "content": str(mem.content or ""),
+                "source": mem.source,
+                "tier": getattr(mem, "tier", MemoryItem.TIER_LONG_TERM),
+                "importance": float(mem.importance or 0.7),
+                "meta": dict(mem.meta) if isinstance(mem.meta, dict) else {},
+                "supersedes_id": mem.supersedes_id,
+                "updated_at": mem.updated_at,
+                "created_at": mem.created_at,
+            }
+            for mem in rows
+            if eligible(mem, now=now_utc)
+        ]
 
     async def expand_one_hop_links(
         self,

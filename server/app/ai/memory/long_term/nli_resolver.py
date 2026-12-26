@@ -3,7 +3,8 @@ from __future__ import annotations
 
 import logging
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
+from datetime import datetime, timezone
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -20,6 +21,7 @@ from app.ai.memory.long_term.taxonomy import (
     LEARNING_TYPES,
     PROJECT_TYPES,
     TASK_COMPLETION_TYPE,
+    eligible,
 )
 from app.ai.rag.providers import cosine_similarity, get_embedding_provider
 from app.models import MemoryItem
@@ -113,8 +115,9 @@ async def find_similar_active_memories_pgvector(
     mtype: str | None = None,
     limit: int = 5,
     candidate_embedding: Sequence[float] | None = None,
+    exclude_ids: Collection[int] = (),
 ) -> list[tuple[MemoryItem, float]]:
-    """Recall top-K semantically similar `ACTIVE` memories via 512-d pgvector HNSW."""
+    """Recall top-K semantically similar eligible `ACTIVE` memories via 512-d pgvector HNSW."""
     clean_content = (content or "").strip()
     if not clean_content or limit <= 0 or not isinstance(session, AsyncSession):
         return []
@@ -129,7 +132,10 @@ async def find_similar_active_memories_pgvector(
     else:
         stmt = stmt.where(MemoryItem.mtype.not_in(tuple(_NON_USER_MUTABLE_TYPES)))
 
-    active_rows = list((await session.scalars(stmt.order_by(MemoryItem.id.desc()))).all())
+    now = datetime.now(timezone.utc)
+    excluded = {int(mid) for mid in exclude_ids if isinstance(mid, int) and not isinstance(mid, bool)}
+    raw_active = list((await session.scalars(stmt.order_by(MemoryItem.id.desc()))).all())
+    active_rows = [r for r in raw_active if eligible(r, now=now) and r.id not in excluded]
     if not active_rows:
         return []
 
@@ -287,7 +293,10 @@ def _extract_topic(meta: Mapping[str, Any] | None) -> str:
 
 
 def _offline_resolve(
-    candidate: Mapping[str, Any], shortlist: Sequence[tuple[MemoryItem, float]]
+    candidate: Mapping[str, Any],
+    shortlist: Sequence[tuple[MemoryItem, float]],
+    *,
+    allow_supersede: bool = True,
 ) -> dict[str, Any]:
     """Pure embedding similarity + topic safety check when offline (`adapter is None`), zero regex."""
     top_item, top_sim = shortlist[0]
@@ -296,6 +305,9 @@ def _offline_resolve(
 
     if top_sim >= 0.92:
         return _verdict_dict("NOOP", top_item.id, "high_embedding_similarity_duplicate", min(0.99, top_sim), top_sim, "offline_embedding")
+
+    if not allow_supersede:
+        return _verdict_dict("ADD", None, "nli_unavailable_no_auto_supersede", 0.5, top_sim, "degraded_nli_no_supersede")
 
     same_topic_match = (
         next(((it, s) for it, s in shortlist if _extract_topic(it.meta) == cand_topic), None)
@@ -321,6 +333,7 @@ async def resolve_memory_conflict_nli(
     billing_scope: BillingScope | None = None,
     sim_threshold: float = 0.55,
     timeout: float = 15.0,
+    allow_offline_supersede: bool = True,
 ) -> dict[str, Any]:
     """Resolve `ADD | SUPERSEDE | NOOP` for a candidate against pgvector active neighbors."""
     content = str(candidate.get("content") or "").strip()
@@ -406,4 +419,4 @@ async def resolve_memory_conflict_nli(
                 "LLM NLI conflict resolution fell back to embedding mode (%s)", type(exc).__name__
             )
 
-    return _offline_resolve(candidate, shortlist)
+    return _offline_resolve(candidate, shortlist, allow_supersede=allow_offline_supersede)

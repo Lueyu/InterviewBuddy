@@ -56,7 +56,7 @@ _SELF_SIGNAL_RE = re.compile(
     r"更正一下|纠正一下|帮我更正|帮我纠正|别按|不要按|不用按|不要套用|别提我的|别讲我|不是问|我不是要|跟.{0,12}无关|"
     r"记住|帮我记(?:一下|住|下来)?|请记(?:一下|住)|记一下|写入记忆|存到记忆|保存到记忆|补充一下我的|"
     r"忘掉|忘记.{0,12}(?:目标|背景|记忆|偏好|规则|身份)|遗忘|删掉这条记忆|删除.{0,8}记忆|别记|不要记|"
-    r"我们项目(?:选了|用了|决定|采用|改成)|面试官(?:反馈|建议我|说我)|"
+    r"我们项目(?:选了|用了|决定|采用|改成|迁移|升级|换成|换了|把)|面试官(?:反馈|建议我|说我)|"
     r"\b(?:my\s+name\s+is|i\s+am\s+(?:the\s+)?(?:developer|author|creator|owner|maintainer|engineer)|"
     r"my\s+(?:target\s+role|goal|preference|responsibility|weakness|role|focus)|"
     r"i\s+(?:prefer|am\s+targeting|am\s+aiming\s+for|work\s+on|am\s+working\s+on|am\s+responsible\s+for)|"

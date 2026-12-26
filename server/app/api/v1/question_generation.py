@@ -161,6 +161,9 @@ async def suggestions(ws: Workspace = Depends(get_workspace), session: AsyncSess
 
 @router.post("")
 async def create_task(req: GenerationIn, ws: Workspace = Depends(get_workspace), session: AsyncSession = Depends(get_session)):
+    from app.domains.learning.twin_context import load_unified_twin_context
+
+    twin_ctx = await load_unified_twin_context(session, ws.id, language=request_language())
     await workspace_lock(session, ws.id)
     request_key = req.request_key or uuid4().hex
     previous = await session.scalar(select(QuestionGeneration).where(QuestionGeneration.workspace_id == ws.id, QuestionGeneration.request_key == request_key))
@@ -220,6 +223,8 @@ async def create_task(req: GenerationIn, ws: Workspace = Depends(get_workspace),
     snapshot.update(source_analysis_id=req.source_analysis_id, source_issue_ids=req.source_issue_ids,
                     project_issue_targets=targets, generation_language=request_language())
     snapshot["bank_review_feedback"] = await load_review_feedback(session, ws.id, keys)
+    if not twin_ctx.is_empty:
+        snapshot["twin_profile"] = twin_ctx.to_brief_dict()
     snapshot["source_review"] = source_review([("source_text", source_text)])
     task = QuestionGeneration(workspace_id=ws.id, kind=req.kind, mode=req.mode, request_key=request_key, request_json=req.model_dump(exclude={"request_key"}), input_snapshot=snapshot, prompt_text="")
     session.add(task)
@@ -260,6 +265,7 @@ async def store_response(session, task, raw, result_meta=None):
     titles = {normalized_title(q.title): q.id for q in existing}
     draft_snapshot = task.input_snapshot.copy()
     draft_snapshot.pop("bank_review_feedback", None)
+    draft_snapshot.pop("twin_profile", None)
     for item, content in zip(items, rendered):
         group = hashlib.sha256(normalized_title(item["original_question"] or item["title"]).encode()).hexdigest()
         meta = {"task_id": task.id, "source": task.mode, "item": item, "group_key": group, "input_snapshot": draft_snapshot}

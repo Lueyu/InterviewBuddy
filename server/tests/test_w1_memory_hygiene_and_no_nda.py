@@ -237,7 +237,7 @@ async def test_consolidator_fails_closed_when_llm_unavailable_or_errors(monkeypa
 
 
 @pytest.mark.asyncio
-async def test_casual_turn_lands_only_as_candidate_and_never_activates_or_overwrites_user_fact(
+async def test_implicit_turn_auto_activates_high_confidence_blocks_forget_and_filters_low_confidence(
     monkeypatch, db_session, test_workspace
 ) -> None:
     now = dt.datetime.now(dt.timezone.utc)
@@ -255,10 +255,15 @@ async def test_casual_turn_lands_only_as_candidate_and_never_activates_or_overwr
     db_session.add(user_goal)
     await db_session.commit()
 
-    # Even if LLM proposes ADD, UPDATE, and FORGET on a casual/implicit turn:
-    # - FORGET is ignored
-    # - ADD/UPDATE land ONLY as STATUS_CANDIDATE (never ACTIVE, never mutating user_goal)
-    async def _implicit_handler(_req: httpx.Request) -> httpx.Response:
+    # On an implicit turn:
+    # - FORGET is strictly blocked (explicit_correction only)
+    # - low-confidence (< 0.75) speculative remarks are silently dropped (no CANDIDATE backlog)
+    # - high-confidence (>= 0.75) ADD/UPDATE write ACTIVE directly, supersede old facts with audit trail,
+    #   and remain atomically reversible via rollback_memory_item
+    async def _implicit_handler(req: httpx.Request) -> httpx.Response:
+        body = json.loads(req.content.decode("utf-8"))
+        if "memory_nli_v1" in body["messages"][0]["content"]:
+            return _json_completion({"decision": "ADD", "target_memory_id": None, "rationale": "新独立事实", "confidence": 0.9})
         return _json_completion(
             {
                 "operations": [
@@ -268,14 +273,24 @@ async def test_casual_turn_lands_only_as_candidate_and_never_activates_or_overwr
                         "mtype": "CareerGoal",
                         "tier": "long_term",
                         "content": "",
+                        "confidence": 0.95,
                         "reason": "attempt forget on implicit turn",
+                    },
+                    {
+                        "action": "ADD",
+                        "mtype": "Preference",
+                        "tier": "long_term",
+                        "content": "可能随便看看前端框架",
+                        "confidence": 0.45,
+                        "reason": "low confidence casual speculation",
                     },
                     {
                         "action": "ADD",
                         "mtype": "WorkingFocus",
                         "tier": "short_term",
                         "content": "最近准备复习 Redis 集群与分布式锁",
-                        "reason": "casual mention",
+                        "confidence": 0.88,
+                        "reason": "clear working focus",
                     },
                     {
                         "action": "UPDATE",
@@ -283,8 +298,9 @@ async def test_casual_turn_lands_only_as_candidate_and_never_activates_or_overwr
                         "mtype": "CareerGoal",
                         "tier": "long_term",
                         "slot_key": "career_target_role",
-                        "content": "想去尝试前端开发岗位",
-                        "reason": "casual mention conflict",
+                        "content": "目标岗位升级为上海 AI Agent 架构师",
+                        "confidence": 0.90,
+                        "reason": "updated target role",
                     },
                 ]
             }
@@ -296,31 +312,25 @@ async def test_casual_turn_lands_only_as_candidate_and_never_activates_or_overwr
         workspace_id=test_workspace.id,
         session_id=7,
         user_message_id=70,
-        user_text="我最近准备复习一下 Redis 集群，也想顺便了解一下前端开发。",
+        user_text="我最近准备重点复习 Redis 集群与分布式锁，目标也升级成上海 AI Agent 架构师了。",
         llm_adapter=AgentAdapter(),
         llm_config=CONFIG,
     )
     await db_session.commit()
 
     assert len(events) == 2
-    assert all(ev["action"] == "candidate" and ev["status"] == MemoryItem.STATUS_CANDIDATE for ev in events)
+    by_mtype = {ev["mtype"]: ev for ev in events}
+    assert by_mtype["WorkingFocus"]["action"] == "created"
+    assert by_mtype["WorkingFocus"]["status"] == MemoryItem.STATUS_ACTIVE
+    assert by_mtype["CareerGoal"]["action"] == "updated"
+    assert by_mtype["CareerGoal"]["status"] == MemoryItem.STATUS_ACTIVE
+    assert by_mtype["CareerGoal"]["superseded_id"] == user_goal.id
 
-    # User's authored active record is 100% untouched
+    # Old record is atomically superseded (never deleted), zero CANDIDATE backlog created
     await db_session.refresh(user_goal)
-    assert user_goal.status == MemoryItem.STATUS_ACTIVE
-    assert user_goal.freshness == "CURRENT"
-    assert user_goal.superseded_by is None
-
-    # No new ACTIVE memories were written; candidates are NOT injected into prompts
-    active_rows = (
-        await db_session.scalars(
-            select(MemoryItem).where(
-                MemoryItem.workspace_id == test_workspace.id,
-                MemoryItem.status == MemoryItem.STATUS_ACTIVE,
-            )
-        )
-    ).all()
-    assert [r.id for r in active_rows] == [user_goal.id]
+    assert user_goal.status == MemoryItem.STATUS_SUPERSEDED
+    assert user_goal.freshness == "OUTDATED"
+    assert user_goal.superseded_by == by_mtype["CareerGoal"]["memory_id"]
 
     cand_rows = (
         await db_session.scalars(
@@ -330,20 +340,29 @@ async def test_casual_turn_lands_only_as_candidate_and_never_activates_or_overwr
             )
         )
     ).all()
-    assert len(cand_rows) == 2
-    assert all(c.confirmed_at is None for c in cand_rows)
+    assert cand_rows == []
 
+    # Immediately recallable on the next turn
     layered = await build_layered_memory_context(
         db_session,
         test_workspace.id,
         query="Redis 集群和分布式锁怎么复习",
     )
-    cand_ids = {c.id for c in cand_rows}
-    assert not (set(layered["all_memory_ids"]) & cand_ids)
+    assert by_mtype["WorkingFocus"]["memory_id"] in set(layered["all_memory_ids"])
+
+    # One-click rollback cleanly restores original USER CareerGoal
+    from app.ai.memory.long_term.consolidator import rollback_memory_item
+
+    rb = await rollback_memory_item(db_session, test_workspace.id, by_mtype["CareerGoal"]["memory_id"])
+    await db_session.commit()
+    assert rb is not None and rb["restored_id"] == user_goal.id
+    await db_session.refresh(user_goal)
+    assert user_goal.status == MemoryItem.STATUS_ACTIVE
+    assert user_goal.superseded_by is None
 
 
 @pytest.mark.asyncio
-async def test_explicit_remember_activates_while_protecting_user_core_until_explicit_correction(
+async def test_explicit_remember_and_correction_activate_atomically_with_rollback_trail(
     monkeypatch, db_session, test_workspace
 ) -> None:
     now = dt.datetime.now(dt.timezone.utc)
@@ -361,8 +380,11 @@ async def test_explicit_remember_activates_while_protecting_user_core_until_expl
     db_session.add(user_identity)
     await db_session.commit()
 
-    # 1. Explicit "记住..." creates new ACTIVE StandingRule, but refuses to silently overwrite USER Identity
-    async def _explicit_handler(_req: httpx.Request) -> httpx.Response:
+    # 1. Explicit "记住..." activates new StandingRule and supersedes Identity with full rollback audit trail
+    async def _explicit_handler(req: httpx.Request) -> httpx.Response:
+        body = json.loads(req.content.decode("utf-8"))
+        if "memory_nli_v1" in body["messages"][0]["content"]:
+            return _json_completion({"decision": "ADD", "target_memory_id": None, "rationale": "新常驻规则", "confidence": 0.92})
         return _json_completion(
             {
                 "operations": [
@@ -371,6 +393,7 @@ async def test_explicit_remember_activates_while_protecting_user_core_until_expl
                         "mtype": "StandingRule",
                         "tier": "core",
                         "content": "回答问题时先给结论，再给关键权衡与量化对比",
+                        "confidence": 0.95,
                         "reason": "用户显式要求",
                     },
                     {
@@ -379,8 +402,9 @@ async def test_explicit_remember_activates_while_protecting_user_core_until_expl
                         "mtype": "Identity",
                         "tier": "core",
                         "slot_key": "user_identity",
-                        "content": "用户是应届毕业生",
-                        "reason": "误判尝试覆盖核心身份",
+                        "content": "用户是 6 年经验后端架构师",
+                        "confidence": 0.92,
+                        "reason": "更新年限",
                     },
                 ]
             }
@@ -392,7 +416,7 @@ async def test_explicit_remember_activates_while_protecting_user_core_until_expl
         workspace_id=test_workspace.id,
         session_id=8,
         user_message_id=80,
-        user_text="帮我记住，以后回答请先给结论，再给关键权衡与量化对比。",
+        user_text="帮我记住，以后回答请先给结论，再给关键权衡与量化对比；我现在是 6 年经验后端架构师。",
         llm_adapter=AgentAdapter(),
         llm_config=CONFIG,
     )
@@ -401,25 +425,27 @@ async def test_explicit_remember_activates_while_protecting_user_core_until_expl
     by_mtype = {e["mtype"]: e for e in ev1}
     assert by_mtype["StandingRule"]["action"] == "created"
     assert by_mtype["StandingRule"]["status"] == MemoryItem.STATUS_ACTIVE
-    # USER Identity overwrite attempt was downgraded to CANDIDATE, leaving USER record intact!
-    assert by_mtype["Identity"]["action"] == "candidate"
-    assert by_mtype["Identity"]["status"] == MemoryItem.STATUS_CANDIDATE
+    assert by_mtype["Identity"]["action"] == "updated"
+    assert by_mtype["Identity"]["status"] == MemoryItem.STATUS_ACTIVE
+    assert by_mtype["Identity"]["superseded_id"] == user_identity.id
     await db_session.refresh(user_identity)
-    assert user_identity.status == MemoryItem.STATUS_ACTIVE
-    assert user_identity.content == "用户是 5 年经验后端架构师（手动编辑）"
+    assert user_identity.status == MemoryItem.STATUS_SUPERSEDED
 
-    # 2. Explicit correction ("更正一下...") IS authorized to supersede USER Identity atomically
+    # 2. Explicit correction ("更正一下...") supersedes the latest active Identity atomically
+    latest_identity_id = by_mtype["Identity"]["memory_id"]
+
     async def _correction_handler(_req: httpx.Request) -> httpx.Response:
         return _json_completion(
             {
                 "operations": [
                     {
                         "action": "UPDATE",
-                        "target_memory_id": user_identity.id,
+                        "target_memory_id": latest_identity_id,
                         "mtype": "Identity",
                         "tier": "core",
                         "slot_key": "user_identity",
                         "content": "用户是 6 年经验 AI Agent 与后端架构师",
+                        "confidence": 0.96,
                         "reason": "用户显式更正背景",
                     }
                 ]
@@ -441,9 +467,7 @@ async def test_explicit_remember_activates_while_protecting_user_core_until_expl
     assert len(ev2) == 1
     assert ev2[0]["action"] == "updated"
     assert ev2[0]["status"] == MemoryItem.STATUS_ACTIVE
-    assert ev2[0]["superseded_id"] == user_identity.id
-    await db_session.refresh(user_identity)
-    assert user_identity.status == MemoryItem.STATUS_SUPERSEDED
+    assert ev2[0]["superseded_id"] == latest_identity_id
 
 
 @pytest.mark.asyncio

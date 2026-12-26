@@ -11,5 +11,6 @@ __all__ = [
     "planner",
     "sprint_curriculum",
     "task_memory",
+    "twin_context",
     "twin_dashboard",
 ]
