@@ -1,10 +1,10 @@
 """知识库文档解析、Small-to-Big 父子块落库、BM25 语料统计增量维护与 512 维向量写入。"""
 from __future__ import annotations
 
-from collections import Counter
-from collections.abc import Sequence
 import hashlib
 import logging
+from collections import Counter
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.rag.knowledge_indexer.chunk_builder import build_small_to_big_chunks
 from app.ai.rag.knowledge_indexer.tokenizer import CHUNKER_VERSION, scope_key_for_workspace
+from app.ai.rag.knowledge_indexer.vlm_extract import maybe_extract_with_remote_vlm
 from app.ai.rag.providers import get_embedding_provider
 from app.models import (
     KnowledgeDocument,
@@ -508,6 +509,11 @@ async def ingest_knowledge_document_bytes(
     shown_title = (title or Path(clean_name).stem or clean_name).strip()[:240]
     sha = hashlib.sha256(raw_bytes).hexdigest()
 
+    # Parse & run optional remote VLM BEFORE inserting KnowledgeDocument to avoid holding write tx across HTTP I/O.
+    parse_res = await parse_document_async(suffix, raw_bytes, KNOWLEDGE_POLICY)
+    if not parse_res.ok:
+        parse_res = await maybe_extract_with_remote_vlm(session, workspace_id=workspace_id, file_suffix=suffix, raw_bytes=raw_bytes, file_name=clean_name, parse_res=parse_res)
+
     doc = KnowledgeDocument(
         workspace_id=workspace_id,
         source_kind=source_kind,
@@ -523,7 +529,6 @@ async def ingest_knowledge_document_bytes(
     session.add(doc)
     await session.flush()
 
-    parse_res = await parse_document_async(suffix, raw_bytes, KNOWLEDGE_POLICY)
     if not parse_res.ok:
         doc.status = KnowledgeDocument.STATUS_FAILED
         doc.progress_pct = 0

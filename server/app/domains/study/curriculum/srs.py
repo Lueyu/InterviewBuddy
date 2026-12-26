@@ -1,9 +1,10 @@
-"""5-stage Ebbinghaus SRS scheduler & curriculum progress aggregator (Slice 2)."""
+"""FSRS-4.5 dynamic spaced repetition scheduler & curriculum progress aggregator."""
 from __future__ import annotations
 
 from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+import math
 from typing import Any, Literal
 
 from sqlalchemy import select
@@ -14,15 +15,39 @@ from app.models.study_notes import StudyCard, StudyNote
 
 ReviewRating = Literal["again", "hard", "good"]
 
-# Fixed 5-stage Ebbinghaus ladder:
-# stage 0 (unpassed) -> good -> stage 1 (1d)
-# stage 1 (1d)       -> good -> stage 2 (3d)
-# stage 2 (3d)       -> good -> stage 3 (7d)
-# stage 3 (7d)       -> good -> stage 4 (14d, MASTERED)
-# stage 4 (MASTERED) -> good -> stage 4 (30d steady-state maintenance)
+# Legacy stage-index reference kept for backwards compatibility; active scheduling uses FSRS-4.5.
 STAGE_GOOD_INTERVAL_DAYS: tuple[int, ...] = (1, 3, 7, 14, 30)
 MAX_SRS_STAGE: int = 4
 AGAIN_REVIEW_DELAY = timedelta(minutes=10)
+
+FSRS_SCHEDULER_VERSION = "fsrs-4.5"
+FSRS_FACTOR: float = 19.0 / 81.0
+FSRS_DECAY: float = -0.5
+FSRS_DESIRED_RETENTION: float = 0.90
+FSRS_W8: float = 1.54
+FSRS_W9: float = 0.14
+FSRS_W10: float = 1.01
+MAX_FSRS_INTERVAL_DAYS: int = 180
+
+
+def fsrs_retrievability(elapsed_days: float, stability_days: float) -> float:
+    """FSRS-4.5 power-law forgetting curve R(t, S) = (1 + (19/81) * t / S)^(-0.5)."""
+    s = max(0.5, float(stability_days))
+    t = max(0.0, float(elapsed_days))
+    return max(0.01, min(1.0, (1.0 + FSRS_FACTOR * t / s) ** FSRS_DECAY))
+
+
+def fsrs_difficulty(*, lapses: int, streak: int) -> float:
+    """Estimate card difficulty D in [1.0, 10.0] from lapse & recall streak history."""
+    raw = 5.0 + 1.15 * max(0, int(lapses or 0)) - 0.35 * max(0, int(streak or 0))
+    return round(max(1.0, min(10.0, raw)), 2)
+
+
+def fsrs_next_interval_days(stability_days: float, desired_retention: float = FSRS_DESIRED_RETENTION) -> int:
+    """Exact inverse of FSRS forgetting curve for target retention R_target."""
+    r_target = max(0.70, min(0.97, float(desired_retention)))
+    raw = (max(0.5, float(stability_days)) / FSRS_FACTOR) * (r_target ** (1.0 / FSRS_DECAY) - 1.0)
+    return max(1, min(MAX_FSRS_INTERVAL_DAYS, int(round(raw))))
 
 
 def utcnow() -> datetime:
@@ -55,17 +80,41 @@ def compute_next_srs_state(
     lapses: int,
     rating: ReviewRating,
     now: datetime | None = None,
+    last_reviewed_at: datetime | None = None,
+    desired_retention: float = FSRS_DESIRED_RETENTION,
 ) -> SrsTransition:
-    """Compute the deterministic next 5-stage Ebbinghaus state for a review rating."""
+    """Compute the next FSRS-4.5 dynamic spaced-repetition state for a review rating."""
     ts = _as_aware_utc(now) or utcnow()
+    prev_ts = _as_aware_utc(last_reviewed_at)
     cur_stage = max(0, min(MAX_SRS_STAGE, int(stage or 0)))
     cur_interval = max(0, int(interval_days or 0))
     cur_streak = max(0, int(streak or 0))
     cur_lapses = max(0, int(lapses or 0))
+    difficulty = fsrs_difficulty(lapses=cur_lapses, streak=cur_streak)
 
     if rating == "good":
-        days = STAGE_GOOD_INTERVAL_DAYS[cur_stage]
         nxt_stage = min(MAX_SRS_STAGE, cur_stage + 1)
+        if cur_stage == 0 or cur_interval <= 0:
+            days = 1
+        else:
+            stability = float(cur_interval)
+            elapsed_days = (
+                max(0.0, (ts - prev_ts).total_seconds() / 86400.0)
+                if prev_ts is not None
+                else stability
+            )
+            # Clamp extreme early-review R to 0.965 so back-to-back reviews advance modestly
+            # while still giving substantially less stability gain than on-time or overdue recall.
+            eff_r = min(fsrs_retrievability(elapsed_days, stability), 0.965)
+            gain = (
+                math.exp(FSRS_W8)
+                * (11.0 - difficulty)
+                * (stability ** (-FSRS_W9))
+                * (math.exp(FSRS_W10 * (1.0 - eff_r)) - 1.0)
+            )
+            new_stability = stability * (1.0 + max(0.05, gain))
+            raw_days = fsrs_next_interval_days(new_stability, desired_retention=desired_retention)
+            days = max(cur_interval + 1, raw_days) if cur_interval < MAX_FSRS_INTERVAL_DAYS else MAX_FSRS_INTERVAL_DAYS
         return SrsTransition(
             stage=nxt_stage,
             interval_days=days,
@@ -76,7 +125,11 @@ def compute_next_srs_state(
         )
 
     if rating == "hard":
-        days = max(1, cur_interval // 2) if cur_interval > 0 else 1
+        if cur_interval <= 1:
+            days = 1
+        else:
+            compress = max(0.45, 0.72 - 0.03 * max(0.0, difficulty - 5.0))
+            days = max(1, min(MAX_FSRS_INTERVAL_DAYS, cur_interval - 1, int(round(cur_interval * compress))))
         return SrsTransition(
             stage=cur_stage,
             interval_days=days,
@@ -109,6 +162,7 @@ def preview_rating_intervals(card: StudyCard, *, now: datetime | None = None) ->
             lapses=int(card.lapses or 0),
             rating=rating,  # type: ignore[arg-type]
             now=ts,
+            last_reviewed_at=card.last_reviewed_at,
         )
         out[rating] = {
             "next_stage": tr.stage,
@@ -126,7 +180,7 @@ def apply_srs_review(
     add_weak_tags: list[str] | tuple[str, ...] = (),
     clear_weak_tags: bool = False,
 ) -> SrsTransition:
-    """Apply a 5-stage Ebbinghaus transition in-place on a StudyCard row."""
+    """Apply an FSRS-4.5 transition in-place on a StudyCard row."""
     ts = _as_aware_utc(now) or utcnow()
     tr = compute_next_srs_state(
         stage=int(card.stage or 0),
@@ -135,6 +189,7 @@ def apply_srs_review(
         lapses=int(card.lapses or 0),
         rating=rating,
         now=ts,
+        last_reviewed_at=card.last_reviewed_at,
     )
     card.stage = tr.stage
     card.interval_days = tr.interval_days
@@ -166,6 +221,13 @@ def serialize_study_card(card: StudyCard, *, now: datetime | None = None) -> dic
     """Serialize StudyCard while remaining 100% backwards-compatible with legacy callers."""
     ts = _as_aware_utc(now) or utcnow()
     stage = max(0, min(MAX_SRS_STAGE, int(card.stage or 0)))
+    cur_interval = max(0, int(card.interval_days or 0))
+    prev_ts = _as_aware_utc(card.last_reviewed_at)
+    cur_retrievability = (
+        round(fsrs_retrievability((ts - prev_ts).total_seconds() / 86400.0, float(cur_interval)), 4)
+        if prev_ts is not None and cur_interval > 0
+        else None
+    )
     return {
         "id": card.id,
         "note_id": card.note_id,
@@ -177,7 +239,7 @@ def serialize_study_card(card: StudyCard, *, now: datetime | None = None) -> dic
         "knowledge_point": card.knowledge_point,
         "status": card.status,
         "stage": stage,
-        "interval_days": int(card.interval_days or 0),
+        "interval_days": cur_interval,
         "lapses": int(card.lapses or 0),
         "streak": int(card.streak or 0),
         "requires_dimensions": list(card.requires_dimensions or []),
@@ -186,6 +248,9 @@ def serialize_study_card(card: StudyCard, *, now: datetime | None = None) -> dic
         "next_review_at": card.next_review_at,
         "is_due": is_card_due(card, now=ts),
         "is_mastered": stage >= MAX_SRS_STAGE,
+        "retrievability": cur_retrievability,
+        "fsrs_difficulty": fsrs_difficulty(lapses=int(card.lapses or 0), streak=int(card.streak or 0)),
+        "scheduler_version": FSRS_SCHEDULER_VERSION,
         "next_intervals": preview_rating_intervals(card, now=ts),
     }
 

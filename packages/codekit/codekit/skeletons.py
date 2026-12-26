@@ -7,6 +7,8 @@ from collections.abc import Callable, Sequence
 from pathlib import PurePosixPath
 from typing import Any
 
+from codekit.ts_skeletons import extract_treesitter_skeleton, tree_sitter_languages_available
+
 MAX_SKELETON_SYMBOLS = 120
 
 _GO_METHOD_RE = re.compile(
@@ -233,14 +235,13 @@ def _extract_ts_js_skeleton(
     return items
 
 
-def extract_generic_skeleton(
+def _extract_regex_skeleton(
     lines: Sequence[str],
     *,
     path: str = "",
     max_symbols: int = MAX_SKELETON_SYMBOLS,
     redact_fn: Callable[[str], str] | None = None,
 ) -> list[dict[str, Any]]:
-    """Extract language-aware symbol outlines for Go, Rust, JS/TS, and other languages."""
     suf = PurePosixPath(path).suffix.lower() if path else ""
     if suf == ".go":
         return _extract_go_skeleton(lines, max_symbols=max_symbols, redact_fn=redact_fn)
@@ -264,6 +265,23 @@ def extract_generic_skeleton(
     return items
 
 
+def extract_generic_skeleton(
+    lines: Sequence[str],
+    *,
+    path: str = "",
+    max_symbols: int = MAX_SKELETON_SYMBOLS,
+    redact_fn: Callable[[str], str] | None = None,
+) -> list[dict[str, Any]]:
+    """Extract language-aware symbol outlines (Tree-sitter AST when available, else regex)."""
+    if path:
+        ts_items = extract_treesitter_skeleton(
+            "\n".join(lines), path=path, max_symbols=max_symbols, redact_fn=redact_fn
+        )
+        if ts_items is not None:
+            return ts_items
+    return _extract_regex_skeleton(lines, path=path, max_symbols=max_symbols, redact_fn=redact_fn)
+
+
 def extract_file_skeleton(
     text: str,
     rel_path: str,
@@ -271,10 +289,15 @@ def extract_file_skeleton(
     max_symbols: int = MAX_SKELETON_SYMBOLS,
     redact_fn: Callable[[str], str] | None = None,
 ) -> list[dict[str, Any]]:
-    """Dispatch Python AST vs language-aware outline extraction for `rel_path`."""
+    """Dispatch Python AST vs Tree-sitter AST (with regex fallback) for `rel_path`."""
     if rel_path.endswith((".py", ".pyi")):
         return extract_python_skeleton(text, max_symbols=max_symbols, redact_fn=redact_fn)
-    return extract_generic_skeleton(
+    ts_items = extract_treesitter_skeleton(
+        text, path=rel_path, max_symbols=max_symbols, redact_fn=redact_fn
+    )
+    if ts_items is not None:
+        return ts_items
+    return _extract_regex_skeleton(
         text.splitlines(), path=rel_path, max_symbols=max_symbols, redact_fn=redact_fn
     )
 
@@ -284,4 +307,5 @@ __all__ = [
     "extract_file_skeleton",
     "extract_generic_skeleton",
     "extract_python_skeleton",
+    "tree_sitter_languages_available",
 ]

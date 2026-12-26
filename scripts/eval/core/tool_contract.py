@@ -29,7 +29,7 @@ RESOURCE_SCOPED_TOOLS: frozenset[str] = frozenset(
 LIVE_RESOURCE_KINDS: frozenset[str] = frozenset({
     "exam", "skill", "pack", "profile_doc", "question", "workspace",
     "device_task", "jd", "profile_experience", "memory", "commute_podcast",
-    "project", "note", "plan_task", "competency",
+    "project", "note", "plan_task", "competency", "knowledge_doc",
 })
 
 RETIRED_TOOL_HINTS: Mapping[str, str] = {
@@ -635,6 +635,17 @@ def run_tier0_catalog_validation(repo_root: Path | None = None) -> dict[str, Any
         except (OSError, ValueError) as exc:
             errors.append(f"personas_json_error: {exc}")
 
+    northstar_summary: dict[str, Any] | None = None
+    ns_dev = root / "scripts" / "eval" / "catalogs" / "northstar" / "dev" / "cases.jsonl"
+    ns_blind = root / "scripts" / "eval" / "catalogs" / "northstar" / "blind" / "cases.jsonl"
+    ns_manifest = root / "scripts" / "eval" / "catalogs" / "northstar" / "blind" / "manifest.sha256"
+    if ns_dev.is_file() or ns_blind.is_file():
+        from ..northstar.schema import validate_northstar_suite
+
+        northstar_summary = validate_northstar_suite(ns_dev, ns_blind, ns_manifest)
+        for ns_err in northstar_summary.get("errors") or ():
+            errors.append(f"northstar:{ns_err}")
+
     return {
         "ok": not errors,
         "live_tools_count": len(backend_tools),
@@ -642,6 +653,7 @@ def run_tier0_catalog_validation(repo_root: Path | None = None) -> dict[str, Any
         "catalog_scenarios_checked": len(raw_scenarios),
         "personas_checked": len(personas),
         "persona_matrix_ok": bool(matrix_summary.get("ok")),
+        "northstar": northstar_summary,
         "error_count": len(errors),
         "errors": errors,
     }

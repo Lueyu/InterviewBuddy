@@ -9,7 +9,7 @@ from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.harness.context.token_counter import DEFAULT_TOKEN_COUNTER
-from app.domains.assessment.competency import has_assistance_conflict, is_skill_estimate_calibrated
+from app.domains.assessment.competency import compute_skill_retrievability, has_assistance_conflict, is_skill_estimate_calibrated
 from app.domains.learning.delivery_habits import STATUS_PINNED_ACTIVE, list_delivery_habits
 from app.models import (
     Evidence,
@@ -278,7 +278,7 @@ async def _load_combat_power(session: AsyncSession, workspace_id: int, language:
     # Top 3 strengths: strictly distinguish calibrated verified strengths vs uncalibrated recent estimates
     strengths = (
         await session.execute(
-            select(Skill.id, Skill.name, SkillState.estimated_level, SkillState.status)
+            select(Skill.id, Skill.name, SkillState.estimated_level, SkillState.status, SkillState.last_assessed_at, SkillState.evidence_coverage)
             .join(Skill, Skill.id == SkillState.skill_id)
             .where(
                 SkillState.workspace_id == workspace_id,
@@ -289,7 +289,7 @@ async def _load_combat_power(session: AsyncSession, workspace_id: int, language:
         )
     ).all()
     if strengths:
-        skill_ids = [sid for sid, _, _, _ in strengths]
+        skill_ids = [sid for sid, _, _, _, _, _ in strengths]
         ev_rows = (
             await session.scalars(
                 select(Evidence).where(
@@ -305,10 +305,11 @@ async def _load_combat_power(session: AsyncSession, workspace_id: int, language:
                 evs_by_skill.setdefault(ev.skill_id, []).append(ev)
         verified_items: list[str] = []
         estimated_items: list[str] = []
-        for sid, name, lvl, _ in strengths:
+        for sid, name, lvl, _, last_at, cov in strengths:
             if lvl is None:
                 continue
-            item_label = f"{name}(L{lvl})"
+            decay = compute_skill_retrievability(last_at, estimated_level=lvl, evidence_coverage=cov or 0)
+            item_label = f"{name}(L{lvl}→{decay['effective_level']})" if decay["needs_refresh"] and decay["effective_level"] is not None and decay["effective_level"] < lvl else f"{name}(L{lvl})"
             if is_skill_estimate_calibrated(evs_by_skill.get(sid, [])):
                 if len(verified_items) < 3:
                     verified_items.append(item_label)
