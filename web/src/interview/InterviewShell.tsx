@@ -1,11 +1,5 @@
 import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
-import {
-  authApi,
-  normalizePackCatalogResponse,
-  resolveActivePack,
-  type DomainPackItem,
-} from "../api/auth";
 import { api, getWorkspace, sendLocalFeedback, workspaceStorageKey } from "../api/client";
 import { useAppState } from "../components/AppState";
 import FeedbackDialog from "../components/FeedbackDialog";
@@ -16,7 +10,6 @@ import {
   useOptionalQueryClient,
 } from "../query/client";
 import {
-  packsListQuery,
   queryKeys,
   recentSessionsQuery,
   settingsOverviewQuery,
@@ -58,7 +51,7 @@ import {
 } from "./layout/ShellNavHelpers";
 import { useAutoSyncLegacyByokToCloud } from "./settings/cloudByokSync";
 import { useOnboarding } from "./onboarding/OnboardingContext";
-import { oppositeTrackRegisterPath, usePackCapabilities } from "./packCapabilities";
+import { usePackCapabilities } from "./packCapabilities";
 import { TaskCenterProvider } from "./tasks/TaskCenterContext";
 import { TaskCenterDrawer } from "./tasks/TaskCenterDrawer";
 import { useIsMobile, useMediaQuery, useMobileKeyboardOpen } from "./mobile/useMobileViewport";
@@ -92,7 +85,6 @@ function InterviewShellInner() {
   const { canSignOut, signOut, account, isOwner, activeWorkspace } = session;
   const {
     state: onboardingState,
-    refresh: refreshOnboarding,
     replayWizard,
     replayTour,
     markCompetencyVisited,
@@ -112,12 +104,6 @@ function InterviewShellInner() {
     enabled: workspaceMetaLoaded && !isDemoWorkspace,
     workspace,
   });
-  const packsQuery = useAppQuery(packsListQuery());
-  const [optimisticPackId, setOptimisticPackId] = useState<string | null>(null);
-  const packCatalog = useMemo(() => normalizePackCatalogResponse(packsQuery.data), [packsQuery.data]);
-  const [packMenuOpen, setPackMenuOpen] = useState(false);
-  const [switchingPack, setSwitchingPack] = useState(false);
-  const packSwitcherRef = useRef<HTMLDivElement>(null);
   const recentQuery = useAppQuery(recentSessionsQuery(20));
   const recent = useMemo<Recent[]>(() => recentQuery.data ?? [], [recentQuery.data]);
   const [liveWorkingSessions, setLiveWorkingSessions] = useState<
@@ -189,7 +175,6 @@ function InterviewShellInner() {
     onboarding: onboardingState,
     overview,
     packId:
-      optimisticPackId ??
       onboardingState?.workspace?.pack_id ??
       (typeof ovWs?.pack_id === "string" ? ovWs.pack_id : null),
     industryKey:
@@ -512,7 +497,6 @@ function InterviewShellInner() {
   }, [mobileDrawerOpen]);
 
   const { refetch: refetchOverview } = overviewQuery;
-  const { refetch: refetchPacks } = packsQuery;
   const { refetch: refetchRecent } = recentQuery;
 
   useEffect(() => {
@@ -525,82 +509,13 @@ function InterviewShellInner() {
     const refreshOverview = () => {
       void refetchOverview();
     };
-    const refreshPacks = () => {
-      void refetchPacks();
-    };
     window.addEventListener("interview-context-changed", refreshOverview);
-    window.addEventListener("interview-context-changed", refreshPacks);
-    window.addEventListener("interview-pack-changed", refreshPacks);
+    window.addEventListener("interview-pack-changed", refreshOverview);
     return () => {
       window.removeEventListener("interview-context-changed", refreshOverview);
-      window.removeEventListener("interview-context-changed", refreshPacks);
-      window.removeEventListener("interview-pack-changed", refreshPacks);
+      window.removeEventListener("interview-pack-changed", refreshOverview);
     };
-  }, [queryClient, refetchOverview, refetchPacks]);
-
-  useEffect(() => {
-    if (!packMenuOpen || typeof document === "undefined" || typeof document.addEventListener !== "function") {
-      return;
-    }
-    const onPointerDown = (event: Event) => {
-      const target = event.target as Node | null;
-      if (packSwitcherRef.current && target && !packSwitcherRef.current.contains(target)) {
-        setPackMenuOpen(false);
-      }
-    };
-    const onEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setPackMenuOpen(false);
-    };
-    document.addEventListener("pointerdown", onPointerDown);
-    window.addEventListener("keydown", onEscape);
-    return () => {
-      document.removeEventListener("pointerdown", onPointerDown);
-      window.removeEventListener("keydown", onEscape);
-    };
-  }, [packMenuOpen]);
-
-  const activePack = resolveActivePack(packCatalog.packs, {
-    packId: caps.packId,
-    activePackId: optimisticPackId ?? packCatalog.activePackId,
-    industryKey:
-      (typeof ovWs?.industry_key === "string" ? ovWs.industry_key : null) ??
-      onboardingState?.workspace?.industry_key ??
-      null,
-    showRepoConnector: onboardingState?.workspace?.show_repo_connector ?? null,
-  });
-  async function handleSelectPack(pack: DomainPackItem) {
-    setPackMenuOpen(false);
-    if (caps.isPackLocked || switchingPack || pack.id === activePack.id) return;
-    setOptimisticPackId(pack.id);
-    setSwitchingPack(true);
-    try {
-      const firstTrack = pack.tracks[0];
-      const defaultRole = english
-        ? firstTrack?.en_name || firstTrack?.name || pack.en_name || pack.name
-        : firstTrack?.zh_name || firstTrack?.name || pack.zh_name || pack.name;
-      const defaultFocus = firstTrack?.focus_directions?.slice(0, 4);
-      await authApi.patchOnboarding({
-        action: "save_profile",
-        industry_key: pack.industry_key,
-        pack_id: pack.id,
-        track_id: firstTrack?.id,
-        target_role: defaultRole,
-        target_level: overview?.workspace?.target_level || onboardingState?.workspace?.target_level || "senior_3_5",
-        ...(defaultFocus && defaultFocus.length > 0 ? { focus_domains: defaultFocus } : {}),
-      });
-      await refreshOnboarding();
-      setOptimisticPackId(null);
-      window.dispatchEvent(new CustomEvent("interview-pack-changed", { detail: { packId: pack.id } }));
-      window.dispatchEvent(new Event("interview-context-changed"));
-    } catch {
-      /* non-blocking: refresh onboarding & packs to restore server lock state */
-      setOptimisticPackId(null);
-      void refreshOnboarding();
-      void refetchPacks();
-    } finally {
-      setSwitchingPack(false);
-    }
-  }
+  }, [queryClient, refetchOverview]);
 
   // Fallback listener only when mounted standalone without AppQueryProvider
   useEffect(() => {
@@ -906,115 +821,8 @@ function InterviewShellInner() {
           )}
 
           {!railCollapsed && (
-            <div className="ib-v32-rail-craft-foot" data-testid="rail-active-pack-card">
+            <div className="ib-v32-rail-craft-foot">
               <SidebarPaperPlaneWatermark />
-              <div className="cp-pack-switcher ib-v32-rail-pack-switcher" ref={packSwitcherRef}>
-                <button
-                  type="button"
-                  className={`ib-v32-rail-pack-pill${packMenuOpen ? " is-open" : ""}`}
-                  data-testid="shell-pack-switcher"
-                  aria-expanded={packMenuOpen}
-                  aria-haspopup="menu"
-                  aria-label={
-                    caps.isPackLocked
-                      ? label("当前绑定求职方向", "Bound career track")
-                      : label("选择求职方向", "Choose career track")
-                  }
-                  title={
-                    caps.isPackLocked
-                      ? label("当前账号绑定方向（换方向请新建账号）", "Bound career track (create new account to switch)")
-                      : label("选择求职方向", "Choose career track")
-                  }
-                  disabled={switchingPack}
-                  onClick={() => setPackMenuOpen((open) => !open)}
-                >
-                  <span className="ib-v32-rail-pack-label">
-                    {caps.isAiEngineering
-                      ? label("AI 工程", "AI Engineering")
-                      : caps.isConsulting
-                        ? label("管理咨询", "Management Consulting")
-                        : english
-                          ? caps.packNameEn
-                          : caps.packNameZh}
-                  </span>
-                  <span className="ib-v32-rail-pack-caret" aria-hidden="true">
-                    ▾
-                  </span>
-                </button>
-                {packMenuOpen && (
-                  <div
-                    className="cp-pack-menu ib-v32-rail-pack-menu"
-                    role="menu"
-                    data-testid="shell-pack-menu"
-                    aria-label={label("求职方向与账号绑定", "Career track & account binding")}
-                  >
-                    {caps.isPackLocked ? (
-                      <>
-                        <div className="cp-pack-menu-item is-selected" data-testid={`shell-pack-bound-${caps.packId}`}>
-                          <div className="cp-pack-menu-title">
-                            <strong>{english ? caps.packNameEn : caps.packNameZh}</strong>
-                            <Icon name="check" size={13} />
-                          </div>
-                          <small>
-                            {label(
-                              "当前账号已绑定该方向，保证题库与记忆纯净",
-                              "Account bound to this track for clean isolation",
-                            )}
-                          </small>
-                        </div>
-                        <Link
-                          to={oppositeTrackRegisterPath(caps.packId)}
-                          role="menuitem"
-                          className="cp-pack-menu-item"
-                          data-testid="shell-pack-switch-account-link"
-                          onClick={() => setPackMenuOpen(false)}
-                        >
-                          <div className="cp-pack-menu-title">
-                            <strong>{label("换方向？新建账号 →", "Switch track? New account →")}</strong>
-                          </div>
-                          <small>
-                            {label("独立题库、画像与长期记忆", "Separate bank, dossier & memory")}
-                          </small>
-                        </Link>
-                      </>
-                    ) : (
-                      packCatalog.packs
-                        .filter(
-                          (pack) =>
-                            pack.id === "ai-engineering" ||
-                            pack.id === "management-consulting" ||
-                            pack.id === activePack.id,
-                        )
-                        .map((pack) => {
-                          const selected = pack.id === activePack.id;
-                          const capTag = pack.ui_capabilities.case_exhibit
-                            ? label("商业案例 · 市场估算 · PEI", "Cases · Market Sizing · PEI")
-                            : label("系统设计 · 代码实战 · 项目深挖", "Systems · Coding · Project Grill");
-                          return (
-                            <button
-                              key={pack.id}
-                              type="button"
-                              role="menuitemradio"
-                              aria-checked={selected}
-                              disabled={switchingPack}
-                              data-testid={`shell-pack-option-${pack.id}`}
-                              className={`cp-pack-menu-item${selected ? " is-selected" : ""}`}
-                              onClick={() => void handleSelectPack(pack)}
-                            >
-                              <div className="cp-pack-menu-title">
-                                <strong>
-                                  {english ? pack.en_name || pack.name : pack.zh_name || pack.name}
-                                </strong>
-                                {selected && <Icon name="check" size={13} />}
-                              </div>
-                              <small>{capTag}</small>
-                            </button>
-                          );
-                        })
-                    )}
-                  </div>
-                )}
-              </div>
               <div className="ib-v5-rail-links">
                 <Link to="/docs" className="ib-v5-rail-link" data-testid="rail-docs-link">
                   {caps.canRepoScan ? label("架构文档", "Docs") : label("使用文档", "Docs")}

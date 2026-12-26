@@ -352,10 +352,14 @@ test("desktop rail collapse toggles data-rail-collapsed, persists to localStorag
     assert.ok(view.root.findAllByProps({ "data-testid": "cp-brand-emblem" }).length >= 1);
     assert.equal(view.root.findAllByProps({ className: "ia-recent" }).length, 1);
     const account = view.root.findByProps({ "data-testid": "cp-account-profile-trigger" });
-    const pack = view.root.findByProps({ "data-testid": "shell-pack-switcher" });
     assert.match(textContent(account), /Alice/);
-    assert.doesNotMatch(textContent(pack), /Alice/, "The pack name must not be pushed out by a second account name");
-    assert.match(textContent(pack), /AI 工程/);
+    assert.equal(
+      view.root.findAllByProps({ "data-testid": "shell-pack-switcher" }).length,
+      0,
+      "Career track switcher must live in Settings, not the sidebar rail",
+    );
+    assert.ok(view.root.findByProps({ "data-testid": "rail-docs-link" }));
+    assert.ok(view.root.findByProps({ "data-testid": "rail-welcome-link" }));
     assert.ok(
       env1.requests.some((r) => r.path.endsWith("/study/sessions") && r.searchParams.get("limit") === "20"),
       "Expected rail recent chats request with limit=20",

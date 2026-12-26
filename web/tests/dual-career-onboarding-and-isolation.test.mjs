@@ -527,14 +527,18 @@ test("InterviewSettings hides devices tab & /plugins for consulting, handles ?ta
         await flush();
       });
       assert.ok(view.root.findByProps({ "data-testid": "settings-career-binding-card" }));
+      assert.equal(view.root.findAllByProps({ "data-testid": "settings-pack-switcher" }).length, 0);
       assert.equal(
         view.root.findByProps({ "data-testid": "settings-switch-track-btn" }).props.to,
         "/register?switch_track=1&pack=ai-engineering",
       );
+      assert.equal(fetchedUrls.some((u) => u.includes("/packs")), false, "Locked account Settings should not fetch /packs");
     } else {
       assert.ok(view.root.findByProps({ "data-testid": "settings-tab-devices" }));
       assert.ok(view.root.findByProps({ "data-testid": "settings-plugins-link" }));
       assert.ok(view.root.findByProps({ "data-testid": "settings-career-binding-card" }));
+      assert.equal(view.root.findAllByProps({ "data-testid": "settings-pack-switcher" }).length, 0);
+      assert.equal(fetchedUrls.some((u) => u.includes("/packs")), false, "Direct /settings?tab=account locked load must not fetch /packs");
       assert.match(collectText(view.root.findByProps({ "data-testid": "settings-career-binding-badge" })), /AI 工程/);
       assert.equal(
         view.root.findByProps({ "data-testid": "settings-switch-track-btn" }).props.to,
@@ -545,6 +549,209 @@ test("InterviewSettings hides devices tab & /plugins for consulting, handles ?ta
     await act(async () => view.unmount());
     client.clear();
   }
+});
+
+test("CareerTrackCard delays unlocked switcher and /packs fetch until pack capabilities hydrate on cold /settings?tab=account load", async (t) => {
+  setupEnv(t, "/settings", "?tab=account");
+  const fetchedUrls = [];
+  const lockedPayload = makeTrackPayload(AI_ENGINEERING_PACK_ID, { locked: true });
+  let resolveHydration;
+  const pendingHydration = new Promise((resolve) => {
+    resolveHydration = resolve;
+  });
+
+  globalThis.fetch = async (url) => {
+    const raw = String(url);
+    fetchedUrls.push(raw);
+    if (raw.includes("/onboarding/state")) {
+      await pendingHydration;
+      return Response.json(lockedPayload);
+    }
+    if (raw.includes("/settings/overview")) {
+      await pendingHydration;
+      return Response.json({
+        account: { display_name: "Locked", username: "locked" },
+        pack_binding: lockedPayload.pack_binding,
+        ui_capabilities: lockedPayload.ui_capabilities,
+        workspace: lockedPayload.workspace,
+        counts: {},
+      });
+    }
+    if (raw.includes("/settings/storage")) return Response.json({ used_bytes: 0, quota_bytes: 1000000 });
+    if (raw.includes("/auth/me")) return Response.json({ authenticated: true, account: { id: 1, username: "locked" } });
+    return Response.json({});
+  };
+
+  const client = createAppQueryClient();
+  let view;
+  await act(async () => {
+    view = create(
+      h(
+        AppQueryProvider,
+        { client },
+        h(
+          WorkspaceSessionProviderForTest,
+          { activeWorkspace: lockedPayload.workspace.slug },
+          h(
+            AppStateProvider,
+            null,
+            h(
+              InterviewAppearance,
+              null,
+              h(
+                MemoryRouter,
+                { initialEntries: ["/settings?tab=account"] },
+                h(OnboardingProvider, null, h(InterviewSettings)),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await flush();
+  });
+
+  assert.equal(view.root.findAllByProps({ "data-testid": "settings-pack-switcher" }).length, 0, "Pre-hydration must not flash unlocked pack switcher");
+  assert.equal(fetchedUrls.some((u) => u.includes("/packs")), false, "Pre-hydration must not fetch /packs");
+
+  await act(async () => {
+    resolveHydration();
+    await flush();
+  });
+
+  assert.equal(view.root.findAllByProps({ "data-testid": "settings-pack-switcher" }).length, 0, "Post-hydration locked account must hide switcher");
+  assert.equal(fetchedUrls.some((u) => u.includes("/packs")), false, "Locked account must never fetch /packs");
+  await act(async () => view.unmount());
+  client.clear();
+});
+
+test("InterviewSettings converges unlocked career-track switching into Account tab with PATCH sync and honest error recovery", async (t) => {
+  setupEnv(t, "/settings", "?tab=account");
+  let currentPackId = AI_ENGINEERING_PACK_ID;
+  let failNextPatch = false;
+  const patchBodies = [];
+  const packChangedEvents = [];
+  const onPackChanged = (ev) => packChangedEvents.push(ev.detail?.packId);
+  window.addEventListener("interview-pack-changed", onPackChanged);
+  t.after(() => window.removeEventListener("interview-pack-changed", onPackChanged));
+
+  globalThis.fetch = async (url, init) => {
+    const raw = String(url);
+    const method = (init?.method || "GET").toUpperCase();
+    if (raw.includes("/packs")) {
+      return Response.json({
+        active_pack_id: currentPackId,
+        packs: [
+          {
+            id: AI_ENGINEERING_PACK_ID,
+            name: "AI Engineering",
+            zh_name: "互联网技术 / AI 工程",
+            en_name: "Tech & AI Engineering",
+            industry_key: "ai_engineering",
+            ui_capabilities: makeTrackPayload(AI_ENGINEERING_PACK_ID, { locked: false }).ui_capabilities,
+            tracks: [{ id: "ai-agent", name: "AI Agent", zh_name: "AI Agent 工程师", focus_directions: ["Agent", "RAG"] }],
+          },
+          {
+            id: CONSULTING_PACK_ID,
+            name: "Management Consulting",
+            zh_name: "管理咨询",
+            en_name: "Management Consulting",
+            industry_key: "management_consulting",
+            ui_capabilities: makeTrackPayload(CONSULTING_PACK_ID, { locked: false }).ui_capabilities,
+            tracks: [{ id: "mbb-case", name: "Case", zh_name: "MBB 咨询顾问", focus_directions: ["Profitability", "Market Sizing"] }],
+          },
+        ],
+      });
+    }
+    if (raw.includes("/onboarding/state") && method === "PATCH") {
+      const body = JSON.parse(String(init?.body || "{}"));
+      patchBodies.push(body);
+      if (failNextPatch) {
+        return new Response(
+          JSON.stringify({ detail: { code: "PACK_BINDING_LOCKED", message: "当前账号已锁定求职方向" } }),
+          { status: 409, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      currentPackId = body.pack_id || currentPackId;
+      return Response.json(makeTrackPayload(currentPackId, { locked: false }));
+    }
+    const payload = makeTrackPayload(currentPackId, { locked: false });
+    if (raw.includes("/onboarding/state")) return Response.json(payload);
+    if (raw.includes("/settings/overview")) {
+      return Response.json({
+        account: { display_name: "Starter", username: "starter" },
+        pack_binding: payload.pack_binding,
+        ui_capabilities: payload.ui_capabilities,
+        workspace: payload.workspace,
+        counts: {},
+      });
+    }
+    if (raw.includes("/settings/storage")) return Response.json({ used_bytes: 0, quota_bytes: 1000000 });
+    if (raw.includes("/auth/me")) return Response.json({ authenticated: true, account: { id: 1, username: "starter" } });
+    return Response.json({});
+  };
+
+  const client = createAppQueryClient();
+  let view;
+  await act(async () => {
+    view = create(
+      h(
+        AppQueryProvider,
+        { client },
+        h(
+          WorkspaceSessionProviderForTest,
+          { activeWorkspace: "u-starter" },
+          h(
+            AppStateProvider,
+            null,
+            h(
+              InterviewAppearance,
+              null,
+              h(
+                MemoryRouter,
+                { initialEntries: ["/settings?tab=account"] },
+                h(OnboardingProvider, null, h(InterviewSettings)),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await flush();
+  });
+
+  assert.ok(view.root.findByProps({ "data-testid": "settings-pack-switcher" }));
+  const aiOption = view.root.findByProps({ "data-testid": "settings-pack-option-ai-engineering" });
+  const mcOption = view.root.findByProps({ "data-testid": "settings-pack-option-management-consulting" });
+  assert.equal(aiOption.props["aria-checked"], true);
+  assert.equal(mcOption.props["aria-checked"], false);
+
+  // Switch track in-place to management consulting
+  await act(async () => {
+    mcOption.props.onClick();
+    await flush();
+  });
+
+  assert.equal(patchBodies.length, 1);
+  assert.equal(patchBodies[0].action, "save_profile");
+  assert.equal(patchBodies[0].pack_id, CONSULTING_PACK_ID);
+  assert.equal(patchBodies[0].industry_key, "management_consulting");
+  assert.deepEqual(packChangedEvents, [CONSULTING_PACK_ID]);
+  assert.equal(
+    view.root.findByProps({ "data-testid": "settings-pack-option-management-consulting" }).props["aria-checked"],
+    true,
+  );
+
+  // Verify failed switch surfaces honest error notice instead of silently swallowing
+  failNextPatch = true;
+  await act(async () => {
+    view.root.findByProps({ "data-testid": "settings-pack-option-ai-engineering" }).props.onClick();
+    await flush();
+  });
+  assert.match(collectText(view.root.findByProps({ "data-testid": "settings-career-binding-card" })), /锁定|409|PACK_BINDING_LOCKED/);
+
+  await act(async () => view.unmount());
+  client.clear();
 });
 
 test("PluginsAndEdgeCenter shows clean consulting guard and fires zero /devices fetches when !canRepoScan", async (t) => {
@@ -923,17 +1130,11 @@ test("InterviewShell preserves EdgeStatusCapsule and devices nav for AI Engineer
     await flush();
   });
 
-  const pill = view.root.findByProps({ "data-testid": "shell-pack-switcher" });
-  assert.match(collectText(pill), /AI 工程/);
-  await act(async () => {
-    pill.props.onClick();
-  });
-  assert.ok(view.root.findByProps({ "data-testid": "shell-pack-bound-ai-engineering" }));
-  assert.equal(
-    view.root.findByProps({ "data-testid": "shell-pack-switch-account-link" }).props.to,
-    "/register?switch_track=1&pack=management-consulting",
-  );
-  assert.equal(view.root.findAllByProps({ "data-testid": "shell-pack-option-management-consulting" }).length, 0);
+  assert.equal(view.root.findAllByProps({ "data-testid": "shell-pack-switcher" }).length, 0);
+  assert.equal(view.root.findAllByProps({ "data-testid": "shell-pack-menu" }).length, 0);
+  assert.ok(view.root.findByProps({ "data-testid": "edge-status-capsule" }));
+  assert.match(collectText(view.root.findByProps({ "data-testid": "cp-account-profile-trigger" })), /设置与设备/);
+  assert.match(collectText(view.root.findByProps({ "data-testid": "rail-docs-link" })), /架构文档/);
   await act(async () => view.unmount());
 });
 
