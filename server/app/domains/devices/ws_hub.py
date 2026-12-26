@@ -68,6 +68,24 @@ class EdgeWsHub:
     def has_live_connection(self, workspace_id: int) -> bool:
         return any(c.workspace_id == workspace_id for c in self._connections.values())
 
+    def connected_device_ids(self) -> list[int]:
+        return list(self._connections.keys())
+
+    def find_online_device_with_capability(
+        self, *, workspace_id: int, capability: str, required_method: str | None = None
+    ) -> EdgeWsConnection | None:
+        matches = [
+            c
+            for c in self._connections.values()
+            if c.workspace_id == workspace_id
+            and capability in (c.capabilities or ())
+            and (required_method is None or not c.rpc_methods or required_method in c.rpc_methods)
+        ]
+        if not matches:
+            return None
+        matches.sort(key=lambda c: c.last_seen_at, reverse=True)
+        return matches[0]
+
     def get_workspace_live_telemetry(self, workspace_id: int) -> dict[str, Any]:
         conns = sorted(
             (c for c in self._connections.values() if c.workspace_id == workspace_id),

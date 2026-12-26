@@ -93,6 +93,7 @@ from app.domains.devices.install_scripts import (
     render_install_ps1,
     render_install_sh,
 )
+from app.domains.devices.sandbox_dispatch import run_device_mailbox_wakeup_loop
 from app.domains.devices.service import lookup_workspace_devices
 from app.domains.podcast.jobs import run_worker as run_podcast_worker, shutdown_browser_batches
 from app.domains.study.notes import shutdown_local_notes
@@ -131,6 +132,7 @@ async def lifespan(app: FastAPI):
     podcast_worker = None
     rsi_override_refresher = None
     rag_warmup_task = None
+    device_mailbox_wakeup_task = None
     try:
         register_runtime_hooks()
         bootstrapped_reg = ensure_plugins_bootstrapped()
@@ -172,6 +174,7 @@ async def lifespan(app: FastAPI):
             await recover_interrupted_knowledge_jobs()
             podcast_worker = asyncio.create_task(run_podcast_worker())
             rsi_override_refresher = asyncio.create_task(run_tier1_override_refresher(SessionLocal))
+            device_mailbox_wakeup_task = asyncio.create_task(run_device_mailbox_wakeup_loop(SessionLocal))
 
             async def _warm_library_indexes() -> None:
                 import os as _os
@@ -207,6 +210,7 @@ async def lifespan(app: FastAPI):
             ("shutdown_podcast_worker", podcast_worker),
             ("shutdown_rsi_refresher", rsi_override_refresher),
             ("shutdown_rag_warmup", rag_warmup_task),
+            ("shutdown_device_mailbox_wakeup", device_mailbox_wakeup_task),
         ):
             if bg_task is not None:
                 bg_task.cancel()

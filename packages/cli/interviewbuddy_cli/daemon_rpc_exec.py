@@ -184,12 +184,18 @@ class DaemonExecRpcMixin:
                 dummy_ctx,  # type: ignore[arg-type]
             )
         else:
-            res = await asyncio.to_thread(
-                dev_agent_mod._handle_sandbox_verify_code,
-                task_obj,
-                decision,
-                dummy_ctx,  # type: ignore[arg-type]
-            )
+            pool_mgr = getattr(self, "_sandbox_pool_mgr", None)
+            if pool_mgr is not None and pool_mgr.should_use_warm_pool(dev_agent_mod=dev_agent_mod):
+                req_obj = dev_agent_mod._build_sandbox_verify_request(task_obj)
+                exec_res = await pool_mgr.execute_verify_code(req_obj)
+                res = dev_agent_mod._serialize_sandbox_result(exec_res)
+            else:
+                res = await asyncio.to_thread(
+                    dev_agent_mod._handle_sandbox_verify_code,
+                    task_obj,
+                    decision,
+                    dummy_ctx,  # type: ignore[arg-type]
+                )
         return dict(res)
 
     async def _rpc_deep_research(self, request_id: str, params: Mapping[str, Any]) -> dict[str, Any]:
