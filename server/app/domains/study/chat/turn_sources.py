@@ -31,8 +31,9 @@ async def _gather_sources(session, turn, timeout, save):
     history = turn["history"]
     prior = turn["prior"]
     sources = turn["sources"]
+    isolate_import = bool(turn.get("isolate_new_project_import"))
     project_task = (
-        not bool(turn.get("is_project_import_turn"))
+        not isolate_import
         and (
             action in ("project", "improve")
             or bool(turn.get("nl_bound_project_id"))
@@ -49,11 +50,12 @@ async def _gather_sources(session, turn, timeout, save):
     is_voice_companion = bool(turn.get("is_voice_companion"))
     need_project_fetch = bool(project_task and project_id)
     need_dossier_fetch = bool(
-        (turn.get("project_relevant") or is_voice_companion)
+        not isolate_import
+        and (turn.get("project_relevant") or is_voice_companion)
         and turn.get("has_unarchived_projects")
         and not turn.get("nl_ambiguous_projects")
     )
-    need_voice_cards_fetch = bool(is_voice_companion)
+    need_voice_cards_fetch = bool(is_voice_companion and not isolate_import)
     need_jd_fetch = action == "jd" or is_voice_companion
     exam_review = turn.get("exam_review") if isinstance(turn.get("exam_review"), dict) else None
     need_exam_fetch = bool(exam_review and isinstance(exam_review.get("exam_id"), int))
@@ -102,7 +104,9 @@ async def _gather_sources(session, turn, timeout, save):
         t_tail = time.perf_counter()
         try:
             async with _readonly_gather_session(session, force_independent=use_parallel) as sub:
-                tail = await load_twin_turn_tail_context(sub, row, question, preloaded_memory_ids=seed_ids)
+                tail = await load_twin_turn_tail_context(
+                    sub, row, question, preloaded_memory_ids=seed_ids, exclude_project_context=isolate_import
+                )
         finally:
             branch_timings["twin_tail"] = round((time.perf_counter() - t_tail) * 1000, 2)
         return layered, tail
@@ -177,7 +181,7 @@ async def _gather_sources(session, turn, timeout, save):
         else:
             sources.append({"kind": "project_gap", "id": 0, "label": localized_message("project.missing_label"),
                             "text": localized_message("project.select"), "provenance": "scope"})
-    elif prior:
+    elif prior and not isolate_import:
         # Carry the exact previous citations when continuing in the same project.
         sources.extend(s for s in prior.sources or [] if (s["kind"].startswith("project_") or s["kind"] == "scope_gap") and
                        project_id and s not in sources)

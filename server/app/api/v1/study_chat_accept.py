@@ -145,7 +145,14 @@ async def accept_turn_short_tx(
             )
         ).all()
         named = [p.id for p in available if p.name.casefold() in body.content.casefold()]
-        project_id = named[0] if len(named) == 1 else available[0].id if len(available) == 1 else None
+        from app.domains.study.chat.nl_context_resolver import NEW_PROJECT_IMPORT_VERB_RE
+
+        looks_like_new_import = bool(NEW_PROJECT_IMPORT_VERB_RE.search(body.content or ""))
+        project_id = (
+            named[0]
+            if len(named) == 1
+            else (available[0].id if len(available) == 1 and not looks_like_new_import else None)
+        )
         if project_id:
             row.context = {**row.context, "project_id": project_id}
     await check_project_fn(session, ws.id, project_id)

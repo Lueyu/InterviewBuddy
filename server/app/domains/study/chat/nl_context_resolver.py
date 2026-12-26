@@ -30,6 +30,11 @@ from app.platform.security.outbound import OutboundPolicyError, model_client, va
 logger = logging.getLogger(__name__)
 
 _URL_RE = re.compile(r"https?://[^\s<>\"'`\)\]\},;]+", re.IGNORECASE)
+NEW_PROJECT_IMPORT_VERB_RE = re.compile(
+    r"(?:导入|添加|录入|新增|上传).{0,10}(?:我的)?(?:一个|新的?|另一[个份]?)?(?:项目|仓库|简历|经历)|"
+    r"(?:项目|仓库|简历|经历).{0,8}(?:导入|录入|入库)|\bimport[_\s]+project\b",
+    re.IGNORECASE,
+)
 _GITHUB_REPO_RE = re.compile(
     r"^https?://(?:www\.)?github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?(?:/|$)",
     re.IGNORECASE,

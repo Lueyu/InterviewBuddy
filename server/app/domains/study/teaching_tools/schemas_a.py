@@ -7,8 +7,6 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-
-
 TOOL_SCHEMAS_VERSION = "interviewbuddy-visual-tools-v5"
 MAX_VISUAL_BLOCKS = 11
 
@@ -121,14 +119,14 @@ class DiagramArgs(StrictModel):
         node_count = len(self.nodes)
         cleaned_edges: list[list[Any]] = []
         for edge in self.edges:
-            if not isinstance(edge, list) or len(edge) != 3:
-                raise ValueError("edge must be [from_idx, to_idx, label]")
+            if not isinstance(edge, list) or len(edge) not in (2, 3):
+                raise ValueError("edge must be [from_idx, to_idx] or [from_idx, to_idx, label]")
             a = _reject_bool_int(edge[0])
             b = _reject_bool_int(edge[1])
-            label = edge[2]
+            label = "" if len(edge) == 2 or edge[2] is None else edge[2]
             if not (0 <= a < node_count and 0 <= b < node_count):
                 raise ValueError("edge index out of range")
-            if not isinstance(label, str) or not 0 < len(label.strip()) <= 100:
+            if not isinstance(label, str) or len(label.strip()) > 100:
                 raise ValueError("edge label invalid")
             cleaned_edges.append([a, b, label.strip()])
         self.edges = cleaned_edges
