@@ -21,6 +21,15 @@ dependencies = [
     "httpx>=0.28",
 ]
 
+[project.optional-dependencies]
+ast = [
+    "tree-sitter>=0.25,<0.27",
+    "tree-sitter-typescript>=0.23.2,<0.24",
+    "tree-sitter-go>=0.23,<0.26",
+    "tree-sitter-java>=0.23,<0.24",
+    "tree-sitter-rust>=0.23,<0.25",
+]
+
 [project.urls]
 Homepage = "https://interview-buddy.com"
 Repository = "https://github.com/Lueyu/InterviewBuddy"

@@ -51,29 +51,33 @@ SYNTHETIC_LLM_CFG = {
 
 def test_ebbinghaus_five_stage_scheduler_ladder_and_hard_again_rules():
     t0 = utcnow()
-    # Stage 0 -> 1 (1d) -> 2 (3d) -> 3 (7d) -> 4 (14d) -> 4 (30d maintenance)
-    expected_ladder = [(1, 1), (2, 3), (3, 7), (4, 14), (4, 30)]
+    # FSRS-4.5 clean on-time progression: stage 0 -> 1 (1d) -> 2 -> 3 -> 4 -> 4 with strictly increasing stability
     stage, interval, streak, lapses = 0, 0, 0, 0
-    for idx, (exp_stage, exp_days) in enumerate(expected_ladder, start=1):
+    prev_days = 0
+    for idx, exp_stage in enumerate((1, 2, 3, 4, 4), start=1):
         tr = compute_next_srs_state(
             stage=stage, interval_days=interval, streak=streak, lapses=lapses, rating="good", now=t0
         )
         assert tr.stage == exp_stage
-        assert tr.interval_days == exp_days
+        if idx == 1:
+            assert tr.interval_days == 1
+        else:
+            assert tr.interval_days > prev_days
         assert tr.streak == idx
         assert tr.lapses == 0
-        assert tr.next_review_at == t0 + timedelta(days=exp_days)
+        assert tr.next_review_at == t0 + timedelta(days=tr.interval_days)
+        prev_days = tr.interval_days
         stage, interval, streak, lapses = tr.stage, tr.interval_days, tr.streak, tr.lapses
 
-    # Hard holds current stage, zeroes streak, halves interval (floor 1d)
+    # Hard holds current stage, zeroes streak, compresses interval strictly below current (floor 1d)
     tr_hard = compute_next_srs_state(
         stage=3, interval_days=7, streak=3, lapses=0, rating="hard", now=t0
     )
     assert tr_hard.stage == 3
-    assert tr_hard.interval_days == 3
+    assert 1 <= tr_hard.interval_days < 7
     assert tr_hard.streak == 0
     assert tr_hard.lapses == 0
-    assert tr_hard.next_review_at == t0 + timedelta(days=3)
+    assert tr_hard.next_review_at == t0 + timedelta(days=tr_hard.interval_days)
 
     tr_hard_floor = compute_next_srs_state(
         stage=1, interval_days=1, streak=1, lapses=0, rating="hard", now=t0
@@ -240,9 +244,10 @@ async def test_srs_review_endpoint_advances_stages_and_regresses_mastery_on_laps
     note = await db_session.get(StudyNote, note_id)
     assert note is not None and note.mastery_status == "MASTERED"
 
-    # Second good review -> stage 2 (3d)
+    # Second good review -> stage 2 with increased FSRS interval
     v2 = await notes_api.review_card(card_id, notes_api.ReviewIn(rating="good", request_id="r-2"), test_workspace, db_session)
-    assert v2["stage"] == 2 and v2["interval_days"] == 3 and v2["streak"] == 2
+    assert v2["stage"] == 2 and v2["interval_days"] >= 2 and v2["streak"] == 2
+    assert v2["scheduler_version"] == "fsrs-4.5"
 
     # Lapse ('again') -> resets to stage 0, lapses=1, note regresses to IN_PROGRESS
     v3 = await notes_api.review_card(card_id, notes_api.ReviewIn(rating="again", request_id="r-3"), test_workspace, db_session)

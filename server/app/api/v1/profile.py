@@ -6,7 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import get_workspace
 from app.db import get_session
 from app.models import Evidence, Workspace
-from app.domains.assessment.competency import recompute_skill_states
+from app.domains.assessment.competency import compute_skill_retrievability, recompute_skill_states
 from app.domains.bank.taxonomy import ensure_workspace_skills
 
 router = APIRouter()
@@ -71,6 +71,11 @@ async def profile(
                 "dimension_scores": s.dimension_scores,
                 "voice_signal": voice_by_skill.get(getattr(s, "skill_id", None)),
                 "last_assessed_at": s.last_assessed_at.isoformat() if s.last_assessed_at else None,
+                **compute_skill_retrievability(
+                    s.last_assessed_at,
+                    estimated_level=s.estimated_level,
+                    evidence_coverage=s.evidence_coverage,
+                ),
             }
             for s in states
         ],
@@ -120,6 +125,11 @@ async def skill_detail(
             "dimension_scores": state.dimension_scores,
             "model_version": state.model_version,
             "last_assessed_at": state.last_assessed_at.isoformat() if state.last_assessed_at else None,
+            **compute_skill_retrievability(
+                state.last_assessed_at,
+                estimated_level=state.estimated_level,
+                evidence_coverage=state.evidence_coverage,
+            ),
         },
         "evidence": [
             {
