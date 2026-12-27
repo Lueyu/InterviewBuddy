@@ -406,12 +406,17 @@ def set_repository_import_grant(
     from interviewbuddy_cli.state_db import load_config
 
     destination = str(load_config(ib_home).get("server_url") or "http://127.0.0.1:8000").rstrip("/")
-    grants = [
-        g
-        for g in (policy.get("repository_import_grants") or [])
-        if isinstance(g, dict)
-        and not (g.get("url") == target and g.get("transfer_scope") == scope and g.get("server_url") == destination)
-    ]
+    removed_local_paths: list[Path] = []
+    grants: list[dict[str, Any]] = []
+    for g in policy.get("repository_import_grants") or []:
+        if not isinstance(g, dict):
+            continue
+        if g.get("url") == target and g.get("transfer_scope") == scope and g.get("server_url") == destination:
+            raw_lp = g.get("local_path")
+            if isinstance(raw_lp, str) and raw_lp.strip():
+                removed_local_paths.append(Path(raw_lp).expanduser().resolve(strict=False))
+            continue
+        grants.append(g)
     revoked_paths = [
         str(p)
         for p in (policy.get("revoked_source_paths") or [])
@@ -441,9 +446,11 @@ def set_repository_import_grant(
         grants.append(grant)
         if scope == "source" and resolved_local is not None:
             revoked_paths = [p for p in revoked_paths if Path(p).resolve(strict=False) != resolved_local]
-    elif scope == "source" and resolved_local is not None:
-        if all(Path(p).resolve(strict=False) != resolved_local for p in revoked_paths):
-            revoked_paths.append(str(resolved_local))
+    elif scope == "source":
+        targets_to_revoke = [*removed_local_paths, *([resolved_local] if resolved_local is not None else [])]
+        for rev_target in targets_to_revoke:
+            if all(Path(p).resolve(strict=False) != rev_target for p in revoked_paths):
+                revoked_paths.append(str(rev_target))
     policy["repository_import_grants"] = grants
     if revoked_paths:
         policy["revoked_source_paths"] = revoked_paths
