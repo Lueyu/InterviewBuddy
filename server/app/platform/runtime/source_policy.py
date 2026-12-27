@@ -40,7 +40,7 @@ def requires_source_grant(method: str, params: Mapping[str, Any]) -> bool:
 
 
 def can_run_device_task(kind: str, params: Mapping[str, Any]) -> bool:
-    """Mailbox is not a second cloud source channel; old rows follow the same policy."""
-    if get_profile_defaults().can_transfer_source:
+    """Mailbox is not a second cloud source channel; live cloud source reads use Edge WSS exclusively."""
+    if get_profile_defaults().can_accept_code_archives:
         return True
     return kind == 'sandbox.verify_code' and explicit_snippet_only({'task_kind': kind, **params})

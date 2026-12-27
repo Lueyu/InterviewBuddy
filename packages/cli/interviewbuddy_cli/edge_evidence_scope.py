@@ -54,6 +54,7 @@ def build_ephemeral_llm_caller(
     *,
     http_client: httpx.Client | None = None,
     max_tokens: int = 4096,
+    disable_thinking: bool = False,
 ) -> tuple[LocalLlmCaller | None, str | None]:
     """Create a transient in-memory LLM caller from per-RPC user BYOK config (never persisted)."""
     if not isinstance(llm_config, Mapping):
@@ -74,7 +75,15 @@ def build_ephemeral_llm_caller(
         api_key=api_key,
     )
     try:
-        return build_byok_llm_caller(plan, http_client=http_client, max_tokens=max_tokens), model
+        return (
+            build_byok_llm_caller(
+                plan,
+                http_client=http_client,
+                max_tokens=max_tokens,
+                disable_thinking=disable_thinking,
+            ),
+            model,
+        )
     except NoModelKeyError:
         return None, None
 

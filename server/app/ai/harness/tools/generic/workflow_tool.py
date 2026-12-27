@@ -1,6 +1,8 @@
 """Generic workflow dispatch tool (`run_workflow`) gated by PolicyEngine."""
 from __future__ import annotations
 
+import json
+from collections.abc import Mapping
 from dataclasses import replace
 from typing import Any
 
@@ -196,6 +198,40 @@ async def run_workflow_tool(
     if client_effects:
         out["_client_effects"] = client_effects
     return out
+
+
+def resolve_effective_side_effect_level(
+    tc_name: str,
+    tc_arguments: Any,
+    spec: AgentToolSpec,
+) -> str:
+    """Resolve dynamic side-effect level so pure T0 read-only `run_workflow` ops behave as `READ_ONLY`."""
+    if tc_name != "run_workflow":
+        return spec.side_effect_level
+    parsed: Mapping[str, Any] | None = None
+    if isinstance(tc_arguments, Mapping):
+        parsed = tc_arguments
+    elif isinstance(tc_arguments, str):
+        try:
+            loaded = json.loads(tc_arguments)
+            if isinstance(loaded, Mapping):
+                parsed = loaded
+        except Exception:
+            parsed = None
+    if parsed is None:
+        return spec.side_effect_level
+    wf_name = str(parsed.get("workflow") or "").strip()
+    action_name = str(parsed.get("action") or "").strip()
+    if not wf_name or not action_name:
+        return spec.side_effect_level
+    try:
+        wf = resolve_harness_registry().workflows.get(wf_name)
+    except RuntimeError:
+        return spec.side_effect_level
+    op = wf.actions.get(action_name) if wf is not None else None
+    if op is not None and op.readonly and op.risk == "T0" and op.undo is None and not op.secret:
+        return "READ_ONLY"
+    return spec.side_effect_level
 
 
 RUN_WORKFLOW_SPEC = AgentToolSpec(

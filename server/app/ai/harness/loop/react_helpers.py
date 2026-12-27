@@ -25,6 +25,7 @@ from app.ai.harness.loop.turn_fuse import (
 )
 from app.ai.harness.tools import AgentToolContext, AgentToolSpec, validate_tool_arguments
 from app.ai.harness.tools.generic.errors import source_read_error
+from app.ai.harness.tools.generic.workflow_tool import resolve_effective_side_effect_level
 from app.ai.harness.tools.validation import extract_tool_target, extract_validation_fields
 from app.ai.llm.adapter.types import LLMCallResult
 from app.platform.security.chat_secret_guard import redact_telemetry_text, scrub_chat_secrets
@@ -182,23 +183,19 @@ async def execute_single_agent_tool(
             None,
         )
 
+    eff_side_effect = resolve_effective_side_effect_level(tc_name, tc_arguments, spec)
     call_ctx = replace(ctx, tool_call_id=tc_id)
-    idem_key = spec.compute_idempotency_key(call_ctx, parsed_args)
-    tool_timeout = spec.timeout_seconds if spec.timeout_seconds is not None else budget.per_tool_timeout_seconds
+    idem_key, tool_timeout = spec.compute_idempotency_key(call_ctx, parsed_args), (spec.timeout_seconds if spec.timeout_seconds is not None else budget.per_tool_timeout_seconds)
     try:
         async with (asyncio.timeout(tool_timeout) if tool_timeout is not None else nullcontext()):
             async with session_factory() as tool_session:
                 if tc_name == "deep_dive_project_source":
                     from app.ai.harness.subagents.project_deep_dive import use_subagent_session_factory
-
                     with use_subagent_session_factory(session_factory):
                         raw_out = await spec.handler(tool_session, call_ctx, parsed_args)
                 else:
                     raw_out = await spec.handler(tool_session, call_ctx, parsed_args)
-                if spec.side_effect_level in ("PROPOSAL_WRITE", "AUTONOMOUS_MEMORY_WRITE") and not _is_tool_error(raw_out):
-                    await tool_session.commit()
-                else:
-                    await tool_session.rollback()
+                await (tool_session.commit() if eff_side_effect in ("PROPOSAL_WRITE", "AUTONOMOUS_MEMORY_WRITE") and not _is_tool_error(raw_out) else tool_session.rollback())
     except TimeoutError:
         elapsed = round((time.monotonic() - t0) * 1000.0, 2)
         timeout_obs = {
@@ -255,7 +252,7 @@ async def execute_single_agent_tool(
         )
 
     elapsed = round((time.monotonic() - t0) * 1000.0, 2)
-    if spec.side_effect_level == "READ_ONLY" and isinstance(raw_out, dict) and _is_tool_error(raw_out):
+    if eff_side_effect == "READ_ONLY" and isinstance(raw_out, dict) and _is_tool_error(raw_out):
         raw_out = source_read_error(call_ctx, tc_name, raw_out)
     proposal_block = raw_out.pop("_ui_proposal_block", None) if isinstance(raw_out, dict) else None
     memory_event = raw_out.pop("_ui_memory_event", None) if isinstance(raw_out, dict) else None
@@ -308,7 +305,7 @@ async def execute_single_agent_tool(
             round_no=round_no,
             tool_call_id=tc_id,
             tool_name=tc_name, tool_target=extract_tool_target(tc_name, tc_arguments, raw_out if isinstance(raw_out, Mapping) else None),
-            side_effect_level=spec.side_effect_level,
+            side_effect_level=eff_side_effect,
             status=status,
             elapsed_ms=elapsed,
             truncated=bounded.truncated,

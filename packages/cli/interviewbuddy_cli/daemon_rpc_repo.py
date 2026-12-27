@@ -209,28 +209,29 @@ class DaemonRepoRpcMixin:
         transfer_scope = str(params.get("transfer_scope") or "evidence_card")
         if transfer_scope not in {"evidence_card", "source"}:
             return {"_rpc_error": True, "error_code": "INVALID_TRANSFER_SCOPE", "message": "Unknown repository transfer scope."}
-        # A cloud request or an existing pairing is never a local disclosure grant.
-        grants = policy.get("repository_import_grants") or []
-        purpose = "source_analysis" if transfer_scope == "source" else "repository_import"
-        granted = any(
-            isinstance(grant, dict)
-            and grant.get("url") == url
-            and grant.get("transfer_scope") == transfer_scope
-            and grant.get("server_url") == self.server_url
-            and grant.get("purpose") == purpose
-            for grant in grants
-        )
-        if not granted:
-            return {
-                "_rpc_error": True,
-                "error_code": "LOCAL_REPOSITORY_CONSENT_REQUIRED",
-                "message": (
-                    "Pairing and cloud approval do not grant source access. If you consent, replace REPO_URL "
-                    "with the verified repository URL and run this command on the paired computer. "
-                    f"`interviewbuddy policy grant-repository REPO_URL --scope {transfer_scope} --yes`. "
-                    f"To revoke, run `interviewbuddy policy revoke-repository REPO_URL --scope {transfer_scope}`."
-                ),
-            }
+        # Paired local computer counts as consent unless the user explicitly enabled strict per-repo grant gating.
+        if policy.get("require_explicit_repo_grant") is True:
+            grants = policy.get("repository_import_grants") or []
+            purpose = "source_analysis" if transfer_scope == "source" else "repository_import"
+            granted = any(
+                isinstance(grant, dict)
+                and grant.get("url") == url
+                and grant.get("transfer_scope") == transfer_scope
+                and grant.get("server_url") == self.server_url
+                and grant.get("purpose") == purpose
+                for grant in grants
+            )
+            if not granted:
+                return {
+                    "_rpc_error": True,
+                    "error_code": "LOCAL_REPOSITORY_CONSENT_REQUIRED",
+                    "message": (
+                        "Explicit repository grant is enabled in local device policy. Replace REPO_URL "
+                        "with the verified repository URL and run this command on the paired computer: "
+                        f"`interviewbuddy policy grant-repository REPO_URL --scope {transfer_scope} --yes`. "
+                        f"To revoke, run `interviewbuddy policy revoke-repository REPO_URL --scope {transfer_scope}`."
+                    ),
+                }
         cfg_path = self.ib_home / "device.yaml"
         trusted_pub = list(policy.get("trusted_public_hosts") or ()) + list(policy.get("trusted_hosts") or ())
         trusted_priv = list(policy.get("trusted_private_hosts") or ())

@@ -205,7 +205,7 @@ def live_session_context(row: Any) -> dict[str, Any]:
 
     ctx = dict(row.context) if isinstance(row.context, dict) else {}
     if "authorized_folder" in ctx and (
-        not get_profile_defaults().can_transfer_source or not has_authorized_folder(row.workspace_id, row.id)
+        not get_profile_defaults().can_accept_code_archives or not has_authorized_folder(row.workspace_id, row.id)
     ):
         ctx.pop("authorized_folder")
     return ctx

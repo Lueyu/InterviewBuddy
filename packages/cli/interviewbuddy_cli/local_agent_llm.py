@@ -64,9 +64,11 @@ class AgentBudgetFuse:
         return None
 
     def resolve_finalize_timeout(self) -> float:
-        """Compute path-appropriate finalization timeout (fast evidence 30-50s; deep scan up to 120s)."""
+        """Compute path-appropriate finalization timeout (fast evidence 12-20s; deep scan up to 120s)."""
         if self.finalize_timeout_seconds is not None:
             return max(5.0, float(self.finalize_timeout_seconds))
+        if self.max_wall_seconds <= 45.0:
+            return min(20.0, max(12.0, round(self.max_wall_seconds * 0.6, 1)))
         if self.max_wall_seconds <= 90.0:
             return min(50.0, max(30.0, round(self.max_wall_seconds * 0.85, 1)))
         return 120.0
@@ -206,6 +208,7 @@ def build_byok_llm_caller(
     http_client: httpx.Client | None = None,
     timeout: float = 150.0,
     max_tokens: int = 8192,
+    disable_thinking: bool = False,
 ) -> LocalLlmCaller:
     """Create a real OpenAI-compatible function-calling async caller backed by local/synced BYOK."""
     if not plan.direct_vendor_call or not plan.api_key or not plan.base_url or not plan.model:
@@ -213,6 +216,11 @@ def build_byok_llm_caller(
     url = plan.base_url.rstrip("/") + "/chat/completions"
     model_name = plan.model
     api_key = plan.api_key
+    low_model = model_name.lower()
+    low_url = url.lower()
+    supports_enable_thinking = any(
+        tok in low_model or tok in low_url for tok in ("qwen", "dashscope", "aliyuncs", "deepseek", "glm")
+    )
 
     def _call_sync(messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> LocalLlmResponse:
         own = http_client is None
@@ -227,6 +235,8 @@ def build_byok_llm_caller(
                 "temperature": 0.2,
                 "max_tokens": max_tokens,
             }
+            if disable_thinking and supports_enable_thinking:
+                req_body["enable_thinking"] = False
             if tools:
                 req_body["tools"] = tools
                 req_body["tool_choice"] = "auto"

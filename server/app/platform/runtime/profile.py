@@ -37,7 +37,8 @@ class ProfileDefaults:
 
     @property
     def can_transfer_source(self) -> bool:
-        return self.topology == "self_hosted"
+        """Paired local Edge WSS computers imply user consent for read-only authorized source access."""
+        return True
 
     @property
     def allows_cloud_byok_persistence(self) -> bool:

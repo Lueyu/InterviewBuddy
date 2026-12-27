@@ -75,11 +75,7 @@ def test_cloud_toolset_omits_blocked_raw_code_tools_and_keeps_run_workflow(monke
     monkeypatch.setenv("DEPLOYMENT_PROFILE", "cloud")
     cloud_names = {s.name for s in composer.compose_specs(rt)}
     assert "run_workflow" in cloud_names
-    assert "code_list_tree" not in cloud_names
-    assert "code_read_slices" not in cloud_names
-    assert "code_read_skeletons" not in cloud_names
-    assert "code_search_text" not in cloud_names
-    assert "run_readonly_command" not in cloud_names
+    assert {"code_list_tree", "code_read_slices", "code_read_skeletons", "code_search_text", "run_readonly_command"} <= cloud_names
 
     monkeypatch.setenv("DEPLOYMENT_PROFILE", "self_hosted")
     local_names = {s.name for s in composer.compose_specs(rt)}

@@ -503,8 +503,9 @@ def apply_device_status_context(turn: dict[str, Any], request_data: dict[str, An
         )
         if source_allowed:
             turn_directives["device_status_notice"] += (
-                " For authorized repositories use `code_*`, `run_readonly_command`, or "
-                "`run_workflow(workflow='edge_code', action='deep_scan'|'scan_status'|'query_evidence', ...)`."
+                " For authorized repositories, PREFER direct fast parallel `code_list_tree`, `code_search_text`, "
+                "`code_read_skeletons`, `code_read_slices`, or `run_readonly_command` over WSS (sub-second, zero subagent overhead). "
+                "Reserve `run_workflow(workflow='edge_code', action='deep_scan'|'scan_status'|'query_evidence', ...)` for full/incremental repo card generation or multi-file synthesis."
                 " On permission denial, stop probing this repo. Explain the missing permission and recovery"
                 " in plain language without tool logs, error codes or attempt counts."
             )

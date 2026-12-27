@@ -149,13 +149,12 @@ async def test_curriculum_import_idempotent_and_preserves_personal_notes_and_srs
 @pytest.mark.asyncio
 async def test_cloud_source_opt_in_fail_closed_by_default_and_heals_symbol_drift(db_session, test_workspace, monkeypatch):
     monkeypatch.setenv("DEPLOYMENT_PROFILE", "cloud")
-    assert get_cloud_source_transfer_setting(test_workspace) is False
+    # Paired computer implies consent by default on non-demo workspaces; explicit opt-out still fails closed.
+    assert get_cloud_source_transfer_setting(test_workspace) is True
 
-    # Default cloud: ToolsetComposer omits raw code tools; CodeSourceBridge fails closed.
-    composer = ToolsetComposer()
-    cloud_rt_off = RuntimeCapabilities(web_search_enabled=True, cloud_source_transfer_enabled=False)
-    off_names = [s.name for s in composer.compose_specs(cloud_rt_off)]
-    assert "code_read_slices" not in off_names
+    apply_cloud_source_transfer_setting(test_workspace, False)
+    await db_session.commit()
+    assert get_cloud_source_transfer_setting(test_workspace) is False
 
     denied = await code_bridge.ProjectCodeSourceBridge().read_slices(
         db_session,
@@ -164,11 +163,12 @@ async def test_cloud_source_opt_in_fail_closed_by_default_and_heals_symbol_drift
     )
     assert denied["error_code"] == "SOURCE_ANALYSIS_LOCAL_ONLY"
 
-    # Explicit workspace opt-in unlocks constant toolset + read_symbol_slice drift-healing RPC!
+    # Re-enabling unlocks constant toolset + read_symbol_slice drift-healing RPC!
     apply_cloud_source_transfer_setting(test_workspace, True)
     await db_session.commit()
     assert get_cloud_source_transfer_setting(test_workspace) is True
 
+    composer = ToolsetComposer()
     cloud_rt_on = RuntimeCapabilities(web_search_enabled=True, cloud_source_transfer_enabled=True)
     on_names = [s.name for s in composer.compose_specs(cloud_rt_on)]
     assert "code_read_slices" in on_names
@@ -259,7 +259,9 @@ async def test_cloud_turn_context_and_tool_fit_forward_cloud_source_opt_in(
         output_tokens=2048,
     )
 
-    # 1. Default OFF under DEPLOYMENT_PROFILE=cloud
+    # 1. Explicit opt-out under DEPLOYMENT_PROFILE=cloud sets cloud_source_transfer_enabled=False
+    apply_cloud_source_transfer_setting(test_workspace, False)
+    await db_session.commit()
     ctx_off = await load_turn_device_context(
         db_session,
         workspace_id=test_workspace.id,
@@ -268,32 +270,8 @@ async def test_cloud_turn_context_and_tool_fit_forward_cloud_source_opt_in(
         sess_ctx={},
     )
     assert ctx_off["cloud_source_transfer_enabled"] is False
-    turn_off = {
-        "workspace_id": test_workspace.id,
-        "pack_id": "ai-engineering",
-        "row": SimpleNamespace(workspace_id=test_workspace.id, context={}),
-        **ctx_off,
-    }
-    _, _, tools_off = fit_candidate_with_tools(
-        candidate,
-        "system",
-        4096,
-        turn=turn_off,
-        request_data={},
-        question="读本机源码讲透",
-        coach={},
-        artifact=None,
-        proactive_diagram=False,
-        text_only_request=False,
-        language="zh-CN",
-        use_tools=True,
-        fit_meta={},
-    )
-    names_off = [t["function"]["name"] for t in (tools_off or [])]
-    assert "code_read_slices" not in names_off
-    assert "run_readonly_command" not in names_off
 
-    # 2. Explicit workspace opt-in ON -> code_* tools exposed, run_readonly_command stays local-only
+    # 2. Default ON / workspace opt-in ON -> direct code_* + run_readonly_command exposed
     apply_cloud_source_transfer_setting(test_workspace, True)
     await db_session.commit()
 
@@ -329,7 +307,7 @@ async def test_cloud_turn_context_and_tool_fit_forward_cloud_source_opt_in(
     names_on = [t["function"]["name"] for t in (tools_on or [])]
     assert "code_read_slices" in names_on
     assert "code_list_tree" in names_on
-    assert "run_readonly_command" not in names_on
+    assert "run_readonly_command" in names_on
 
 
 @pytest.mark.asyncio

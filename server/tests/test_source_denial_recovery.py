@@ -76,7 +76,7 @@ async def test_source_denials_keep_one_inert_local_example_out_of_model_context(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("profile,channel,name,code", [
-    ("cloud", "web", "code_search_text", _DENIED),
+    ("cloud", "web", "code_search_text", "SOURCE_ANALYSIS_LOCAL_ONLY"),
     ("self_hosted", "web", "code_search_text", "SOURCE_ANALYSIS_LOCAL_ONLY"),
     ("self_hosted", "web", "code_search_text", "DEVICE_OFFLINE"),
     ("self_hosted", "cli", "code_search_text", _DENIED),
