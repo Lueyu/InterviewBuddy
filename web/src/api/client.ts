@@ -334,12 +334,17 @@ export const api = {
 
 export function fetchAudioCapabilities(
   signal?: AbortSignal,
-): Promise<{ tts_configured: boolean; asr_configured?: boolean; browser_fallback?: boolean }> {
+): Promise<{
+  tts_configured: boolean;
+  asr_configured?: boolean;
+  browser_fallback?: boolean;
+  tts_streaming?: boolean;
+}> {
   return api.get('/audio/capabilities', signal);
 }
 
 export async function synthesizeSpeechAudio(
-  payload: { text: string; speed?: number; voice?: string },
+  payload: { text: string; speed?: number; voice?: string; stream?: boolean },
   signal?: AbortSignal,
 ): Promise<Blob> {
   const res = await localFetch(

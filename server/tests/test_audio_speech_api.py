@@ -173,6 +173,47 @@ async def test_audio_speech_endpoint_guards_tts_and_spend_fuse(
             r_to = await client.post("/api/v1/audio/speech", json={"text": "继续面试"}, headers=headers)
             assert r_to.status_code == 504
             assert r_to.json()["detail"]["code"] == "TTS_TIMEOUT"
+
+            # 7. Slice 2D streaming TTS returns chunked MP3 and validates errors upfront
+            assert r_cap_on.json()["tts_streaming"] is True
+
+            async def _fake_stream(text: str, *, cfg=None, voice=None, speed: float = 1.0, timeout: float = 60.0):
+                async def _gen():
+                    yield b"\xff\xfb\x90\x00part1"
+                    yield b"part2-streamed"
+                return _gen()
+
+            monkeypatch.setattr(audio_api, "open_speech_stream", _fake_stream)
+            r_stream = await client.post(
+                "/api/v1/audio/speech",
+                json={"text": "先看首句流式吐块。", "stream": True},
+                headers=headers,
+            )
+            assert r_stream.status_code == 200
+            assert r_stream.headers["x-audio-stream"] == "chunked"
+            assert r_stream.content == b"\xff\xfb\x90\x00part1part2-streamed"
+
+            async def _fail_stream(*_a, **_kw):
+                raise tts_mod.TtsError("TTS_RATE_LIMITED", "rate limited", 429)
+
+            monkeypatch.setattr(audio_api, "open_speech_stream", _fail_stream)
+            r_stream_err = await client.post(
+                "/api/v1/audio/speech",
+                json={"text": "限流测试", "stream": True},
+                headers=headers,
+            )
+            assert r_stream_err.status_code == 429
+            assert r_stream_err.json()["detail"]["code"] == "TTS_RATE_LIMITED"
+
+            # 8. Slice 2D VAD short-speech guard rejects <180ms clips before calling upstream ASR
+            r_short = await client.post(
+                "/api/v1/audio/transcribe",
+                files={"file": ("vad-turn.webm", b"\x1a\x45\xdf\xa3" + b"\x00" * 300, "audio/webm")},
+                data={"language": "zh", "speech_ms": "90"},
+                headers=headers,
+            )
+            assert r_short.status_code == 422
+            assert r_short.json()["detail"]["code"] == "ASR_AUDIO_TOO_SHORT"
     finally:
         app.dependency_overrides.pop(get_session, None)
         # This key belongs to a UUID-scoped fixture workspace. Do not leave its

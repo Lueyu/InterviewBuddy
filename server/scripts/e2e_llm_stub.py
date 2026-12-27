@@ -450,4 +450,20 @@ def build_stub_llm_app() -> FastAPI:
 
         return StreamingResponse(sse_gen(), media_type="text/event-stream")
 
+    # Minimal valid MPEG-1 Layer-3 silent frame (128kbps, 44.1kHz, 417 bytes = 26ms)
+    _SILENT_MP3_FRAME = b"\xff\xfb\x90\x00" + (b"\x00" * 413)
+
+    @stub.post("/v1/audio/speech")
+    async def audio_speech(_request: Request):
+        async def _chunks():
+            for _ in range(18):
+                await asyncio.sleep(0.015)
+                yield _SILENT_MP3_FRAME
+
+        return StreamingResponse(_chunks(), media_type="audio/mpeg")
+
+    @stub.post("/v1/audio/transcriptions")
+    async def audio_transcriptions(_request: Request):
+        return JSONResponse({"text": "结合我的项目，再追问一下断线重连后的幂等保障。"})
+
     return stub

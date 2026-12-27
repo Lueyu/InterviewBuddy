@@ -1,6 +1,11 @@
 import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { Link, useInRouterContext } from "react-router-dom";
 import type { InterviewerPressure } from "../chat/model";
+import { Icon } from "../kit/Icon";
+import { DuplexInkHalo, type DuplexHaloState } from "./DuplexInkHalo";
+import { cleanTextForSpeech, splitCompletedSentences } from "./useSentenceTts";
+import { isLocalVadSupported, useVoiceActivityDetector } from "./useVoiceActivityDetector";
 import { VoiceMediaError, VoicePlayer, VoiceRecorder, speakText, transcribeClip, voiceErrorMessage } from "./voiceMedia";
 import { emptyAnswer, usePracticeSession, type Answer, type Check, type Practice } from "./usePracticeSession";
 import { VoiceBattleReportView } from "./VoiceBattleReportView";
@@ -100,15 +105,21 @@ function Exhibit({ item }: { item: NonNullable<Practice["exhibit"]> }) {
 
 export function VoiceCallPod({ sessionId, defaultDurationMinutes = 30, pressure, busy, english = false, onClose }: Props) {
   const inRouter = useInRouterContext();
+  const vadSupported = isLocalVadSupported();
   const label = (zh: string, en: string) => (english ? en : zh);
   const session = usePracticeSession(english);
   const { room, caps, demo, draft, edit, send, control, error, setError, pending, stale } = session;
   const [minutes, setMinutes] = useState(defaultDurationMinutes);
-  const [review, setReview] = useState(true);
+  const [duplexMode, setDuplexMode] = useState<"hands_free" | "tap">(vadSupported ? "hands_free" : "tap");
+  const [handsFreeArmed, setHandsFreeArmed] = useState(false);
+  const [muted, setMuted] = useState(false);
+  const [bargeInFlash, setBargeInFlash] = useState(false);
+  const [review, setReview] = useState(false);
   const [typing, setTyping] = useState(false);
   const [hidden, setHidden] = useState(false);
   const [autoPlay, setAutoPlay] = useState(false);
   const [startedAt, setStartedAt] = useState(0);
+  const [recordElapsed, setRecordElapsed] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [clip, setClip] = useState<File>();
   const [capture, setCapture] = useState<"idle" | "asking" | "recording" | "transcribing">("idle");
@@ -119,9 +130,13 @@ export function VoiceCallPod({ sessionId, defaultDurationMinutes = 30, pressure,
   const dialog = useRef<HTMLDialogElement>(null);
   const question = useRef<HTMLElement>(null);
   const upload = useRef<AbortController | null>(null);
+  const prefetchAborts = useRef<AbortController[]>([]);
   const playId = useRef(0);
   const captureId = useRef(0);
   const interrupted = useRef(false);
+  const startedByUserRef = useRef(false);
+  const autoArmedForRoomRef = useRef<number | null>(null);
+  const bargeInTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const textArea = useRef<HTMLTextAreaElement>(null);
 
   const active = room?.status === "active";
@@ -129,11 +144,200 @@ export function VoiceCallPod({ sessionId, defaultDurationMinutes = 30, pressure,
   const remaining = Math.max(0, (state?.duration_minutes ?? minutes) * 60 - session.seconds);
   const canExtend = state && state.duration_minutes === state.base_duration_minutes;
   const locked = session.busy || !!pending;
-  const recording = capture === "recording";
-  const capturing = capture !== "idle";
+  const isHandsFree = duplexMode === "hands_free";
   const editing = typing || !!draft.transcript || !!pending || stale;
   const subtitle = room?.interviewer_text || "";
   const degraded = room?.generation_mode === "degraded_no_llm";
+
+  const cancelPlayback = useCallback(() => {
+    playId.current += 1;
+    for (const c of prefetchAborts.current) c.abort();
+    prefetchAborts.current = [];
+    player.stop();
+  }, [player]);
+
+  const stop = useCallback(() => {
+    cancelPlayback();
+    setPlaying(false);
+  }, [cancelPlayback]);
+
+  /**
+   * Stream interviewer prompt sentence-by-sentence (fast first clause at >=14 chars + 2-ahead prefetch)
+   * over /api/v1/audio/speech (stream: true) without silently falling back to browser dictation on 429/budget errors.
+   */
+  const play = useCallback(
+    async (targetRoom: Practice, gesture = false) => {
+      if (!targetRoom.interviewer_text || document.visibilityState === "hidden") return;
+      const cleaned = cleanTextForSpeech(targetRoom.interviewer_text);
+      const { sentences } = splitCompletedSentences(cleaned, {
+        final: true,
+        fastFirstClauseMinChars: 14,
+      });
+      const segments = sentences.length > 0 ? sentences : [targetRoom.interviewer_text];
+      const id = ++playId.current;
+      for (const c of prefetchAborts.current) c.abort();
+      prefetchAborts.current = [];
+      setPlaying(true);
+      setError("");
+
+      try {
+        if (gesture && !(await player.unlock())) throw new VoiceMediaError("blocked");
+        if (playId.current !== id) return;
+
+        const prefetched = new Map<number, Promise<Blob>>();
+        const fetchSegment = (idx: number): Promise<Blob> => {
+          const existing = prefetched.get(idx);
+          if (existing) return existing;
+          const ctrl = new AbortController();
+          prefetchAborts.current.push(ctrl);
+          const p = speakText(segments[idx], ctrl.signal);
+          // Prevent unhandled rejections if cancelled by barge-in
+          p.catch(() => {});
+          prefetched.set(idx, p);
+          return p;
+        };
+
+        for (let i = 0; i < segments.length; i += 1) {
+          if (playId.current !== id) return;
+          // Prefetch current + next 2 clauses concurrently for seamless gapless playback
+          for (let look = i; look < Math.min(segments.length, i + 3); look += 1) {
+            void fetchSegment(look);
+          }
+          const cacheKey = `${targetRoom.session_id}/${targetRoom.state.version}/${i}/${segments[i]}`;
+          await player.play(() => fetchSegment(i), cacheKey);
+        }
+      } catch (e) {
+        if (playId.current === id) {
+          setError(voiceErrorMessage(e, english));
+          setAutoPlay(false);
+          setHidden(false);
+        }
+      } finally {
+        if (playId.current === id) {
+          setPlaying(false);
+        }
+      }
+    },
+    [english, player, setError],
+  );
+
+  const submit = useCallback(
+    async (answer: Answer) => {
+      stop();
+      const accepted = await send(answer);
+      if (accepted) {
+        setTyping(false);
+        setClip(undefined);
+        if (autoPlay && caps?.tts_configured) void play(accepted);
+      }
+    },
+    [autoPlay, caps?.tts_configured, play, send, stop],
+  );
+
+  const transcribe = useCallback(
+    async (file: File, speechMs?: number) => {
+      setClip(file);
+      setCapture("transcribing");
+      setError("");
+      const task = new AbortController();
+      upload.current = task;
+      try {
+        const result = await transcribeClip(file, task.signal, english, { speechMs });
+        if (task.signal.aborted) return;
+        const answer = {
+          transcript: result.text,
+          raw_transcript: result.raw_transcript || result.text,
+          corrections: result.corrections,
+        };
+        setClip(undefined);
+        if (review || interrupted.current || document.visibilityState === "hidden") {
+          edit(answer);
+          setTyping(true);
+        } else {
+          await submit(answer);
+        }
+      } catch (e) {
+        if (!task.signal.aborted) {
+          const code = (e as { code?: string })?.code;
+          if (
+            isHandsFree &&
+            handsFreeArmed &&
+            !muted &&
+            (code === "ASR_AUDIO_TOO_SHORT" || (e instanceof VoiceMediaError && e.code === "empty"))
+          ) {
+            setClip(undefined);
+            return;
+          }
+          setError(voiceErrorMessage(e, english));
+        }
+      } finally {
+        if (!task.signal.aborted) setCapture("idle");
+      }
+    },
+    [edit, english, handsFreeArmed, isHandsFree, muted, review, setError, submit],
+  );
+
+  const vadEnabled =
+    !demo &&
+    vadSupported &&
+    isHandsFree &&
+    handsFreeArmed &&
+    Boolean(active) &&
+    Boolean(caps?.asr_configured) &&
+    !editing &&
+    !locked &&
+    remaining > 0;
+
+  const vad = useVoiceActivityDetector({
+    enabled: vadEnabled,
+    muted,
+    playbackActive: playing || session.busy,
+    suspended: capture === "transcribing" || !active || locked || editing,
+    maxUtteranceSeconds: Math.min(180, Math.max(15, remaining)),
+    onSpeechStart: () => {
+      setStartedAt(Date.now());
+    },
+    onBargeIn: () => {
+      stop();
+      setStartedAt(Date.now());
+      if (bargeInTimer.current) clearTimeout(bargeInTimer.current);
+      setBargeInFlash(true);
+      bargeInTimer.current = setTimeout(() => {
+        setBargeInFlash(false);
+        bargeInTimer.current = null;
+      }, 550);
+    },
+    onUtteranceReady: (file, { speechMs }) => {
+      void transcribe(file, speechMs);
+    },
+    onError: (e) => {
+      if (e.code === "denied" || e.code === "unsupported") {
+        setHandsFreeArmed(false);
+        if (e.code === "unsupported") setDuplexMode("tap");
+      }
+      setError(voiceErrorMessage(e, english));
+    },
+  });
+
+  const vadRecording =
+    vadEnabled &&
+    !muted &&
+    (vad.vadState === "speech" || vad.vadState === "hangover" || vad.vadState === "barge_in");
+  const recording = capture === "recording" || vadRecording;
+  const capturing = capture !== "idle" || vadRecording;
+
+  useEffect(() => {
+    if (!recording) {
+      setRecordElapsed(0);
+      return;
+    }
+    const base = startedAt || Date.now();
+    const id = setInterval(() => {
+      setRecordElapsed(Math.max(0, Math.floor((Date.now() - base) / 1000)));
+    }, 500);
+    return () => clearInterval(id);
+  }, [recording, startedAt]);
+
   const orbState = recording
     ? "recording"
     : capture === "transcribing" || capture === "asking" || session.busy
@@ -144,6 +348,16 @@ export function VoiceCallPod({ sessionId, defaultDurationMinutes = 30, pressure,
           ? "ready"
           : "setup";
 
+  const haloVisualState: DuplexHaloState = bargeInFlash
+    ? "bargein"
+    : recording
+      ? "listening"
+      : capture === "transcribing" || capture === "asking" || session.busy
+        ? "thinking"
+        : playing
+          ? "speaking"
+          : "ready";
+
   const reasons: Record<string, string> = {
     unconfirmed: label("上次调用结果未知，已保留作答且未再次请求模型", "Previous call unconfirmed. Answer saved without another model request"),
     missing_key: label("未配置面试模型", "No interview model configured"),
@@ -152,42 +366,6 @@ export function VoiceCallPod({ sessionId, defaultDurationMinutes = 30, pressure,
     invalid_output: label("面试模型未返回有效问题", "Invalid model response"),
     denied: label("暂无可用的面试模型权限", "Model access unavailable"),
   };
-
-  const cancelPlayback = useCallback(() => {
-    playId.current++;
-    player.stop();
-  }, [player]);
-
-  const stop = useCallback(() => {
-    cancelPlayback();
-    setPlaying(false);
-  }, [cancelPlayback]);
-
-  const play = useCallback(
-    async (targetRoom: Practice, gesture = false) => {
-      if (!targetRoom.interviewer_text || document.visibilityState === "hidden") return;
-      const id = ++playId.current;
-      setPlaying(true);
-      setError("");
-      try {
-        if (gesture && !(await player.unlock())) throw new VoiceMediaError("blocked");
-        if (playId.current !== id) return;
-        await player.play(
-          (signal) => speakText(targetRoom.interviewer_text, signal),
-          [targetRoom.session_id, targetRoom.state.version, targetRoom.interviewer_text].join("/"),
-        );
-      } catch (e) {
-        if (playId.current === id) {
-          setError(voiceErrorMessage(e, english));
-          setAutoPlay(false);
-          setHidden(false);
-        }
-      } finally {
-        if (playId.current === id) setPlaying(false);
-      }
-    },
-    [english, player, setError],
-  );
 
   useEffect(() => {
     const node = dialog.current;
@@ -203,6 +381,7 @@ export function VoiceCallPod({ sessionId, defaultDurationMinutes = 30, pressure,
     document.addEventListener("visibilitychange", interrupt);
     return () => {
       document.removeEventListener("visibilitychange", interrupt);
+      if (bargeInTimer.current) clearTimeout(bargeInTimer.current);
       upload.current?.abort();
       recorder.cancel();
       cancelPlayback();
@@ -220,7 +399,6 @@ export function VoiceCallPod({ sessionId, defaultDurationMinutes = 30, pressure,
   useEffect(() => {
     const pane = question.current;
     if (room?.status !== "SUBMITTED" || !pane || typeof ResizeObserver === "undefined") return;
-    // A touch keyboard can shrink the dialog after the browser has already focused the field.
     const observer = new ResizeObserver(() => {
       const field = document.activeElement;
       if (field instanceof HTMLTextAreaElement && pane.contains(field)) {
@@ -231,49 +409,20 @@ export function VoiceCallPod({ sessionId, defaultDurationMinutes = 30, pressure,
     return () => observer.disconnect();
   }, [room?.status]);
 
-  async function submit(answer: Answer) {
-    stop();
-    const accepted = await send(answer);
-    if (accepted) {
-      setTyping(false);
-      setClip(undefined);
-      if (autoPlay && caps?.tts_configured) void play(accepted);
-    }
-  }
-
-  async function transcribe(file: File) {
-    setClip(file);
-    setCapture("transcribing");
-    setError("");
-    const task = new AbortController();
-    upload.current = task;
-    try {
-      const result = await transcribeClip(file, task.signal, english);
-      if (task.signal.aborted) return;
-      const answer = {
-        transcript: result.text,
-        raw_transcript: result.raw_transcript || result.text,
-        corrections: result.corrections,
-      };
-      setClip(undefined);
-      if (review || interrupted.current || document.visibilityState === "hidden") {
-        edit(answer);
-        setTyping(true);
-      } else {
-        await submit(answer);
-      }
-    } catch (e) {
-      if (!task.signal.aborted) setError(voiceErrorMessage(e, english));
-    } finally {
-      if (!task.signal.aborted) setCapture("idle");
-    }
-  }
-
   async function mic() {
-    if (recording) return recorder.stop();
-    if (capturing || locked || stale) return;
+    if (vadRecording) {
+      vad.flushNow();
+      return;
+    }
+    if (capture === "recording") return recorder.stop();
+    if (capture !== "idle" || locked || stale) return;
     // Barge-in: tapping mic while interviewer is speaking immediately interrupts playback
     stop();
+    if (isHandsFree && vadSupported && caps?.asr_configured) {
+      setMuted(false);
+      setHandsFreeArmed(true);
+      return;
+    }
     const id = ++captureId.current;
     interrupted.current = false;
     setCapture("asking");
@@ -291,7 +440,8 @@ export function VoiceCallPod({ sessionId, defaultDurationMinutes = 30, pressure,
   }
 
   function cancel() {
-    captureId.current++;
+    captureId.current += 1;
+    vad.discardCurrent();
     recorder.cancel();
     upload.current?.abort();
     setCapture("idle");
@@ -301,13 +451,26 @@ export function VoiceCallPod({ sessionId, defaultDurationMinutes = 30, pressure,
   async function transition(op: string) {
     setPendingConfirm(null);
     stop();
+    vad.discardCurrent();
     let shouldSpeak = autoPlay;
+    if (op === "start" || op === "resume") {
+      startedByUserRef.current = true;
+      autoArmedForRoomRef.current = null;
+    }
     if ((op === "start" || op === "resume") && caps?.tts_configured && !autoPlay) {
       const unlocked = await player.unlock().catch(() => false);
       if (unlocked) {
         setAutoPlay(true);
         shouldSpeak = true;
       }
+    }
+    if ((op === "start" || op === "resume") && isHandsFree && vadSupported && caps?.asr_configured) {
+      setMuted(false);
+      setHandsFreeArmed(true);
+    }
+    if (op === "pause" || op === "finish") {
+      startedByUserRef.current = false;
+      setHandsFreeArmed(false);
     }
     const result = await control(
       op,
@@ -320,44 +483,110 @@ export function VoiceCallPod({ sessionId, defaultDurationMinutes = 30, pressure,
         : {},
     );
     if (result && (op === "start" || op === "resume") && shouldSpeak && caps?.tts_configured) {
+      autoArmedForRoomRef.current = result.session_id;
       void play(result);
     }
   }
 
+  // Eliminate race when user clicks Start before /audio/capabilities resolves
+  useEffect(() => {
+    if (!startedByUserRef.current || !active || !room || !caps) return;
+    if (autoArmedForRoomRef.current === room.session_id) return;
+    autoArmedForRoomRef.current = room.session_id;
+    if (isHandsFree && vadSupported && caps.asr_configured && !handsFreeArmed && !muted) {
+      setHandsFreeArmed(true);
+    }
+    if (caps.tts_configured && !autoPlay) {
+      void player.unlock().then((ok) => {
+        if (ok) {
+          setAutoPlay(true);
+          if (room.interviewer_text) void play(room);
+        }
+      });
+    }
+  }, [active, autoPlay, caps, handsFreeArmed, isHandsFree, muted, play, player, room, vadSupported]);
+
   function exit() {
-    if (capturing || session.busy) return;
+    if (capture !== "idle" || session.busy) return;
     if (clip) {
       setPendingConfirm("exit");
       return;
     }
     setPendingConfirm(null);
+    vad.discardCurrent();
+    setHandsFreeArmed(false);
     stop();
     onClose?.(room?.session_id);
   }
 
+  const switchDuplexMode = (next: "hands_free" | "tap") => {
+    if (next === duplexMode) return;
+    if (next === "hands_free" && !vadSupported) return;
+    vad.discardCurrent();
+    recorder.cancel();
+    setCapture("idle");
+    setDuplexMode(next);
+    if (next === "tap") {
+      setHandsFreeArmed(false);
+    } else if (active && caps?.asr_configured) {
+      setMuted(false);
+      setHandsFreeArmed(true);
+    }
+  };
+
   const durations = [10, 15, 25].includes(defaultDurationMinutes) ? [10, 15, 25] : [15, 30, 45];
-  const prompt = label("口述练习", "Voice Studio");
+  const prompt = label("口述模拟面试", "Voice Mock");
   const statusLine =
-    orbState === "recording"
-      ? label("正在收音 · 说完再点一次", "Listening · tap again when done")
+    recording
+      ? isHandsFree && handsFreeArmed
+        ? label("正在收音 · 停顿自动提交", "Listening · auto-submits on pause")
+        : label("正在收音 · 说完再点一次", "Listening · tap again when done")
       : orbState === "speaking"
-        ? label("面试官正在提问 · 点麦克风可随时打断", "Interviewer speaking · tap mic to interrupt")
+        ? isHandsFree && handsFreeArmed && !muted
+          ? label("面试官正在追问 · 随时开口可直接打断作答", "Interviewer speaking · speak anytime to interrupt")
+          : label("面试官正在提问 · 点按钮可随时打断", "Interviewer speaking · tap to interrupt")
         : orbState === "thinking"
           ? capture === "transcribing"
             ? label("正在转写口述…", "Transcribing…")
             : label("面试官思考追问中…", "Thinking…")
           : active
-            ? label("轮到你作答", "Your turn")
+            ? isHandsFree && handsFreeArmed && !muted
+              ? label("免按住监听中 · 直接开口回答", "Hands-free listening · speak your answer")
+              : label("轮到你作答", "Your turn")
             : "";
 
   const audioNotReady = !demo && caps && (!caps.tts_configured || !caps.asr_configured);
+  const modeToggleEl = active && caps?.asr_configured && !editing && (
+    <div className="vp-mode-segment" role="group" aria-label={label("收音模式", "Input mode")}>
+      <button
+        type="button"
+        className={`vp-mode-seg-btn${isHandsFree ? " is-active" : ""}`}
+        data-testid="voice-pod-mode-handsfree-btn"
+        aria-pressed={isHandsFree}
+        onClick={() => switchDuplexMode("hands_free")}
+      >
+        {isHandsFree && <i className="vp-online-dot" aria-hidden="true" />}
+        <span>{label("免按住", "Hands-free")}</span>
+      </button>
+      <button
+        type="button"
+        className={`vp-mode-seg-btn${!isHandsFree ? " is-active" : ""}`}
+        data-testid="voice-pod-mode-tap-btn"
+        aria-pressed={!isHandsFree}
+        onClick={() => switchDuplexMode("tap")}
+      >
+        <span>{label("点击说", "Tap")}</span>
+      </button>
+    </div>
+  );
 
-  return (
+  const dialogEl = (
     <dialog
       ref={dialog}
       className="cp-voice-pod"
       data-testid="voice-call-pod"
       data-orb-state={orbState}
+      data-duplex-mode={duplexMode}
       aria-label={prompt}
       onCancel={(event) => {
         event.preventDefault();
@@ -372,39 +601,42 @@ export function VoiceCallPod({ sessionId, defaultDurationMinutes = 30, pressure,
         <header className="vp-head">
           <span className="vp-head-title">
             <i className={`vp-status-dot is-${orbState}`} aria-hidden="true" />
-            <span>{prompt}</span>
+            <span className="vp-head-name">{prompt}</span>
+            {room && state && room.status !== "COMPLETED" && room.status !== "SUBMITTED" && (
+              <span className="vp-head-qcount">
+                {label(
+                  `第 ${String(state.current_question_index + 1).padStart(2, "0")}/${String(state.question_count).padStart(2, "0")} 题`,
+                  `Q${state.current_question_index + 1}/${state.question_count}`,
+                )}
+              </span>
+            )}
           </span>
-            <span className="vp-head-clock" data-testid="voice-pod-clock">
-              {room ? (room.status === "COMPLETED" ? label("练习结束", "Finished") : time(remaining)) : label("模拟面试", "Practice")}
-            </span>
-          <button
-            type="button"
-            disabled={capturing || session.busy}
-            onClick={exit}
-            data-testid="voice-pod-close-btn"
-          >
-            {label("退出", "Exit")}
-          </button>
+          <span className="vp-head-clock" data-testid="voice-pod-clock">
+            {room ? (room.status === "COMPLETED" ? label("练习结束", "Finished") : time(remaining)) : label("模拟面试", "Practice")}
+          </span>
+          <div className="vp-head-right">
+            <span className="vp-mode-desktop">{modeToggleEl}</span>
+            <button
+              type="button"
+              className="vp-exit-btn"
+              disabled={capture !== "idle" || session.busy}
+              onClick={exit}
+              data-testid="voice-pod-close-btn"
+            >
+              {label("退出练习", "Exit")}
+            </button>
+          </div>
         </header>
 
         {!room && (
           <section className="vp-question vp-setup-stage">
-            <div
-              className="vp-orb-stage is-setup"
-              data-testid="voice-pod-acoustic-orb"
-              data-state="setup"
-              role="img"
-              aria-label={prompt}
-            >
-              <span className="vp-orb-ring vp-orb-ring--outer" />
-              <span className="vp-orb-ring vp-orb-ring--inner" />
-              <span className="vp-orb-core">
-                <span className="vp-orb-bars" aria-hidden="true">
-                  <i /><i /><i /><i /><i />
-                </span>
-              </span>
-            </div>
-            <small>{label("口述或打字作答", "Speak or type")}</small>
+            <DuplexInkHalo
+              state="ready"
+              dataStateOverride="setup"
+              testId="voice-pod-acoustic-orb"
+              label={prompt}
+            />
+            <small>{label("免按住连续对话 · 或打字作答", "Hands-free voice or typing")}</small>
             <h2>{label("把想法说清楚。", "Talk it through.")}</h2>
             <p className="vp-setup-sub">
               {demo
@@ -435,7 +667,7 @@ export function VoiceCallPod({ sessionId, defaultDurationMinutes = 30, pressure,
         {room && state && (
           <section
             ref={question}
-            className={`vp-question${room.status === "COMPLETED" ? " vp-question--report" : ""}`}
+            className={`vp-question${room.status === "COMPLETED" ? " vp-question--report" : ""}${active ? " vp-question--active" : ""}`}
             aria-live="polite"
           >
             {room.status === "SUBMITTED" ? (
@@ -483,28 +715,37 @@ export function VoiceCallPod({ sessionId, defaultDurationMinutes = 30, pressure,
             ) : (
               <>
                 <div className="vp-call-hero">
-                  <div
-                    className={`vp-orb-stage is-${orbState}`}
-                    data-testid="voice-pod-acoustic-orb"
-                    data-state={orbState}
-                    role="img"
-                    aria-label={statusLine || prompt}
-                  >
-                    <span className="vp-orb-ring vp-orb-ring--outer" />
-                    <span className="vp-orb-ring vp-orb-ring--inner" />
-                    <span className="vp-orb-core">
-                      <span className="vp-orb-bars" aria-hidden="true">
-                        <i /><i /><i /><i /><i />
-                      </span>
-                    </span>
-                  </div>
+                  <DuplexInkHalo
+                    state={haloVisualState}
+                    dataStateOverride={orbState}
+                    bars={vadRecording ? vad.bars : undefined}
+                    energy={vadRecording ? vad.level : 0}
+                    compact
+                    testId="voice-pod-acoustic-orb"
+                    label={statusLine || prompt}
+                  />
                   <div className="vp-call-meta">
-                    {room.status !== "finishing" && (
-                      <small className="vp-q-counter">
-                        {label("第 " + (state.current_question_index + 1) + " 题", "Q" + (state.current_question_index + 1))} / {state.question_count}
-                      </small>
+                    {statusLine && (
+                      <span className={`vp-call-status-pill is-${orbState}`}>
+                        {statusLine}
+                        {recording ? ` ${time(recordElapsed)}` : ""}
+                      </span>
                     )}
-                    {statusLine && <span className="vp-call-status-pill">{statusLine}</span>}
+                    {recording && isHandsFree && (
+                      <div className="vp-vad-meter" data-testid="voice-pod-vad-meter" aria-hidden="true">
+                        <span
+                          className="vp-vad-meter-fill"
+                          style={{
+                            width: `${Math.round(
+                              Math.max(
+                                10,
+                                vad.hangoverProgress > 0 ? vad.hangoverProgress * 100 : vad.level * 100,
+                              ),
+                            )}%`,
+                          }}
+                        />
+                      </div>
+                    )}
                   </div>
                 </div>
 
@@ -521,7 +762,7 @@ export function VoiceCallPod({ sessionId, defaultDurationMinutes = 30, pressure,
                         <button
                           type="button"
                           data-testid="voice-pod-play-btn"
-                          disabled={capturing || locked}
+                          disabled={capture !== "idle" || locked}
                           onClick={() => {
                             if (playing) stop();
                             else void play(room, true);
@@ -539,10 +780,11 @@ export function VoiceCallPod({ sessionId, defaultDurationMinutes = 30, pressure,
                       </button>
                       <button
                         type="button"
-                        disabled={locked || capturing || stale || state.hint_requested || remaining === 0}
+                        disabled={locked || capture !== "idle" || stale || state.hint_requested || remaining === 0}
                         data-testid="voice-pod-stuck-btn"
                         onClick={() => {
                           stop();
+                          vad.discardCurrent();
                           void send(emptyAnswer, true);
                         }}
                       >
@@ -607,6 +849,8 @@ export function VoiceCallPod({ sessionId, defaultDurationMinutes = 30, pressure,
                     const action = pendingConfirm;
                     setPendingConfirm(null);
                     if (action === "exit") {
+                      vad.discardCurrent();
+                      setHandsFreeArmed(false);
                       stop();
                       onClose?.(room?.session_id);
                     } else {
@@ -701,7 +945,7 @@ export function VoiceCallPod({ sessionId, defaultDurationMinutes = 30, pressure,
                   ref={textArea}
                   data-testid="voice-pod-review-textarea"
                   value={draft.transcript}
-                  readOnly={locked || capturing || stale}
+                  readOnly={locked || capture !== "idle" || stale}
                   placeholder={label("输入回答，确认后发送", "Type your answer")}
                   maxLength={12000}
                   onChange={(e) => edit({ ...draft, transcript: e.target.value })}
@@ -709,21 +953,22 @@ export function VoiceCallPod({ sessionId, defaultDurationMinutes = 30, pressure,
               )}
               {active && !locked && !stale && (remaining > 0 || capturing) && (
                 <>
-                  {clip && !capturing && !editing && (
+                  {clip && capture === "idle" && !editing && (
                     <button type="button" data-testid="voice-pod-retry-asr" onClick={() => void transcribe(clip)}>
                       {label("重试转写", "Retry transcription")}
                     </button>
                   )}
-                  {!editing && !capturing && (
+                  {!editing && capture === "idle" && (
                     <div className="vp-row vp-pref-pills">
+                      <span className="vp-mode-mobile">{modeToggleEl}</span>
                       {caps?.asr_configured && (
                         <button
                           type="button"
                           data-testid="voice-pod-review-toggle"
-                          aria-pressed={review}
+                          aria-pressed={!review}
                           onClick={() => setReview(!review)}
                         >
-                          {review ? label("发送前确认", "Review first") : label("说完直接发", "Auto-send")}
+                          {review ? label("发送前核对", "Review first") : label("说完直接发", "Auto-send")}
                         </button>
                       )}
                       {caps?.tts_configured && (
@@ -742,7 +987,20 @@ export function VoiceCallPod({ sessionId, defaultDurationMinutes = 30, pressure,
                             }
                           }}
                         >
-                          {autoPlay ? label("自动播报：开", "Auto-play: On") : label("自动播报：关", "Auto-play: Off")}
+                          {autoPlay ? label("播报：开", "TTS: On") : label("播报：关", "TTS: Off")}
+                        </button>
+                      )}
+                      {isHandsFree && handsFreeArmed && caps?.asr_configured && (
+                        <button
+                          type="button"
+                          data-testid="voice-pod-mute-btn"
+                          aria-pressed={muted}
+                          onClick={() => {
+                            setMuted((v) => !v);
+                            vad.discardCurrent();
+                          }}
+                        >
+                          {muted ? label("已静音", "Muted") : label("静音", "Mute")}
                         </button>
                       )}
                     </div>
@@ -753,18 +1011,25 @@ export function VoiceCallPod({ sessionId, defaultDurationMinutes = 30, pressure,
                       type="button"
                       className={`${primary} vp-mic-cta${recording ? " is-recording" : ""}${playing ? " is-bargein" : ""}`}
                       data-testid="voice-pod-mic-btn"
-                      disabled={capturing && !recording}
+                      disabled={capture === "asking" || capture === "transcribing"}
                       onClick={() => void mic()}
                     >
-                      {recording
-                        ? label("说完发送", "Done") + " · " + time(Math.max(0, Math.floor((Date.now() - startedAt) / 1000)))
-                        : capture === "asking"
-                          ? label("正在开启麦克风…", "Opening mic…")
-                          : capture === "transcribing"
-                            ? label("正在整理口述…", "Transcribing…")
-                            : playing
-                              ? label("点击打断并开口", "Tap to interrupt & speak")
-                              : label("点击开始回答", "Tap to speak")}
+                      <Icon name="mic" size={16} />
+                      <span>
+                        {recording
+                          ? label("说完立刻提交本轮作答", "Submit answer now") + " · " + time(recordElapsed)
+                          : capture === "asking"
+                            ? label("正在开启麦克风…", "Opening mic…")
+                            : capture === "transcribing"
+                              ? label("正在整理口述…", "Transcribing…")
+                              : playing
+                                ? isHandsFree && handsFreeArmed && !muted
+                                  ? label("开口即打断 · 或点击立刻作答", "Speak or tap to interrupt")
+                                  : label("点击打断并开口", "Tap to interrupt & speak")
+                                : isHandsFree && handsFreeArmed && !muted
+                                  ? label("直接开口作答 · 或点此切手动", "Speak directly · listening")
+                                  : label("点击开始回答", "Tap to speak")}
+                      </span>
                     </button>
                   ) : editing ? (
                     <button
@@ -774,7 +1039,7 @@ export function VoiceCallPod({ sessionId, defaultDurationMinutes = 30, pressure,
                       disabled={!draft.transcript.trim()}
                       onClick={() => void submit(draft)}
                     >
-                      {label("确认发送", "Send answer")}
+                      {label("发送回答", "Send answer")}
                     </button>
                   ) : (
                     <div className="vp-no-asr-hint">
@@ -820,7 +1085,7 @@ export function VoiceCallPod({ sessionId, defaultDurationMinutes = 30, pressure,
               <div className="vp-row vp-bottom-controls">
                 {capturing ? (
                   <button type="button" onClick={cancel}>
-                    {label("取消录音", "Cancel")}
+                    {label("取消本段录音", "Cancel")}
                   </button>
                 ) : (
                   <>
@@ -831,6 +1096,7 @@ export function VoiceCallPod({ sessionId, defaultDurationMinutes = 30, pressure,
                         disabled={locked || !remaining}
                         onClick={() => {
                           stop();
+                          vad.discardCurrent();
                           setTyping(true);
                           window.requestAnimationFrame?.(() => textArea.current?.focus());
                         }}
@@ -857,7 +1123,7 @@ export function VoiceCallPod({ sessionId, defaultDurationMinutes = 30, pressure,
                         disabled={locked}
                         onClick={() => void transition("pause")}
                       >
-                        {label("暂停", "Pause")}
+                        {label("暂停计时", "Pause")}
                       </button>
                     )}
                     {active && canExtend && (
@@ -895,4 +1161,10 @@ export function VoiceCallPod({ sessionId, defaultDurationMinutes = 30, pressure,
       </div>
     </dialog>
   );
+
+  // Portal directly under document.body in real browsers so fixed <dialog> escapes ancestor overflow containers
+  if (typeof document !== "undefined" && document.body && typeof document.body.appendChild === "function") {
+    return createPortal(dialogEl, document.body);
+  }
+  return dialogEl;
 }
