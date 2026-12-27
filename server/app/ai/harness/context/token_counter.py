@@ -134,9 +134,10 @@ def _resolve_encoding_spec(provider: str | None, model: str | None) -> tuple[str
 def _subword_heuristic_raw(text: str) -> int:
     """Deterministic zero-network fallback when local tiktoken BPE cache is absent.
 
-    Unlike `len(text.encode('utf-8'))`, CJK characters are weighted ~0.85 token/char
-    instead of 3 tokens/char, while every standalone punctuation/operator/symbol counts
-    as 1 full token so dense code never under-counts.
+    Unlike `len(text.encode('utf-8'))`, CJK characters are weighted ~0.62 token/char
+    (matching Qwen/DeepSeek subword density with ~10% headroom after 1.15x scaling),
+    while every standalone punctuation/operator/symbol counts as 1 full token so dense
+    code never under-counts.
     """
     if not text:
         return 0
@@ -166,7 +167,7 @@ def _subword_heuristic_raw(text: str) -> int:
         else:
             symbol_or_other += 1
         pos += 1
-    return math.ceil(cjk_chars * 0.85) + ascii_alnum_tokens + symbol_or_other
+    return math.ceil(cjk_chars * 0.62) + ascii_alnum_tokens + symbol_or_other
 
 
 class TokenCounter:
@@ -223,6 +224,7 @@ class TokenCounter:
             return len(enc.encode(s, disallowed_special=())) if use_tiktoken else _subword_heuristic_raw(s)
 
         raw_total = 3  # Assistant reply priming (<|start|>assistant<|message|>)
+        image_tokens_total = 0
         utf8_total = 0
         for msg in messages:
             raw_total += 4  # Per-message role/delimiter framing (<|start|>{role}\n...\n<|end|>)
@@ -241,7 +243,7 @@ class TokenCounter:
                             utf8_total += len(ptxt.encode("utf-8"))
                             raw_total += raw_tokens(ptxt)
                     elif ptype == "image_url":
-                        raw_total += IMAGE_PART_FIXED_TOKENS
+                        image_tokens_total += IMAGE_PART_FIXED_TOKENS
                         utf8_total += IMAGE_PART_FIXED_TOKENS
             for field_name, extra_framing in (("name", 2), ("tool_call_id", 3)):
                 val = msg.get(field_name)
@@ -260,7 +262,7 @@ class TokenCounter:
             utf8_total += len(serialized_tools.encode("utf-8"))
             raw_total += 16 + raw_tokens(serialized_tools)
 
-        final_tokens = raw_total if exact else math.ceil(raw_total * multiplier)
+        final_tokens = (raw_total if exact else math.ceil(raw_total * multiplier)) + image_tokens_total
         return TokenEstimate(tokens=final_tokens, method=method, exact=exact, utf8_bytes=utf8_total)
 
     def billing_ceiling(

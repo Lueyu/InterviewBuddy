@@ -243,11 +243,13 @@ test("CrossDeviceAskCard respects 429 AUTH_RATE_LIMITED Retry-After and exponent
     await env.advanceBy(29_000);
     assert.equal(pollCount, 2, "Must double backoff to 30s on consecutive 429");
 
-    // At +30s, 3rd attempt succeeds with 200 and restores 5s cadence
+    // At +30s, 3rd attempt succeeds with 200 (empty pending) and restores 30s idle online cadence
     await env.advanceBy(1_000);
     assert.equal(pollCount, 3, "Should retry after 30s exponential backoff elapses");
+    await env.advanceBy(25_000);
+    assert.equal(pollCount, 3, "Idle online device with 0 pending approvals must wait 30s");
     await env.advanceBy(5_000);
-    assert.equal(pollCount, 4, "Should restore 5s cadence after 200 recovery");
+    assert.equal(pollCount, 4, "Should poll after 30s idle online cadence");
   } finally {
     if (view) act(() => view.unmount());
     env.cleanup();
@@ -484,9 +486,48 @@ test("CrossDeviceAskCard ignores stale in-flight 401 from previous session after
       await env.flushMicrotasks();
     });
 
-    // Polling for the new session must remain alive at 5s cadence (NOT frozen by stale 401)
-    await env.advanceBy(5_000);
+    // Polling for the new session must remain alive at 30s idle online cadence (NOT frozen by stale 401)
+    await env.advanceBy(30_000);
     assert.equal(pollCount, 3, "Stale 401 from previous session must NOT freeze polling on new session");
+  } finally {
+    if (view) act(() => view.unmount());
+    env.cleanup();
+  }
+});
+
+test("CrossDeviceAskCard polls every 5s when approvals are pending and relaxes to 30s when online idle", async () => {
+  let pollCount = 0;
+  let hasPending = true;
+  const env = installMockPollEnv((url) => {
+    if (url.includes("/devices/approvals/pending")) {
+      pollCount += 1;
+      return jsonResponse(
+        200,
+        hasPending
+          ? { items: [{ id: "apr_1", status: "pending", action: "read_slices", target: "app.py" }], total_count: 1 }
+          : { items: [], total_count: 0 },
+      );
+    }
+    return jsonResponse(200, {});
+  });
+
+  let view;
+  try {
+    await act(async () => {
+      view = create(h(CrossDeviceAskCard, { enabled: true, hasOnlineDevice: true }));
+      await env.flushMicrotasks();
+    });
+    assert.equal(pollCount, 1);
+    await env.advanceBy(5_000);
+    assert.equal(pollCount, 2, "Active pending approval must keep responsive 5s polling");
+
+    hasPending = false;
+    await env.advanceBy(5_000);
+    assert.equal(pollCount, 3);
+    await env.advanceBy(25_000);
+    assert.equal(pollCount, 3, "Once approvals clear, idle online polling must relax to 30s");
+    await env.advanceBy(5_000);
+    assert.equal(pollCount, 4);
   } finally {
     if (view) act(() => view.unmount());
     env.cleanup();

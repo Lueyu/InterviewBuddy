@@ -59,6 +59,23 @@ def _copy_for(language: str) -> dict[str, Any]:
     return _LOCALE_COPY["en" if language == "en" else "zh-CN"]
 
 
+def _smart_clip(value: Any, limit: int) -> str:
+    s = " ".join(str(value or "").split()).strip()
+    if len(s) <= limit:
+        return s
+    cut = s[: max(1, limit - 1)]
+    floor = max(4, limit // 2)
+    best = max((cut.rfind(ch) for ch in ("。", "；", "，", "、", ";", ",", ".", " ")), default=-1)
+    if best >= floor:
+        cut = cut[:best]
+    cut = cut.rstrip(" ,.;:、，；：-*_`([（【")
+    if cut.count("**") % 2 == 1:
+        cut = cut[: cut.rfind("**")].rstrip()
+    if cut.count("`") % 2 == 1:
+        cut = cut[: cut.rfind("`")].rstrip()
+    return (cut or s[: max(1, limit - 1)].rstrip()) + "…"
+
+
 @dataclass
 class ProfileCard:
     workspace_id: int
@@ -118,11 +135,11 @@ def _extract_jd_reqs(jd: JdSource) -> list[str]:
         else:
             txt = str(item or "").strip()
         if txt:
-            reqs.append(txt[:72])
+            reqs.append(_smart_clip(txt, 72))
         if len(reqs) >= 3:
             break
     if not reqs and jd.raw_text:
-        reqs.append(str(jd.raw_text).strip().splitlines()[0][:72])
+        reqs.append(_smart_clip(str(jd.raw_text).strip().splitlines()[0], 72))
     return reqs
 
 
@@ -210,22 +227,22 @@ async def _load_project_chips(session: AsyncSession, workspace_id: int, language
             rate_pct = f"{round(float(card.answerability_score or 0.0) * 100)}%"
             cjson = card.card_json if isinstance(card.card_json, dict) else {}
             decs = cjson.get("decisions") or []
-            chip_bits = [f"{str(d.get('title') or '')[:32]}[{d.get('provenance') or 'code_ast'}]" for d in decs[:2] if d.get("title")]
-            lines.append(f"{proj.name[:28]} ({c['rate']} {rate_pct})")
+            chip_bits = [f"{_smart_clip(d.get('title'), 32)}[{d.get('provenance') or 'code_ast'}]" for d in decs[:2] if d.get("title")]
+            lines.append(f"{_smart_clip(proj.name, 28)} ({c['rate']} {rate_pct})")
             if chip_bits:
                 lines.append(c["chip"] + "; ".join(chip_bits))
             elif card.summary:
-                lines.append(f"{c['chip']}{str(card.summary)[:64]} [repository_observation]")
+                lines.append(f"{c['chip']}{_smart_clip(card.summary, 64)} [repository_observation]")
             weak = (cjson.get("weak_points") or [])[:1]
             risks = (card.risks_json or [])[:1]
             limit_txt = (weak[0].get("claim") if weak else "") or (risks[0].get("summary") if risks else "")
             if limit_txt:
-                lines.append(f"{c['weak']}{str(limit_txt)[:56]}")
+                lines.append(f"{c['weak']}{_smart_clip(limit_txt, 56)}")
         else:
-            lines.append(f"{proj.name[:28]}")
+            lines.append(f"{_smart_clip(proj.name, 28)}")
             for m in p_mems[:2]:
                 prov = (m.meta or {}).get("provenance") or m.source or "user_statement"
-                lines.append(f"  [{prov}] {str(m.content or '')[:58]}")
+                lines.append(f"  [{prov}] {_smart_clip(m.content, 58)}")
         chips.append("\n".join(lines[:3]))
     # An active project can have no verified chips yet.
     return chips, True
@@ -389,7 +406,7 @@ async def _load_combat_power(session: AsyncSession, workspace_id: int, language:
             evidence_meta=ev_by_eq.get(eq_id),
         ):
             continue
-        indep_misses.append(f"{str(q_title or '')[:42]}({verdict})")
+        indep_misses.append(f"{_smart_clip(q_title, 42)}({verdict})")
         if len(indep_misses) >= 3:
             break
     sep = "; " if language == "en" else "；"
@@ -411,7 +428,7 @@ async def _load_combat_power(session: AsyncSession, workspace_id: int, language:
         )
     ).all()
     if due_retests:
-        lines.append(c["retests"] + sep.join(str(t.title or "")[:36] for t in due_retests))
+        lines.append(c["retests"] + sep.join(_smart_clip(t.title, 36) for t in due_retests))
 
     # Synced Voice Mock diagnostics (transparently labeled, separate from closed-book exam scores)
     voice_mems = (
@@ -441,7 +458,7 @@ async def _load_combat_power(session: AsyncSession, workspace_id: int, language:
             if sname:
                 bits.append(f"{sname}({lvl}/5)" if lvl is not None else sname)
             else:
-                bits.append(str(gm.content or "")[:40])
+                bits.append(_smart_clip(gm.content, 40))
         if bits:
             lines.append(c["voice_diag"] + sep.join(bits[:4]))
     return lines
@@ -451,7 +468,7 @@ async def _load_pinned_habits(session: AsyncSession, workspace_id: int, language
     c = _copy_for(language)
     habits = await list_delivery_habits(session, workspace_id)
     pinned = [h for h in habits if h["status"] == STATUS_PINNED_ACTIVE][:2]
-    return [c["habit"].format(label=h["label"], quote=str(h["quote"] or "")[:32], streak=h["opportunity_streak_clean"]) for h in pinned]
+    return [c["habit"].format(label=h["label"], quote=_smart_clip(h["quote"], 32), streak=h["opportunity_streak_clean"]) for h in pinned]
 
 
 def _enforce_token_budget(blocks: dict[str, list[str]], language: str = "zh-CN") -> tuple[dict[str, list[str]], str, int]:
@@ -460,28 +477,18 @@ def _enforce_token_budget(blocks: dict[str, list[str]], language: str = "zh-CN")
     tokens = DEFAULT_TOKEN_COUNTER.count_text(text).tokens
     if tokens <= MAX_PROFILE_CARD_TOKENS:
         return working, text, tokens
-
-    # Pass 1: cap projects to 2 and truncate lines
     if len(working["project_chips"]) > 2:
         working["project_chips"] = working["project_chips"][:2]
     for key in working:
-        working[key] = [
-            "\n".join(line[:72] for line in item.splitlines()[:3])
-            for item in working[key]
-        ]
+        working[key] = ["\n".join(_smart_clip(line, 72) for line in item.splitlines()[:3]) for item in working[key]]
     text = _render_card_text(working, language)
     tokens = DEFAULT_TOKEN_COUNTER.count_text(text).tokens
     if tokens <= MAX_PROFILE_CARD_TOKENS:
         return working, text, tokens
-
-    # Pass 2: trim entries per block progressively
     max_per_line = 56
     while tokens > MAX_PROFILE_CARD_TOKENS and max_per_line >= 20:
         for key in working:
-            working[key] = [
-                "\n".join(line[:max_per_line] for line in item.splitlines()[:2])
-                for item in working[key][:2]
-            ]
+            working[key] = ["\n".join(_smart_clip(line, max_per_line) for line in item.splitlines()[:2]) for item in working[key][:2]]
         text = _render_card_text(working, language)
         tokens = DEFAULT_TOKEN_COUNTER.count_text(text).tokens
         max_per_line -= 12
