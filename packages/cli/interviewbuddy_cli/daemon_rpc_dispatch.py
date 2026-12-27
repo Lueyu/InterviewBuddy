@@ -383,7 +383,14 @@ class DaemonRpcDispatchMixin:
                     await _send_rpc_frame({"type": "rpc_result", "request_id": request_id, "result": llm_res})
                 return
 
-            arg_chk = scan_args_fn(params, home_dir=self.home_dir)
+            # For curriculum_author_start, scan path-bearing fields only (lesson markdown prose
+            # legitimately discusses `.env` / `.ssh` / `secrets` concepts without reading them).
+            scan_target = (
+                {k: params.get(k) for k in ("source_repo", "repo_path", "focus_paths") if k in params}
+                if method == "curriculum_author_start"
+                else params
+            )
+            arg_chk = scan_args_fn(scan_target, home_dir=self.home_dir)
             if not arg_chk.allowed:
                 await _send_rpc_frame(
                     {
@@ -423,6 +430,10 @@ class DaemonRpcDispatchMixin:
                 result = await self._rpc_deep_scan_start(request_id, params)
             elif method == "deep_scan_status":
                 result = await self._rpc_deep_scan_status(request_id, params)
+            elif method == "curriculum_author_start":
+                result = await self._rpc_curriculum_author_start(request_id, params)
+            elif method == "curriculum_author_status":
+                result = await self._rpc_curriculum_author_status(request_id, params)
             elif method == "query_local_code_evidence":
                 result = await self._rpc_query_local_code_evidence(request_id, params)
             elif method == "self_upgrade":

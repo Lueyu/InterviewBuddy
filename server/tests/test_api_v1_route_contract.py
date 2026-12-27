@@ -856,6 +856,31 @@ EXPECTED_OPENAPI_ROUTES: dict[str, list[str]] = {
     "/api/v1/study/curriculum": [
         "GET"
     ],
+    "/api/v1/study/curriculum/author-runners": [
+        "GET"
+    ],
+    "/api/v1/study/curriculum/author-tasks": [
+        "GET",
+        "POST"
+    ],
+    "/api/v1/study/curriculum/author-tasks/{task_id}": [
+        "GET"
+    ],
+    "/api/v1/study/curriculum/author-tasks/{task_id}/cancel": [
+        "POST"
+    ],
+    "/api/v1/study/curriculum/author-tasks/{task_id}/claim": [
+        "POST"
+    ],
+    "/api/v1/study/curriculum/author-tasks/{task_id}/events": [
+        "GET"
+    ],
+    "/api/v1/study/curriculum/author-tasks/{task_id}/pack": [
+        "GET"
+    ],
+    "/api/v1/study/curriculum/author-tasks/{task_id}/submit": [
+        "POST"
+    ],
     "/api/v1/study/curriculum/import": [
         "POST"
     ],

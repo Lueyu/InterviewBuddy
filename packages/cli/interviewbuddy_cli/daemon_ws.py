@@ -69,7 +69,9 @@ from interviewbuddy_cli.daemon_lifecycle import (
     write_daemon_state,
 )
 from interviewbuddy_cli.daemon_llm_proxy import execute_local_llm_rpc, list_local_model_descriptors  # noqa: F401
+from interviewbuddy_cli.curriculum_runners import export_agent_card_runners
 from interviewbuddy_cli.daemon_rpc_code import DaemonCodeRpcMixin
+from interviewbuddy_cli.daemon_rpc_curriculum import DaemonCurriculumRpcMixin
 from interviewbuddy_cli.daemon_rpc_dispatch import DaemonRpcDispatchMixin
 from interviewbuddy_cli.daemon_rpc_exec import DaemonExecRpcMixin
 from interviewbuddy_cli.daemon_rpc_repo import DaemonRepoRpcMixin
@@ -117,6 +119,7 @@ logger = logging.getLogger(__name__)
 
 class EdgeDaemonWsClient(
     DaemonRpcDispatchMixin,
+    DaemonCurriculumRpcMixin,
     DaemonCodeRpcMixin,
     DaemonSearchRpcMixin,
     DaemonRepoRpcMixin,
@@ -278,6 +281,7 @@ class EdgeDaemonWsClient(
             "capabilities": sorted(capabilities),
             "plugins": self.plugin_host.export_public_manifests(),
             "local_models": list_local_model_descriptors(self.keychain),
+            "local_author_runners": export_agent_card_runners(self.ib_home),
         }
 
     async def _send_roots_sync(self) -> None:

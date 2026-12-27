@@ -30,6 +30,7 @@ from app.domains.study.coach_contract import (
     JD_BATTLEGROUND_VISUAL_SPEC,
     SESSION_COACH_FEEDBACK_SETTING,
 )
+from app.domains.study.curriculum.author_workflow import CURRICULUM_AUTHOR_WORKFLOW_SPEC
 from app.domains.study.curriculum.mastery_gate import STUDY_MASTERY_WORKFLOW_SPEC
 from app.domains.study.knowledge_doc_resource import (
     KnowledgeDocItemModel,
@@ -530,6 +531,7 @@ STUDY_PLUGIN = CapabilityPlugin(
             },
         ),
         CASE_WORKFLOW_SPEC,
+        CURRICULUM_AUTHOR_WORKFLOW_SPEC,
         STUDY_MASTERY_WORKFLOW_SPEC,
         _build_guarded_voice_mock_workflow_spec(),
     ),

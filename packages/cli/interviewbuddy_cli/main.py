@@ -200,13 +200,57 @@ def build_parser() -> argparse.ArgumentParser:
     p_sh_status.add_argument("--env-file", default=None)
     p_sh_status.add_argument("--project-dir", default=None)
 
-    p_cur = sub.add_parser("curriculum", help="Import interactive curriculum lessons (JSON file or directory)")
+    p_cur = sub.add_parser("curriculum", help="Import, generate, update, or collaborate on interactive curriculum lessons")
     cur_sub = p_cur.add_subparsers(dest="curriculum_action", required=True)
     p_cur_imp = cur_sub.add_parser("import", help="Idempotently import lesson JSON file or folder into workspace")
     p_cur_imp.add_argument("path", help="Path to a curriculum .json file or directory of .json files")
     p_cur_imp.add_argument("--server", default=None, help="Override InterviewBuddy server URL")
     p_cur_imp.add_argument("--workspace", default=None, help="Optional X-Workspace slug")
     p_cur_imp.add_argument("--token", default=None, help="Optional auth/device bearer token")
+
+    p_cur_gen = cur_sub.add_parser("generate", help="Generate a new interactive curriculum lesson")
+    p_cur_gen.add_argument("topic", help="Topic or module title to author")
+    p_cur_gen.add_argument("--external-key", default=None)
+    p_cur_gen.add_argument("--repo", default=None, help="Authorized repo alias or source_repo name")
+    p_cur_gen.add_argument("--repo-path", default=None, help="Explicit local repo directory (used with --local)")
+    p_cur_gen.add_argument("--runner", default="builtin", help="builtin | codex | claude | deepseek_harness | mcp_pull | task_pack | cloud_concept")
+    p_cur_gen.add_argument("--instructions", default="", help="Extra authoring requirements")
+    p_cur_gen.add_argument("--local", action="store_true", help="Run locally on this host without creating a cloud task")
+    p_cur_gen.add_argument("--out", default=None, help="Optional output JSON file path (with --local)")
+    p_cur_gen.add_argument("--server", default=None)
+    p_cur_gen.add_argument("--workspace", default=None)
+    p_cur_gen.add_argument("--token", default=None)
+
+    p_cur_upd = cur_sub.add_parser("update", help="Incrementally update an existing curriculum lesson")
+    p_cur_upd.add_argument("--note-id", type=int, default=None)
+    p_cur_upd.add_argument("--external-key", default=None)
+    p_cur_upd.add_argument("--lesson-file", default=None, help="Local lesson JSON file (with --local)")
+    p_cur_upd.add_argument("--topic", default="")
+    p_cur_upd.add_argument("--repo", default=None)
+    p_cur_upd.add_argument("--repo-path", default=None)
+    p_cur_upd.add_argument("--runner", default="builtin")
+    p_cur_upd.add_argument("--instructions", default="")
+    p_cur_upd.add_argument("--local", action="store_true")
+    p_cur_upd.add_argument("--out", default=None)
+    p_cur_upd.add_argument("--server", default=None)
+    p_cur_upd.add_argument("--workspace", default=None)
+    p_cur_upd.add_argument("--token", default=None)
+
+    p_cur_run = cur_sub.add_parser("runners", help="List or enable/disable local whitelisted CLI authoring runners")
+    p_cur_run.add_argument("--enable", default=None, help="Enable a local CLI runner id (codex|claude|deepseek_harness)")
+    p_cur_run.add_argument("--disable", default=None, help="Disable a local CLI runner id")
+
+    p_cur_tasks = cur_sub.add_parser("tasks", help="List A2A curriculum authoring tasks from paired server")
+    p_cur_tasks.add_argument("--status", default=None)
+
+    p_cur_claim = cur_sub.add_parser("claim", help="Claim a queued A2A curriculum authoring task")
+    p_cur_claim.add_argument("task_id", type=int)
+    p_cur_claim.add_argument("--agent", default="cli_user")
+
+    p_cur_sub = cur_sub.add_parser("submit", help="Verify locally and submit a curriculum JSON artifact to a task")
+    p_cur_sub.add_argument("task_id", type=int)
+    p_cur_sub.add_argument("path", help="Path to generated lesson JSON file")
+    p_cur_sub.add_argument("--repo", default=None)
     return p
 
 
