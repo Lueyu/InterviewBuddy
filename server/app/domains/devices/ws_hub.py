@@ -387,7 +387,7 @@ class EdgeWsHub:
         self, *, workspace_id: int, method: RpcMethod, params: Mapping[str, Any] | None = None,
         device_id: int | None = None, timeout_ms: int | None = None,
         on_progress: Callable[[dict[str, Any]], Any] | None = None, _allow_auto_upgrade: bool = True,
-        allow_cloud_source_opt_in: bool = False,
+        allow_cloud_source_opt_in: bool | None = None,
     ) -> dict[str, Any]:
         if not can_dispatch_source_rpc(method, params or {}, allow_cloud_opt_in=allow_cloud_source_opt_in):
             return {"ok": False, "status": "error", "error_code": "SOURCE_ANALYSIS_LOCAL_ONLY", "message": "Cloud accepts evidence cards only; source-bearing RPC requires a self-hosted session or explicit workspace opt-in."}

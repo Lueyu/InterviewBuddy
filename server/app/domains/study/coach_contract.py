@@ -477,7 +477,7 @@ def apply_device_status_context(turn: dict[str, Any], request_data: dict[str, An
     rpc_methods = list(turn.get("rpc_methods") or ())
     local_plugins = list(turn.get("local_plugins") or ())
 
-    source_allowed = get_profile_defaults().can_transfer_source
+    source_allowed = bool(turn["cloud_source_transfer_enabled"]) if "cloud_source_transfer_enabled" in turn else get_profile_defaults().can_transfer_source
     request_data["device_status"] = {
         "source_transfer_allowed": source_allowed,
         "paired_count": len(paired_devices),

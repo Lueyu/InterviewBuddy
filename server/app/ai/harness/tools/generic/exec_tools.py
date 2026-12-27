@@ -36,21 +36,24 @@ from app.ai.harness.tools.registry import (
 
 EdgeRpcDispatchFn = Callable[..., Awaitable[dict[str, Any]]]
 EdgeWsHasLiveFn = Callable[[int], bool]
+EdgeWsAllowsSourceFn = Callable[[AsyncSession | None, int | None], Awaitable[bool]]
 _EDGE_RPC_DISPATCH: EdgeRpcDispatchFn | None = None
 _EDGE_WS_HAS_LIVE: EdgeWsHasLiveFn | None = None
+_EDGE_ALLOWS_SOURCE: EdgeWsAllowsSourceFn | None = None
 
 
-def register_exec_wss_gateway(*, dispatch_rpc_fn: EdgeRpcDispatchFn, has_live_fn: EdgeWsHasLiveFn) -> None:
+def register_exec_wss_gateway(*, dispatch_rpc_fn: EdgeRpcDispatchFn, has_live_fn: EdgeWsHasLiveFn, allows_source_fn: EdgeWsAllowsSourceFn | None = None) -> None:
     """Register domain-layer EdgeWsHub callbacks without violating ai->domains DAG."""
-    global _EDGE_RPC_DISPATCH, _EDGE_WS_HAS_LIVE
-    _EDGE_RPC_DISPATCH = dispatch_rpc_fn
-    _EDGE_WS_HAS_LIVE = has_live_fn
+    global _EDGE_RPC_DISPATCH, _EDGE_WS_HAS_LIVE, _EDGE_ALLOWS_SOURCE
+    _EDGE_RPC_DISPATCH, _EDGE_WS_HAS_LIVE = dispatch_rpc_fn, has_live_fn
+    if allows_source_fn is not None:
+        _EDGE_ALLOWS_SOURCE = allows_source_fn
 
 
-def _ensure_exec_wss_gateway() -> tuple[EdgeRpcDispatchFn | None, EdgeWsHasLiveFn | None]:
-    if _EDGE_RPC_DISPATCH is None or _EDGE_WS_HAS_LIVE is None:
+def _ensure_exec_wss_gateway() -> tuple[EdgeRpcDispatchFn | None, EdgeWsHasLiveFn | None, EdgeWsAllowsSourceFn | None]:
+    if _EDGE_RPC_DISPATCH is None or _EDGE_WS_HAS_LIVE is None or _EDGE_ALLOWS_SOURCE is None:
         ensure_default_tools_bootstrapped()
-    return _EDGE_RPC_DISPATCH, _EDGE_WS_HAS_LIVE
+    return _EDGE_RPC_DISPATCH, _EDGE_WS_HAS_LIVE, _EDGE_ALLOWS_SOURCE
 
 
 def _ensure_codekit() -> None:
@@ -263,16 +266,15 @@ async def _dispatch_sandbox_exec(
     device_id: Any,
     approved_queue: bool = False,
 ) -> dict[str, Any]:
-    dispatch_rpc, has_live = _ensure_exec_wss_gateway()
+    dispatch_rpc, has_live, allows_source = _ensure_exec_wss_gateway()
     if dispatch_rpc is not None and has_live is not None and has_live(ctx.workspace_id):
+        source_opt_in = await allows_source(session, ctx.workspace_id) if allows_source is not None else None
         dev_str = str(device_id).strip() if device_id is not None else ""
         target_dev_id = int(dev_str) if dev_str.isdigit() and int(dev_str) > 0 else None
         rpc_res = await dispatch_rpc(
-            workspace_id=ctx.workspace_id,
-            method="sandbox_run",
+            workspace_id=ctx.workspace_id, method="sandbox_run",
             params={"task_kind": task_kind, **_to_device_task_params(task_kind, task_payload)},
-            device_id=target_dev_id,
-            timeout_ms=30_000,
+            device_id=target_dev_id, timeout_ms=30_000, allow_cloud_source_opt_in=source_opt_in,
         )
         if not rpc_res.get("ok"):
             err_code = str(rpc_res.get("error_code") or "EDGE_RPC_ERROR")
@@ -357,7 +359,10 @@ async def run_readonly_command_tool(
         required_pack_capability="repo_scan",
         required_device_capability="readonly_exec", ui_navigate="/settings?tab=devices",
     )
-    dispatch_rpc, has_live = _ensure_exec_wss_gateway()
+    dispatch_rpc, has_live, allows_source = _ensure_exec_wss_gateway()
+    source_allowed = await allows_source(session, ctx.workspace_id) if allows_source is not None else True
+    if not source_allowed:
+        return teaching_error("SOURCE_ANALYSIS_LOCAL_ONLY", "当前工作区已关闭本机源码联动；如需使用只读仓库命令，请在「设置 → 设备与隐私」开启后重试。", expected_schema=describe_type_schema(RunReadonlyCommandArgs), ui_navigate="/settings?tab=devices", extra={"server_exec": False})
     live_wss = bool(dispatch_rpc is not None and has_live is not None and has_live(ctx.workspace_id))
     decision = PolicyEngine().decide(principal, runtime, pack, target)
     if decision.kind == "deny":
@@ -385,6 +390,7 @@ async def run_readonly_command_tool(
         params={"repo": args.repo.strip(), "argv": list(args.argv)},
         device_id=target_dev_id,
         timeout_ms=15_000,
+        allow_cloud_source_opt_in=source_allowed,
     )
     if not rpc_res.get("ok"):
         return teaching_error(
