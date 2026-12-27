@@ -365,7 +365,7 @@ def test_source_grant_can_pin_and_revoke_local_project_without_git_origin(tmp_pa
     url = 'https://example.invalid/local-project'
     assert main(['--ib-home', str(home), 'policy', 'grant-repository', url, '--scope', 'source', '--path', str(repo), '--yes']) == 0
     assert source_disclosure_allowed(load_device_policy(home), repo, server_url='http://127.0.0.1:8000', ib_home=home)
-    assert main(['--ib-home', str(home), 'policy', 'revoke-repository', url, '--scope', 'source', '--path', str(repo)]) == 0
+    assert main(['--ib-home', str(home), 'policy', 'revoke-repository', url, '--scope', 'source']) == 0
     assert not source_disclosure_allowed(load_device_policy(home), repo, server_url='http://127.0.0.1:8000', ib_home=home)
 
 @pytest.mark.asyncio
