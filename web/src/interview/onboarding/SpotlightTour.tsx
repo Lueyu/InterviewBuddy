@@ -14,6 +14,8 @@ interface TourStepDef {
   titleEn: string;
   bodyZh: string;
   bodyEn: string;
+  mobileBodyZh?: string;
+  mobileBodyEn?: string;
   preferPlacement: 'top' | 'bottom' | 'right';
 }
 
@@ -40,10 +42,12 @@ const TOUR_STEPS: ReadonlyArray<TourStepDef> = [
     id: 'cmdk',
     selector: '[data-tour-id="cmdk-trigger"]',
     mobileSelector: '[data-tour-id="mobile-drawer-trigger"]',
-    titleZh: '找回以前的对话',
-    titleEn: 'Return to a conversation',
-    bodyZh: '打开左上角菜单查看历史对话。电脑上也可以按 Ctrl+K 或 ⌘K 搜索。',
-    bodyEn: 'Open the top-left menu to find past chats. On a computer, press Ctrl+K or ⌘K to search.',
+    titleZh: '快速搜索与历史对话',
+    titleEn: 'Search & past conversations',
+    bodyZh: '按 Ctrl+K 或 ⌘K 快速检索历史对话、题库与功能入口。',
+    bodyEn: 'Press Ctrl+K or ⌘K to search past chats, questions, and workspace pages.',
+    mobileBodyZh: '打开左上角菜单查看历史对话，或切换最近会话。',
+    mobileBodyEn: 'Open the top-left menu to find past chats and switch sessions.',
     preferPlacement: 'bottom',
   },
   {
@@ -342,7 +346,9 @@ export default function SpotlightTour() {
                 '在输入框里写下商业案例题目或粘贴简历/背景材料。输入 / 可以选择练习方式。',
                 'Write a business case prompt or paste your resume/background notes. Type / for practice options.',
               )
-            : text(current.bodyZh, current.bodyEn)}
+            : isMobileViewport && current.mobileBodyZh && current.mobileBodyEn
+              ? text(current.mobileBodyZh, current.mobileBodyEn)
+              : text(current.bodyZh, current.bodyEn)}
         </p>
 
         {saving && <span role="status">{text('正在保存导览进度…', 'Saving tour progress…')}</span>}

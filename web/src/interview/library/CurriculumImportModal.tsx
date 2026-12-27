@@ -163,8 +163,8 @@ export function CurriculumImportModal({
           <Icon name="file" size={20} />
           <p>
             {text(
-              "拖入一个或多个 .json 精讲文件，或点击选择文件（自动按目录幂等写入）",
-              "Drop one or more .json lesson files here, or click to select files (idempotent upsert)",
+              "拖入 .json 精讲文件（同目录讲次自动覆盖更新）",
+              "Drop .json lesson files here (matching lessons update in place)",
             )}
           </p>
           <input
@@ -205,7 +205,7 @@ export function CurriculumImportModal({
           />
         </label>
 
-        <ErrorNotice error={error} />
+        <ErrorNotice error={error} inlineDetails />
 
         {receipt ? (
           <div className="cp-cur-receipt" role="status" data-testid="curriculum-import-receipt">

@@ -432,7 +432,7 @@ export function EdgeCloudArchDiagram({ english = false }: { english?: boolean })
           strokeWidth="1.4"
         />
         <text x="30" y="62" fill="var(--text-accent)" fontFamily="var(--font-mono)" fontSize="11" fontWeight="600">
-          CLIENT · WEB &amp; 390px MOBILE
+          CLIENT · WEB &amp; MOBILE
         </text>
         <text x="30" y="88" fill="var(--text-primary)" fontFamily="var(--font-serif)" fontSize="15" fontWeight="600">
           {english ? 'Web and mobile' : '手机和桌面浏览器'}

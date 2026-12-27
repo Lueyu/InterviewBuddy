@@ -29,10 +29,10 @@
   padding: 3px 10px;
   border-radius: 999px;
   font-size: 11.5px;
-  font-weight: 600;
-  color: var(--primary);
-  background: var(--primary-tint, rgba(79, 70, 229, 0.09));
-  border: 1px solid rgba(79, 70, 229, 0.25);
+  font-weight: 500;
+  color: var(--cp-text-secondary, var(--text-2));
+  background: var(--cp-bg-subtle, var(--surface-2));
+  border: 1px solid var(--cp-border-default, var(--border));
 }
 
 .shadow-judge-controls {

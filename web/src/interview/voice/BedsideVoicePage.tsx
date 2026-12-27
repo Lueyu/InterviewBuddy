@@ -56,13 +56,39 @@ export default function BedsideVoicePage() {
   const [textOpen, setTextOpen] = useState(false);
   const [textDraft, setTextDraft] = useState("");
   const [confirmFinishOpen, setConfirmFinishOpen] = useState(false);
+  const [noteSheetDismissed, setNoteSheetDismissed] = useState(false);
 
-  // Desktop Spacebar shortcut for blind-tap stage when no dialog or text box is open
+  const noteSheetOpen = vc.phase === "note_ready" && Boolean(vc.noteResult) && !noteSheetDismissed;
+
+  useEffect(() => {
+    if (vc.noteResult) {
+      setNoteSheetDismissed(false);
+    }
+  }, [vc.noteResult]);
+
+  // Escape dismissal across sheets + Spacebar shortcut for blind-tap stage when no sheet is open
   useEffect(() => {
     if (typeof window === "undefined") return;
     const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === "Escape") {
+        if (textOpen) {
+          ev.preventDefault();
+          setTextOpen(false);
+          return;
+        }
+        if (confirmFinishOpen) {
+          ev.preventDefault();
+          setConfirmFinishOpen(false);
+          return;
+        }
+        if (noteSheetOpen) {
+          ev.preventDefault();
+          setNoteSheetDismissed(true);
+          return;
+        }
+      }
       if (ev.code !== "Space" || ev.repeat) return;
-      if (textOpen || confirmFinishOpen || vc.phase === "note_ready") return;
+      if (textOpen || confirmFinishOpen || noteSheetOpen) return;
       const tag = (ev.target as HTMLElement | null)?.tagName?.toLowerCase();
       if (tag === "input" || tag === "textarea" || tag === "button" || tag === "a") return;
       ev.preventDefault();
@@ -70,7 +96,7 @@ export default function BedsideVoicePage() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [confirmFinishOpen, textOpen, vc]);
+  }, [confirmFinishOpen, noteSheetOpen, textOpen, vc]);
 
   const groundingProjects = vc.sessionMeta?.grounding.project_names ?? [];
   const groundingJd = vc.sessionMeta?.grounding.active_jd_title ?? null;
@@ -128,7 +154,7 @@ export default function BedsideVoicePage() {
             )
           : label("深度讲解可自动展开至 5 分钟", "Deep walkthroughs adapt naturally up to 5 min");
       case "paused":
-        return label("点下方「继续」恢复播报，或直接点黑屏提问", "Resume below or tap black stage to ask");
+        return label("播报已暂停，可随时恢复或轻点屏幕提问", "Playback paused · resume or tap stage to ask");
       default:
         return label("聊项目架构、啃概念、练面试，聊完一键生成学习笔记", "Talk projects, concepts, and interviews — save notes when done");
     }
@@ -296,7 +322,7 @@ export default function BedsideVoicePage() {
                 <div className="bv-config-hint" data-testid="bedside-audio-config-hint">
                   <span>
                     {!vc.sessionMeta.audio.asr_configured
-                      ? label("尚未配置语音转写 Key，点此配置或改用下方文字输入", "ASR key not configured yet")
+                      ? label("尚未配置语音转写，可先用文字发问或前往配置", "ASR key not configured · type or set up")
                       : label("尚未配置云端朗读 Key，当前将使用本机朗读", "Cloud TTS key not configured")}
                   </span>
                   <Link
@@ -351,7 +377,7 @@ export default function BedsideVoicePage() {
               onClick={() => setConfirmFinishOpen(true)}
             >
               <Icon name="file" size={16} />
-              <span>{label("结束并记笔记", "End & Note")}</span>
+              <span>{label("结束记笔记", "End & Note")}</span>
             </button>
           </footer>
         </>
@@ -361,6 +387,9 @@ export default function BedsideVoicePage() {
         <div className="bv-sheet-backdrop" onClick={() => setTextOpen(false)}>
           <form
             className="bv-text-sheet"
+            role="dialog"
+            aria-modal="true"
+            aria-label={label("文字发一句", "Type a turn")}
             data-testid="bedside-text-sheet"
             onSubmit={handleTextSubmit}
             onClick={(e) => e.stopPropagation()}
@@ -441,13 +470,14 @@ export default function BedsideVoicePage() {
         </div>
       )}
 
-      {vc.phase === "note_ready" && vc.noteResult && (
-        <div className="bv-sheet-backdrop">
+      {noteSheetOpen && vc.noteResult && (
+        <div className="bv-sheet-backdrop" onClick={() => setNoteSheetDismissed(true)}>
           <section
             className="bv-note-sheet"
             role="dialog"
             aria-modal="true"
             data-testid="bedside-note-result-sheet"
+            onClick={(e) => e.stopPropagation()}
           >
             <header className="bv-sheet-head">
               <div>
@@ -459,8 +489,8 @@ export default function BedsideVoicePage() {
               <button
                 type="button"
                 className="bv-top-btn"
-                onClick={vc.startFreshTopic}
-                aria-label={label("关闭并开始新话题", "Close")}
+                onClick={() => setNoteSheetDismissed(true)}
+                aria-label={label("关闭", "Close")}
               >
                 <Icon name="close" size={16} />
               </button>

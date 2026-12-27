@@ -136,11 +136,16 @@ export function MermaidCanvas({ code, english = false }: MermaidCanvasProps) {
     return (
       <div className="cp-mmd-shell" data-testid="mermaid-canvas">
         <div className="cp-tb-dagre-toolbar">
-          <span className="cp-tb-dagre-tag">Mermaid · Editorial</span>
+          <span className="cp-tb-dagre-tag">{copy("流程图", "Diagram")}</span>
         </div>
-        <p className="cp-mmd-loading" style={{ padding: "0 14px" }}>
-          {copy("正在渲染图表…", "Rendering diagram…")}
-        </p>
+        <div
+          className="cp-mmd-skeleton"
+          role="status"
+          aria-busy="true"
+          aria-label={copy("正在渲染图表…", "Rendering diagram…")}
+        >
+          <div className="cp-skeleton-block cp-mmd-skeleton-canvas" aria-hidden="true" />
+        </div>
       </div>
     );
   }
@@ -150,7 +155,7 @@ export function MermaidCanvas({ code, english = false }: MermaidCanvasProps) {
   return (
     <VisualCanvasViewport
       title={copy("图表全屏查看", "Diagram Fullscreen")}
-      badge="Mermaid · Editorial"
+      badge={copy("流程图", "Diagram")}
       contentWidth={dims.width}
       contentHeight={dims.height}
       scaleMode="css-transform"

@@ -26,7 +26,7 @@ const icons = {
 export function PodcastIcon({ name }: { name: keyof typeof icons }) {
   return (
     <span className="podlib-icon" aria-hidden="true">
-      <img src={icons[name]} alt="" />
+      <img src={icons[name]} alt="" width={16} height={16} />
     </span>
   );
 }
@@ -79,7 +79,7 @@ export function PodcastSteps({ step }: { step: 1 | 2 | 3 }) {
 export function PodcastCover() {
   return (
     <div className="podlib-cover" aria-hidden="true">
-      <img src={new URL("./assets/cover-art.svg", import.meta.url).href} alt="" />
+      <img src={new URL("./assets/cover-art.svg", import.meta.url).href} alt="" width={72} height={72} />
     </div>
   );
 }

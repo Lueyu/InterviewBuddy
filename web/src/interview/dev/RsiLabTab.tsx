@@ -4,6 +4,7 @@ import type {
   RsiLedgerData,
   RsiOverviewData,
 } from "../../api/devTelemetry";
+import { SkeletonRows } from "../kit/MotionFeedback";
 import { judgeDimensionLabel, sourceLabel, statusLabel } from "./consoleLabels";
 import { RsiExperimentCard } from "./RsiExperimentCard";
 import { RsiExperimentCreateForm } from "./RsiExperimentCreateForm";
@@ -183,7 +184,9 @@ export function RsiLabTab({
         )}
 
         <div className="cp-dev-rsi-dim-strip">
-          {Object.entries(judge?.dimension_averages ?? {}).length === 0 ? (
+          {loading && !overview ? (
+            <SkeletonRows rows={1} compact label="正在加载维度评分…" />
+          ) : Object.entries(judge?.dimension_averages ?? {}).length === 0 ? (
             <span className="cp-dev-card-sub">暂无维度评分数据</span>
           ) : (
             Object.entries(judge?.dimension_averages ?? {}).map(([dim, score]) => (
@@ -217,9 +220,11 @@ export function RsiLabTab({
           </div>
         </div>
 
-        {experiments.length === 0 ? (
+        {loading && experiments.length === 0 ? (
+          <SkeletonRows rows={3} compact label="正在加载 RSI 实验记录…" />
+        ) : experiments.length === 0 ? (
           <p className="cp-dev-empty">
-            暂无 RSI 实验记录。点击上方「+ 新建 Tier 1 实验」或运行 rsi-flywheel 后可在此管理放量与回滚。
+            暂无 RSI 实验记录，新建实验或运行 rsi-flywheel 后可在此管理放量与回滚。
           </p>
         ) : (
           <div className="cp-dev-rsi-exp-list">
@@ -287,7 +292,9 @@ export function RsiLabTab({
           </div>
         )}
 
-        {ledgerRuns.length === 0 ? (
+        {loading && !ledger ? (
+          <SkeletonRows rows={3} compact label="正在加载 Git 双账本…" />
+        ) : ledgerRuns.length === 0 ? (
           <p className="cp-dev-empty">
             暂无 Git RSI 双账本历史记录（仓库中尚未生成 docs/rsi/ledger.jsonl 条目）。
           </p>

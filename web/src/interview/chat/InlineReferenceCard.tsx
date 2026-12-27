@@ -73,7 +73,7 @@ export function InlineReferenceCard({
       >
         <span className="cp-inline-ref-toggle-left">
           <BookOpen size={14} aria-hidden="true" />
-          <span>{label("📖 参考解析与评分要点", "📖 Reference Explanation & Rubric Points")}</span>
+          <span>{label("参考解析与评分要点", "Reference Explanation & Rubric Points")}</span>
           {sources.length > 0 && (
             <small className="cp-inline-ref-count cp-tabular">
               {label(`${sources.length} 条依据`, `${sources.length} refs`)}

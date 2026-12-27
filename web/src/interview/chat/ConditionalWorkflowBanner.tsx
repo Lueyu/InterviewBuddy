@@ -116,8 +116,8 @@ export function ConditionalWorkflowBanner({
     pillLabel = copy("面试练习", "Interview Practice");
     title = copy("多轮面试官追问练习", "Multi-Turn Interview Practice");
     reason = copy(
-      "本轮对话将持续保持在面试场景中，随时可点击右侧按钮回到自由对话。",
-      "Stay immersed in the interview flow; click exit anytime to return to free coaching.",
+      "当前处于模拟面试模式，可随时退出回到自由对话。",
+      "Currently in interview mode; exit anytime to return to free coaching.",
     );
     badgeText = "MODE=INTERVIEW";
     exitLabel = copy("退出面试", "Exit interview");
@@ -164,9 +164,9 @@ export function ConditionalWorkflowBanner({
                 marginTop: "6px",
                 padding: "8px 10px",
                 borderRadius: "6px",
-                background: "#0f172a",
-                color: "#e2e8f0",
-                border: "1px solid #334155",
+                background: "var(--cp-bg-code)",
+                color: "var(--cp-text-code)",
+                border: "1px solid var(--cp-border-default)",
                 fontFamily: "var(--cp-font-mono, monospace)",
                 display: "flex",
                 flexWrap: "wrap",
@@ -179,7 +179,7 @@ export function ConditionalWorkflowBanner({
               {devSummary && <span>{devSummary.source} {devSummary.transition}</span>}
               {devSummary?.items.map(([k, v]) => (
                 <span key={k}>
-                  <span style={{ color: "#94a3b8" }}>{k}=</span>
+                  <span style={{ color: "var(--cp-text-muted)" }}>{k}=</span>
                   <span>{v}</span>
                 </span>
               ))}

@@ -309,7 +309,7 @@ export default function CommandPalette({
         id: "cmd-hub-exam",
         icon: "target",
         title: caps.canCodeIde
-          ? english ? "Open Exam & WASM Assessment" : "进入严肃测评（语音模拟面 / WASM 定级考）"
+          ? english ? "Open Timed Exam & Coding Assessment" : "进入严肃测评（语音模拟面 / 限时代码定级考）"
           : english ? "Open Case Assessment (Voice & Timed Case)" : "进入案例测评（语音模拟面 / 限时案例推演）",
         meta: english ? "Exam" : "严肃测评",
         keywords: caps.canCodeIde

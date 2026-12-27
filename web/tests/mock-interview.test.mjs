@@ -32,7 +32,7 @@ test("question-only and failed feedback never expose the advance action", () => 
   assert.equal(mockInterviewProgress(run, [question, answer, { ...feedback, status: "failed" }]).phase, "failed");
   assert.equal(mockInterviewProgress(run, [question, answer, feedback]).phase, "ready");
   const waiting = render({ run, messages: [question] });
-  assert.match(waiting, /提交回答/);
+  assert.match(waiting, /直接在输入框作答并提交/);
   assert.match(waiting, /目标岗位和希望练习的方向/);
   assert.doesNotMatch(waiting, /进入自我介绍/);
   assert.doesNotMatch(waiting, /<textarea/);
@@ -69,9 +69,9 @@ test("first use and resumed interview render English through useLocale", () => {
   try {
     assert.match(render(), /Start interview preparation/);
     const english = render({ run, messages: [question] });
-    assert.match(english, /Submit answer/);
+    assert.match(english, /Answer and submit directly/);
     assert.match(english, /target role and practice goals/);
-    assert.doesNotMatch(english, /提交回答/);
+    assert.doesNotMatch(english, /直接在输入框作答并提交/);
     assert.doesNotMatch(english, /<textarea/);
   } finally { setLocale("zh-CN"); }
 });

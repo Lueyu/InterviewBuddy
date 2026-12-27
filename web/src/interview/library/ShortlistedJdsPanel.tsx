@@ -9,6 +9,7 @@ import {
   type JdCollectionState,
 } from "../../api/knowledge";
 import { useLocale } from "../../i18n";
+import { SkeletonRows } from "../kit/MotionFeedback";
 import { chatLink, reveal } from "./ui";
 import "./knowledge.css";
 
@@ -534,9 +535,10 @@ export default function ShortlistedJdsPanel() {
       ) : null}
 
       {loading ? (
-        <p role="status" className="cp-jd-empty-hint">
-          {text("正在加载收藏的岗位 JD…", "Loading shortlisted JDs…")}
-        </p>
+        <SkeletonRows
+          rows={3}
+          label={text("正在加载收藏的岗位 JD…", "Loading shortlisted JDs…")}
+        />
       ) : filteredItems.length === 0 ? (
         <div className="cp-jd-empty" data-testid="jd-empty-state">
           {query.trim() ? (
@@ -576,30 +578,6 @@ export default function ShortlistedJdsPanel() {
           {filteredItems.map(renderJdCard)}
         </div>
       )}
-
-      {!loading &&
-      filterState === "SHORTLISTED" &&
-      !query.trim() &&
-      archivedItems.length > 0 ? (
-        <details className="cp-jd-archived-section" data-testid="jd-archived-tray">
-          <summary className="cp-jd-archived-summary">
-            <strong>
-              {english
-                ? `Archived roles (${archivedItems.length})`
-                : `已归档岗位（${archivedItems.length}）`}
-            </strong>
-            <span>
-              {text(
-                "· 归档后立即移出 AI 检索范围，可随时一键恢复",
-                "· Excluded from AI retrieval, restore any time",
-              )}
-            </span>
-          </summary>
-          <div className="cp-jd-list cp-jd-archived-list">
-            {archivedItems.map(renderJdCard)}
-          </div>
-        </details>
-      ) : null}
     </section>
   );
 }

@@ -19,7 +19,18 @@ function SessionScopedWorkspace() {
       <AppQueryProvider scopeKey={scopeKey}>
         <AppStateProvider>
           <WorkspacePodcastPlayer key={scopeKey}>
-            <Suspense fallback={<p role="status">正在打开工作台…</p>}>
+            <Suspense
+              fallback={
+                <div className="cp-boot-skeleton" role="status" aria-busy="true" aria-label="正在打开工作台…">
+                  <div className="cp-boot-skeleton-rail" aria-hidden="true" />
+                  <div className="cp-boot-skeleton-main" aria-hidden="true">
+                    <div className="cp-boot-skeleton-bar" />
+                    <div className="cp-boot-skeleton-card" />
+                    <div className="cp-boot-skeleton-card" />
+                  </div>
+                </div>
+              }
+            >
               <InterviewWorkspace />
             </Suspense>
             <ImportMonitor reviewPath="/library/notes?review=1" />

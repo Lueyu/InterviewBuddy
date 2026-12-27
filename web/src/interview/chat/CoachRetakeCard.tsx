@@ -413,8 +413,8 @@ export function CoachRetakeCard({
           </div>
           <p className="ib-v5-receipt-sub">
             {isEn
-              ? "Retrying reuses the same submission key to prevent duplicate tasks."
-              : "点击重试将沿用同一提交键，避免网络抖动造成重复建单。"}
+              ? "Retrying is deduplicated and will not create duplicate tasks."
+              : "重试会自动去重，不会重复创建任务。"}
           </p>
           <div className="ib-v5-receipt-foot">
             <span className="ib-v5-receipt-meta">

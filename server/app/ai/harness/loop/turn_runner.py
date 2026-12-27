@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any
 
 from app.ai.harness.context import (
     attach_prompt_debug,
-    fit_candidate_with_tools,
+    filter_media_profiles, fit_candidate_with_tools,
     fit_context_messages,
     new_fit_meta,
     resolve_turn_tool_gating,
@@ -134,6 +134,7 @@ async def run_turn(
         cancel_check=make_cc(message_id=message_id, attempt=attempt) if callable(make_cc) else None,
     )
     profiles, skipped = hooks.tutoring_profiles_fn(base, settings, mode, intent)
+    profiles = filter_media_profiles(profiles, skipped, turn)
     if effective_thinking in ("enabled", "disabled"):
         for cand in profiles:
             if isinstance(getattr(cand, "config", None), dict):

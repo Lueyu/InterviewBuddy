@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { api, normalizeError } from "../../api/client";
+import { SkeletonArticle } from "../kit/MotionFeedback";
 import { UnifiedProse } from "../kit/UnifiedProse";
 import { ButtonLink, chatPromptLink, dateText } from "./ui";
 
@@ -124,7 +125,7 @@ export function ProjectDeepReportDrawer({
             <X size={17} aria-hidden="true" />
           </button>
         </header>
-        {!data && !error && <p role="status">正在读取项目报告…</p>}
+        {!data && !error && <SkeletonArticle label="正在读取项目报告…" />}
         {error && <p role="alert">{error}</p>}
         {report?.summary && <UnifiedProse text={localizeScanSummary(report.summary)} allowLinks={false} />}
         {data && !report && !partialModules.length && (

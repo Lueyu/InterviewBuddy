@@ -5,7 +5,7 @@ import { useAppQuery, useOptionalQueryClient } from "../../query/client";
 import { queryKeys, storageQuotaQuery } from "../../query/keys";
 import { notifyArchived } from "../chat/useConversation";
 import { Icon } from "../kit/Icon";
-import { ConfirmDialog } from "../kit/MotionFeedback";
+import { ConfirmDialog, SkeletonRows } from "../kit/MotionFeedback";
 import { TactileButton } from "../kit/TactileControls";
 
 const CATEGORY_LABELS = [
@@ -67,7 +67,7 @@ export function StorageQuotaCard() {
           <h2>{text("存储配额与会话归档", "Storage and chat history")}</h2>
           <p>
             {!quota
-              ? query.isPending ? text("正在读取存储占用…", "Checking usage…") : text("暂无配额数据", "Usage unavailable")
+              ? query.isPending ? text("按类别统计空间占用", "Workspace storage summary") : text("暂无配额数据", "Usage unavailable")
               : limit == null
                 ? text(`已用 ${usage} · 不限配额`, `${usage} used · No limit`)
                 : text(
@@ -85,6 +85,14 @@ export function StorageQuotaCard() {
           {archiving ? text("归档中…", "Archiving…") : text("归档旧会话…", "Archive older chats…")}
         </TactileButton>
       </header>
+
+      {!quota && query.isPending ? (
+        <SkeletonRows
+          rows={2}
+          compact
+          label={text("正在读取存储占用…", "Checking usage…")}
+        />
+      ) : null}
 
       {quota && limit != null && (
         <div

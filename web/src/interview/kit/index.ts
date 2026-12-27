@@ -8,5 +8,6 @@ export {
   ErrorBoundary,
   LiveWaveform,
   SkeletonCard,
+  SkeletonShell,
 } from "./MotionFeedback";
 export { HardwareToggle, Keycap, LiquidSegmented, TactileButton } from "./TactileControls";

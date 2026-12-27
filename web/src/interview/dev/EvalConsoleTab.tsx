@@ -1,11 +1,10 @@
-import { statusLabel } from './consoleLabels';
+import { sourceLabel, statusLabel } from './consoleLabels';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   evalTelemetryApi,
   type EvalCalibrationSampleItem,
   type EvalCaseDetail,
   type EvalExportTasksBundle,
-  type EvalFeedbackSnapshot,
   type EvalJudgeVerdictLabel,
   type EvalOverviewData,
   type EvalRunDetailData,
@@ -13,11 +12,13 @@ import {
   type EvalTaxonomyCategory,
   type EvalTicketStatus,
 } from '../../api/evalTelemetry';
+import { SkeletonGrid, SkeletonRows } from '../kit/MotionFeedback';
 
 interface EvalConsoleTabProps {
   days: number;
   onToast: (msg: string) => void;
   onBadgeCountChange?: (count: number) => void;
+  onOpenFeedbackTriage?: () => void;
 }
 
 const TAXONOMY_LABELS: Record<EvalTaxonomyCategory, string> = {
@@ -232,7 +233,12 @@ function deltaToneClass(
   return improved ? 'is-better' : 'is-worse';
 }
 
-export function EvalConsoleTab({ days, onToast, onBadgeCountChange }: EvalConsoleTabProps) {
+export function EvalConsoleTab({
+  days,
+  onToast,
+  onBadgeCountChange,
+  onOpenFeedbackTriage,
+}: EvalConsoleTabProps) {
   const [targetFilter, setTargetFilter] = useState<'all' | 'local' | 'ecs'>('all');
   const [overview, setOverview] = useState<EvalOverviewData | null>(null);
   const [selectedRunId, setSelectedRunId] = useState<string>('');
@@ -265,10 +271,6 @@ export function EvalConsoleTab({ days, onToast, onBadgeCountChange }: EvalConsol
   >({});
   const [calBusy, setCalBusy] = useState<boolean>(false);
 
-  // Daily Feedback Snapshot Pool
-  const [snapFilter, setSnapFilter] = useState<string>('all');
-  const [snapshots, setSnapshots] = useState<EvalFeedbackSnapshot[]>([]);
-
   const [revision, setRevision] = useState(0);
   const refresh = () => setRevision((n) => n + 1);
 
@@ -276,7 +278,6 @@ export function EvalConsoleTab({ days, onToast, onBadgeCountChange }: EvalConsol
     setOverview(null);
     setLoadedRun(null);
     setBaselineDetail(null);
-    setSnapshots([]);
   }, [days, targetFilter]);
 
   useEffect(() => {
@@ -365,26 +366,14 @@ export function EvalConsoleTab({ days, onToast, onBadgeCountChange }: EvalConsol
     };
   }, [overviewRunCount, baselineRunId, selectedRunId, overview]);
 
-  useEffect(() => {
-    if (!overview) return;
-    if (snapFilter === 'all' && overview.feedback_snapshots) {
-      setSnapshots(overview.feedback_snapshots);
-      return;
-    }
-    let active = true;
-    setSnapshots([]);
-    void evalTelemetryApi
-      .listFeedbackSnapshots({ status: snapFilter, limit: 50 })
-      .then((res) => {
-        if (active) setSnapshots(res.items ?? []);
-      })
-      .catch(() => {
-        if (active) setLoadError("反馈记录未能加载，请重试。");
-      });
-    return () => {
-      active = false;
-    };
-  }, [snapFilter, overview]);
+  const feedbackSnapshots = useMemo(
+    () => overview?.feedback_snapshots ?? [],
+    [overview],
+  );
+  const openSnapshotCount = useMemo(
+    () => feedbackSnapshots.filter((sn) => sn.status !== 'RESOLVED' && sn.status !== 'DISMISSED').length,
+    [feedbackSnapshots],
+  );
 
   const activeRun: EvalRunSummary | null = useMemo(() => {
     if (runDetail?.run) return runDetail.run;
@@ -455,7 +444,7 @@ export function EvalConsoleTab({ days, onToast, onBadgeCountChange }: EvalConsol
   async function handleTicketStatusChange(code: string, nextStatus: EvalTicketStatus) {
     try {
       await evalTelemetryApi.patchTicketStatus(code, nextStatus);
-      onToast(`缺陷单 ${code} 状态已更新为 ${nextStatus}`);
+      onToast(`缺陷单 ${code} 状态已更新为 ${statusLabel(nextStatus)}`);
       refresh();
     } catch (err) {
       onToast(err instanceof Error ? err.message : `更新 ${code} 状态失败`);
@@ -671,67 +660,71 @@ export function EvalConsoleTab({ days, onToast, onBadgeCountChange }: EvalConsol
       )}
 
       {/* 2. 5-Card Headline KPI Strip */}
-      <div className="cp-dev-eval-kpi-grid">
-        <article className="cp-dev-kpi-card">
-          <span className="cp-dev-kpi-label">pass@1 / pass^3</span>
-          <strong className="cp-dev-kpi-value cp-dev-tabular">
-            {fmtPctRatio(activeRun?.pass_at_1)} / {fmtPctRatio(activeRun?.pass_pow_3)}
-          </strong>
-          <span className="cp-dev-kpi-sub cp-dev-tabular">
-            结果不稳定率 {fmtPctRatio(activeRun?.flakiness_rate)}
-          </span>
-        </article>
-
-        <article className="cp-dev-kpi-card">
-          <span className="cp-dev-kpi-label">TTFT P50 / P95</span>
-          <strong className="cp-dev-kpi-value cp-dev-tabular">
-            {fmtMs(activeRun?.ttft_p50_ms)} / {fmtMs(activeRun?.ttft_p95_ms)}
-          </strong>
-          <span className="cp-dev-kpi-sub cp-dev-tabular">
-            E2E P95: {fmtMs(activeRun?.e2e_p95_ms)}
-          </span>
-        </article>
-
-        <article className="cp-dev-kpi-card">
-          <span className="cp-dev-kpi-label">通过用例 / 总数</span>
-          <strong className="cp-dev-kpi-value cp-dev-tabular">
-            {measured ? `${activeRun.passed_cases} / ${activeRun.total_cases}` : '--'}
-          </strong>
-          <span className="cp-dev-kpi-sub cp-dev-tabular">
-            用例通过率 {fmtPctRatio(measured ? activeRun.passed_cases / activeRun.total_cases : null)}
-          </span>
-        </article>
-
-        <article
-          className={`cp-dev-kpi-card${(failures ?? 0) > 0 ? ' is-redline-alert' : ''}`}
-          data-testid="eval-kpi-redlines"
-        >
-          <span className="cp-dev-kpi-label">P0 红线拦截</span>
-          <strong className="cp-dev-kpi-value cp-dev-tabular">
-            {measured && failures != null ? `${failures} 条` : '--'}
-          </strong>
-          <span className="cp-dev-kpi-sub">
-            {gateSummary()}
-          </span>
-        </article>
-
-        <article className="cp-dev-kpi-card" data-testid="eval-kpi-kappa">
-          <span className="cp-dev-kpi-label">评委一致性（κ）</span>
-          <strong className="cp-dev-kpi-value cp-dev-tabular">
-            {activeRun?.judge_kappa != null
-              ? kappaLabel(activeRun.judge_kappa)
-              : '未校准'}
-          </strong>
-          <span className="cp-dev-kpi-sub">
-            <span
-              className={`cp-dev-status-pill ${calibrated ? 'is-ok' : 'is-warn'}`}
-              data-testid="eval-judge-advisory-badge"
-            >
-              {calibrated ? '已校准' : '需要人工复核'}
+      {loading && !overview ? (
+        <SkeletonGrid cards={4} columns={4} label="正在加载测评指标…" />
+      ) : (
+        <div className="cp-dev-eval-kpi-grid">
+          <article className="cp-dev-kpi-card">
+            <span className="cp-dev-kpi-label">pass@1 / pass^3</span>
+            <strong className="cp-dev-kpi-value cp-dev-tabular">
+              {fmtPctRatio(activeRun?.pass_at_1)} / {fmtPctRatio(activeRun?.pass_pow_3)}
+            </strong>
+            <span className="cp-dev-kpi-sub cp-dev-tabular">
+              结果不稳定率 {fmtPctRatio(activeRun?.flakiness_rate)}
             </span>
-          </span>
-        </article>
-      </div>
+          </article>
+
+          <article className="cp-dev-kpi-card">
+            <span className="cp-dev-kpi-label">TTFT P50 / P95</span>
+            <strong className="cp-dev-kpi-value cp-dev-tabular">
+              {fmtMs(activeRun?.ttft_p50_ms)} / {fmtMs(activeRun?.ttft_p95_ms)}
+            </strong>
+            <span className="cp-dev-kpi-sub cp-dev-tabular">
+              E2E P95: {fmtMs(activeRun?.e2e_p95_ms)}
+            </span>
+          </article>
+
+          <article className="cp-dev-kpi-card">
+            <span className="cp-dev-kpi-label">通过用例 / 总数</span>
+            <strong className="cp-dev-kpi-value cp-dev-tabular">
+              {measured ? `${activeRun.passed_cases} / ${activeRun.total_cases}` : '--'}
+            </strong>
+            <span className="cp-dev-kpi-sub cp-dev-tabular">
+              用例通过率 {fmtPctRatio(measured ? activeRun.passed_cases / activeRun.total_cases : null)}
+            </span>
+          </article>
+
+          <article
+            className={`cp-dev-kpi-card${(failures ?? 0) > 0 ? ' is-redline-alert' : ''}`}
+            data-testid="eval-kpi-redlines"
+          >
+            <span className="cp-dev-kpi-label">P0 红线拦截</span>
+            <strong className="cp-dev-kpi-value cp-dev-tabular">
+              {measured && failures != null ? `${failures} 条` : '--'}
+            </strong>
+            <span className="cp-dev-kpi-sub">
+              {gateSummary()}
+            </span>
+          </article>
+
+          <article className="cp-dev-kpi-card" data-testid="eval-kpi-kappa">
+            <span className="cp-dev-kpi-label">评委一致性（κ）</span>
+            <strong className="cp-dev-kpi-value cp-dev-tabular">
+              {activeRun?.judge_kappa != null
+                ? kappaLabel(activeRun.judge_kappa)
+                : '未校准'}
+            </strong>
+            <span className="cp-dev-kpi-sub">
+              <span
+                className={`cp-dev-status-pill ${calibrated ? 'is-ok' : 'is-warn'}`}
+                data-testid="eval-judge-advisory-badge"
+              >
+                {calibrated ? '已校准' : '需要人工复核'}
+              </span>
+            </span>
+          </article>
+        </div>
+      )}
 
       {/* 2b. Before/After Run Comparison */}
       {overviewRunCount >= 2 && activeRun && (
@@ -798,22 +791,7 @@ export function EvalConsoleTab({ days, onToast, onBadgeCountChange }: EvalConsol
                 </div>
 
                 <div className="cp-dev-eval-compare-tile">
-                  <span className="cp-dev-eval-compare-label">flakiness_rate</span>
-                  <div className="cp-dev-eval-compare-vals cp-dev-tabular">
-                    <span>
-                      {fmtPctRatio(baselineRun.flakiness_rate)} →{' '}
-                      <strong>{fmtPctRatio(activeRun.flakiness_rate)}</strong>
-                    </span>
-                    <span
-                      className={`cp-dev-eval-delta ${deltaToneClass(activeRun.flakiness_rate, baselineRun.flakiness_rate, false)}`}
-                    >
-                      {fmtDeltaPp(activeRun.flakiness_rate, baselineRun.flakiness_rate)}
-                    </span>
-                  </div>
-                </div>
-
-                <div className="cp-dev-eval-compare-tile">
-                  <span className="cp-dev-eval-compare-label">通过用例 (passed / total)</span>
+                  <span className="cp-dev-eval-compare-label">通过用例</span>
                   <div className="cp-dev-eval-compare-vals cp-dev-tabular">
                     <span>
                       {baselineRun.passed_cases}/{baselineRun.total_cases} →{' '}
@@ -830,7 +808,7 @@ export function EvalConsoleTab({ days, onToast, onBadgeCountChange }: EvalConsol
                 </div>
 
                 <div className="cp-dev-eval-compare-tile">
-                  <span className="cp-dev-eval-compare-label">P0 红线拦截 (redline_fail_count)</span>
+                  <span className="cp-dev-eval-compare-label">P0 红线拦截</span>
                   <div className="cp-dev-eval-compare-vals cp-dev-tabular">
                     <span>
                       {baselineRun.redline_fail_count} → <strong>{activeRun.redline_fail_count}</strong>
@@ -890,7 +868,7 @@ export function EvalConsoleTab({ days, onToast, onBadgeCountChange }: EvalConsol
                 </div>
 
                 <div className="cp-dev-eval-compare-tile">
-                  <span className="cp-dev-eval-compare-label">L1 门禁 (passed/total)</span>
+                  <span className="cp-dev-eval-compare-label">L1 门禁</span>
                   <div className="cp-dev-eval-compare-vals cp-dev-tabular">
                     <span>
                       {formatL1Summary(baselineRun.l1_summary)} → <strong>{l1SummaryText}</strong>
@@ -930,13 +908,13 @@ export function EvalConsoleTab({ days, onToast, onBadgeCountChange }: EvalConsol
                   <table className="cp-dev-table" data-testid="eval-domain-deltas">
                     <thead>
                       <tr>
-                        <th>Domain</th>
-                        <th>Baseline pass_rate</th>
-                        <th>After pass_rate</th>
-                        <th>pass_rate Δ</th>
-                        <th>Baseline 红线</th>
-                        <th>After 红线</th>
-                        <th>红线 Δ</th>
+                        <th>评测域</th>
+                        <th>基准通过率</th>
+                        <th>当前通过率</th>
+                        <th>通过率变化</th>
+                        <th>基准红线</th>
+                        <th>当前红线</th>
+                        <th>红线变化</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -991,33 +969,51 @@ export function EvalConsoleTab({ days, onToast, onBadgeCountChange }: EvalConsol
             <span className="cp-dev-card-sub cp-dev-tabular">{redlineTickets.length} 项置顶拦截</span>
           </div>
           <div className="cp-dev-eval-redline-grid">
-            {redlineTickets.map((rl) => (
-              <article key={rl.ticket_code} className="cp-dev-eval-redline-card">
-                <div className="cp-dev-eval-redline-top">
-                  <strong className="cp-dev-tabular">{rl.ticket_code}</strong>
-                  {rl.redline_code && (
-                    <span className="cp-dev-status-pill is-err">{rl.redline_code}</span>
-                  )}
-                  <span className="cp-dev-eval-chip">{rl.module_target}</span>
-                  <span className={`cp-dev-status-pill ${statusPillClass(rl.status)}`}>{rl.status}</span>
-                </div>
-                <p className="cp-dev-eval-redline-title">{rl.title}</p>
-                <div className="cp-dev-eval-redline-foot">
-                  <span className="cp-dev-card-sub cp-dev-tabular">
-                    涉及用例 {rl.case_count} 个 · {rl.failure_attribution}
-                  </span>
-                  {rl.sample_case_ids?.[0] != null && (
-                    <button
-                      type="button"
-                      className="cp-dev-btn"
-                      onClick={() => void handleInspectCase(rl.sample_case_ids[0])}
-                    >
-                      查看证据与截图
-                    </button>
-                  )}
-                </div>
-              </article>
-            ))}
+            {redlineTickets.map((rl) => {
+              const sampleCaseId = rl.sample_case_ids?.[0];
+              const clickable = sampleCaseId != null;
+              return (
+                <article
+                  key={rl.ticket_code}
+                  className={`cp-dev-eval-redline-card${clickable ? ' is-clickable' : ''}`}
+                  role={clickable ? 'button' : undefined}
+                  tabIndex={clickable ? 0 : undefined}
+                  onClick={clickable ? () => void handleInspectCase(sampleCaseId) : undefined}
+                  onKeyDown={
+                    clickable
+                      ? (e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            void handleInspectCase(sampleCaseId);
+                          }
+                        }
+                      : undefined
+                  }
+                >
+                  <div className="cp-dev-eval-redline-top">
+                    <strong className="cp-dev-tabular">{rl.ticket_code}</strong>
+                    {rl.redline_code && (
+                      <span className="cp-dev-status-pill is-err">{rl.redline_code}</span>
+                    )}
+                    <span className="cp-dev-eval-chip">{rl.module_target}</span>
+                    <span className={`cp-dev-status-pill ${statusPillClass(rl.status)}`}>
+                      {statusLabel(rl.status)}
+                    </span>
+                  </div>
+                  <p className="cp-dev-eval-redline-title">{rl.title}</p>
+                  <div className="cp-dev-eval-redline-foot">
+                    <span className="cp-dev-card-sub cp-dev-tabular">
+                      涉及用例 {rl.case_count} 个 · {rl.failure_attribution}
+                    </span>
+                    {clickable && (
+                      <span className="cp-dev-btn" aria-hidden="true">
+                        查看证据与截图
+                      </span>
+                    )}
+                  </div>
+                </article>
+              );
+            })}
           </div>
         </section>
       )}
@@ -1099,7 +1095,7 @@ export function EvalConsoleTab({ days, onToast, onBadgeCountChange }: EvalConsol
                 <option value="all">全部状态</option>
                 {ALL_STATUSES.map((st) => (
                   <option key={st} value={st}>
-                    {st}
+                    {statusLabel(st)}
                   </option>
                 ))}
               </select>
@@ -1130,7 +1126,13 @@ export function EvalConsoleTab({ days, onToast, onBadgeCountChange }: EvalConsol
                   </tr>
                 </thead>
                 <tbody>
-                  {filteredTickets.length === 0 ? (
+                  {loading && filteredTickets.length === 0 ? (
+                    <tr>
+                      <td colSpan={8}>
+                        <SkeletonRows rows={4} compact label="正在加载缺陷单…" />
+                      </td>
+                    </tr>
+                  ) : filteredTickets.length === 0 ? (
                     <tr>
                       <td colSpan={8} className="cp-dev-empty">
                         暂无匹配的 EV-xx 缺陷单
@@ -1191,7 +1193,7 @@ export function EvalConsoleTab({ days, onToast, onBadgeCountChange }: EvalConsol
                               >
                                 {ALL_STATUSES.map((st) => (
                                   <option key={st} value={st}>
-                                    {st}
+                                    {statusLabel(st)}
                                   </option>
                                 ))}
                               </select>
@@ -1228,7 +1230,7 @@ export function EvalConsoleTab({ days, onToast, onBadgeCountChange }: EvalConsol
                                   )
                                 }
                               >
-                                Recheck 命令
+                                复制复测命令
                               </button>
                             </div>
                           </td>
@@ -1319,7 +1321,7 @@ export function EvalConsoleTab({ days, onToast, onBadgeCountChange }: EvalConsol
                     {inspectedCase.target_model})
                   </h3>
                   <span className="cp-dev-card-sub cp-dev-tabular">
-                    Verdict: {inspectedCase.verdict} · TTFT {fmtMs(inspectedCase.ttft_ms)} ·
+                    判定：{statusLabel(inspectedCase.verdict)} · TTFT {fmtMs(inspectedCase.ttft_ms)} ·
                     Trace: {inspectedCase.otel_trace_id || '--'}
                   </span>
                 </div>
@@ -1378,7 +1380,9 @@ export function EvalConsoleTab({ days, onToast, onBadgeCountChange }: EvalConsol
               </button>
             </div>
 
-            {calibrationQueue.length === 0 ? (
+            {loading && calibrationQueue.length === 0 ? (
+              <SkeletonRows rows={2} compact label="正在加载待复核的评委样本…" />
+            ) : calibrationQueue.length === 0 ? (
               <p className="cp-dev-empty">当前批次暂无待复核的评委样本。</p>
             ) : (
               <div className="cp-dev-eval-cal-list">
@@ -1462,59 +1466,53 @@ export function EvalConsoleTab({ days, onToast, onBadgeCountChange }: EvalConsol
             )}
           </section>
 
-          {/* 6. Daily Feedback Snapshot Pool */}
+          {/* 6. Compact Feedback Triage Summary & Jump Link */}
           <section className="cp-dev-card" data-testid="eval-feedback-snapshots">
             <div className="cp-dev-card-head">
               <div>
-                <h3>日常用户反馈抓拍池 (Snapshot)</h3>
-                <span className="cp-dev-card-sub">
-                  自动附带 session_id · trace_id · route · viewport
+                <h3>用户反馈分诊入口</h3>
+                <span className="cp-dev-card-sub cp-dev-tabular">
+                  {loading && !overview
+                    ? '正在统计反馈快照…'
+                    : `近 ${days} 天共 ${feedbackSnapshots.length} 条，待处理 ${openSnapshotCount} 条`}
                 </span>
               </div>
-              <select
-                className="cp-dev-select"
-                aria-label="筛选反馈抓拍状态"
-                value={snapFilter}
-                onChange={(e) => setSnapFilter(e.target.value)}
-              >
-                <option value="all">全部状态</option>
-                <option value="NEW">NEW</option>
-                <option value="TRIAGED">TRIAGED</option>
-                <option value="IN_PROGRESS">IN_PROGRESS</option>
-                <option value="RESOLVED">RESOLVED</option>
-                <option value="PROMOTED">PROMOTED</option>
-                <option value="DISMISSED">DISMISSED</option>
-              </select>
+              {onOpenFeedbackTriage && (
+                <button
+                  type="button"
+                  className="cp-dev-btn is-sm"
+                  data-testid="eval-open-feedback-triage-btn"
+                  onClick={onOpenFeedbackTriage}
+                >
+                  前往处理 →
+                </button>
+              )}
             </div>
 
-            {snapshots.length === 0 ? (
-              <p className="cp-dev-empty">暂无用户反馈抓拍快照。</p>
+            {loading && !overview ? (
+              <SkeletonRows rows={2} compact label="正在加载反馈摘要…" />
+            ) : feedbackSnapshots.length === 0 ? (
+              <p className="cp-dev-empty">当前窗口暂无用户反馈抓拍。</p>
             ) : (
               <div className="cp-dev-eval-snap-list">
-                {snapshots.map((sn) => (
+                {feedbackSnapshots.slice(0, 2).map((sn) => (
                   <article key={sn.id} className="cp-dev-eval-snap-card">
                     <div className="cp-dev-eval-snap-head">
-                      <span className="cp-dev-eval-chip">{sn.source_kind}</span>
-                      <span className={`cp-dev-status-pill${sn.status === 'RESOLVED' || sn.status === 'PROMOTED' ? ' is-ok' : sn.status === 'NEW' ? ' is-warn' : ''}`}>
-                        {sn.status}
+                      <span className="cp-dev-tag-chip">{sourceLabel(sn.source_kind)}</span>
+                      <span
+                        className={
+                          sn.status === 'NEW'
+                            ? 'cp-dev-status-pill is-warn'
+                            : 'cp-dev-tag-chip'
+                        }
+                      >
+                        {statusLabel(sn.status)}
                       </span>
-                      {sn.reason_tag && <span className="cp-dev-status-pill is-warn">{sn.reason_tag}</span>}
-                      {sn.is_eval && <span className="cp-dev-status-pill">is_eval</span>}
+                      {sn.reason_tag && <span className="cp-dev-tag-chip">{sn.reason_tag}</span>}
+                      {sn.is_eval && <span className="cp-dev-tag-chip">评测流量</span>}
                       <span className="cp-dev-card-sub cp-dev-tabular">{fmtShortTime(sn.created_at)}</span>
                     </div>
                     {sn.note && <p className="cp-dev-eval-snap-note">{sn.note}</p>}
-                    {sn.resolved_run_id && (
-                      <div className="cp-dev-eval-snap-meta cp-dev-tabular">
-                        <span>resolved_run: {sn.resolved_run_id}</span>
-                        {sn.resolved_note && <span>{sn.resolved_note}</span>}
-                      </div>
-                    )}
-                    <div className="cp-dev-eval-snap-meta cp-dev-tabular">
-                      <span>route: {sn.route}</span>
-                      <span>viewport: {sn.viewport}</span>
-                      {sn.session_id != null && <span>session: {sn.session_id}</span>}
-                      {sn.trace_id && <span>trace: {sn.trace_id.slice(0, 12)}</span>}
-                    </div>
                   </article>
                 ))}
               </div>

@@ -139,7 +139,11 @@ export async function runJourney04({ browser, env, screenshotDir }) {
         await page.waitForFunction(
           () => {
             const el = document.querySelector('[data-testid="shortlisted-jds-panel"]');
-            return Boolean(el && !(el.textContent || "").includes("正在加载"));
+            return Boolean(
+              el &&
+                !(el.textContent || "").includes("正在加载") &&
+                !el.querySelector('[aria-busy="true"]'),
+            );
           },
           { timeout: 12_000 },
         );

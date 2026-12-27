@@ -116,8 +116,16 @@ function BentoIcon({ name }: { name: "layers" | "doc" | "repo" | "jd" | "note" |
   );
 }
 
-function tierPillTone(tier: PodcastPlaybackTierMeta["tier"]): "pass" | "amber" | "neutral" {
-  if (tier === "cached_offline" || tier === "playable_online") return "pass";
+function tierPillTone(
+  tier: PodcastPlaybackTierMeta["tier"],
+  episode?: PodcastEpisode,
+): "amber" | "seal" | "neutral" {
+  if (
+    episode &&
+    (episode.audio_expired || episode.status === "audio_failed" || episode.status === "script_failed")
+  ) {
+    return "seal";
+  }
   if (tier === "synthesizing_audio") return "amber";
   return "neutral";
 }
@@ -346,14 +354,18 @@ function LibraryHome() {
                   <span className="cp-bento-rag-pill" data-testid="bento-rag-ready-pill">
                     <span className="cp-bento-rag-dot" aria-hidden="true" />
                     <span className="cp-tabular cp-bento-rag-label-desktop">
-                      {english
-                        ? `AI Auto-Search · ${totalIndexedAssets} ready`
-                        : `AI 自动检索 · 共 ${totalIndexedAssets} 份就绪`}
+                      {summaryLoading
+                        ? text("AI 自动检索 · 读取中…", "AI Auto-Search · Loading…")
+                        : english
+                          ? `AI Auto-Search · ${totalIndexedAssets} ready`
+                          : `AI 自动检索 · 共 ${totalIndexedAssets} 份就绪`}
                     </span>
                     <span className="cp-tabular cp-bento-rag-label-mobile">
-                      {english
-                        ? `AI Search · ${totalIndexedAssets}`
-                        : `AI 自动检索 · ${totalIndexedAssets} 份`}
+                      {summaryLoading
+                        ? text("AI 自动检索 · …", "AI Search · …")
+                        : english
+                          ? `AI Search · ${totalIndexedAssets}`
+                          : `AI 自动检索 · ${totalIndexedAssets} 份`}
                     </span>
                   </span>
                 </div>
@@ -394,7 +406,9 @@ function LibraryHome() {
                     <div className="cp-bento-curriculum-copy">
                       <div className="cp-bento-curriculum-title-line">
                         <strong>{text("系统精讲", "Curriculum")}</strong>
-                        <span className="cp-bento-pill is-pass cp-tabular">
+                        <span
+                          className={`cp-bento-pill ${curriculumMastered > 0 ? "is-pass" : "is-neutral"} cp-tabular`}
+                        >
                           {english
                             ? `${curriculumMastered}/${curriculumTotal} lessons`
                             : `${curriculumMastered}/${curriculumTotal} 讲`}
@@ -456,7 +470,9 @@ function LibraryHome() {
                     <div className="cp-bento-asset-meta">
                       <div className="cp-bento-asset-title-line">
                         <strong>{consulting ? text("商业文档", "Business Docs") : text("参考文档", "Docs")}</strong>
-                        <span>{english ? `${docsCount}` : `${docsCount} 篇`}</span>
+                        <span className={summaryLoading ? "cp-bento-count-shimmer" : undefined}>
+                          {summaryLoading ? "—" : english ? `${docsCount}` : `${docsCount} 篇`}
+                        </span>
                       </div>
                       <span className="cp-bento-asset-desc">
                         {consulting
@@ -481,7 +497,9 @@ function LibraryHome() {
                     <div className="cp-bento-asset-meta">
                       <div className="cp-bento-asset-title-line">
                         <strong>{consulting ? text("商业案例", "Business Cases") : text("项目档案", "Projects")}</strong>
-                        <span>{english ? `${projectsCount}` : `${projectsCount} 项`}</span>
+                        <span className={summaryLoading ? "cp-bento-count-shimmer" : undefined}>
+                          {summaryLoading ? "—" : english ? `${projectsCount}` : `${projectsCount} 项`}
+                        </span>
                       </div>
                       <span className="cp-bento-asset-desc">
                         {consulting
@@ -506,7 +524,9 @@ function LibraryHome() {
                     <div className="cp-bento-asset-meta">
                       <div className="cp-bento-asset-title-line">
                         <strong>{consulting ? text("岗位 JD", "Target JDs") : text("收藏 JD", "Shortlisted JDs")}</strong>
-                        <span>{english ? `${jdsCount}` : `${jdsCount} 份`}</span>
+                        <span className={summaryLoading ? "cp-bento-count-shimmer" : undefined}>
+                          {summaryLoading ? "—" : english ? `${jdsCount}` : `${jdsCount} 份`}
+                        </span>
                       </div>
                       <span className="cp-bento-asset-desc">
                         {consulting
@@ -531,7 +551,9 @@ function LibraryHome() {
                     <div className="cp-bento-asset-meta">
                       <div className="cp-bento-asset-title-line">
                         <strong>{consulting ? text("复盘笔记", "Review Notes") : text("复习笔记", "Study Notes")}</strong>
-                        <span>{english ? `${studyNotesCount}` : `${studyNotesCount} 篇`}</span>
+                        <span className={summaryLoading ? "cp-bento-count-shimmer" : undefined}>
+                          {summaryLoading ? "—" : english ? `${studyNotesCount}` : `${studyNotesCount} 篇`}
+                        </span>
                       </div>
                       <span className="cp-bento-asset-desc">
                         {consulting
@@ -561,7 +583,7 @@ function LibraryHome() {
             <div className="cp-bento-card-top">
               <div className="cp-bento-card-head">
                 <div className="cp-bento-card-title-group">
-                  <span className="cp-bento-icon is-seal">
+                  <span className={`cp-bento-icon ${wrongCount > 0 ? "is-seal" : "is-accent"}`}>
                     <BentoIcon name="book" />
                   </span>
                   <h2>{consulting ? text("案例题库", "Case Bank") : text("题库", "Questions")}</h2>
@@ -604,7 +626,7 @@ function LibraryHome() {
                     <div className="cp-bento-row-title-line">
                       <strong>{consulting ? text("我的案例题库", "Case & Question Bank") : text("我的题库", "Question Bank")}</strong>
                       <span className="cp-bento-pill is-neutral">
-                        {english ? `${questionsCount}` : `${questionsCount} 题`}
+                        {summaryLoading ? "—" : english ? `${questionsCount}` : `${questionsCount} 题`}
                       </span>
                     </div>
                     <span className="cp-bento-row-sub">
@@ -625,12 +647,14 @@ function LibraryHome() {
                   <div className="cp-bento-row-main">
                     <div className="cp-bento-row-title-line">
                       <strong>{consulting ? text("错题复盘", "Mistake Review") : text("错题本", "Wrong Book")}</strong>
-                      <span className={`cp-bento-pill ${wrongCount > 0 ? "is-seal" : "is-neutral"}`}>
-                        {wrongCount > 0
-                          ? english
-                            ? `${wrongCount} to review`
-                            : `${wrongCount} 题待攻克`
-                          : text("暂无待攻克", "All clear")}
+                      <span className={`cp-bento-pill ${!summaryLoading && wrongCount > 0 ? "is-seal" : "is-neutral"}`}>
+                        {summaryLoading
+                          ? "—"
+                          : wrongCount > 0
+                            ? english
+                              ? `${wrongCount} to review`
+                              : `${wrongCount} 题待攻克`
+                            : text("暂无待攻克", "All clear")}
                       </span>
                     </div>
                     <span className="cp-bento-row-sub">
@@ -649,8 +673,8 @@ function LibraryHome() {
                   <div className="cp-bento-row-main">
                     <div className="cp-bento-row-title-line">
                       <strong>{text("面经拆题", "Interview Notes")}</strong>
-                      <span className="cp-bento-pill is-accent">
-                        {english ? `${extractCount} notes` : `${extractCount} 条真题`}
+                      <span className="cp-bento-pill is-neutral">
+                        {summaryLoading ? "—" : english ? `${extractCount} notes` : `${extractCount} 条真题`}
                       </span>
                     </div>
                     <span className="cp-bento-row-sub">
@@ -842,7 +866,7 @@ function LibraryHome() {
                       </Link>
                       <div className="cp-bento-podcast-meta">
                         <span
-                          className={`cp-bento-pill is-${tierPillTone(featuredTier.tier)}`}
+                          className={`cp-bento-pill is-${tierPillTone(featuredTier.tier, featuredEpisode)}`}
                           data-testid={`podcast-tier-badge-${featuredEpisode.id}`}
                           data-podcast-tier={featuredTier.tier}
                         >

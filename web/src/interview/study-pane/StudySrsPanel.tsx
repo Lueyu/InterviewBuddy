@@ -7,6 +7,7 @@ import type {
   StudyMasteryVerdict,
 } from "../../api/curriculum";
 import { Icon } from "../kit/Icon";
+import { SkeletonRows } from "../kit/MotionFeedback";
 import { useIsMobile } from "../mobile/useMobileViewport";
 
 export type SrsFilterScope = "lesson" | "due" | "weak";
@@ -325,8 +326,8 @@ export function StudySrsPanel({
               <p>
                 {gateActiveElsewhere
                   ? copy(
-                      `当前会话正在进行「${masteryGate?.note_title}」的通关，点击下方可切换至本讲重新开考。`,
-                      `A gate is currently active for "${masteryGate?.note_title}". Starting here switches to this lesson.`,
+                      `当前会话正在进行「${masteryGate?.note_title}」的通关，开考本讲将切换当前通关进度。`,
+                      `A gate is active for "${masteryGate?.note_title}". Starting here switches your current gate progress.`,
                     )
                   : copy(
                       "AI 按当前职业包通关标尺连追 3 问；支持语音口述，缺任一必填维度或偷看讲义封顶 60 分。",
@@ -393,14 +394,14 @@ export function StudySrsPanel({
 
       {/* Card List */}
       {cardsLoading ? (
-        <p className="cp-study-loading">{copy("加载抽查卡片中…", "Loading SRS cards…")}</p>
+        <SkeletonRows rows={3} compact label={copy("加载抽查卡片中…", "Loading SRS cards…")} />
       ) : visibleCards.length === 0 ? (
         <p className="cp-study-srs-empty" data-testid="study-srs-empty">
           {scope === "due"
             ? copy("今日全库暂无到期卡片，保持得好！可切换到「本讲卡片」主动加练 3 问通关。", "No due cards across the workspace today.")
             : scope === "weak"
               ? copy("当前暂无薄弱易错记录。每次 3 问通关或自评遗忘都会自动汇总到这里。", "No weak cards recorded yet.")
-              : copy("本讲暂未绑定抽查卡片，可在导入 JSON 的 cards 字段中附带种子卡片。", "No SRS seed cards attached to this lesson yet.")}
+              : copy("导入配套抽查卡或开始本讲练习后将自动生成。", "Import companion cards or start practicing this lesson to generate review cards.")}
         </p>
       ) : (
         <div className="cp-study-srs-list">

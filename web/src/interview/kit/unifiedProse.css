@@ -149,33 +149,27 @@
   padding: 12px 15px;
   border-radius: var(--cp-radius-md);
   border: 1px solid var(--cp-border-subtle);
-  border-inline-start-width: 3px;
-  border-inline-start-style: solid;
   max-width: var(--cp-prose-measure, 72ch);
 }
 
 .cp-prose .cp-prose-callout--tip {
   background: var(--cp-status-pass-bg);
   border-color: var(--cp-status-pass-border);
-  border-inline-start-color: var(--cp-status-pass-fg);
 }
 
 .cp-prose .cp-prose-callout--important {
   background: var(--cp-accent-tint);
   border-color: var(--cp-accent-border);
-  border-inline-start-color: var(--cp-accent-solid);
 }
 
 .cp-prose .cp-prose-callout--warning {
   background: var(--cp-status-partial-bg);
   border-color: var(--cp-status-partial-border);
-  border-inline-start-color: var(--cp-status-partial-fg);
 }
 
 .cp-prose .cp-prose-callout--note {
   background: var(--cp-bg-well);
   border-color: var(--cp-border-default);
-  border-inline-start-color: var(--cp-text-secondary);
 }
 
 .cp-prose .cp-prose-callout-head {
@@ -598,13 +592,24 @@
   overflow-x: auto;
 }
 
+.cp-figure-stage:has(.cp-figure-img) {
+  min-height: 200px;
+}
+
+.cp-figure-canvas.is-inline-expanded .cp-figure-img {
+  max-height: 72vh;
+}
+
 .cp-figure-img {
   display: block;
   max-width: 100%;
+  min-height: 120px;
   max-height: 460px;
+  width: auto;
   height: auto;
   border-radius: var(--cp-radius-sm);
   object-fit: contain;
+  background: var(--cp-bg-subtle);
 }
 
 .cp-figure-caption {

@@ -85,12 +85,16 @@ export async function runJourney06({ browser, env, screenshotDir }) {
         const editedId = (await editedRow.getAttribute("data-testid"))?.replace("core-dossier-row-", "");
         assert.ok(editedId, "Missing edited memory row id");
 
-        // Delete the memory item
+        // Delete the memory item (2-step inline confirmation)
         await page.locator(`[data-testid="core-fact-delete-${editedId}"]`).click();
-        // Handle optional confirm button if rendered
-        const confirmBtn = page.locator('[role="dialog"] button:has-text("确认"), [role="dialog"] button:has-text("删除")').first();
-        if (await confirmBtn.isVisible().catch(() => false)) {
-          await confirmBtn.click();
+        const inlineConfirmBtn = page.locator(`[data-testid="core-fact-delete-confirm-${editedId}"]`);
+        if (await inlineConfirmBtn.isVisible().catch(() => false)) {
+          await inlineConfirmBtn.click();
+        } else {
+          const confirmBtn = page.locator('[role="dialog"] button:has-text("确认"), [role="dialog"] button:has-text("删除")').first();
+          if (await confirmBtn.isVisible().catch(() => false)) {
+            await confirmBtn.click();
+          }
         }
         await page.waitForFunction(
           (needle) => !(document.querySelector('[data-testid="twin-core-dossier"]')?.textContent || "").includes(needle),

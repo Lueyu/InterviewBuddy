@@ -585,7 +585,7 @@ test("LongTermMemorySection filters out short_term memories and supports direct 
     await flush();
   });
   await act(async () => {
-    dialog().findAllByType("button").find((n) => collectText(n).trim() === "确认删除").props.onClick({});
+    dialog().findAllByType("button").find((n) => collectText(n).trim() === "删除记忆").props.onClick({});
     await flush();
   });
   assert.deepEqual(calls.del, ["/memory/102"]);
@@ -678,8 +678,8 @@ test("Projects removes manual ProjectForm modal and supports URL scan, ephemeral
   // Prominent privacy badge
   const privacyBadge = view.root.findByProps({ "data-testid": "ephemeral-privacy-badge" });
   assert.match(collectText(privacyBadge), /不长期保存原文件/);
-  // /grill CTA present
-  assert.match(text, /在聊天中深挖 \(\/grill\)/);
+  // /grill CTA present (humanized label without raw slash command)
+  assert.match(text, /在聊天中深挖/);
 
   // URL scan
   const urlInput = view.root.findByProps({ "data-testid": "project-url-input" });
@@ -845,14 +845,14 @@ test("InterviewNotes supports non-blocking async import, renders AI rationale + 
   assert.doesNotMatch(initialOut, /待审核批次/);
 
   // AI rationale badge + matched project + UnifiedProse answer rendered
-  assert.match(initialOut, /🤖 AI 入库理由/);
+  assert.match(initialOut, /AI 入库理由/);
   assert.match(collectText(view.root), /向量检索怎样降级/);
   assert.match(collectText(view.root), /检索增强生成/);
   assert.match(initialOut, /结合经历改写/);
   assert.match(initialOut, /94%/);
   assert.match(initialOut, /HybridRAG Engine/);
   assert.match(initialOut, /cp-prose-callout--important/);
-  assert.match(initialOut, /💬 带入聊天开练/);
+  assert.match(initialOut, /带入聊天开练/);
 
   // Async import modal: submit -> POST /tasks/import-interview-notes -> closes immediately with toast
   await act(async () => {

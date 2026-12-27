@@ -97,13 +97,30 @@
   border-radius: 14px;
   border: 1px solid var(--cp-border-default, #ddd7c8);
   background: var(--cp-bg-surface, var(--bg-canvas, #faf8f3));
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.cp-kb-doc-row.is-clickable:hover {
+  border-color: var(--cp-border-strong, #c5bda9);
+  background: var(--cp-bg-hover, rgba(0, 0, 0, 0.025));
 }
 
 .cp-kb-doc-main {
   display: flex;
   flex-direction: column;
   gap: 5px;
+  flex: 1 1 auto;
   min-width: 0;
+}
+
+.cp-kb-doc-row.is-clickable .cp-kb-doc-main {
+  cursor: pointer;
+  border-radius: 8px;
+}
+
+.cp-kb-doc-row.is-clickable .cp-kb-doc-main:focus-visible {
+  outline: 2px solid var(--cp-accent-solid, #2a5568);
+  outline-offset: 4px;
 }
 
 .cp-kb-doc-title-row {
@@ -139,9 +156,9 @@
 }
 
 .cp-kb-status-pill.is-ready {
-  background: var(--cp-status-pass-bg, #e6f2ec);
-  border: 1px solid var(--cp-status-pass-border, rgba(33, 110, 78, 0.24));
-  color: var(--cp-status-pass-fg, #216e4e);
+  background: var(--cp-bg-well, #efece3);
+  border: 1px solid var(--cp-border-default, #ddd7c8);
+  color: var(--cp-text-secondary, #57524a);
 }
 
 .cp-kb-status-pill.is-busy {
@@ -531,7 +548,7 @@
   outline: 2px solid var(--cp-accent-solid);
   outline-offset: 3px;
 }
-.interview-app[data-interview-theme="dark"] .cp-kb-status-pill.is-ready { color: var(--cp-status-pass-fg, #5ec295); }
+.interview-app[data-interview-theme="dark"] .cp-kb-status-pill.is-ready { color: var(--cp-text-secondary); }
 .interview-app[data-interview-theme="dark"] .cp-kb-status-pill.is-busy { color: var(--cp-accent-text, #7ab0c7); }
 .interview-app[data-interview-theme="dark"] .cp-kb-status-pill.is-failed { color: var(--cp-status-gap-fg, #e47c70); }
 @media (max-width: 600px) {
@@ -1087,9 +1104,9 @@
 }
 
 .interview-app .cp-jd-status-pill.is-shortlisted {
-  background: var(--cp-status-pass-bg, #e6f2ec);
-  border: 1px solid var(--cp-status-pass-border, rgba(33, 110, 78, 0.24));
-  color: var(--cp-status-pass-fg, #216e4e);
+  background: var(--cp-bg-well, #efece3);
+  border: 1px solid var(--cp-border-default, #ddd7c8);
+  color: var(--cp-text-secondary, #57524a);
 }
 
 .interview-app .cp-jd-status-pill.is-archived {

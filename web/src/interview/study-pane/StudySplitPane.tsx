@@ -15,6 +15,7 @@ import { useWorkspaceSession } from "../../components/WorkspaceLogin";
 import type { JdBattlegroundCardData } from "../chat/JdBattlegroundCard";
 import { ErrorNotice, type ErrorLike } from "../kit/ErrorNotice";
 import { Icon } from "../kit/Icon";
+import { SkeletonArticle } from "../kit/MotionFeedback";
 import { UnifiedProse } from "../kit/UnifiedProse";
 import { CurriculumAuthorModal } from "../library/CurriculumAuthorModal";
 import { MasteryAntiPeekVeil } from "./MasteryAntiPeekVeil";
@@ -505,7 +506,9 @@ export function StudySplitPane({
           </Link>
         </div>
       ) : noteLoading && !note ? (
-        <div className="cp-study-loading">{copy("正在展开精讲内容…", "Loading lesson…")}</div>
+        <div className="cp-study-loading">
+          <SkeletonArticle label={copy("正在展开精讲内容…", "Loading lesson…")} />
+        </div>
       ) : note ? (
         <div className="cp-study-pane-body">
           {tab === "read" ? (
@@ -629,8 +632,8 @@ export function StudySplitPane({
                           onClearNoteDraft?.();
                           setNotesFeedback(
                             copy(
-                              "已追加到下方编辑区，请点击「保存笔记」或按 Ctrl/Cmd+S 保存。",
-                              "Appended to editor below. Click Save Notes or press Ctrl/Cmd+S to persist.",
+                              "已追加到草稿（尚未保存，可按 Ctrl/Cmd+S 保存）。",
+                              "Appended to draft (unsaved; press Ctrl/Cmd+S to save).",
                             ),
                           );
                         }}
@@ -646,8 +649,8 @@ export function StudySplitPane({
                           onClearNoteDraft?.();
                           setNotesFeedback(
                             copy(
-                              "已替换编辑区内容，请点击「保存笔记」或按 Ctrl/Cmd+S 保存。",
-                              "Replaced editor content. Click Save Notes or press Ctrl/Cmd+S to persist.",
+                              "已替换草稿内容（尚未保存，可按 Ctrl/Cmd+S 保存）。",
+                              "Replaced draft content (unsaved; press Ctrl/Cmd+S to save).",
                             ),
                           );
                         }}

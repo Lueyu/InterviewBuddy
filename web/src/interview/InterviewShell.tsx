@@ -28,7 +28,7 @@ import {
 import { prefetchRoute, scheduleWorkspaceWarmup } from "../query/prefetch";
 import CommandPalette from "./CommandPalette";
 import { useInterviewAppearance } from "./appearance";
-import { ConfirmDialog, SkeletonCard } from "./kit/MotionFeedback";
+import { ConfirmDialog, SkeletonRows } from "./kit/MotionFeedback";
 import { BrandEmblem } from "./kit/BrandEmblem";
 import { Icon } from "./kit/Icon";
 import { Keycap } from "./kit/TactileControls";
@@ -1059,12 +1059,11 @@ function InterviewShellInner() {
           <YunlongStationeryBackdrop />
           <Suspense
             fallback={
-              <div
-                className="cp-workspace-suspense"
-                role="status"
-                aria-label={label("正在加载视图…", "Loading view…")}
-              >
-                <SkeletonCard lines={3} />
+              <div className="cp-workspace-suspense">
+                <SkeletonRows
+                  rows={4}
+                  label={label("正在加载视图…", "Loading view…")}
+                />
               </div>
             }
           >

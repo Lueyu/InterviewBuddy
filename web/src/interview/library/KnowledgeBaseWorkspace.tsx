@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { UploadCloud } from 'lucide-react';
+import { UploadCloud, Wrench } from 'lucide-react';
 import {
   knowledgeApi,
   notifyKnowledgeScopeChanged,
@@ -8,7 +8,7 @@ import {
   type KnowledgeDocumentItem,
 } from '../../api/knowledge';
 import { useWorkspaceSession } from '../../components/WorkspaceLogin';
-import { ConfirmDialog } from '../kit/MotionFeedback';
+import { ConfirmDialog, SkeletonArticle, SkeletonRows } from '../kit/MotionFeedback';
 import { UnifiedProse } from '../kit/UnifiedProse';
 import { usePackCapabilities } from '../packCapabilities';
 import DeveloperRagDrawer from './DeveloperRagDrawer';
@@ -200,7 +200,7 @@ export default function KnowledgeBaseWorkspace() {
         open={removing != null}
         title="从资料库移除这份文档？"
         description={removing?.file_name}
-        confirmLabel="确认移除"
+        confirmLabel="移除文档"
         danger
         onCancel={() => setRemoving(null)}
         onConfirm={() => {
@@ -304,13 +304,33 @@ export default function KnowledgeBaseWorkspace() {
         <p role="status">没有匹配的文档，请更换关键词。</p>
       )}
 
+      {loading && selectedId == null && (
+        <SkeletonRows rows={4} label="正在加载参考文档…" />
+      )}
+
       {!loading && docs.length > 0 && selectedId == null && (
         <div className="cp-kb-doc-list">
           {docs.map((doc) => {
             const st = friendlyStatus(doc);
+            const canOpen = doc.status === 'READY';
             return (
-              <div key={doc.id} className="cp-kb-doc-row">
-                <div className="cp-kb-doc-main">
+              <div key={doc.id} className={`cp-kb-doc-row${canOpen ? ' is-clickable' : ''}`}>
+                <div
+                  className="cp-kb-doc-main"
+                  role={canOpen ? 'button' : undefined}
+                  tabIndex={canOpen ? 0 : undefined}
+                  onClick={canOpen ? () => openReader(doc.id) : undefined}
+                  onKeyDown={
+                    canOpen
+                      ? (event) => {
+                          if (event.key === 'Enter' || event.key === ' ') {
+                            event.preventDefault();
+                            openReader(doc.id);
+                          }
+                        }
+                      : undefined
+                  }
+                >
                   <div className="cp-kb-doc-title-row">
                     <span className="cp-kb-format-pill">{doc.format_label}</span>
                     <span className="cp-kb-doc-title">{doc.title}</span>
@@ -328,7 +348,10 @@ export default function KnowledgeBaseWorkspace() {
                   </div>
                 </div>
 
-                <div className="cp-kb-row-actions">
+                <div
+                  className="cp-kb-row-actions"
+                  onClick={(event) => event?.stopPropagation?.()}
+                >
                   {doc.status === 'READY' && (
                     <button
                       type="button"
@@ -364,7 +387,7 @@ export default function KnowledgeBaseWorkspace() {
         </div>
       )}
 
-      {selectedId != null && !readError && !detail && <p role="status">正在读取文档…</p>}
+      {selectedId != null && !readError && !detail && <SkeletonArticle label="正在读取文档…" />}
       {selectedId != null && detail?.id === selectedId && (
         <div className={`cp-kb-reader-shell${isDeveloper && lensOpen ? ' has-dev-drawer' : ''}`}>
           <div className="cp-kb-reader-card">
@@ -390,7 +413,8 @@ export default function KnowledgeBaseWorkspace() {
                     className="cp-kb-lens-btn"
                     onClick={() => setLensOpen((v) => !v)}
                   >
-                    🛠️ {lensOpen ? '收起透视台' : '开发者工程透视台'}
+                    <Wrench size={14} aria-hidden="true" />
+                    <span>{lensOpen ? '收起透视台' : '开发者工程透视台'}</span>
                   </button>
                 )}
               </div>

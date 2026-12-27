@@ -68,7 +68,8 @@ export async function runJourney07({ browser, env, screenshotDir }) {
         await page.waitForFunction(
           (expected) => {
             const el = document.querySelector('[data-testid="cloud-source-policy-toggle"]');
-            return Boolean(el) && el.checked === expected;
+            if (!el) return false;
+            return "checked" in el ? el.checked === expected : el.getAttribute("aria-checked") === String(expected);
           },
           !initialChecked,
           { timeout: 10_000 },
@@ -89,7 +90,8 @@ export async function runJourney07({ browser, env, screenshotDir }) {
         await page.waitForFunction(
           (expected) => {
             const el = document.querySelector('[data-testid="cloud-source-policy-toggle"]');
-            return Boolean(el) && el.checked === expected;
+            if (!el) return false;
+            return "checked" in el ? el.checked === expected : el.getAttribute("aria-checked") === String(expected);
           },
           initialChecked,
           { timeout: 10_000 },

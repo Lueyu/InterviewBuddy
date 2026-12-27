@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
+import { AlertTriangle } from "lucide-react";
 import {
   normalizePackCatalogResponse,
   resolveActivePack,
@@ -662,7 +663,7 @@ export function Projects({
         <QueryState error={scanAction.error} errorDetail={scanAction.errorDetail} />
         <QueryState error={cardAction.error} errorDetail={cardAction.errorDetail} />
         {scanWarning && (
-          <p className="cp-status-toast" role="alert" data-testid="project-scan-warning" style={{ color: "var(--cp-warning-text, #b45309)" }}>
+          <p className="cp-status-toast is-warning" role="alert" data-testid="project-scan-warning">
             {scanWarning}
           </p>
         )}
@@ -793,15 +794,12 @@ export function Projects({
                   ) : (
                     <>
                       {project.meta?.needs_manual_supplement && project.meta?.fetch_warning ? (
-                        <p
-                          style={{
-                            margin: "0 0 6px",
-                            fontSize: 12,
-                            color: "var(--cp-warning-text, #b45309)",
-                          }}
-                        >
-                          ⚠ {project.meta.fetch_warning}
-                          {project.meta.platform_guidance ? ` ${project.meta.platform_guidance}` : ""}
+                        <p className="cp-proj-fetch-warning">
+                          <AlertTriangle size={14} aria-hidden="true" />
+                          <span>
+                            {project.meta.fetch_warning}
+                            {project.meta.platform_guidance ? ` ${project.meta.platform_guidance}` : ""}
+                          </span>
                         </p>
                       ) : null}
 
@@ -830,7 +828,7 @@ export function Projects({
                       {probes.length > 0 && (
                         <p className="cp-proj-probe-hint">
                           <strong>
-                            {project.meta?.deep_synthesized ? "高频追问：" : "自检要点（规则提取）："}
+                            {project.meta?.deep_synthesized ? "高频追问：" : "常见追问："}
                           </strong>
                           {probes[0]}
                         </p>
@@ -847,13 +845,13 @@ export function Projects({
                           to={chatPromptLink(`/grill ${project.name}`, { projectId: project.id })}
                           primary
                         >
-                          在聊天中深挖 (/grill)
+                          在聊天中深挖
                         </ButtonLink>
                         {caseExhibitEnabled && (
                           <ButtonLink
                             to={chatPromptLink(`/case ${project.name}`, { projectId: project.id })}
                           >
-                            案例推演 (/case)
+                            案例推演
                           </ButtonLink>
                         )}
                         {repoScanEnabled &&
@@ -948,7 +946,7 @@ export function Projects({
                   })
                 }
               >
-                确认归档
+                {repoScanEnabled ? "归档项目" : "归档案例"}
               </button>
             </div>
           </div>
@@ -1046,29 +1044,38 @@ export function History() {
           }
         />
         <ol className="ial-list">
-          {rows.map((row) => (
-            <Row
-              icon="history"
-              key={row.id}
-              title={row.title}
-              subtitle={[
-                dateText(row.completed_at ?? row.started_at ?? row.created_at),
-                examStatus[row.status] ?? row.status,
-              ]
-                .filter(Boolean)
-                .join(" · ")}
-              status={
-                row.status === "COMPLETED" && row.score != null ? row.score + " 分" : "暂无分数"
-              }
-            >
-              {reportable.has(row.status) && (
-                <ButtonLink to={`/exam/${row.id}/report`}>查看报告</ButtonLink>
-              )}
-              {resumable.has(row.status) && (
-                <ButtonLink to={`/exam/${row.id}`}>继续考试</ButtonLink>
-              )}
-            </Row>
-          ))}
+          {rows.map((row) => {
+            const isReportable = reportable.has(row.status);
+            const isResumable = !isReportable && resumable.has(row.status);
+            const rowHref = isReportable
+              ? `/exam/${row.id}/report`
+              : isResumable
+                ? `/exam/${row.id}`
+                : undefined;
+            const rowActionLabel = isReportable
+              ? "查看报告"
+              : isResumable
+                ? "继续考试"
+                : undefined;
+            return (
+              <Row
+                icon="history"
+                key={row.id}
+                title={row.title}
+                subtitle={[
+                  dateText(row.completed_at ?? row.started_at ?? row.created_at),
+                  examStatus[row.status] ?? row.status,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+                status={
+                  row.status === "COMPLETED" && row.score != null ? row.score + " 分" : "暂无分数"
+                }
+                href={rowHref}
+                hrefActionLabel={rowActionLabel}
+              />
+            );
+          })}
         </ol>
         <QueryState error={action.error} />
         {last?.next_cursor && (
@@ -1468,14 +1475,16 @@ export function Materials({ initialTab = "notes" }: { initialTab?: MaterialsTab 
         </div>
       </div>
 
-      <KnowledgeScopeSummaryBar
-        activeAsset={activeScopeAsset}
-        onSelectAsset={(asset) => {
-          if (asset === "docs" || asset === "projects" || asset === "jds" || asset === "notes") {
-            selectTab(asset);
-          }
-        }}
-      />
+      {tab !== "curriculum" && (
+        <KnowledgeScopeSummaryBar
+          activeAsset={activeScopeAsset}
+          onSelectAsset={(asset) => {
+            if (asset === "docs" || asset === "projects" || asset === "jds" || asset === "notes") {
+              selectTab(asset);
+            }
+          }}
+        />
+      )}
 
       {tab === "curriculum" && !consultingMaterials ? (
         <MaterialsCurriculumPanel />
@@ -1571,6 +1580,10 @@ export function Materials({ initialTab = "notes" }: { initialTab?: MaterialsTab 
                   title={note.title}
                   subtitle={subtitle}
                   status={dateText(note.updated_at)}
+                  onActivate={(el) => {
+                    origin.current = el ?? null;
+                    setOpened(opened === note.id ? undefined : note.id);
+                  }}
                 >
                   {isCurriculum ? (
                     <Link

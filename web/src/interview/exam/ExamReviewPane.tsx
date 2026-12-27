@@ -9,6 +9,7 @@ import ShadowJudgePanel from "../../components/ShadowJudgePanel";
 import { canOpenWorkspaceDiagnostics, useWorkspaceSession } from "../../components/WorkspaceLogin";
 import { ErrorNotice, type ErrorLike } from "../kit/ErrorNotice";
 import { Icon } from "../kit/Icon";
+import { SkeletonArticle } from "../kit/MotionFeedback";
 import { TactileButton } from "../kit/TactileControls";
 import { triggerTactile } from "../kit/tactileFeedback";
 import { reviewEvidence } from "./reviewEvidence";
@@ -339,7 +340,7 @@ function ReviewPane({
       <div className="cp-review-pane-body">
         {loading && (
           <section className="ia-exam-card">
-            <p role="status">{copy("正在读取考试报告与逐题评分…", "Loading exam report & grading…")}</p>
+            <SkeletonArticle label={copy("正在读取考试报告与逐题评分…", "Loading exam report & grading…")} />
           </section>
         )}
 
@@ -469,7 +470,7 @@ function ReviewPane({
                 aria-label={copy("能力域得分拆解", "Skill domain breakdown")}
               >
                 <div className="cp-skill-breakdown-head">
-                  <h3>{copy("本次分项得分（点击可筛选题目）", "Score by skill (click to filter)")}</h3>
+                  <h3>{copy("本次分项得分", "Score by skill")}</h3>
                   {skillFilter && (
                     <button
                       type="button"

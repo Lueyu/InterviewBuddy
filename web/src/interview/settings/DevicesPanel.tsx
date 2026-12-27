@@ -19,7 +19,8 @@ import "../../public/terminal.css";
 import { humanizeInternalEnum } from "../kit/EditorialProvenance";
 import { ErrorNotice, type ErrorLike } from "../kit/ErrorNotice";
 import { Icon } from "../kit/Icon";
-import { TactileButton } from "../kit/TactileControls";
+import { SkeletonRows } from "../kit/MotionFeedback";
+import { HardwareToggle, TactileButton } from "../kit/TactileControls";
 import { useIsMobile } from "../mobile/useMobileViewport";
 import { usePackCapabilities } from "../packCapabilities";
 import { OfflineReconnectStrip } from "./OfflineReconnectStrip";
@@ -163,9 +164,11 @@ export function DevicesPanel() {
         </header>
 
         {loading && devices.length === 0 ? (
-          <p role="status" className="ia-diag-muted">
-            {label("正在加载设备列表…", "Loading devices…")}
-          </p>
+          <SkeletonRows
+            rows={2}
+            compact
+            label={label("正在加载设备列表…", "Loading devices…")}
+          />
         ) : devices.length === 0 ? (
           <p className="ia-diag-muted">
             {label("暂未配对本地设备。纯云端练习与手机刷题不受影响。", "No paired devices yet. Cloud practice works without a CLI device.")}
@@ -376,13 +379,21 @@ export function DevicesPanel() {
             </p>
           </div>
           <div className="ia-settings-card-actions">
-            <label className="cp-policy-switch" data-testid="cloud-source-policy-toggle-wrap">
-              <input
-                type="checkbox"
-                data-testid="cloud-source-policy-toggle"
+            <label
+              htmlFor="cp-cloud-source-policy-toggle"
+              className="cp-policy-switch"
+              data-testid="cloud-source-policy-toggle-wrap"
+            >
+              <HardwareToggle
+                id="cp-cloud-source-policy-toggle"
+                testId="cloud-source-policy-toggle"
                 checked={Boolean(sourcePolicy?.allow_cloud_source_transfer)}
                 disabled={policyBusy || !sourcePolicy || sourcePolicy.is_demo}
-                onChange={(ev) => void handleToggleCloudSource(ev.target.checked)}
+                onChange={(next) => void handleToggleCloudSource(next)}
+                label={label(
+                  "允许云端模型读取已授权源码切片",
+                  "Allow cloud LLM access to authorized source slices",
+                )}
               />
               <span>
                 {sourcePolicy?.allow_cloud_source_transfer

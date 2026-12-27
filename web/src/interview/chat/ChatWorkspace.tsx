@@ -29,6 +29,7 @@ import { safeCopyText } from "../kit/clipboard";
 import { ChatFountainPenDoodle, WarmBrushHighlight } from "../kit/ConsoleArtwork";
 import { ErrorNotice, type ErrorLike } from "../kit/ErrorNotice";
 import { Icon as KitIcon } from "../kit/Icon";
+import { SkeletonRows } from "../kit/MotionFeedback";
 import { useIsMobile } from "../mobile/useMobileViewport";
 import { usePackCapabilities } from "../packCapabilities";
 import { SplitResizeHandle } from "../study-pane/SplitResizeHandle";
@@ -121,6 +122,7 @@ function isImportParseFailure(message: Message): boolean {
   return (
     message.trace?.error_kind === "import_parse_failed" ||
     message.trace?.error_kind === "import_parse_error" ||
+    message.trace?.error_kind === "vision_model_required" ||
     message.error_detail?.retryable === false
   );
 }
@@ -653,6 +655,9 @@ function Conversation({
     start,
     send,
     changeReply,
+    hasRecoverableUpload,
+    retryLastFailedUpload,
+    restoreLastFailedUpload,
   } = useChatTurnEngine({
     sessionId,
     session,
@@ -1732,6 +1737,13 @@ function Conversation({
                 <SessionInterviewChecklistBar
                   staging={activeStaging}
                   busy={busy || !!generating || unavailable}
+                  hidePostImportActions={Boolean(
+                    sessionId &&
+                      latest &&
+                      !generating &&
+                      !unavailable &&
+                      !activeStaging.committed_at,
+                  )}
                   onSelectQuestion={(idx, item) => void handleSelectImportQuestion(idx, item)}
                   onOpenCommitCard={() => void handleOpenCommitCard()}
                   onStartGrill={() => void handleStartImportGrill()}
@@ -1977,7 +1989,7 @@ function Conversation({
                 />
               )}
               {sessionId && !session && !readError && (
-                <p role="status">{t("interview.conversation.loading")}</p>
+                <SkeletonRows rows={3} label={t("interview.conversation.loading")} />
               )}
               {session?.status === "ended" && (
                 <div className="ia-chat-actions">
@@ -2058,6 +2070,9 @@ function Conversation({
                 synthesizedMessageId={synthesizedMessageId}
                 onSynthesizeMessageNote={(mid) => void handleSynthesizeStudyNote(mid)}
                 isImportParseFailure={isImportParseFailure}
+                canRetryFailedUpload={hasRecoverableUpload}
+                onRetryFailedUpload={retryLastFailedUpload}
+                onRestoreFailedUpload={restoreLastFailedUpload}
                 open={open}
                 renderPanel={renderPanel}
                 pickQuestion={pickQuestion}

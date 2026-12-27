@@ -151,18 +151,48 @@
 }
 
 .interview-app .ia-exam-recent li {
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+
+.interview-app .ia-exam-recent li > a.ia-exam-recent-link {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  overflow-wrap: anywhere;
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: var(--cp-radius-sm, 8px);
+  color: inherit;
+  text-decoration: none;
+  transition: background-color 140ms ease;
 }
 
-.interview-app .ia-exam-recent li > a {
+.interview-app .ia-exam-recent li > a.ia-exam-recent-link:hover {
+  background: var(--cp-bg-hover, rgba(0, 0, 0, 0.04));
+}
+
+.interview-app .ia-exam-recent li > a.ia-exam-recent-link:focus-visible {
+  outline: 2px solid var(--cp-accent-solid);
+  outline-offset: 2px;
+}
+
+.interview-app .ia-exam-recent-title {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.interview-app .ia-exam-recent li > a.ia-exam-recent-link > .ia-exam-text-button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex: none;
+}
+
+.interview-app .cp-m-card-badge.is-neutral {
+  background: var(--cp-bg-sunken, var(--cp-bg-surface));
+  color: var(--cp-text-secondary);
+  border: 1px solid var(--cp-border-subtle);
 }
 
 @media (pointer: coarse) {
@@ -1544,9 +1574,9 @@
 
   .interview-app .cp-report-provenance:not(.is-live) {
     font-family: var(--cp-font-mono);
-    color: var(--text-seal);
-    background: var(--text-seal-bg);
-    border: 0;
+    color: var(--cp-text-secondary);
+    background: var(--cp-bg-sunken, var(--cp-bg-surface));
+    border: 1px solid var(--cp-border-subtle);
     border-radius: 4px;
     font-weight: 500;
   }
@@ -1784,7 +1814,7 @@
     }
   }
 
-  @media (max-width: 369px) {
+  @media (max-width: 340px) {
     .interview-app .cp-report-kpis .cp-kpi-card {
       flex-direction: column;
       align-items: start;
@@ -2127,9 +2157,8 @@
 
 .cp-report-item.is-focused {
   border-color: var(--cp-accent-solid);
-  box-shadow:
-    inset 3px 0 0 var(--cp-accent-solid),
-    var(--cp-shadow-sm);
+  background: color-mix(in srgb, var(--cp-accent-tint) 45%, var(--cp-bg-elevated));
+  box-shadow: var(--cp-shadow-sm);
 }
 
 .cp-report-item-toggle {
@@ -2140,7 +2169,7 @@
   padding: 2px 7px;
   border-radius: var(--cp-radius-full);
   background: var(--cp-accent-solid);
-  color: #ffffff;
+  color: var(--cp-text-on-accent, #ffffff);
   font-size: 10.5px;
   font-weight: 700;
 }

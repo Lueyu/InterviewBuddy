@@ -745,12 +745,12 @@
   }
 
   .interview-app .ia-chat button.cp-pop-close-btn {
-    width: 40px;
-    height: 40px;
+    width: 44px;
+    height: 44px;
   }
 
   .interview-app .ia-chat button.cp-pop-head-btn {
-    min-height: 36px;
+    min-height: 44px;
     padding: 6px 12px;
     font-size: 12.5px;
   }
@@ -762,12 +762,13 @@
   }
 
   .interview-app .cp-pop-search-wrap {
-    height: 40px;
+    min-height: 44px;
+    height: auto;
     border-radius: 10px;
   }
 
   .interview-app input.cp-pop-search-input {
-    font-size: 15px;
+    font-size: max(16px, 1rem);
   }
 
   .interview-app .ia-chat button.cp-pop-row {
@@ -799,7 +800,7 @@
   }
 
   .interview-app .ia-chat button.cp-pop-connect-btn {
-    min-height: 38px;
+    min-height: 44px;
     padding: 6px 12px;
   }
 

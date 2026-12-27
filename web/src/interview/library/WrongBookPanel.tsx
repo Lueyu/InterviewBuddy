@@ -252,9 +252,9 @@ export default function WrongBookPanel({
                     <div className="cp-wb-meta">
                       <span className={`cp-wb-badge is-${verdict.tone}`}>{verdict.label}</span>
                       {item.skill ? (
-                        <span className="cp-wb-badge is-accent">{item.skill}</span>
+                        <span className="cp-wb-badge is-neutral">{item.skill}</span>
                       ) : topicFallbackLabel(item.topic) ? (
-                        <span className="cp-wb-badge is-accent">{topicFallbackLabel(item.topic)}</span>
+                        <span className="cp-wb-badge is-neutral">{topicFallbackLabel(item.topic)}</span>
                       ) : null}
                       {metaParts.length > 0 ? (
                         <span className="cp-wb-meta-text">{metaParts.join(" · ")}</span>

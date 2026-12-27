@@ -1,4 +1,5 @@
 import { memo, type ReactNode } from "react";
+import { Link2 } from "lucide-react";
 import { Link, type NavigateFunction } from "react-router-dom";
 import { useT } from "../../i18n";
 import { ErrorNotice } from "../kit/ErrorNotice";
@@ -75,6 +76,9 @@ interface ChatMessageThreadProps {
   synthesizedMessageId?: number | null;
   onSynthesizeMessageNote?: (messageId: number) => void;
   isImportParseFailure: (message: Message) => boolean;
+  canRetryFailedUpload?: boolean;
+  onRetryFailedUpload?: () => Promise<void> | void;
+  onRestoreFailedUpload?: () => void;
   open: (intent: ChatPanel["intent"], topic?: string, focus?: number) => void;
   renderPanel: (activePanel: ChatPanel, reply?: Message) => ReactNode;
   pickQuestion: (title: string, id?: number) => void;
@@ -124,6 +128,9 @@ export function ChatMessageThread({
   synthesizedMessageId = null,
   onSynthesizeMessageNote,
   isImportParseFailure,
+  canRetryFailedUpload = false,
+  onRetryFailedUpload,
+  onRestoreFailedUpload,
   open,
   renderPanel,
   pickQuestion,
@@ -279,10 +286,13 @@ export function ChatMessageThread({
                 data-testid={`nl-bound-project-chip-${message.id}`}
               >
                 <span className="cp-live-tool-pill is-done">
-                  {label(
-                    `🔗 已自动关联项目：${message.nl_bound_project.name}`,
-                    `🔗 Auto-linked project: ${message.nl_bound_project.name}`,
-                  )}
+                  <Link2 size={12} aria-hidden="true" />
+                  <span>
+                    {label(
+                      `已自动关联项目：${message.nl_bound_project.name}`,
+                      `Auto-linked project: ${message.nl_bound_project.name}`,
+                    )}
+                  </span>
                 </span>
                 {user?.content && !message.workflow && (
                   <button
@@ -324,6 +334,7 @@ export function ChatMessageThread({
                 messageId={message.id}
                 blocks={primaryVisualBlocks}
                 sources={message.sources ?? []}
+                isDeveloper={isDeveloper}
                 onRetest={(topic) => open("exam", topic)}
                 sessionId={sessionId}
                 onStartMock={(dur) => handleStartBattlegroundMock(dur)}
@@ -420,6 +431,7 @@ export function ChatMessageThread({
                 messageId={message.id}
                 blocks={postProseBlocks}
                 sources={message.sources ?? []}
+                isDeveloper={isDeveloper}
                 onRetest={(topic) => open("exam", topic)}
                 sessionId={sessionId}
                 onStartMock={(dur) => handleStartBattlegroundMock(dur)}
@@ -455,18 +467,88 @@ export function ChatMessageThread({
             {(message.status === "failed" || message.status === "interrupted") &&
               (() => {
                 const importParseFailure = isImportParseFailure(message);
+                const isLatestFailed = index === messages.length - 1;
                 const canRetryReply =
-                  index === messages.length - 1 && !busy && !unavailable && !importParseFailure;
+                  isLatestFailed && !busy && !unavailable && !importParseFailure;
+                const showUploadRecovery =
+                  isLatestFailed &&
+                  importParseFailure &&
+                  canRetryFailedUpload &&
+                  Boolean(onRetryFailedUpload);
+                const errTextForModelCheck =
+                  message.error_detail?.message || message.error || "";
+                const needsModelLink =
+                  isLatestFailed &&
+                  message.error_detail?.action?.type !== "open_model_settings" &&
+                  (message.trace?.error_kind === "vision_model_required" ||
+                    /未配置|模型|model|unavailable|api\s*key|vision|视觉/i.test(
+                      errTextForModelCheck,
+                    ));
                 return (
                   <div role="status">
                     {message.error_detail ? (
-                      <ErrorNotice
-                        error={message.error_detail}
-                        compact
-                        onRetry={
-                          canRetryReply ? () => void changeReply(message, "retry") : undefined
-                        }
-                      />
+                      <>
+                        <ErrorNotice
+                          error={message.error_detail}
+                          compact
+                          onRetry={
+                            canRetryReply ? () => void changeReply(message, "retry") : undefined
+                          }
+                        />
+                        {(showUploadRecovery || needsModelLink) && (
+                          <div
+                            style={{
+                              display: "flex",
+                              flexWrap: "wrap",
+                              alignItems: "center",
+                              gap: 8,
+                              marginTop: 8,
+                            }}
+                          >
+                            {showUploadRecovery && (
+                              <>
+                                <button
+                                  type="button"
+                                  className="ia-chat-primary"
+                                  data-testid="chat-retry-failed-upload-btn"
+                                  disabled={busy || unavailable}
+                                  onClick={() => void onRetryFailedUpload?.()}
+                                >
+                                  {label("保留原附件重试", "Retry with original files")}
+                                </button>
+                                {onRestoreFailedUpload && (
+                                  <button
+                                    type="button"
+                                    className="ia-secondary"
+                                    data-testid="chat-restore-failed-upload-btn"
+                                    disabled={busy || unavailable}
+                                    onClick={() => onRestoreFailedUpload()}
+                                  >
+                                    {label("恢复附件到输入框", "Restore files to input")}
+                                  </button>
+                                )}
+                              </>
+                            )}
+                            {needsModelLink && (
+                              <Link
+                                to="/settings?tab=models"
+                                className="ia-secondary"
+                                data-testid="chat-error-models-settings-link"
+                                style={{
+                                  display: "inline-flex",
+                                  alignItems: "center",
+                                  padding: "6px 12px",
+                                  borderRadius: 8,
+                                  textDecoration: "none",
+                                  fontSize: 13,
+                                }}
+                              >
+                                {label("前往模型设置 →", "Configure Model →")}
+                              </Link>
+                            )}
+                          </div>
+                        )}
+                      </>
                     ) : (
                       <>
                         <p>
@@ -475,7 +557,7 @@ export function ChatMessageThread({
                               ? t("interview.message.stopped")
                               : t("interview.message.failed"))}
                         </p>
-                        {index === messages.length - 1 && (
+                        {isLatestFailed && (
                           <div
                             style={{
                               display: "flex",
@@ -493,9 +575,31 @@ export function ChatMessageThread({
                                 {t("interview.message.retry")}
                               </button>
                             )}
-                            {/未配置|模型|model|unavailable|api\s*key|vision|视觉/i.test(
-                              message.error || "",
-                            ) && (
+                            {showUploadRecovery && (
+                              <>
+                                <button
+                                  type="button"
+                                  className="ia-chat-primary"
+                                  data-testid="chat-retry-failed-upload-btn"
+                                  disabled={busy || unavailable}
+                                  onClick={() => void onRetryFailedUpload?.()}
+                                >
+                                  {label("保留原附件重试", "Retry with original files")}
+                                </button>
+                                {onRestoreFailedUpload && (
+                                  <button
+                                    type="button"
+                                    className="ia-secondary"
+                                    data-testid="chat-restore-failed-upload-btn"
+                                    disabled={busy || unavailable}
+                                    onClick={() => onRestoreFailedUpload()}
+                                  >
+                                    {label("恢复附件到输入框", "Restore files to input")}
+                                  </button>
+                                )}
+                              </>
+                            )}
+                            {needsModelLink && (
                               <Link
                                 to="/settings?tab=models"
                                 className="ia-secondary"

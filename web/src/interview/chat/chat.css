@@ -776,12 +776,38 @@
 }
 
 .ia-chat-data-list li {
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
   padding-block: 9px;
+}
+
+.ia-chat-data-list li.is-clickable {
+  cursor: pointer;
+  border-radius: var(--cp-radius-sm, 8px);
+  padding: 9px 10px;
+  margin-inline: -10px;
+  transition: background-color 140ms ease;
+}
+
+.ia-chat-data-list li.is-clickable:hover,
+.ia-chat-data-list li.is-clickable.is-selected {
+  background: var(--cp-bg-hover, rgba(148, 163, 184, 0.08));
+}
+
+.ia-chat-data-list li.is-clickable:focus-visible,
+.ia-chat-data-list li.is-clickable:focus-within {
+  outline: 2px solid var(--cp-accent-solid);
+  outline-offset: -2px;
+}
+
+.ia-chat-data-list li.is-clickable > :is(a, button)::after {
+  content: "";
+  position: absolute;
+  inset: 0;
 }
 
 .ia-chat-data-list li + li {
@@ -4313,7 +4339,7 @@
   cursor: pointer;
 }
 
-.ia-chat button.cp-guided-action-btn:hover:not(:disabled) {
+.ia-chat button.cp-guided-action-btn:hover:not(:disabled):not(.is-primary) {
   border-color: var(--cp-accent-border);
   color: var(--cp-accent-text);
 }
@@ -4321,8 +4347,15 @@
 .ia-chat button.cp-guided-action-btn.is-primary {
   background: var(--cp-accent-solid);
   border-color: var(--cp-accent-solid);
-  color: var(--cp-accent-on-solid, #ffffff);
+  color: var(--cp-text-on-accent);
   font-weight: 600;
+}
+
+.ia-chat button.cp-guided-action-btn.is-primary:hover:not(:disabled) {
+  background: var(--cp-accent-solid);
+  border-color: var(--cp-accent-solid);
+  color: var(--cp-text-on-accent);
+  filter: brightness(0.94);
 }
 
 .ia-chat button.cp-guided-action-btn.is-selected {
@@ -6282,6 +6315,7 @@
 }
 
 .cp-cfg-card__repo-item {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -6290,6 +6324,27 @@
   border-radius: 8px;
   border: 1px solid var(--border, rgba(148, 163, 184, 0.2));
   font-size: 12.5px;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.cp-cfg-card__repo-item.is-clickable {
+  cursor: pointer;
+}
+
+.cp-cfg-card__repo-item.is-clickable:hover {
+  background: var(--cp-bg-hover, rgba(148, 163, 184, 0.08));
+  border-color: var(--cp-accent-border, rgba(37, 99, 235, 0.4));
+}
+
+.cp-cfg-card__repo-item.is-clickable:focus-within {
+  outline: 2px solid var(--cp-accent-solid, #2563eb);
+  outline-offset: 1px;
+}
+
+.cp-cfg-card__repo-item.is-clickable > button::after {
+  content: "";
+  position: absolute;
+  inset: 0;
 }
 
 .cp-cfg-card__repo-item p {
@@ -6652,12 +6707,35 @@
 }
 
 .cp-pdc-repos li {
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
   font-size: 12px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  transition: background-color 140ms ease;
+}
+
+.cp-pdc-repos li.is-clickable {
+  cursor: pointer;
+}
+
+.cp-pdc-repos li.is-clickable:hover {
+  background: var(--cp-bg-hover, rgba(148, 163, 184, 0.1));
+}
+
+.cp-pdc-repos li.is-clickable:focus-within {
+  outline: 2px solid var(--cp-accent-solid, #2563eb);
+  outline-offset: 1px;
+}
+
+.cp-pdc-repos li.is-clickable > button::after {
+  content: "";
+  position: absolute;
+  inset: 0;
 }
 
 .cp-pdc-status {
@@ -6822,7 +6900,7 @@
   padding: 6px 12px;
   border-radius: 8px;
   background: var(--cp-accent-solid, #2563eb);
-  color: #ffffff;
+  color: var(--cp-text-on-accent);
   font-size: 12.5px;
   font-weight: 600;
   text-decoration: none;
@@ -6965,6 +7043,12 @@
 
   .cp-ingest-card__code {
     font-size: 16px;
+  }
+
+  .cp-commit-title-input,
+  .cp-ingest-card__input,
+  .cp-ingest-card__textarea {
+    font-size: max(16px, 1rem);
   }
 }
 

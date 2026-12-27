@@ -10,6 +10,7 @@ import {
   type TrajectoryStep,
   type TrajectorySummary,
 } from "../../api/trajectories";
+import { SkeletonArticle, SkeletonRows } from "../kit/MotionFeedback";
 
 interface TrajectoryReplayTabProps {
   availableModels: string[];
@@ -35,12 +36,6 @@ function fmtNum(val: number | null | undefined): string {
 function fmtPctRatio(val: number | null | undefined): string {
   if (val === null || val === undefined || !Number.isFinite(val)) return "--";
   return `${(val * 100).toFixed(1)}%`;
-}
-
-function kindBadgeClass(kind: string): string {
-  if (kind === "fork") return "is-warn";
-  if (kind === "replay") return "is-cyan";
-  return "is-ok";
 }
 
 function diffStatusBadgeClass(status: TrajectoryDiffStepStatus): string {
@@ -298,7 +293,9 @@ export function TrajectoryReplayTab({
       <div className="cp-dev-traj-grid">
         {/* Left Column: Trajectory Stream */}
         <div className="cp-dev-stream-list" data-testid="trajectory-stream-list">
-          {items.length === 0 ? (
+          {listLoading && items.length === 0 ? (
+            <SkeletonRows rows={4} compact label="正在加载多步 ReAct 轨迹…" />
+          ) : items.length === 0 ? (
             <div className="cp-dev-card">
               <p className="cp-dev-empty">当前筛选条件下暂无多步 ReAct 轨迹。</p>
             </div>
@@ -315,7 +312,7 @@ export function TrajectoryReplayTab({
                   <span className="cp-dev-stream-code">
                     {item.short_code}
                   </span>
-                  <span className={`cp-dev-status-pill ${kindBadgeClass(item.kind)}`}>
+                  <span className="cp-dev-tag-chip">
                     {sourceLabel(item.kind)}
                   </span>
                 </div>
@@ -347,7 +344,7 @@ export function TrajectoryReplayTab({
         {/* Center + Right: Step 0..N ReAct Inspector & Replay/Fork Workbench */}
         <section className="cp-dev-card" data-testid="trajectory-inspector-panel">
           {detailLoading ? (
-            <p className="cp-dev-empty">正在加载完整 ReAct 轨迹与步骤快照…</p>
+            <SkeletonArticle label="正在加载完整 ReAct 轨迹与步骤快照…" />
           ) : !detail ? (
             <p className="cp-dev-empty">选择一条轨迹查看步骤或发起回放。</p>
           ) : (
@@ -357,7 +354,7 @@ export function TrajectoryReplayTab({
                 <div>
                   <h3>
                     {detail.trajectory.short_code} ·{" "}
-                    <span className={`cp-dev-status-pill ${kindBadgeClass(detail.trajectory.kind)}`}>
+                    <span className="cp-dev-tag-chip">
                       {sourceLabel(detail.trajectory.kind)}
                     </span>
                   </h3>

@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
+import { Flame, MessageSquare, Sparkles, ThumbsDown } from "lucide-react";
 import { api, type BackgroundTaskItem } from "../../api/client";
+import { SkeletonRows } from "../kit/MotionFeedback";
 import { UnifiedProse } from "../kit/UnifiedProse";
 import { useTaskCenter } from "../tasks/TaskCenterContext";
 import {
@@ -176,7 +178,7 @@ function AsyncImportModal({
   return (
     <section
       className="ial-inset cp-async-import-panel"
-      role="dialog"
+      role="region"
       aria-label="异步导入面经"
       data-testid="async-import-modal"
       ref={reveal}
@@ -236,7 +238,7 @@ function AsyncImportModal({
         </div>
         {fileError && (
           <div role="alert">
-            {fileError} <button type="button" className="ial-button" onClick={() => setFileError("")}>知道了</button>
+            {fileError} <button type="button" className="ial-button" onClick={() => setFileError("")}>关闭提示</button>
           </div>
         )}
         {files.map((file, idx) => (
@@ -585,7 +587,7 @@ export default function InterviewNotes({ embedded = false }: { embedded?: boolea
 
           <QueryState error={batchAction.error} errorDetail={batchAction.errorDetail} />
           {batchLoading ? (
-            <p className="ial-muted">正在加载待审核面经批次…</p>
+            <SkeletonRows rows={3} label="正在加载待审核面经批次…" />
           ) : batchError ? (
             <p className="ial-muted" role="alert">{batchError}</p>
           ) : batchDetail ? (
@@ -678,7 +680,7 @@ export default function InterviewNotes({ embedded = false }: { embedded?: boolea
             admitted.data && !admittedItems.length && !interviewSets.length
               ? query || actionFilter !== "all"
                 ? "没有符合筛选条件的入库面经。"
-                : "还没有真题。选择「导入面经」，添加文件、链接或文本。"
+                : "还没有真题，可导入面经文件、链接或文本。"
               : undefined
           }
         />
@@ -719,7 +721,15 @@ export default function InterviewNotes({ embedded = false }: { embedded?: boolea
                         item.ai_action === "ADAPT" ? "is-adapt" : "is-admit"
                       }`}
                     >
-                      {reviewed ? "🤖 AI 入库理由" : "收录记录"} · {actionLabel(item.ai_action)}
+                      {reviewed ? (
+                        <>
+                          <Sparkles size={12} aria-hidden="true" />
+                          <span>AI 入库理由</span>
+                        </>
+                      ) : (
+                        "收录记录"
+                      )}
+                      {` · ${actionLabel(item.ai_action)}`}
                       {conf ? ` · 置信度 ${conf}` : ""}
                     </span>
                     {item.matched_project && (
@@ -742,7 +752,8 @@ export default function InterviewNotes({ embedded = false }: { embedded?: boolea
 
                   <div className="cp-curation-actions">
                     <ButtonLink to={chatLink("boost", item.title)} primary>
-                      💬 带入聊天开练
+                      <MessageSquare size={14} aria-hidden="true" />
+                      <span>带入聊天开练</span>
                     </ButtonLink>
                     <button
                       type="button"
@@ -751,7 +762,8 @@ export default function InterviewNotes({ embedded = false }: { embedded?: boolea
                       disabled={feedbackAction.busy}
                       onClick={() => handleDismiss(item)}
                     >
-                      👎 不适合我
+                      <ThumbsDown size={14} aria-hidden="true" />
+                      <span>不适合我</span>
                     </button>
                   </div>
                 </li>
@@ -778,7 +790,8 @@ export default function InterviewNotes({ embedded = false }: { embedded?: boolea
                     })}
                     primary
                   >
-                    🔥 /grill 刷这套面经
+                    <Flame size={14} aria-hidden="true" />
+                    <span>按这套面经模拟追问</span>
                   </ButtonLink>
                   <button
                     type="button"

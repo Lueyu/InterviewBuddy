@@ -548,24 +548,26 @@ test("Task & Message Center Drawer displays 3-slot concurrency, 2nd-level task d
     assert.match(textContent(detail), /3\s*\/\s*3/);
     assert.match(textContent(detail), /经过 3 轮自动补题后仍有 2 题未通过校验/);
 
-    // Click "查看详情" on compact ErrorNotice -> opens ErrorDetailModal with exact error code & request_id
+    // Click "查看详情" on compact ErrorNotice -> expands inline diagnostics inside drawer (no nested modal!)
     const errDetailBtn = detail.findAllByType("button").find((b) => textContent(b).trim() === "查看详情");
     assert.ok(errDetailBtn, "Expected ErrorNotice details trigger in failed task detail");
     await act(async () => {
       errDetailBtn.props.onClick();
     });
-    const modalPanel = view.root.find((n) =>
-      String(n.props?.className ?? "").includes("cp-dialog-panel"),
+    assert.equal(
+      view.root.findAll((n) => String(n.props?.className ?? "").includes("cp-dialog-panel")).length,
+      0,
+      "TaskCenterDrawer must not stack a nested ErrorDetailModal",
     );
-    const modalText = textContent(modalPanel);
-    assert.match(modalText, /AI_LIVE_GENERATION_INVALID/);
-    assert.match(modalText, /req-fail-99/);
-    // Close ErrorDetailModal
-    const closeModalBtn = modalPanel
-      .findAllByType("button")
-      .find((b) => /关闭|Close/.test(textContent(b)));
+    const inlinePanel = detail.findByProps({ "data-testid": "error-inline-details" });
+    const inlineText = textContent(inlinePanel);
+    assert.match(inlineText, /AI_LIVE_GENERATION_INVALID/);
+    assert.match(inlineText, /req-fail-99/);
+    // Collapse inline details
+    const hideDetailBtn = detail.findAllByType("button").find((b) => textContent(b).trim() === "收起详情");
+    assert.ok(hideDetailBtn, "Expected inline details collapse trigger");
     await act(async () => {
-      closeModalBtn.props.onClick();
+      hideDetailBtn.props.onClick();
     });
 
     // Trigger Retry action

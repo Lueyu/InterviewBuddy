@@ -410,6 +410,19 @@ body:has(.bv-root) {
   cursor: default;
 }
 
+@media (max-width: 390px) {
+  .bv-dock {
+    gap: 5px;
+    padding: 8px 8px 14px;
+  }
+
+  .bv-dock-btn {
+    padding: 7px 2px;
+    font-size: 11px;
+    gap: 4px;
+  }
+}
+
 /* Demo Read-Only Stage */
 .bv-demo-stage {
   flex: 1;
@@ -511,7 +524,7 @@ body:has(.bv-root) {
   background: #0c0c0f;
   color: var(--bv-ink);
   font: inherit;
-  font-size: 14px;
+  font-size: max(16px, 1rem);
   padding: 10px 12px;
   resize: vertical;
 }

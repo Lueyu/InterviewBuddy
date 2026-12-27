@@ -112,6 +112,7 @@ export function VoiceCallPod({ sessionId, defaultDurationMinutes = 30, pressure,
   const [playing, setPlaying] = useState(false);
   const [clip, setClip] = useState<File>();
   const [capture, setCapture] = useState<"idle" | "asking" | "recording" | "transcribing">("idle");
+  const [pendingConfirm, setPendingConfirm] = useState<"exit" | "finish" | null>(null);
   const [checks, setChecks] = useState<Check[]>([]);
   const [player] = useState(() => new VoicePlayer());
   const [recorder] = useState(() => new VoiceRecorder());
@@ -298,6 +299,7 @@ export function VoiceCallPod({ sessionId, defaultDurationMinutes = 30, pressure,
   }
 
   async function transition(op: string) {
+    setPendingConfirm(null);
     stop();
     let shouldSpeak = autoPlay;
     if ((op === "start" || op === "resume") && caps?.tts_configured && !autoPlay) {
@@ -324,7 +326,11 @@ export function VoiceCallPod({ sessionId, defaultDurationMinutes = 30, pressure,
 
   function exit() {
     if (capturing || session.busy) return;
-    if (clip && !window.confirm(label("退出后未转写的录音会被丢弃，仍要退出吗？", "Discard the unsent recording?"))) return;
+    if (clip) {
+      setPendingConfirm("exit");
+      return;
+    }
+    setPendingConfirm(null);
     stop();
     onClose?.(room?.session_id);
   }
@@ -355,6 +361,10 @@ export function VoiceCallPod({ sessionId, defaultDurationMinutes = 30, pressure,
       aria-label={prompt}
       onCancel={(event) => {
         event.preventDefault();
+        if (pendingConfirm) {
+          setPendingConfirm(null);
+          return;
+        }
         exit();
       }}
     >
@@ -562,6 +572,55 @@ export function VoiceCallPod({ sessionId, defaultDurationMinutes = 30, pressure,
         )}
 
         <div className="vp-actions">
+          {pendingConfirm && (
+            <div
+              className="vp-confirm-bar"
+              role="alertdialog"
+              aria-label={
+                pendingConfirm === "exit"
+                  ? label("确认放弃未转写录音并退出", "Confirm discarding recording")
+                  : label("确认丢弃草稿并结束练习", "Confirm discarding draft")
+              }
+              data-testid={`voice-pod-confirm-${pendingConfirm}`}
+            >
+              <p className="vp-confirm-bar__copy">
+                {pendingConfirm === "exit"
+                  ? label("退出后未转写的录音会被丢弃。", "Your unsent recording will be discarded if you exit.")
+                  : label("还有未发送的回答草稿，确认丢弃并结束？", "You have an unsent draft. Discard it and end?")}
+              </p>
+              <div className="vp-confirm-bar__actions">
+                <button
+                  type="button"
+                  className="vp-confirm-bar__cancel"
+                  data-testid="voice-pod-confirm-cancel-btn"
+                  onClick={() => setPendingConfirm(null)}
+                >
+                  {pendingConfirm === "exit"
+                    ? label("留在练习", "Stay")
+                    : label("返回编辑", "Keep editing")}
+                </button>
+                <button
+                  type="button"
+                  className="vp-confirm-bar__danger"
+                  data-testid="voice-pod-confirm-proceed-btn"
+                  onClick={() => {
+                    const action = pendingConfirm;
+                    setPendingConfirm(null);
+                    if (action === "exit") {
+                      stop();
+                      onClose?.(room?.session_id);
+                    } else {
+                      void transition("finish");
+                    }
+                  }}
+                >
+                  {pendingConfirm === "exit"
+                    ? label("放弃录音并退出", "Discard & exit")
+                    : label("丢弃草稿并结束", "Discard & end")}
+                </button>
+              </div>
+            </div>
+          )}
           {room?.status === "SUBMITTED" && (
             <button
               type="button"
@@ -816,13 +875,15 @@ export function VoiceCallPod({ sessionId, defaultDurationMinutes = 30, pressure,
                       data-testid="voice-pod-finish-btn"
                       disabled={locked}
                       onClick={() => {
-                        if ((draft.transcript || clip) && !window.confirm(label("还有未发送的内容，仍要结束吗？", "Finish without sending your draft?"))) {
+                        if (draft.transcript || clip) {
+                          setPendingConfirm("finish");
                           return;
                         }
+                        setPendingConfirm(null);
                         void transition("finish");
                       }}
                     >
-                      {label("结束", "Finish")}
+                      {label("结束并复盘", "End & review")}
                     </button>
                   </>
                 )}

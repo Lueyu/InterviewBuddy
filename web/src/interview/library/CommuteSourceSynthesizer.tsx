@@ -10,6 +10,7 @@ import {
 } from "../../query/client";
 import { librarySummaryQuery } from "../../query/keys";
 import { DegradedNoLlmBanner } from "../kit/EditorialProvenance";
+import { SkeletonRows } from "../kit/MotionFeedback";
 import { resolvePodcastPlaybackTier, type PodcastPlaybackTierMeta } from "../../podcasts/library/model";
 
 interface TraceableSourceItem {
@@ -356,14 +357,20 @@ export default function CommuteSourceSynthesizer({
 
           {sourceItems.length === 0 ? (
             <div data-testid="library-source-list">
-              <div className="cp-lib-source-empty" data-testid="library-source-empty">
-                {summaryLoading
-                  ? text("正在读取可回查来源…", "Loading traceable sources…")
-                  : text(
-                      "暂无个人笔记或项目来源。先去资料库导入文档或沉淀项目卡片，也可直接在下方输入主题合成。",
-                      "No notes or project sources yet. Import materials or enter a topic below directly.",
-                    )}
-              </div>
+              {summaryLoading ? (
+                <SkeletonRows
+                  rows={3}
+                  compact
+                  label={text("正在读取可回查来源…", "Loading traceable sources…")}
+                />
+              ) : (
+                <div className="cp-lib-source-empty" data-testid="library-source-empty">
+                  {text(
+                    "暂无个人笔记或项目来源。先去资料库导入文档或沉淀项目卡片，也可直接在下方输入主题合成。",
+                    "No notes or project sources yet. Import materials or enter a topic below directly.",
+                  )}
+                </div>
+              )}
             </div>
           ) : (
             <>

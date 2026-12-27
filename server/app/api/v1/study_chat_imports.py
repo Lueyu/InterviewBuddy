@@ -38,6 +38,7 @@ async def import_chat_materials(
     active_skill: str = Form(default=""),
     active_skills: str = Form(default=""),
     skill_params: str = Form(default=""),
+    import_mode: str = Form(default="auto"),
     accept_language: Annotated[str | None, Header()] = None,
 ):
     """Upload images/PDF/DOCX/MD/TXT or pasted interview text directly inside `/chat/:id`.
@@ -96,9 +97,10 @@ async def import_chat_materials(
     clean_active_skill = _form_str(active_skill)
     clean_active_skills = _form_str(active_skills)
     clean_skill_params = _form_str(skill_params)
+    clean_import_mode = _form_str(import_mode) or "auto"
 
     if not raw_items and not clean_paste:
-        raise HTTPException(400, "请上传图片/文档或粘贴面经文本")
+        raise HTTPException(400, "请上传图片/文档或粘贴文本内容")
 
     parsed_skills: list[str] = []
     if clean_active_skill:
@@ -145,6 +147,15 @@ async def import_chat_materials(
         )
     ).all()
     grill_intent = detect_grill_fn(row, parsed_skills, clean_instruction, list(prior_user_rows))
+    from app.domains.study.chat.multimodal_intake import should_use_interview_extract
+
+    use_interview_extract = should_use_interview_extract(
+        import_mode=clean_import_mode,
+        grill_intent=grill_intent,
+        active_skills=parsed_skills,
+        instruction=clean_instruction,
+        pasted_text=clean_paste,
+    )
 
     req_id = clean_request_id or f"chat-import-{uuid4().hex[:16]}"
     pending_attachments = [
@@ -160,9 +171,11 @@ async def import_chat_materials(
     label_names = " + ".join([a["name"] for a in pending_attachments[:2]]) + (
         f" 等 {len(pending_attachments)} 份" if len(pending_attachments) > 2 else ""
     )
-    source_hint = label_names or (clean_company or "粘贴面经")
+    source_hint = label_names or (clean_company or "粘贴内容")
     initial_user_text = clean_instruction or (
         f"我上传了面经资料（{source_hint}），正在解析识别面试题…"
+        if use_interview_extract
+        else f"我上传了附件（{source_hint}），请帮我查看并分析。"
     )
     effective_model_id = clean_model_id or str((row.context or {}).get("active_model_id") or "").strip() or None
     if effective_model_id:
@@ -279,6 +292,8 @@ async def import_chat_materials(
         level=clean_level or None,
         model_id=effective_model_id,
         grill_intent=grill_intent,
+        import_mode=clean_import_mode,
+        active_skills=parsed_skills,
         submitted_at=submitted_at,
         accepted_at=time.monotonic(),
         correlation_id=corr_id or None,

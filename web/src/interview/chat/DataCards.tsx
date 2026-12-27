@@ -120,7 +120,19 @@ export function BenchmarkCard() {
               </p>
               <ul className="ia-chat-data-list">
                 {domains.map((domain) => (
-                  <li key={domain.key}>
+                  <li
+                    key={domain.key}
+                    className={`is-clickable${active?.key === domain.key ? " is-selected" : ""}`}
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => setSelectedKey(domain.key)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter" || event.key === " ") {
+                        event.preventDefault();
+                        setSelectedKey(domain.key);
+                      }
+                    }}
+                  >
                     <strong>{domain.name}</strong>
                     <span>
                       实测 {domain.current === null ? "UNKNOWN" : `L${domain.current.toFixed(1)}`} /
@@ -210,34 +222,62 @@ export function PlanCard({ practice, sessionId }: {
                 : `已保存任务 ${saved} 项`}
             </p>
             <ul className="ia-chat-data-list ia-chat-plan-items">
-              {day.items.map((item) => (
-                <li key={item.key}>
-                  <div>
-                    <strong>{item.title}</strong>
-                    <small>
-                    {planSource(item, english)} ·{" "}
-                      {item.study_session_id && item.stage ? item.stage + " · " : ""}
-                      {item.minutes}{english ? " min" : " 分钟"}
-                      {item.status === "completed" && (english ? " · Completed" : " · 已完成")}
-                      {item.study_session_id && item.study_session_id === sessionId
-                        ? (english ? " · This conversation" : " · 当前对话")
-                        : ""}
-                    </small>
-                  </div>
-                  {item.criteria && item.criteria.trim() !== item.title.trim() && <p>{item.criteria}</p>}
-                  {item.study_session_id ? (
-                    item.study_session_id !== sessionId && (
-                      <Link to={chatUrl(item.study_session_id)}>{english ? "Continue conversation" : "继续对应对话"}</Link>
-                    )
-                  ) : (
-                    item.status !== "completed" && (
-                      <button onClick={() => practice(item.title, item.question_id ?? undefined)}>
-                        {english ? "Practice in chat" : "在聊天内练习"}
-                      </button>
-                    )
-                  )}
-                </li>
-              ))}
+              {day.items.map((item) => {
+                const canOpenSession = Boolean(item.study_session_id && item.study_session_id !== sessionId);
+                const canPractice = !item.study_session_id && item.status !== "completed";
+                const clickable = canOpenSession || canPractice;
+                return (
+                  <li
+                    key={item.key}
+                    className={clickable ? "is-clickable" : undefined}
+                    onClick={
+                      canPractice
+                        ? () => practice(item.title, item.question_id ?? undefined)
+                        : canOpenSession
+                          ? (event) => {
+                              if ((event?.target as HTMLElement | null)?.closest?.("a, button")) return;
+                              event?.currentTarget?.querySelector?.<HTMLElement>("a")?.click?.();
+                            }
+                          : undefined
+                    }
+                  >
+                    <div>
+                      <strong>{item.title}</strong>
+                      <small>
+                      {planSource(item, english)} ·{" "}
+                        {item.study_session_id && item.stage ? item.stage + " · " : ""}
+                        {item.minutes}{english ? " min" : " 分钟"}
+                        {item.status === "completed" && (english ? " · Completed" : " · 已完成")}
+                        {item.study_session_id && item.study_session_id === sessionId
+                          ? (english ? " · This conversation" : " · 当前对话")
+                          : ""}
+                      </small>
+                    </div>
+                    {item.criteria && item.criteria.trim() !== item.title.trim() && <p>{item.criteria}</p>}
+                    {item.study_session_id ? (
+                      item.study_session_id !== sessionId && (
+                        <Link
+                          to={chatUrl(item.study_session_id)}
+                          onClick={(event) => event?.stopPropagation?.()}
+                        >
+                          {english ? "Continue conversation" : "继续对应对话"}
+                        </Link>
+                      )
+                    ) : (
+                      item.status !== "completed" && (
+                        <button
+                          onClick={(event) => {
+                            event?.stopPropagation?.();
+                            practice(item.title, item.question_id ?? undefined);
+                          }}
+                        >
+                          {english ? "Practice in chat" : "在聊天内练习"}
+                        </button>
+                      )
+                    )}
+                  </li>
+                );
+              })}
             </ul>
           </>
         );
@@ -270,7 +310,13 @@ export function LibraryInventoryCard({
         <>
           <ol className="ia-chat-data-list" start={start + 1}>
             {items.slice(start, end).map((row, index) => (
-              <li key={row.id}>
+              <li
+                key={row.id}
+                className={disabled ? undefined : "is-clickable"}
+                onClick={() => {
+                  if (!disabled) select(row.title, row.id);
+                }}
+              >
                 <div>
                   <strong>
                     {start + index + 1}. {row.title}
@@ -282,7 +328,10 @@ export function LibraryInventoryCard({
                 <button
                   disabled={disabled}
                   aria-label={(english ? "Answer in chat: " : "在聊天内作答：") + row.title}
-                  onClick={() => select(row.title, row.id)}
+                  onClick={(event) => {
+                    event?.stopPropagation?.();
+                    select(row.title, row.id);
+                  }}
                 >
                   {english ? "Answer in chat" : "在聊天内作答"}
                 </button>
@@ -361,7 +410,11 @@ export function QuestionSearchCard({
             </p>
             <ul className="ia-chat-data-list">
               {data.items.map((row) => (
-                <li key={row.id}>
+                <li
+                  key={row.id}
+                  className="is-clickable"
+                  onClick={() => select(row.title, row.id)}
+                >
                   <div>
                     <strong>{row.title}</strong>
                     <small>
@@ -369,7 +422,12 @@ export function QuestionSearchCard({
                       {row.skill ? " · " + row.skill : ""}
                     </small>
                   </div>
-                  <button onClick={() => select(row.title, row.id)}>
+                  <button
+                    onClick={(event) => {
+                      event?.stopPropagation?.();
+                      select(row.title, row.id);
+                    }}
+                  >
                     {t("interview.search.answer")}
                   </button>
                 </li>
@@ -441,27 +499,46 @@ export function HistoryCard({ sessionId }: { sessionId?: number }) {
               </svg>
             )}
             <ul className="ia-chat-data-list">
-              {history.slice(0, 5).map((item) => (
-                <li key={item.id}>
-                  <div>
-                    <strong>{item.title}</strong>
-                    <small>
-                      {item.created_at.slice(0, 10)}
-                      {item.score !== null ? " · " + item.score + " 分" : ""}
-                    </small>
-                  </div>
-                  {[
-                    "COMPLETED",
-                    "SCORING",
-                    "SCORING_FAILED",
-                    "NEEDS_REVIEW",
-                    "FROZEN",
-                    "SCORING_RETRY_WAIT",
-                  ].includes(item.status) && (
-                    <Link to={chatUrl(sessionId, item.id)}>在聊天查看结果</Link>
-                  )}
-                </li>
-              ))}
+              {history.slice(0, 5).map((item) => {
+                const canOpen = [
+                  "COMPLETED",
+                  "SCORING",
+                  "SCORING_FAILED",
+                  "NEEDS_REVIEW",
+                  "FROZEN",
+                  "SCORING_RETRY_WAIT",
+                ].includes(item.status);
+                return (
+                  <li
+                    key={item.id}
+                    className={canOpen ? "is-clickable" : undefined}
+                    onClick={
+                      canOpen
+                        ? (event) => {
+                            if ((event?.target as HTMLElement | null)?.closest?.("a, button")) return;
+                            event?.currentTarget?.querySelector?.<HTMLElement>("a")?.click?.();
+                          }
+                        : undefined
+                    }
+                  >
+                    <div>
+                      <strong>{item.title}</strong>
+                      <small>
+                        {item.created_at.slice(0, 10)}
+                        {item.score !== null ? " · " + item.score + " 分" : ""}
+                      </small>
+                    </div>
+                    {canOpen && (
+                      <Link
+                        to={chatUrl(sessionId, item.id)}
+                        onClick={(event) => event?.stopPropagation?.()}
+                      >
+                        在聊天查看结果
+                      </Link>
+                    )}
+                  </li>
+                );
+              })}
             </ul>
           </>
         );
@@ -566,9 +643,20 @@ export function ProjectCard({ choose }: { choose: (id: number, title: string) =>
           </p>
           <ul className="ia-chat-data-list">
             {items.slice(0, 8).map((item) => (
-              <li key={item.id}>
+              <li
+                key={item.id}
+                className="is-clickable"
+                onClick={() => choose(item.id, item.name)}
+              >
                 <strong>{item.name}</strong>
-                <button onClick={() => choose(item.id, item.name)}>以此项目继续</button>
+                <button
+                  onClick={(event) => {
+                    event?.stopPropagation?.();
+                    choose(item.id, item.name);
+                  }}
+                >
+                  以此项目继续
+                </button>
               </li>
             ))}
           </ul>

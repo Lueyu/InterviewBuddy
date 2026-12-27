@@ -145,7 +145,7 @@ function QuestionEditor({
           className="ial-button ial-primary"
           disabled={action.busy || !title.trim() || !topic.trim()}
         >
-          保存
+          保存题目
         </button>
         <button type="button" className="ial-button" disabled={action.busy} onClick={onCancel}>
           取消
@@ -454,24 +454,26 @@ export default function Questions({ initialTab = "bank" }: { initialTab?: Questi
             </button>
           </div>
         </div>
-        <div className="cp-subhub-head-right">
-          <Link
-            to="/library/history"
-            className="cp-subhub-history-link"
-            data-testid="questions-history-link"
-          >
-            查看全部测评历史 →
-          </Link>
-          {activeTab === "wrong" ? (
-            <ButtonLink to="/exam?new=1" primary>
-              {(wrongCount ?? 0) > 0 ? "发起错题复测" : "去发起专项测评"}
-            </ButtonLink>
-          ) : activeTab === "bank" ? (
-            <ButtonLink to={examLink(topic)} primary>
-              从题库抽题
-            </ButtonLink>
-          ) : null}
-        </div>
+        {activeTab !== "extract" ? (
+          <div className="cp-subhub-head-right">
+            <Link
+              to="/library/history"
+              className="cp-subhub-history-link"
+              data-testid="questions-history-link"
+            >
+              查看全部测评历史 →
+            </Link>
+            {activeTab === "wrong" ? (
+              <ButtonLink to="/exam?new=1" primary>
+                {(wrongCount ?? 0) > 0 ? "发起错题复测" : "去发起专项测评"}
+              </ButtonLink>
+            ) : activeTab === "bank" ? (
+              <ButtonLink to={examLink(topic)} primary>
+                从题库抽题
+              </ButtonLink>
+            ) : null}
+          </div>
+        ) : null}
       </div>
 
       {activeTab === "wrong" ? (
@@ -601,9 +603,6 @@ export default function Questions({ initialTab = "bank" }: { initialTab?: Questi
               <button className="ial-button" onClick={() => setTable((value) => !value)}>
                 {table ? "列表视图" : "表格视图"}
               </button>
-              <ButtonLink to={examLink(topic)} primary>
-                从题库抽题
-              </ButtonLink>
             </>
           )}
         </div>
@@ -672,6 +671,14 @@ export default function Questions({ initialTab = "bank" }: { initialTab?: Questi
                   return (isMobile ? deduped.slice(0, 4) : deduped).join(" · ");
                 })()}
                 status={<span aria-label={`难度 ${question.difficulty} 级`}>L{question.difficulty}</span>}
+                onActivate={(el) => {
+                  origin.current = el ?? null;
+                  setExpanded(
+                    expanded?.id === question.id && expanded.kind === "reference"
+                      ? undefined
+                      : { id: question.id, kind: "reference" },
+                  );
+                }}
               >
                 {controls(question)}
               </Row>

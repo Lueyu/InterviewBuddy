@@ -66,6 +66,59 @@ def _count_tok(text: str, *, provider: str | None = None, model: str | None = No
     return int(DEFAULT_TOKEN_COUNTER.count_text(clean, provider=provider, model=model).tokens) if clean else 0
 
 
+def filter_media_profiles(
+    profiles: list[Any], skipped: dict[str, str], turn: Mapping[str, Any]
+) -> list[Any]:
+    """Require vision-capable candidates when the current turn carries ephemeral multimodal images."""
+    if not turn.get("ephemeral_image_parts"):
+        return profiles
+    from app.ai.llm.presets import _VISION_HEURISTICS, model_capabilities_for
+
+    compatible: list[Any] = []
+    for candidate in profiles:
+        cfg = getattr(candidate, "config", None)
+        explicit = cfg.get("vision") if isinstance(cfg, Mapping) else None
+        if isinstance(explicit, bool):
+            supports = explicit
+        else:
+            model_name = str((cfg or {}).get("model") or "").strip().lower() if isinstance(cfg, Mapping) else ""
+            supports = bool(model_name) and (
+                model_capabilities_for(model_name)["vision"]
+                or any(pat in model_name for pat in _VISION_HEURISTICS)
+            )
+        if supports:
+            compatible.append(candidate)
+        else:
+            skipped[candidate.tier] = "capability"
+    return compatible
+
+
+def _attach_multimodal_images(
+    msgs: list[dict[str, Any]], image_parts: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """Attach ephemeral `image_url` parts to the final user message without mutating caller lists."""
+    if not image_parts or not msgs:
+        return msgs
+    out = [dict(m) for m in msgs]
+    for idx in range(len(out) - 1, -1, -1):
+        if out[idx].get("role") != "user":
+            continue
+        raw_content = out[idx].get("content")
+        if isinstance(raw_content, list):
+            parts = [dict(p) if isinstance(p, Mapping) else p for p in raw_content]
+            if not any(isinstance(p, Mapping) and p.get("type") == "image_url" for p in parts):
+                parts.extend(dict(p) for p in image_parts[:10])
+            out[idx] = {**out[idx], "content": parts}
+        else:
+            text_val = str(raw_content or "")
+            out[idx] = {
+                **out[idx],
+                "content": [{"type": "text", "text": text_val}, *(dict(p) for p in image_parts[:10])],
+            }
+        break
+    return out
+
+
 def fit_candidate_with_tools(
     candidate: Any, system: str, remaining_budget: int, *,
     turn: dict[str, Any], request_data: dict[str, Any], question: str, coach: dict[str, Any],
@@ -82,6 +135,8 @@ def fit_candidate_with_tools(
     del proactive_diagram
     fit_fn, tok_fn = fit_messages_fn or fit_context_messages, messages_tokens_fn or messages_tokens
     provider, model = candidate.config.get("provider"), candidate.config.get("model")
+    raw_ephemeral_images = turn.get("ephemeral_image_parts")
+    ephemeral_images = [dict(p) for p in raw_ephemeral_images if isinstance(p, Mapping)] if isinstance(raw_ephemeral_images, list) else []
 
     def _try(active_tools):
         data = dict(request_data)
@@ -91,6 +146,8 @@ def fit_candidate_with_tools(
             data, question, system, candidate.context, tools=active_tools, language=language,
             provider=provider, model=model, shrink_ratio=shrink_ratio, target_prompt_limit=target_prompt_limit,
         )
+        if ephemeral_images:
+            msgs = _attach_multimodal_images(msgs, ephemeral_images)
         prompt_tokens = tok_fn(msgs, tools=active_tools, provider=provider, model=model)
         return msgs, min(remaining_budget, candidate.context - prompt_tokens - 64, candidate.output_tokens), active_tools, prompt_tokens
 
@@ -365,4 +422,4 @@ def attach_prompt_debug(
         pass
 
 
-__all__ = ["attach_prompt_debug", "fit_candidate_with_tools", "fit_context_messages", "messages_tokens", "refresh_prompt_assembly_snapshot"]
+__all__ = ["attach_prompt_debug", "filter_media_profiles", "fit_candidate_with_tools", "fit_context_messages", "messages_tokens", "refresh_prompt_assembly_snapshot"]

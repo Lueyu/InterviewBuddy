@@ -6,10 +6,14 @@ const sources: Record<string, string> = {
   client_error: "客户端错误", podcast_script: "播客讲稿", podcast: "播客",
   llm: "模型调用", rag: "检索", study_chat_react: "伴学工具轨迹",
   replay: "离线回放", fork: "分叉回放",
+  chat_dislike: "伴学点踩", exam_ambiguity: "题目歧义",
+  global_feedback: "全局反馈", voice_feedback: "语音反馈", study_feedback: "伴学反馈",
 };
 
 const statuses: Record<string, string> = {
-  BUDGET_ABORTED: "已达预算上限", NEW: "待处理", RESOLVED: "已处理", DISMISSED: "已忽略", IN_PROGRESS: "处理中",
+  BUDGET_ABORTED: "已达预算上限", NEW: "待处理", OPEN: "待处理", SELECTED: "已选中",
+  FIXING: "修复中", RECHECKING: "复测中", VERIFIED_FIXED: "已验证修复", WONT_FIX: "暂不修复",
+  RESOLVED: "已处理", DISMISSED: "已忽略", IN_PROGRESS: "处理中",
   TRIAGED: "已分诊", PROMOTED: "已纳入评测", NEEDS_REVIEW: "待复核",
   PENDING_APPROVAL: "等待确认", PENDING: "等待中", RUNNING: "运行中",
   PASS: "通过", FAIL: "未通过", REDLINE_FAIL: "触碰红线",

@@ -221,6 +221,47 @@ async def _load_project_dossier_summary(
         return None
 
 
+_GENERIC_SESSION_TITLES = frozenset({"新对话", "new chat", "new session", "untitled"})
+
+
+def _build_memory_recall_query(turn: dict) -> str:
+    """Enrich terse follow-up/attachment queries (e.g. '看下这个', '重试') with session & attachment context."""
+    raw_q = str(turn.get("question") or "").strip()
+    coach = turn.get("coach") if isinstance(turn.get("coach"), dict) else {}
+    row = turn.get("row")
+    ctx = row.context if (row is not None and isinstance(row.context, dict)) else {}
+    ctx_atts = coach.get("context_attachments") if isinstance(coach.get("context_attachments"), list) else []
+    has_media = bool(turn.get("ephemeral_image_parts") or ctx_atts or ctx.get("interview_import"))
+    if len(raw_q) > 18 and not has_media:
+        return raw_q
+
+    parts: list[str] = [raw_q] if raw_q else []
+    title = str(getattr(row, "title", "") or "").strip()
+    if title and title.lower() not in _GENERIC_SESSION_TITLES and title not in raw_q:
+        parts.append(title[:80])
+    topic = str(ctx.get("topic") or "").strip()
+    if topic and topic.lower() not in _GENERIC_SESSION_TITLES and topic not in raw_q and topic != title:
+        parts.append(topic[:80])
+    for att in ctx_atts[:3]:
+        if not isinstance(att, dict):
+            continue
+        lbl = str(att.get("label") or "").strip()
+        prev = str(att.get("content_preview") or "").strip()
+        if lbl and lbl not in parts:
+            parts.append(lbl[:60])
+        if prev and not prev.startswith("本轮用户直接附带了"):
+            parts.append(prev[:180])
+    if len(raw_q) <= 18:
+        history = turn.get("history") or []
+        for msg in history[1:5]:
+            if getattr(msg, "role", None) == "user":
+                prev_u = str(getattr(msg, "content", "") or "").strip()
+                if prev_u and prev_u != raw_q:
+                    parts.append(prev_u[:180])
+                    break
+    return " ".join(p for p in parts if p)[:500] or raw_q
+
+
 async def _fetch_turn_memory(session, turn, *, use_parallel: bool) -> dict:
     """Recall layered workspace memories and commit any embedding backfills safely."""
     from app.ai.memory import long_term as memory_context
@@ -228,7 +269,7 @@ async def _fetch_turn_memory(session, turn, *, use_parallel: bool) -> dict:
     from app.ai.memory.long_term import build_layered_memory_context
 
     row = turn["row"]
-    question = turn["question"]
+    question = _build_memory_recall_query(turn)
     isolate_import = bool(turn.get("isolate_new_project_import"))
     project_id = None if isolate_import else turn["project_id"]
     skill_ids = row.context.get("skill_ids", [])

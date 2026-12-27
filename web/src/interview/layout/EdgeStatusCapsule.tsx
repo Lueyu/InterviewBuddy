@@ -144,7 +144,7 @@ export function EdgePairingDrawer({
                     )
                   : label("○ 本地电脑未连接", "○ Local computer offline")}
               </strong>
-              <span className="ib-v33-mob-seal-note">
+              <span className="ib-v5-prov-badge is-oral">
                 {label("按授权范围处理", "Permission controls")}
               </span>
             </div>
@@ -305,7 +305,7 @@ export function EdgePairingDrawer({
         </header>
 
         <div className="ib-v5-edge-drawer-body">
-          <ErrorNotice error={error} />
+          <ErrorNotice error={error} inlineDetails />
 
           {primaryOfflineDevice ? (
             <section className="ib-v5-card is-sand" data-testid="edge-drawer-reconnect-card">
@@ -319,8 +319,8 @@ export function EdgePairingDrawer({
               </div>
               <p className="ia-diag-muted" style={{ margin: 0 }}>
                 {label(
-                  "点击下方按钮将静默唤醒本机守护进程（无黑窗弹窗），连接建立后自动恢复绿灯。",
-                  "Click below to silently wake your local daemon (zero popup windows) and restore live sync.",
+                  "本机守护进程支持后台静默唤醒（无黑窗），连接建立后自动恢复在线。",
+                  "Your local daemon wakes silently in the background (no popup windows) and restores live sync.",
                 )}
               </p>
               <OfflineReconnectStrip
@@ -399,7 +399,7 @@ export function EdgePairingDrawer({
                   ? label("配对一台新电脑", "Pair a New Computer")
                   : label("一键配对命令（10 分钟有效）", "One-Command Pairing (10-min code)")}
               </strong>
-              <span className="ib-v5-prov-badge is-code">
+              <span className="ib-v5-prov-badge is-oral">
                 {label("源码留在本地", "Source Stays Local")}
               </span>
             </div>
@@ -737,7 +737,7 @@ export function CrossDeviceAskCard({
           >
             <div className="ib-v5-ask-head">
               <span className="ib-v5-ask-kicker">
-                {label("ASK 跨端权限确认", "ASK PERMISSION")}
+                {label("跨端读取权限确认", "Cross-Device Read Request")}
               </span>
               <span className="ib-v5-ask-device">{req.device_name}</span>
             </div>
