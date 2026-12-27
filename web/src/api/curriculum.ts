@@ -637,8 +637,8 @@ export const curriculumApi = {
     const params = new URLSearchParams();
     if (opts?.status) params.set("status", opts.status);
     if (opts?.limit) params.set("limit", String(opts.limit));
-    const q = params.toString() ? `?${params.toString()}` : "";
-    return api.get<{ items: CurriculumAuthorTaskSummary[] }>(`/study/curriculum/author-tasks${q}`);
+    const query = params.toString() ? `?${params.toString()}` : "";
+    return api.get<{ items: CurriculumAuthorTaskSummary[] }>(`/study/curriculum/author-tasks${query}`);
   },
 
   createAuthorTask(payload: CurriculumAuthorTaskCreateInput): Promise<CurriculumAuthorTaskCreateResponse> {
@@ -646,8 +646,8 @@ export const curriculumApi = {
   },
 
   getAuthorTask(taskId: number, includeSnapshot = false): Promise<CurriculumAuthorTaskSummary> {
-    const q = includeSnapshot ? "?include_snapshot=true" : "";
-    return api.get<CurriculumAuthorTaskSummary>(`/study/curriculum/author-tasks/${taskId}${q}`);
+    const query = includeSnapshot ? "?include_snapshot=true" : "";
+    return api.get<CurriculumAuthorTaskSummary>(`/study/curriculum/author-tasks/${taskId}${query}`);
   },
 
   getAuthorTaskPack(taskId: number): Promise<CurriculumAuthorTaskPackResponse> {

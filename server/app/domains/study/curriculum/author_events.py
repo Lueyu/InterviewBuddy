@@ -146,8 +146,6 @@ async def stream_author_task_events(
             subs.discard(queue)
             if not subs:
                 _SUBSCRIBERS.pop(task_id, None)
-            if not subs:
-                _SUBSCRIBERS.pop(task_id, None)
 
 
 __all__ = [

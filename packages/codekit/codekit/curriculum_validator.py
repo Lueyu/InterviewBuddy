@@ -204,9 +204,11 @@ def validate_curriculum_lesson(
         seen_oob: set[tuple[str, int]] = set()
         line_to_h2: dict[int, str] = {}
         for sec in parsed["sections"]:
-            if sec.get("level") == 2 and sec.get("id"):
-                for lno in range(int(sec["start_line"]), int(sec["end_line"]) + 1):
-                    line_to_h2[lno] = str(sec["id"])
+            if sec.get("level") == 2 and sec.get("section_id"):
+                s_line = int(sec["line"])
+                e_line = max(s_line, int(sec.get("end_line") or s_line))
+                for lno in range(s_line, e_line + 1):
+                    line_to_h2[lno] = str(sec["section_id"])
         for ln_no, raw_line in enumerate(parsed["lines"], start=1):
             for m in INLINE_PATH_RE.finditer(URL_RE.sub(" ", raw_line)):
                 if m.group("prefix"):

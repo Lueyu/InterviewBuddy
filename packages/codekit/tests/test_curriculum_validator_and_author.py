@@ -350,3 +350,40 @@ def test_p0_sanitize_redacts_code_block_and_ordinary_fences_when_disclosure_off(
 
     parsed = parse_markdown_blocks(md)
     assert parsed["parse_errors"] == []
+
+
+def test_p1_task_pack_update_and_inline_path_section_mapping(tmp_path: Path) -> None:
+    """P1/P2 regressions: update task pack uses section_id, validator maps inline path to H2, info-string fence redacted."""
+    from codekit.curriculum_tools import build_task_pack_markdown
+
+    pack = build_task_pack_markdown({
+        "task_id": 7,
+        "mode": "update",
+        "topic": "Incremental Update",
+        "external_key": "upd_01",
+        "existing_lesson": {
+            "title": "Old Title",
+            "body_markdown": "## 1. Architecture {#sec_arch}\n\nBody\n\n## 2. Tradeoffs {#sec_tradeoffs}\n\nMore\n",
+            "cards": [{"external_card_key": "upd_01::c1"}],
+        },
+    })
+    assert "`#sec_arch`" in pack and "`#sec_tradeoffs`" in pack and "`upd_01::c1`" in pack
+
+    lesson = {
+        "external_key": "map_test",
+        "title": "Section Map Test",
+        "body_markdown": (
+            "## 1. Arch {#sec_arch}\n\n"
+            "See `packages/codekit/codekit/nonexistent_module.py:42` for details.\n\n"
+            "```python title=\"secret.py\"\n"
+            "SECRET_WITH_INFO_STRING = 999\n"
+            "```\n"
+        ),
+        "cards": [],
+    }
+    val = validate_curriculum_lesson(lesson, tmp_path, mode="repo_lesson", check_disk=True)
+    inline_errs = [it for it in val["error_items"] if it.get("kind") == "inline_path"]
+    assert inline_errs and inline_errs[0]["section_id"] == "sec_arch"
+
+    sanitized = sanitize_lesson_for_cloud_policy(lesson, source_disclosure_allowed=False)
+    assert "SECRET_WITH_INFO_STRING" not in sanitized["body_markdown"]

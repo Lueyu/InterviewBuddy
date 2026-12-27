@@ -482,13 +482,16 @@ async def author_curriculum_lesson(
 
         repaired_sections: dict[str, str] = {}
 
-        async def _repair_one(sid: str, msgs: list[str]) -> tuple[str, AuthorLlmReply]:
-            cur = json.dumps(lesson.get("cards") or [], ensure_ascii=False, indent=2) if sid == "__cards__" else sec_map[sid]
-            rep_prompt = build_repair_instruction(section_id=sid, current_content=cur, error_messages=msgs)
+        async def _repair_one(sid: str, cur_content: str, msgs: list[str]) -> tuple[str, AuthorLlmReply]:
+            rep_prompt = build_repair_instruction(section_id=sid, current_content=cur_content, error_messages=msgs)
             return sid, await call_llm([*shared_prefix, {"role": "user", "content": rep_prompt}], 12288)
 
-        repair_items = [(sid, msgs) for sid, msgs in errs_by_sec.items() if sid == "__cards__" or sid in sec_map]
-        for sid, rep in await asyncio.gather(*(_repair_one(s, m) for s, m in repair_items)):
+        cards_json = json.dumps(lesson.get("cards") or [], ensure_ascii=False, indent=2)
+        repair_items = [
+            (sid, cards_json if sid == "__cards__" else sec_map[sid], msgs)
+            for sid, msgs in errs_by_sec.items() if sid == "__cards__" or sid in sec_map
+        ]
+        for sid, rep in await asyncio.gather(*(_repair_one(s, c, m) for s, c, m in repair_items)):
             if not rep.ok:
                 continue
             if sid == "__cards__":

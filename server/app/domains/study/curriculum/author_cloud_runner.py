@@ -112,26 +112,44 @@ async def execute_cloud_concept_task(
             raw_items = list(rag_res.get("sources") or rag_res.get("hits") or []) + list(
                 rag_res.get("linked_context") or []
             )
-            for hit in raw_items[:14]:
+            for hit in raw_items:
                 if not isinstance(hit, dict):
+                    continue
+                if str(hit.get("kind") or "") == "library_summary":
                     continue
                 payload_val = hit.get("payload")
                 if isinstance(payload_val, dict):
                     excerpt_txt = str(
-                        payload_val.get("excerpt")
-                        or payload_val.get("text")
+                        payload_val.get("text")
+                        or payload_val.get("excerpt")
                         or payload_val.get("content")
                         or payload_val.get("summary")
                         or ""
                     )
                 else:
-                    excerpt_txt = str(hit.get("excerpt") or payload_val or "")
+                    excerpt_txt = str(
+                        hit.get("text")
+                        or hit.get("excerpt")
+                        or hit.get("summary")
+                        or payload_val
+                        or ""
+                    )
+                if not excerpt_txt.strip():
+                    continue
                 chunks.append({
-                    "title": str(hit.get("title") or hit.get("label") or "")[:160],
-                    "section_path": str(hit.get("section_path") or hit.get("source_ref") or "")[:160],
-                    "source_kind": str(hit.get("source_kind") or hit.get("kind") or ""),
+                    "title": str(hit.get("title") or hit.get("label") or hit.get("entity_kind") or "")[:160],
+                    "section_path": str(
+                        hit.get("section_path")
+                        or hit.get("source_ref")
+                        or hit.get("provenance")
+                        or hit.get("relation")
+                        or ""
+                    )[:160],
+                    "source_kind": str(hit.get("source_kind") or hit.get("kind") or hit.get("entity_kind") or ""),
                     "excerpt": excerpt_txt[:1200],
                 })
+                if len(chunks) >= 14:
+                    break
         except Exception as exc:
             logger.warning("concept_cloud RAG retrieval failed task=%s: %s", task_id, type(exc).__name__)
 

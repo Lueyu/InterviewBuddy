@@ -222,7 +222,7 @@ def merge_updated_sections(original_markdown: str, updated_sections_by_id: dict[
 _PRESERVED_FENCE_KINDS = frozenset({
     "teaching-block", "code-walkthrough", "self-check", "micro-check", "mermaid", "math", "latex", "text", "plaintext", "",
 })
-_FENCE_OPEN_RE = re.compile(r"^\s*(`{3,}|~{3,})\s*([A-Za-z0-9_+-]*)\s*$")
+_FENCE_OPEN_RE = re.compile(r"^\s*(`{3,}|~{3,})\s*([A-Za-z0-9_+-]*)(?:\s.*)?$")
 
 
 def _redact_ordinary_code_fences(lines: list[str]) -> list[str]:
@@ -353,7 +353,7 @@ def build_task_pack_markdown(task_envelope: dict[str, Any]) -> str:
             "",
             "## 三、既有讲义结构（增量更新必须保留所有原卡片 external_card_key 与未漂移章节）",
             f"- **原标题**：{existing.get('title') or topic}",
-            "- **原有章节锚点**：" + (", ".join(f"`#{s['id']}` ({s['title']})" for s in ex_sections if s.get("level") == 2) or "无"),
+            "- **原有章节锚点**：" + (", ".join(f"`#{s.get('section_id', '')}` ({s.get('title', '')})" for s in ex_sections if s.get("level") == 2 and s.get("section_id")) or "无"),
             "- **必须保留的卡片 key**：" + (", ".join(f"`{k}`" for k in ex_card_keys) or "无"),
         ])
     return "\n".join(lines) + "\n"
