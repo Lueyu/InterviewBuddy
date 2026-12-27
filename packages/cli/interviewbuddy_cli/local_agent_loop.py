@@ -206,7 +206,7 @@ async def run_local_react_loop(
             seen_call_counts[sig] = seen_call_counts.get(sig, 0) + 1
             if tc.name not in allowed_set:
                 call_plans.append((tc, "TOOL_NOT_ALLOWED_IN_MODE"))
-            elif seen_call_counts[sig] >= 3:
+            elif seen_call_counts[sig] >= 2:
                 call_plans.append((tc, "DUPLICATE_CALL_GUARD"))
             else:
                 call_plans.append((tc, None))

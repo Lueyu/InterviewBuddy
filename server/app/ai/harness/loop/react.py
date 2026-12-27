@@ -7,7 +7,7 @@ from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.ai.harness.context.masking import ObservationMasker
+from app.ai.harness.context.masking import EVIDENCE_TOOL_OUTPUT_BUDGET, ObservationMasker
 from app.ai.harness.loop import budget_guard as _bg
 from app.ai.harness.loop import react_batch as _rb
 from app.ai.harness.loop import react_helpers as _rh
@@ -167,7 +167,7 @@ async def run_bounded_react_loop(
         if any(not tc.name.startswith("render_") and tc.name != "describe_capabilities"
                for tc in current_result.tool_calls):
             recent_reads.clear()
-        read_chars_left = PER_TOOL_OUTPUT_BUDGET.max_chars
+        read_chars_left = EVIDENCE_TOOL_OUTPUT_BUDGET.max_chars if any(tc.name in ("run_workflow", "get_resource") for tc in current_result.tool_calls) else PER_TOOL_OUTPUT_BUDGET.max_chars
         if _rb.can_parallelize_round(current_result.tool_calls, registry, wall_deadline=wall_deadline):
             p_res = await _rb.execute_parallel_readonly_round(
                 tool_calls=current_result.tool_calls, effective_tool_executor=effective_tool_executor,

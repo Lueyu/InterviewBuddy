@@ -215,7 +215,7 @@ async def test_import_url_online_wss_and_same_turn_react_auto_binds_project(
     def _rpc_handler(method: str, params: dict[str, Any]) -> dict[str, Any]:
         rpc_calls.append((method, params))
         if method == "repo_resolve_or_fetch_v2":
-            assert params["transfer_scope"] == ("source" if deployment_profile == "self_hosted" else "evidence_card")
+            assert params["transfer_scope"] == "source"
             return {
                 "transfer_scope": params["transfer_scope"],
                 "project_card": card,
@@ -316,11 +316,8 @@ async def test_import_url_online_wss_and_same_turn_react_auto_binds_project(
             budget=BoundedReActBudget(),
         )
         assert outcome.stop_reason == "completed"
-        assert [m for m, _p in rpc_calls] == (["repo_resolve_or_fetch_v2", "list_tree", "read_slices"] if deployment_profile == "self_hosted" else ["repo_resolve_or_fetch_v2"])
-        if deployment_profile == "cloud":
-            assert outcome.steps[-1].error_code == "unknown_or_forbidden_tool"
-        else:
-            assert all(step.status != "error" for step in outcome.steps)
+        assert [m for m, _p in rpc_calls] == ["repo_resolve_or_fetch_v2", "list_tree", "read_slices"]
+        assert all(step.status != "error" for step in outcome.steps)
         assert outcome.steps[0].imported_project_id is not None
 
         imported_pid = outcome.steps[0].imported_project_id
@@ -816,9 +813,9 @@ async def test_p0_3_import_url_attaches_card_without_duplicate_project_and_savep
 
     def _rpc_handler(method: str, _params: dict[str, Any]) -> dict[str, Any]:
         assert method == "repo_resolve_or_fetch_v2"
-        assert _params["transfer_scope"] == "evidence_card"
+        assert _params["transfer_scope"] == "source"
         return {
-            "transfer_scope": "evidence_card",
+            "transfer_scope": "source",
             "repo_alias": "squabble-a1b2c3d4",
             "name": "squabble",
             "branch": "main",

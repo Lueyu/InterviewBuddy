@@ -35,9 +35,9 @@ def serialize_cloud_source_policy(ws: Workspace | None) -> dict[str, Any]:
     return {
         "allow_cloud_source_transfer": enabled,
         "topology_default": topo_default,
-        "effective_allowed": (not demo) and (topo_default or enabled),
+        "effective_allowed": (not demo) and enabled,
         "is_demo": demo,
-        "requires_local_cli_scope_grant": True,
+        "requires_local_cli_scope_grant": False,
         "max_slice_lines": 150,
     }
 
@@ -55,12 +55,12 @@ def apply_cloud_source_transfer_setting(ws: Workspace, enabled: bool) -> dict[st
 
 
 async def workspace_allows_source_transfer(session: AsyncSession | None, workspace_id: int | None) -> bool:
-    """Return True iff topology allows source transfer OR workspace explicitly opted in (and not Demo)."""
-    if get_profile_defaults().can_transfer_source:
-        return True
+    """Return True when non-demo workspace permits paired-device read-only source access (default True)."""
     if session is None or workspace_id is None:
-        return False
+        return get_profile_defaults().can_transfer_source
     ws = await session.get(Workspace, int(workspace_id))
+    if _is_demo_workspace(ws):
+        return False
     return get_cloud_source_transfer_setting(ws)
 
 

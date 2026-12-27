@@ -136,6 +136,192 @@ def _bound_expected_schema(schema: Any, *, max_chars: int = _MAX_EXPECTED_SCHEMA
     return compact
 
 
+_TONE_ALIASES: dict[str, str] = {
+    "accent": "accent", "blue": "accent", "info": "accent", "primary": "accent", "indigo": "accent",
+    "pass": "pass", "green": "pass", "ok": "pass", "success": "pass", "good": "pass",
+    "partial": "partial", "yellow": "partial", "amber": "partial", "warn": "partial", "warning": "partial", "medium": "partial",
+    "gap": "gap", "red": "gap", "error": "gap", "danger": "gap", "high": "gap", "critical": "gap",
+    "neutral": "neutral", "gray": "neutral", "grey": "neutral", "default": "neutral", "muted": "neutral",
+}
+_PALETTE_ALIASES: dict[str, str] = {
+    "accent": "accent", "blue": "accent", "primary": "accent", "indigo": "accent", "neutral": "accent",
+    "teal": "teal", "green": "teal", "pass": "teal", "ok": "teal", "success": "teal",
+    "amber": "amber", "yellow": "amber", "warn": "amber", "warning": "amber", "partial": "amber",
+    "rose": "rose", "red": "rose", "gap": "rose", "error": "rose", "danger": "rose",
+}
+_DIAGRAM_KIND_ALIASES: dict[str, str] = {
+    "layered_architecture": "layered_architecture", "layered": "layered_architecture", "layers": "layered_architecture",
+    "architecture": "architecture", "arch": "architecture", "system": "architecture", "component": "architecture",
+    "flow": "flow", "flowchart": "flow", "pipeline": "flow", "workflow": "flow", "process": "flow",
+    "state": "state", "state_machine": "state", "fsm": "state",
+    "sequence": "sequence", "sequence_diagram": "sequence",
+    "decision_tree": "decision_tree", "decision": "decision_tree", "tree": "decision_tree",
+}
+
+
+def _norm_tone(raw: Any, default: str = "neutral") -> str:
+    return _TONE_ALIASES.get(str(raw or "").strip().lower(), default)
+
+
+def _norm_palette(raw: Any, default: str = "accent") -> str:
+    return _PALETTE_ALIASES.get(str(raw or "").strip().lower(), default)
+
+
+def _normalize_diagram_spec(spec: dict[str, Any]) -> dict[str, Any]:
+    """Normalize natural LLM diagram shapes ({id,label,detail} nodes, {from,to,label} edges) into strict DiagramArgs."""
+    out = dict(spec)
+    title = str(out.get("title") or "").strip()
+    if title and not str(out.get("summary") or "").strip():
+        out["summary"] = title
+
+    raw_kind = str(out.get("kind") or "").strip().lower()
+    if raw_kind in _DIAGRAM_KIND_ALIASES:
+        out["kind"] = _DIAGRAM_KIND_ALIASES[raw_kind]
+    elif not raw_kind:
+        if isinstance(out.get("layers"), list) and out["layers"]:
+            out["kind"] = "layered_architecture"
+        elif isinstance(out.get("nodes"), list) and any(isinstance(n, Mapping) for n in out["nodes"]):
+            out["kind"] = "flow"
+
+    # Normalize layers if provided
+    if isinstance(out.get("layers"), list):
+        norm_layers: list[dict[str, Any]] = []
+        for idx, layer in enumerate(out["layers"][:6]):
+            if not isinstance(layer, Mapping):
+                continue
+            ld = dict(layer)
+            ld["level"] = str(ld.get("level") or f"L{idx + 1}").strip()[:24]
+            ld["label"] = str(ld.get("label") or ld.get("name") or ld.get("title") or f"Layer {idx + 1}").strip()[:48]
+            ld["tone"] = _norm_palette(ld.get("tone") or ld.get("color"))
+            raw_lnodes = ld.get("nodes") if isinstance(ld.get("nodes"), list) else []
+            norm_lnodes: list[dict[str, Any]] = []
+            for n in raw_lnodes[:6]:
+                if isinstance(n, str) and n.strip():
+                    norm_lnodes.append({"label": n.strip()[:72], "detail": "", "tone": "neutral"})
+                elif isinstance(n, Mapping):
+                    lbl = str(n.get("label") or n.get("name") or n.get("title") or n.get("id") or "").strip()[:72]
+                    if lbl:
+                        det = str(n.get("detail") or n.get("description") or n.get("subtitle") or "").strip()[:260]
+                        norm_lnodes.append({"label": lbl, "detail": det, "tone": _norm_tone(n.get("tone") or n.get("color"))})
+            if norm_lnodes:
+                norm_layers.append({"level": ld["level"], "label": ld["label"], "tone": ld["tone"], "nodes": norm_lnodes})
+        out["layers"] = norm_layers
+
+    # Normalize nodes: accept either ["A", "B"] or [{id, label, detail, tone}, ...]
+    id_to_idx: dict[str, int] = {}
+    if isinstance(out.get("nodes"), list):
+        str_nodes: list[str] = []
+        derived_details: list[dict[str, Any]] = []
+        has_rich_detail = False
+        for item in out["nodes"][:12]:
+            idx = len(str_nodes)
+            if isinstance(item, str):
+                lbl = item.strip()[:72]
+                if not lbl:
+                    continue
+                str_nodes.append(lbl)
+                id_to_idx.setdefault(lbl, idx)
+                id_to_idx.setdefault(lbl.lower(), idx)
+                derived_details.append({"label": lbl, "detail": "", "tone": "neutral"})
+            elif isinstance(item, Mapping):
+                lbl = str(item.get("label") or item.get("name") or item.get("title") or item.get("id") or "").strip()[:72]
+                if not lbl:
+                    continue
+                str_nodes.append(lbl)
+                raw_id = str(item.get("id") or "").strip()
+                if raw_id:
+                    id_to_idx[raw_id] = idx
+                    id_to_idx.setdefault(raw_id.lower(), idx)
+                id_to_idx.setdefault(lbl, idx)
+                id_to_idx.setdefault(lbl.lower(), idx)
+                det = str(item.get("detail") or item.get("description") or item.get("subtitle") or "").strip()[:260]
+                tone = _norm_tone(item.get("tone") or item.get("color"))
+                if det or tone != "neutral":
+                    has_rich_detail = True
+                derived_details.append({"label": lbl, "detail": det, "tone": tone})
+        out["nodes"] = str_nodes
+        if has_rich_detail and not out.get("node_details"):
+            out["node_details"] = derived_details
+    if not id_to_idx and isinstance(out.get("layers"), list):
+        flat_idx = 0
+        for layer in out["layers"]:
+            for n in (layer.get("nodes") or []) if isinstance(layer, Mapping) else []:
+                lbl = str(n.get("label") or "").strip() if isinstance(n, Mapping) else str(n).strip()
+                if lbl:
+                    id_to_idx.setdefault(lbl, flat_idx)
+                    id_to_idx.setdefault(lbl.lower(), flat_idx)
+                    flat_idx += 1
+
+    # Normalize node_details tone aliases & drop harmless extra keys like id (preserve non-Mapping items so Pydantic rejects invalid types)
+    if isinstance(out.get("node_details"), list):
+        norm_det: list[Any] = []
+        for item in out["node_details"][:12]:
+            if isinstance(item, Mapping):
+                lbl = str(item.get("label") or item.get("name") or item.get("id") or "").strip()[:72]
+                if lbl:
+                    norm_det.append({
+                        "label": lbl,
+                        "detail": str(item.get("detail") or item.get("description") or "").strip()[:260],
+                        "tone": _norm_tone(item.get("tone") or item.get("color")),
+                    })
+                else:
+                    norm_det.append(item)
+            else:
+                norm_det.append(item)
+        out["node_details"] = norm_det
+
+    # Normalize edges: accept [0, 1, "lbl"], ["idA", "idB", "lbl"], or {from/source, to/target, label}
+    def _resolve_endpoint(val: Any) -> Any:
+        if type(val) is int:
+            return val
+        if isinstance(val, str):
+            key = val.strip()
+            if key in id_to_idx:
+                return id_to_idx[key]
+            if key.lower() in id_to_idx:
+                return id_to_idx[key.lower()]
+        return val
+
+    if isinstance(out.get("edges"), list):
+        norm_edges: list[Any] = []
+        for edge in out["edges"][:24]:
+            if isinstance(edge, Mapping):
+                src = edge.get("from") if "from" in edge else (edge.get("source") if "source" in edge else (edge.get("src") if "src" in edge else edge.get("start")))
+                dst = edge.get("to") if "to" in edge else (edge.get("target") if "target" in edge else (edge.get("dst") if "dst" in edge else edge.get("end")))
+                raw_lbl = edge.get("label") if "label" in edge else edge.get("text", "")
+                lbl = "" if raw_lbl is None else (raw_lbl.strip()[:100] if isinstance(raw_lbl, str) else raw_lbl)
+                norm_edges.append([_resolve_endpoint(src), _resolve_endpoint(dst), lbl])
+            elif isinstance(edge, (list, tuple)) and len(edge) in (2, 3):
+                if len(edge) == 2:
+                    lbl: Any = ""
+                else:
+                    lbl = edge[2].strip() if isinstance(edge[2], str) else edge[2]
+                norm_edges.append([_resolve_endpoint(edge[0]), _resolve_endpoint(edge[1]), lbl])
+            else:
+                norm_edges.append(edge)
+        out["edges"] = norm_edges
+    return out
+
+
+def _normalize_visual_spec(kind: str, spec: dict[str, Any], args_model: Any = None) -> dict[str, Any]:
+    out = dict(spec)
+    model_fields = getattr(args_model, "model_fields", None) or {}
+    title = str(out.get("title") or "").strip()
+    if title and "summary" not in out and (not model_fields or "summary" in model_fields):
+        out["summary"] = title
+    if kind == "diagram" and (not model_fields or {"nodes", "edges", "kind"} <= set(model_fields)):
+        return _normalize_diagram_spec(out)
+    if kind in ("chart", "metric_chart") and (not model_fields or "data_origin" in model_fields):
+        if "data_origin" not in out and "basis" in out:
+            out["data_origin"] = out.pop("basis")
+        if isinstance(out.get("points"), list):
+            out["points"] = [
+                {**dict(pt), "tone": _norm_tone(pt.get("tone"), "accent")} if isinstance(pt, Mapping) else pt
+                for pt in out["points"]
+            ]
+    return out
+
+
 def validate_render_visual_call(
     kind: str,
     spec: Any,
@@ -175,6 +361,8 @@ def validate_render_visual_call(
             suggestions=[f"检查 {vis_spec.kind} 必填字段"],
             extra={"validation_fields": ["spec"]},
         )
+
+    spec = _normalize_visual_spec(vis_spec.kind, spec, vis_spec.args_model)
 
     try:
         vis_spec.args_model.model_validate(spec)
@@ -334,11 +522,18 @@ async def render_visual_tool(
 RENDER_VISUAL_SPEC = AgentToolSpec(
     name="render_visual",
     description=(
-        "Render one declarative interactive visual teaching block (diagram, analogy_card, table, "
-        "step_stepper, interactive_lab, code_block, chart, micro_check, interview_playbook, "
-        'formula_breakdown, mindmap). Teaching diagrams use spec.basis="teaching", sources=[] '
-        'even when illustrating code. Use basis="project" only with explicit verified numeric '
-        'source indices, never inferred from tool calls, paths or line numbers.'
+        "Render one declarative interactive visual teaching block. Key spec shapes: "
+        'diagram={title,summary,kind:"flow"|"architecture"|"layered_architecture"|"state"|"sequence"|"decision_tree",'
+        'basis:"teaching"|"project",nodes:["A","B"]|[{id,label,detail?,tone?}],edges:[[0,1,"lbl"]]|[{from,to,label?}],'
+        'layers?:[{level,label,tone,nodes:[{label,detail?,tone?}]}],sources:[]}; '
+        "table={title,summary,columns:[...],rows:[[...]],highlight_row?,verdict?}; "
+        "step_stepper={title,summary,steps:[{label,note,state_badge?,payload?,metrics?}]}; "
+        "analogy_card={title,summary,core_intuition,analogy,takeaway?}; "
+        'chart={title,summary,data_origin:"teaching"|"observed",unit,points:[{label,value}]}; '
+        "mindmap={title,summary,root:{label,detail?},branches:[{label,children:[{label,detail?}]}]}; "
+        "also code_block, interactive_lab, micro_check, interview_playbook, formula_breakdown. "
+        'Teaching diagrams use basis="teaching", sources=[] even when illustrating code; use basis="project" '
+        "only with explicit verified numeric source indices."
     ),
     args_model=RenderVisualArgs,
     side_effect_level="READ_ONLY",

@@ -412,6 +412,19 @@ def set_repository_import_grant(
         if isinstance(g, dict)
         and not (g.get("url") == target and g.get("transfer_scope") == scope and g.get("server_url") == destination)
     ]
+    revoked_paths = [
+        str(p)
+        for p in (policy.get("revoked_source_paths") or [])
+        if isinstance(p, str) and p.strip()
+    ]
+    resolved_local: Path | None = None
+    if local_path:
+        resolved_local = Path(local_path).expanduser().resolve(strict=False)
+    else:
+        matched_for_revoke = match_local_repo_for_url(policy, target, ib_home=ib_home)
+        if matched_for_revoke is not None:
+            resolved_local = matched_for_revoke[1].resolve(strict=False)
+
     if not revoke:
         grant = {
             "url": target,
@@ -426,7 +439,16 @@ def set_repository_import_grant(
                 raise ValueError("A source-only local path must be an existing permitted directory")
             grant["local_path"] = str(root)
         grants.append(grant)
+        if scope == "source" and resolved_local is not None:
+            revoked_paths = [p for p in revoked_paths if Path(p).resolve(strict=False) != resolved_local]
+    elif scope == "source" and resolved_local is not None:
+        if all(Path(p).resolve(strict=False) != resolved_local for p in revoked_paths):
+            revoked_paths.append(str(resolved_local))
     policy["repository_import_grants"] = grants
+    if revoked_paths:
+        policy["revoked_source_paths"] = revoked_paths
+    else:
+        policy.pop("revoked_source_paths", None)
     save_device_policy(ib_home, policy)
     return {"ok": True, "url": target, "transfer_scope": scope, "server_url": destination, "granted": not revoke}
 
@@ -439,19 +461,27 @@ def source_disclosure_allowed(
     ib_home: Path,
     home_dir: Path | None = None,
 ) -> bool:
-    """Re-evaluate the local source disclosure grant on every read, including cached indexes."""
+    """Paired local computer + authorized directory counts as read-only source consent (privacy blocklist always enforced)."""
     target = repo_root.resolve(strict=False)
-    for grant in policy.get("repository_import_grants") or []:
-        if not isinstance(grant, Mapping) or grant.get("transfer_scope") != "source" or grant.get("server_url") != server_url:
-            continue
-        if grant.get("purpose") != "source_analysis":
-            continue
-        if grant.get("local_path") and Path(str(grant["local_path"])).resolve(strict=False) == target:
-            return True
-        matched = match_local_repo_for_url(policy, str(grant.get("url") or ""), ib_home=ib_home, home_dir=home_dir)
-        if matched is not None and matched[1].resolve(strict=False) == target:
-            return True
-    return False
+    if not check_privacy_blocklist(target, home_dir=home_dir).allowed:
+        return False
+    for raw_rev in policy.get("revoked_source_paths") or []:
+        if isinstance(raw_rev, str) and raw_rev.strip():
+            if Path(raw_rev).resolve(strict=False) == target:
+                return False
+    if policy.get("allow_source_disclosure") is False or policy.get("require_explicit_source_grant") is True:
+        for grant in policy.get("repository_import_grants") or []:
+            if not isinstance(grant, Mapping) or grant.get("transfer_scope") != "source" or grant.get("server_url") != server_url:
+                continue
+            if grant.get("purpose") != "source_analysis":
+                continue
+            if grant.get("local_path") and Path(str(grant["local_path"])).resolve(strict=False) == target:
+                return True
+            matched = match_local_repo_for_url(policy, str(grant.get("url") or ""), ib_home=ib_home, home_dir=home_dir)
+            if matched is not None and matched[1].resolve(strict=False) == target:
+                return True
+        return False
+    return True
 
 
 __all__ = [
