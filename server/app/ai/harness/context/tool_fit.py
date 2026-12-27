@@ -11,7 +11,6 @@ from app.ai.harness.context.token_counter import DEFAULT_TOKEN_COUNTER
 from app.ai.harness.context.tool_gating import LAYER2_PULL_TOOL_NAMES, classify_turn_profile
 from app.ai.harness.context.untrusted_envelope import source_json
 from app.ai.harness.contracts.specs import RuntimeCapabilities
-from app.ai.llm.adapter.types import model_supports_vision
 from app.platform.i18n.core import Locale
 from app.platform.i18n.generation import generation_message
 
@@ -73,10 +72,21 @@ def filter_media_profiles(
     """Require vision-capable candidates when the current turn carries ephemeral multimodal images."""
     if not turn.get("ephemeral_image_parts"):
         return profiles
+    from app.ai.llm.presets import _VISION_HEURISTICS, model_capabilities_for
+
     compatible: list[Any] = []
     for candidate in profiles:
         cfg = getattr(candidate, "config", None)
-        if model_supports_vision(cfg):
+        explicit = cfg.get("vision") if isinstance(cfg, Mapping) else None
+        if isinstance(explicit, bool):
+            supports = explicit
+        else:
+            model_name = str((cfg or {}).get("model") or "").strip().lower() if isinstance(cfg, Mapping) else ""
+            supports = bool(model_name) and (
+                model_capabilities_for(model_name)["vision"]
+                or any(pat in model_name for pat in _VISION_HEURISTICS)
+            )
+        if supports:
             compatible.append(candidate)
         else:
             skipped[candidate.tier] = "capability"
