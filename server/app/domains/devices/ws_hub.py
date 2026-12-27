@@ -25,7 +25,7 @@ from app.domains.devices.ws_protocol import (
     ApprovalDecision, ApprovalStatus, ApprovalTier, EdgeWsConnection, PendingAskApproval, PendingRpc,
     PolicyMode, RpcMethod, clean_str_list, daemon_upgrade_required_error,
     default_rpc_timeout_ms, ensure_no_plugin_code_keys, local_action_required_error, offline_error,
-    sanitize_tier_c_plugins, snapshot_meta, utcnow,
+    sanitize_local_author_runners, sanitize_tier_c_plugins, snapshot_meta, utcnow,
 )
 
 class EdgeWsHub:
@@ -109,6 +109,7 @@ class EdgeWsHub:
             "managed_repos": managed,
             "rpc_methods": methods,
             "local_plugins": plugins,
+            "local_author_runners": [r for c in conns for r in c.local_author_runners],
         }
 
     async def notify_drain_tasks(self, workspace_id: int, device_id: int | None = None) -> int:
@@ -269,6 +270,7 @@ class EdgeWsHub:
         self._plugin_manifests[device_id] = manifest_map
         if isinstance(payload.get("local_models"), list):
             conn.local_models = sanitize_edge_local_models(payload.get("local_models"), device_id=device_id, device_name=conn.device_name)
+        conn.local_author_runners = sanitize_local_author_runners(payload.get("local_author_runners"))
         self._last_device_meta[device_id] = snapshot_meta(conn)
         ack_frame = _build_hello_ack_frame(device_id=device_id, policy_mode=conn.policy_mode, plugins_count=len(manifest_map), plugin_policies=overrides_out)
         ack_frame["connection_epoch"] = conn.connection_epoch

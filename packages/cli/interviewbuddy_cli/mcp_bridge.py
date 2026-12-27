@@ -106,6 +106,45 @@ _MCP_TOOLS: list[dict[str, Any]] = [
         "description": "Fetch synced Digital Twin ProjectCard summaries from the paired InterviewBuddy server.",
         "inputSchema": {"type": "object", "properties": {}},
     },
+    {
+        "name": "ib_curriculum_list_tasks",
+        "description": "List queued or active A2A curriculum authoring tasks from the paired InterviewBuddy workspace.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "status": {"type": "string", "description": "Optional status filter (QUEUED, CLAIMED, RUNNING, COMPLETED)."},
+                "limit": {"type": "integer", "default": 20},
+            },
+        },
+    },
+    {
+        "name": "ib_curriculum_claim_task",
+        "description": "Atomically claim a queued A2A curriculum authoring task and receive its full 4-layer personalization packet and existing lesson snapshot.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "task_id": {"type": "integer"},
+                "agent_name": {"type": "string", "default": "local_mcp_agent"},
+                "lease_seconds": {"type": "integer", "default": 600},
+            },
+            "required": ["task_id"],
+        },
+    },
+    {
+        "name": "ib_curriculum_verify_and_submit",
+        "description": "Validate a curriculum lesson JSON verbatim against the local repository on disk, privacy-sanitize it, and submit it to complete an A2A curriculum task.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "task_id": {"type": "integer"},
+                "lesson": {"type": "object", "description": "CurriculumLessonIn JSON object."},
+                "repo": {"type": "string", "description": "Optional local repo alias for disk verbatim validation."},
+                "stale_memory_proposals": {"type": "array", "items": {"type": "object"}},
+                "submitted_by": {"type": "string", "default": "local_mcp_agent"},
+            },
+            "required": ["task_id", "lesson"],
+        },
+    },
 ]
 
 
@@ -199,6 +238,11 @@ def _dispatch_mcp_tool(tool_name: str, args: dict[str, Any], *, ib_home: Path) -
         except Exception:
             pass
         return {"ok": True, "source": "offline_fallback", "items": []}
+
+    if tool_name in {"ib_curriculum_list_tasks", "ib_curriculum_claim_task", "ib_curriculum_verify_and_submit"}:
+        from interviewbuddy_cli.curriculum import dispatch_mcp_curriculum_tool
+
+        return dispatch_mcp_curriculum_tool(tool_name, args, ib_home=ib_home)
 
     return {"ok": False, "error_code": "UNKNOWN_TOOL", "message": f"Unknown MCP tool: {tool_name}"}
 

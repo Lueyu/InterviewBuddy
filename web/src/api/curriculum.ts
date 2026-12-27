@@ -1,4 +1,5 @@
 import { api } from "./client";
+import { localFetch } from "./localTransport";
 
 export interface StudyCodeRef {
   repo?: string;
@@ -283,6 +284,242 @@ export interface CloudSourcePolicyState {
   max_slice_lines: number;
 }
 
+export type CurriculumAuthorMode = "create" | "update" | "concept_cloud";
+export type CurriculumAuthorRunnerType =
+  | "builtin"
+  | "cli_adapter"
+  | "mcp_pull"
+  | "task_pack"
+  | "cloud_concept";
+
+export interface CurriculumAuthorRunnerInfo {
+  runner_id: string;
+  runner_type: CurriculumAuthorRunnerType;
+  name: string;
+  available: boolean;
+  requires_edge_wss: boolean;
+  supports_modes: CurriculumAuthorMode[];
+  reason?: string;
+  enabled?: boolean;
+  detected?: boolean;
+}
+
+export interface CurriculumAuthorRunnersResponse {
+  online_wss: boolean;
+  managed_repos: string[];
+  authorized_roots: string[];
+  runners: CurriculumAuthorRunnerInfo[];
+}
+
+interface CurriculumAuthorTaskLogEntry {
+  ts?: string;
+  stage?: string;
+  message?: string;
+}
+
+interface CurriculumAuthorValidationReport {
+  ok?: boolean;
+  errors?: string[];
+  warnings?: string[];
+  stats?: Record<string, unknown>;
+}
+
+export interface CurriculumAuthorTaskSummary {
+  task_id: number;
+  workspace_id: number;
+  note_id: number | null;
+  session_id?: number | null;
+  project_id?: number | null;
+  mode: CurriculumAuthorMode;
+  status: "QUEUED" | "CLAIMED" | "RUNNING" | "VALIDATING" | "COMPLETED" | "FAILED" | "CANCELLED" | string;
+  runner_type: CurriculumAuthorRunnerType;
+  runner_id: string;
+  external_key: string;
+  topic: string;
+  domain_id: string | null;
+  topic_id: string | null;
+  order_no: number | null;
+  source_repo: string | null;
+  focus_paths: string[];
+  user_instructions: string;
+  stage: string;
+  message?: string;
+  progress_pct: number;
+  logs: Array<string | CurriculumAuthorTaskLogEntry>;
+  claimed_by: string | null;
+  lease_until?: string | null;
+  validation: CurriculumAuthorValidationReport | null;
+  stale_memory_proposals: Array<Record<string, unknown>>;
+  result: {
+    submitted_by?: string;
+    import_result?: {
+      note_id?: number;
+      version_id?: number;
+      status?: string;
+      cards_created?: number;
+      cards_updated?: number;
+      section_count?: number;
+    };
+    telemetry?: Record<string, unknown>;
+    proposal_invocation_ids?: number[];
+    source_redacted?: boolean;
+  } | null;
+  error_code: string | null;
+  error_message: string | null;
+  created_at: string | null;
+  started_at: string | null;
+  updated_at: string | null;
+  finished_at: string | null;
+  personalization_packet?: Record<string, unknown> | null;
+}
+
+export interface CurriculumAuthorTaskCreateInput {
+  mode: CurriculumAuthorMode;
+  topic?: string;
+  external_key?: string | null;
+  note_id?: number | null;
+  session_id?: number | null;
+  project_id?: number | null;
+  domain_id?: string | null;
+  topic_id?: string | null;
+  order_no?: number | null;
+  source_repo?: string | null;
+  focus_paths?: string[];
+  user_instructions?: string;
+  runner_type: CurriculumAuthorRunnerType;
+  runner_id: string;
+}
+
+export interface CurriculumAuthorTaskCreateResponse {
+  ok: boolean;
+  task: CurriculumAuthorTaskSummary;
+  task_pack_markdown?: string;
+  error_code?: string;
+  message?: string;
+}
+
+export interface CurriculumAuthorTaskSubmitInput {
+  lesson: Record<string, unknown>;
+  stale_memory_proposals?: Array<Record<string, unknown>>;
+  telemetry?: Record<string, unknown>;
+  submitted_by?: string;
+}
+
+export interface CurriculumAuthorTaskSubmitResponse {
+  ok: boolean;
+  task: CurriculumAuthorTaskSummary;
+  validation: CurriculumAuthorValidationReport;
+  import_result?: Record<string, unknown>;
+  stale_memory_proposals?: Array<Record<string, unknown>>;
+}
+
+export interface CurriculumAuthorTaskPackResponse {
+  task_id: number;
+  task_pack_markdown: string;
+}
+
+export interface AuthorTaskEventHandlers {
+  onUpdate: (task: CurriculumAuthorTaskSummary) => void;
+  onError?: (err: Error) => void;
+}
+
+const TERMINAL_AUTHOR_STATUSES = new Set(["COMPLETED", "FAILED", "CANCELLED"]);
+
+export function isTerminalAuthorStatus(status: string | undefined): boolean {
+  return TERMINAL_AUTHOR_STATUSES.has((status || "").toUpperCase());
+}
+
+export function subscribeAuthorTaskEvents(
+  taskId: number,
+  handlers: AuthorTaskEventHandlers,
+): () => void {
+  const controller = new AbortController();
+  let stopped = false;
+  let pollTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const schedulePoll = () => {
+    if (stopped || pollTimer) return;
+    pollTimer = setTimeout(async () => {
+      pollTimer = null;
+      if (stopped) return;
+      try {
+        const latest = await curriculumApi.getAuthorTask(taskId);
+        if (stopped) return;
+        handlers.onUpdate(latest);
+        if (!isTerminalAuthorStatus(latest.status)) {
+          schedulePoll();
+        }
+      } catch (err) {
+        if (!stopped && handlers.onError) {
+          handlers.onError(err instanceof Error ? err : new Error(String(err)));
+        }
+      }
+    }, 2200);
+  };
+
+  void (async () => {
+    try {
+      const res = await localFetch(`/study/curriculum/author-tasks/${taskId}/events`, {
+        method: "GET",
+        headers: { Accept: "text/event-stream" },
+        signal: controller.signal,
+      });
+      if (!res.ok || !res.body) {
+        schedulePoll();
+        return;
+      }
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder("utf-8");
+      let buffer = "";
+      while (!stopped) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        let sepIdx = buffer.indexOf("\n\n");
+        while (sepIdx >= 0) {
+          const rawBlock = buffer.slice(0, sepIdx);
+          buffer = buffer.slice(sepIdx + 2);
+          const dataLines: string[] = [];
+          for (const line of rawBlock.split(/\r?\n/)) {
+            if (line.startsWith("data:")) {
+              dataLines.push(line.slice(5).trim());
+            }
+          }
+          if (dataLines.length > 0) {
+            try {
+              const parsed = JSON.parse(dataLines.join("\n")) as CurriculumAuthorTaskSummary;
+              if (parsed && typeof parsed === "object" && typeof parsed.task_id === "number") {
+                handlers.onUpdate(parsed);
+                if (isTerminalAuthorStatus(parsed.status)) {
+                  stopped = true;
+                  controller.abort();
+                  return;
+                }
+              }
+            } catch {
+              /* ignore keepalive or malformed ping frame */
+            }
+          }
+          sepIdx = buffer.indexOf("\n\n");
+        }
+      }
+      if (!stopped) schedulePoll();
+    } catch (err) {
+      if (stopped || (err instanceof DOMException && err.name === "AbortError")) return;
+      schedulePoll();
+    }
+  })();
+
+  return () => {
+    stopped = true;
+    if (pollTimer) {
+      clearTimeout(pollTimer);
+      pollTimer = null;
+    }
+    controller.abort();
+  };
+}
+
 export const curriculumApi = {
   listLessons(): Promise<CurriculumListResponse> {
     return api.get<CurriculumListResponse>("/study/curriculum");
@@ -390,6 +627,45 @@ export const curriculumApi = {
     return api.patch<CloudSourcePolicyState>("/devices/source-policy", {
       allow_cloud_source_transfer: allow,
     });
+  },
+
+  listAuthorRunners(): Promise<CurriculumAuthorRunnersResponse> {
+    return api.get<CurriculumAuthorRunnersResponse>("/study/curriculum/author-runners");
+  },
+
+  listAuthorTasks(opts?: { status?: string; limit?: number }): Promise<{ items: CurriculumAuthorTaskSummary[] }> {
+    const params = new URLSearchParams();
+    if (opts?.status) params.set("status", opts.status);
+    if (opts?.limit) params.set("limit", String(opts.limit));
+    const query = params.toString() ? `?${params.toString()}` : "";
+    return api.get<{ items: CurriculumAuthorTaskSummary[] }>(`/study/curriculum/author-tasks${query}`);
+  },
+
+  createAuthorTask(payload: CurriculumAuthorTaskCreateInput): Promise<CurriculumAuthorTaskCreateResponse> {
+    return api.post<CurriculumAuthorTaskCreateResponse>("/study/curriculum/author-tasks", payload);
+  },
+
+  getAuthorTask(taskId: number, includeSnapshot = false): Promise<CurriculumAuthorTaskSummary> {
+    const query = includeSnapshot ? "?include_snapshot=true" : "";
+    return api.get<CurriculumAuthorTaskSummary>(`/study/curriculum/author-tasks/${taskId}${query}`);
+  },
+
+  getAuthorTaskPack(taskId: number): Promise<CurriculumAuthorTaskPackResponse> {
+    return api.get<CurriculumAuthorTaskPackResponse>(`/study/curriculum/author-tasks/${taskId}/pack`);
+  },
+
+  submitAuthorTaskArtifact(
+    taskId: number,
+    payload: CurriculumAuthorTaskSubmitInput,
+  ): Promise<CurriculumAuthorTaskSubmitResponse> {
+    return api.post<CurriculumAuthorTaskSubmitResponse>(`/study/curriculum/author-tasks/${taskId}/submit`, payload);
+  },
+
+  cancelAuthorTask(taskId: number): Promise<{ ok: boolean; task: CurriculumAuthorTaskSummary }> {
+    return api.post<{ ok: boolean; task: CurriculumAuthorTaskSummary }>(
+      `/study/curriculum/author-tasks/${taskId}/cancel`,
+      {},
+    );
   },
 };
 

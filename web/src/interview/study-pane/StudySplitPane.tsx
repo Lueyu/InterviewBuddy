@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
+import { RefreshCw } from "lucide-react";
 import { normalizeError } from "../../api/client";
 import {
   curriculumApi,
@@ -10,10 +11,12 @@ import {
   type StudyCardItem,
   type StudyMasteryState,
 } from "../../api/curriculum";
+import { useWorkspaceSession } from "../../components/WorkspaceLogin";
 import type { JdBattlegroundCardData } from "../chat/JdBattlegroundCard";
 import { ErrorNotice, type ErrorLike } from "../kit/ErrorNotice";
 import { Icon } from "../kit/Icon";
 import { UnifiedProse } from "../kit/UnifiedProse";
+import { CurriculumAuthorModal } from "../library/CurriculumAuthorModal";
 import { MasteryAntiPeekVeil } from "./MasteryAntiPeekVeil";
 import { StudyCurriculumReader, type StudyPaneAskRequest } from "./StudyCurriculumReader";
 import { StudySrsPanel, type SrsFilterScope } from "./StudySrsPanel";
@@ -90,12 +93,15 @@ export function StudySplitPane({
   onClearNoteDraft,
 }: StudySplitPaneProps) {
   const copy = (zh: string, en: string) => (english ? en : zh);
+  const { demoReadonly } = useWorkspaceSession();
   const [lessons, setLessons] = useState<CurriculumLessonSummary[]>([]);
   const [lessonsLoading, setLessonsLoading] = useState(true);
   const [note, setNote] = useState<CurriculumNoteDetail | null>(null);
   const [noteLoading, setNoteLoading] = useState(false);
   const [error, setError] = useState<ErrorLike>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [authorOpen, setAuthorOpen] = useState(false);
+  const [refreshNonce, setRefreshNonce] = useState(0);
   const drawerRef = useRef<HTMLDivElement>(null);
 
   // Personal notes state
@@ -173,7 +179,7 @@ export function StudySplitPane({
     return () => {
       cancelled = true;
     };
-  }, [effectiveNoteId, onLoadedNoteMeta]);
+  }, [effectiveNoteId, onLoadedNoteMeta, refreshNonce]);
 
   const loadSrsData = useCallback(async (targetNoteId: number) => {
     setCardsLoading(true);
@@ -451,6 +457,23 @@ export function StudySplitPane({
         </div>
 
         <div className="cp-study-head-tools">
+          {note && note.kind === "curriculum" ? (
+            <button
+              type="button"
+              className="cp-study-author-btn"
+              data-testid="study-author-update-btn"
+              disabled={demoReadonly || isReaderLockedByGate}
+              title={
+                demoReadonly
+                  ? copy("只读体验模式，登录后可更新", "Read-only demo mode")
+                  : copy("按最新源码与画像增量更新本讲", "Incrementally update this lesson")
+              }
+              onClick={() => setAuthorOpen(true)}
+            >
+              <RefreshCw size={12} aria-hidden="true" />
+              <span>{copy("更新本讲", "Update")}</span>
+            </button>
+          ) : null}
           <button
             type="button"
             className="cp-study-close-btn"
@@ -695,6 +718,27 @@ export function StudySplitPane({
           )}
         </div>
       ) : null}
+
+      <CurriculumAuthorModal
+        open={authorOpen}
+        initialMode="update"
+        initialLesson={note}
+        lessons={lessons}
+        onClose={() => setAuthorOpen(false)}
+        onCompleted={() => {
+          void loadLessons();
+          setRefreshNonce((n) => n + 1);
+          if (effectiveNoteId && tab === "srs") {
+            void loadSrsData(effectiveNoteId);
+          }
+          onProgressChangedRef.current?.();
+          window.dispatchEvent(new Event("interview-context-changed"));
+        }}
+        onOpenLesson={() => {
+          setRefreshNonce((n) => n + 1);
+          onTabChange("read");
+        }}
+      />
     </aside>
   );
 }

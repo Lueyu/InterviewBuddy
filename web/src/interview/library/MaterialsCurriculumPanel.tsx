@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { BookOpen, Search as SearchIcon } from "lucide-react";
+import { BookOpen, Lock, RefreshCw, Search as SearchIcon, Sparkles } from "lucide-react";
 import {
   cleanCurriculumLessonTitle,
   curriculumApi,
@@ -10,7 +10,9 @@ import {
   type CurriculumListResponse,
   type CurriculumProgressResponse,
 } from "../../api/curriculum";
+import { useWorkspaceSession } from "../../components/WorkspaceLogin";
 import { useLocale } from "../../i18n";
+import { CurriculumAuthorModal } from "./CurriculumAuthorModal";
 import { CurriculumImportModal } from "./CurriculumImportModal";
 
 type CurriculumStatusFilter = "all" | "in_progress" | "due" | "mastered";
@@ -34,6 +36,7 @@ function statusPillTone(status: string | undefined): "is-accent" | "is-pass" | "
 export function MaterialsCurriculumPanel() {
   const english = useLocale() === "en";
   const text = (zh: string, en: string) => (english ? en : zh);
+  const { demoReadonly } = useWorkspaceSession();
 
   const [listData, setListData] = useState<CurriculumListResponse | null>(null);
   const [progress, setProgress] = useState<CurriculumProgressResponse | null>(null);
@@ -41,6 +44,11 @@ export function MaterialsCurriculumPanel() {
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<CurriculumStatusFilter>("all");
   const [importOpen, setImportOpen] = useState(false);
+  const [authorState, setAuthorState] = useState<{
+    open: boolean;
+    mode: "create" | "update";
+    lesson: CurriculumLessonSummary | null;
+  }>({ open: false, mode: "create", lesson: null });
 
   const reload = useCallback(async () => {
     setStatus((prev) => (prev === "ready" ? "ready" : "loading"));
@@ -106,6 +114,18 @@ export function MaterialsCurriculumPanel() {
 
   return (
     <section className="cp-curr-panel" data-testid="materials-curriculum-panel">
+      {demoReadonly ? (
+        <div className="cp-curr-demo-banner" data-testid="curriculum-demo-banner" role="status">
+          <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
+            <Lock size={14} aria-hidden="true" />
+            {text(
+              "只读体验模式 · 登录后解锁 AI 精讲生成与本机代码增量更新",
+              "Read-only demo mode · Sign in to unlock AI lesson authoring & local source updates",
+            )}
+          </span>
+        </div>
+      ) : null}
+
       {/* Compact Summary & SRS Action Bar */}
       <div className="cp-curr-summary-bar" data-testid="curriculum-summary-bar">
         <div className="cp-curr-summary-left">
@@ -149,11 +169,22 @@ export function MaterialsCurriculumPanel() {
           ) : null}
           <button
             type="button"
-            className="cp-curr-import-btn"
+            className="cp-curr-import-btn is-secondary"
             data-testid="open-curriculum-import-btn"
+            disabled={demoReadonly}
             onClick={() => setImportOpen(true)}
           >
-            {text("+ 导入精讲 JSON", "+ Import JSON")}
+            {text("导入 JSON", "Import JSON")}
+          </button>
+          <button
+            type="button"
+            className="cp-curr-author-btn"
+            data-testid="open-curriculum-author-btn"
+            disabled={demoReadonly}
+            onClick={() => setAuthorState({ open: true, mode: "create", lesson: null })}
+          >
+            <Sparkles size={13} aria-hidden="true" />
+            {text("AI 生成精讲", "AI Generate")}
           </button>
         </div>
       </div>
@@ -218,13 +249,25 @@ export function MaterialsCurriculumPanel() {
               "Import structured curriculum JSON to track mastery, drill due SRS cards, or summon the split reader directly in chat via /study.",
             )}
           </p>
-          <button
-            type="button"
-            className="cp-curr-import-btn"
-            onClick={() => setImportOpen(true)}
-          >
-            {text("+ 导入第一份精讲 JSON", "+ Import Curriculum JSON")}
-          </button>
+          <div style={{ display: "inline-flex", gap: 8, flexWrap: "wrap", justifyContent: "center" }}>
+            <button
+              type="button"
+              className="cp-curr-author-btn"
+              disabled={demoReadonly}
+              onClick={() => setAuthorState({ open: true, mode: "create", lesson: null })}
+            >
+              <Sparkles size={13} aria-hidden="true" />
+              {text("AI 生成第一份精讲", "AI Generate First Lesson")}
+            </button>
+            <button
+              type="button"
+              className="cp-curr-import-btn is-secondary"
+              disabled={demoReadonly}
+              onClick={() => setImportOpen(true)}
+            >
+              {text("导入 JSON", "Import JSON")}
+            </button>
+          </div>
         </div>
       ) : filteredLessons.length === 0 ? (
         <div className="cp-curr-empty">
@@ -267,6 +310,22 @@ export function MaterialsCurriculumPanel() {
                   </div>
                 </div>
                 <div className="cp-curr-row-actions">
+                  <button
+                    type="button"
+                    className="cp-curr-row-update-btn"
+                    data-testid={`update-curriculum-lesson-${lesson.id}`}
+                    disabled={demoReadonly}
+                    aria-label={text(`增量更新：${cleanTitle}`, `Update lesson: ${cleanTitle}`)}
+                    title={
+                      demoReadonly
+                        ? text("只读体验模式，登录后可更新", "Read-only demo mode")
+                        : text("按最新源码与个人画像增量更新本讲", "Incrementally update this lesson")
+                    }
+                    onClick={() => setAuthorState({ open: true, mode: "update", lesson })}
+                  >
+                    <RefreshCw size={12} aria-hidden="true" />
+                    <span>{text("更新", "Update")}</span>
+                  </button>
                   <Link
                     to={lessonStudyHref(lesson, "read")}
                     className={`cp-curr-row-cta${isResume ? " is-primary" : ""}`}
@@ -287,6 +346,18 @@ export function MaterialsCurriculumPanel() {
         open={importOpen}
         onClose={() => setImportOpen(false)}
         onImported={() => {
+          void reload();
+          window.dispatchEvent(new Event("interview-context-changed"));
+        }}
+      />
+
+      <CurriculumAuthorModal
+        open={authorState.open}
+        initialMode={authorState.mode}
+        initialLesson={authorState.lesson}
+        lessons={lessons}
+        onClose={() => setAuthorState((prev) => ({ ...prev, open: false }))}
+        onCompleted={() => {
           void reload();
           window.dispatchEvent(new Event("interview-context-changed"));
         }}

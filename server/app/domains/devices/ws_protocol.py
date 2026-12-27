@@ -29,6 +29,8 @@ ApprovalStatus = Literal[
 ]
 RpcMethod = Literal[
     "call_local_plugin",
+    "curriculum_author_start",
+    "curriculum_author_status",
     "deep_scan_start",
     "deep_scan_status",
     "fast_search",
@@ -60,6 +62,8 @@ VALID_APPROVAL_DECISIONS: frozenset[str] = frozenset({"allow_once", "deny"})
 VALID_RPC_METHODS: frozenset[str] = frozenset(
     {
         "call_local_plugin",
+        "curriculum_author_start",
+        "curriculum_author_status",
         "deep_scan_start",
         "deep_scan_status",
         "fast_search",
@@ -285,6 +289,7 @@ class EdgeWsConnection:
     rpc_methods: list[str] = field(default_factory=list)
     managed_repos: list[str] = field(default_factory=list)
     local_models: list[dict[str, Any]] = field(default_factory=list)
+    local_author_runners: list[dict[str, Any]] = field(default_factory=list)
     cli_fingerprint: str = ""
     codekit_fingerprint: str = ""
     combined_fingerprint: str = ""
@@ -327,9 +332,33 @@ __all__ = [
     "default_rpc_timeout_ms",
     "ensure_no_plugin_code_keys",
     "offline_error",
+    "sanitize_local_author_runners",
     "sanitize_tier_c_plugins",
     "utcnow",
 ]
+
+
+def sanitize_local_author_runners(raw_runners: Any) -> list[dict[str, Any]]:
+    """Validate public metadata of locally whitelisted curriculum runners from daemon hello (zero shell strings)."""
+    if not isinstance(raw_runners, list):
+        return []
+    out: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for item in raw_runners[:16]:
+        if not isinstance(item, Mapping):
+            continue
+        rid = str(item.get("runner_id") or "").strip()[:64]
+        if not rid or rid in seen:
+            continue
+        seen.add(rid)
+        out.append({
+            "runner_id": rid,
+            "label": str(scrub_payload_secrets(str(item.get("label") or rid)[:120])),
+            "detected": bool(item.get("detected", True)),
+            "enabled": bool(item.get("enabled", False)),
+            "reason": str(scrub_payload_secrets(str(item.get("reason") or "")[:200])),
+        })
+    return out
 
 
 def snapshot_meta(conn: EdgeWsConnection) -> dict[str, Any]:

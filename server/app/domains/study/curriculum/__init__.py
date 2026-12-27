@@ -1,6 +1,23 @@
 """Curriculum study domain: section slicing, idempotent import, 5-stage SRS, and 3-question mastery gate."""
 from __future__ import annotations
 
+from app.domains.study.curriculum.author_events import (
+    publish_author_task_event,
+    serialize_author_task,
+    stream_author_task_events,
+)
+from app.domains.study.curriculum.author_service import (
+    cancel_author_task,
+    claim_author_task,
+    create_author_task,
+    get_author_task,
+    handle_edge_author_completed_frame,
+    handle_edge_author_progress_frame,
+    list_author_tasks,
+    list_available_runners,
+    record_author_progress,
+    submit_author_artifact,
+)
 from app.domains.study.curriculum.importer import (
     CurriculumCardIn,
     CurriculumImportBatchIn,

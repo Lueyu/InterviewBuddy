@@ -158,6 +158,17 @@ function matchesCategory(item: LongTermMemoryItem, category: CategoryKey): boole
   return true;
 }
 
+type PendingMemoryProposal = {
+  invocation_id: number;
+  tool_name: string;
+  status: string;
+  title?: string;
+  summary?: string;
+  preview_fields?: Array<{ label?: string; value?: string }>;
+  arguments?: Record<string, unknown>;
+  revision?: number;
+};
+
 type MemoryWrite = { item?: LongTermMemoryItem; action?: string };
 
 function requireActive(write: MemoryWrite) {
@@ -177,16 +188,43 @@ export default function LongTermMemorySection({
   initialTab = "memories",
 }: { initialTab?: MemoryHubTab } = {}) {
   const isMobile = useIsMobile();
-  const canInspectPrompt = canInspectPromptDiagnostics(useWorkspaceSession());
+  const wsSession = useWorkspaceSession();
+  const demoReadonly = Boolean(wsSession.demoReadonly);
+  const canInspectPrompt = canInspectPromptDiagnostics(wsSession);
   const caps = usePackCapabilities();
   const [searchParams, setSearchParams] = useSearchParams();
   const urlTab = searchParams.get("tab");
   const resolvedTab: MemoryHubTab = urlTab === "dreaming" ? "dreaming" : initialTab;
   const [activeTab, setActiveTab] = useState<MemoryHubTab>(resolvedTab);
+  const [pendingProposals, setPendingProposals] = useState<PendingMemoryProposal[]>([]);
+  const [proposalBusyId, setProposalBusyId] = useState<number | null>(null);
 
   useEffect(() => {
     setActiveTab(resolvedTab);
   }, [resolvedTab]);
+
+  useEffect(() => {
+    if (demoReadonly || activeTab !== "memories") return;
+    let cancelled = false;
+    api
+      .get<{ items?: PendingMemoryProposal[] }>("/tool-invocations?status=PENDING_APPROVAL&limit=20")
+      .then((res) => {
+        if (cancelled) return;
+        const rows = (res?.items ?? []).filter(
+          (inv) =>
+            inv &&
+            inv.tool_name === "propose_resource_change" &&
+            (inv.arguments?.kind === "memory" || String(inv.title || "").includes("记忆")),
+        );
+        setPendingProposals(rows);
+      })
+      .catch(() => {
+        /* non-blocking: ignore if workspace has no pending proposals endpoint access */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTab, demoReadonly]);
 
   function selectMemoryTab(next: MemoryHubTab) {
     setActiveTab(next);
@@ -314,6 +352,31 @@ export default function LongTermMemorySection({
     });
   }
 
+  function handleDecideProposal(proposal: PendingMemoryProposal, decision: "approve" | "reject") {
+    if (proposalBusyId != null) return;
+    setProposalBusyId(proposal.invocation_id);
+    setNotice("");
+    void action
+      .run(async () => {
+        if (decision === "approve") {
+          await api.post(`/tool-invocations/${proposal.invocation_id}/approve`, {
+            expected_revision: proposal.revision,
+            channel: "web",
+          });
+          setNotice("已确认并应用该条记忆更新。");
+        } else {
+          await api.post(`/tool-invocations/${proposal.invocation_id}/reject`, {
+            expected_revision: proposal.revision,
+            reason: "用户在记忆中心忽略该建议",
+          });
+          setNotice("已忽略该条记忆更新建议，原有记忆保持不变。");
+        }
+        setPendingProposals((prev) => prev.filter((p) => p.invocation_id !== proposal.invocation_id));
+        resource.reload();
+      })
+      .finally(() => setProposalBusyId(null));
+  }
+
   function handleDelete(item: LongTermMemoryItem) {
     setNotice("");
     void action.run(async () => {
@@ -408,6 +471,84 @@ export default function LongTermMemorySection({
         </div>
       ) : (
       <>
+      {pendingProposals.length > 0 && !demoReadonly && (
+        <section
+          className="cp-ltm-proposals"
+          data-testid="ltm-pending-proposals"
+          aria-label="待确认记忆更新建议"
+          style={{
+            marginBottom: 14,
+            padding: "12px 14px",
+            borderRadius: 12,
+            border: "1px solid var(--cp-status-partial-border, rgba(122,78,20,0.24))",
+            background: "var(--cp-status-partial-bg, #f6ecd8)",
+            display: "flex",
+            flexDirection: "column",
+            gap: 10,
+          }}
+        >
+          <strong style={{ fontSize: 13, color: "var(--cp-status-partial-fg, #7a4e14)" }}>
+            待确认记忆更新（{pendingProposals.length} 条 · 不会自动覆盖原记忆）
+          </strong>
+          {pendingProposals.map((prop) => {
+            const busy = proposalBusyId === prop.invocation_id;
+            const suggested =
+              typeof prop.arguments?.content === "string"
+                ? prop.arguments.content
+                : typeof prop.summary === "string"
+                  ? prop.summary
+                  : "";
+            return (
+              <div
+                key={prop.invocation_id}
+                data-testid={`ltm-proposal-${prop.invocation_id}`}
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 12,
+                  flexWrap: "wrap",
+                  padding: "10px 12px",
+                  borderRadius: 9,
+                  background: "var(--cp-bg-elevated, #fffefa)",
+                  border: "1px solid var(--cp-border-default, #ddd7c8)",
+                }}
+              >
+                <div style={{ flex: "1 1 260px", minWidth: 0 }}>
+                  <div style={{ fontSize: 13, fontWeight: 600, color: "var(--cp-text-primary)" }}>
+                    {prop.title || "建议更新过时记忆"}
+                  </div>
+                  {suggested ? (
+                    <div style={{ fontSize: 12, color: "var(--cp-text-secondary)", marginTop: 3, lineHeight: 1.5 }}>
+                      {suggested}
+                    </div>
+                  ) : null}
+                </div>
+                <div style={{ display: "inline-flex", gap: 8, flexShrink: 0 }}>
+                  <button
+                    type="button"
+                    className="ial-button"
+                    data-testid={`ltm-proposal-reject-${prop.invocation_id}`}
+                    disabled={busy}
+                    onClick={() => handleDecideProposal(prop, "reject")}
+                  >
+                    忽略
+                  </button>
+                  <button
+                    type="button"
+                    className="ial-button ial-primary"
+                    data-testid={`ltm-proposal-approve-${prop.invocation_id}`}
+                    disabled={busy}
+                    onClick={() => handleDecideProposal(prop, "approve")}
+                  >
+                    {busy ? "处理中…" : "确认更新"}
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </section>
+      )}
       {(!isMobile || canInspectPrompt || legacyNoiseItems.length > 0) && (
       <div className="cp-ltm-banner-meta">
         {!isMobile && (

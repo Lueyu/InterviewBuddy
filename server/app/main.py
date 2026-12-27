@@ -40,6 +40,7 @@ from app.api.v1 import (
     checkpoints,
     config_actions,
     curation,
+    curriculum_author,
     dashboard,
     devices,
     dreaming,
@@ -335,6 +336,7 @@ app.include_router(twin.router, prefix="/api/v1")
 app.include_router(dreaming.router, prefix="/api/v1")
 app.include_router(voice_companion.router, prefix="/api/v1")
 app.include_router(voice_mock.router, prefix="/api/v1")
+app.include_router(curriculum_author.router, prefix="/api/v1")
 app.include_router(mcp_http.router)
 app.include_router(metrics_api.router)
 register_runtime_hooks()
