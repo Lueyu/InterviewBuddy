@@ -24,7 +24,7 @@ import {
 import { PodcastDialog, podcastTime } from "../../podcasts/PodcastPlayerDialog";
 import { usePodcastAudio } from "../../podcasts/usePodcastAudio";
 import { Icon as KitIcon } from "../kit/Icon";
-import { LiveWaveform } from "../kit/MotionFeedback";
+import { ConfirmDialog, LiveWaveform } from "../kit/MotionFeedback";
 import { triggerTactile } from "../kit/tactileFeedback";
 import { useIsMobile } from "../mobile/useMobileViewport";
 import { ButtonLink, chatLink, errorText, QueryState, useAction, useRead } from "./ui";
@@ -68,6 +68,7 @@ export default function Podcasts({
   const [mode, setMode] = useState<"ordered" | "shuffle" | "repeat">("ordered");
   const [order, setOrder] = useState<number[]>([]);
   const [remove, setRemove] = useState<{ kind: "episode" | "playlist"; id: number }>();
+  const [creatingPlaylistForEpisode, setCreatingPlaylistForEpisode] = useState(false);
   const [notice, setNotice] = useState("");
   const [progressError, setProgressError] = useState("");
   const positions = useRef(
@@ -264,21 +265,32 @@ export default function Podcasts({
 
   return (
     <div className="ial-podcasts podcasts">
-      <QueryState {...resource} retry={resource.reload} />
+      <QueryState
+        loading={screen.kind === "library" ? false : resource.loading}
+        error={resource.error}
+        errorDetail={resource.errorDetail}
+        retry={resource.reload}
+      />
       {!showPlayer && <QueryState error={action.error} />}
       {notice && <p role="status">{notice}</p>}
       {screen.kind === "library" && (
         <PodcastLibraryView
           library={library}
-          loading={resource.loading || !!resource.error}
+          loading={resource.loading && !resource.error}
           onImport={() => go({ kind: "import" })}
           onProduction={() => go({ kind: "production" })}
-          onNew={() => go({ kind: "new" })}
+          onNew={() => {
+            setCreatingPlaylistForEpisode(false);
+            go({ kind: "new" });
+          }}
           onPlaylist={(id) => go({ kind: "playlist", id })}
           onTopic={(topic) => go({ kind: "topic", topic })}
           onPlay={play}
           onOpenPlayer={() => setShowPlayer(true)}
-          onAdd={(episodeId) => go({ kind: "new", episodeId })}
+          onAdd={(episodeId) => {
+            setCreatingPlaylistForEpisode(false);
+            go({ kind: "new", episodeId });
+          }}
           onDelete={(id) => setRemove({ kind: "episode", id })}
           synthesizerOpen={synthesizerOpen}
           onToggleSynthesizer={onToggleSynthesizer}
@@ -326,7 +338,55 @@ export default function Podcasts({
           onPlay={play}
         />
       )}
-      {(screen.kind === "new" || (screen.kind === "edit" && playlist)) && (
+      {screen.kind === "new" &&
+        screen.episodeId !== undefined &&
+        library.playlists.length > 0 && (
+          <section className="ial-panel">
+            <div className="ial-toolbar">
+              <button className="ial-button" type="button" onClick={() => go({ kind: "library" })}>
+                返回节目库
+              </button>
+              <h2>加入现有歌单</h2>
+              <span className="ial-spacer" />
+              <button
+                className="ial-button"
+                type="button"
+                aria-expanded={creatingPlaylistForEpisode}
+                onClick={() => setCreatingPlaylistForEpisode((open) => !open)}
+              >
+                {creatingPlaylistForEpisode ? "收起新建歌单" : "+ 新建歌单"}
+              </button>
+            </div>
+            <div className="ial-actions" style={{ marginTop: 12 }}>
+              {library.playlists.map((item) => {
+                const alreadyIn = item.episode_ids.includes(screen.episodeId!);
+                return (
+                  <button
+                    className="ial-button"
+                    type="button"
+                    key={item.id}
+                    disabled={action.busy || alreadyIn}
+                    onClick={() =>
+                      void mutate(async () => {
+                        await podcastApi.updatePlaylist(item.id, {
+                          episode_ids: [...item.episode_ids, screen.episodeId!],
+                        });
+                        go({ kind: "library" });
+                      }, "已加入歌单。")
+                    }
+                  >
+                    {alreadyIn ? `${item.name}（已在歌单）` : item.name}
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        )}
+      {((screen.kind === "new" &&
+        (screen.episodeId === undefined ||
+          library.playlists.length === 0 ||
+          creatingPlaylistForEpisode)) ||
+        (screen.kind === "edit" && playlist)) && (
         <PodcastPlaylistEditor
           key={playlist?.id ?? "new"}
           library={library}
@@ -345,30 +405,6 @@ export default function Podcasts({
           onDelete={() => playlist && setRemove({ kind: "playlist", id: playlist.id })}
         />
       )}
-      {screen.kind === "new" &&
-        screen.episodeId !== undefined &&
-        !!library.playlists.length && (
-          <div className="ial-panel ial-toolbar">
-            <strong>加入现有歌单</strong>
-            {library.playlists.map((item) => (
-              <button
-                className="ial-button"
-                key={item.id}
-                disabled={action.busy || item.episode_ids.includes(screen.episodeId!)}
-                onClick={() =>
-                  void mutate(async () => {
-                    await podcastApi.updatePlaylist(item.id, {
-                      episode_ids: [...item.episode_ids, screen.episodeId!],
-                    });
-                    go({ kind: "library" });
-                  }, "已加入歌单。")
-                }
-              >
-                {item.name}
-              </button>
-            ))}
-          </div>
-        )}
       {(screen.kind === "playlist" || screen.kind === "topic") && (
         <section className="ial-panel">
           <div className="ial-toolbar">
@@ -405,52 +441,37 @@ export default function Podcasts({
           )}
         </section>
       )}
-      {remove && (
-        <PodcastDialog
-          name="确认删除"
-          open
-          onClose={() => {
-            if (!action.busy) setRemove(undefined);
-          }}
-        >
-          <section className="ial-inset">
-            <h2>{remove.kind === "episode" ? "删除这集播客？" : "删除此歌单？"}</h2>
-            <p>
-              {remove.kind === "episode"
-                ? "这集节目将从节目库和歌单中移除。"
-                : "歌单中的节目仍保存在节目库。"}
-            </p>
-            <QueryState error={action.error} />
-            <div className="ial-actions">
-              <button
-                className="ial-button"
-                disabled={action.busy}
-                onClick={() => setRemove(undefined)}
-              >
-                取消
-              </button>
-              <button
-                className="ial-button ial-primary"
-                disabled={action.busy}
-                onClick={() =>
-                  void mutate(async () => {
-                    if (remove.kind === "episode") {
-                      await podcastApi.remove(remove.id);
-                      if (current?.id === remove.id) audio.reset();
-                    } else {
-                      await podcastApi.removePlaylist(remove.id);
-                      go({ kind: "library" });
-                    }
-                    setRemove(undefined);
-                  }, "已删除。")
-                }
-              >
-                确认删除
-              </button>
-            </div>
-          </section>
-        </PodcastDialog>
-      )}
+      <ConfirmDialog
+        open={Boolean(remove)}
+        title={remove?.kind === "episode" ? "删除这集播客？" : "删除此歌单？"}
+        description={
+          remove?.kind === "episode"
+            ? "这集节目将从节目库和歌单中移除。"
+            : "歌单中的节目仍保存在节目库。"
+        }
+        confirmLabel={remove?.kind === "episode" ? "删除播客" : "删除歌单"}
+        busyLabel="正在删除…"
+        cancelLabel="取消"
+        danger
+        busy={action.busy}
+        error={action.error ? errorText(action.error) : null}
+        onConfirm={() => {
+          if (!remove) return;
+          void mutate(async () => {
+            if (remove.kind === "episode") {
+              await podcastApi.remove(remove.id);
+              if (current?.id === remove.id) audio.reset();
+            } else {
+              await podcastApi.removePlaylist(remove.id);
+              go({ kind: "library" });
+            }
+            setRemove(undefined);
+          }, "已删除。");
+        }}
+        onCancel={() => {
+          if (!action.busy) setRemove(undefined);
+        }}
+      />
       <audio ref={audio.element} preload="auto" hidden />
       {!showPlayer && playbackError && <QueryState error={playbackError} />}
       {current && !showPlayer && (
@@ -533,7 +554,7 @@ export default function Podcasts({
                   <span>{podcastTime(safeDuration)}</span>
                 </div>
               </div>
-              <label className="ial-player-progress">
+              <label className="ial-player-progress ial-sr-only">
                 播放进度
                 <input
                   type="range"
@@ -826,7 +847,7 @@ export default function Podcasts({
           )}
           {!eligible.length && <QueryState empty="当前范围暂无可播放节目。" />}
           {notice && <p role="status">{notice}</p>}
-          <QueryState loading={audio.loading} error={playerError} />
+          <QueryState loading={audio.loading} error={playerError} inlineDetails />
         </section>
       </PodcastDialog>
     </div>

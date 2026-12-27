@@ -573,7 +573,11 @@ test("Task 3 Pack-Configurable TwinProfile: renders ai-engineering AND managemen
   assert.ok(apiPatches.some((p) => p.path === "/memory/101"));
 
   await act(async () => {
-    await aiView.root.findByProps({ "data-testid": "core-fact-delete-101" }).props.onClick();
+    aiView.root.findByProps({ "data-testid": "core-fact-delete-101" }).props.onClick();
+  });
+  assert.equal(apiDeletes.length, 0, "First delete click must arm inline confirmation");
+  await act(async () => {
+    await aiView.root.findByProps({ "data-testid": "core-fact-delete-confirm-101" }).props.onClick();
     await flush();
   });
   assert.ok(apiDeletes.includes("/memory/101"));

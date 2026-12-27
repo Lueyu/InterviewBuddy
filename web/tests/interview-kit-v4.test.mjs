@@ -1090,6 +1090,7 @@ test("ConfirmDialog handles closed/open states, aria-describedby, backdrop/panel
     h(ConfirmDialog, {
       open: false,
       title: "删除记录",
+      confirmLabel: "删除记录",
       onConfirm() {},
       onCancel() {},
     }),
@@ -1416,8 +1417,8 @@ test("InterviewWorkspace imports CSS in optical override order and wraps routes 
 
   assert.match(
     source,
-    /import\s*\{\s*ErrorBoundary\s*,\s*SkeletonCard\s*\}\s*from\s*"\.\/kit";/,
-    "Expected ErrorBoundary and SkeletonCard imported from ./kit",
+    /import\s*\{\s*ErrorBoundary\s*,\s*SkeletonShell\s*\}\s*from\s*"\.\/kit";/,
+    "Expected ErrorBoundary and SkeletonShell imported from ./kit",
   );
 
   const ebOpenIdx = source.indexOf("<ErrorBoundary");
@@ -1444,8 +1445,8 @@ test("InterviewWorkspace imports CSS in optical override order and wraps routes 
   );
   assert.match(
     source,
-    /<div\s+className="cp-workspace-suspense"\s+role="status"\s+aria-label=\{english \? "Loading workbench…" : "正在打开工作台…"\}\s*>\s*<SkeletonCard\s+lines=\{3\}\s*\/>\s*<\/div>/,
-    "Expected SkeletonCard Suspense fallback inside .cp-workspace-suspense without inline styles",
+    /<SkeletonShell[\s\S]*?label=\{english \? "Loading workbench…" : "正在打开工作台…"\}\s*\/>/,
+    "Expected SkeletonShell Suspense fallback without inline styles",
   );
   assert.equal(/style=\{\{/.test(source), false, "InterviewWorkspace.tsx must not use inline style={{}}");
 });

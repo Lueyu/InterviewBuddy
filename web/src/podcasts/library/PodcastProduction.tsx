@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { podcastApi, type PodcastEpisode } from "../../api/podcasts";
+import { SkeletonArticle, SkeletonRows } from "../../interview/kit/MotionFeedback";
 import type { StartPodcastPlayback } from "../podcastQueue";
 import { canPreview, episodeLanguageLabel, episodeStatus, errorDetail, readyEpisodes } from "./model";
 import { PodcastDialog, PodcastHeading, PodcastIcon, PodcastSteps } from "./PodcastUi";
@@ -32,7 +33,7 @@ export function PodcastScript({ episode, onReady }: { episode: PodcastEpisode; o
     if (preview.kind !== "loading") onReady?.(preview.kind === "script");
   }, [preview.kind, onReady]);
 
-  if (preview.kind === "loading") return <p role="status">正在打开讲稿…</p>;
+  if (preview.kind === "loading") return <SkeletonArticle label="正在打开讲稿…" />;
   if (preview.kind === "error")
     return (
       <div className="podlib-actions">
@@ -153,7 +154,7 @@ export function PodcastProduction({
                 : `音频就绪 ${ready.length} / ${episodes.length}`}
             </span>
           </div>
-          {waiting && <p role="status">正在加载制作记录…</p>}
+          {waiting && <SkeletonRows rows={3} compact label="正在加载制作记录…" />}
           {!waiting && !episodes.length && <p>当前没有待处理的节目。</p>}
           <ul className="podlib-jobs">
             {episodes.map((episode) => (

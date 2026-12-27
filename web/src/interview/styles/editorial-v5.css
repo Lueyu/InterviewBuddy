@@ -3377,9 +3377,24 @@
 
 @media (pointer: coarse), (max-width: 768px) {
   .interview-app .ib-v5-twin-hero-actions .ib-v5-btn,
+  .interview-app .ib-v5-twin-stack .ib-v5-btn,
+  .interview-app .ib-v5-twin-stack .ib-v5-btn--sm,
   .interview-app .ib-v5-twin-tab,
-  .interview-app .ib-v5-degraded-link {
+  .interview-app .ib-v5-degraded-link,
+  .interview-app .ib-v32-tts-link {
     min-height: 44px;
+  }
+
+  .interview-app .ib-v32-narrative-pill {
+    min-height: 44px;
+    height: auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 0 solid transparent;
+    border-block-width: 6px;
+    padding: 5px 13px;
+    background-clip: padding-box;
   }
 
   .interview-app .ib-v5-twin-rail .ib-v5-quiet-link {

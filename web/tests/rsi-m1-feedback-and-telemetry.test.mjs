@@ -96,8 +96,8 @@ test("MessageFeedbackBar submits thumbs-up in 1 click and opens draft drawer on 
       // 2. Explicit Confirm submits the negative feedback choice
       const confirmBtn = tree.root
         .findAllByType("button")
-        .find((b) => String(b.props.children) === "确认提交");
-      assert.ok(confirmBtn, "expected 确认提交 button");
+        .find((b) => String(b.props.children) === "提交反馈");
+      assert.ok(confirmBtn, "expected 提交反馈 button");
       await act(async () => {
         await confirmBtn.props.onClick();
       });

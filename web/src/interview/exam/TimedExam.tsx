@@ -1471,7 +1471,7 @@ export function TimedExam({
               {fmt === "open" && (
                 <div className="cp-exam-open-wrap">
                   <div className="cp-exam-voice-row">
-                    <span>{copy("结构化作答（可点击口述转文字）", "Structured answer (tap to dictate)")}</span>
+                    <span>{copy("结构化作答", "Structured answer")}</span>
                     <HoldToTalkButton
                       key={`${attempt.id}-${order}`}
                       variant="compact"
@@ -1611,7 +1611,7 @@ export function TimedExam({
                 setConfirmation("submit");
               }}
             >
-              {copy("确认交卷", "Submit paper")}
+              {copy("交卷并评分", "Submit & grade")}
             </TactileButton>
           </div>
         }
@@ -1676,7 +1676,7 @@ export function TimedExam({
               )
         }
         confirmLabel={
-          working ? copy("正在交卷…", "Submitting…") : copy("确认交卷", "Confirm submit")
+          working ? copy("正在交卷…", "Submitting…") : copy("交卷并评分", "Submit & grade")
         }
         cancelLabel={copy("继续作答", "Keep answering")}
         onConfirm={() => void submit()}

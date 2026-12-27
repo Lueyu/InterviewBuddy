@@ -16,6 +16,7 @@ interface TeachingLayoutComposerProps {
   messageId: number;
   blocks?: TeachingBlock[] | null;
   sources?: TeachingEvidence[];
+  isDeveloper?: boolean;
   onRetest?: (topic: string) => void;
   sessionId?: number;
   onStartMock?: (durationMinutes: 15 | 30 | 45, block: JdBattlegroundCardData) => void;
@@ -53,20 +54,20 @@ function sortBlocksVisualFirst(blocks: TeachingBlock[]): TeachingBlock[] {
 
 function TeachingCard({
   anchorId,
-  slotIndex,
   span,
   block,
   sources,
+  isDeveloper,
   onRetest,
   sessionId,
   onStartMock,
   copy,
 }: {
   anchorId: string;
-  slotIndex: number;
   span: "half" | "full";
   block: TeachingBlock;
   sources: TeachingEvidence[];
+  isDeveloper: boolean;
   onRetest?: (topic: string) => void;
   sessionId?: number;
   onStartMock?: (durationMinutes: 15 | 30 | 45, block: JdBattlegroundCardData) => void;
@@ -90,7 +91,6 @@ function TeachingCard({
     }
   }, [zoom]);
 
-  const sectionNum = String(slotIndex + 1).padStart(2, "0");
   const isLayeredArchitecture =
     block.type === "diagram" &&
     block.kind === "layered_architecture" &&
@@ -112,10 +112,7 @@ function TeachingCard({
         <div className="cp-tb-card-title-wrap">
           <span className={`cp-tb-sec-pill cp-tb-sec-${meta.tone}`}>
             <Icon name={meta.icon} size={12} />
-            <span className="cp-tabular">
-              {copy(`SECTION ${sectionNum} · `, `SEC ${sectionNum} · `)}
-              {meta.badgeLabel}
-            </span>
+            <span>{meta.badgeLabel}</span>
           </span>
           <h4 className="cp-tb-card-title">{block.title}</h4>
         </div>
@@ -145,13 +142,17 @@ function TeachingCard({
         />
       </div>
 
-      <footer className="cp-tb-card-foot">
-        <p className="cp-tb-card-summary">{block.summary}</p>
-        <details className="cp-tb-json-disclosure">
-          <summary>{copy("结构化源码", "Structured source")}</summary>
-          <pre>{JSON.stringify(block, null, 2)}</pre>
-        </details>
-      </footer>
+      {block.summary || isDeveloper ? (
+        <footer className="cp-tb-card-foot">
+          {block.summary ? <p className="cp-tb-card-summary">{block.summary}</p> : null}
+          {isDeveloper ? (
+            <details className="cp-tb-json-disclosure">
+              <summary>{copy("结构化源码", "Structured source")}</summary>
+              <pre>{JSON.stringify(block, null, 2)}</pre>
+            </details>
+          ) : null}
+        </footer>
+      ) : null}
 
       {zoom ? (
         <dialog
@@ -214,6 +215,7 @@ export function TeachingLayoutComposer({
   messageId,
   blocks,
   sources = [],
+  isDeveloper = false,
   onRetest,
   sessionId,
   onStartMock,
@@ -227,9 +229,6 @@ export function TeachingLayoutComposer({
 
   const slots = composeTeachingGrid(safeBlocks);
   const showQuickNav = slots.length >= 2;
-  const toolNames = safeBlocks
-    .map((b) => b.tool || b.type)
-    .filter((v, idx, arr) => arr.indexOf(v) === idx);
 
   const jumpTo = (anchorId: string) => {
     triggerTactile("tick");
@@ -248,16 +247,6 @@ export function TeachingLayoutComposer({
     >
       {showQuickNav ? (
         <div className="cp-tb-nav-bar">
-          <div className="cp-tb-nav-meta">
-            <span className="cp-tb-live-dot" aria-hidden="true" />
-            <span>
-              {copy(`自主编排 ${slots.length} 项视觉工具`, `${slots.length} visual teaching tools`)}
-            </span>
-            <span className="cp-tb-tool-list cp-tabular">
-              {toolNames.slice(0, 3).join(" · ")}
-              {toolNames.length > 3 ? ` +${toolNames.length - 3}` : ""}
-            </span>
-          </div>
           <nav
             className="cp-tb-nav-pills"
             aria-label={copy("视觉卡片快速跳转", "Jump to teaching section")}
@@ -287,10 +276,10 @@ export function TeachingLayoutComposer({
           <TeachingCard
             key={slot.block.id}
             anchorId={`cp-tb-${messageId}-${slot.block.id}`}
-            slotIndex={slot.index}
             span={slot.span}
             block={slot.block}
             sources={sources}
+            isDeveloper={isDeveloper}
             onRetest={onRetest}
             sessionId={sessionId}
             onStartMock={onStartMock}

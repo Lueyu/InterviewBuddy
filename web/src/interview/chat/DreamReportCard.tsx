@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, normalizeError } from "../../api/client";
 import { useLocale } from "../../i18n";
+import { SkeletonCard } from "../kit/MotionFeedback";
 import { useIsMobile } from "../mobile/useMobileViewport";
 import { PolicyDecisionCard } from "./PolicyDecisionCard";
 import { memoryTypeLabel, type ClientEffect, type ToolProposalBlock } from "./model";
@@ -146,6 +147,19 @@ const CARD_STYLES = `
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+}
+.ib-dream-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.4;
+  background: var(--cp-status-partial-bg, #fef3c7);
+  color: var(--cp-status-partial-fg, #b45309);
+  border: 1px solid var(--cp-status-partial-border, rgba(217, 119, 6, 0.35));
+  white-space: nowrap;
 }
 .ib-dream-card__stats {
   display: grid;
@@ -396,7 +410,7 @@ export function DreamReportCard({
         </div>
       </header>
 
-      {loading ? <p>{copy("正在读取最近一次梦境晨报…", "Loading latest Dream Report…")}</p> : null}
+      {loading ? <SkeletonCard lines={3} /> : null}
       {errorMsg ? <p role="alert">{errorMsg}</p> : null}
 
       {!loading && !errorMsg && (!activeReport || activeReport.status === "empty") ? (

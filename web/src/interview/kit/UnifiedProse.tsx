@@ -17,6 +17,7 @@ import remarkMath from "remark-math";
 import "katex/dist/katex.min.css";
 import { useLocale } from "../../i18n";
 import { Icon, type IconName } from "./Icon";
+import { useDialogFocusTrap } from "./useDialogFocusTrap";
 import "./unifiedProse.css";
 
 export type CalloutAlertKind = "tip" | "important" | "warning" | "note";
@@ -370,30 +371,45 @@ export function FigureCanvas({
   className,
 }: FigureCanvasProps) {
   const english = useLocale() === "en";
+  const figureRef = useRef<HTMLElement | null>(null);
+  const lightboxPanelRef = useRef<HTMLDivElement | null>(null);
   const [zoomOpen, setZoomOpen] = useState(false);
+  const [inlineExpanded, setInlineExpanded] = useState(false);
 
-  useEffect(() => {
-    if (!zoomOpen || typeof window === "undefined" || typeof window.addEventListener !== "function") {
+  useDialogFocusTrap({
+    open: zoomOpen,
+    containerRef: lightboxPanelRef,
+    onClose: () => setZoomOpen(false),
+  });
+
+  function handleZoomToggle() {
+    const insideDialog =
+      Boolean(figureRef.current) &&
+      typeof figureRef.current?.closest === "function" &&
+      Boolean(figureRef.current.closest('[role="dialog"], [role="alertdialog"], dialog[open]'));
+    if (insideDialog) {
+      setInlineExpanded((prev) => !prev);
       return;
     }
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        setZoomOpen(false);
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => {
-      window.removeEventListener("keydown", onKeyDown);
-    };
-  }, [zoomOpen]);
+    setZoomOpen(true);
+  }
 
-  const zoomLabel = english ? "Zoom figure" : "放大查看";
+  const zoomLabel = inlineExpanded
+    ? english
+      ? "Restore figure size"
+      : "恢复原尺寸"
+    : english
+      ? "Zoom figure"
+      : "放大查看";
   const closeLabel = english ? "Close lightbox" : "关闭预览";
   const headingText = title || caption || (english ? "Figure preview" : "图表预览");
 
   return (
     <>
-      <figure className={`cp-figure-canvas${className ? ` ${className}` : ""}`}>
+      <figure
+        ref={figureRef}
+        className={`cp-figure-canvas${inlineExpanded ? " is-inline-expanded" : ""}${className ? ` ${className}` : ""}`}
+      >
         <div className="cp-figure-head">
           <div className="cp-figure-meta">
             {title && <span className="cp-figure-title">{title}</span>}
@@ -404,10 +420,19 @@ export function FigureCanvas({
             className="cp-figure-zoom-btn"
             data-testid="figure-zoom-btn"
             aria-label={zoomLabel}
-            onClick={() => setZoomOpen(true)}
+            aria-expanded={inlineExpanded || undefined}
+            onClick={handleZoomToggle}
           >
             <Icon name="eye" size={14} />
-            <span>{english ? "Zoom" : "放大"}</span>
+            <span>
+              {inlineExpanded
+                ? english
+                  ? "Shrink"
+                  : "收起"
+                : english
+                  ? "Zoom"
+                  : "放大"}
+            </span>
           </button>
         </div>
         <div className="cp-figure-stage">{children}</div>
@@ -427,7 +452,7 @@ export function FigureCanvas({
             }
           }}
         >
-          <div className="cp-figure-lightbox-panel">
+          <div ref={lightboxPanelRef} tabIndex={-1} className="cp-figure-lightbox-panel">
             <div className="cp-figure-lightbox-bar">
               <div className="cp-figure-lightbox-copy">
                 {title && <strong className="cp-figure-lightbox-title">{title}</strong>}
@@ -569,7 +594,13 @@ export function UnifiedProse({
         }
         return (
           <FigureCanvas title={title || undefined} caption={alt || undefined}>
-            <img src={src} alt={alt ?? ""} loading="lazy" className="cp-figure-img" />
+            <img
+              src={src}
+              alt={alt ?? ""}
+              loading="lazy"
+              decoding="async"
+              className="cp-figure-img"
+            />
           </FigureCanvas>
         );
       },

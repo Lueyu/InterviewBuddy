@@ -91,6 +91,7 @@ export function TwinMemoryTab({
   const [editingId, setEditingId] = useState<number | null>(null);
   const [editDraft, setEditDraft] = useState("");
   const [editUsesTwinFallback, setEditUsesTwinFallback] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
 
   // User-maintained core dossier rows: exclude auto-generated noise & pending candidates
   const coreMemoryRows: Array<{
@@ -422,7 +423,7 @@ export function TwinMemoryTab({
                       disabled={isBusy}
                       onClick={() => void handleConfirmCandidate(cand.id)}
                     >
-                      {isEn ? "Confirm" : "确认入库"}
+                      {isEn ? "Save to Dossier" : "确认入库"}
                     </button>
                     <button
                       type="button"
@@ -524,8 +525,8 @@ export function TwinMemoryTab({
         {coreMemoryRows.length === 0 ? (
           <p className="ib-v5-domains-sub">
             {isEn
-              ? "No core dossier entries recorded yet. Click '+ Add Entry' to pin your target role and coaching style."
-              : "暂未收录核心档案条目，可点击上方「+ 新增条目」维护你的求职目标与讲解偏好。"}
+              ? "No core dossier entries recorded yet — pin your target role and coaching preferences here."
+              : "暂未收录核心档案条目，用于记录你的求职目标与讲解偏好。"}
           </p>
         ) : (
           <div className="ib-v5-dossier-table" role="list">
@@ -585,28 +586,58 @@ export function TwinMemoryTab({
                   </div>
                   {!isEditing && (
                     <div className="ib-v5-dossier-actions">
-                      <button
-                        type="button"
-                        className="ib-v5-text-action is-accent"
-                        data-testid={`core-fact-edit-${row.id}`}
-                        disabled={factBusy}
-                        onClick={() => {
-                          setEditingId(row.id);
-                          setEditDraft(row.content);
-                          setEditUsesTwinFallback(!row.fromMemoryApi);
-                        }}
-                      >
-                        {isEn ? "Edit" : "编辑"}
-                      </button>
-                      <button
-                        type="button"
-                        className="ib-v5-text-action is-muted"
-                        data-testid={`core-fact-delete-${row.id}`}
-                        disabled={factBusy}
-                        onClick={() => void handleDeleteFact(row.id)}
-                      >
-                        {isEn ? "Delete" : "删除"}
-                      </button>
+                      {confirmDeleteId === row.id ? (
+                        <>
+                          <button
+                            type="button"
+                            className="ib-v5-text-action"
+                            style={{ color: "var(--cp-status-gap-fg)" }}
+                            data-testid={`core-fact-delete-confirm-${row.id}`}
+                            disabled={factBusy}
+                            onClick={() => {
+                              setConfirmDeleteId(null);
+                              void handleDeleteFact(row.id);
+                            }}
+                          >
+                            {isEn ? "Confirm Delete" : "确认删除"}
+                          </button>
+                          <button
+                            type="button"
+                            className="ib-v5-text-action is-muted"
+                            data-testid={`core-fact-delete-cancel-${row.id}`}
+                            disabled={factBusy}
+                            onClick={() => setConfirmDeleteId(null)}
+                          >
+                            {isEn ? "Cancel" : "取消"}
+                          </button>
+                        </>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            className="ib-v5-text-action is-accent"
+                            data-testid={`core-fact-edit-${row.id}`}
+                            disabled={factBusy}
+                            onClick={() => {
+                              setConfirmDeleteId(null);
+                              setEditingId(row.id);
+                              setEditDraft(row.content);
+                              setEditUsesTwinFallback(!row.fromMemoryApi);
+                            }}
+                          >
+                            {isEn ? "Edit" : "编辑"}
+                          </button>
+                          <button
+                            type="button"
+                            className="ib-v5-text-action is-muted"
+                            data-testid={`core-fact-delete-${row.id}`}
+                            disabled={factBusy}
+                            onClick={() => setConfirmDeleteId(row.id)}
+                          >
+                            {isEn ? "Delete" : "删除"}
+                          </button>
+                        </>
+                      )}
                     </div>
                   )}
                 </div>
@@ -616,13 +647,13 @@ export function TwinMemoryTab({
         )}
       </section>
 
-      {/* Collapsible Dual-Track Coaching & Rubric Preferences (agent.md) */}
+      {/* Collapsible Dual-Track Coaching & Rubric Preferences */}
       <details className="ib-v32-dossier-fold" data-testid="twin-agent-md-fold">
         <summary className="ib-v32-dossier-summary">
           <span>
             {isEn
-              ? "Coaching style & benchmark exam rubric (agent.md)"
-              : "对内讲解风格与对外考场标尺（agent.md）"}
+              ? "Coaching style & exam rubric"
+              : "讲解风格与考场标尺"}
           </span>
           <span aria-hidden="true">▾</span>
         </summary>

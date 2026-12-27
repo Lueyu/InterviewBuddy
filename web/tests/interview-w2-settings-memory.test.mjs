@@ -553,6 +553,14 @@ test("InterviewSettings clears browser-local BYOK vault and dispatches interview
     await act(async () => {
       view.root.findByProps({ "data-testid": "clear-local-byok-btn" }).props.onClick();
     });
+    assert.notEqual(
+      globalThis.localStorage.getItem("cp:u:101:ws:personal:ib.local_byok.v1"),
+      null,
+      "First click must arm inline confirmation without wiping keys",
+    );
+    await act(async () => {
+      view.root.findByProps({ "data-testid": "confirm-clear-local-byok-btn" }).props.onClick();
+    });
 
     assert.equal(globalThis.localStorage.getItem("cp:u:101:ws:personal:ib.local_byok.v1"), null);
     assert.ok(contextEvents >= 1, "Expected interview-context-changed event when clearing local BYOK");

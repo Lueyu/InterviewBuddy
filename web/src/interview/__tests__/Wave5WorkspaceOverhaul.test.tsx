@@ -676,20 +676,25 @@ export function runWave5WorkspaceSuite({ test, assert }: TestHarness): void {
           assert.match(collectText(consoleEl), /源码留在本地/);
           assert.doesNotMatch(fullText, /TIER B|TIER C|403 物理拒止|台式机/);
 
-          // D1A keeps the manifest visible while freezing new execution controls.
-          assert.equal(view!.root.findByProps({ "data-testid": "plugin-tier-toggle-local-ast-slicer" }).props.disabled, true);
-          assert.equal(view!.root.findByProps({ "data-testid": "plugin-enable-toggle-local-ast-slicer" }).props.disabled, true);
-          for (const action of ["plugin-tier-toggle", "plugin-enable-toggle", "plugin-scope-save"]) {
-            const control = view!.root.findByProps({ "data-testid": action + "-local-ast-slicer" });
-            assert.equal(control.props.disabled, true);
-            assert.equal(control.props.onClick, undefined, action + " has no write handler");
+          // D1A keeps the manifest visible as clean read-only metadata without dead disabled controls.
+          assert.match(
+            collectText(view!.root.findByProps({ "data-testid": "plugin-scope-value-local-ast-slicer" })),
+            /D:\/agent-interview/,
+          );
+          assert.match(
+            collectText(view!.root.findByProps({ "data-testid": "plugin-tier-meta-local-ast-slicer" })),
+            /项目内自动放行/,
+          );
+          for (const deadId of [
+            "plugin-tier-toggle-local-ast-slicer",
+            "plugin-enable-toggle-local-ast-slicer",
+            "plugin-scope-save-local-ast-slicer",
+            "plugin-scope-input-local-ast-slicer",
+            "nl-skill-apply-btn",
+          ]) {
+            assert.equal(view!.root.findAllByProps({ "data-testid": deadId }).length, 0, deadId + " must not render as dead disabled control");
           }
-          const scope = view!.root.findByProps({ "data-testid": "plugin-scope-input-local-ast-slicer" });
-          assert.equal(scope.props.value, "D:/agent-interview");
-          assert.equal(scope.props.disabled, true);
-          assert.equal(scope.props.onChange, undefined);
-          assert.equal(view!.root.findByProps({ "id": "ib-plugin-enable-local-ast-slicer" }).props.onChange, undefined);
-          assert.equal(view!.root.findByProps({ "data-testid": "nl-skill-apply-btn" }).props.onClick, undefined);
+          assert.equal(view!.root.findAllByProps({ id: "ib-plugin-enable-local-ast-slicer" }).length, 0);
           assert.equal(patches.length, 0);
         } finally {
           if (view) await act(async () => view!.unmount());

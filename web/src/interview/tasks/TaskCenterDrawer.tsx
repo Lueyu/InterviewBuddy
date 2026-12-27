@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { RefreshCw } from "lucide-react";
 import { useNavigate } from "react-router-dom";
-import type { BackgroundTaskItem } from "../../api/client";
+import type { BackgroundTaskItem, StructuredError } from "../../api/client";
 import { useLocale } from "../../i18n";
-import { ErrorDetailModal, ErrorNotice } from "../kit/ErrorNotice";
+import { ErrorNotice } from "../kit/ErrorNotice";
 import { Icon } from "../kit/Icon";
+import { SkeletonRows } from "../kit/MotionFeedback";
 import { useDialogFocusTrap } from "../kit/useDialogFocusTrap";
 import { formatClock, formatTimeoutBudget } from "./InlineExamTaskCard";
 import { useTaskCenter, type TaskCenterTab } from "./TaskCenterContext";
@@ -99,6 +101,47 @@ async function copyLogText(text: string): Promise<boolean> {
   return false;
 }
 
+function formatErrorDiagnostics(err: StructuredError): string {
+  return JSON.stringify(
+    {
+      code: err.code,
+      category: err.category,
+      status: err.status || undefined,
+      title: err.title,
+      message: err.message,
+      hint: err.hint || undefined,
+      retry_after: err.retry_after ?? undefined,
+      request_id: err.request_id ?? undefined,
+      details: Object.keys(err.details || {}).length > 0 ? err.details : undefined,
+    },
+    null,
+    2,
+  );
+}
+
+function buildErrorDetailRows(
+  err: StructuredError,
+  english: boolean,
+): { key: string; label: string; value: string; mono?: boolean }[] {
+  const rows: { key: string; label: string; value: string; mono?: boolean }[] = [];
+  const d = err.details || {};
+  const push = (key: string, zh: string, en: string, value: unknown, mono = true) => {
+    if (value === undefined || value === null || value === "") return;
+    rows.push({ key, label: english ? en : zh, value: String(value), mono });
+  };
+  push("code", "错误码", "Error code", err.code);
+  if (err.status > 0) push("status", "HTTP 状态", "HTTP status", err.status);
+  push("category", "错误分类", "Category", err.category, false);
+  push("request_id", "请求 ID", "Request ID", err.request_id);
+  push("provider", "服务商", "Provider", d.provider);
+  push("model", "模型名称", "Model", d.model);
+  push("upstream_status", "上游状态码", "Upstream HTTP status", d.upstream_status);
+  push("upstream_code", "上游错误码", "Upstream code", d.upstream_code);
+  push("upstream_message", "上游错误摘要", "Upstream summary", d.upstream_message, false);
+  push("upstream_request_id", "上游请求 ID", "Upstream request ID", d.upstream_request_id);
+  return rows;
+}
+
 export function TaskCenterDrawer() {
   const english = useLocale() === "en";
   const label = (zh: string, en: string) => (english ? en : zh);
@@ -130,6 +173,7 @@ export function TaskCenterDrawer() {
 
   const [busyTaskId, setBusyTaskId] = useState<string | null>(null);
   const [copiedLog, setCopiedLog] = useState(false);
+  const [copiedError, setCopiedError] = useState(false);
   const backdropDownRef = useRef(false);
   const logContainerRef = useRef<HTMLDivElement | null>(null);
   const panelRef = useRef<HTMLElement | null>(null);
@@ -138,36 +182,48 @@ export function TaskCenterDrawer() {
   const skipFocusRestoreRef = useRef(false);
 
   const detailElapsedMs = useDetailElapsedMs(selectedTask);
+  const selectedError = errorModalError;
+
+  const closeAll = useCallback(() => {
+    closeErrorDetail();
+    closeDrawer();
+  }, [closeErrorDetail, closeDrawer]);
 
   const handleTrapClose = useCallback(() => {
-    if (selectedTask) {
+    if (selectedError) {
+      closeErrorDetail();
+    } else if (selectedTask) {
       selectTask(null);
     } else {
       closeDrawer();
     }
-  }, [selectedTask, selectTask, closeDrawer]);
+  }, [selectedError, closeErrorDetail, selectedTask, selectTask, closeDrawer]);
 
   useDialogFocusTrap({
-    open: drawerOpen,
+    open: drawerOpen || Boolean(selectedError),
     containerRef: panelRef,
-    initialFocusRef: selectedTask ? backBtnRef : closeBtnRef,
+    initialFocusRef: selectedTask || selectedError ? backBtnRef : closeBtnRef,
     onClose: handleTrapClose,
     skipRestoreRef: skipFocusRestoreRef,
-    disabled: Boolean(errorModalError),
   });
 
   const selectedTaskId = selectedTask?.id ?? null;
   const selectedThinkingLogCount = selectedTask?.thinking_log?.length ?? 0;
 
   useEffect(() => {
-    if (!drawerOpen) {
+    if (!drawerOpen && !selectedError) {
       setCopiedLog(false);
+      setCopiedError(false);
       return;
     }
-    if (selectedTaskId != null) {
+    if (selectedTaskId != null || selectedError) {
       backBtnRef.current?.focus?.();
     }
-  }, [drawerOpen, selectedTaskId]);
+  }, [drawerOpen, selectedTaskId, selectedError]);
+
+  useEffect(() => {
+    setCopiedError(false);
+  }, [selectedError]);
 
   useEffect(() => {
     const el = logContainerRef.current;
@@ -175,7 +231,7 @@ export function TaskCenterDrawer() {
     el.scrollTop = el.scrollHeight;
   }, [selectedThinkingLogCount, selectedTaskId]);
 
-  if (!drawerOpen && !errorModalError) return null;
+  if (!drawerOpen && !selectedError) return null;
 
   const activeTasks = tasks.filter((t) => isActive(t.status));
   const inactiveTasks = tasks.filter((t) => !isActive(t.status));
@@ -202,8 +258,97 @@ export function TaskCenterDrawer() {
   function openDestination(url: string | null) {
     if (!url) return;
     skipFocusRestoreRef.current = true;
-    closeDrawer();
+    closeAll();
     navigate(url);
+  }
+
+  function renderErrorDetail(err: StructuredError) {
+    const rows = buildErrorDetailRows(err, english);
+    return (
+      <div className="cp-tc-detail" data-testid="task-center-error-detail">
+        <header className="cp-tc-head">
+          <button
+            ref={backBtnRef}
+            type="button"
+            className="cp-tc-back-btn"
+            onClick={closeErrorDetail}
+          >
+            <Icon name="chevron-left" size={16} />
+            <span>{label("返回列表", "Back")}</span>
+          </button>
+          <div className="cp-tc-head-actions">
+            <button
+              type="button"
+              className="cp-tc-close-btn"
+              onClick={closeAll}
+              aria-label={label("关闭任务中心", "Close task center")}
+            >
+              <Icon name="close" size={16} />
+            </button>
+          </div>
+        </header>
+
+        <div className="cp-tc-body">
+          <div className="cp-tc-detail-title">
+            <div className="cp-tc-detail-badges">
+              <code className="cp-tc-error-code" data-testid="error-detail-code">
+                {err.code}
+              </code>
+              {err.status > 0 && (
+                <span className="cp-tc-source-tag cp-tabular">{`HTTP ${err.status}`}</span>
+              )}
+            </div>
+            <h3>{err.title}</h3>
+          </div>
+
+          <p className="cp-tc-err-detail-message">{err.message}</p>
+
+          {err.hint && (
+            <section className="cp-tc-section">
+              <h4>{label("排查与修复建议", "Suggested fix")}</h4>
+              <p className="cp-tc-err-detail-hint">{err.hint}</p>
+            </section>
+          )}
+
+          {rows.length > 0 && (
+            <section className="cp-tc-section">
+              <h4>{label("技术诊断信息", "Diagnostic details")}</h4>
+              <dl className="cp-tc-err-kv-list">
+                {rows.map((row) => (
+                  <div key={row.key} className="cp-tc-err-kv-row">
+                    <dt>{row.label}</dt>
+                    <dd className={row.mono ? "cp-tc-err-mono" : undefined}>{row.value}</dd>
+                  </div>
+                ))}
+              </dl>
+            </section>
+          )}
+        </div>
+
+        <footer className="cp-tc-footer">
+          <button
+            type="button"
+            className="cp-btn cp-btn--secondary cp-btn--sm"
+            data-testid="error-copy-btn"
+            onClick={() => {
+              void copyLogText(formatErrorDiagnostics(err)).then((ok) => {
+                if (ok) {
+                  setCopiedError(true);
+                  setTimeout(() => setCopiedError(false), 2000);
+                }
+              });
+            }}
+          >
+            {copiedError
+              ? label("已复制诊断信息", "Copied diagnostics")
+              : label("复制诊断信息", "Copy diagnostics")}
+          </button>
+          <button type="button" className="cp-task-ghost-btn" onClick={closeErrorDetail}>
+            {label("返回列表", "Back to list")}
+          </button>
+        </footer>
+      </div>
+    );
   }
 
   function renderTaskDetail(task: BackgroundTaskItem) {
@@ -317,6 +462,7 @@ export function TaskCenterDrawer() {
               {importing ? <p role="alert">{task.error_detail.message}</p> : <ErrorNotice
                 error={task.error_detail}
                 compact
+                inlineDetails
                 onRetry={
                   task.can_retry
                     ? () => void runAction(task.id, () => retryTaskById(task.id))
@@ -455,11 +601,31 @@ export function TaskCenterDrawer() {
               ? `/exam/${task.result_exam_id}`
               : null)
         : null;
+    const isCompletedClickable =
+      task.status === "completed" && Boolean(rowResultUrl || canDrill);
+    const handleCompletedRowActivate = () => {
+      if (rowResultUrl) {
+        openDestination(rowResultUrl);
+      } else if (canDrill) {
+        selectTask(task.id);
+      }
+    };
+    const handleCompletedRowKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+      if (event.target !== event.currentTarget) return;
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        handleCompletedRowActivate();
+      }
+    };
     return (
       <article
         key={task.id}
-        className={`cp-tc-card is-${task.status}`}
+        className={`cp-tc-card is-${task.status}${isCompletedClickable ? " is-clickable" : ""}`}
         data-testid={`task-center-card-${task.id}`}
+        role={isCompletedClickable ? "button" : undefined}
+        tabIndex={isCompletedClickable ? 0 : undefined}
+        onClick={isCompletedClickable ? handleCompletedRowActivate : undefined}
+        onKeyDown={isCompletedClickable ? handleCompletedRowKeyDown : undefined}
       >
         <div className="cp-tc-card-head">
           <div className="cp-tc-card-title-wrap">
@@ -503,7 +669,10 @@ export function TaskCenterDrawer() {
             <button
               type="button"
               className="cp-task-link-btn"
-              onClick={() => selectTask(task.id)}
+              onClick={(event) => {
+                event?.stopPropagation?.();
+                selectTask(task.id);
+              }}
             >
               {running
                 ? label("查看进度 →", "View progress →")
@@ -515,7 +684,10 @@ export function TaskCenterDrawer() {
             <button
               type="button"
               className="cp-task-link-btn is-accent"
-              onClick={() => openDestination(rowResultUrl)}
+              onClick={(event) => {
+                event?.stopPropagation?.();
+                openDestination(rowResultUrl);
+              }}
             >
               {completedActionLabel(task, english)}
             </button>
@@ -526,7 +698,10 @@ export function TaskCenterDrawer() {
               type="button"
               className="cp-task-danger-btn"
               disabled={busyTaskId === task.id}
-              onClick={() => void runAction(task.id, () => cancelTaskById(task.id))}
+              onClick={(event) => {
+                event?.stopPropagation?.();
+                void runAction(task.id, () => cancelTaskById(task.id));
+              }}
             >
               {label("取消", "Cancel")}
             </button>
@@ -537,7 +712,10 @@ export function TaskCenterDrawer() {
               type="button"
               className="cp-task-link-btn is-accent"
               disabled={busyTaskId === task.id}
-              onClick={() => void runAction(task.id, () => retryTaskById(task.id))}
+              onClick={(event) => {
+                event?.stopPropagation?.();
+                void runAction(task.id, () => retryTaskById(task.id));
+              }}
             >
               {label("重新生成", "Retry")}
             </button>
@@ -548,7 +726,10 @@ export function TaskCenterDrawer() {
               type="button"
               className="cp-task-link-btn"
               disabled={busyTaskId === task.id}
-              onClick={() => void runAction(task.id, () => fallbackToAuditedBank(task))}
+              onClick={(event) => {
+                event?.stopPropagation?.();
+                void runAction(task.id, () => fallbackToAuditedBank(task));
+              }}
             >
               {label("改用题库", "Use bank")}
             </button>
@@ -560,7 +741,10 @@ export function TaskCenterDrawer() {
               className="cp-task-link-btn"
               data-testid={`task-center-dismiss-${task.id}`}
               disabled={busyTaskId === task.id}
-              onClick={() => void runAction(task.id, () => dismissTaskById(task.id))}
+              onClick={(event) => {
+                event?.stopPropagation?.();
+                void runAction(task.id, () => dismissTaskById(task.id));
+              }}
             >
               {label("移除", "Remove")}
             </button>
@@ -571,107 +755,121 @@ export function TaskCenterDrawer() {
   }
 
   return (
-    <>
-      {drawerOpen && (
-        <div
-          className="cp-tc-backdrop"
-          onMouseDown={(event) => {
-            backdropDownRef.current = event.target === event.currentTarget;
-          }}
-          onClick={(event) => {
-            const shouldClose = backdropDownRef.current && event.target === event.currentTarget;
-            backdropDownRef.current = false;
-            if (shouldClose) closeDrawer();
-          }}
-        >
-          <aside
-            ref={panelRef}
-            tabIndex={-1}
-            className="cp-tc-drawer"
-            role="dialog"
-            aria-modal="true"
-            aria-label={label("任务与消息中心", "Task & Message Center")}
-            data-testid="task-center-drawer"
-            onClick={(event) => event.stopPropagation()}
-          >
-            {selectedTask ? (
-              renderTaskDetail(selectedTask)
-            ) : (
-              <div className="cp-tc-list-view">
-                <header className="cp-tc-head">
-                  <div className="cp-tc-title-block">
-                    <h2>{label("任务与消息中心", "Task & Message Center")}</h2>
-                    <small>
-                      {label(
-                        "查看后台任务进度和失败原因",
-                        "Track background tasks and errors",
-                      )}
-                    </small>
-                  </div>
-                  <div className="cp-tc-head-actions">
-                    <button
-                      type="button"
-                      className="cp-tc-close-btn"
-                      onClick={() => void refresh()}
-                      disabled={loading}
-                      aria-label={label("刷新任务列表", "Refresh tasks")}
-                      title={label("刷新", "Refresh")}
-                    >
-                      <Icon name="history" size={15} />
-                    </button>
-                    <button
-                      ref={closeBtnRef}
-                      type="button"
-                      className="cp-tc-close-btn"
-                      onClick={closeDrawer}
-                      aria-label={label("关闭任务中心", "Close task center")}
-                    >
-                      <Icon name="close" size={16} />
-                    </button>
-                  </div>
-                </header>
+    <div
+      className="cp-tc-backdrop"
+      onMouseDown={(event) => {
+        backdropDownRef.current = event.target === event.currentTarget;
+      }}
+      onClick={(event) => {
+        const shouldClose = backdropDownRef.current && event.target === event.currentTarget;
+        backdropDownRef.current = false;
+        if (shouldClose) closeAll();
+      }}
+    >
+      <aside
+        ref={panelRef}
+        tabIndex={-1}
+        className="cp-tc-drawer"
+        role="dialog"
+        aria-modal="true"
+        aria-label={label("任务与消息中心", "Task & Message Center")}
+        data-testid="task-center-drawer"
+        onClick={(event) => event.stopPropagation()}
+      >
+        {selectedTask ? (
+          renderTaskDetail(selectedTask)
+        ) : selectedError ? (
+          renderErrorDetail(selectedError)
+        ) : (
+          <div className="cp-tc-list-view">
+            <header className="cp-tc-head">
+              <div className="cp-tc-title-block">
+                <h2>{label("任务与消息中心", "Task & Message Center")}</h2>
+                <small>
+                  {label(
+                    "查看后台任务进度和失败原因",
+                    "Track background tasks and errors",
+                  )}
+                </small>
+              </div>
+              <div className="cp-tc-head-actions">
+                <button
+                  type="button"
+                  className="cp-tc-close-btn"
+                  onClick={() => void refresh()}
+                  disabled={loading}
+                  aria-label={label("刷新任务列表", "Refresh tasks")}
+                  title={label("刷新", "Refresh")}
+                >
+                  <RefreshCw size={15} aria-hidden="true" />
+                </button>
+                <button
+                  ref={closeBtnRef}
+                  type="button"
+                  className="cp-tc-close-btn"
+                  onClick={closeAll}
+                  aria-label={label("关闭任务中心", "Close task center")}
+                >
+                  <Icon name="close" size={16} />
+                </button>
+              </div>
+            </header>
 
-                <div className="cp-tc-tabs" role="tablist" aria-label={label("消息分类", "Categories")}>
-                  {tabs.map((item) => (
-                    <button
-                      key={item.id}
-                      type="button"
-                      role="tab"
-                      aria-selected={drawerTab === item.id}
-                      className={`cp-tc-tab${drawerTab === item.id ? " is-active" : ""}`}
-                      onClick={() => setDrawerTab(item.id)}
-                    >
-                      <span>{item.text}</span>
-                      <span className="cp-tc-tab-count cp-tabular">{item.count}</span>
-                    </button>
-                  ))}
-                </div>
+            <div className="cp-tc-tabs" role="tablist" aria-label={label("消息分类", "Categories")}>
+              {tabs.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={drawerTab === item.id}
+                  className={`cp-tc-tab${drawerTab === item.id ? " is-active" : ""}`}
+                  onClick={() => setDrawerTab(item.id)}
+                >
+                  <span>{item.text}</span>
+                  <span className="cp-tc-tab-count cp-tabular">{item.count}</span>
+                </button>
+              ))}
+            </div>
 
-                <div className="cp-tc-concurrency" data-testid="task-center-concurrency">
-                  <span>
-                    {label(
-                      `AI 实时出卷并发槽位 · ${concurrency.active} / ${concurrency.limit} 运行中`,
-                      `AI Live Exam slots · ${concurrency.active} / ${concurrency.limit} running`,
-                    )}
-                  </span>
-                  <span className="cp-tc-slots" aria-hidden="true">
-                    {Array.from({ length: concurrency.limit }, (_, idx) => (
-                      <span
-                        key={idx}
-                        className={`cp-tc-slot${idx < concurrency.active ? " is-used" : ""}`}
-                      />
-                    ))}
-                  </span>
-                </div>
+            <div className="cp-tc-concurrency" data-testid="task-center-concurrency">
+              <span>
+                {label(
+                  `AI 实时出卷并发槽位 · ${concurrency.active} / ${concurrency.limit} 运行中`,
+                  `AI Live Exam slots · ${concurrency.active} / ${concurrency.limit} running`,
+                )}
+              </span>
+              <span className="cp-tc-slots" aria-hidden="true">
+                {Array.from({ length: concurrency.limit }, (_, idx) => (
+                  <span
+                    key={idx}
+                    className={`cp-tc-slot${idx < concurrency.active ? " is-used" : ""}`}
+                  />
+                ))}
+              </span>
+            </div>
 
-                <div className="cp-tc-body">
+            <div className="cp-tc-body">
+              {loading && tasks.length === 0 && errors.length === 0 ? (
+                <SkeletonRows
+                  rows={3}
+                  compact
+                  label={label("正在加载后台任务…", "Loading background tasks…")}
+                />
+              ) : (
+                <>
                   {(drawerTab === "all" || drawerTab === "active") && (
                     <section className="cp-tc-section">
                       <div className="cp-tc-section-head">
                         <h4>{label("进行中的任务", "Active tasks")}</h4>
                         <span className="cp-tabular">{activeTasks.length}</span>
                       </div>
-                      {activeTasks.length === 0 ? (
+                      {loading && tasks.length === 0 ? (
+                        <SkeletonRows
+                          rows={3}
+                          compact
+                          label={label("正在加载后台任务…", "Loading background tasks…")}
+                        />
+                      ) : activeTasks.length === 0 ? (
                         <p className="cp-tc-empty">
                           {label("当前没有运行中的后台任务。", "No background tasks running right now.")}
                         </p>
@@ -692,7 +890,7 @@ export function TaskCenterDrawer() {
                             data-testid="task-center-clear-errors"
                             onClick={() => void clearErrors()}
                           >
-                            {label("清空", "Clear")}
+                            {label("清空报错", "Clear errors")}
                           </button>
                         )}
                       </div>
@@ -700,8 +898,8 @@ export function TaskCenterDrawer() {
                         <p className="cp-tc-empty">
                           {failedTasks.length > 0 && drawerTab === "all"
                             ? label(
-                                `另有 ${failedTasks.length} 条历史失败任务，可点击“清空”一键清理或切换到“报错”查看。`,
-                                `${failedTasks.length} failed task(s) in history. Click Clear to remove them.`,
+                                `另有 ${failedTasks.length} 条历史失败任务。`,
+                                `${failedTasks.length} failed task(s) in history.`,
                               )
                             : label("暂无错误记录，系统运行正常。", "No errors recorded.")}
                         </p>
@@ -710,8 +908,18 @@ export function TaskCenterDrawer() {
                           {errors.map((rec) => (
                             <article
                               key={rec.id}
-                              className="cp-tc-error-card"
+                              className="cp-tc-error-card is-clickable"
                               data-testid="task-center-error-card"
+                              role="button"
+                              tabIndex={0}
+                              onClick={() => openErrorDetail(rec.error)}
+                              onKeyDown={(event) => {
+                                if (event.target !== event.currentTarget) return;
+                                if (event.key === "Enter" || event.key === " ") {
+                                  event.preventDefault();
+                                  openErrorDetail(rec.error);
+                                }
+                              }}
                             >
                               <div className="cp-tc-error-head">
                                 <code className="cp-tc-error-code">{rec.error.code}</code>
@@ -723,7 +931,10 @@ export function TaskCenterDrawer() {
                                 <button
                                   type="button"
                                   className="cp-task-link-btn is-accent"
-                                  onClick={() => openErrorDetail(rec.error)}
+                                  onClick={(event) => {
+                                    event?.stopPropagation?.();
+                                    openErrorDetail(rec.error);
+                                  }}
                                 >
                                   {label("查看排查详情", "Inspect diagnostics")}
                                 </button>
@@ -731,7 +942,10 @@ export function TaskCenterDrawer() {
                                   <button
                                     type="button"
                                     className="cp-task-link-btn"
-                                    onClick={() => selectTask(rec.taskId!)}
+                                    onClick={(event) => {
+                                      event?.stopPropagation?.();
+                                      selectTask(rec.taskId!);
+                                    }}
                                   >
                                     {label("关联任务 →", "Open task →")}
                                   </button>
@@ -740,7 +954,10 @@ export function TaskCenterDrawer() {
                                   type="button"
                                   className="cp-task-link-btn"
                                   data-testid={`task-center-dismiss-error-${rec.id}`}
-                                  onClick={() => dismissErrorRecord(rec.id)}
+                                  onClick={(event) => {
+                                    event?.stopPropagation?.();
+                                    dismissErrorRecord(rec.id);
+                                  }}
                                 >
                                   {label("移除", "Remove")}
                                 </button>
@@ -762,18 +979,12 @@ export function TaskCenterDrawer() {
                       <div className="cp-tc-cards">{inactiveTasks.map(renderTaskRow)}</div>
                     </section>
                   )}
-                </div>
-              </div>
-            )}
-          </aside>
-        </div>
-      )}
-
-      <ErrorDetailModal
-        open={Boolean(errorModalError)}
-        error={errorModalError}
-        onClose={closeErrorDetail}
-      />
-    </>
+                </>
+              )}
+            </div>
+          </div>
+        )}
+      </aside>
+    </div>
   );
 }

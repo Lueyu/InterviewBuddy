@@ -123,6 +123,7 @@ type HardwareToggleProps = {
   checked: boolean;
   label: string;
   id?: string;
+  testId?: string;
   tactile?: boolean;
 } & (
   | { disabled: true; onChange?: never }
@@ -136,6 +137,7 @@ export function HardwareToggle({
   label,
   disabled = false,
   id,
+  testId,
   tactile = true,
 }: HardwareToggleProps) {
   const [flipping, setFlipping] = useState(false);
@@ -154,6 +156,7 @@ export function HardwareToggle({
       role="switch"
       aria-checked={checked}
       aria-label={label}
+      data-testid={testId}
       disabled={disabled}
       className={`cp-hw-toggle${checked ? " is-on" : ""}${flipping ? " is-flipping" : ""}`}
       onClick={() => {

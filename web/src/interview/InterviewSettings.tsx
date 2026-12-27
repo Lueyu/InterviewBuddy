@@ -14,6 +14,7 @@ import { settingsOverviewQuery } from "../query/keys";
 import { useInterviewAppearance, type ThemePreference } from "./appearance";
 import { ErrorNotice, type ErrorLike } from "./kit/ErrorNotice";
 import { Icon, type IconName } from "./kit/Icon";
+import { SkeletonRows } from "./kit/MotionFeedback";
 import { HardwareToggle, LiquidSegmented, TactileButton } from "./kit/TactileControls";
 import { useTactileSoundPreference } from "./kit/tactileFeedback";
 import { useIsMobile } from "./mobile/useMobileViewport";
@@ -229,13 +230,22 @@ function AccountForm({ label }: { label: Label }) {
           )}
         </form>
       ) : (
-        canSignOut && (
-          <div className="ia-settings-actions">
-            <TactileButton variant="ghost" onClick={signOut}>
-              {label("退出登录", "Sign out")}
-            </TactileButton>
-          </div>
-        )
+        <>
+          {!error && (
+            <SkeletonRows
+              rows={2}
+              compact
+              label={label("正在加载个人资料…", "Loading profile…")}
+            />
+          )}
+          {canSignOut && (
+            <div className="ia-settings-actions">
+              <TactileButton variant="ghost" onClick={signOut}>
+                {label("退出登录", "Sign out")}
+              </TactileButton>
+            </div>
+          )}
+        </>
       )}
     </SettingsCard>
   );
@@ -358,9 +368,11 @@ function DiagnosticsCard({ label }: { label: Label }) {
     >
       <div className="ia-diag-block">
         {health.kind === "loading" && (
-          <p role="status" className="ia-diag-muted">
-            {label("正在读取运行健康状态…", "Checking runtime health…")}
-          </p>
+          <SkeletonRows
+            rows={2}
+            compact
+            label={label("正在读取运行健康状态…", "Checking runtime health…")}
+          />
         )}
         {health.kind === "restricted" && (
           <p className="ia-diag-notice">
@@ -421,9 +433,11 @@ function DiagnosticsCard({ label }: { label: Label }) {
       <div className="ia-diag-block">
         <h3 className="ia-diag-subhead">{label("最近执行追踪", "Recent traces")}</h3>
         {traces.kind === "loading" && (
-          <p role="status" className="ia-diag-muted">
-            {label("正在读取追踪记录…", "Loading recent traces…")}
-          </p>
+          <SkeletonRows
+            rows={3}
+            compact
+            label={label("正在读取追踪记录…", "Loading recent traces…")}
+          />
         )}
         {traces.kind === "restricted" && (
           <p className="ia-diag-notice">
@@ -592,13 +606,15 @@ export default function InterviewSettings() {
                 )
               : label(`当前方向：${boundTrackName}`, `Track: ${boundTrackName}`)}
           </span>
-          <Link
-            to={oppositeTrackRegisterPath(caps.packId)}
-            className="ib-v5-tab-pill"
-            data-testid="settings-header-switch-account-link"
-          >
-            {label("换方向？新建账号", "Switch track? New account")}
-          </Link>
+          {activeTab !== "account" && (
+            <Link
+              to={oppositeTrackRegisterPath(caps.packId)}
+              className="ib-v5-tab-pill"
+              data-testid="settings-header-switch-account-link"
+            >
+              {label("换方向？新建账号", "Switch track? New account")}
+            </Link>
+          )}
           {!isMobile && caps.canRepoScan && (
             <Link to="/plugins" className="ib-v5-tab-pill" data-testid="settings-plugins-link">
               {label("能力包与设备 →", "Packs & devices →")}
@@ -675,31 +691,6 @@ export default function InterviewSettings() {
           {activeTab === "devices" && caps.hydrated && caps.canRepoScan && (
             <div className="ia-settings-panel-stack" data-testid="settings-devices-panel-stack">
               <DevicesPanel />
-              <SettingsCard
-                title={label("能力包与本地插件中心", "Domain Packs & Local Plugins")}
-                detail={label(
-                  "预览追问模板、导出配置，或查看已配对电脑的插件。",
-                  "Preview follow-up templates, export settings or view plugins on a paired computer.",
-                )}
-                icon="terminal"
-                sectionId="devices-plugins-entry"
-                actions={
-                  <Link
-                    to="/plugins"
-                    className="ia-secondary ia-device-plugins-link"
-                    data-testid="settings-devices-plugins-link"
-                  >
-                    {label("打开插件与边缘中心 →", "Open Plugins & Edge Center →")}
-                  </Link>
-                }
-              >
-                <p className="ia-diag-muted">
-                  {label(
-                    "电脑在线时可核验已授权的仓库。插件配置当前只读，源码留在本地。",
-                    "Check authorized repositories while your computer is online. Plugin settings are read-only. Source stays local.",
-                  )}
-                </p>
-              </SettingsCard>
             </div>
           )}
 

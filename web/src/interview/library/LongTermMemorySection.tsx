@@ -397,7 +397,7 @@ export default function LongTermMemorySection({
         open={deleting !== null}
         title="删除这条记忆？"
         description={deleting?.content.slice(0, 120)}
-        confirmLabel="确认删除"
+        confirmLabel="删除记忆"
         danger
         onCancel={() => setDeleting(null)}
         onConfirm={() => {
@@ -439,8 +439,8 @@ export default function LongTermMemorySection({
             <>
               {isMobile && (
                 <span className="cp-ltm-budget-pill" role="note">
-                  {coreBudget
-                    ? `置顶 · ${coreBudget.used_tokens} / ${coreBudget.limit_tokens}`
+                  {coreBudget && coreBudget.limit_tokens > 0
+                    ? `核心置顶 · 已用 ${Math.min(100, Math.round((coreBudget.used_tokens / coreBudget.limit_tokens) * 100))}%`
                     : `核心置顶 · ${coreCount} 条`}
                 </span>
               )}
@@ -541,7 +541,7 @@ export default function LongTermMemorySection({
                     disabled={busy}
                     onClick={() => handleDecideProposal(prop, "approve")}
                   >
-                    {busy ? "处理中…" : "确认更新"}
+                    {busy ? "处理中…" : "更新记忆"}
                   </button>
                 </div>
               </div>
@@ -553,8 +553,8 @@ export default function LongTermMemorySection({
       <div className="cp-ltm-banner-meta">
         {!isMobile && (
           <span className="cp-ltm-budget-pill" role="note">
-            {coreBudget
-              ? `优先引用置顶 · ${coreBudget.used_tokens} / ${coreBudget.limit_tokens} tokens`
+            {coreBudget && coreBudget.limit_tokens > 0
+              ? `优先引用置顶 · ${coreCount} 条（已用 ${Math.min(100, Math.round((coreBudget.used_tokens / coreBudget.limit_tokens) * 100))}%）`
               : `优先引用置顶 · ${coreCount} 条`}
           </span>
         )}
@@ -698,7 +698,7 @@ export default function LongTermMemorySection({
             resource.data && !filteredItems.length
               ? query || category !== "all"
                 ? "当前筛选条件下暂无长期记忆。"
-                : "暂无长期记忆。点击「+ 新增记忆」或在聊天中自然交流即可沉淀。"
+                : "暂无长期记忆，可在聊天中自然沉淀或手动添加。"
               : undefined
           }
         />
@@ -805,7 +805,14 @@ export default function LongTermMemorySection({
                           data-testid={`ltm-pin-${item.id}`}
                           onClick={() => handleToggleCore(item)}
                         >
-                          {isCore ? "取消置顶" : "📌 核心置顶"}
+                          {isCore ? (
+                            "取消置顶"
+                          ) : (
+                            <span className="cp-ltm-pin-inline">
+                              <Pin size={12} aria-hidden="true" />
+                              <span>核心置顶</span>
+                            </span>
+                          )}
                         </button>
                         <button
                           type="button"

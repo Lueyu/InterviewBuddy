@@ -14,7 +14,7 @@ import target from "./assets/target.svg";
 const icons = { arrow, check, chevron, moon, paperclip, slash, target };
 
 function Icon({ name }: { name: keyof typeof icons }) {
-  return <img className="ia-chat-icon" src={icons[name]} alt="" />;
+  return <img className="ia-chat-icon" src={icons[name]} alt="" width={16} height={16} />;
 }
 
 export function Card({

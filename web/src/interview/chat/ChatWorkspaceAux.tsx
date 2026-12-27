@@ -123,12 +123,12 @@ export function ChatRetestTaskBanner({
         <span className="ib-v5-retest-banner-sub">
           {retestTaskMeta?.due_date
             ? label(
-                `计划日期 ${retestTaskMeta.due_date} · 点击下方按钮启动绑定复测（不回退为普通测评）`,
-                `Scheduled ${retestTaskMeta.due_date} · Launch bound retest directly`,
+                `计划日期 ${retestTaskMeta.due_date} · 独立新题复测`,
+                `Scheduled ${retestTaskMeta.due_date} · Independent fresh-question retest`,
               )
             : label(
-                "点击下方按钮直接启动该任务的独立复测场次（不回退为普通测评）",
-                "Launch the bound independent retest attempt directly",
+                "本次复测使用独立新题，不影响普通测评记录",
+                "Independent fresh-question retest; separate from regular exams",
               )}
         </span>
         {retestError ? (

@@ -14,6 +14,7 @@ import {
 import { useLocale } from '../../i18n';
 import { BrandEmblem } from '../kit/BrandEmblem';
 import { Icon } from '../kit/Icon';
+import { SkeletonGrid } from '../kit/MotionFeedback';
 import { uploadProjectMaterial } from '../kit/safeMaterialUpload';
 import { useIsMobile, useMobileKeyboardOpen } from '../mobile/useMobileViewport';
 import {
@@ -422,7 +423,11 @@ export function OnboardingWizard() {
         </header>
         <main className="cp-ob-main">
           <section className="cp-ob-card">
-            <p className="cp-ob-footer-hint">{text('正在加载求职方向与工作台配置…', 'Loading your career track & workspace…')}</p>
+            <SkeletonGrid
+              cards={2}
+              columns={2}
+              label={text('正在加载求职方向与工作台配置…', 'Loading your career track & workspace…')}
+            />
           </section>
         </main>
       </div>
@@ -708,15 +713,9 @@ export function OnboardingWizard() {
             </div>
 
             {llmConfigured ? (
-              <div className="cp-ob-ready-banner cp-ob-ready-banner--calm" role="status" data-testid="cp-ob-llm-ready-note">
-                <span className="cp-ob-ready-icon">
-                  <Icon name="shield-check" size={16} />
-                </span>
-                <div className="cp-ob-ready-copy">
-                  <strong>{text('AI 面试官已就绪，无需额外配置', 'AI interviewer is ready — no setup needed')}</strong>
-                  <span>{text('现在可以直接开始模拟面试与逐题反馈', 'Ready for live practice and detailed feedback right away')}</span>
-                </div>
-              </div>
+              <p className="cp-ob-footer-hint" role="status" data-testid="cp-ob-llm-ready-note">
+                {text('AI 面试官已就绪，无需额外配置，可直接开始练习。', 'AI interviewer is ready — no extra setup needed.')}
+              </p>
             ) : (
               <div className="cp-ob-model-prompt" data-testid="cp-ob-model-prompt">
                 <div className="cp-ob-model-prompt-head">

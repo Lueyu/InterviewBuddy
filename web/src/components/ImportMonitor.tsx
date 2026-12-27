@@ -20,11 +20,11 @@ export default function ImportMonitor({ reviewPath = '/library/notes?review=1' }
   useEffect(() => onImportFinished((r: ImportFinished) => {
     window.dispatchEvent(new CustomEvent('cp-import-finished', { detail: r }));
     if (r.status === 'REVIEW') {
-      toast('✅', translate('bank.importCompleted', { count: r.itemCount }));
+      toast('✓', translate('bank.importCompleted', { count: r.itemCount }));
     } else if (r.status === 'FAILED') {
-      toast('⚠️', translate('bank.importFailed', { error: r.error || translate("bank.unknownError") }));
+      toast('!', translate('bank.importFailed', { error: r.error || translate("bank.unknownError") }));
     } else if (r.status === 'TIMEOUT') {
-      toast('⏳', translate('bank.importDelayed'));
+      toast('…', translate('bank.importDelayed'));
     }
   }), [toast]);
 
@@ -32,21 +32,22 @@ export default function ImportMonitor({ reviewPath = '/library/notes?review=1' }
   return (
     <div className="import-monitor">
       {list.map((item) => (
-        <div
+        <button
           key={item.id}
+          type="button"
           className="import-monitor-item"
           onClick={() => navigate(reviewPath)}
           title={t('bank.openReviewFromMonitor')}
         >
-          <span className="import-monitor-spin" />
+          <span className="import-monitor-spin" aria-hidden="true" />
           <div className="import-monitor-txt">
             <b>{t('bank.parsingInterviewCode', { code: item.shortCode })}</b>
             <span>{t('bank.importProgressTime', { note: importProgressNote(item), seconds: (item.elapsedMs / 1000).toFixed(0) })}</span>
           </div>
-          <div className="import-monitor-bar">
+          <div className="import-monitor-bar" aria-hidden="true">
             <i style={{ width: `${Math.min(100, Math.round((item.step / Math.max(1, item.total)) * 100))}%` }} />
           </div>
-        </div>
+        </button>
       ))}
     </div>
   );

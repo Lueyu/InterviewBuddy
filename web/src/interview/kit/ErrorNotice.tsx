@@ -10,6 +10,7 @@ import { useLocale } from "../../i18n";
 import { safeCopyText } from "./clipboard";
 import { Icon } from "./Icon";
 import { TactileButton } from "./TactileControls";
+import { useDialogFocusTrap } from "./useDialogFocusTrap";
 
 export type ErrorLike = StructuredError | Error | string | null | undefined;
 
@@ -18,6 +19,7 @@ type ErrorNoticeProps = {
   onRetry?: () => void;
   onAction?: (action: ErrorAction, error: StructuredError) => void;
   compact?: boolean;
+  inlineDetails?: boolean;
   className?: string;
 };
 
@@ -27,9 +29,6 @@ type DetailRow = {
   value: string;
   mono?: boolean;
 };
-
-const FOCUSABLE_SELECTOR =
-  'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 function categoryLabel(category: string, english: boolean): string {
   const map: Record<string, [string, string]> = {
@@ -155,7 +154,7 @@ function getValidationFields(err: StructuredError): ValidationFieldError[] {
   );
 }
 
-export function ErrorDetailModal({
+function ErrorDetailModal({
   open,
   error,
   onClose,
@@ -181,36 +180,14 @@ export function ErrorDetailModal({
   useEffect(() => {
     if (!open) {
       setCopied(false);
-      return;
     }
-    const prevFocused =
-      typeof document !== "undefined"
-        ? (document.activeElement as { focus?: () => void } | null)
-        : null;
-    const panel = panelRef.current;
-    const focusables =
-      panel && typeof panel.querySelectorAll === "function"
-        ? Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR))
-        : [];
-    if (focusables.length > 0) focusables[0].focus?.();
-    else panel?.focus?.();
-
-    const handleKeyDown = (event: globalThis.KeyboardEvent) => {
-      if (event.key === "Escape") {
-        if (event.defaultPrevented || event.isComposing) return;
-        event.preventDefault?.();
-        onCloseRef.current();
-      }
-    };
-    if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
-      window.addEventListener("keydown", handleKeyDown);
-      return () => {
-        window.removeEventListener?.("keydown", handleKeyDown);
-        prevFocused?.focus?.();
-      };
-    }
-    return () => prevFocused?.focus?.();
   }, [open]);
+
+  useDialogFocusTrap({
+    open,
+    containerRef: panelRef,
+    onClose: () => onCloseRef.current(),
+  });
 
   if (!open || !error) return null;
 
@@ -416,17 +393,21 @@ export function ErrorDetailModal({
   );
 }
 
-/** Minimalist inline error banner with direct action + "View details" diagnostic modal (D5). */
+/** Minimalist inline error banner with direct action + diagnostics (inline inside dialogs to prevent nested modals). */
 export function ErrorNotice({
   error,
   onRetry,
   onAction,
   compact = false,
+  inlineDetails = false,
   className = "",
 }: ErrorNoticeProps) {
   const english = useLocale() === "en";
   const inRouter = useInRouterContext();
+  const rootRef = useRef<HTMLDivElement | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
+  const [inlineExpanded, setInlineExpanded] = useState(false);
+  const [copiedInline, setCopiedInline] = useState(false);
 
   if (!error) return null;
   const normalized = normalizeError(error);
@@ -438,6 +419,29 @@ export function ErrorNotice({
     Boolean(normalized.request_id) ||
     normalized.status > 0 ||
     Object.keys(normalized.details || {}).length > 0;
+
+  function isInsideDialog(): boolean {
+    if (inlineDetails) return true;
+    const el = rootRef.current;
+    if (!el || typeof el.closest !== "function") return false;
+    return Boolean(el.closest('[role="dialog"], [role="alertdialog"], dialog[open]'));
+  }
+
+  function handleDetailsClick() {
+    if (isInsideDialog()) {
+      setInlineExpanded((prev) => !prev);
+    } else {
+      setModalOpen(true);
+    }
+  }
+
+  async function handleCopyInline() {
+    const ok = await safeCopyText(formatDiagnosticsPayload(normalized));
+    if (ok) {
+      setCopiedInline(true);
+      setTimeout(() => setCopiedInline(false), 2000);
+    }
+  }
 
   function renderPrimaryAction() {
     if (action?.type === "retry") {
@@ -485,11 +489,15 @@ export function ErrorNotice({
     return null;
   }
 
+  const inlineRows = inlineExpanded ? buildDetailRows(normalized, english) : [];
+  const inlineFields = inlineExpanded ? getValidationFields(normalized) : [];
+
   return (
     <>
       <div
+        ref={rootRef}
         data-error-code={normalized.code}
-        className={`cp-error-notice${compact ? " is-compact" : ""}${className ? ` ${className}` : ""}`}
+        className={`cp-error-notice${compact ? " is-compact" : ""}${inlineExpanded ? " is-expanded" : ""}${className ? ` ${className}` : ""}`}
       >
         <span className="cp-error-notice-icon" aria-hidden="true">
           <Icon name="alert" size={16} />
@@ -504,20 +512,78 @@ export function ErrorNotice({
               type="button"
               className="cp-error-notice-action"
               data-testid="error-details-trigger"
-              onClick={() => setModalOpen(true)}
+              aria-expanded={inlineDetails || inlineExpanded ? inlineExpanded : undefined}
+              onClick={handleDetailsClick}
             >
-              {english ? "Details" : "查看详情"}
+              {inlineExpanded
+                ? english
+                  ? "Hide details"
+                  : "收起详情"
+                : english
+                  ? "Details"
+                  : "查看详情"}
             </button>
           )}
         </div>
+        {inlineExpanded && (
+          <div className="cp-error-inline-details" data-testid="error-inline-details">
+            <div className="cp-error-modal-badges">
+              <code className="cp-error-code-badge" data-testid="error-detail-code">
+                {normalized.code}
+              </code>
+              {normalized.status > 0 && (
+                <span className="cp-error-status-chip cp-tabular">{`HTTP ${normalized.status}`}</span>
+              )}
+            </div>
+            {normalized.hint && <p className="cp-error-inline-hint">{normalized.hint}</p>}
+            {inlineFields.length > 0 && (
+              <ul className="cp-error-field-list">
+                {inlineFields.map((item, idx) => (
+                  <li key={`${item.field}-${idx}`}>
+                    <code>{item.field}</code>
+                    <span>{item.message}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {inlineRows.length > 0 && (
+              <dl className="cp-error-kv-list">
+                {inlineRows.map((row) => (
+                  <div key={row.key} className="cp-error-kv-row">
+                    <dt>{row.label}</dt>
+                    <dd className={row.mono ? "cp-error-mono" : undefined}>{row.value}</dd>
+                  </div>
+                ))}
+              </dl>
+            )}
+            <div className="cp-error-inline-actions">
+              <button
+                type="button"
+                className="cp-error-notice-action"
+                data-testid="error-copy-btn"
+                onClick={() => void handleCopyInline()}
+              >
+                {copiedInline
+                  ? english
+                    ? "Copied"
+                    : "已复制诊断信息"
+                  : english
+                    ? "Copy diagnostics"
+                    : "复制诊断信息"}
+              </button>
+            </div>
+          </div>
+        )}
       </div>
-      <ErrorDetailModal
-        open={modalOpen}
-        error={normalized}
-        onClose={() => setModalOpen(false)}
-        onRetry={onRetry}
-        onAction={onAction}
-      />
+      {!inlineDetails && (
+        <ErrorDetailModal
+          open={modalOpen}
+          error={normalized}
+          onClose={() => setModalOpen(false)}
+          onRetry={onRetry}
+          onAction={onAction}
+        />
+      )}
     </>
   );
 }

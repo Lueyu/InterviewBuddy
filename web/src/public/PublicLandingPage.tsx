@@ -481,7 +481,7 @@ Dynamic plugin execution is currently frozen (read-only).`,
               <div className="ib-ed-workbench-grid">
                 <div className="ib-airy-showcase-left">
                   <div>
-                    <span className="ib-ed-badge ib-ed-badge--online">{curSlide.status}</span>
+                    <span className="ib-ed-badge">{curSlide.status}</span>
                   </div>
                   <p className="ib-airy-showcase-q">{curSlide.question}</p>
                   <div className="ib-ed-quote-card">{curSlide.spoken}</div>
@@ -536,7 +536,7 @@ Dynamic plugin execution is currently frozen (read-only).`,
                         <button
                           type="button"
                           data-testid={`ib-plugin-toggle-${pl.id}`}
-                          className={`ib-ed-plugin-toggle ${pl.enabled ? 'is-on' : 'is-off'}`}
+                          className="ib-ed-plugin-toggle is-off"
                           disabled={true}
                         >
                           {text('已冻结', 'Frozen')}
@@ -648,7 +648,7 @@ Dynamic plugin execution is currently frozen (read-only).`,
               <article className="ib-airy-bento-card ib-airy-col-6" data-testid="ib-bento-privacy">
                 <header className="ib-airy-card-head">
                   <h3>{text('文件访问示例', 'File access example')}</h3>
-                  <p>{text('选择权限和文件，查看示例结果。', 'Choose a permission and a file to preview the result.')}</p>
+                  <p>{text('敏感凭据在离开本机前即被拦截，不会上传云端。', 'Sensitive credentials are blocked locally before leaving your computer.')}</p>
                 </header>
 
                 <div className="ib-airy-stage">

@@ -26,6 +26,7 @@ import {
   subscribeKnowledgeScopeChanged,
 } from "../../api/knowledge";
 import { useLocale } from "../../i18n";
+import { SkeletonRows } from "../kit/MotionFeedback";
 import { useIsMobile } from "../mobile/useMobileViewport";
 import type { ContextAttachment, ModelOption } from "./model";
 import { usePopoverPlacement } from "./usePopoverPlacement";
@@ -560,9 +561,15 @@ export function AddContextPopover({
               </label>
 
               {projectStatus === "loading" && (
-                <p className="cp-pop-empty-note" role="status">
-                  {effectiveRepoScan ? label("正在加载项目…", "Loading projects…") : label("正在加载案例…", "Loading cases…")}
-                </p>
+                <SkeletonRows
+                  rows={3}
+                  compact
+                  label={
+                    effectiveRepoScan
+                      ? label("正在加载项目…", "Loading projects…")
+                      : label("正在加载案例…", "Loading cases…")
+                  }
+                />
               )}
               {projectStatus === "error" && (
                 <p className="cp-pop-empty-note" role="alert">

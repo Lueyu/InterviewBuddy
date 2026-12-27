@@ -170,8 +170,8 @@ export function OfflineReconnectStrip({
         >
           <span>
             {label(
-              "未检测到自动上线？请点击复制下方 1 行命令在终端运行，或更新本机 CLI 后再试。",
-              "Still offline? Copy the one-line command below into your terminal.",
+              "12 秒内未检测到自动上线，可在终端运行下方命令或先更新 CLI。",
+              "No automatic reconnect within 12s — run the command below in your terminal or update the CLI.",
             )}
           </span>
         </div>

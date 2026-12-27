@@ -619,8 +619,8 @@ export function CurriculumAuthorModal({
               <p>
                 {view === "completed"
                   ? text(
-                      "已完成 14 类教学块校验与行号锚定 · 原个人批注与抽查进度零丢失。",
-                      "Validated across all 14 teaching-block checks. Personal notes & SRS intervals preserved.",
+                      "内容结构校验通过并完成行号锚定 · 原个人批注与抽查进度零丢失。",
+                      "Lesson structure verified with line anchors. Personal notes & SRS intervals preserved.",
                     )
                   : view === "streaming"
                     ? text(
@@ -1042,7 +1042,7 @@ export function CurriculumAuthorModal({
                       ? text(`${sectionsCount} 个章节`, `${sectionsCount} sections`)
                       : text("校验通过", "Verified")}
                   </strong>
-                  <span>{text("14 类教学块 0 错误", "0 validator errors")}</span>
+                  <span>{text("内容结构校验通过", "Structure verified")}</span>
                 </div>
                 <div className="cp-author-metric-item">
                   <strong>
@@ -1116,7 +1116,7 @@ export function CurriculumAuthorModal({
             </div>
           ) : null}
 
-          <ErrorNotice error={error} />
+          <ErrorNotice error={error} inlineDetails />
         </div>
 
         <footer className="cp-author-foot">
@@ -1124,7 +1124,7 @@ export function CurriculumAuthorModal({
             {view === "configure"
               ? text("私有源码默认脱敏，绝不上传原文至云端", "Private source stays local by default")
               : view === "task_pack"
-                ? text("入库前自动执行 14 类教学块校验与脱敏扫描", "Auto-validates all 14 teaching blocks before saving")
+                ? text("入库前自动执行内容结构校验与脱敏扫描", "Auto-validates lesson structure & redaction before saving")
                 : view === "completed" && resultNoteId
                   ? text(`讲义编号 #${resultNoteId}`, `Lesson #${resultNoteId}`)
                   : ""}

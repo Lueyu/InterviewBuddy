@@ -28,6 +28,7 @@ import { evalTelemetryApi, type EvalFeedbackSnapshot } from "../../api/evalTelem
 import GenAISpanTree, { type OTelSpanNode } from "../../components/observability/GenAISpanTree";
 import { useOptionalInterviewAppearance } from "../appearance";
 import { BrandEmblem } from "../kit/BrandEmblem";
+import { SkeletonGrid, SkeletonRows } from "../kit/MotionFeedback";
 import { DevReproTab } from "./DevReproTab";
 import {
   BATCH_SLICE_OPTIONS,
@@ -116,6 +117,7 @@ export default function DevTelemetryPage() {
   const [diagSearch, setDiagSearch] = useState<string>("");
   const [diagList, setDiagList] = useState<DiagnosticListItem[]>([]);
   const [diagTotal, setDiagTotal] = useState<number>(0);
+  const [diagLoading, setDiagLoading] = useState<boolean>(false);
   const [selectedDiagId, setSelectedDiagId] = useState<number | null>(null);
   const [selectedDetail, setSelectedDetail] = useState<DiagnosticDetailData | null>(null);
   const [detailLoading, setDetailLoading] = useState<boolean>(false);
@@ -224,6 +226,7 @@ export default function DevTelemetryPage() {
 
   // 3. Lazy Diagnostics + User Feedback Triage loader
   const loadDiagnostics = useCallback(async () => {
+    setDiagLoading(true);
     try {
       const res = await devTelemetryApi.listDiagnostics({
         days,
@@ -241,6 +244,8 @@ export default function DevTelemetryPage() {
       });
     } catch {
       /* non-fatal */
+    } finally {
+      setDiagLoading(false);
     }
   }, [days, diagCategory, diagOutcome, modelFilter, diagSearch]);
 
@@ -704,7 +709,12 @@ export default function DevTelemetryPage() {
         )}
 
         {/* ==================== TAB 1: OVERVIEW & HEALTH ==================== */}
-        {tab === "overview" && loading && <p role="status">正在读取运行指标…</p>}
+        {tab === "overview" && loading && (
+          <div className="cp-dev-main-col" data-testid="dev-overview-loading">
+            <SkeletonGrid cards={6} columns={3} label="正在读取运行指标…" />
+            <SkeletonRows rows={4} compact label="正在读取调用明细…" />
+          </div>
+        )}
         {tab === "overview" && !loading && !loadError && summary && (
           <div className="cp-dev-split-overview" data-testid="dev-view-overview">
             <div className="cp-dev-main-col">
@@ -1012,10 +1022,16 @@ export default function DevTelemetryPage() {
                               ? mon.status
                               : "UNKNOWN";
                         const obs = rawObs.trim().toUpperCase();
+                        const tone = alertStatusTone(obs);
+                        const isAlert = tone === "is-err" || tone === "is-warn";
                         return (
                           <span
                             key={`${rawKey || "monitor"}-${idx}`}
-                            className={`cp-dev-status-pill ${alertStatusTone(obs)}`}
+                            className={
+                              isAlert
+                                ? `cp-dev-status-pill ${tone}`
+                                : `cp-dev-tag-chip${tone ? ` ${tone}` : ""}`
+                            }
                             title={
                               rawKey
                                 ? `${rawKey}: ${obs}${mon.reason ? ` (${String(mon.reason)})` : ""}`
@@ -1106,11 +1122,13 @@ export default function DevTelemetryPage() {
                               </td>
                               <td className="cp-dev-tabular">{fmtTokens(call.total_tokens)}</td>
                               <td>
-                                <span
-                                  className={`cp-dev-status-pill ${call.ok ? "is-ok" : "is-err"}`}
-                                >
-                                  {call.ok ? "OK" : call.error_kind || "ERR"}
-                                </span>
+                                {call.ok ? (
+                                  <span className="cp-dev-tag-chip">正常</span>
+                                ) : (
+                                  <span className="cp-dev-status-pill is-err">
+                                    {call.error_kind || "ERR"}
+                                  </span>
+                                )}
                               </td>
                             </tr>
                           );
@@ -1138,7 +1156,7 @@ export default function DevTelemetryPage() {
                       </button>
                     </div>
                     {traceLoading ? (
-                      <p className="cp-dev-card-sub">正在加载 OTel Span 明细…</p>
+                      <SkeletonRows rows={3} compact label="正在加载 OTel Span 明细…" />
                     ) : traceDetail ? (
                       <GenAISpanTree
                         shortCode={traceDetail.shortCode}
@@ -1167,44 +1185,58 @@ export default function DevTelemetryPage() {
                   {(analytics?.auto_insights?.length ?? 0) === 0 ? (
                     <p className="cp-dev-empty">当前窗口未检出异常模式。</p>
                   ) : (
-                    analytics!.auto_insights.map((ins) => (
-                      <article
-                        key={ins.id}
-                        className={`cp-dev-insight-card is-${ins.severity}`}
-                      >
-                        <div className="cp-dev-insight-head">
-                          <span
-                            className={`cp-dev-status-pill ${
-                              ins.severity === "critical"
-                                ? "is-err"
-                                : ins.severity === "warning"
-                                  ? "is-warn"
-                                  : "is-ok"
-                            }`}
-                          >
-                            {ins.badge}
-                          </span>
-                          <span className="cp-dev-card-sub cp-dev-tabular">{ins.impact}</span>
-                        </div>
-                        <h4>{ins.headline}</h4>
-                        <p>{ins.detail}</p>
-                        <div className="cp-dev-pill-row">
-                          <span className="cp-dev-tag-chip cp-dev-mono">{ins.evidence_tag}</span>
-                          {ins.filter_hint?.category && (
-                            <button
-                              type="button"
-                              className="cp-dev-btn is-sm"
-                              onClick={() => {
-                                setDiagCategory(ins.filter_hint.category || "all");
-                                setTab("repro");
-                              }}
+                    analytics!.auto_insights.map((ins) => {
+                      const hintCategory = ins.filter_hint?.category;
+                      const openInsight = () => {
+                        if (!hintCategory) return;
+                        setDiagCategory(hintCategory || "all");
+                        setTab("repro");
+                      };
+                      return (
+                        <article
+                          key={ins.id}
+                          className={`cp-dev-insight-card is-${ins.severity}${hintCategory ? " is-clickable" : ""}`}
+                          role={hintCategory ? "button" : undefined}
+                          tabIndex={hintCategory ? 0 : undefined}
+                          onClick={hintCategory ? openInsight : undefined}
+                          onKeyDown={
+                            hintCategory
+                              ? (e) => {
+                                  if (e.key === "Enter" || e.key === " ") {
+                                    e.preventDefault();
+                                    openInsight();
+                                  }
+                                }
+                              : undefined
+                          }
+                        >
+                          <div className="cp-dev-insight-head">
+                            <span
+                              className={
+                                ins.severity === "critical"
+                                  ? "cp-dev-status-pill is-err"
+                                  : ins.severity === "warning"
+                                    ? "cp-dev-status-pill is-warn"
+                                    : "cp-dev-tag-chip"
+                              }
                             >
-                              查看样本 →
-                            </button>
-                          )}
-                        </div>
-                      </article>
-                    ))
+                              {ins.badge}
+                            </span>
+                            <span className="cp-dev-card-sub cp-dev-tabular">{ins.impact}</span>
+                          </div>
+                          <h4>{ins.headline}</h4>
+                          <p>{ins.detail}</p>
+                          <div className="cp-dev-pill-row">
+                            <span className="cp-dev-tag-chip cp-dev-mono">{ins.evidence_tag}</span>
+                            {hintCategory && (
+                              <span className="cp-dev-btn is-sm" aria-hidden="true">
+                                查看样本 →
+                              </span>
+                            )}
+                          </div>
+                        </article>
+                      );
+                    })
                   )}
                 </div>
               </section>
@@ -1304,6 +1336,7 @@ export default function DevTelemetryPage() {
             diagSearch={diagSearch}
             onChangeDiagSearch={setDiagSearch}
             diagList={diagList}
+            diagLoading={diagLoading}
             selectedDiagId={selectedDiagId}
             onSelectDiagId={setSelectedDiagId}
             detailLoading={detailLoading}
@@ -1339,6 +1372,7 @@ export default function DevTelemetryPage() {
             days={days}
             onToast={showToast}
             onBadgeCountChange={setEvalBadgeCount}
+            onOpenFeedbackTriage={() => setTab("repro")}
           />
         )}
       </main>

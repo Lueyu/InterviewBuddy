@@ -4,6 +4,7 @@ import { api, normalizeError } from "../../api/client";
 import { useLocale } from "../../i18n";
 import { ErrorNotice, type ErrorLike } from "../kit/ErrorNotice";
 import { Icon } from "../kit/Icon";
+import { SkeletonArticle } from "../kit/MotionFeedback";
 import { usePackCapabilities } from "../packCapabilities";
 import { VoiceBattleReportView } from "../voice/VoiceBattleReportView";
 import type { VoiceBattleReport } from "../voice/usePracticeSession";
@@ -89,7 +90,7 @@ function VoiceExamReport({ attempt, origin }: { attempt: Attempt; origin?: numbe
       <main className="cp-report-main vp-report-page-wrap">
         {error ? <ErrorNotice error={error} onRetry={() => void loadReport()} /> : null}
         {loading ? (
-          <p role="status">{copy("正在读取语音模拟战报…", "Loading voice interview report…")}</p>
+          <SkeletonArticle label={copy("正在读取语音模拟战报…", "Loading voice interview report…")} />
         ) : report ? (
           <VoiceBattleReportView
             report={report}

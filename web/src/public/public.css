@@ -1491,9 +1491,8 @@
 .ib-docs-callout {
   padding: 13px 16px;
   border-radius: 10px;
-  background-color: var(--bg-surface);
+  background-color: var(--bg-canvas);
   border: 1px solid var(--border-hairline);
-  border-left: 3px solid var(--text-seal);
   font-size: 13.5px;
   color: var(--text-primary);
   margin: 14px 0;
@@ -1612,7 +1611,7 @@
   font-weight: 600;
 }
 
-@media (max-width: 360px) {
+@media (max-width: 340px) {
   .ib-ed-brand-section {
     display: none;
   }
@@ -2008,7 +2007,7 @@ html:has(.ib-cmdk-scrim) {
 }
 
 .ib-airy-code-tag {
-  color: var(--text-online);
+  color: #b8b3a8;
   font-size: 11px;
 }
 

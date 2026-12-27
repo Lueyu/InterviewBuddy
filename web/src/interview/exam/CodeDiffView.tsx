@@ -122,7 +122,7 @@ export function CodeDiffView({
         <div className="cp-code-diff-meta">
           <strong>{stats.aligned ? copy("代码对照", "Code comparison") : copy("代码作答", "Submitted code")}</strong>
           {language && <span className="cp-code-diff-lang">{language}</span>}
-          <span className="cp-code-diff-honest" title={copy("遵循 ADR-0007，不运行用户代码，按评分细则静态评审", "Per ADR-0007, static rubric review without code execution")}>
+          <span className="cp-code-diff-honest" title={copy("不运行用户代码，按评分细则静态评审", "Static rubric review without code execution")}>
             {copy("按评分标准检查 · 未运行代码", "Reviewed against criteria · Code was not run")}
           </span>
         </div>

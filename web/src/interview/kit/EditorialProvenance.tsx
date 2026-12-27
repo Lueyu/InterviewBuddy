@@ -338,7 +338,7 @@ export function GenerationProvenancePill({
   generationMode,
   degraded,
   modelId,
-  tokensUsed,
+  tokensUsed: _tokensUsed,
 }: {
   generationMode?: string | null;
   degraded?: boolean | null;
@@ -356,10 +356,8 @@ export function GenerationProvenancePill({
   }
   if (generationMode === "llm" || modelId) {
     return (
-      <span className="ib-v5-prov-badge is-llm" data-testid="generation-mode-llm-pill">
-        {english
-          ? `Real LLM · ${modelId || "Verified"}${tokensUsed ? ` (${tokensUsed} tok)` : ""}`
-          : `真大模型生成 · ${modelId || "已核验"}${tokensUsed ? ` (${tokensUsed} tok)` : ""}`}
+      <span className="ib-v5-prov-badge is-oral" data-testid="generation-mode-llm-pill">
+        {modelId || (english ? "AI Generated" : "模型生成")}
       </span>
     );
   }

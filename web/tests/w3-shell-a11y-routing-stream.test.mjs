@@ -249,7 +249,7 @@ test("IB-31: legacy compat redirects route cleanly and /settings?tab=devices ren
     assert.equal(r3.router.state.location.search, "?tab=devices");
     assert.ok(r3.view.root.findByProps({ "data-testid": "settings-panel-devices" }));
     assert.ok(r3.view.root.findByProps({ "data-testid": "settings-devices-panel-stack" }));
-    const pluginsLink = r3.view.root.findByProps({ "data-testid": "settings-devices-plugins-link" });
+    const pluginsLink = r3.view.root.findByProps({ "data-testid": "settings-plugins-link" });
     assert.equal(pluginsLink.props.to, "/plugins");
     await act(async () => r3.view.unmount());
     r3.router.dispose();

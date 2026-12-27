@@ -18,7 +18,8 @@ import "../../public/terminal.css";
 import { DreamReportCard } from "../chat/DreamReportCard";
 import { PluginsKeySocketDoodle } from "../kit/ConsoleArtwork";
 import { ErrorNotice, type ErrorLike } from "../kit/ErrorNotice";
-import { HardwareToggle, TactileButton } from "../kit/TactileControls";
+import { SkeletonGrid, SkeletonRows } from "../kit/MotionFeedback";
+import { TactileButton } from "../kit/TactileControls";
 import { useIsMobile } from "../mobile/useMobileViewport";
 import { usePackCapabilities } from "../packCapabilities";
 import { DevicesPanel } from "./DevicesPanel";
@@ -198,7 +199,15 @@ export function PluginsAndEdgeCenter({
   const [diffOpen, setDiffOpen] = useState(false);
 
   if (!caps.hydrated && initialDevices === undefined && initialPlugins === undefined) {
-    return <div className="ib-v5-hub-page" role="status" aria-label={label("正在读取账号能力…", "Loading capabilities…")} />;
+    return (
+      <div className="ib-v5-hub-page ib-v32-console-canvas" data-testid="plugins-hydrating">
+        <SkeletonGrid
+          cards={2}
+          columns={2}
+          label={label("正在读取账号能力…", "Loading capabilities…")}
+        />
+      </div>
+    );
   }
 
   if (!caps.canRepoScan) {
@@ -239,7 +248,7 @@ export function PluginsAndEdgeCenter({
                 ? label(`● ${onlineDevice.name} · 在线`, `● ${onlineDevice.name} · Online`)
                 : label("本地电脑与插件管理（电脑端专属）", "Local Computer & Plugins (Desktop Only)")}
             </h3>
-            <span className="ib-v33-mob-seal-tag">{label("源码零上传", "Zero Upload")}</span>
+            <span className="ib-v32-tag-chip">{label("源码零上传", "Zero Upload")}</span>
           </div>
           <p className="ib-v33-mob-card-desc">
             {label(
@@ -346,7 +355,7 @@ export function PluginsAndEdgeCenter({
             <h2 className="ib-v5-card-title">
               {label("AI 工程求职包", "AI Engineering Pack")}
             </h2>
-            <span className="ib-v32-status-chip is-warn">
+            <span className="ib-v32-tag-chip">
               {label("模板预览", "Template preview")}
             </span>
           </div>
@@ -396,19 +405,6 @@ export function PluginsAndEdgeCenter({
                 }}
                 placeholder={label("一句话新增专属追问方向…", "Describe a custom follow-up direction…")}
               />
-              <TactileButton
-                variant="primary"
-                size="sm"
-                data-testid="nl-skill-apply-btn"
-                aria-describedby="ib-nl-skill-frozen-reason"
-                title={label(
-                  "自定义规则保存当前已冻结，仅支持预览或导出 JSON",
-                  "Custom rule saving is frozen; preview or export JSON instead",
-                )}
-                disabled={true}
-              >
-                {label("添加（已冻结）", "Add (Frozen)")}
-              </TactileButton>
             </div>
 
             <div className="ib-v32-nl-meta-row">
@@ -530,9 +526,11 @@ export function PluginsAndEdgeCenter({
           )}
 
           {loadingPlugins ? (
-            <p role="status" className="ia-diag-muted">
-              {label("正在同步本地插件清单…", "Syncing local plugins…")}
-            </p>
+            <SkeletonRows
+              rows={3}
+              compact
+              label={label("正在同步本地插件清单…", "Syncing local plugins…")}
+            />
           ) : plugins.length === 0 ? (
             <div className="ib-v5-plugin-row" data-testid="tier-c-empty-state">
               <p className="ia-diag-muted">
@@ -565,26 +563,6 @@ export function PluginsAndEdgeCenter({
                         ) : null}
                         {plugin.version ? <small className="cp-tabular"> v{plugin.version}</small> : null}
                       </div>
-                      <HardwareToggle
-                        id={`ib-plugin-enable-${plugin.plugin_id}`}
-                        checked={plugin.enabled}
-                        disabled={true}
-                        tactile={false}
-                        label={label(`启用插件 ${plugin.plugin_id}`, `Enable ${plugin.plugin_id}`)}
-                      />
-                    </div>
-
-                    {plugin.description ? (
-                      <small className="ia-diag-muted">{plugin.description}</small>
-                    ) : null}
-
-                    <div className="ib-v5-pill-strip">
-                      <span className="ib-v5-prov-badge is-oral">
-                        {label(
-                          `${plugin.tools?.length ?? 0} 个工具${toolNames ? ` (${toolNames})` : ""}`,
-                          `${plugin.tools?.length ?? 0} tools${toolNames ? ` (${toolNames})` : ""}`,
-                        )}
-                      </span>
                       <span
                         className={`ib-v5-prov-badge ${plugin.enabled ? "is-llm" : "is-oral"}`}
                         data-testid={`plugin-status-badge-${plugin.plugin_id}`}
@@ -593,44 +571,30 @@ export function PluginsAndEdgeCenter({
                       </span>
                     </div>
 
-                    <div className="ib-v5-plugin-controls">
-                      <button
-                        type="button"
-                        className="ib-v5-tab-pill"
-                        data-testid={`plugin-enable-toggle-${plugin.plugin_id}`}
-                        disabled={true}
-                      >
-                        {label("只读", "Read only")}
-                      </button>
+                    {plugin.description ? (
+                      <small className="ia-diag-muted">{plugin.description}</small>
+                    ) : null}
 
-                      <button
-                        type="button"
-                        className={`ib-v5-tab-pill ${plugin.approval_tier === "ask" ? "is-active" : ""}`}
-                        data-testid={`plugin-tier-toggle-${plugin.plugin_id}`}
-                        disabled={true}
-                      >
+                    <div
+                      className="ib-v5-pill-strip"
+                      data-testid={`plugin-readonly-meta-${plugin.plugin_id}`}
+                    >
+                      <span className="ib-v5-prov-badge is-oral">
+                        {label(
+                          `${plugin.tools?.length ?? 0} 个工具${toolNames ? ` (${toolNames})` : ""}`,
+                          `${plugin.tools?.length ?? 0} tools${toolNames ? ` (${toolNames})` : ""}`,
+                        )}
+                      </span>
+                      <span className="ib-v32-tag-chip" data-testid={`plugin-tier-meta-${plugin.plugin_id}`}>
+                        {label("审批策略：", "Approval: ")}
                         {plugin.approval_tier === "ask"
                           ? label("Ask (每次跨端询问)", "Ask (Cross-Device Prompt)")
                           : label("项目内自动放行", "Workspace (Auto-Allow)")}
-                      </button>
-
-                      <input
-                        type="text"
-                        className="ib-v5-input"
-                        data-testid={`plugin-scope-input-${plugin.plugin_id}`}
-                        aria-label={label(`${plugin.plugin_id} 作用范围`, `${plugin.plugin_id} scope`)}
-                        value={plugin.workspace_scope || "*"}
-                        disabled={true}
-                        placeholder={label("作用范围或 *", "scope or *")}
-                      />
-                      <TactileButton
-                        variant="secondary"
-                        size="sm"
-                        data-testid={`plugin-scope-save-${plugin.plugin_id}`}
-                        disabled={true}
-                      >
-                        {label("保存范围", "Save Scope")}
-                      </TactileButton>
+                      </span>
+                      <span className="ib-v32-tag-chip" data-testid={`plugin-scope-value-${plugin.plugin_id}`}>
+                        {label("作用范围：", "Scope: ")}
+                        <code>{plugin.workspace_scope || "*"}</code>
+                      </span>
                     </div>
                   </li>
                 );

@@ -1,4 +1,5 @@
 import { memo, type ReactNode } from "react";
+import { Link2 } from "lucide-react";
 import { Link, type NavigateFunction } from "react-router-dom";
 import { useT } from "../../i18n";
 import { ErrorNotice } from "../kit/ErrorNotice";
@@ -279,10 +280,13 @@ export function ChatMessageThread({
                 data-testid={`nl-bound-project-chip-${message.id}`}
               >
                 <span className="cp-live-tool-pill is-done">
-                  {label(
-                    `🔗 已自动关联项目：${message.nl_bound_project.name}`,
-                    `🔗 Auto-linked project: ${message.nl_bound_project.name}`,
-                  )}
+                  <Link2 size={12} aria-hidden="true" />
+                  <span>
+                    {label(
+                      `已自动关联项目：${message.nl_bound_project.name}`,
+                      `Auto-linked project: ${message.nl_bound_project.name}`,
+                    )}
+                  </span>
                 </span>
                 {user?.content && !message.workflow && (
                   <button
@@ -324,6 +328,7 @@ export function ChatMessageThread({
                 messageId={message.id}
                 blocks={primaryVisualBlocks}
                 sources={message.sources ?? []}
+                isDeveloper={isDeveloper}
                 onRetest={(topic) => open("exam", topic)}
                 sessionId={sessionId}
                 onStartMock={(dur) => handleStartBattlegroundMock(dur)}
@@ -420,6 +425,7 @@ export function ChatMessageThread({
                 messageId={message.id}
                 blocks={postProseBlocks}
                 sources={message.sources ?? []}
+                isDeveloper={isDeveloper}
                 onRetest={(topic) => open("exam", topic)}
                 sessionId={sessionId}
                 onStartMock={(dur) => handleStartBattlegroundMock(dur)}

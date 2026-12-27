@@ -11,6 +11,7 @@ import {
 import { invalidateExamState, useAppQuery, useOptionalQueryClient } from "../../query/client";
 import { interviewSetsQuery } from "../../query/keys";
 import { ErrorNotice, type ErrorLike } from "../kit/ErrorNotice";
+import { SkeletonRows } from "../kit/MotionFeedback";
 import { ExamFormatMonolineGlyph, ExamTuningForkDoodle } from "../kit/ConsoleArtwork";
 import { Icon, type IconName } from "../kit/Icon";
 import { PrecisionStepper } from "../kit/PrecisionControls";
@@ -507,8 +508,8 @@ export function ExamConfiguration({
           caps.canCodeIde
             ? copy("从简答、排错或单选中抽题", "Open, diagnosis or single choice")
             : copy("从案例简答、商业单选或填空抽题", "Case open, single choice or sizing"),
-          copy("按题型输入答案或点选", "Type or tap to answer"),
-          copy("交卷后查看评分进度", "Track grading after submission"),
+          copy("优先覆盖薄弱域与高频考点", "Targets weak areas & core topics"),
+          copy("独立计时，交卷后逐题复盘", "Timed drill with per-question review"),
         ],
         cta: copy("开始三题练习 →", "Start 3 questions →"),
         primary: true,
@@ -574,7 +575,6 @@ export function ExamConfiguration({
         <header className="ib-v33-mob-exam-hero">
           <div>
             <h1>{copy("通勤路上，练一轮面试", "Practice on the go")}</h1>
-            <p>{copy("抽一组题限时作答，或开口练习面试", "Try a timed quiz or practice speaking.")}</p>
           </div>
           <ExamTuningForkDoodle compact />
         </header>
@@ -631,7 +631,7 @@ export function ExamConfiguration({
                     data-testid={`mobile-exam-deck-${deck.id}`}
                   >
                     <div className="cp-m-card-top">
-                      <span className={`cp-m-card-badge${deck.primary ? " is-seal" : ""}`}>
+                      <span className={`cp-m-card-badge${deck.primary ? " is-neutral" : ""}`}>
                         {deck.badge}
                       </span>
                       <span className="cp-m-card-mono cp-tabular">
@@ -673,7 +673,7 @@ export function ExamConfiguration({
           <article className="ib-v33-mob-card cp-m-voice-setup-card" data-testid="mobile-voice-mock-card">
             <div className="ib-v33-mob-card-top">
               <h2 className="cp-m-deck-title">{copy("语音模拟面试", "Voice mock interview")}</h2>
-              <span className="cp-m-card-badge is-seal">{copy("练习不计分", "Unscored")}</span>
+              <span className="cp-m-card-badge is-neutral">{copy("练习不计分", "Unscored")}</span>
             </div>
             <p className="ib-v33-mob-card-desc">
               {copy(
@@ -843,9 +843,11 @@ export function ExamConfiguration({
             {source === "interview_set" && (
               <div className="cp-exam-set-picker">
                 {sets.kind === "loading" && (
-                  <small role="status">
-                    {copy("正在读取面经套题…", "Loading interview sets…")}
-                  </small>
+                  <SkeletonRows
+                    rows={2}
+                    compact
+                    label={copy("正在读取面经套题…", "Loading interview sets…")}
+                  />
                 )}
                 {sets.kind === "error" && (
                   <ErrorNotice error={sets.error} compact onRetry={() => void setsQuery.refetch()} />

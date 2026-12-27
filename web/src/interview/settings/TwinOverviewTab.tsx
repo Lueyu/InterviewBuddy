@@ -280,29 +280,48 @@ export function TwinOverviewTab({
                   className="ib-v5-retest-row"
                   data-testid={`twin-retest-item-${item.task_id}`}
                 >
-                  <div className="ib-v5-retest-meta">
-                    <div className="ib-v5-retest-copy">
-                      <strong className="ib-v5-retest-title">{item.title}</strong>
-                      <span className="ib-v5-retest-origin">
-                        {originText}
-                        {item.due_at ? ` · ${formatShortMonthDay(item.due_at)}` : ""}
-                      </span>
-                    </div>
-                  </div>
                   <button
                     type="button"
-                    className={`ib-v5-btn ib-v5-retest-cta${idx === 0 ? " ib-v5-btn--primary" : " ib-v5-btn--soft"}`}
                     data-testid={`twin-start-retest-${item.task_id}`}
                     disabled={launchingTaskId !== null}
                     onClick={() => void handleStartRetest(item)}
+                    style={{
+                      display: "flex",
+                      flexDirection: "inherit",
+                      alignItems: "inherit",
+                      justifyContent: "space-between",
+                      gap: "inherit",
+                      width: "100%",
+                      padding: 0,
+                      border: 0,
+                      background: "transparent",
+                      color: "inherit",
+                      font: "inherit",
+                      textAlign: "left",
+                      cursor: launchingTaskId !== null ? "not-allowed" : "pointer",
+                    }}
                   >
-                    {isLaunching
-                      ? isEn
-                        ? "Launching…"
-                        : "启动中…"
-                      : isEn
-                        ? "Start Retest"
-                        : "开始复测"}
+                    <div className="ib-v5-retest-meta">
+                      <div className="ib-v5-retest-copy">
+                        <strong className="ib-v5-retest-title">{item.title}</strong>
+                        <span className="ib-v5-retest-origin">
+                          {originText}
+                          {item.due_at ? ` · ${formatShortMonthDay(item.due_at)}` : ""}
+                        </span>
+                      </div>
+                    </div>
+                    <span
+                      className={`ib-v5-btn ib-v5-retest-cta${idx === 0 ? " ib-v5-btn--primary" : " ib-v5-btn--soft"}`}
+                      aria-hidden="true"
+                    >
+                      {isLaunching
+                        ? isEn
+                          ? "Launching…"
+                          : "启动中…"
+                        : isEn
+                          ? "Start Retest"
+                          : "开始复测"}
+                    </span>
                   </button>
                 </li>
               );

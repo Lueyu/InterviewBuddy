@@ -74,13 +74,14 @@ for (const mobile of [true, false]) test('assessment history waits for the list 
     ? pending : Response.json({items: []});
   const tree = await mount(Exam, '/exam');
   t.after(async () => { await act(async () => tree.unmount()); t.cleanupEnvironment(); });
-  assert.match(text(tree.toJSON()), /正在读取测评记录|Loading assessment history/);
+  const loadingStatus = () => tree.root.findAllByProps({role: 'status'}).find(n => /正在读取测评记录|Loading assessment history/.test(String(n.props['aria-label'] ?? text(n.children))));
+  assert.ok(loadingStatus(), 'should show loading skeleton while fetching history');
   assert.doesNotMatch(text(tree.toJSON()), /完成首套速测|Completed quick tests/);
   await act(async () => {
     resolveHistory(Response.json({history: [{id: 314, status: 'COMPLETED', title: '事务控制', interview_agent: true}]}));
     await flush();
   });
-  assert.doesNotMatch(text(tree.toJSON()), /正在读取测评记录|Loading assessment history/);
+  assert.equal(loadingStatus(), undefined);
   assert.ok(tree.root.findAllByType('a').some(link => link.props.href === '/exam/314/report'));
   assert.equal(tree.root.findAllByProps({'data-testid': 'resume-active-exam-btn'}).length, 0);
 });

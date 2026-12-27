@@ -1095,7 +1095,7 @@ export default function Composer({
                       title={
                         isPinned
                           ? label("已固定为会话常驻 · 点击取消", "Pinned to session · click to unpin")
-                          : label("仅本条消息消费 · 点击 📌 固定常驻", "Turn-scoped · click 📌 to pin for session")
+                          : label("仅本条消息消费 · 固定常驻", "Turn-scoped · Pin")
                       }
                       onClick={() => onTogglePinContext(chip.id)}
                     >
@@ -1178,7 +1178,7 @@ export default function Composer({
             placeholderOverride ||
             (mobile
               ? mockMode?.active
-                ? label("写下回答，再点发送…", "Write your answer…")
+                ? label("草稿保存在本机，提交后原答会存入对话。", "Drafts are saved locally; submitted answers are stored in the conversation.")
                 : activeSkills.length
                   ? label("补充要求，或直接发送…", "Add details or tap send…")
                   : effectiveRepoScan
@@ -1187,8 +1187,8 @@ export default function Composer({
               : undefined) ||
             (mockMode?.active
               ? label(
-                  "写下你对当前面试问题的回答，完成后点击右侧提交回答…",
-                  "Write your answer to the current interview question, then submit…",
+                  "草稿保存在本机，提交后原答会存入对话。",
+                  "Drafts are saved locally; submitted answers are stored in the conversation.",
                 )
               : activeSkills.length > 0
                 ? effectiveRepoScan

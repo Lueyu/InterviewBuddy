@@ -9,7 +9,7 @@ import ExamWorkspace, { ExamConfiguration } from "./exam/ExamWorkspace";
 import InterviewSettings from "./InterviewSettings";
 import InterviewShell from "./InterviewShell";
 import { InterviewAppearance } from "./appearance";
-import { ErrorBoundary, SkeletonCard } from "./kit";
+import { ErrorBoundary, SkeletonShell } from "./kit";
 import { OnboardingProvider } from "./onboarding/OnboardingContext";
 import { OnboardingWizard } from "./onboarding/OnboardingWizard";
 import SpotlightTour from "./onboarding/SpotlightTour";
@@ -42,13 +42,9 @@ export default function InterviewWorkspace() {
       >
         <Suspense
           fallback={
-            <div
-              className="cp-workspace-suspense"
-              role="status"
-              aria-label={english ? "Loading workbench…" : "正在打开工作台…"}
-            >
-              <SkeletonCard lines={3} />
-            </div>
+            <SkeletonShell
+              label={english ? "Loading workbench…" : "正在打开工作台…"}
+            />
           }
         >
           <OnboardingProvider>

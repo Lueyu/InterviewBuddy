@@ -9,7 +9,7 @@ import {
 } from "../../query/client";
 import { memoryListQuery, queryKeys, twinProfileQuery } from "../../query/keys";
 import type { JdBattlegroundCardData } from "../chat/JdBattlegroundCard";
-import { SkeletonCard } from "../kit/MotionFeedback";
+import { SkeletonCard, SkeletonRows } from "../kit/MotionFeedback";
 import { TwinCompassDoodle } from "../kit/ConsoleArtwork";
 import { DegradedNoLlmBanner, humanizeInlineTokens } from "../kit/EditorialProvenance";
 import { uploadProjectMaterial } from "../kit/safeMaterialUpload";
@@ -260,7 +260,7 @@ export function TwinProfile({
       });
       setLastAuditId(body.audit_id || null);
       setStatusMsg(
-        isEn ? "Updated agent.md explain style." : "已更新对内讲解风格（支持撤销）。",
+        isEn ? "Updated coaching explain style." : "已更新讲解风格（支持撤销）。",
       );
       await refreshProfile();
     } catch {
@@ -280,7 +280,7 @@ export function TwinProfile({
     try {
       await api.post("/twin/agent-md/undo", { audit_id: lastAuditId });
       setLastAuditId(null);
-      setStatusMsg(isEn ? "Reverted agent.md change." : "已撤销上一次修改。");
+      setStatusMsg(isEn ? "Reverted coaching style change." : "已撤销上一次修改。");
       await refreshProfile();
     } catch {
       setErrorMsg(isEn ? "Failed to undo change." : "撤销上一次修改失败。");
@@ -403,7 +403,26 @@ export function TwinProfile({
         data-testid="hub-twin-profile"
         aria-busy="true"
       >
-        <SkeletonCard lines={4} />
+        <div
+          className="cp-skeleton-stage"
+          role="status"
+          aria-busy="true"
+          aria-label={isEn ? "Loading prep dossier…" : "正在加载备战档案…"}
+        >
+          <div className="cp-skeleton-block cp-skeleton-hero-title" aria-hidden="true" />
+          <div className="cp-skeleton-line" style={{ width: "52%" }} aria-hidden="true" />
+          <div style={{ display: "flex", gap: 8 }} aria-hidden="true">
+            <div className="cp-skeleton-block cp-skeleton-top-pill" />
+            <div className="cp-skeleton-block cp-skeleton-top-pill" />
+            <div className="cp-skeleton-block cp-skeleton-top-pill" />
+          </div>
+          <SkeletonCard lines={2} />
+          <SkeletonRows
+            rows={3}
+            compact
+            label={isEn ? "Loading competency rows…" : "正在加载能力与复测条目…"}
+          />
+        </div>
       </div>
     );
   }

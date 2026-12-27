@@ -4,7 +4,8 @@ import {
   runShadowReview,
   ShadowReviewRecord,
 } from '../api/client';
-import { useT } from '../i18n';
+import { useLocale, useT } from '../i18n';
+import { humanizeInternalEnum } from '../interview/kit/EditorialProvenance';
 import './shadowJudgePanel.css';
 
 interface ShadowJudgePanelProps {
@@ -32,6 +33,7 @@ export default function ShadowJudgePanel({
   initialReviews,
 }: ShadowJudgePanelProps) {
   const t = useT();
+  const english = useLocale() === 'en';
   const [route, setRoute] = useState<'default' | 'study_strong'>('default');
   const [reviews, setReviews] = useState<ShadowReviewRecord[]>(initialReviews ?? []);
   const [selectedId, setSelectedId] = useState<string | null>(
@@ -231,14 +233,14 @@ export default function ShadowJudgePanel({
                       <td>
                         <b>Q{q.order_no}</b> · {q.title}
                       </td>
-                      <td>{q.qtype}</td>
+                      <td>{humanizeInternalEnum(q.qtype, english)}</td>
                       <td>
                         {formatScore(q.official_points)}/{formatScore(q.max_points)}
-                        {q.official_verdict ? ` (${q.official_verdict})` : ''}
+                        {q.official_verdict ? ` (${humanizeInternalEnum(q.official_verdict, english)})` : ''}
                       </td>
                       <td>
                         {formatScore(q.shadow_points)}/{formatScore(q.max_points)}
-                        {q.shadow_verdict ? ` (${q.shadow_verdict})` : ''}
+                        {q.shadow_verdict ? ` (${humanizeInternalEnum(q.shadow_verdict, english)})` : ''}
                       </td>
                       <td className={delta.cls}>{delta.text}</td>
                       <td>{q.reasoning || '—'}</td>
@@ -251,16 +253,17 @@ export default function ShadowJudgePanel({
 
           <div className="shadow-judge-foot">
             <div className="shadow-judge-history">
-              {reviews.map((rev) => (
+              {reviews.map((rev, idx) => (
                 <button
                   key={rev.review_id}
                   type="button"
+                  title={rev.review_id}
                   className={`shadow-judge-pill ${
                     rev.review_id === active.review_id ? 'is-active' : ''
                   }`}
                   onClick={() => setSelectedId(rev.review_id)}
                 >
-                  {rev.route} · {rev.review_id.slice(0, 12)}
+                  {humanizeInternalEnum(rev.route, english)} #{idx + 1}
                 </button>
               ))}
             </div>
