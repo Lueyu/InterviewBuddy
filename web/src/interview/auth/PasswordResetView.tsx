@@ -96,7 +96,7 @@ export default function PasswordResetView({ onRecovered, onBack }: PasswordReset
             className="cp-auth-input"
             value={username}
             onChange={(e) => setUsername(e.target.value)}
-            placeholder="lueyu"
+            placeholder={text('输入用户名', 'Enter your username')}
           />
         </div>
 

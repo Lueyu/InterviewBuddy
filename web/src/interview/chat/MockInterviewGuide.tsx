@@ -52,7 +52,7 @@ const copy = {
     retry: "重试本环节回复",
     task: "请针对面试官的问题写下你自己的回答。可以说明不确定的部分，不需要先查参考答案。",
     composerCue:
-      "请在下方统一输入框写下你的回答，完成后点击「提交回答」。草稿仅保存在这台设备；提交后原答保存在对话中。",
+      "直接在输入框作答并提交，系统会按追问阶段逐轮反馈。",
     focusComposer: "聚焦下方输入框",
     closeIntro: "返回自由对话",
     evidence: "这是模拟练习，点评不会自动计入能力评分。跳过的环节不会算作已完成作答。",
@@ -111,7 +111,7 @@ const copy = {
     retry: "Retry stage reply",
     task: "Write your own answer to the interviewer's question. Include any uncertainty; you do not need to look up a reference answer.",
     composerCue:
-      'Write your answer in the unified input below and click "Submit answer". Drafts stay on this device; submitted answers are saved in the conversation.',
+      "Answer and submit directly in the input; feedback follows each interview stage.",
     focusComposer: "Focus answer input",
     closeIntro: "Back to chat",
     evidence:

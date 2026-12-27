@@ -237,13 +237,21 @@
   font-size: .6875rem;
   padding: 1px 6px;
   border-radius: 999px;
-  background: var(--cp-status-gap-bg);
-  color: var(--cp-status-gap-fg);
+  background: var(--cp-accent-tint);
+  color: var(--cp-accent-text);
 }
 
 .lms-chip.is-active .lms-rec-tag {
-  background: var(--cp-status-gap-fg);
-  color: #fffefa;
+  background: color-mix(in srgb, currentColor 16%, transparent);
+  color: inherit;
+}
+
+.lms-pill-warn {
+  font-size: .6875rem;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--cp-status-partial-bg);
+  color: var(--cp-status-partial-fg);
 }
 
 .lms-hairline {
@@ -900,12 +908,17 @@
   padding: 0;
   font-size: 12.5px;
   font-weight: 500;
-  color: var(--cp-status-gap-fg);
+  color: var(--cp-accent-text);
   cursor: pointer;
 }
 
-.rag-vermilion-link {
+.rag-text-action.is-danger {
   color: var(--cp-status-gap-fg);
+}
+
+.rag-accent-link,
+.rag-vermilion-link {
+  color: var(--cp-accent-text);
 }
 
 .rag-text-action:hover:not(:disabled) {
@@ -990,8 +1003,8 @@
   width: 28px;
   height: 28px;
   border-radius: 7px;
-  border: 1px solid var(--cp-status-gap-fg);
-  background: var(--cp-status-gap-bg);
+  border: 1px solid color-mix(in srgb, var(--cp-accent-text) 32%, transparent);
+  background: var(--cp-accent-tint);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1002,7 +1015,7 @@
   width: 10px;
   height: 10px;
   border-radius: 2.5px;
-  border: 1.5px solid var(--cp-status-gap-fg);
+  border: 1.5px solid var(--cp-accent-text);
 }
 
 .rag-card-title {

@@ -5,6 +5,7 @@ import { api, normalizeError } from '../../api/client';
 import { invalidateExamState, useAppQuery, useOptionalQueryClient } from '../../query/client';
 import { examsListQuery, type ExamAttemptSummary } from '../../query/keys';
 import { ErrorNotice, type ErrorLike } from '../kit/ErrorNotice';
+import { SkeletonArticle, SkeletonRows } from '../kit/MotionFeedback';
 import { ExamTuningForkDoodle } from '../kit/ConsoleArtwork';
 import { useIsMobile } from '../mobile/useMobileViewport';
 import { VoiceCallPod } from '../voice/VoiceCallPod';
@@ -97,7 +98,7 @@ function ConfigurationPage({ sessionId, topic, skillKey }: { sessionId?: number;
     return copy("查看战报 →", "Report →");
   };
   const loadingHistory = examsQuery.isPending
-    ? <p role="status" className="cp-m-empty-hint">{copy("正在读取测评记录…", "Loading assessment history…")}</p>
+    ? <SkeletonRows rows={3} compact label={copy("正在读取测评记录…", "Loading assessment history…")} />
     : null;
   const error: ErrorLike = examsQuery.error
     ? normalizeError(examsQuery.error, errorMessage(examsQuery.error))
@@ -259,12 +260,14 @@ function ConfigurationPage({ sessionId, topic, skillKey }: { sessionId?: number;
         {loadingHistory}
         {error && <ErrorNotice error={error} compact onRetry={triggerRetry} />}
         <ul>{attempts?.map(attempt => <li key={attempt.id}>
-          <span>
-            {paperTitle(attempt, english)}
-            {typeof attempt.score === 'number' ? ` · ${attempt.score}%` : ''}
-          </span>
-          <Link className="ia-exam-text-button" to={examHref(attempt.id, attempt.status !== 'ACTIVE')}>
-            {actionLabel(attempt.status)}
+          <Link className="ia-exam-recent-link" to={examHref(attempt.id, attempt.status !== 'ACTIVE')}>
+            <span className="ia-exam-recent-title">
+              {paperTitle(attempt, english)}
+              {typeof attempt.score === 'number' ? ` · ${attempt.score}%` : ''}
+            </span>
+            <span className="ia-exam-text-button">
+              {actionLabel(attempt.status)}
+            </span>
           </Link>
         </li>)}</ul>
       </details>
@@ -304,7 +307,7 @@ function AttemptPage({ id, reportRoute, session }: { id: number; reportRoute: bo
     return invalidateRequest;
   }, [refresh, reportRoute, invalidateRequest]);
 
-  if (load.kind === 'loading') return <main className="ia-exam-page"><p role="status">{copy('正在读取答卷…', 'Loading paper…')}</p></main>;
+  if (load.kind === 'loading') return <main className="ia-exam-page"><SkeletonArticle label={copy('正在读取答卷…', 'Loading paper…')} /></main>;
   if (load.kind === 'error') return <main className="ia-exam-page"><section className="ia-exam-card">
     <h1>{copy('无法打开答卷', 'The paper is unavailable')}</h1>
     <ErrorNotice error={load.error} onRetry={() => void refresh()} />

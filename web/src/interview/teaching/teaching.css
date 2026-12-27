@@ -2233,9 +2233,12 @@
 }
 
 @media (max-width: 768px), (pointer: coarse) and (max-width: 1120px) and (max-height: 500px) {
+  .interview-app .cp-tb-blank-input {
+    font-size: max(16px, 1rem);
+  }
   .interview-app .cp-tb-dagre-btn {
-    min-height: 36px;
-    min-width: 36px;
+    min-height: 44px;
+    min-width: 44px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -2255,8 +2258,8 @@
     gap: 4px;
   }
   .interview-app .cp-vp-ctrl-btn {
-    min-height: 38px;
-    min-width: 38px;
+    min-height: 44px;
+    min-width: 44px;
     padding: 6px 10px;
     display: inline-flex;
     align-items: center;

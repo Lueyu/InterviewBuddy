@@ -416,7 +416,7 @@ export function MessageFeedbackBar({
                   disabled={busy}
                   onClick={() => void confirmDownSubmit()}
                 >
-                  {busy ? label("提交中…", "Saving…") : label("确认提交", "Confirm submit")}
+                  {busy ? label("提交中…", "Saving…") : label("提交反馈", "Send feedback")}
                 </button>
               </div>
             </div>

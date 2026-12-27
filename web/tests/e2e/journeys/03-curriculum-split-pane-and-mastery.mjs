@@ -103,7 +103,7 @@ export async function runJourney03({ browser, env, screenshotDir }) {
         );
 
         // Strictly verify real Mermaid SVG rendered with non-zero bounding box and 0 fallbacks
-        const mermaidSvg = splitPane.locator('[data-testid="mermaid-canvas"] svg').first();
+        const mermaidSvg = splitPane.locator('[data-testid="mermaid-canvas"] .cp-mmd-svg-wrap svg').first();
         await mermaidSvg.waitFor({ state: "visible", timeout: 15_000 });
         const mermaidBox = await mermaidSvg.boundingBox();
         assert.ok(

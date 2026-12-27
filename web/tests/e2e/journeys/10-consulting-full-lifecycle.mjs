@@ -257,7 +257,7 @@ export async function runJourney10({ browser, env, screenshotDir }) {
 
         assert.ok(sawCaseProposal, "Consulting timed exam must include a real structured case_proposal question");
 
-        const confirmBtn = page.locator('button:has-text("确认交卷")').first();
+        const confirmBtn = page.locator('button:has-text("交卷并评分"), button:has-text("确认交卷")').first();
         await confirmBtn.waitFor({ state: "visible", timeout: 8_000 });
         await confirmBtn.click();
         await page.waitForURL(/\/exam\/\d+\/report/, { timeout: 25_000 });
@@ -399,7 +399,7 @@ export async function runJourney10({ browser, env, screenshotDir }) {
         const editedCard = page.locator('[data-testid^="project-card-"]', { hasText: editedCaseMarker }).first();
         await editedCard.waitFor({ state: "visible", timeout: 12_000 });
         await editedCard.locator('button:has-text("归档")').click();
-        await page.locator('.cp-proj-archive-confirm button:has-text("确认归档")').click();
+        await page.locator('.cp-proj-archive-confirm button:has-text("归档案例"), .cp-proj-archive-confirm button:has-text("归档项目"), .cp-proj-archive-confirm button:has-text("确认归档")').first().click();
 
         await page.waitForFunction(
           (needle) => !(document.body?.textContent || "").includes(needle),

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, normalizeError } from "../../api/client";
 import { useLocale } from "../../i18n";
+import { SkeletonRows } from "../kit/MotionFeedback";
 import { useIsMobile } from "../mobile/useMobileViewport";
 
 interface RagReindexStatus {
@@ -215,7 +216,20 @@ export function RagRetrievalSection({ focused = false }: { focused?: boolean } =
   }
 
   if (loading && !data) {
-    return null;
+    return (
+      <section
+        ref={sectionRef}
+        id="rag"
+        className="rag-section"
+        data-testid="rag-settings-loading"
+      >
+        <SkeletonRows
+          rows={2}
+          compact
+          label={text("正在加载资料搜索配置…", "Loading document search settings…")}
+        />
+      </section>
+    );
   }
 
   if (loadFailed && !data) {
@@ -430,7 +444,7 @@ export function RagRetrievalSection({ focused = false }: { focused?: boolean } =
         {isRemoteActive ? (
           <button
             type="button"
-            className="rag-text-action"
+            className="rag-text-action is-danger"
             data-testid="rag-reset-btn"
             disabled={resetting || saving}
             onClick={() => void handleReset()}
@@ -487,7 +501,7 @@ export function RagRetrievalSection({ focused = false }: { focused?: boolean } =
             </div>
           </div>
           <a
-            className="lms-docs-link rag-vermilion-link"
+            className="lms-docs-link rag-accent-link"
             href="https://cloud.siliconflow.cn/account/ak"
             target="_blank"
             rel="noopener noreferrer"

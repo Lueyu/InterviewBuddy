@@ -659,8 +659,15 @@ export function IngestProgressCard({
           <ul className="cp-cfg-card__repo-list">
             {repoChoices.map((repo) => {
               const targetUrl = repo.html_url || repo.url || `https://github.com/${repo.full_name}`;
+              const rowDisabled = disabled || busy;
               return (
-                <li key={repo.full_name} className="cp-cfg-card__repo-item">
+                <li
+                  key={repo.full_name}
+                  className={`cp-cfg-card__repo-item${rowDisabled ? "" : " is-clickable"}`}
+                  onClick={() => {
+                    if (!rowDisabled) void handlePickRepos([targetUrl]);
+                  }}
+                >
                   <div className="cp-ingest-card__repo-meta">
                     <strong>{repo.full_name}</strong>
                     {repo.language ? <span className="cp-cfg-card__tag">{repo.language}</span> : null}
@@ -670,8 +677,11 @@ export function IngestProgressCard({
                   <button
                     type="button"
                     className="cp-cfg-card__ghost"
-                    disabled={disabled || busy}
-                    onClick={() => void handlePickRepos([targetUrl])}
+                    disabled={rowDisabled}
+                    onClick={(event) => {
+                      event?.stopPropagation?.();
+                      void handlePickRepos([targetUrl]);
+                    }}
                   >
                     {copy(`导入 ${repo.full_name}`, `Import ${repo.full_name}`)}
                   </button>

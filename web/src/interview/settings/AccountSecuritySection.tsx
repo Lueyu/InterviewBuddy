@@ -5,6 +5,7 @@ import { useWorkspaceSession } from "../../components/WorkspaceLogin";
 import { useLocale } from "../../i18n";
 import { evaluatePasswordStrength } from "../auth/passwordStrength";
 import { Icon } from "../kit/Icon";
+import { SkeletonRows } from "../kit/MotionFeedback";
 import { useOnboarding } from "../onboarding/OnboardingContext";
 
 export function OnboardingReplayCard() {
@@ -220,6 +221,14 @@ export function DeveloperTokensCard() {
             <code className="cp-sec-mint-code">{minted.token}</code>
           </div>
         </div>
+      )}
+
+      {busy === "load" && devTokens.length === 0 && (
+        <SkeletonRows
+          rows={2}
+          compact
+          label={text("正在加载开发者令牌…", "Loading developer tokens…")}
+        />
       )}
 
       {devTokens.length > 0 && (
@@ -484,74 +493,87 @@ export default function AccountSecuritySection({
         )}
       </section>
 
-      {/* Explicit Owner Claim Gate (non-owner Cookie accounts only) */}
+      {/* Explicit Owner Claim Gate (non-owner Cookie accounts only; quiet collapsed disclosure) */}
       {!isOwner && account !== null && (
-        <section className="ia-settings-card" data-testid="cp-claim-owner-card">
-          <header className="ia-settings-card-head">
-            <span className="ia-settings-icon" aria-hidden="true">
-              <Icon name="user" size={18} />
+        <details className="ib-v32-dossier-fold" data-testid="cp-claim-owner-card">
+          <summary className="ib-v32-dossier-summary">
+            <span>
+              {text(
+                "认领实例管理员（Owner）",
+                "Claim instance ownership",
+              )}
             </span>
-            <div className="ia-settings-card-title">
-              <div className="ia-settings-card-title-row">
-                <h2>
-                  {text(
-                    "认领实例管理员（Owner）",
-                    "Claim instance ownership",
-                  )}
-                </h2>
-              </div>
-              <p>
-                {text(
-                  "仅限实例部署者。验证服务端 API_TOKEN 后将切换到管理员工作区，当前工作区的资料不会迁移，可能需要重新完成向导。",
-                  "For the instance operator only. The server API_TOKEN switches you to the owner workspace. Existing materials will not move. You may see setup again.",
+            <span aria-hidden="true">▾</span>
+          </summary>
+          <div className="ib-v32-dossier-body">
+            <section className="ia-settings-card">
+              <header className="ia-settings-card-head">
+                <span className="ia-settings-icon" aria-hidden="true">
+                  <Icon name="user" size={18} />
+                </span>
+                <div className="ia-settings-card-title">
+                  <div className="ia-settings-card-title-row">
+                    <h2>
+                      {text(
+                        "认领实例管理员（Owner）",
+                        "Claim instance ownership",
+                      )}
+                    </h2>
+                  </div>
+                  <p>
+                    {text(
+                      "仅限实例部署者。验证服务端 API_TOKEN 后将切换到管理员工作区，当前工作区的资料不会迁移，可能需要重新完成向导。",
+                      "For the instance operator only. The server API_TOKEN switches you to the owner workspace. Existing materials will not move. You may see setup again.",
+                    )}
+                  </p>
+                </div>
+              </header>
+              <form
+                className="cp-auth-form cp-sec-pw-form"
+                onSubmit={(e) => void handleClaimOwner(e)}
+              >
+                <div className="cp-auth-field">
+                  <div className="cp-auth-label-row">
+                    <label htmlFor="cp-claim-owner-token">
+                      {text("服务端 API_TOKEN", "Server API_TOKEN")}
+                    </label>
+                  </div>
+                  <input
+                    id="cp-claim-owner-token"
+                    data-testid="cp-claim-owner-input"
+                    type="password"
+                    autoComplete="off"
+                    className="cp-auth-input is-mono"
+                    placeholder={text("粘贴服务端配置的 API_TOKEN", "Paste server API_TOKEN")}
+                    value={claimToken}
+                    onChange={(e) => setClaimToken(e.target.value)}
+                  />
+                </div>
+                {claimMessage && (
+                  <div
+                    role={claimMessage.ok ? "status" : "alert"}
+                    className={claimMessage.ok ? "cp-ob-prefill-banner" : "cp-auth-alert"}
+                  >
+                    <span>{claimMessage.text}</span>
+                  </div>
                 )}
-              </p>
-            </div>
-          </header>
-          <form
-            className="cp-auth-form cp-sec-pw-form"
-            onSubmit={(e) => void handleClaimOwner(e)}
-          >
-            <div className="cp-auth-field">
-              <div className="cp-auth-label-row">
-                <label htmlFor="cp-claim-owner-token">
-                  {text("服务端 API_TOKEN", "Server API_TOKEN")}
-                </label>
-              </div>
-              <input
-                id="cp-claim-owner-token"
-                data-testid="cp-claim-owner-input"
-                type="password"
-                autoComplete="off"
-                className="cp-auth-input is-mono"
-                placeholder={text("粘贴服务端配置的 API_TOKEN", "Paste server API_TOKEN")}
-                value={claimToken}
-                onChange={(e) => setClaimToken(e.target.value)}
-              />
-            </div>
-            {claimMessage && (
-              <div
-                role={claimMessage.ok ? "status" : "alert"}
-                className={claimMessage.ok ? "cp-ob-prefill-banner" : "cp-auth-alert"}
-              >
-                <span>{claimMessage.text}</span>
-              </div>
-            )}
-            <div className="cp-sec-btn-row">
-              <button
-                type="button"
-                data-testid="cp-claim-owner-btn"
-                className="cp-auth-secondary-btn"
-                disabled={claimBusy}
-                onClick={(e) => void handleClaimOwner(e)}
-              >
-                {claimBusy
-                  ? text("验证认领中…", "Verifying…")
-                  : text("验证并认领 Owner", "Verify & Claim Owner")}
-              </button>
-            </div>
-          </form>
-        </section>
+                <div className="cp-sec-btn-row">
+                  <button
+                    type="button"
+                    data-testid="cp-claim-owner-btn"
+                    className="cp-auth-secondary-btn"
+                    disabled={claimBusy}
+                    onClick={(e) => void handleClaimOwner(e)}
+                  >
+                    {claimBusy
+                      ? text("验证认领中…", "Verifying…")
+                      : text("验证并认领 Owner", "Verify & Claim Owner")}
+                  </button>
+                </div>
+              </form>
+            </section>
+          </div>
+        </details>
       )}
     </div>
   );

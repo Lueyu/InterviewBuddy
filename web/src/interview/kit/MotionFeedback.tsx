@@ -228,11 +228,143 @@ export function SkeletonCard({ lines = 3 }: SkeletonCardProps) {
   );
 }
 
+/** Full-shell skeleton mirroring sidebar rail + 52px topbar + main workspace stage. */
+export function SkeletonShell({ label = "正在打开工作台…" }: { label?: string }) {
+  return (
+    <div className="cp-skeleton-shell" role="status" aria-busy="true" aria-label={label}>
+      <div className="cp-skeleton-rail" aria-hidden="true">
+        <div className="cp-skeleton-block cp-skeleton-brand" />
+        <div className="cp-skeleton-block cp-skeleton-nav-item" />
+        <div className="cp-skeleton-block cp-skeleton-nav-item" />
+        <div className="cp-skeleton-block cp-skeleton-nav-item" />
+        <div className="cp-skeleton-block cp-skeleton-nav-item" />
+      </div>
+      <div className="cp-skeleton-main" aria-hidden="true">
+        <div className="cp-skeleton-topbar">
+          <div className="cp-skeleton-block cp-skeleton-top-title" />
+          <div className="cp-skeleton-block cp-skeleton-top-pill" />
+        </div>
+        <div className="cp-skeleton-stage">
+          <div className="cp-skeleton-block cp-skeleton-hero-title" />
+          <div className="cp-skeleton-card">
+            <div className="cp-skeleton-title" />
+            <div className="cp-skeleton-line" />
+            <div className="cp-skeleton-line" style={{ width: "78%" }} />
+          </div>
+          <div className="cp-skeleton-card">
+            <div className="cp-skeleton-title" style={{ width: "34%" }} />
+            <div className="cp-skeleton-line" />
+            <div className="cp-skeleton-line" style={{ width: "58%" }} />
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Layout-matched list skeleton mirroring uniform data/settings/episode/task rows. */
+export function SkeletonRows({
+  rows = 4,
+  showMedia = false,
+  compact = false,
+  label = "正在加载内容…",
+  className = "",
+}: {
+  rows?: number;
+  showMedia?: boolean;
+  compact?: boolean;
+  label?: string;
+  className?: string;
+}) {
+  const safeRows = Number.isFinite(rows) ? Math.min(12, Math.max(1, Math.round(rows))) : 4;
+  return (
+    <div
+      className={`cp-skeleton-rows${compact ? " is-compact" : ""}${className ? ` ${className}` : ""}`}
+      role="status"
+      aria-busy="true"
+      aria-label={label}
+    >
+      {Array.from({ length: safeRows }, (_, index) => (
+        <div key={index} className="cp-skeleton-row" aria-hidden="true">
+          {showMedia ? <div className="cp-skeleton-block cp-skeleton-thumb" /> : null}
+          <div className="cp-skeleton-row-body">
+            <div
+              className="cp-skeleton-title"
+              style={{ width: `${52 - (index % 3) * 8}%` }}
+            />
+            <div
+              className="cp-skeleton-line"
+              style={{ width: `${82 - (index % 2) * 14}%` }}
+            />
+          </div>
+          <div className="cp-skeleton-block cp-skeleton-row-cta" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Layout-matched card grid skeleton mirroring Bento / Hub / Twin / Exam cards. */
+export function SkeletonGrid({
+  cards = 4,
+  columns = 2,
+  label = "正在加载内容…",
+  className = "",
+}: {
+  cards?: number;
+  columns?: 2 | 3 | 4;
+  label?: string;
+  className?: string;
+}) {
+  const safeCards = Number.isFinite(cards) ? Math.min(8, Math.max(1, Math.round(cards))) : 4;
+  return (
+    <div
+      className={`cp-skeleton-grid is-cols-${columns}${className ? ` ${className}` : ""}`}
+      role="status"
+      aria-busy="true"
+      aria-label={label}
+    >
+      {Array.from({ length: safeCards }, (_, index) => (
+        <div key={index} className="cp-skeleton-card" aria-hidden="true">
+          <div className="cp-skeleton-title" style={{ width: `${46 + (index % 2) * 12}%` }} />
+          <div className="cp-skeleton-line" />
+          <div className="cp-skeleton-line" style={{ width: "68%" }} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Layout-matched document/reader skeleton mirroring header + prose paragraphs + media/code block. */
+export function SkeletonArticle({
+  label = "正在加载详情…",
+  className = "",
+}: {
+  label?: string;
+  className?: string;
+}) {
+  return (
+    <div
+      className={`cp-skeleton-article${className ? ` ${className}` : ""}`}
+      role="status"
+      aria-busy="true"
+      aria-label={label}
+    >
+      <div className="cp-skeleton-block cp-skeleton-hero-title" aria-hidden="true" />
+      <div className="cp-skeleton-line" style={{ width: "44%" }} aria-hidden="true" />
+      <div className="cp-skeleton-block cp-skeleton-media-box" aria-hidden="true" />
+      <div className="cp-skeleton-line" aria-hidden="true" />
+      <div className="cp-skeleton-line" style={{ width: "92%" }} aria-hidden="true" />
+      <div className="cp-skeleton-line" style={{ width: "74%" }} aria-hidden="true" />
+    </div>
+  );
+}
+
 type ConfirmDialogProps = {
   open: boolean;
   title: string;
   description?: string;
-  confirmLabel?: string;
+  confirmLabel: string;
   busyLabel?: string;
   cancelLabel?: string;
   closeLabel?: string;
@@ -252,7 +384,7 @@ export function ConfirmDialog({
   open,
   title,
   description,
-  confirmLabel = "确认",
+  confirmLabel,
   busyLabel,
   cancelLabel = "取消",
   closeLabel = "关闭",

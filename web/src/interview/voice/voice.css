@@ -453,7 +453,7 @@ body:has(.cp-voice-pod[open]) { overflow: hidden; }
 .cp-voice-pod .vp-orb-bars i:nth-child(3) { height: 17px; }
 .cp-voice-pod .vp-orb-stage.is-speaking .vp-orb-bars i,
 .cp-voice-pod .vp-orb-stage.is-recording .vp-orb-bars i {
-  background: #fffefa;
+  background: var(--text-on-primary);
   animation: vp-bar-wave 0.9s ease-in-out infinite;
 }
 .cp-voice-pod .vp-orb-stage.is-speaking .vp-orb-bars i:nth-child(2),
@@ -543,7 +543,47 @@ body:has(.cp-voice-pod[open]) { overflow: hidden; }
 }
 .cp-voice-pod .vp-mic-cta.is-recording {
   background-color: var(--text-seal) !important;
-  color: #fffefa !important;
+  color: var(--text-on-primary) !important;
+}
+
+.cp-voice-pod .vp-confirm-bar {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 10px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--text-seal-bg);
+  border: 1px solid var(--border-hairline);
+}
+
+.cp-voice-pod .vp-confirm-bar__copy {
+  margin: 0 !important;
+  color: var(--text-primary) !important;
+  font-size: 13.5px !important;
+  font-weight: 500;
+}
+
+.cp-voice-pod .vp-confirm-bar__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+.cp-voice-pod .vp-confirm-bar .vp-confirm-bar__cancel {
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  padding: 0 14px;
+}
+
+.cp-voice-pod .vp-confirm-bar .vp-confirm-bar__danger {
+  background: var(--text-seal);
+  color: var(--text-on-primary);
+  padding: 0 14px;
+  font-weight: 500;
 }
 .cp-voice-pod .vp-no-asr-hint {
   margin: 8px 0 6px;
@@ -1048,12 +1088,57 @@ body:has(.cp-voice-pod[open]) { overflow: hidden; }
 }
 
 .vp-rag-card {
+  position: relative;
   padding: 12px 14px;
   border-radius: 10px;
   background: var(--text-accent-bg);
   display: flex;
   flex-direction: column;
   gap: 4px;
+  transition: background-color 140ms ease, box-shadow 140ms ease;
+}
+
+.vp-rag-card.is-clickable {
+  cursor: pointer;
+}
+
+.vp-rag-card.is-clickable:hover {
+  box-shadow: inset 0 0 0 1px var(--text-accent);
+}
+
+.vp-rag-card.is-clickable:focus-within {
+  outline: 2px solid var(--text-accent);
+  outline-offset: 2px;
+}
+
+.vp-rag-card.is-clickable .vp-inline-link::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
+.vp-plan-item.is-clickable {
+  position: relative;
+  cursor: pointer;
+  border-radius: 10px;
+  padding-inline: 10px;
+  margin-inline: -10px;
+  transition: background-color 140ms ease;
+}
+
+.vp-plan-item.is-clickable:hover {
+  background: var(--bg-subtle);
+}
+
+.vp-plan-item.is-clickable:focus-within {
+  outline: 2px solid var(--text-accent);
+  outline-offset: -2px;
+}
+
+.vp-plan-item.is-clickable .vp-inline-coach-btn::after {
+  content: "";
+  position: absolute;
+  inset: 0;
 }
 
 .vp-rag-title {

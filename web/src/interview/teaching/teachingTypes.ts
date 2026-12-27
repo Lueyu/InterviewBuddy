@@ -425,7 +425,7 @@ export function blockCategoryMeta(
         icon: "target",
         shortLabel: copy("面试骨架", "Playbook"),
         badgeLabel: copy("面试答题骨架", "Playbook"),
-        tone: "rose",
+        tone: "accent",
       };
     case "formula_breakdown":
       return {
@@ -453,7 +453,7 @@ export function blockCategoryMeta(
         icon: "layers",
         shortLabel: copy("JD 战况图", "Battleground"),
         badgeLabel: copy("在投 JD 战况图", "JD Battleground"),
-        tone: "rose",
+        tone: "teal",
       };
   }
 }

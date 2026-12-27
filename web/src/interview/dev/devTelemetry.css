@@ -750,16 +750,20 @@
   gap: 6px;
 }
 
-.cp-dev-insight-card.is-critical {
-  border-left: 3px solid var(--dev-err);
+.cp-dev-insight-card.is-clickable {
+  cursor: pointer;
+  transition: border-color 140ms ease, background 140ms ease;
 }
 
-.cp-dev-insight-card.is-warning {
-  border-left: 3px solid var(--dev-warn);
+.cp-dev-insight-card.is-clickable:hover,
+.cp-dev-insight-card.is-clickable:focus-visible {
+  border-color: var(--dev-border-strong);
+  background: var(--dev-surface-subtle);
 }
 
-.cp-dev-insight-card.is-healthy {
-  border-left: 3px solid var(--dev-ok);
+.cp-dev-insight-card.is-clickable:focus-visible {
+  outline: 2px solid var(--dev-accent);
+  outline-offset: 2px;
 }
 
 .cp-dev-insight-head {
@@ -1354,14 +1358,20 @@
   font-size: 12px;
 }
 
-.cp-dev-eval-delta.is-ok {
+.cp-dev-eval-delta.is-ok,
+.cp-dev-eval-delta.is-better {
   color: var(--dev-ok);
   font-weight: 700;
 }
 
-.cp-dev-eval-delta.is-err {
+.cp-dev-eval-delta.is-err,
+.cp-dev-eval-delta.is-worse {
   color: var(--dev-err);
   font-weight: 700;
+}
+
+.cp-dev-eval-delta.is-neutral {
+  color: var(--dev-ink-muted);
 }
 
 .cp-dev-eval-redline-board {
@@ -1390,6 +1400,21 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
+}
+
+.cp-dev-eval-redline-card.is-clickable {
+  cursor: pointer;
+  transition: border-color 140ms ease, filter 140ms ease;
+}
+
+.cp-dev-eval-redline-card.is-clickable:hover,
+.cp-dev-eval-redline-card.is-clickable:focus-visible {
+  filter: brightness(0.98);
+}
+
+.cp-dev-eval-redline-card.is-clickable:focus-visible {
+  outline: 2px solid var(--dev-err);
+  outline-offset: 2px;
 }
 
 .cp-dev-eval-redline-top,
@@ -1621,13 +1646,13 @@
 }
 
 @media (pointer: coarse) {
-  .cp-dev-shell :is(.cp-dev-btn, .cp-dev-btn-primary, .cp-dev-back-link, .cp-dev-tab, .cp-dev-layer-tab, summary) {
-    min-height: 40px;
+  .cp-dev-shell :is(.cp-dev-btn, .cp-dev-btn-primary, .cp-dev-back-link, .cp-dev-tab, .cp-dev-layer-tab, .cp-dev-select, summary) {
+    min-height: 44px;
   }
 
   .cp-dev-window-btn {
     min-width: 38px;
-    min-height: 34px;
+    min-height: 44px;
   }
 }
 
@@ -1671,7 +1696,7 @@
   .cp-dev-tab {
     justify-content: center;
     gap: 3px;
-    min-height: 40px;
+    min-height: 44px;
     padding: 6px 2px;
   }
 
@@ -1754,7 +1779,7 @@
   .cp-dev-topbar .cp-dev-window-btn {
     flex: 1;
     min-width: 0;
-    min-height: 34px;
+    min-height: 44px;
     padding: 4px;
     font-size: .75rem;
   }
@@ -1762,11 +1787,12 @@
   .cp-dev-topbar-right .cp-dev-select {
     grid-area: 2 / 2 / 3 / -1;
     width: 100%;
-    height: 40px;
+    min-height: 44px;
+    height: 44px;
   }
 
   .cp-dev-topbar :is(.cp-dev-btn, .cp-dev-back-link) {
-    min-height: 40px;
+    min-height: 44px;
     padding: 6px 10px;
   }
 
@@ -1780,7 +1806,7 @@
 
   .cp-dev-btn,
   .cp-dev-select {
-    min-height: 40px;
+    min-height: 44px;
   }
 }
 

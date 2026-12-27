@@ -151,7 +151,7 @@ export async function runJourney05({ browser, env, screenshotDir }) {
         assert.ok(sawCodeEditor, "Expected timed exam to include a real CodeEditor coding question");
 
         // Confirm submission dialog
-        const confirmBtn = page.locator('button:has-text("确认交卷")').first();
+        const confirmBtn = page.locator('button:has-text("交卷并评分"), button:has-text("确认交卷")').first();
         await confirmBtn.waitFor({ state: "visible", timeout: 8_000 });
         await confirmBtn.click();
 

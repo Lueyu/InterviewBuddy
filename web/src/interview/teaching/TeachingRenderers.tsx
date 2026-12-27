@@ -1313,8 +1313,8 @@ function InterviewPlaybookView({ block, copy }: { block: InterviewPlaybookBlock;
             </div>
             <p className="ib-v5-receipt-sub">
               {copy(
-                "点击重试将沿用同一提交键，避免网络抖动造成重复建单。",
-                "Retrying reuses the same submission key to avoid duplicate tasks.",
+                "重试会自动去重，不会重复创建任务。",
+                "Retrying is deduplicated and will not create duplicate tasks.",
               )}
             </p>
             <div className="ib-v5-receipt-foot">

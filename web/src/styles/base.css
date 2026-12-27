@@ -143,9 +143,9 @@ table {
   display: flex;
   align-items: center;
   gap: 9px;
-  background: var(--navy);
-  color: #fff;
-  border: 1px solid var(--border);
+  background: var(--card, #fffefb);
+  color: var(--text, #1c1a17);
+  border: 1px solid var(--border-2, var(--border));
   border-radius: 10px;
   padding: 11px 18px;
   font-size: 13px;
@@ -182,6 +182,9 @@ table {
 }
 
 .import-monitor-item {
+  width: 100%;
+  text-align: left;
+  font: inherit;
   display: grid;
   grid-template-columns: 18px 1fr;
   grid-template-rows: auto auto;
@@ -195,6 +198,73 @@ table {
   box-shadow: var(--shadow-lg);
   cursor: pointer;
   animation: popIn 0.18s ease-out;
+}
+
+.import-monitor-item:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+@keyframes cpBootShimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+.cp-boot-skeleton {
+  display: grid;
+  grid-template-columns: 248px minmax(0, 1fr);
+  min-height: 100dvh;
+  background: var(--bg);
+}
+
+.cp-boot-skeleton-rail {
+  border-right: 1px solid var(--border);
+  background: var(--card);
+}
+
+.cp-boot-skeleton-main {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 20px 24px;
+  max-width: 960px;
+  width: 100%;
+  margin: 0 auto;
+}
+
+.cp-boot-skeleton-bar,
+.cp-boot-skeleton-card {
+  border-radius: 10px;
+  background: linear-gradient(90deg, var(--surface-2) 25%, var(--card) 50%, var(--surface-2) 75%);
+  background-size: 200% 100%;
+  animation: cpBootShimmer 1.6s linear infinite;
+}
+
+.cp-boot-skeleton-bar {
+  height: 36px;
+  width: min(260px, 60%);
+}
+
+.cp-boot-skeleton-card {
+  height: 120px;
+  width: 100%;
+  border: 1px solid var(--border);
+}
+
+@media (max-width: 768px) {
+  .cp-boot-skeleton {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .cp-boot-skeleton-rail {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cp-boot-skeleton-bar,
+  .cp-boot-skeleton-card {
+    animation: none;
+  }
 }
 
 .import-monitor-item:hover {

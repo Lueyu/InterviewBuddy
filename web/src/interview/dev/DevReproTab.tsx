@@ -1,5 +1,6 @@
 import type { DiagnosticDetailData, DiagnosticListItem } from "../../api/devTelemetry";
 import type { EvalFeedbackSnapshot } from "../../api/evalTelemetry";
+import { SkeletonArticle, SkeletonRows } from "../kit/MotionFeedback";
 import { sourceLabel, statusLabel } from "./consoleLabels";
 import {
   FEEDBACK_SOURCE_LABELS,
@@ -28,6 +29,7 @@ interface DevReproTabProps {
   diagSearch: string;
   onChangeDiagSearch: (next: string) => void;
   diagList: DiagnosticListItem[];
+  diagLoading?: boolean;
   selectedDiagId: number | null;
   onSelectDiagId: (id: number) => void;
   detailLoading: boolean;
@@ -62,6 +64,7 @@ export function DevReproTab({
   diagSearch,
   onChangeDiagSearch,
   diagList,
+  diagLoading = false,
   selectedDiagId,
   onSelectDiagId,
   detailLoading,
@@ -115,9 +118,11 @@ export function DevReproTab({
 
         {feedbackState === "failed" ? (
           <div className="cp-dev-error-banner" role="alert">加载反馈失败，请刷新反馈后重试。</div>
+        ) : feedbackState === "loading" && feedbackItems.length === 0 ? (
+          <SkeletonRows rows={3} compact label="正在加载反馈…" />
         ) : feedbackItems.length === 0 ? (
           <p className="cp-dev-empty" role="status">
-            {feedbackState === "loading" ? "正在加载反馈…" : "当前筛选条件下暂无用户反馈快照。"}
+            当前筛选条件下暂无用户反馈快照。
           </p>
         ) : (
           <div className="cp-dev-table-wrap">
@@ -238,7 +243,9 @@ export function DevReproTab({
       {/* 3-Column 4-Layer Repro Workbench */}
       <div className="cp-dev-repro-grid">
         <div className="cp-dev-stream-list" data-testid="dev-diag-stream">
-          {diagList.length === 0 ? (
+          {diagLoading && diagList.length === 0 ? (
+            <SkeletonRows rows={4} compact label="正在加载诊断事件…" />
+          ) : diagList.length === 0 ? (
             <p className="cp-dev-empty">当前筛选条件下无诊断事件。</p>
           ) : (
             diagList.map((item) => {
@@ -262,7 +269,7 @@ export function DevReproTab({
                     <span>{fmtMs(item.duration_ms)}</span>
                     <span>{fmtShortTime(item.created_at)}</span>
                   </div>
-                  {disposal && <span className="cp-dev-status-pill is-warn">{disposal}</span>}
+                  {disposal && <span className="cp-dev-tag-chip">{disposal}</span>}
                 </button>
               );
             })
@@ -271,7 +278,7 @@ export function DevReproTab({
 
         <section className="cp-dev-card" data-testid="dev-repro-inspector">
           {detailLoading ? (
-            <p className="cp-dev-card-sub">正在加载 4 层复现明细…</p>
+            <SkeletonArticle label="正在加载 4 层复现明细…" />
           ) : !selectedDetail ? (
             <p className="cp-dev-empty">选择诊断事件查看复现上下文。</p>
           ) : (
@@ -320,6 +327,8 @@ export function DevReproTab({
                   <button
                     key={k}
                     type="button"
+                    role="tab"
+                    aria-selected={activeLayerTab === k}
                     className={`cp-dev-layer-tab${activeLayerTab === k ? " is-active" : ""}`}
                     onClick={() => onChangeLayerTab(k)}
                   >

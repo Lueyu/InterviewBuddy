@@ -153,7 +153,7 @@ export function TwinProjectsTab({
             <p className="ib-v5-domains-sub">
               {canRepoScan
                 ? isEn
-                  ? "Select a file to parse directly into your prep dossier — no redaction modal barrier."
+                  ? "Select a file to parse directly into your prep dossier and coaching context."
                   : "选择文件后直接解析入档，导入完成后自动关联到备战档案与面经追问上下文。"
                 : isEn
                   ? "Upload your resume, PPTX case deck, or interview notes to tailor PEI and case coaching."
@@ -546,7 +546,7 @@ export function TwinProjectsTab({
       <details className="ib-v32-dossier-fold">
         <summary className="ib-v32-dossier-summary">
           <span>
-            {isEn ? "Inspect 4-block context card summary" : "展开查看四区块上下文摘要"}
+            {isEn ? "Inspect core profile summary" : "展开查看核心画像摘要"}
           </span>
           <span aria-hidden="true">▾</span>
         </summary>

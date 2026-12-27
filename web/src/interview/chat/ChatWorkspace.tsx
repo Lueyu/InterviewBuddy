@@ -29,6 +29,7 @@ import { safeCopyText } from "../kit/clipboard";
 import { ChatFountainPenDoodle, WarmBrushHighlight } from "../kit/ConsoleArtwork";
 import { ErrorNotice, type ErrorLike } from "../kit/ErrorNotice";
 import { Icon as KitIcon } from "../kit/Icon";
+import { SkeletonRows } from "../kit/MotionFeedback";
 import { useIsMobile } from "../mobile/useMobileViewport";
 import { usePackCapabilities } from "../packCapabilities";
 import { SplitResizeHandle } from "../study-pane/SplitResizeHandle";
@@ -1732,6 +1733,13 @@ function Conversation({
                 <SessionInterviewChecklistBar
                   staging={activeStaging}
                   busy={busy || !!generating || unavailable}
+                  hidePostImportActions={Boolean(
+                    sessionId &&
+                      latest &&
+                      !generating &&
+                      !unavailable &&
+                      !activeStaging.committed_at,
+                  )}
                   onSelectQuestion={(idx, item) => void handleSelectImportQuestion(idx, item)}
                   onOpenCommitCard={() => void handleOpenCommitCard()}
                   onStartGrill={() => void handleStartImportGrill()}
@@ -1977,7 +1985,7 @@ function Conversation({
                 />
               )}
               {sessionId && !session && !readError && (
-                <p role="status">{t("interview.conversation.loading")}</p>
+                <SkeletonRows rows={3} label={t("interview.conversation.loading")} />
               )}
               {session?.status === "ended" && (
                 <div className="ia-chat-actions">

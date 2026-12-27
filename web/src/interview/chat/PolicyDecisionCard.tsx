@@ -676,7 +676,7 @@ export function PolicyDecisionCard({
             </div>
           ) : (
             <p className="cp-pdc-channel-hint">
-              {copy("该通道仅支持预览，请点击上方链接在网页端审批执行。", "Approval requires Web UI.")}
+              {copy("当前通道仅支持预览，请在网页端完成审批。", "Preview only in this channel. Complete approval in the web app.")}
             </p>
           )
         ) : hitlState.status === "EXECUTED" || hitlState.status === "APPROVED" ? (
@@ -798,19 +798,32 @@ export function PolicyDecisionCard({
               </div>
               {ghRepos.length > 0 ? (
                 <ul className="cp-pdc-repos">
-                  {ghRepos.slice(0, 6).map((repo) => (
-                    <li key={repo.full_name}>
-                      <span>{repo.full_name}</span>
-                      <button
-                        type="button"
-                        className="cp-cfg-card__ghost"
-                        disabled={busy || scanningRepo !== null}
-                        onClick={() => void handleScanRepo(repo.html_url || `https://github.com/${repo.full_name}`)}
+                  {ghRepos.slice(0, 6).map((repo) => {
+                    const repoUrl = repo.html_url || `https://github.com/${repo.full_name}`;
+                    const repoDisabled = busy || scanningRepo !== null;
+                    return (
+                      <li
+                        key={repo.full_name}
+                        className={repoDisabled ? undefined : "is-clickable"}
+                        onClick={() => {
+                          if (!repoDisabled) void handleScanRepo(repoUrl);
+                        }}
                       >
-                        {scanningRepo ? copy("导入中...", "Importing...") : copy("导入项目", "Import")}
-                      </button>
-                    </li>
-                  ))}
+                        <span>{repo.full_name}</span>
+                        <button
+                          type="button"
+                          className="cp-cfg-card__ghost"
+                          disabled={repoDisabled}
+                          onClick={(event) => {
+                            event?.stopPropagation?.();
+                            void handleScanRepo(repoUrl);
+                          }}
+                        >
+                          {scanningRepo ? copy("导入中...", "Importing...") : copy("导入项目", "Import")}
+                        </button>
+                      </li>
+                    );
+                  })}
                 </ul>
               ) : null}
             </div>

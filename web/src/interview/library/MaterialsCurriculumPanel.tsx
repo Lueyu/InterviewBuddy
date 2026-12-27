@@ -12,6 +12,7 @@ import {
 } from "../../api/curriculum";
 import { useWorkspaceSession } from "../../components/WorkspaceLogin";
 import { useLocale } from "../../i18n";
+import { SkeletonRows } from "../kit/MotionFeedback";
 import { CurriculumAuthorModal } from "./CurriculumAuthorModal";
 import { CurriculumImportModal } from "./CurriculumImportModal";
 
@@ -229,9 +230,7 @@ export function MaterialsCurriculumPanel() {
 
       {/* Swiss Editorial Hairline Lesson List */}
       {status === "loading" ? (
-        <div className="cp-curr-empty" role="status">
-          {text("正在加载系统精讲目录…", "Loading curriculum lessons…")}
-        </div>
+        <SkeletonRows rows={4} label={text("正在加载系统精讲目录…", "Loading curriculum lessons…")} />
       ) : status === "error" ? (
         <div className="cp-curr-empty" role="alert">
           <span>{text("精讲目录加载失败，请稍后重试。", "Failed to load curriculum lessons.")}</span>

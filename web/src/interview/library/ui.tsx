@@ -9,6 +9,7 @@ import {
 } from "../../query/client";
 import { queryKeys } from "../../query/keys";
 import { ErrorNotice, type ErrorLike } from "../kit/ErrorNotice";
+import { SkeletonRows } from "../kit/MotionFeedback";
 import { UnifiedProse } from "../kit/UnifiedProse";
 import { Icon as AppIcon } from "../kit/Icon";
 import arrow from "./assets/arrow.svg";
@@ -47,7 +48,7 @@ export type IconName = keyof typeof icons;
 export type Items<T> = { items: T[] };
 
 export function Icon({ name, tile = false }: { name: IconName; tile?: boolean }) {
-  const icon = <img src={icons[name]} alt="" className="ial-icon" />;
+  const icon = <img src={icons[name]} alt="" width={16} height={16} className="ial-icon" />;
   return tile ? <span className={`ial-icon-tile ial-icon-${name}`}>{icon}</span> : icon;
 }
 
@@ -92,23 +93,77 @@ export function Row({
   title,
   subtitle,
   status,
+  href,
+  hrefActionLabel,
+  onActivate,
   children,
 }: {
   icon: IconName;
   title: ReactNode;
   subtitle?: string;
   status?: ReactNode;
+  href?: string;
+  hrefActionLabel?: string;
+  onActivate?: (target?: HTMLElement | null) => void;
   children?: ReactNode;
 }) {
-  return (
-    <li className="ial-row">
+  if (href && !children) {
+    return (
+      <li className="ial-row ial-row-clickable">
+        <Link className="ial-row-link" to={href}>
+          <Icon name={icon} tile />
+          <div className="ial-row-text">
+            <strong>{title}</strong>
+            {subtitle && <small>{subtitle}</small>}
+          </div>
+          {status && <small className="ial-row-status">{status}</small>}
+          {hrefActionLabel && (
+            <span className="ial-button" aria-hidden="true">
+              {hrefActionLabel}
+            </span>
+          )}
+        </Link>
+      </li>
+    );
+  }
+  const body = (
+    <>
       <Icon name={icon} tile />
       <div className="ial-row-text">
         <strong>{title}</strong>
         {subtitle && <small>{subtitle}</small>}
       </div>
       {status && <small className="ial-row-status">{status}</small>}
-      {children && <div className="ial-actions">{children}</div>}
+    </>
+  );
+  return (
+    <li className={`ial-row${onActivate ? " ial-row-clickable" : ""}`}>
+      {onActivate ? (
+        <div
+          className="ial-row-trigger"
+          role="button"
+          tabIndex={0}
+          onClick={(event) => onActivate(event.currentTarget)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" || event.key === " ") {
+              event.preventDefault();
+              onActivate(event.currentTarget);
+            }
+          }}
+        >
+          {body}
+        </div>
+      ) : (
+        body
+      )}
+      {children && (
+        <div
+          className="ial-actions"
+          onClick={onActivate ? (event) => event?.stopPropagation?.() : undefined}
+        >
+          {children}
+        </div>
+      )}
     </li>
   );
 }
@@ -145,24 +200,33 @@ export function QueryState({
   errorDetail,
   retry,
   empty,
+  inlineDetails,
+  loadingLabel = "正在读取…",
 }: {
   loading?: boolean;
   error?: ErrorLike;
   errorDetail?: StructuredError | null;
   retry?: () => void;
   empty?: string;
+  inlineDetails?: boolean;
+  loadingLabel?: string;
 }) {
   if (errorDetail || error)
     return (
       <div className="ial-state">
-        <ErrorNotice error={errorDetail ?? error} compact onRetry={retry} />
+        <ErrorNotice
+          error={errorDetail ?? error}
+          compact
+          inlineDetails={inlineDetails}
+          onRetry={retry}
+        />
       </div>
     );
   if (loading)
     return (
-      <p className="ial-state" role="status">
-        正在读取…
-      </p>
+      <div className="ial-state">
+        <SkeletonRows rows={4} label={loadingLabel} />
+      </div>
     );
   return empty ? <p className="ial-state">{empty}</p> : null;
 }
@@ -311,7 +375,7 @@ export function examLink(topic?: string) {
 
 /** The detail panel follows the entire list. Return to the invoking row after it unmounts. */
 export function usePanelOrigin() {
-  const origin = useRef<HTMLButtonElement | null>(null);
+  const origin = useRef<HTMLElement | null>(null);
   function restore() {
     const button = origin.current;
     origin.current = null;

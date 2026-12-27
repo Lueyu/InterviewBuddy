@@ -6,6 +6,7 @@ import type { ImportStagingItem, ImportStagingState } from "./model";
 export interface SessionInterviewChecklistBarProps {
   staging: ImportStagingState;
   busy?: boolean;
+  hidePostImportActions?: boolean;
   onSelectQuestion: (index: number, item: ImportStagingItem) => void;
   onOpenCommitCard: () => void;
   onStartGrill?: () => void;
@@ -22,6 +23,7 @@ function parseModeText(mode: string, english: boolean): string {
 export function SessionInterviewChecklistBar({
   staging,
   busy = false,
+  hidePostImportActions = false,
   onSelectQuestion,
   onOpenCommitCard,
   onStartGrill,
@@ -43,6 +45,7 @@ export function SessionInterviewChecklistBar({
   );
   const showQuickActions =
     !collapsed &&
+    !hidePostImportActions &&
     !staging.committed_at &&
     (justImported || (coveredCount === 0 && (Boolean(onStartGrill) || Boolean(onStartMock))));
 

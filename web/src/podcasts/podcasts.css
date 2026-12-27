@@ -789,7 +789,7 @@
     flex: 1 1 calc(100% - 28px);
     margin-left: 24px;
     margin-bottom: 8px;
-    min-height: 40px;
+    min-height: 44px;
     justify-content: center;
   }
   .podlib-episode-main {
@@ -993,32 +993,39 @@
   .interview-app .podcasts .podlib-heading p {
     display: none;
   }
-  /* Compact mobile Continue Listening hero: clamp 3-line title -> 2 lines so episodes stay above 680px fold */
+  /* Compact mobile Continue Listening hero into a single-row inline resume strip so episodes start above 50% of 680px */
   .interview-app .podcasts .podlib-hero {
-    margin-bottom: 8px;
-    border-radius: 12px;
+    margin-bottom: 6px;
+    border-radius: 11px;
   }
   .interview-app .podcasts .podlib-hero-content {
-    padding: 10px 13px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 6px 12px;
   }
   .interview-app .podcasts .podlib-hero-label {
-    font-size: 11.5px;
-    margin: 0;
+    display: none;
   }
   .interview-app .podcasts .podlib-hero h2 {
-    margin: 5px 0 3px;
-    font-size: 14.5px;
-    line-height: 1.38;
+    flex: 1 1 auto;
+    min-width: 0;
+    margin: 0;
+    font-size: 13.5px;
+    line-height: 1.35;
     display: -webkit-box;
-    -webkit-line-clamp: 2;
+    -webkit-line-clamp: 1;
     -webkit-box-orient: vertical;
     overflow: hidden;
   }
   .interview-app .podcasts .podlib-resume {
+    flex: none;
     min-height: 44px;
-    padding: 4px 0;
-    margin-block: -4px -8px;
+    padding: 0 8px;
+    margin: 0;
     font-size: 12.5px;
+    white-space: nowrap;
   }
   .interview-app .podcasts .podlib-mobile-actions {
     gap: 6px;

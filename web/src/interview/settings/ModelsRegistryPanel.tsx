@@ -7,6 +7,7 @@ import { useLocale } from "../../i18n";
 import { invalidateModelState, useAppQuery, useOptionalQueryClient } from "../../query/client";
 import { queryKeys, settingsModelsQuery, STALE_TIMES } from "../../query/keys";
 import { usePackCapabilities } from "../packCapabilities";
+import { HardwareToggle } from "../kit/TactileControls";
 import {
   BYOK_NOTICE,
   clearLocalByokVault,
@@ -183,6 +184,7 @@ export function LocalModelSetupPanel({
   }, [feedback]);
   const [voiceOpen, setVoiceOpen] = useState<boolean>(Boolean(asrDefaultOpen || ttsDefaultOpen));
   const [advancedOpen, setAdvancedOpen] = useState<boolean>(false);
+  const [confirmClearKeys, setConfirmClearKeys] = useState<boolean>(false);
   const [copiedCmd, setCopiedCmd] = useState<boolean>(false);
   const [copyCmdFailed, setCopyCmdFailed] = useState<boolean>(false);
   const [promotingModelId, setPromotingModelId] = useState<string | null>(null);
@@ -1000,17 +1002,17 @@ export function LocalModelSetupPanel({
 
             {/* Step 3: Action bar */}
             <div className="lms-action-bar">
-              <span className="lms-action-hint">
-                {!caps.canRepoScan
-                  ? isEn
-                    ? `${activePreset.nameEn} selected — ready to use once saved`
-                    : `已选择 ${activePreset.name}，保存后即可使用`
-                  : hostDisplay
+              {caps.canRepoScan ? (
+                <span className="lms-action-hint">
+                  {hostDisplay
                     ? isEn
                       ? `Endpoint ${hostDisplay} · via app backend`
                       : `经应用后端连接 ${hostDisplay}`
                     : text("通过应用后端连接 OpenAI 兼容接口", "OpenAI-compatible endpoint via the app backend")}
-              </span>
+                </span>
+              ) : (
+                <span aria-hidden="true" />
+              )}
               <div className="lms-btn-row">
                 <button
                   type="button"
@@ -1139,7 +1141,7 @@ export function LocalModelSetupPanel({
                             <span>{m.label}</span>
                             <span
                               data-testid={`candidate-verified-badge-${m.model_id}`}
-                              className={isVerified ? "lms-pill-online" : "lms-rec-tag"}
+                              className={isVerified ? "lms-pill-online" : "lms-pill-warn"}
                             >
                               {isVerified ? text("已校验", "Verified") : text("未校验", "Unverified")}
                             </span>
@@ -1412,35 +1414,61 @@ export function LocalModelSetupPanel({
                         )}
                       </div>
                     </div>
-                    <button
-                      type="button"
-                      className="lms-secondary-btn"
+                    <HardwareToggle
+                      id="lms-owner-sharing-toggle"
+                      checked={sharingEnabled}
                       disabled={sharingBusy}
-                      onClick={() => void handleToggleSharing()}
-                    >
-                      {sharingEnabled ? text("已开启 · 点击关闭", "Enabled · Turn Off") : text("已关闭 · 点击开启", "Disabled · Turn On")}
-                    </button>
+                      onChange={() => void handleToggleSharing()}
+                      label={text("允许其他注册账号复用服务端内置模型", "Allow other accounts to share server built-in model")}
+                    />
                   </div>
                 )}
 
                 <div className="lms-btn-row">
-                  <button
-                    type="button"
-                    data-testid="clear-local-byok-btn"
-                    className="lms-secondary-btn lms-danger-btn"
-                    disabled={isDemo || testing}
-                    onClick={() => updateLocalKeys(() => {
-                      clearLocalByokVault();
-                      setVoiceOpen(false);
-                      loadBrowserForm(activePreset);
-                      setFeedback({
-                        ok: true,
-                        message: text("已清除当前账号在此工作区的本地模型与语音密钥。", "Cleared all locally stored keys for this account and workspace."),
-                      });
-                    })}
-                  >
-                    {text("清除此工作区的本地密钥", "Clear Local Keys for This Workspace")}
-                  </button>
+                  {confirmClearKeys ? (
+                    <>
+                      <span className="lms-action-hint">
+                        {text("确定清除此工作区保存在浏览器的模型与语音密钥？", "Clear all local model and voice keys in this workspace?")}
+                      </span>
+                      <button
+                        type="button"
+                        data-testid="confirm-clear-local-byok-btn"
+                        className="lms-secondary-btn lms-danger-btn"
+                        disabled={isDemo || testing}
+                        onClick={() => updateLocalKeys(() => {
+                          clearLocalByokVault();
+                          setConfirmClearKeys(false);
+                          setVoiceOpen(false);
+                          loadBrowserForm(activePreset);
+                          setFeedback({
+                            ok: true,
+                            message: text("已清除当前账号在此工作区的本地模型与语音密钥。", "Cleared all locally stored keys for this account and workspace."),
+                          });
+                        })}
+                      >
+                        {text("确认清除", "Confirm Clear")}
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="cancel-clear-local-byok-btn"
+                        className="lms-secondary-btn"
+                        disabled={isDemo || testing}
+                        onClick={() => setConfirmClearKeys(false)}
+                      >
+                        {text("取消", "Cancel")}
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      data-testid="clear-local-byok-btn"
+                      className="lms-secondary-btn lms-danger-btn"
+                      disabled={isDemo || testing}
+                      onClick={() => setConfirmClearKeys(true)}
+                    >
+                      {text("清除此工作区的本地密钥", "Clear Local Keys for This Workspace")}
+                    </button>
+                  )}
                 </div>
               </div>
             )}

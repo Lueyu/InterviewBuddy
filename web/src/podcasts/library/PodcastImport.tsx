@@ -5,6 +5,7 @@ import {
   type PodcastPlaylist,
   type PodcastSource,
 } from "../../api/podcasts";
+import { SkeletonRows } from "../../interview/kit/MotionFeedback";
 import {
   defaultPodcastLanguage,
   errorDetail,
@@ -178,7 +179,7 @@ export function PodcastImport({
               </button>
             </div>
           ) : !catalog ? (
-            <p role="status">正在加载题目…</p>
+            <SkeletonRows rows={4} label="正在加载题目…" />
           ) : catalog.items.length === 0 ? (
             <p>没有找到符合条件的题目。</p>
           ) : (

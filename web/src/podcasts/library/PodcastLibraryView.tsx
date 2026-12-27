@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { PodcastLibrary } from "../../api/podcasts";
+import { SkeletonRows } from "../../interview/kit/MotionFeedback";
 import type { StartPodcastPlayback } from "../podcastQueue";
 import { EpisodeList } from "./EpisodeList";
 import { duration, playlistEpisodes, readyEpisodes, searchEpisodes } from "./model";
@@ -163,7 +164,7 @@ export function PodcastLibraryView({
             )}
           </div>
           {loading ? (
-            <p role="status">正在加载节目库…</p>
+            <SkeletonRows rows={4} showMedia label="正在加载节目库…" />
           ) : visible.length > 0 ? (
             <EpisodeList
               episodes={visible}
@@ -239,7 +240,7 @@ export function PodcastLibraryView({
           ) : (
             !loading && (
               <p className="podlib-note">
-                还没有歌单。点右上角「新建」，按主题整理你的通勤播放列表。
+                还没有歌单，可按主题整理通勤播放列表。
               </p>
             )
           )}

@@ -180,7 +180,18 @@ export function VoiceBattleReportView({
   const renderPlanAction = (item: VoiceCoachingPlanItem, idx: number) => {
     const prompt = item.suggested_chat_prompt?.trim() || defaultPrompt;
     return (
-      <li key={`${item.priority}-${idx}`} className="vp-plan-item">
+      <li
+        key={`${item.priority}-${idx}`}
+        className="vp-plan-item is-clickable"
+        onClick={(e) => {
+          if ((e?.target as HTMLElement | null)?.closest?.("a, button")) return;
+          if (onCoachPrompt) {
+            onCoachPrompt(prompt);
+            return;
+          }
+          e?.currentTarget?.querySelector?.<HTMLElement>("a, button")?.click?.();
+        }}
+      >
         <div className="vp-plan-head">
           <span className="vp-plan-num cp-tabular">{String(item.priority).padStart(2, "0")}</span>
           <strong>{item.title}</strong>
@@ -372,7 +383,14 @@ export function VoiceBattleReportView({
                   ? `/library/materials?tab=docs&doc=${doc.doc_id}`
                   : "/library/materials?tab=docs";
               return (
-                <div key={`${doc.doc_id ?? "doc"}-${idx}`} className="vp-rag-card">
+                <div
+                  key={`${doc.doc_id ?? "doc"}-${idx}`}
+                  className="vp-rag-card is-clickable"
+                  onClick={(e) => {
+                    if ((e?.target as HTMLElement | null)?.closest?.("a, button")) return;
+                    e?.currentTarget?.querySelector?.<HTMLElement>("a")?.click?.();
+                  }}
+                >
                   <strong className="vp-rag-title">{t("资料命中 · ", "RAG Doc · ")}{doc.title}</strong>
                   {doc.snippet ? <p className="vp-rag-snippet">{doc.snippet}</p> : null}
                   {inRouter ? (

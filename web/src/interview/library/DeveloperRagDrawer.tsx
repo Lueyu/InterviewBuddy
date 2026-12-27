@@ -4,6 +4,7 @@ import {
   type KnowledgeDiagnosticsResponse,
   type SandboxQueryResponse,
 } from '../../api/knowledge';
+import { SkeletonRows } from '../kit/MotionFeedback';
 import './knowledge.css';
 
 interface DeveloperRagDrawerProps {
@@ -94,7 +95,7 @@ export default function DeveloperRagDrawer({ documentId, onClose }: DeveloperRag
         </button>
       </div>
 
-      {loading && <p className="cp-dev-rag-muted">正在加载索引与切块遥测…</p>}
+      {loading && <SkeletonRows rows={3} compact label="正在加载索引与切块遥测…" />}
       {err && <p role="alert" className="cp-dev-rag-error">{err}</p>}
 
       {!loading && diag && tab === 'chunks' && (
