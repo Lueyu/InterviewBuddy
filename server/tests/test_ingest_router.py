@@ -326,7 +326,7 @@ async def test_ingest_plugin_resources_jd_profile_experience_and_workflow(db_ses
     assert code_res['card']['stage']=='done'
     assert code_res.get('task_id') is None
     assert hub.dispatch_rpc.call_args.kwargs['method']=='repo_resolve_or_fetch_v2'
-    assert hub.dispatch_rpc.call_args.kwargs['params']['transfer_scope']=='evidence_card'
+    assert hub.dispatch_rpc.call_args.kwargs['params']['transfer_scope']=='source'
     assert (await db_session.scalars(select(DeviceTask).where(DeviceTask.workspace_id==test_workspace.id))).all()==[]
     monkeypatch.setattr(repository_import,'get_edge_ws_hub',lambda:SimpleNamespace(has_live_connection=lambda _:False))
     # 6. Offline code_repo MUST fail closed with ZERO cloud HTTP calls and ZERO Project rows persisted (Decision #2 / P0-2)

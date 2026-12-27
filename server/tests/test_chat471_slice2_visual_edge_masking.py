@@ -136,7 +136,7 @@ async def test_react_loop_pins_readonly_workflow_evidence_across_visual_retry():
                 tool_calls=(ToolCallItem(
                     id="v2",
                     name="render_visual",
-                    arguments=json.dumps({"kind": "diagram", "spec": {"title": "架构", "nodes": ["A", "B"], "edges": [[0, 1, "调用"]]}}),
+                    arguments=json.dumps({"kind": "diagram", "spec": {"title": "架构", "kind": "flow", "nodes": ["A", "B"], "edges": [[0, 1, "调用"]]}}),
                 ),),
                 usage={"total_tokens": 500},
             )

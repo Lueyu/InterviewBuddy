@@ -178,7 +178,10 @@ def _normalize_diagram_spec(spec: dict[str, Any]) -> dict[str, Any]:
     if raw_kind in _DIAGRAM_KIND_ALIASES:
         out["kind"] = _DIAGRAM_KIND_ALIASES[raw_kind]
     elif not raw_kind:
-        out["kind"] = "layered_architecture" if out.get("layers") else "flow"
+        if isinstance(out.get("layers"), list) and out["layers"]:
+            out["kind"] = "layered_architecture"
+        elif isinstance(out.get("nodes"), list) and any(isinstance(n, Mapping) for n in out["nodes"]):
+            out["kind"] = "flow"
 
     # Normalize layers if provided
     if isinstance(out.get("layers"), list):
@@ -277,8 +280,6 @@ def _normalize_diagram_spec(spec: dict[str, Any]) -> dict[str, Any]:
                 return id_to_idx[key]
             if key.lower() in id_to_idx:
                 return id_to_idx[key.lower()]
-            if key.isdigit():
-                return int(key)
         return val
 
     if isinstance(out.get("edges"), list):
@@ -287,10 +288,14 @@ def _normalize_diagram_spec(spec: dict[str, Any]) -> dict[str, Any]:
             if isinstance(edge, Mapping):
                 src = edge.get("from") if "from" in edge else (edge.get("source") if "source" in edge else (edge.get("src") if "src" in edge else edge.get("start")))
                 dst = edge.get("to") if "to" in edge else (edge.get("target") if "target" in edge else (edge.get("dst") if "dst" in edge else edge.get("end")))
-                lbl = str(edge.get("label") or edge.get("text") or "").strip()[:100]
+                raw_lbl = edge.get("label") if "label" in edge else edge.get("text", "")
+                lbl = "" if raw_lbl is None else (raw_lbl.strip()[:100] if isinstance(raw_lbl, str) else raw_lbl)
                 norm_edges.append([_resolve_endpoint(src), _resolve_endpoint(dst), lbl])
             elif isinstance(edge, (list, tuple)) and len(edge) in (2, 3):
-                lbl = "" if len(edge) == 2 or edge[2] is None else str(edge[2]).strip()[:100]
+                if len(edge) == 2:
+                    lbl: Any = ""
+                else:
+                    lbl = edge[2].strip() if isinstance(edge[2], str) else edge[2]
                 norm_edges.append([_resolve_endpoint(edge[0]), _resolve_endpoint(edge[1]), lbl])
             else:
                 norm_edges.append(edge)
