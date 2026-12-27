@@ -20,7 +20,8 @@ def get_cloud_source_transfer_setting(ws: Workspace | None) -> bool:
     if _is_demo_workspace(ws):
         return False
     default_allowed = get_profile_defaults().can_transfer_source
-    prefs = ws.preferences if (ws is not None and isinstance(ws.preferences, dict)) else {}
+    raw_prefs = getattr(ws, "preferences", None) if ws is not None else None
+    prefs = raw_prefs if isinstance(raw_prefs, dict) else {}
     edge_prefs = prefs.get("edge") if isinstance(prefs.get("edge"), dict) else {}
     if "allow_cloud_source_transfer" in edge_prefs:
         return bool(edge_prefs["allow_cloud_source_transfer"])

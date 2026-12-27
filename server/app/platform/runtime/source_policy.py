@@ -25,8 +25,12 @@ def can_dispatch_source_rpc(
     method: str,
     params: Mapping[str, Any],
     *,
-    allow_cloud_opt_in: bool = False,
+    allow_cloud_opt_in: bool | None = None,
 ) -> bool:
+    if allow_cloud_opt_in is False:
+        if method in SOURCE_RPC_METHODS:
+            return False
+        return method != 'sandbox_run' or explicit_snippet_only(params)
     if get_profile_defaults().can_transfer_source:
         return True
     if allow_cloud_opt_in and method in SOURCE_RPC_METHODS:

@@ -2,12 +2,12 @@
 from __future__ import annotations
 from typing import Any
 from sqlalchemy.ext.asyncio import AsyncSession
+from app.domains.config_control.cloud_source_policy import get_cloud_source_transfer_setting
 from app.domains.devices.ws_hub import get_edge_ws_hub
 from app.domains.project.card_import import import_project_card
 from app.domains.project.import_persistence import upsert_scanned_project_and_memories
 from app.models import Project, StudySession, Workspace
 from app.platform.runtime.capabilities import resolve_runtime_capabilities
-from app.platform.runtime.profile import get_profile_defaults
 import logging
 logger = logging.getLogger(__name__)
 
@@ -46,7 +46,7 @@ async def import_repository(session: AsyncSession, ctx: Any, ws: Workspace, args
         device_id = next((int(raw) for raw in live.get("online_device_ids", []) if str(raw).isdigit() and "repo_resolve_or_fetch_v2" in hub.get_device_telemetry(int(raw)).get("rpc_methods", [])), None)
         if device_id is None:
             return {"ok": False, "status": "error", "error_code": "LOCAL_REPOSITORY_CONSENT_REQUIRED", "message": "请在本机手动更新并重启守护进程以支持仓库范围授权；未向旧客户端发送拉取请求。", "source_ready": False}
-        allow_source = get_profile_defaults().can_transfer_source
+        allow_source = get_cloud_source_transfer_setting(ws)
         scope = "source" if allow_source else "evidence_card"
         rpc_res = await hub.dispatch_rpc(
             workspace_id=ws.id,
