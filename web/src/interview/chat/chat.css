@@ -4339,7 +4339,7 @@
   cursor: pointer;
 }
 
-.ia-chat button.cp-guided-action-btn:hover:not(:disabled) {
+.ia-chat button.cp-guided-action-btn:hover:not(:disabled):not(.is-primary) {
   border-color: var(--cp-accent-border);
   color: var(--cp-accent-text);
 }
@@ -4349,6 +4349,13 @@
   border-color: var(--cp-accent-solid);
   color: var(--cp-text-on-accent);
   font-weight: 600;
+}
+
+.ia-chat button.cp-guided-action-btn.is-primary:hover:not(:disabled) {
+  background: var(--cp-accent-solid);
+  border-color: var(--cp-accent-solid);
+  color: var(--cp-text-on-accent);
+  filter: brightness(0.94);
 }
 
 .ia-chat button.cp-guided-action-btn.is-selected {

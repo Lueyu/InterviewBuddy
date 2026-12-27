@@ -572,19 +572,6 @@ body:has(.cp-voice-pod[open]) { overflow: hidden; }
   gap: 8px;
 }
 
-.cp-voice-pod .vp-confirm-bar .vp-confirm-bar__cancel {
-  border: 1px solid var(--border-hairline);
-  background: var(--bg-surface);
-  color: var(--text-primary);
-  padding: 0 14px;
-}
-
-.cp-voice-pod .vp-confirm-bar .vp-confirm-bar__danger {
-  background: var(--text-seal);
-  color: var(--text-on-primary);
-  padding: 0 14px;
-  font-weight: 500;
-}
 .cp-voice-pod .vp-no-asr-hint {
   margin: 8px 0 6px;
 }
@@ -619,6 +606,27 @@ body:has(.cp-voice-pod[open]) { overflow: hidden; }
 .cp-voice-pod :is(.vp-head, .vp-setup-stage, .vp-actions, .vp-question:where(:not(.vp-question--report))) button:disabled { opacity: .52; cursor: default; }
 .cp-voice-pod :is(.vp-head, .vp-setup-stage, .vp-actions, .vp-question:where(:not(.vp-question--report))) button[aria-pressed=true] { color: var(--text-accent); background-color: var(--bg-subtle); }
 .cp-voice-pod .vp-question:where(:not(.vp-question--report)) button { color: var(--text-accent); }
+.cp-voice-pod .vp-confirm-bar button.vp-confirm-bar__cancel {
+  border: 1px solid var(--border-hairline);
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  padding: 0 14px;
+}
+.cp-voice-pod .vp-confirm-bar button.vp-confirm-bar__cancel:hover:not(:disabled) {
+  background-color: var(--bg-subtle);
+  color: var(--text-primary);
+}
+.cp-voice-pod .vp-confirm-bar button.vp-confirm-bar__danger {
+  background-color: var(--text-seal);
+  color: var(--text-on-primary);
+  padding: 0 14px;
+  font-weight: 500;
+}
+.cp-voice-pod .vp-confirm-bar button.vp-confirm-bar__danger:hover:not(:disabled) {
+  background-color: var(--text-seal);
+  color: var(--text-on-primary);
+  filter: brightness(0.92);
+}
 .cp-voice-pod .vp-row {
   display: flex;
   justify-content: center;
