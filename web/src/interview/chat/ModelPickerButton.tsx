@@ -56,7 +56,7 @@ export function inferModelCapabilities(modelName: string): ModelCapabilities {
   const isOpenAiVision = /gpt-4o|gpt-4\.1|gpt-4\.5|gpt-5|gpt-4-vision|o4|o3|o1/.test(low);
   const isKimiVision = /kimi[-_.]k2\.5|kimi[-_.]k3|kimi[-_.]vl/.test(low);
   const isVl =
-    /[-_.]vl\b|vision|qwen.*vl|qwen2\.5-vl|qwen3-vl|glm-4(?:\.\d+)?v|deepseek[-_.]vl|pixtral|llava|internvl|doubao-vision|step-1v/.test(
+    /[-_.]vl\b|vision|qwen.*(?:vl|omni)|qwen2\.5-vl|qwen3(?:\.5)?-vl|qwen4-vl|glm-4(?:\.\d+)?v|deepseek[-_.]vl|pixtral|llava|internvl|doubao-vision|step-1v/.test(
       low,
     );
   const vision = isGemini || isClaude || isOpenAiVision || isKimiVision || isVl;

@@ -1,4 +1,4 @@
-import { useEffect, useRef, type Dispatch, type MutableRefObject, type SetStateAction } from "react";
+import { useEffect, useRef, useState, type Dispatch, type MutableRefObject, type SetStateAction } from "react";
 import type { NavigateFunction } from "react-router-dom";
 import { api, normalizeError, workspaceStorageKey, type BackgroundTaskItem } from "../../api/client";
 import type { CurriculumNoteDetail } from "../../api/curriculum";
@@ -135,6 +135,20 @@ interface UseChatTurnEngineOptions {
   clearEphemeralContextsAfterSend: () => void;
 }
 
+const IMAGE_FILE_RE = /\.(png|jpe?g|webp|gif|bmp|heic|heif)$/i;
+
+function isImageAttachmentFile(file: File): boolean {
+  return (file.type || "").toLowerCase().startsWith("image/") || IMAGE_FILE_RE.test(file.name || "");
+}
+
+interface RecoverableUploadPayload {
+  sessionId: number;
+  files: File[];
+  instruction: string;
+  activeSkills: BuiltinSkillSpec[];
+  skillParamsById: Record<string, Record<string, string>>;
+}
+
 export function useChatTurnEngine(opts: UseChatTurnEngineOptions) {
   const {
     sessionId,
@@ -218,11 +232,17 @@ export function useChatTurnEngine(opts: UseChatTurnEngineOptions) {
   const prevSessionIdRef = useRef<number | undefined>(sessionId);
   const prevSelectedRoleRef = useRef<Role | null>(selectedRole);
   const roleClearedRef = useRef(false);
+  const lastUploadRef = useRef<RecoverableUploadPayload | null>(null);
+  const [recoverableUploadSessionId, setRecoverableUploadSessionId] = useState<number | null>(null);
   useEffect(() => {
     if (prevSessionIdRef.current !== sessionId) {
       prevSessionIdRef.current = sessionId;
       roleClearedRef.current = false;
       prevSelectedRoleRef.current = selectedRole;
+      if (lastUploadRef.current && lastUploadRef.current.sessionId !== sessionId) {
+        lastUploadRef.current = null;
+        setRecoverableUploadSessionId(null);
+      }
       return;
     }
     if (selectedRole !== null) {
@@ -232,6 +252,132 @@ export function useChatTurnEngine(opts: UseChatTurnEngineOptions) {
     }
     prevSelectedRoleRef.current = selectedRole;
   }, [sessionId, selectedRole]);
+
+  useEffect(() => {
+    const latestMsg = messages[messages.length - 1];
+    if (
+      latestMsg &&
+      latestMsg.role === "assistant" &&
+      latestMsg.status === "completed" &&
+      lastUploadRef.current &&
+      lastUploadRef.current.sessionId === sessionId
+    ) {
+      lastUploadRef.current = null;
+      setRecoverableUploadSessionId(null);
+    }
+  }, [messages, sessionId]);
+
+  function guardVisionModelForImages(filesToCheck: File[]): boolean {
+    if (!filesToCheck.some(isImageAttachmentFile)) return true;
+    if (!selectedModel || selectedModel.capabilities.vision) return true;
+    const modelLabel = selectedModel.label || selectedModel.model;
+    setError({
+      code: "VISION_MODEL_REQUIRED",
+      category: "model_config",
+      status: 422,
+      title: english ? "Vision model required" : "当前模型暂不支持看图",
+      message: english
+        ? `"${modelLabel}" is text-only and cannot read images. Switch to a vision-capable model in the bottom-left picker (or Settings → Models) and send again — your attached files are preserved.`
+        : `当前所选模型（${modelLabel}）仅支持纯文本，无法直接查看图片。请在输入框左下角切换到支持视觉的模型（或前往「设置 → 模型」启用视觉能力）后直接发送，原附件已为你保留。`,
+      hint: english
+        ? "Models with the Vision badge (e.g., Qwen-VL, Kimi-K2.5/K3, GPT-4o, Gemini, Claude) read uploaded screenshots directly."
+        : "带有「视觉」标识的模型（或你在模型设置中勾选支持视觉的多模态模型）可直接原图直传查看截图。",
+      retryable: false,
+      retry_after: null,
+      request_id: null,
+      action: {
+        type: "open_model_settings" as const,
+        label: english ? "Configure Vision Model" : "前往模型设置",
+      },
+      details: { model: selectedModel.model, provider: selectedModel.provider },
+    });
+    return false;
+  }
+
+  async function submitChatUpload(
+    filesToSend: File[],
+    instructionText: string,
+    skillsToSend: BuiltinSkillSpec[],
+    paramsById: Record<string, Record<string, string>>,
+    options?: { clearComposerDraftKey?: string },
+  ) {
+    if (!guardVisionModelForImages(filesToSend)) return;
+    await perform(async () => {
+      setUploadingImport(true);
+      try {
+        const topicHint = instructionText || filesToSend.map((f) => f.name).join("、");
+        const id = await ensureSession(topicHint);
+        const form = new FormData();
+        for (const f of filesToSend) form.append("files", f);
+        if (instructionText) form.set("instruction", instructionText);
+        if (selectedModel?.id) form.set("model_id", selectedModel.id);
+        const explicitInterviewSkill = skillsToSend.some(
+          (s) => s.id === "mianjing" || s.id === "grill",
+        );
+        form.set("import_mode", explicitInterviewSkill ? "interview_extract" : "auto");
+        if (skillsToSend.length > 0) {
+          form.set("active_skill", skillsToSend[0].id);
+          form.set("active_skills", JSON.stringify(skillsToSend.map((s) => s.id)));
+          const mergedParams =
+            skillsToSend.length === 1
+              ? (paramsById[skillsToSend[0].id] ?? {})
+              : paramsById;
+          if (Object.keys(mergedParams).length > 0) {
+            form.set("skill_params", JSON.stringify(mergedParams));
+          }
+        }
+        const requestId = createRequestId();
+        form.set("request_id", requestId);
+        liveTurn.current = { sessionId: id, requestId };
+        lastUploadRef.current = {
+          sessionId: id,
+          files: [...filesToSend],
+          instruction: instructionText,
+          activeSkills: [...skillsToSend],
+          skillParamsById: { ...paramsById },
+        };
+        setRecoverableUploadSessionId(id);
+        const res = await api.upload<{
+          import_staging?: ImportStagingState | null;
+          import_pending?: boolean;
+        }>(sessionPath(id) + "/import-materials", form);
+        if (options?.clearComposerDraftKey) {
+          remember(options.clearComposerDraftKey, "");
+          if (activeRef.current) {
+            setPendingFiles([]);
+            if (activeDraftKeyRef.current === options.clearComposerDraftKey) setInput("");
+          }
+        }
+        if (activeRef.current && id === sessionId && res?.import_staging) {
+          setStagingOverride(res.import_staging);
+        }
+        stickToEndRef.current = true;
+        await moveTo(id);
+      } finally {
+        if (activeRef.current) setUploadingImport(false);
+      }
+    });
+  }
+
+  async function retryLastFailedUpload() {
+    const saved = lastUploadRef.current;
+    if (!saved || (sessionId !== undefined && saved.sessionId !== sessionId)) return;
+    setError(null);
+    await submitChatUpload(
+      saved.files,
+      saved.instruction,
+      saved.activeSkills,
+      saved.skillParamsById,
+    );
+  }
+
+  function restoreLastFailedUpload() {
+    const saved = lastUploadRef.current;
+    if (!saved || (sessionId !== undefined && saved.sessionId !== sessionId)) return;
+    setPendingFiles([...saved.files]);
+    if (saved.instruction) put(saved.instruction);
+    setError(null);
+  }
 
   function requestModelId(choice?: string, previous?: string | null) {
     if (choice) return choice;
@@ -663,46 +809,8 @@ export function useChatTurnEngine(opts: UseChatTurnEngineOptions) {
         });
         return;
       }
-      await perform(async () => {
-        setUploadingImport(true);
-        try {
-          const topicHint = raw || filesToSend.map((f) => f.name).join("、");
-          const id = await ensureSession(topicHint);
-          const form = new FormData();
-          for (const f of filesToSend) form.append("files", f);
-          if (raw) form.set("instruction", raw);
-          if (selectedModel?.id) form.set("model_id", selectedModel.id);
-          if (activeSkills.length > 0) {
-            form.set("active_skill", activeSkills[0].id);
-            form.set("active_skills", JSON.stringify(activeSkills.map((s) => s.id)));
-            const mergedParams =
-              activeSkills.length === 1
-                ? (skillParamsById[activeSkills[0].id] ?? {})
-                : skillParamsById;
-            if (Object.keys(mergedParams).length > 0) {
-              form.set("skill_params", JSON.stringify(mergedParams));
-            }
-          }
-          const requestId = createRequestId();
-          form.set("request_id", requestId);
-          liveTurn.current = { sessionId: id, requestId };
-          const res = await api.upload<{
-            import_staging?: ImportStagingState | null;
-            import_pending?: boolean;
-          }>(sessionPath(id) + "/import-materials", form);
-          remember(draftKeyBeforeSend, "");
-          if (activeRef.current) {
-            setPendingFiles([]);
-            if (activeDraftKeyRef.current === draftKeyBeforeSend) setInput("");
-            if (id === sessionId && res?.import_staging) {
-              setStagingOverride(res.import_staging);
-            }
-          }
-          stickToEndRef.current = true;
-          await moveTo(id);
-        } finally {
-          if (activeRef.current) setUploadingImport(false);
-        }
+      await submitChatUpload(filesToSend, raw, activeSkills, skillParamsById, {
+        clearComposerDraftKey: draftKeyBeforeSend,
       });
       return;
     }
@@ -985,6 +1093,13 @@ export function useChatTurnEngine(opts: UseChatTurnEngineOptions) {
     });
   }
 
+  const hasRecoverableUpload = Boolean(
+    recoverableUploadSessionId !== null &&
+      sessionId !== undefined &&
+      recoverableUploadSessionId === sessionId &&
+      lastUploadRef.current?.files.length,
+  );
+
   return {
     perform,
     ensureSession,
@@ -997,5 +1112,8 @@ export function useChatTurnEngine(opts: UseChatTurnEngineOptions) {
     start,
     send,
     changeReply,
+    hasRecoverableUpload,
+    retryLastFailedUpload,
+    restoreLastFailedUpload,
   };
 }

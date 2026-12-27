@@ -25,6 +25,7 @@ from app.domains.study.chat.channels import (
     _StreamChannel,
     expire_generations,
 )
+from app.domains.study.chat.ephemeral_media import clear_ephemeral_image_parts
 from app.domains.study.chat.generation_lifecycle import _keep_generation_lease
 from app.domains.study.chat.ports import _compose_request, _persist_study_chat_otel_trace
 from app.domains.study.chat.turn_loader import _load_turn, _resolve_turn_hybrid_routing
@@ -375,6 +376,7 @@ async def _execute_reply(message_id: int, attempt: int, *, submitted_at=None, ac
         except InterruptedError:
             pass
     finally:
+        clear_ephemeral_image_parts(message_id, attempt)
         heartbeat.cancel()
         if channel and channel.worker_attempt == attempt:
             channel.worker_attempt = None

@@ -1,9 +1,10 @@
 """Multi-step ReAct trajectory capture & persistence utilities (R1)."""
 from __future__ import annotations
 
+import logging
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-import logging
 from typing import Any
 from uuid import uuid4
 
@@ -14,16 +15,35 @@ from app.models.trajectory import AgentTrajectory, AgentTrajectoryStep
 
 TRAJECTORY_REDACT_MAX_ITEMS = 512
 TRAJECTORY_REDACT_MAX_DEPTH = 16
+_INLINE_IMAGE_DATA_URL_RE = re.compile(r"(data:image/[a-zA-Z0-9.+-]+;base64,)[A-Za-z0-9+/=\s]{64,}")
+
+
+def _strip_ephemeral_image_data_urls(value: Any, *, _depth: int = 0) -> Any:
+    if _depth > TRAJECTORY_REDACT_MAX_DEPTH or value is None:
+        return value
+    if isinstance(value, str):
+        if "data:image/" in value and ";base64," in value:
+            return _INLINE_IMAGE_DATA_URL_RE.sub(
+                lambda m: f"{m.group(1)}[omitted_ephemeral_image len={len(m.group(0))}]",
+                value,
+            )
+        return value
+    if isinstance(value, list):
+        return [_strip_ephemeral_image_data_urls(item, _depth=_depth + 1) for item in value]
+    if isinstance(value, Mapping):
+        return {k: _strip_ephemeral_image_data_urls(v, _depth=_depth + 1) for k, v in value.items()}
+    return value
 
 
 def redact_trajectory_value(value: Any) -> Any:
-    """Redact secrets from trajectory payloads without truncating normal ReAct arrays."""
+    """Redact secrets and ephemeral base64 images from trajectory payloads without truncating arrays."""
     if value is None:
         return None
-    if isinstance(value, str):
-        return redact_sensitive_text(value)
+    stripped = _strip_ephemeral_image_data_urls(value)
+    if isinstance(stripped, str):
+        return redact_sensitive_text(stripped)
     return redact_sensitive_payload(
-        value,
+        stripped,
         max_items=TRAJECTORY_REDACT_MAX_ITEMS,
         max_depth=TRAJECTORY_REDACT_MAX_DEPTH,
     )
