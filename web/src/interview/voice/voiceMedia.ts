@@ -17,6 +17,10 @@ const messages = {
     "没有识别到语音，请重新录音或改用文字。",
     "No speech detected. Record again or type your answer.",
   ],
+  too_short: [
+    "有效语音过短，已忽略，请继续开口说话。",
+    "Speech was too brief and ignored. Try speaking again.",
+  ],
   oversize: ["录音超过 5 MB，请缩短后重录。", "Recording exceeds 5 MB. Try a shorter answer."],
   blocked: ["浏览器阻止了播放，请点按重播。", "Playback blocked. Tap to replay."],
   playback: ["播放中断，可重播或阅读字幕。", "Playback interrupted. Replay or read the subtitles."],
@@ -39,6 +43,7 @@ export function voiceErrorMessage(error: unknown, english = false): string {
     return english ? "Read-aloud is not configured." : "尚未配置语音播报，可阅读字幕。";
   if (code === "ASR_AUTH_FAILED" || code === "TTS_AUTH_FAILED")
     return english ? "Audio provider rejected the credentials." : "语音服务授权失败，请检查凭据。";
+  if (code === "ASR_AUDIO_TOO_SHORT") return messages.too_short[english ? 1 : 0];
   if (code === "ASR_TIMEOUT" || code === "TTS_TIMEOUT" || status === 504)
     return messages.timeout[english ? 1 : 0];
   if (code === "SPEND_FUSE_TRIPPED" || status === 402)
@@ -79,10 +84,14 @@ export async function transcribeClip(
   file: File,
   signal?: AbortSignal,
   english = false,
+  opts?: { speechMs?: number },
 ): Promise<AsrTranscribeResult> {
   const form = new FormData();
   form.append("file", file);
   form.append("language", english ? "en" : "zh");
+  if (typeof opts?.speechMs === "number" && Number.isFinite(opts.speechMs) && opts.speechMs >= 0) {
+    form.append("speech_ms", String(Math.round(opts.speechMs)));
+  }
   const result = await withDeadline(signal, 45_000, (s) =>
     api.upload<AsrTranscribeResult>("/audio/transcribe", form, s),
   );
@@ -92,7 +101,7 @@ export async function transcribeClip(
 }
 
 export function speakText(text: string, signal?: AbortSignal): Promise<Blob> {
-  return withDeadline(signal, 65_000, (s) => synthesizeSpeechAudio({ text }, s));
+  return withDeadline(signal, 65_000, (s) => synthesizeSpeechAudio({ text, stream: true }, s));
 }
 
 const mimeTypes = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg;codecs=opus"];
@@ -169,7 +178,12 @@ export class VoiceRecorder {
       const mime = supportedMime();
       await withDeadline(controller.signal, 30_000, async (signal) => {
         const input = await navigator.mediaDevices.getUserMedia({
-          audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 },
+          audio: {
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true,
+            channelCount: 1,
+          },
         });
         if (signal.aborted || controller.signal.aborted) stopTracks(input);
         else stream = input;

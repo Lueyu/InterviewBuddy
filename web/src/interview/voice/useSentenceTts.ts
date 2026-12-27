@@ -40,6 +40,7 @@ export interface SentenceTtsControllerOptions {
   mergeClauses?: boolean;
   clauseMinChars?: number;
   clauseMaxChars?: number;
+  fastFirstClauseMinChars?: number;
   reuseAudioElement?: boolean;
   synthesize?: SynthesizeFn;
   onStateChange?: (state: SentenceTtsState) => void;
@@ -88,10 +89,11 @@ export function cleanTextForSpeech(raw: string): string {
 
 export function splitCompletedSentences(
   cleanedText: string,
-  opts: { final?: boolean } = {},
+  opts: { final?: boolean; fastFirstClauseMinChars?: number } = {},
 ): { sentences: string[]; pending: string } {
   const sentences: string[] = [];
   if (!cleanedText) return { sentences, pending: "" };
+  const firstMin = Math.max(0, opts.fastFirstClauseMinChars ?? 0);
   let buf = "";
 
   const flush = () => {
@@ -110,6 +112,24 @@ export function splitCompletedSentences(
     if (ch === "。" || ch === "！" || ch === "？" || ch === "；") {
       flush();
       continue;
+    }
+    // Fast-flush opening clause on comma/colon strictly for segment 0 to cut TTFA
+    if (
+      firstMin > 0 &&
+      sentences.length === 0 &&
+      buf.trim().length >= firstMin &&
+      (ch === "，" || ch === "," || ch === "：" || ch === ":")
+    ) {
+      const next = i + 1 < cleanedText.length ? cleanedText[i + 1] : "";
+      if (ch === "," || ch === ":") {
+        if ((opts.final && next === "") || /[\s\u4e00-\u9fff]/.test(next)) {
+          flush();
+          continue;
+        }
+      } else {
+        flush();
+        continue;
+      }
     }
     if (ch === "." || ch === "!" || ch === "?") {
       const prev = i > 0 ? cleanedText[i - 1] : "";
@@ -183,6 +203,7 @@ export class SentenceTtsController {
   private readonly mergeClauses: boolean;
   private readonly clauseMinChars: number;
   private readonly clauseMaxChars: number;
+  private readonly fastFirstClauseMinChars: number;
   private readonly reuseAudioElement: boolean;
   private readonly usesDefaultServerTts: boolean;
   private readonly synthesize: SynthesizeFn;
@@ -219,12 +240,13 @@ export class SentenceTtsController {
     this.mergeClauses = Boolean(options.mergeClauses);
     this.clauseMinChars = Math.max(20, options.clauseMinChars ?? 70);
     this.clauseMaxChars = Math.max(this.clauseMinChars + 20, options.clauseMaxChars ?? 150);
+    this.fastFirstClauseMinChars = Math.max(0, options.fastFirstClauseMinChars ?? 0);
     this.reuseAudioElement = options.reuseAudioElement !== false;
     this.usesDefaultServerTts = !options.synthesize;
     this.synthesize =
       options.synthesize ??
       ((text, { speed, signal }) =>
-        synthesizeSpeechAudio({ text, speed, voice: this.voice }, signal));
+        synthesizeSpeechAudio({ text, speed, voice: this.voice, stream: true }, signal));
     this.onStateChange = options.onStateChange;
   }
 
@@ -316,7 +338,10 @@ export class SentenceTtsController {
 
   feedSnapshot(rawText: string, opts: { final?: boolean } = {}): void {
     const cleaned = cleanTextForSpeech(rawText);
-    const { sentences } = splitCompletedSentences(cleaned, { final: opts.final });
+    const { sentences } = splitCompletedSentences(cleaned, {
+      final: opts.final,
+      fastFirstClauseMinChars: this.fastFirstClauseMinChars,
+    });
     const hadNew = sentences.length > this.fedSentenceCount;
     if (!hadNew && !(opts.final && this.pendingClause)) return;
 

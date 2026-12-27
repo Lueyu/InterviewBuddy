@@ -173,6 +173,47 @@ async def test_audio_speech_endpoint_guards_tts_and_spend_fuse(
             r_to = await client.post("/api/v1/audio/speech", json={"text": "继续面试"}, headers=headers)
             assert r_to.status_code == 504
             assert r_to.json()["detail"]["code"] == "TTS_TIMEOUT"
+
+            # 7. Slice 2D streaming TTS returns chunked MP3 and validates errors upfront
+            assert r_cap_on.json()["tts_streaming"] is True
+
+            async def _fake_stream(text: str, *, cfg=None, voice=None, speed: float = 1.0, timeout: float = 60.0):
+                async def _gen():
+                    yield b"\xff\xfb\x90\x00part1"
+                    yield b"part2-streamed"
+                return _gen()
+
+            monkeypatch.setattr(audio_api, "open_speech_stream", _fake_stream)
+            r_stream = await client.post(
+                "/api/v1/audio/speech",
+                json={"text": "先看首句流式吐块。", "stream": True},
+                headers=headers,
+            )
+            assert r_stream.status_code == 200
+            assert r_stream.headers["x-audio-stream"] == "chunked"
+            assert r_stream.content == b"\xff\xfb\x90\x00part1part2-streamed"
+
+            async def _fail_stream(*_a, **_kw):
+                raise tts_mod.TtsError("TTS_RATE_LIMITED", "rate limited", 429)
+
+            monkeypatch.setattr(audio_api, "open_speech_stream", _fail_stream)
+            r_stream_err = await client.post(
+                "/api/v1/audio/speech",
+                json={"text": "限流测试", "stream": True},
+                headers=headers,
+            )
+            assert r_stream_err.status_code == 429
+            assert r_stream_err.json()["detail"]["code"] == "TTS_RATE_LIMITED"
+
+            # 8. Slice 2D VAD short-speech guard rejects <180ms clips before calling upstream ASR
+            r_short = await client.post(
+                "/api/v1/audio/transcribe",
+                files={"file": ("vad-turn.webm", b"\x1a\x45\xdf\xa3" + b"\x00" * 300, "audio/webm")},
+                data={"language": "zh", "speech_ms": "90"},
+                headers=headers,
+            )
+            assert r_short.status_code == 422
+            assert r_short.json()["detail"]["code"] == "ASR_AUDIO_TOO_SHORT"
     finally:
         app.dependency_overrides.pop(get_session, None)
         # This key belongs to a UUID-scoped fixture workspace. Do not leave its
@@ -180,3 +221,87 @@ async def test_audio_speech_endpoint_guards_tts_and_spend_fuse(
         await db_session.rollback()
         await db_session.execute(__import__("sqlalchemy").delete(AppSetting).where(AppSetting.key == key))
         await db_session.commit()
+
+
+@pytest.mark.asyncio
+async def test_open_speech_stream_lifecycle_and_cancellation_cleanup(monkeypatch):
+    """Direct unit tests for tts.open_speech_stream covering chunk streaming, 429, empty body, and CancelledError cleanup."""
+    import asyncio
+    from contextlib import asynccontextmanager
+
+    from app.platform import tts as tts_mod
+
+    cfg = {
+        "provider": "siliconflow",
+        "base_url": "https://api.siliconflow.cn/v1",
+        "api_key": "sk-test-direct-stream-key",
+        "model": "FunAudioLLM/CosyVoice2-0.5B",
+        "voice": "FunAudioLLM/CosyVoice2-0.5B:alex",
+    }
+    async def _allow_url(url):
+        return url
+
+    monkeypatch.setattr(tts_mod, "validate_model_url", _allow_url)
+
+    def _make_fake_client(*, status_code=200, chunks=(b"\xff\xfbpart1", b"part2"), cancel_on_first=False):
+        events: list[str] = []
+
+        class _FakeResp:
+            def __init__(self):
+                self.status_code = status_code
+
+            async def aiter_bytes(self, chunk_size=8192):
+                if cancel_on_first:
+                    raise asyncio.CancelledError()
+                for c in chunks:
+                    yield c
+
+        class _FakeClient:
+            @asynccontextmanager
+            async def stream(self, method, url, headers=None, json=None):
+                events.append("stream_enter")
+                try:
+                    yield _FakeResp()
+                finally:
+                    events.append("stream_exit")
+
+        @asynccontextmanager
+        async def _fake_model_client(url, timeout=60.0):
+            events.append("client_enter")
+            try:
+                yield _FakeClient()
+            finally:
+                events.append("client_exit")
+
+        return _fake_model_client, events
+
+    # 1. Multi-chunk success closes stream + client after exhaustion
+    fake_cm, events = _make_fake_client(chunks=(b"", b"\xff\xfbA", b"B"))
+    monkeypatch.setattr(tts_mod, "model_client", fake_cm)
+    gen = await tts_mod.open_speech_stream("测试流式", cfg=cfg)
+    got = [chunk async for chunk in gen]
+    assert got == [b"\xff\xfbA", b"B"]
+    assert events == ["client_enter", "stream_enter", "stream_exit", "client_exit"]
+
+    # 2. Upfront 429 fails before returning generator and cleans up stack
+    fake_cm_429, events_429 = _make_fake_client(status_code=429)
+    monkeypatch.setattr(tts_mod, "model_client", fake_cm_429)
+    with pytest.raises(tts_mod.TtsError) as exc_429:
+        await tts_mod.open_speech_stream("限流", cfg=cfg)
+    assert exc_429.value.code == "TTS_RATE_LIMITED"
+    assert events_429 == ["client_enter", "stream_enter", "stream_exit", "client_exit"]
+
+    # 3. Empty stream raises TTS_EMPTY_AUDIO and cleans up stack
+    fake_cm_empty, events_empty = _make_fake_client(chunks=(b"",))
+    monkeypatch.setattr(tts_mod, "model_client", fake_cm_empty)
+    with pytest.raises(tts_mod.TtsError) as exc_empty:
+        await tts_mod.open_speech_stream("空音频", cfg=cfg)
+    assert exc_empty.value.code == "TTS_EMPTY_AUDIO"
+    assert events_empty == ["client_enter", "stream_enter", "stream_exit", "client_exit"]
+
+    # 4. CancelledError (barge-in abort) during first-chunk wait closes BOTH stream and client
+    fake_cm_cancel, events_cancel = _make_fake_client(cancel_on_first=True)
+    monkeypatch.setattr(tts_mod, "model_client", fake_cm_cancel)
+    with pytest.raises(asyncio.CancelledError):
+        await tts_mod.open_speech_stream("打断取消", cfg=cfg)
+    assert events_cancel == ["client_enter", "stream_enter", "stream_exit", "client_exit"]
