@@ -175,6 +175,7 @@ export function VoiceCallPod({ sessionId, defaultDurationMinutes = 30, pressure,
       });
       const segments = sentences.length > 0 ? sentences : [targetRoom.interviewer_text];
       const id = ++playId.current;
+      player.stop();
       for (const c of prefetchAborts.current) c.abort();
       prefetchAborts.current = [];
       setPlaying(true);
@@ -214,6 +215,8 @@ export function VoiceCallPod({ sessionId, defaultDurationMinutes = 30, pressure,
         }
       } finally {
         if (playId.current === id) {
+          for (const c of prefetchAborts.current) c.abort();
+          prefetchAborts.current = [];
           setPlaying(false);
         }
       }
@@ -284,8 +287,6 @@ export function VoiceCallPod({ sessionId, defaultDurationMinutes = 30, pressure,
     handsFreeArmed &&
     Boolean(active) &&
     Boolean(caps?.asr_configured) &&
-    !editing &&
-    !locked &&
     remaining > 0;
 
   const vad = useVoiceActivityDetector({

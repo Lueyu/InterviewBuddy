@@ -122,7 +122,7 @@ export function splitCompletedSentences(
     ) {
       const next = i + 1 < cleanedText.length ? cleanedText[i + 1] : "";
       if (ch === "," || ch === ":") {
-        if (next === "" || /[\s\u4e00-\u9fff]/.test(next)) {
+        if ((opts.final && next === "") || /[\s\u4e00-\u9fff]/.test(next)) {
           flush();
           continue;
         }

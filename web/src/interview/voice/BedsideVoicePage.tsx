@@ -668,10 +668,11 @@ export default function BedsideVoicePage() {
             className="bv-confirm-sheet"
             role="dialog"
             aria-modal="true"
+            aria-labelledby="bv-confirm-finish-title"
             data-testid="bedside-finish-confirm-dialog"
             onClick={(e) => e.stopPropagation()}
           >
-            <h2>{label("结束本次语音伴学并生成学习笔记？", "End session & generate study notes?")}</h2>
+            <h2 id="bv-confirm-finish-title">{label("结束本次语音伴学并生成学习笔记？", "End session & generate study notes?")}</h2>
             <p>
               {label(
                 "系统会去口语化整理刚才讨论的概念、项目面试要点与盲区，仅保存为学习笔记，不会自动改动你的 SRS 复习卡或长期记忆。",
@@ -708,6 +709,7 @@ export default function BedsideVoicePage() {
             className="bv-note-sheet"
             role="dialog"
             aria-modal="true"
+            aria-labelledby="bv-note-sheet-title"
             data-testid="bedside-note-result-sheet"
             onClick={(e) => e.stopPropagation()}
           >
@@ -716,7 +718,7 @@ export default function BedsideVoicePage() {
                 <p className="bv-note-eyebrow">
                   {label("学习笔记已保存 · 未修改记忆与复习卡", "Study note saved · Memory & SRS untouched")}
                 </p>
-                <h2>{vc.noteResult.title}</h2>
+                <h2 id="bv-note-sheet-title">{vc.noteResult.title}</h2>
               </div>
               <button
                 type="button"

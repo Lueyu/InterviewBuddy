@@ -6,6 +6,7 @@ Per-workspace API keys are stored encrypted via `app.platform.auth.secret_storag
 from __future__ import annotations
 
 import base64
+import contextlib
 import os
 import time
 from typing import Any
@@ -466,20 +467,10 @@ async def open_speech_stream(
 
         return _single_chunk()
 
-    client_cm = model_client(url, timeout=timeout)
-    client = None
-    stream_cm = None
-
-    async def _cleanup() -> None:
-        if stream_cm is not None:
-            await stream_cm.__aexit__(None, None, None)
-        if client is not None:
-            await client_cm.__aexit__(None, None, None)
-
+    stack = contextlib.AsyncExitStack()
     try:
-        client = await client_cm.__aenter__()
-        stream_cm = client.stream("POST", url, headers=headers, json=payload)
-        resp = await stream_cm.__aenter__()
+        client = await stack.enter_async_context(model_client(url, timeout=timeout))
+        resp = await stack.enter_async_context(client.stream("POST", url, headers=headers, json=payload))
         _raise_for_tts_status(resp.status_code)
         byte_iter = resp.aiter_bytes(chunk_size=8192)
         first_chunk = b""
@@ -490,17 +481,20 @@ async def open_speech_stream(
         if not first_chunk:
             raise TtsError("TTS_EMPTY_AUDIO", "云端语音服务返回了空音频，请重试。", 502)
     except TtsError:
-        await _cleanup()
+        await stack.aclose()
         raise
     except OutboundPolicyError as exc:
-        await _cleanup()
+        await stack.aclose()
         raise TtsError("TTS_OUTBOUND_BLOCKED", _outbound_detail(exc), 422) from exc
     except httpx.TimeoutException as exc:
-        await _cleanup()
+        await stack.aclose()
         raise TtsError("TTS_TIMEOUT", "云端语音合成超时，请缩短讲稿或稍后重试。", 504) from exc
     except httpx.HTTPError as exc:
-        await _cleanup()
+        await stack.aclose()
         raise TtsError("TTS_NETWORK_ERROR", f"云端语音服务连接失败：{type(exc).__name__}", 502) from exc
+    except BaseException:
+        await stack.aclose()
+        raise
 
     async def _stream_chunks():
         try:
@@ -509,7 +503,7 @@ async def open_speech_stream(
                 if chunk:
                     yield chunk
         finally:
-            await _cleanup()
+            await stack.aclose()
 
     return _stream_chunks()
 

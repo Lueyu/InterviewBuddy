@@ -73,8 +73,11 @@ html[data-ib-theme="night"] .bv-root,
   --vd-border-control: #7a7265;
 }
 
-/* Optional Bedside OLED Ultra-Dim Toggle (dark-room protection) */
-.bv-root.is-blackout {
+/* Optional Bedside OLED Ultra-Dim Toggle (dark-room protection; overrides both Light & Pine-Soot Dark) */
+.bv-root.is-blackout,
+.interview-app[data-interview-theme="dark"] .bv-root.is-blackout,
+html[data-ib-theme="night"] .bv-root.is-blackout,
+[data-theme="dark"] .bv-root.is-blackout {
   --vd-bg-paper: #050506;
   --vd-bg-canvas: #0b0b0d;
   --vd-bg-surface: #121214;
@@ -84,7 +87,17 @@ html[data-ib-theme="night"] .bv-root,
   --vd-text-secondary: #8a8275;
   --vd-text-muted: #666057;
   --vd-text-on-cta: #050506;
+  --vd-text-accent: #6c9db2;
+  --vd-bg-accent-tint: #132027;
+  --vd-border-accent: #2c434f;
+  --vd-text-online: #4fa87f;
+  --vd-text-seal: #cc6d62;
+  --vd-bg-seal-tint: #261513;
+  --vd-border-seal: #472520;
+  --vd-text-amber: #caa25d;
+  --vd-bg-amber-tint: #221b10;
   --vd-border-hairline: rgba(214, 206, 193, 0.12);
+  --vd-border-strong: rgba(214, 206, 193, 0.18);
   --vd-border-control: rgba(214, 206, 193, 0.22);
 }
 

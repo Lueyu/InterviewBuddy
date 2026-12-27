@@ -350,3 +350,51 @@ test("VoiceCallPod uses sentence-level streaming TTS (stream: true) and renders 
 
   await act(async () => view.unmount());
 });
+
+test("Review regressions: VadDecisionEngine dynamic maxUtteranceMs, ASCII comma live guard, portal CSS tokens, and dark-mode blackout specificity", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { resolve } = await import("node:path");
+
+  // 1. Dynamic maxUtteranceMs updates live without recreating engine
+  const eng = new VadDecisionEngine({
+    minSpeechRms: 0.02,
+    confirmSpeechMs: 80,
+    silenceHangoverMs: 5000,
+    maxUtteranceMs: 60_000,
+  });
+  eng.setMaxUtteranceMs(15_000);
+  let committed = false;
+  for (let t = 0; t <= 16_000; t += 100) {
+    const r = eng.feedFrame(0.06, t, false);
+    if (r.action.type === "commit_utterance") {
+      committed = true;
+      break;
+    }
+  }
+  assert.equal(committed, true, "setMaxUtteranceMs(15_000) must enforce updated utterance limit");
+
+  // 2. ASCII comma at end of partial streaming chunk (final: false) does not prematurely split "1," before "000"
+  const partial = splitCompletedSentences("Throughput reaches 1,", {
+    final: false,
+    fastFirstClauseMinChars: 14,
+  });
+  assert.equal(partial.sentences.length, 0);
+  assert.equal(partial.pending, "Throughput reaches 1,");
+
+  // 3. Portaled .cp-voice-pod declares self-contained tokens & opaque backdrop; .bv-root.is-blackout beats dark selectors
+  const voiceCss = readFileSync(resolve("src/interview/voice/voice.css"), "utf8");
+  assert.ok(voiceCss.includes("--text-amber:"), "voice.css must declare --text-amber on .cp-voice-pod for Battle Report");
+  assert.ok(voiceCss.includes("--text-amber-bg:"), "voice.css must declare --text-amber-bg on .cp-voice-pod");
+  assert.ok(voiceCss.includes("--cp-border-control:"), "voice.css must declare --cp-border-control on .cp-voice-pod");
+  assert.ok(voiceCss.includes(".cp-voice-pod::backdrop { background: var(--bg-paper); }"), "backdrop must use self-contained --bg-paper");
+
+  const bedsideCss = readFileSync(resolve("src/interview/voice/bedsideVoice.css"), "utf8");
+  assert.ok(
+    bedsideCss.includes('.interview-app[data-interview-theme="dark"] .bv-root.is-blackout'),
+    "blackout selector must match/exceed dark theme specificity",
+  );
+  assert.ok(
+    bedsideCss.includes("--vd-bg-seal-tint: #261513;"),
+    "blackout must override bright light tint tokens",
+  );
+});

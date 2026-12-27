@@ -167,6 +167,7 @@ export function useBedsideVoiceSession({
           resume_latest: opts.resumeLatest ?? true,
         });
         if (!mountedRef.current) return null;
+        asrConfiguredRef.current = Boolean(res.audio.asr_configured);
         setSessionMeta(res);
         setSessionId(res.session_id);
         sessionIdRef.current = res.session_id;
@@ -180,6 +181,7 @@ export function useBedsideVoiceSession({
         return res;
       } catch (err) {
         if (!mountedRef.current) return null;
+        asrConfiguredRef.current = false;
         setSessionMeta(null);
         setSessionId(null);
         sessionIdRef.current = null;
@@ -436,6 +438,7 @@ export function useBedsideVoiceSession({
   const handleClipReady = useCallback(
     async (clip: File, speechMs?: number) => {
       if (!mountedRef.current) return;
+      activeAbortRef.current?.abort();
       setPhase("transcribing");
       setStageText(english ? "Transcribing your voice…" : "正在识别你说的话…");
       const ctrl = new AbortController();
@@ -608,7 +611,7 @@ export function useBedsideVoiceSession({
     setNeedsAudioSetup(null);
     setMicDenied(false);
     ttsRef.current.unlockAudio();
-    if (!sessionMeta?.audio.asr_configured) {
+    if (!asrConfiguredRef.current) {
       setNeedsAudioSetup("asr");
       return;
     }
@@ -622,7 +625,7 @@ export function useBedsideVoiceSession({
     setHandsFreeArmed(true);
     playBedsideCue("start");
     setPhase("listening");
-  }, [isDemo, sessionMeta?.audio.asr_configured, startManualListening, vadSupported]);
+  }, [isDemo, startManualListening, vadSupported]);
 
   const setDuplexMode = useCallback(
     (next: VoiceDuplexMode) => {

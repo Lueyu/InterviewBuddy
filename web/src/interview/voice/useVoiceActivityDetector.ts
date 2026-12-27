@@ -68,7 +68,7 @@ const DEFAULT_ENGINE_CFG: Required<VadEngineConfig> = {
  * Separated from browser Web Audio APIs for exact unit testability.
  */
 export class VadDecisionEngine {
-  private readonly cfg: Required<VadEngineConfig>;
+  private cfg: Required<VadEngineConfig>;
   private noiseFloor = 0.008;
   private capturing = false;
   private confirmedSpeech = false;
@@ -82,6 +82,10 @@ export class VadDecisionEngine {
 
   constructor(config: VadEngineConfig = {}) {
     this.cfg = { ...DEFAULT_ENGINE_CFG, ...config };
+  }
+
+  setMaxUtteranceMs(ms: number): void {
+    this.cfg.maxUtteranceMs = Math.min(300_000, Math.max(15_000, ms));
   }
 
   resetCapture(): void {
@@ -400,47 +404,36 @@ export function useVoiceActivityDetector({
   suspendedRef.current = suspended;
   const mutedRef = useRef(muted);
   mutedRef.current = muted;
+  const maxUtteranceSecRef = useRef(maxUtteranceSeconds);
+  maxUtteranceSecRef.current = maxUtteranceSeconds;
+  const configRef = useRef(config);
+  configRef.current = config;
 
   const callbacksRef = useRef({ onSpeechStart, onBargeIn, onUtteranceReady, onError });
   callbacksRef.current = { onSpeechStart, onBargeIn, onUtteranceReady, onError };
 
   const engineRef = useRef<VadDecisionEngine | null>(null);
-  const recorderRef = useRef<MediaRecorder | null>(null);
-  const recorderChunksRef = useRef<Blob[]>([]);
-  const recorderBytesRef = useRef(0);
-  const commitModeRef = useRef<"idle" | "commit" | "discard">("idle");
-  const pendingSpeechMsRef = useRef(0);
+  const activeRecorderRef = useRef<{
+    recorder: MediaRecorder;
+    stop: (mode: "commit" | "discard", speechMs?: number) => boolean;
+  } | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const mimeRef = useRef<string>("");
 
+  useEffect(() => {
+    engineRef.current?.setMaxUtteranceMs(maxUtteranceSeconds * 1000);
+  }, [maxUtteranceSeconds]);
+
   const stopRecorder = useCallback((mode: "commit" | "discard", speechMs = 0) => {
-    const rec = recorderRef.current;
-    if (!rec) {
-      commitModeRef.current = "idle";
-      return false;
-    }
-    commitModeRef.current = mode;
-    pendingSpeechMsRef.current = speechMs;
-    if (rec.state !== "inactive") {
-      try {
-        rec.stop();
-        return true;
-      } catch {
-        recorderRef.current = null;
-        recorderChunksRef.current = [];
-        recorderBytesRef.current = 0;
-        commitModeRef.current = "idle";
-        return false;
-      }
-    }
-    recorderRef.current = null;
-    commitModeRef.current = "idle";
-    return false;
+    const active = activeRecorderRef.current;
+    if (!active) return false;
+    activeRecorderRef.current = null;
+    return active.stop(mode, speechMs);
   }, []);
 
   const startRecorderOnWarmStream = useCallback(() => {
     const stream = streamRef.current;
-    if (!stream || recorderRef.current) return;
+    if (!stream || activeRecorderRef.current) return;
     const mime = mimeRef.current;
     const opts = mime ? { mimeType: mime } : {};
     let rec: MediaRecorder;
@@ -454,41 +447,82 @@ export function useVoiceActivityDetector({
         return;
       }
     }
-    recorderRef.current = rec;
-    recorderChunksRef.current = [];
-    recorderBytesRef.current = 0;
-    commitModeRef.current = "idle";
+
+    const chunks: Blob[] = [];
+    let totalBytes = 0;
+    let commitMode: "idle" | "commit" | "discard" = "idle";
+    let pendingSpeechMs = 0;
+
+    const detach = () => {
+      rec.ondataavailable = null;
+      rec.onerror = null;
+      rec.onstop = null;
+    };
+
+    const handle = {
+      recorder: rec,
+      stop: (mode: "commit" | "discard", speechMs = 0): boolean => {
+        commitMode = mode;
+        pendingSpeechMs = speechMs;
+        if (mode === "discard") {
+          detach();
+          chunks.length = 0;
+          totalBytes = 0;
+          if (rec.state !== "inactive") {
+            try {
+              rec.stop();
+            } catch {
+              // ignore teardown errors on discarded recorder
+            }
+          }
+          return true;
+        }
+        if (rec.state !== "inactive") {
+          try {
+            rec.stop();
+            return true;
+          } catch {
+            detach();
+            return false;
+          }
+        }
+        detach();
+        return false;
+      },
+    };
+    activeRecorderRef.current = handle;
 
     rec.ondataavailable = (ev) => {
-      if (!ev.data || !ev.data.size) return;
-      recorderBytesRef.current += ev.data.size;
-      if (recorderBytesRef.current > 5 * 1024 * 1024) {
-        stopRecorder("discard");
+      if (!ev.data || !ev.data.size || commitMode === "discard") return;
+      totalBytes += ev.data.size;
+      if (totalBytes > 5 * 1024 * 1024) {
+        if (activeRecorderRef.current === handle) activeRecorderRef.current = null;
+        handle.stop("discard");
         callbacksRef.current.onError?.(new VoiceMediaError("oversize"));
         return;
       }
-      recorderChunksRef.current.push(ev.data);
+      chunks.push(ev.data);
     };
 
     rec.onerror = () => {
-      recorderRef.current = null;
-      recorderChunksRef.current = [];
-      recorderBytesRef.current = 0;
-      commitModeRef.current = "idle";
+      if (activeRecorderRef.current === handle) activeRecorderRef.current = null;
+      detach();
+      chunks.length = 0;
+      totalBytes = 0;
     };
 
     rec.onstop = () => {
-      const mode = commitModeRef.current;
-      const chunks = recorderChunksRef.current;
-      const bytes = recorderBytesRef.current;
-      const speechMs = pendingSpeechMsRef.current;
+      if (activeRecorderRef.current === handle) activeRecorderRef.current = null;
+      const mode = commitMode;
+      const speechMs = pendingSpeechMs;
       const resolvedMime = rec.mimeType || chunks[0]?.type || mime || "audio/webm";
-      recorderRef.current = null;
-      recorderChunksRef.current = [];
-      recorderBytesRef.current = 0;
-      commitModeRef.current = "idle";
+      const captured = chunks.slice();
+      const bytes = totalBytes;
+      detach();
+      chunks.length = 0;
+      totalBytes = 0;
 
-      if (mode !== "commit" || !chunks.length || bytes < 256) return;
+      if (mode !== "commit" || !captured.length || bytes < 256) return;
       const base = resolvedMime.split(";")[0].trim().toLowerCase();
       const ext =
         base === "audio/mp4"
@@ -498,29 +532,36 @@ export function useVoiceActivityDetector({
             : base === "audio/webm"
               ? "webm"
               : "webm";
-      const file = new File(chunks, `vad-turn.${ext}`, { type: resolvedMime });
+      const file = new File(captured, `vad-turn.${ext}`, { type: resolvedMime });
       callbacksRef.current.onUtteranceReady(file, { speechMs });
     };
 
     try {
       rec.start(250);
     } catch {
-      recorderRef.current = null;
+      if (activeRecorderRef.current === handle) activeRecorderRef.current = null;
+      detach();
     }
-  }, [audioBitsPerSecond, stopRecorder]);
+  }, [audioBitsPerSecond]);
 
   const discardCurrent = useCallback(() => {
     engineRef.current?.resetCapture();
     stopRecorder("discard");
+    setLevel(0);
+    setBars(IDLE_BARS);
     setHangoverProgress(0);
+    setVadState((prev) => (prev === "off" || prev === "muted" || prev === "error" ? prev : "monitoring"));
   }, [stopRecorder]);
 
   const flushNow = useCallback(() => {
     const eng = engineRef.current;
-    if (!eng || !recorderRef.current) return false;
+    if (!eng || !activeRecorderRef.current) return false;
     const speechMs = Math.max(eng.getSpeechMs(), 250);
     eng.resetCapture();
+    setLevel(0);
+    setBars(IDLE_BARS);
     setHangoverProgress(0);
+    setVadState((prev) => (prev === "off" || prev === "muted" || prev === "error" ? prev : "monitoring"));
     return stopRecorder("commit", speechMs);
   }, [stopRecorder]);
 
@@ -554,8 +595,8 @@ export function useVoiceActivityDetector({
     let audioCtx: AudioContext | null = null;
     let pollTimer: ReturnType<typeof setInterval> | null = null;
     const engine = new VadDecisionEngine({
-      ...config,
-      maxUtteranceMs: Math.min(300_000, Math.max(15_000, maxUtteranceSeconds * 1000)),
+      ...configRef.current,
+      maxUtteranceMs: Math.min(300_000, Math.max(15_000, maxUtteranceSecRef.current * 1000)),
     });
     engineRef.current = engine;
 
@@ -611,6 +652,10 @@ export function useVoiceActivityDetector({
         if (audioCtx.state === "suspended" && typeof audioCtx.resume === "function") {
           await audioCtx.resume().catch(() => {});
         }
+        if (cancelled) {
+          void audioCtx.close().catch(() => {});
+          return;
+        }
         const source = audioCtx.createMediaStreamSource(stream);
         const analyser = audioCtx.createAnalyser();
         analyser.fftSize = 512;
@@ -622,23 +667,39 @@ export function useVoiceActivityDetector({
         setVadState("monitoring");
 
         let tickCount = 0;
+        let wasSuspended = false;
         pollTimer = setInterval(() => {
           if (cancelled || mutedRef.current || document.visibilityState === "hidden") return;
           if (suspendedRef.current) {
-            if (engine.isCapturing()) {
+            if (engine.isCapturing() || activeRecorderRef.current) {
               engine.resetCapture();
               stopRecorder("discard");
             }
+            if (!wasSuspended) {
+              wasSuspended = true;
+              setLevel(0);
+              setBars(IDLE_BARS);
+              setHangoverProgress(0);
+              setVadState("monitoring");
+            }
             return;
           }
+          wasSuspended = false;
           analyser.getFloatTimeDomainData(sampleBuf);
           const rms = computeTimeDomainRms(sampleBuf);
-          const res = engine.feedFrame(rms, performance.now(), playbackRef.current);
+          const playbackNow = playbackRef.current;
+          const res = engine.feedFrame(rms, performance.now(), playbackNow);
+
+          if (playbackNow && !engine.isCapturing() && activeRecorderRef.current) {
+            stopRecorder("discard");
+          }
 
           if (res.action.type === "start_capture") {
             startRecorderOnWarmStream();
             callbacksRef.current.onSpeechStart?.();
           } else if (res.action.type === "barge_in") {
+            // Synchronously clear playbackRef before next 40ms tick outpaces React commit
+            playbackRef.current = false;
             callbacksRef.current.onBargeIn?.();
             startRecorderOnWarmStream();
           } else if (res.action.type === "commit_utterance") {
@@ -685,7 +746,7 @@ export function useVoiceActivityDetector({
       document.removeEventListener("visibilitychange", onVisChange);
       cleanup();
     };
-  }, [config, enabled, maxUtteranceSeconds, muted, startRecorderOnWarmStream, stopRecorder, supported]);
+  }, [enabled, muted, startRecorderOnWarmStream, stopRecorder, supported]);
 
   return {
     supported,

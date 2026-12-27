@@ -271,20 +271,29 @@
 .cp-voice-pod {
   --bg-paper: #f6f3ec;
   --bg-canvas: #faf8f3;
+  --cp-bg-canvas: #faf8f3;
   --bg-surface: #fffefa;
   --bg-subtle: #eae4d7;
   --text-primary: #1c1a17;
   --text-secondary: #57524a;
   --text-muted: #666057;
   --text-accent: #2a5568;
+  --text-accent-bg: #e6eff2;
+  --text-amber: #7a4e14;
+  --text-amber-bg: #f6ecd8;
   --text-seal: #a8382b;
   --text-seal-bg: #f7eae7;
   --text-online: #216e4e;
   --text-online-bg: #e6f2ec;
   --border-hairline: #ddd7c8;
   --border-strong: #c5bda9;
+  --cp-border-control: #8b816f;
   --bg-cta-primary: #1c1a17;
   --text-on-primary: #fffefa;
+  --font-serif: "Noto Serif SC", "Songti SC", "Source Han Serif SC", Georgia, serif;
+  --font-sans: "Noto Sans SC", "IBM Plex Sans SC", "PingFang SC", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", "SFMono-Regular", ui-monospace, monospace;
+  --cp-font-mono: var(--font-mono);
   --vd-bg-subtle: #eae4d7;
   --vd-bg-accent-tint: #e6eff2;
   --vd-border-accent: #9eb7c1;
@@ -313,6 +322,7 @@
   overscroll-behavior: contain;
   background-color: var(--bg-paper);
   color: var(--text-primary);
+  font-family: var(--font-sans);
   overflow-x: hidden;
   box-sizing: border-box;
   padding: max(16px, env(safe-area-inset-top)) 20px max(18px, env(safe-area-inset-bottom));
@@ -325,18 +335,23 @@ html[data-theme="dark"] .cp-voice-pod:not([data-ib-theme="day"]),
 .interview-app[data-interview-theme="dark"] .cp-voice-pod:not([data-ib-theme="day"]) {
   --bg-paper: #141311;
   --bg-canvas: #181714;
+  --cp-bg-canvas: #181714;
   --bg-surface: #201e1a;
   --bg-subtle: #292620;
   --text-primary: #f2efe9;
   --text-secondary: #bab3a7;
   --text-muted: #9e978b;
   --text-accent: #7ab0c7;
+  --text-accent-bg: #1c2b33;
+  --text-amber: #e5b96e;
+  --text-amber-bg: #302617;
   --text-seal: #e47c70;
   --text-seal-bg: #361f1c;
   --text-online: #5ec295;
   --text-online-bg: #172e24;
   --border-hairline: #35312a;
   --border-strong: #4a443a;
+  --cp-border-control: #7a7265;
   --bg-cta-primary: #f2efe9;
   --text-on-primary: #141311;
   --vd-bg-subtle: #292620;
@@ -355,7 +370,7 @@ html[data-theme="dark"] .cp-voice-pod:not([data-ib-theme="day"]),
 }
 
 body:has(.cp-voice-pod[open]) { overflow: hidden; }
-.cp-voice-pod::backdrop { background: var(--cp-bg-canvas); }
+.cp-voice-pod::backdrop { background: var(--bg-paper); }
 .cp-voice-pod .vp-content {
   width: min(680px, 100%);
   margin: 0 auto;
