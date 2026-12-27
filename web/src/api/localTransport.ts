@@ -174,7 +174,7 @@ function studyCredentials(route: string): LocalByokKind[] {
     return ['llm'];
   }
   // Practice answers enqueue grading immediately. Hints and reference reads use the saved lesson.
-  return /^\/study\/(?:practices\/\d+\/answers|note-jobs\/\d+\/retry|notes\/\d+\/cards)$/.test(route)
+  return /^\/study\/(?:practices\/\d+\/answers|note-jobs\/\d+\/retry|notes\/\d+\/cards|curriculum\/author-tasks)$/.test(route)
     ? ['llm'] : [];
 }
 

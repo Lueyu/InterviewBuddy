@@ -292,6 +292,19 @@ async def device_outbound_ws_endpoint(websocket: WebSocket) -> None:
                 except Exception as exc:
                     logger.warning("scan_job_completed persistence error job=%s dev=%s: %s", job_id, dev_id, exc)
                 await _send_json({"type": "scan_job_ack", "job_id": job_id})
+            elif mtype == "curriculum_author_progress":
+                from app.domains.study.curriculum.author_service import handle_edge_author_progress_frame
+
+                with suppress(Exception):
+                    await handle_edge_author_progress_frame(ws_id, msg)
+            elif mtype == "curriculum_author_completed":
+                from app.domains.study.curriculum.author_service import handle_edge_author_completed_frame
+
+                try:
+                    await handle_edge_author_completed_frame(ws_id, msg)
+                except Exception as exc:
+                    logger.warning("curriculum_author_completed error dev=%s: %s", dev_id, exc)
+                await _send_json({"type": "curriculum_author_ack", "task_id": msg.get("task_id")})
     except WebSocketDisconnect:
         pass
     except Exception:

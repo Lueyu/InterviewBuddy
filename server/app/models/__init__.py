@@ -30,6 +30,7 @@ from app.models.background_task import BackgroundTask  # noqa: F401
 from app.models.competency import CompetencySnapshot  # noqa: F401
 from app.models.config_audit import ConfigAuditLog  # noqa: F401
 from app.models.curation_trace import CurationDecisionTrace  # noqa: F401
+from app.models.curriculum_author import CurriculumAuthorTask  # noqa: F401
 from app.models.device import Device, DevicePairingCode, DeviceTask  # noqa: F401
 from app.models.eval import (  # noqa: F401
     EvalCaseResult,
@@ -102,7 +103,7 @@ __all__ = [
     "PublicContentSource", "PublicContentDraft", "ContentPublication",
     "ContentPublicationRule", "ContentReleaseAudit",
     "Project", "ProjectScan", "ProjectFinding", "ProjectAnalysis", "ProjectCard", "ProjectResumeDraft", "CareerAsset",
-    "EvolutionCandidate", "EvolutionRun", "CompetencySnapshot", "ConfigAuditLog", "CurationDecisionTrace", "JdSource",
+    "EvolutionCandidate", "EvolutionRun", "CompetencySnapshot", "ConfigAuditLog", "CurationDecisionTrace", "CurriculumAuthorTask", "JdSource",
     "Device", "DevicePairingCode", "DeviceTask",
     "ToolInvocation", "MessageFeedback", "WorkerMetricRollup", "RsiEvalJob", "RsiOnlineEval",
     "RsiExperiment", "RsiExperimentEvent",

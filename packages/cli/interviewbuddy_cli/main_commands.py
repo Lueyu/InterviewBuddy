@@ -20,7 +20,11 @@ from interviewbuddy_cli.byok_sync import (
     set_local_key,
     sync_cloud_byok,
 )
-from interviewbuddy_cli.curriculum import load_curriculum_items_from_path, push_curriculum_items
+from interviewbuddy_cli.curriculum import (
+    load_curriculum_items_from_path,
+    push_curriculum_items,
+    run_curriculum_cli_command,
+)
 from interviewbuddy_cli.daemon_ws import (
     EdgeDaemonWsClient,
     dispatch_uri_action,
@@ -507,22 +511,17 @@ def _cmd_curriculum(
     *,
     http_client: httpx.Client | None = None,
 ) -> int:
-    if args.curriculum_action != "import":
-        return 1
     server_url, saved_tok, _kc = _load_auth(ib_home)
-    target_server = (args.server or server_url or "http://127.0.0.1:8000").rstrip("/")
-    token = args.token or saved_tok
     try:
-        items = load_curriculum_items_from_path(Path(args.path))
-        result = push_curriculum_items(
-            items,
-            server_url=target_server,
-            auth_token=token or None,
-            workspace_slug=args.workspace,
+        code, result = run_curriculum_cli_command(
+            args,
+            ib_home,
+            server_url=server_url or "http://127.0.0.1:8000",
+            auth_token=saved_tok,
             http_client=http_client,
         )
     except Exception as exc:
-        console.print(f"[red]Curriculum import failed:[/red] {exc}")
+        console.print(f"[red]Curriculum command failed:[/red] {exc}")
         return 1
     console.print_json(data=result)
-    return 0
+    return code

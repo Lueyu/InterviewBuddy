@@ -42,6 +42,8 @@ PROTOCOL_VERSION = 2
 SUPPORTED_RPC_METHODS: frozenset[str] = frozenset(
     {
         "call_local_plugin",
+        "curriculum_author_start",
+        "curriculum_author_status",
         "deep_scan_start",
         "deep_scan_status",
         "fast_search",
