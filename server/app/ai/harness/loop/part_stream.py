@@ -90,6 +90,13 @@ def clean_line(text: Any, max_chars: int) -> str:
     return compact if len(compact) <= max_chars else compact[: max(1, max_chars - 1)].rstrip() + "…"
 
 
+_INTERNAL_EN_THOUGHT_RE = (
+    (re.compile(r"\b(?:fix|repair|adjust|correct)\b.*\b(?:diagram|visual|schema|spec|nodes?|edges?|chart)\b", re.I), "修正图解参数"),
+    (re.compile(r"\b(?:render_visual|invalid_visual_spec|validation error|schema error|extra_forbidden)\b", re.I), "校验并调整图解结构"),
+    (re.compile(r"\b(?:the tool|tool returned|tool call|previous call|retry|let me (?:fix|retry|re-call|check the schema))\b", re.I), "调整工具调用策略"),
+)
+
+
 def extract_thought_title(text: str, *, max_chars: int = MAX_THOUGHT_TITLE_CHARS) -> str:
     cleaned = sanitize_user_text(text).strip()
     if not cleaned:
@@ -100,6 +107,10 @@ def extract_thought_title(text: str, *, max_chars: int = MAX_THOUGHT_TITLE_CHARS
     )
     if not first_line:
         return ""
+    if not any("\u4e00" <= ch <= "\u9fff" for ch in first_line):
+        for pat, zh_label in _INTERNAL_EN_THOUGHT_RE:
+            if pat.search(first_line):
+                return zh_label
     for sep in ("。", "；", "！", "？", ". ", "; ", "\n"):
         idx = first_line.find(sep)
         if 8 <= idx <= max_chars:

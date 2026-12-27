@@ -283,21 +283,24 @@ class RequestContextMiddleware:
         state["request_id"] = correlation_id
         status_code = 0
         started = time.perf_counter()
+        response_completed_at: float | None = None
 
         async def send_with_context(message):
-            nonlocal status_code
+            nonlocal status_code, response_completed_at
             if message["type"] == "http.response.start":
                 status_code = message["status"]
                 MutableHeaders(scope=message)[RESPONSE_REQUEST_ID_HEADER] = correlation_id
                 if self.counts is not None and 400 <= status_code <= 599:
                     self.counts.add("http_" + str(status_code))
             await send(message)
+            if message["type"] == "http.response.body" and not message.get("more_body", False) and response_completed_at is None:
+                response_completed_at = time.perf_counter()
 
         with bind_correlation_context(correlation_id, trace_id):
             try:
                 await self.app(scope, receive, send_with_context)
             finally:
-                duration_s = max(0.0, time.perf_counter() - started)
+                duration_s = max(0.0, (response_completed_at or time.perf_counter()) - started)
                 try:
                     from app.ai.telemetry.metrics import normalize_http_path, record_http_request
 

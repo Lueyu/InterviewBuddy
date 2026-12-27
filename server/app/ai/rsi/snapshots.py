@@ -402,8 +402,8 @@ def build_study_chat_snapshot(
         if err_code:
             item["error_code"] = err_code
         if err_code.upper() not in SECRET_ERROR_CODES:
-            arg_prev = redact_telemetry_text(s.get("arguments_preview"), max_len=140)
-            res_prev = redact_telemetry_text(s.get("result_preview"), max_len=240)
+            arg_prev = redact_telemetry_text(s.get("arguments_preview"), max_len=180)
+            res_prev = redact_telemetry_text(s.get("result_preview"), max_len=700)
             if arg_prev:
                 item["arguments_preview"] = arg_prev
             if res_prev:
@@ -444,14 +444,7 @@ def build_study_chat_snapshot(
     raw_core = turn.get("core_memories")
     if isinstance(raw_core, Sequence) and not isinstance(raw_core, (str, bytes)):
         core_items = _bounded_list_by_bytes(
-            [
-                {
-                    "type": _clean_text(m.get("type") or m.get("memory_type") or m.get("kind"), limit=40),
-                    "content": _clean_text(m.get("content") or m.get("text") or m.get("summary"), limit=180),
-                }
-                for m in list(raw_core)[:4]
-                if isinstance(m, Mapping)
-            ],
+            [{"type": _clean_text(m.get("type") or m.get("memory_type") or m.get("kind"), limit=40), "content": _clean_text(m.get("content") or m.get("text") or m.get("summary"), limit=180)} for m in list(raw_core)[:4] if isinstance(m, Mapping)],
             max_bytes=700,
         )
         if core_items:
@@ -476,6 +469,22 @@ def build_study_chat_snapshot(
         curr_snap = _sanitize_bounded_obj(turn.get("curriculum_summary"), max_bytes=350)
         if curr_snap:
             injected_context["curriculum_summary"] = curr_snap
+    raw_atts = coach_obj.get("context_attachments")
+    if isinstance(raw_atts, Sequence) and not isinstance(raw_atts, (str, bytes)):
+        att_rows = [
+            {"filename": _clean_text(a.get("filename") or a.get("name"), limit=80), "kind": _clean_text(a.get("kind"), limit=32), "excerpt": _clean_text(a.get("text") or a.get("content") or a.get("summary"), limit=240)}
+            for a in list(raw_atts)[:4] if isinstance(a, Mapping)
+        ]
+        if att_items := _bounded_list_by_bytes(att_rows, max_bytes=1200):
+            injected_context["context_attachments"] = att_items
+    raw_imgs = turn.get("ephemeral_image_attachments") or coach_obj.get("image_attachments")
+    if isinstance(raw_imgs, Sequence) and not isinstance(raw_imgs, (str, bytes)) and len(raw_imgs) > 0:
+        injected_context["image_attachments"] = [_clean_text(im.get("filename") or "image", limit=80) for im in list(raw_imgs)[:4] if isinstance(im, Mapping)] or [f"{len(raw_imgs)} image(s)"]
+    raw_turns = (turn.get("request_data") or {}).get("turns") if isinstance(turn.get("request_data"), Mapping) else turn.get("turns")
+    if isinstance(raw_turns, Sequence) and not isinstance(raw_turns, (str, bytes)):
+        prior_rows = [{"speaker": _clean_text(t.get("speaker") or t.get("role"), limit=16), "text": _clean_text(t.get("text") or t.get("content"), limit=200)} for t in list(raw_turns)[-2:] if isinstance(t, Mapping)]
+        if prior_items := _bounded_list_by_bytes(prior_rows, max_bytes=800):
+            injected_context["prior_turns"] = prior_items
 
     # Keep reply <= 2500 chars (<= 7500 UTF-8 bytes) so enqueue_rsi_eval_job's 8192B cap never silently truncates CJK replies.
     scrubbed_full = _clean_text(content, limit=16_000)
@@ -488,11 +497,7 @@ def build_study_chat_snapshot(
         "message_id": message_id,
         "pack_id": turn.get("pack_id"),
         "action": turn.get("action"),
-        "active_mode": (
-            "free"
-            if getattr(row, "active_mode", None) in (None, "project")
-            else getattr(row, "active_mode", None)
-        ),
+        "active_mode": "free" if getattr(row, "active_mode", None) in (None, "project") else getattr(row, "active_mode", None),
         "model": last_call.get("reported_model") or last_call.get("requested_model"),
         "question": _clean_text(turn.get("question"), limit=1000),
         "reply": reply_text,
@@ -501,7 +506,7 @@ def build_study_chat_snapshot(
         "source_count": len(sources),
         "source_labels": [_clean_text(s.get("label") or s.get("kind"), limit=80) for s in sources[:8]],
         "evidence_excerpts": evidence_excerpts,
-        "tool_outputs": _bounded_list_by_bytes(tool_outputs, max_bytes=2400),
+        "tool_outputs": _bounded_list_by_bytes(tool_outputs, max_bytes=4500),
         "device_status": device_status,
         **({"study_context": study_ctx_snap} if study_ctx_snap else {}),
         "react": {

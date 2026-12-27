@@ -495,6 +495,7 @@ export function EdgePairingDrawer({
 }
 
 const APPROVAL_POLL_ONLINE_MS = 5_000;
+const APPROVAL_POLL_ONLINE_IDLE_MS = 30_000;
 const APPROVAL_POLL_OFFLINE_MS = 30_000;
 const APPROVAL_POLL_MAX_BACKOFF_MS = 60_000;
 
@@ -573,7 +574,11 @@ export function CrossDeviceAskCard({
         errorStreak = 0;
         lastBackoffDelayMs = 0;
         nextDelay =
-          hasOnlineDevice || pendingOnly.length > 0 ? APPROVAL_POLL_ONLINE_MS : APPROVAL_POLL_OFFLINE_MS;
+          pendingOnly.length > 0
+            ? APPROVAL_POLL_ONLINE_MS
+            : hasOnlineDevice
+              ? APPROVAL_POLL_ONLINE_IDLE_MS
+              : APPROVAL_POLL_OFFLINE_MS;
       } catch (err) {
         if (disposed || myEpoch !== pollEpoch || reqAc?.signal.aborted) return;
         const isAuthFailure =
