@@ -122,6 +122,7 @@ function isImportParseFailure(message: Message): boolean {
   return (
     message.trace?.error_kind === "import_parse_failed" ||
     message.trace?.error_kind === "import_parse_error" ||
+    message.trace?.error_kind === "vision_model_required" ||
     message.error_detail?.retryable === false
   );
 }
@@ -654,6 +655,9 @@ function Conversation({
     start,
     send,
     changeReply,
+    hasRecoverableUpload,
+    retryLastFailedUpload,
+    restoreLastFailedUpload,
   } = useChatTurnEngine({
     sessionId,
     session,
@@ -2066,6 +2070,9 @@ function Conversation({
                 synthesizedMessageId={synthesizedMessageId}
                 onSynthesizeMessageNote={(mid) => void handleSynthesizeStudyNote(mid)}
                 isImportParseFailure={isImportParseFailure}
+                canRetryFailedUpload={hasRecoverableUpload}
+                onRetryFailedUpload={retryLastFailedUpload}
+                onRestoreFailedUpload={restoreLastFailedUpload}
                 open={open}
                 renderPanel={renderPanel}
                 pickQuestion={pickQuestion}

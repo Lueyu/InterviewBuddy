@@ -123,7 +123,9 @@ export function readPressure(key: string): InterviewerPressure {
 }
 
 export function attachmentLabel(file: { kind?: string; mode?: string }, english: boolean) {
+  if (file.mode === "vision_direct") return english ? "Vision" : "视觉直传";
   if (file.mode === "vision") return english ? "Vision" : "视觉识别";
+  if (file.mode === "doc_direct" || file.mode === "text_direct") return english ? "Document" : "文档直传";
   if (file.mode === "ocr" || file.mode === "ocr_fallback") return "OCR";
   if (file.mode === "vision_partial") return english ? "Partial" : "部分识别";
   if (["failed", "vision_failed", "vision_skipped"].includes(file.mode ?? "")) {

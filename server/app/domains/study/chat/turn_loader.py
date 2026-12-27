@@ -7,6 +7,7 @@ from sqlalchemy import func, select
 
 from app.config import get_settings
 from app.domains.study.chat.channels import branch_history, teaching_action
+from app.domains.study.chat.ephemeral_media import peek_ephemeral_image_parts
 from app.domains.study.chat.grill_turn import apply_persisted_grill_skill, resolve_turn_grill_state
 from app.domains.study.chat.nl_context_resolver import (
     match_project_by_natural_language,
@@ -408,4 +409,5 @@ async def _load_turn(session, message_id, attempt, coach, trace):
             "pack_id": pack_id, "pack_contract": pack_contract, "pinned_pack_id_to_save": pinned_pack_id_to_save,
             **twin_pins,
             "web_search_enabled": web_search_enabled, "has_ephemeral_code_upload": has_ephemeral_code_upload,
+            "ephemeral_image_parts": peek_ephemeral_image_parts(message_id, attempt),
             "session_write_mode": session_write_mode, "settings_values": settings_values, "is_demo": is_demo_ws, **dev_ctx}

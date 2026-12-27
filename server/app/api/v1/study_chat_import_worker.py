@@ -54,10 +54,17 @@ async def _process_chat_import_and_reply(
     accepted_at: float,
     correlation_id: str | None,
     trace_id: str | None,
+    import_mode: str = "auto",
+    active_skills: list[str] | None = None,
 ) -> None:
-    """Background pipeline: parse attachments -> extract questions -> persist staging -> generate_reply."""
+    """Background pipeline: native multimodal direct chat (default) or interview question staging."""
     from app.domains.study import chat as chat_worker
     from app.domains.study import import_staging as staging_mod
+    from app.domains.study.chat.multimodal_intake import (
+        VisionModelRequiredError,
+        prepare_direct_multimodal_turn,
+        should_use_interview_extract,
+    )
     from app.platform.errors import build_error_object
 
     session_factory = _parent_attr("SessionLocal", SessionLocal)
@@ -103,8 +110,17 @@ async def _process_chat_import_and_reply(
                     status=status_code,
                 )
                 err_obj["retryable"] = False
+                if error_kind == "vision_model_required" or re.search(r"视觉|vision|模型", full_err_text, re.I):
+                    err_obj["action"] = {
+                        "type": "open_model_settings",
+                        "label": "Configure Vision Model" if lang == "en" else "前往模型设置",
+                    }
                 err_obj["hint"] = (
-                    "Uploaded files stay in memory only and are not stored on disk. Please re-attach the images/files or paste text to try again."
+                    "Original attachments stay available in this browser tab so you can switch to a vision-capable model and retry."
+                    if error_kind == "vision_model_required" and lang == "en"
+                    else "原附件仍保留在当前页面中，切换至支持视觉的模型后可直接点击重试，无需重新选择文件。"
+                    if error_kind == "vision_model_required"
+                    else "Uploaded files stay in memory only and are not stored on disk. Please re-attach the images/files or paste text to try again."
                     if lang == "en"
                     else "上传附件仅在内存中解析、未落盘；请重新选择图片或改用文字粘贴后发送。"
                 )
@@ -142,27 +158,61 @@ async def _process_chat_import_and_reply(
                 )
                 if ws is None or row is None:
                     return
-                staging = await staging_mod.parse_and_stage_chat_materials(
-                    bg_db,
-                    ws,
-                    row,
-                    raw_items=raw_items,
+                use_interview_extract = should_use_interview_extract(
+                    import_mode=import_mode,
+                    grill_intent=grill_intent,
+                    active_skills=active_skills or [],
+                    instruction=instruction,
                     pasted_text=pasted_text,
-                    company=company,
-                    level=level,
-                    model_id=model_id,
-                    is_owner=is_owner_ws,
-                    on_stage=_publish_stage,
-                    allow_image_context=bool(instruction.strip()) and not grill_intent,
                 )
-                import_parse_ms = round((time.monotonic() - parse_started_at) * 1000, 2)
-                image_context = staging.get("image_context")
+                if use_interview_extract:
+                    staging = await staging_mod.parse_and_stage_chat_materials(
+                        bg_db,
+                        ws,
+                        row,
+                        raw_items=raw_items,
+                        pasted_text=pasted_text,
+                        company=company,
+                        level=level,
+                        model_id=model_id,
+                        is_owner=is_owner_ws,
+                        on_stage=_publish_stage,
+                        allow_image_context=bool(instruction.strip()) and not grill_intent,
+                    )
+                    import_parse_ms = round((time.monotonic() - parse_started_at) * 1000, 2)
+                    image_context = staging.get("image_context")
+                    direct_contexts = [image_context] if image_context else []
+                    is_direct_only = bool(image_context)
+                else:
+                    staging = await prepare_direct_multimodal_turn(
+                        bg_db,
+                        ws,
+                        row,
+                        reply_id=reply_id,
+                        attempt=attempt,
+                        raw_items=raw_items,
+                        pasted_text=pasted_text,
+                        company=company,
+                        level=level,
+                        model_id=model_id,
+                        is_owner=is_owner_ws,
+                    )
+                    import_parse_ms = round((time.monotonic() - parse_started_at) * 1000, 2)
+                    image_context = None
+                    direct_contexts = list(staging.get("context_attachments") or [])
+                    is_direct_only = True
 
                 q_count = len(staging.get("items") or [])
                 notes = staging.get("interview_notes") or []
                 notes_hint = f"（另已归类 {len(notes)} 条面试备注/元信息）" if notes else ""
                 if (instruction or "").strip():
                     final_user_text = instruction.strip()
+                elif not use_interview_extract:
+                    final_user_text = (
+                        f"我上传了图片（{staging['source_label']}），请直接查看图片内容并结合重点帮我分析。"
+                        if staging.get("has_images")
+                        else f"我上传了资料（{staging['source_label']}），请帮我阅读并梳理核心要点。"
+                    )
                 elif grill_intent:
                     final_user_text = (
                         f"我上传了面经资料（{staging['source_label']}，共识别 {q_count} 道可练面试题{notes_hint}）。"
@@ -175,11 +225,17 @@ async def _process_chat_import_and_reply(
                     )
 
                 if row.title in {localized_message("session.new", "zh-CN"), localized_message("session.new", "en")}:
-                    prefix = "图片问答" if image_context else ("面经拷打" if grill_intent else "面经精讲")
+                    prefix = (
+                        "图片问答"
+                        if (image_context or staging.get("has_images"))
+                        else "附件问答"
+                        if is_direct_only
+                        else ("面经拷打" if grill_intent else "面经精讲")
+                    )
                     row.title = f"{prefix} · {staging['source_label']}"[:80]
                 ctx = dict(row.context or {})
                 ctx["topic"] = ctx.get("topic") or staging["source_label"]
-                if not image_context:
+                if not is_direct_only:
                     ctx["interview_import"] = {**staging, "just_imported": True}
                 if model_id:
                     ctx["active_model_id"] = model_id
@@ -192,7 +248,7 @@ async def _process_chat_import_and_reply(
                     umsg.coach = {
                         **(umsg.coach or {}),
                         "attachments": staging.get("attachments") or [],
-                        **({"import_id": staging["import_id"]} if not image_context else {}),
+                        **({"import_id": staging["import_id"]} if (not is_direct_only and staging.get("import_id")) else {}),
                         "import_parse_ms": import_parse_ms,
                         "import_pending": False,
                     }
@@ -208,11 +264,12 @@ async def _process_chat_import_and_reply(
                         "parse_mode": staging.get("parse_mode"),
                         "attachments": len(staging.get("attachments") or []),
                         "questions_extracted": q_count,
+                        "vision_tiles": int(staging.get("vision_tiles") or 0),
                         "parser_engine": staging.get("parse_mode") or "import",
                         "status": "OK",
                     }
-                    if image_context:
-                        rcoach["context_attachments"] = [image_context]
+                    if direct_contexts:
+                        rcoach["context_attachments"] = direct_contexts
                     rcoach["import_parse_ms"] = import_parse_ms
                     rcoach["trace"] = rtrace
                     rmsg.coach = rcoach
@@ -232,8 +289,11 @@ async def _process_chat_import_and_reply(
             correlation_id=correlation_id,
             trace_id=trace_id,
         )
+    except VisionModelRequiredError as exc:
+        err_text = str(exc.detail or "当前模型不支持图片视觉理解，请切换视觉模型后重试。")
+        await _fail_import("vision_model_required", err_text, status_code=exc.status_code)
     except HTTPException as exc:
-        err_text = str(exc.detail or "面经资料解析失败，请检查文件格式或补充文字。")
+        err_text = str(exc.detail or "附件解析失败，请检查文件格式或补充文字。")
         await _fail_import("import_parse_failed", err_text, status_code=exc.status_code)
     except Exception as exc:
         err_text = f"解析上传资料时遇到异常（{type(exc).__name__}），请重新上传或直接粘贴文本。"

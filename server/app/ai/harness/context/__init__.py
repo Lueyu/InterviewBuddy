@@ -10,6 +10,7 @@ from app.ai.harness.context.debug_snapshot import (
 )
 from app.ai.harness.context.tool_fit import (
     attach_prompt_debug,
+    filter_media_profiles,
     fit_candidate_with_tools,
     fit_context_messages,
     messages_tokens,
@@ -35,6 +36,7 @@ __all__ = [
     "compact_skill_index_prompt",
     "compose_context_request",
     "debug_snapshot",
+    "filter_media_profiles",
     "fit_candidate_with_tools",
     "fit_context_messages",
     "masking",
