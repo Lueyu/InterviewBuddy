@@ -19,6 +19,7 @@ export const BEDSIDE_TTS_OPTIONS: Omit<SentenceTtsControllerOptions, "onStateCha
   mergeClauses: true,
   clauseMinChars: 70,
   clauseMaxChars: 150,
+  fastFirstClauseMinChars: 14,
   reuseAudioElement: true,
 };
 

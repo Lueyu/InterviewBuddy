@@ -195,15 +195,19 @@ async def resolve_runtime_capabilities(
         storage_used = q_report.used_bytes
         storage_exceeded = q_report.exceeded
 
-    cloud_source_opt_in = defaults.can_transfer_source
-    if not cloud_source_opt_in and session is not None and workspace_id is not None and hasattr(session, "get"):
+    cloud_source_opt_in = (not is_demo) and defaults.can_transfer_source
+    if session is not None and workspace_id is not None and hasattr(session, "get"):
         from app.models.workspace import Workspace
 
         ws_row = await session.get(Workspace, int(workspace_id))
-        if ws_row is not None and not getattr(ws_row, "is_demo", False) and getattr(ws_row, "slug", "") != "demo":
-            prefs = ws_row.preferences if isinstance(ws_row.preferences, dict) else {}
-            edge_prefs = prefs.get("edge") if isinstance(prefs.get("edge"), dict) else {}
-            cloud_source_opt_in = bool(edge_prefs.get("allow_cloud_source_transfer", False))
+        if ws_row is not None:
+            if getattr(ws_row, "is_demo", False) or getattr(ws_row, "slug", "") == "demo":
+                cloud_source_opt_in = False
+            else:
+                prefs = ws_row.preferences if isinstance(ws_row.preferences, dict) else {}
+                edge_prefs = prefs.get("edge") if isinstance(prefs.get("edge"), dict) else {}
+                if "allow_cloud_source_transfer" in edge_prefs:
+                    cloud_source_opt_in = bool(edge_prefs["allow_cloud_source_transfer"])
 
     return RuntimeCapabilities(
         topology=defaults.topology,

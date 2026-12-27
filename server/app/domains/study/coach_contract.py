@@ -477,7 +477,7 @@ def apply_device_status_context(turn: dict[str, Any], request_data: dict[str, An
     rpc_methods = list(turn.get("rpc_methods") or ())
     local_plugins = list(turn.get("local_plugins") or ())
 
-    source_allowed = get_profile_defaults().can_transfer_source
+    source_allowed = bool(turn["cloud_source_transfer_enabled"]) if "cloud_source_transfer_enabled" in turn else get_profile_defaults().can_transfer_source
     request_data["device_status"] = {
         "source_transfer_allowed": source_allowed,
         "paired_count": len(paired_devices),
@@ -503,8 +503,9 @@ def apply_device_status_context(turn: dict[str, Any], request_data: dict[str, An
         )
         if source_allowed:
             turn_directives["device_status_notice"] += (
-                " For authorized repositories use `code_*`, `run_readonly_command`, or "
-                "`run_workflow(workflow='edge_code', action='deep_scan'|'scan_status'|'query_evidence', ...)`."
+                " For authorized repositories, PREFER direct fast parallel `code_list_tree`, `code_search_text`, "
+                "`code_read_skeletons`, `code_read_slices`, or `run_readonly_command` over WSS (sub-second, zero subagent overhead). "
+                "Reserve `run_workflow(workflow='edge_code', action='deep_scan'|'scan_status'|'query_evidence', ...)` for full/incremental repo card generation or multi-file synthesis."
                 " On permission denial, stop probing this repo. Explain the missing permission and recovery"
                 " in plain language without tool logs, error codes or attempt counts."
             )

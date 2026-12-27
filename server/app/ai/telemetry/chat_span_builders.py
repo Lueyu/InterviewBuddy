@@ -151,6 +151,9 @@ def record_battle_spans(
     *,
     started_at: datetime | None = None,
     rag_parent_span_id: str | None = None,
+    rag_started_at: datetime | None = None,
+    router_parent_span_id: str | None = None,
+    router_started_at: datetime | None = None,
 ) -> list[Any]:
     """Emit all present Battle 1-3 child spans (`A8`/`A9`/`B9`/`B10`/`C8`) with uniform OTel attributes."""
     if not isinstance(battle_telemetry, Mapping):
@@ -166,10 +169,12 @@ def record_battle_spans(
             rag_payload[key] = battle_telemetry[key]
     if rag_payload:
         rag_spans = record_rag_pipeline_spans(
-            session, trace, rag_parent_span_id or parent_span_id, rag_payload, started_at=cursor,
+            session, trace, rag_parent_span_id or parent_span_id, rag_payload,
+            started_at=rag_started_at or cursor,
         )
         emitted.extend(rag_spans)
-        cursor = cursor + timedelta(milliseconds=sum(int(s.duration_ms or 0) for s in rag_spans))
+        if rag_started_at is None:
+            cursor = cursor + timedelta(milliseconds=sum(int(s.duration_ms or 0) for s in rag_spans))
 
     route_info = _first_mapping(battle_telemetry, "routing_hybrid_intent", "hybrid_router")
     if route_info is not None and any(k in route_info for k in ("tier_used", "route_mode", "confidence", "cache_hit")):
@@ -181,13 +186,15 @@ def record_battle_spans(
         }
         if route_info.get("confidence") is not None:
             attrs["routing.confidence"] = round(float(route_info["confidence"]), 4)
+        r_at = router_started_at or cursor
         emitted.append(add_span(
             session, trace, "routing.hybrid_intent", duration_ms=dur, span_kind="ROUTER",
-            parent_span_id=parent_span_id, status=str(route_info.get("status") or _SPAN_OK),
-            started_at=cursor, ended_at=cursor + timedelta(milliseconds=dur),
+            parent_span_id=router_parent_span_id or parent_span_id, status=str(route_info.get("status") or _SPAN_OK),
+            started_at=r_at, ended_at=r_at + timedelta(milliseconds=dur),
             detail=dict(route_info), attributes=attrs,
         ))
-        cursor = cursor + timedelta(milliseconds=dur)
+        if router_started_at is None:
+            cursor = cursor + timedelta(milliseconds=dur)
 
     wf_info = _first_mapping(battle_telemetry, "workflow_semantic_eval", "conditional_state")
     if wf_info is not None and any(k in wf_info for k in ("signal_source", "transition", "core_mechanism_depth")):

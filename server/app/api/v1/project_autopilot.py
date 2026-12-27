@@ -105,7 +105,7 @@ CLOUD_PROJECT_NOTICE = "云端仅使用已授权的项目摘要。请在配对�
 
 
 def require_source_analysis():
-    if not get_profile_defaults().can_transfer_source:
+    if not get_profile_defaults().can_accept_code_archives:
         raise HTTPException(403, detail={"code": "SOURCE_ANALYSIS_LOCAL_ONLY", "message": CLOUD_PROJECT_NOTICE})
 
 
@@ -218,7 +218,7 @@ async def autopilot_view(session, project, *, latest_pair=None):
     actions = ['remove'] if not project.archived_at else []
     if project_kind(project) == "manual":
         label = "手工登记的项目经历"
-    elif not get_profile_defaults().can_transfer_source:
+    elif not get_profile_defaults().can_accept_code_archives:
         label = CLOUD_PROJECT_NOTICE
     else:
         label = "源码分析由你在配对电脑上启动，网页只读取已同步的结果。"

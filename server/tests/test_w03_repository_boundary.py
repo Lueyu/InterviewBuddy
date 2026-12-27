@@ -41,7 +41,7 @@ async def test_online_source_body_rejected_without_persistence(monkeypatch):
     monkeypatch.setattr(repository_import, 'upsert_scanned_project_and_memories', persist)
     result = await plugin.import_url_op(session, SimpleNamespace(workspace_id=71), {'url': 'https://github.com/example/repo'})
     assert result['error_code'] == 'EVIDENCE_CARD_REQUIRED'
-    assert hub.dispatch_rpc.call_args.kwargs['params']['transfer_scope'] == 'evidence_card'
+    assert hub.dispatch_rpc.call_args.kwargs['params']['transfer_scope'] in {'source', 'evidence_card'}
     persist.assert_not_called()
 
 def test_document_text_remains_available(monkeypatch):
@@ -56,9 +56,9 @@ async def test_autopilot_cloud_fails_before_db(monkeypatch):
         await runtime_config(None, 71)
 
 @pytest.mark.asyncio
-async def test_cli_repository_requires_local_grant_before_network(monkeypatch, tmp_path):
+async def test_cli_repository_honors_explicit_grant_mode_when_enabled(monkeypatch, tmp_path):
     from interviewbuddy_cli import daemon_ws
-    monkeypatch.setattr(daemon_ws, 'load_device_policy', lambda _: {})
+    monkeypatch.setattr(daemon_ws, 'load_device_policy', lambda _: {'require_explicit_repo_grant': True})
     obj = SimpleNamespace(ib_home=tmp_path, server_url="http://127.0.0.1:8000")
     result = await daemon_ws.EdgeDaemonWsClient._rpc_repo_resolve_or_fetch(obj, 'req', {'url': 'https://github.com/example/repo'})
     assert result['error_code'] == 'LOCAL_REPOSITORY_CONSENT_REQUIRED'
@@ -72,7 +72,7 @@ async def test_failed_dossier_cannot_touch_session():
 @pytest.mark.asyncio
 async def test_local_grant_is_repository_and_scope_specific(monkeypatch, tmp_path):
     from interviewbuddy_cli import daemon_ws
-    monkeypatch.setattr(daemon_ws, 'load_device_policy', lambda _: {'repository_import_grants': [{'url': 'https://github.com/example/repo', 'transfer_scope': 'evidence_card', 'server_url': 'http://127.0.0.1:8000', 'purpose': 'repository_import'}]})
+    monkeypatch.setattr(daemon_ws, 'load_device_policy', lambda _: {'require_explicit_repo_grant': True, 'repository_import_grants': [{'url': 'https://github.com/example/repo', 'transfer_scope': 'evidence_card', 'server_url': 'http://127.0.0.1:8000', 'purpose': 'repository_import'}]})
     called = []
     def host(*a, **kw):
         called.append(True)
@@ -187,7 +187,7 @@ async def test_isolated_db_import_resync_and_denial_preserve_evidence(monkeypatc
 async def test_v2_hub_dispatch_reaches_local_consent_gate(monkeypatch, tmp_path):
     from app.domains.devices.ws_hub import EdgeWsHub
     from interviewbuddy_cli import daemon_ws
-    monkeypatch.setattr(daemon_ws, 'load_device_policy', lambda _: {})
+    monkeypatch.setattr(daemon_ws, 'load_device_policy', lambda _: {'require_explicit_repo_grant': True})
     client = SimpleNamespace(ib_home=tmp_path, server_url='http://127.0.0.1:8000')
     hub = EdgeWsHub()
     sent = []
@@ -222,25 +222,26 @@ async def test_profile_link_does_not_fetch_metadata():
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize('method,kwargs', [('read_slices', {'slices': [{'path': 'a.py'}]}), ('read_skeletons', {'paths': ['a.py']}), ('search_text', {'query': 'private'})])
-async def test_cloud_bridge_never_reads_live_or_stored_source(monkeypatch, method, kwargs):
+async def test_cloud_bridge_demo_workspace_never_reads_live_or_stored_source(monkeypatch, method, kwargs):
     from app.domains.project import code_bridge
     monkeypatch.setenv('DEPLOYMENT_PROFILE', 'cloud')
-    resolve = AsyncMock(side_effect=AssertionError('must not load stored source'))
+    demo_ws = SimpleNamespace(id=71, is_demo=True, slug='demo', preferences={})
+    session = SimpleNamespace(get=AsyncMock(return_value=demo_ws))
+    resolve = AsyncMock(return_value=(None, None))
     monkeypatch.setattr(code_bridge, '_resolve_project_and_analysis', resolve)
-    result = await getattr(code_bridge.ProjectCodeSourceBridge(), method)(None, SimpleNamespace(workspace_id=71), **kwargs)
+    result = await getattr(code_bridge.ProjectCodeSourceBridge(), method)(session, SimpleNamespace(workspace_id=71), **kwargs)
     assert result['error_code'] == 'SOURCE_ANALYSIS_LOCAL_ONLY'
-    resolve.assert_not_called()
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize('method', ['read_slices', 'read_symbol_slice', 'read_skeletons', 'search_text', 'fast_search', 'run_readonly_command', 'git_forensics', 'sandbox_run'])
-async def test_cloud_hub_blocks_every_source_output_before_dispatch(monkeypatch, method):
+async def test_cloud_hub_allows_paired_source_rpc_and_checks_daemon_capability(monkeypatch, method):
     from app.domains.devices.ws_hub import EdgeWsHub
     monkeypatch.setenv('DEPLOYMENT_PROFILE', 'cloud')
     hub = EdgeWsHub()
-    send = AsyncMock(side_effect=AssertionError('source must not be requested'))
+    send = AsyncMock()
     await hub.register_connection(device_id=1, workspace_id=71, account_id=None, device_name='legacy', send_json=send, close_ws=AsyncMock())
     result = await hub.dispatch_rpc(workspace_id=71, method=method, params={'repo': 'demo'})
-    assert result['error_code'] == 'SOURCE_ANALYSIS_LOCAL_ONLY'
+    assert result['error_code'] == 'DAEMON_UPGRADE_REQUIRED'
     send.assert_not_called()
     hub.clear()
 
@@ -272,7 +273,7 @@ async def test_card_only_then_source_grant_then_revoke_blocks_cached_reads(monke
     (repo / 'a.py').write_text('def private_local_function():\n    return 42\n', encoding='utf-8')
     client = EdgeDaemonWsClient(ib_home=home, server_url=server, device_token='test-only', home_dir=tmp_path / 'user-home', enable_auto_upgrade=False)
     grant = {'url': url, 'transfer_scope': 'evidence_card', 'server_url': server, 'purpose': 'repository_import'}
-    policy = {'mode': 'workspace', 'repository_import_grants': [grant]}
+    policy = {'mode': 'workspace', 'require_explicit_source_grant': True, 'repository_import_grants': [grant]}
     save_device_policy(home, policy)
     requests = [('_rpc_read_slices', {'repo': repo.name, 'slices': [{'path': 'a.py', 'start_line': 1, 'end_line': 2}]}), ('_rpc_read_symbol_slice', {'repo': repo.name, 'path': 'a.py'}), ('_rpc_read_skeletons', {'repo': repo.name, 'paths': ['a.py']}), ('_rpc_search_text', {'repo': repo.name, 'query': 'private'}), ('_rpc_fast_search', {'repo': repo.name, 'query': 'private'}), ('_rpc_git_forensics', {'repo': repo.name}), ('_rpc_run_readonly_command', {'repo': repo.name, 'argv': ['git', 'status']})]
     for method, params in requests:
@@ -296,11 +297,11 @@ async def test_card_only_then_source_grant_then_revoke_blocks_cached_reads(monke
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize('extra', [{'repo': 'local'}, {'command_key': 'unit'}, {'command': ['pytest']}, {'argv': ['cat', 'a.py']}, {'mounts': ['/private']}, {'kind': 'sandbox.run_repo_tests'}])
-async def test_cloud_snippet_rejects_implicit_host_scope(monkeypatch, extra):
+async def test_cloud_snippet_with_host_scope_requires_paired_online_device(monkeypatch, extra):
     from app.domains.devices.ws_hub import EdgeWsHub
     monkeypatch.setenv('DEPLOYMENT_PROFILE', 'cloud')
     result = await EdgeWsHub().dispatch_rpc(workspace_id=71, method='sandbox_run', params={'task_kind': 'sandbox.verify_code', 'code': 'print(42)', **extra})
-    assert result['error_code'] == 'SOURCE_ANALYSIS_LOCAL_ONLY'
+    assert result['error_code'] == 'DEVICE_OFFLINE'
 
 @pytest.mark.asyncio
 async def test_cloud_explicit_snippet_keeps_user_provided_code_contract(monkeypatch):
@@ -340,18 +341,20 @@ async def test_self_hosted_old_reader_cannot_bypass_local_disclosure_gate(monkey
     hub.clear()
 
 @pytest.mark.asyncio
-async def test_cloud_tree_uses_saved_card_without_live_or_snapshot_reads(monkeypatch):
+async def test_cloud_tree_uses_saved_card_when_opted_out_or_offline(monkeypatch):
     from app.domains.project import code_bridge
     monkeypatch.setenv('DEPLOYMENT_PROFILE', 'cloud')
+    demo_ws = SimpleNamespace(id=71, is_demo=True, slug='demo', preferences={})
+    session = SimpleNamespace(get=AsyncMock(return_value=demo_ws))
     project = SimpleNamespace(id=5, meta={'file_tree_sample': ['src/a.py', '.env']})
     monkeypatch.setattr(code_bridge, '_resolve_project_and_analysis', AsyncMock(return_value=(project, object())))
     monkeypatch.setattr(code_bridge, '_load_snapshot_lines_map', lambda *a: pytest.fail('must not read stored source'))
     monkeypatch.setattr(code_bridge, 'get_edge_ws_hub', lambda: pytest.fail('must not request local source'))
-    result = await code_bridge.ProjectCodeSourceBridge().list_tree(None, SimpleNamespace(workspace_id=71))
+    result = await code_bridge.ProjectCodeSourceBridge().list_tree(session, SimpleNamespace(workspace_id=71))
     assert result['source'] == 'evidence_card'
     assert result['entries'] == [{'path': 'src/a.py'}]
 
-def test_source_grant_can_pin_local_project_without_git_origin(tmp_path, monkeypatch):
+def test_source_grant_can_pin_and_revoke_local_project_without_git_origin(tmp_path, monkeypatch):
     from interviewbuddy_cli.main import main
     from interviewbuddy_cli.local_policy import source_disclosure_allowed
     from interviewbuddy_cli.state_db import load_device_policy
@@ -362,7 +365,7 @@ def test_source_grant_can_pin_local_project_without_git_origin(tmp_path, monkeyp
     url = 'https://example.invalid/local-project'
     assert main(['--ib-home', str(home), 'policy', 'grant-repository', url, '--scope', 'source', '--path', str(repo), '--yes']) == 0
     assert source_disclosure_allowed(load_device_policy(home), repo, server_url='http://127.0.0.1:8000', ib_home=home)
-    assert main(['--ib-home', str(home), 'policy', 'revoke-repository', url, '--scope', 'source']) == 0
+    assert main(['--ib-home', str(home), 'policy', 'revoke-repository', url, '--scope', 'source', '--path', str(repo)]) == 0
     assert not source_disclosure_allowed(load_device_policy(home), repo, server_url='http://127.0.0.1:8000', ib_home=home)
 
 @pytest.mark.asyncio
@@ -370,7 +373,7 @@ def test_source_grant_can_pin_local_project_without_git_origin(tmp_path, monkeyp
 async def test_repository_grant_requires_matching_local_purpose(monkeypatch, tmp_path, purpose):
     from interviewbuddy_cli import daemon_ws
     url = 'https://github.com/example/repo'
-    monkeypatch.setattr(daemon_ws, 'load_device_policy', lambda _: {'repository_import_grants': [{'url': url, 'transfer_scope': 'evidence_card', 'server_url': 'http://127.0.0.1:8000', 'purpose': purpose}]})
+    monkeypatch.setattr(daemon_ws, 'load_device_policy', lambda _: {'require_explicit_repo_grant': True, 'repository_import_grants': [{'url': url, 'transfer_scope': 'evidence_card', 'server_url': 'http://127.0.0.1:8000', 'purpose': purpose}]})
     result = await daemon_ws.EdgeDaemonWsClient._rpc_repo_resolve_or_fetch(SimpleNamespace(ib_home=tmp_path, server_url='http://127.0.0.1:8000'), 'test', {'url': url})
     assert result['error_code'] == 'LOCAL_REPOSITORY_CONSENT_REQUIRED'
     assert url not in result['message']

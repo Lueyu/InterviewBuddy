@@ -1,0 +1,229 @@
+/* Shared Xuan-Paper & Pine-Soot DuplexInkHalo (Figma Component 820:8..820:78) */
+
+.ib-duplex-halo {
+  position: relative;
+  width: 168px;
+  height: 168px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  user-select: none;
+}
+
+.ib-duplex-halo.is-compact {
+  width: 116px;
+  height: 116px;
+}
+
+.ib-duplex-halo__svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.ib-duplex-halo__ring-outer {
+  fill: none;
+  stroke: var(--vd-border-hairline, var(--border-hairline, #ddd7c8));
+  stroke-width: 1;
+  transform-origin: 84px 84px;
+  transition: stroke 140ms ease, transform 90ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease;
+}
+
+.ib-duplex-halo__ring-mid {
+  fill: color-mix(in srgb, var(--vd-bg-subtle, var(--bg-subtle, #eae4d7)) 40%, transparent);
+  stroke: var(--vd-border-strong, var(--border-strong, #c5bda9));
+  stroke-width: 1.2;
+  transition: fill 160ms ease, stroke 140ms ease;
+}
+
+.ib-duplex-halo__orbit {
+  fill: none;
+  stroke: var(--vd-text-muted, var(--text-muted, #666057));
+  stroke-width: 1.8;
+  opacity: 0.35;
+  transform-origin: 84px 84px;
+  transition: stroke 140ms ease, opacity 140ms ease;
+}
+
+.ib-duplex-halo__dot {
+  fill: var(--vd-text-muted, var(--text-muted, #666057));
+  transition: fill 120ms ease;
+}
+
+.ib-duplex-halo__bars {
+  position: absolute;
+  inset: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  pointer-events: none;
+}
+
+.ib-duplex-halo.is-compact .ib-duplex-halo__bars {
+  gap: 4px;
+}
+
+.ib-duplex-halo__bar {
+  display: block;
+  width: 3.5px;
+  min-height: 8px;
+  border-radius: 2px;
+  background: var(--vd-border-strong, var(--border-strong, #c5bda9));
+  transition: height 80ms linear, background-color 110ms ease, opacity 140ms ease;
+}
+
+.ib-duplex-halo.is-compact .ib-duplex-halo__bar {
+  width: 3px;
+}
+
+/* Listening & Barge-In: carved cinnabar seal accent */
+.ib-duplex-halo.is-listening .ib-duplex-halo__ring-outer,
+.ib-duplex-halo.is-bargein .ib-duplex-halo__ring-outer {
+  stroke: var(--vd-border-seal, #e3c1bc);
+}
+
+.ib-duplex-halo.is-listening .ib-duplex-halo__ring-mid,
+.ib-duplex-halo.is-bargein .ib-duplex-halo__ring-mid {
+  fill: var(--vd-bg-seal-tint, var(--text-seal-bg, #f7eae7));
+  stroke: var(--vd-text-seal, var(--text-seal, #a8382b));
+  stroke-width: 1.5;
+}
+
+.ib-duplex-halo.is-listening .ib-duplex-halo__orbit,
+.ib-duplex-halo.is-bargein .ib-duplex-halo__orbit {
+  stroke: var(--vd-text-seal, var(--text-seal, #a8382b));
+  opacity: 0.92;
+}
+
+.ib-duplex-halo.is-listening .ib-duplex-halo__dot {
+  fill: var(--vd-text-seal, var(--text-seal, #a8382b));
+}
+
+.ib-duplex-halo.is-bargein .ib-duplex-halo__dot {
+  fill: var(--vd-text-online, var(--text-online, #216e4e));
+}
+
+.ib-duplex-halo.is-listening .ib-duplex-halo__bar,
+.ib-duplex-halo.is-bargein .ib-duplex-halo__bar {
+  background: var(--vd-text-seal, var(--text-seal, #a8382b));
+}
+
+/* Speaking: calm celadon-slate accent with organic 0.7s scaleY cadence */
+.ib-duplex-halo.is-speaking .ib-duplex-halo__ring-outer {
+  stroke: var(--vd-border-accent, #9eb7c1);
+  animation: ib-halo-breathe 2.6s ease-in-out infinite;
+}
+
+.ib-duplex-halo.is-speaking .ib-duplex-halo__ring-mid {
+  fill: var(--vd-bg-accent-tint, #e6eff2);
+  stroke: var(--vd-text-accent, var(--text-accent, #2a5568));
+}
+
+.ib-duplex-halo.is-speaking .ib-duplex-halo__orbit {
+  stroke: var(--vd-text-accent, var(--text-accent, #2a5568));
+  opacity: 0.9;
+}
+
+.ib-duplex-halo.is-speaking .ib-duplex-halo__dot,
+.ib-duplex-halo.is-speaking .ib-duplex-halo__bar {
+  fill: var(--vd-text-accent, var(--text-accent, #2a5568));
+  background: var(--vd-text-accent, var(--text-accent, #2a5568));
+}
+
+.ib-duplex-halo.is-speaking .ib-duplex-halo__bar {
+  animation: ib-halo-wave 0.74s ease-in-out infinite;
+}
+
+/* Thinking: restrained rotating ink orbit */
+.ib-duplex-halo.is-thinking .ib-duplex-halo__orbit {
+  stroke: var(--vd-text-accent, var(--text-accent, #2a5568));
+  opacity: 0.92;
+  animation: ib-halo-orbit 1.8s linear infinite;
+}
+
+.ib-duplex-halo.is-thinking .ib-duplex-halo__dot,
+.ib-duplex-halo.is-thinking .ib-duplex-halo__bar {
+  fill: var(--vd-text-accent, var(--text-accent, #2a5568));
+  background: var(--vd-text-accent, var(--text-accent, #2a5568));
+}
+
+/* Degraded: warm amber dashed ring */
+.ib-duplex-halo.is-degraded .ib-duplex-halo__ring-outer {
+  stroke-dasharray: 5 5;
+  opacity: 0.75;
+}
+
+.ib-duplex-halo.is-degraded .ib-duplex-halo__ring-mid {
+  fill: var(--vd-bg-amber-tint, #f6ecd8);
+  stroke: var(--vd-text-amber, #7a4e14);
+}
+
+.ib-duplex-halo.is-degraded .ib-duplex-halo__orbit {
+  stroke: var(--vd-text-amber, #7a4e14);
+  opacity: 0.65;
+}
+
+.ib-duplex-halo.is-degraded .ib-duplex-halo__dot,
+.ib-duplex-halo.is-degraded .ib-duplex-halo__bar {
+  fill: var(--vd-text-amber, #7a4e14);
+  background: var(--vd-text-amber, #7a4e14);
+}
+
+/* Booting Skeleton: single layout-matched dashed ghost ring */
+.ib-duplex-halo.is-skeleton .ib-duplex-halo__ring-outer {
+  stroke-dasharray: 5 5;
+  opacity: 0.55;
+}
+
+.ib-duplex-halo.is-skeleton .ib-duplex-halo__bar {
+  opacity: 0.45;
+}
+
+@keyframes ib-halo-breathe {
+  0%,
+  100% {
+    opacity: 0.62;
+    transform: scale(0.985);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.03);
+  }
+}
+
+@keyframes ib-halo-wave {
+  0%,
+  100% {
+    transform: scaleY(0.68);
+  }
+  50% {
+    transform: scaleY(1.16);
+  }
+}
+
+@keyframes ib-halo-orbit {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ib-duplex-halo__ring-outer,
+  .ib-duplex-halo__orbit,
+  .ib-duplex-halo__bar {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+@media (max-width: 640px) {
+  .ib-duplex-halo:not(.is-compact) {
+    width: 132px;
+    height: 132px;
+  }
+  .ib-duplex-halo:not(.is-compact) .ib-duplex-halo__svg {
+    width: 132px;
+    height: 132px;
+  }
+}

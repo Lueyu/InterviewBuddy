@@ -704,9 +704,16 @@ async def test_offline_queue_auto_drain_on_hello_ack_and_drain_tasks_frame(
             await srv.send_frame({"type": "drain_tasks"})
             await asyncio.sleep(0.05)
 
+            # Paired local computer allows authorized list_tree by default; explicit grant mode still enforces grants
+            r_tree_default = await srv.call_rpc("list_tree", {"repo": "drain-repo"})
+            assert r_tree_default["type"] == "rpc_result"
+            assert any(e["path"] == "src/service.py" for e in r_tree_default["result"]["entries"])
+
+            policy = load_device_policy(ib_home)
+            policy["require_explicit_source_grant"] = True
+            save_device_policy(ib_home, policy)
             denied = await srv.call_rpc("list_tree", {"repo": "drain-repo"})
             assert denied["type"] == "rpc_error"
-            policy = load_device_policy(ib_home)
             policy["repository_import_grants"] = [{
                 "local_path": str(repo), "transfer_scope": "source",
                 "purpose": "source_analysis", "server_url": server_url,

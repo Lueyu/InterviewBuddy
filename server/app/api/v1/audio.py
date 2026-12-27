@@ -6,7 +6,7 @@ import re
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
-from fastapi.responses import Response
+from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
@@ -26,7 +26,7 @@ from app.platform.asr import (
     resolve_asr_config,
     transcribe_audio_bytes,
 )
-from app.platform.tts import TtsError, resolve_workspace_tts_config, synthesize_speech
+from app.platform.tts import TtsError, open_speech_stream, resolve_workspace_tts_config, synthesize_speech
 
 router = APIRouter(prefix="/audio", tags=["语音转写与合成"])
 
@@ -40,6 +40,7 @@ async def _audio_config(session, workspace_id: int, *, tts: bool = False):
 
 
 MAX_TTS_SPOKEN_CHARS = 1200
+MIN_VAD_SPEECH_MS = 180
 
 _FENCED_CODE_RE = re.compile(r"```[\s\S]*?(?:```|$)")
 _TAG_BLOCK_RE = re.compile(
@@ -65,6 +66,7 @@ class SpeechSynthesisRequest(BaseModel):
     text: str = Field(..., min_length=1, max_length=4000)
     speed: float = Field(default=1.0, ge=0.5, le=2.0)
     voice: str | None = Field(default=None, max_length=160)
+    stream: bool = Field(default=False)
 
 
 def strip_for_speech(text: str) -> str:
@@ -174,6 +176,7 @@ async def get_audio_capabilities(
         "tts_configured": (not is_demo) and bool(tts_key),
         "asr_configured": (not is_demo) and bool(asr_key),
         "browser_fallback": True,
+        "tts_streaming": True,
         "tts_billing_source": "byok" if tts_key else "unavailable",
         "asr_billing_source": "byok" if asr_key else "unavailable",
         "platform_audio_enabled": False,
@@ -184,6 +187,7 @@ async def get_audio_capabilities(
 async def transcribe_audio(
     file: Annotated[UploadFile, File(...)],
     language: Annotated[str | None, Form()] = None,
+    speech_ms: Annotated[int | None, Form()] = None,
     ws: Workspace = Depends(get_workspace),
     session: AsyncSession = Depends(get_session),
 ):
@@ -217,7 +221,12 @@ async def transcribe_audio(
     if not data:
         raise HTTPException(
             422,
-            {"code": "ASR_EMPTY_AUDIO", "message": "未采集到有效音频内容，请按住按钮说话后再松手。"},
+            {"code": "ASR_EMPTY_AUDIO", "message": "未采集到有效音频内容，请说话后再发送。"},
+        )
+    if speech_ms is not None and speech_ms < MIN_VAD_SPEECH_MS:
+        raise HTTPException(
+            422,
+            {"code": "ASR_AUDIO_TOO_SHORT", "message": "有效语音过短，已忽略以避免误触。"},
         )
 
     cfg = await _audio_config(session, ws.id)
@@ -268,6 +277,18 @@ async def synthesize_speech_audio(
     if not tts_cfg.get("api_key"):
         raise HTTPException(503, {"code": "TTS_UNCONFIGURED", "message": "请先配置工作区语音 Key。"})
     try:
+        if body.stream:
+            chunk_iter = await open_speech_stream(
+                spoken,
+                cfg=tts_cfg,
+                voice=body.voice,
+                speed=body.speed,
+            )
+            return StreamingResponse(
+                chunk_iter,
+                media_type="audio/mpeg",
+                headers={"X-Billing-Source": "byok", "X-Audio-Stream": "chunked"},
+            )
         mp3_bytes = await synthesize_speech(
             spoken,
             cfg=tts_cfg,

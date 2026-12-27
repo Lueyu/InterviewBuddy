@@ -308,7 +308,7 @@ function InterviewShellInner() {
       } else {
         void recentRefetchRef.current();
       }
-    }, 4000);
+    }, 15000);
     return () => clearInterval(timer);
   }, [anySessionWorking, queryClient]);
 

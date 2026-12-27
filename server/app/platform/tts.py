@@ -6,6 +6,7 @@ Per-workspace API keys are stored encrypted via `app.platform.auth.secret_storag
 from __future__ import annotations
 
 import base64
+import contextlib
 import os
 import time
 from typing import Any
@@ -326,15 +327,13 @@ def _outbound_detail(exc: OutboundPolicyError) -> str:
     return str(detail or "TTS 地址被出站安全策略拒绝。")
 
 
-async def synthesize_speech(
+async def _prepare_tts_request(
     text: str,
     *,
     cfg: dict[str, Any] | None = None,
     voice: str | None = None,
     speed: float = 1.0,
-    timeout: float = TTS_REQUEST_TIMEOUT_SECONDS,
-) -> bytes:
-    """Synthesize speech via MiniMax T2A v2 or OpenAI-compatible `/v1/audio/speech` and return MP3 bytes."""
+) -> tuple[bool, str, dict[str, str], dict[str, Any]]:
     clean_text = (text or "").strip()
     if not clean_text:
         raise TtsError("TTS_EMPTY_INPUT", "待合成文本不能为空。", 422)
@@ -387,6 +386,28 @@ async def synthesize_speech(
         )
         if eff_instructions:
             payload["instructions"] = eff_instructions
+    return is_mm, url, headers, payload
+
+
+def _raise_for_tts_status(status_code: int) -> None:
+    if status_code in (401, 403):
+        raise TtsError("TTS_AUTH_FAILED", "云端语音合成 API Key 无效或无权限，请检查配置。", 502)
+    if status_code == 429:
+        raise TtsError("TTS_RATE_LIMITED", "云端语音合成触发限流，请稍后再试。", 429)
+    if status_code >= 400:
+        raise TtsError("TTS_UPSTREAM_ERROR", f"云端语音合成失败（HTTP {status_code}），请检查模型与音色配置。", 502)
+
+
+async def synthesize_speech(
+    text: str,
+    *,
+    cfg: dict[str, Any] | None = None,
+    voice: str | None = None,
+    speed: float = 1.0,
+    timeout: float = TTS_REQUEST_TIMEOUT_SECONDS,
+) -> bytes:
+    """Synthesize speech via MiniMax T2A v2 or OpenAI-compatible `/v1/audio/speech` and return MP3 bytes."""
+    is_mm, url, headers, payload = await _prepare_tts_request(text, cfg=cfg, voice=voice, speed=speed)
 
     try:
         async with model_client(url, timeout=timeout) as client:
@@ -398,12 +419,7 @@ async def synthesize_speech(
     except httpx.HTTPError as exc:
         raise TtsError("TTS_NETWORK_ERROR", f"云端语音服务连接失败：{type(exc).__name__}", 502) from exc
 
-    if resp.status_code in (401, 403):
-        raise TtsError("TTS_AUTH_FAILED", "云端语音合成 API Key 无效或无权限，请检查配置。", 502)
-    if resp.status_code == 429:
-        raise TtsError("TTS_RATE_LIMITED", "云端语音合成触发限流，请稍后再试。", 429)
-    if resp.status_code >= 400:
-        raise TtsError("TTS_UPSTREAM_ERROR", f"云端语音合成失败（HTTP {resp.status_code}），请检查模型与音色配置。", 502)
+    _raise_for_tts_status(resp.status_code)
 
     if is_mm:
         try:
@@ -431,6 +447,65 @@ async def synthesize_speech(
     if not resp.content:
         raise TtsError("TTS_EMPTY_AUDIO", "云端语音服务返回了空音频，请重试。", 502)
     return resp.content
+
+
+async def open_speech_stream(
+    text: str,
+    *,
+    cfg: dict[str, Any] | None = None,
+    voice: str | None = None,
+    speed: float = 1.0,
+    timeout: float = TTS_REQUEST_TIMEOUT_SECONDS,
+):
+    """Stream MP3 audio chunks from SiliconFlow/OpenAI-compatible `/v1/audio/speech` with upfront status/first-chunk validation."""
+    is_mm, url, headers, payload = await _prepare_tts_request(text, cfg=cfg, voice=voice, speed=speed)
+    if is_mm:
+        audio_bytes = await synthesize_speech(text, cfg=cfg, voice=voice, speed=speed, timeout=timeout)
+
+        async def _single_chunk():
+            yield audio_bytes
+
+        return _single_chunk()
+
+    stack = contextlib.AsyncExitStack()
+    try:
+        client = await stack.enter_async_context(model_client(url, timeout=timeout))
+        resp = await stack.enter_async_context(client.stream("POST", url, headers=headers, json=payload))
+        _raise_for_tts_status(resp.status_code)
+        byte_iter = resp.aiter_bytes(chunk_size=8192)
+        first_chunk = b""
+        async for chunk in byte_iter:
+            if chunk:
+                first_chunk = chunk
+                break
+        if not first_chunk:
+            raise TtsError("TTS_EMPTY_AUDIO", "云端语音服务返回了空音频，请重试。", 502)
+    except TtsError:
+        await stack.aclose()
+        raise
+    except OutboundPolicyError as exc:
+        await stack.aclose()
+        raise TtsError("TTS_OUTBOUND_BLOCKED", _outbound_detail(exc), 422) from exc
+    except httpx.TimeoutException as exc:
+        await stack.aclose()
+        raise TtsError("TTS_TIMEOUT", "云端语音合成超时，请缩短讲稿或稍后重试。", 504) from exc
+    except httpx.HTTPError as exc:
+        await stack.aclose()
+        raise TtsError("TTS_NETWORK_ERROR", f"云端语音服务连接失败：{type(exc).__name__}", 502) from exc
+    except BaseException:
+        await stack.aclose()
+        raise
+
+    async def _stream_chunks():
+        try:
+            yield first_chunk
+            async for chunk in byte_iter:
+                if chunk:
+                    yield chunk
+        finally:
+            await stack.aclose()
+
+    return _stream_chunks()
 
 
 async def test_tts_connection(

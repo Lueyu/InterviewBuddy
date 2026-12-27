@@ -183,6 +183,15 @@ async def lifespan(app: FastAPI):
                 if _os.environ.get("PYTEST_CURRENT_TEST") or get_settings().database_url.rstrip("/").endswith("_test"):
                     return
                 try:
+                    def _warm_jieba() -> None:
+                        try:
+                            import jieba  # type: ignore
+
+                            jieba.initialize()
+                        except Exception:
+                            pass
+
+                    await asyncio.to_thread(_warm_jieba)
                     await asyncio.sleep(3.0)
                     from sqlalchemy import select as _sa_select
 

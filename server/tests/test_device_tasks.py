@@ -691,7 +691,7 @@ async def test_replaced_connection_cannot_steal_newer_slot_or_complete_cancelled
         await fresh
     assert frame["request_id"] not in hub._pending_rpcs
 
-@pytest.mark.parametrize("profile,allowed", [("cloud", False), ("self_hosted", True)])
+@pytest.mark.parametrize("profile,allowed", [("cloud", True), ("self_hosted", True)])
 def test_live_source_instructions_follow_deployment_not_just_transport(monkeypatch, profile, allowed):
     from app.domains.study.coach_contract import apply_device_status_context
 

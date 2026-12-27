@@ -45,6 +45,23 @@
 | `766:62` | `SD-04` Mobile Confirm Dialog Dark | 390px · Pine-Soot Dark | `/chat/:sessionId` | Opaque dark modal with 44px action buttons, busy lock, and inline error alert |
 | `766:89` | `SD-05` Edge-State Matrix | Matrix · Light & Dark | Demo / Working / Error / Redirect | Zero delete buttons in Demo workspace, zero 404 flash redirect to `/chat?new=1`, inline error recovery |
 
+### 1.5 Wave 2 Slice 2D — Full-Duplex Voice Studio — Page `820:2`
+
+| Frame Node ID | Frame Name | Viewport / Theme | Canonical Route / Target | Verified Requirement |
+| --- | --- | --- | --- | --- |
+| `820:3` | `00` Slice 2D Components | Components Tray | `/voice`, `VoiceCallPod` | Token-bound `DuplexInkHalo` (6 states), `VoiceModeToggle`, `DockBtn` with active micro-dot |
+| `822:2` | `VD-01` Voice Companion Listening | 1440px · Xuan-Paper Light | `/voice` | `<= 5` topbar controls, hands-free VAD energy bar, zero box-in-box clutter, tactile 4-item dock |
+| `822:84` | `VD-02` Voice Companion Speaking | 1440px · Pine-Soot Dark | `/voice` | Celadon speaking ring, speak-to-interrupt cue, de-boxed serif live captions, zero `#FFF` leaks |
+| `822:172` | `VD-03` VoiceCallPod Duplex Active | 1440px · Xuan-Paper Light | `/exam` / `/chat` modal | Unified `DuplexInkHalo`, segmented `免按住 \| 点击说`, streaming sentence TTS & barge-in CTA |
+| `822:243` | `VD-04` Edge-State Matrix | 1440px · Light & Dark | `/voice` & `VoiceCallPod` | `Empty/Ready`, `Degraded` (no ASR/mic recovery CTA), and `Demo` read-only with zero raw enums |
+| `823:146` | `VD-05` Voice Listening Android | 360×680 · Xuan-Paper Light | `/voice` | Real cropped Android viewport (`360px` safe), 44px touch dock, single-line grounding strip |
+| `823:220` | `VD-06` Voice Speaking iPhone | 390×700 · Pine-Soot Dark | `/voice` | Real cropped iPhone viewport, 5-item touch dock, zero dark-mode white leaks |
+| `823:299` | `VD-07` VoiceCallPod Speaking Android | 360×680 · Pine-Soot Dark | `VoiceCallPod` | Compact visible halo at `680px`, vertically centered 38-char CJK/Latin prompt, zero overflow |
+| `823:352` | `VD-08` VoiceCallPod Listening iPhone | 390×700 · Xuan-Paper Light | `VoiceCallPod` | Cinnabar solid primary submit CTA, live VAD progress bar, vertically balanced stage |
+| `823:392` | `VD-09A` Mobile Degraded Recovery | 360×680 · Xuan-Paper Light | `/voice` | Full-width `去配置语音服务` & `改用打字继续聊` recovery actions, zero orphan text wrap |
+| `823:425` | `VD-09B` Mobile Demo Read-Only | 390×700 · Pine-Soot Dark | `/voice` | Zero mic requests, zero mutating actions, Pine-Soot dark parity |
+| `823:454` | `VD-10` Booting Skeleton | 360×680 · Xuan-Paper Light | `/voice` | Single layout-matched skeleton matching post-load halo/title/dock geometry |
+
 ## 2. Archived Historical Pages & Files (Do Not Use as Baseline)
 
 | Figma File Key | Scope / Page | Status | Notes |

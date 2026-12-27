@@ -53,8 +53,8 @@ from interviewbuddy_cli.state_db import ensure_ib_layout
 
 DEEP_SCAN_WALL_FUSE_SECONDS = 900.0
 DEEP_SCAN_TOKEN_FUSE = 900_000
-LIVE_EVIDENCE_WALL_FUSE_SECONDS = 60.0
-LIVE_EVIDENCE_TOKEN_FUSE = 120_000
+LIVE_EVIDENCE_WALL_FUSE_SECONDS = 30.0
+LIVE_EVIDENCE_TOKEN_FUSE = 45_000
 TOOL_TIMEOUT_SECONDS = 15.0
 
 
@@ -313,7 +313,7 @@ async def run_edge_evidence_query(
     caller = llm_caller
     model_name: str | None = "injected" if llm_caller is not None else None
     if caller is None:
-        caller, model_name = build_ephemeral_llm_caller(llm_config, max_tokens=4096)
+        caller, model_name = build_ephemeral_llm_caller(llm_config, max_tokens=4096, disable_thinking=True)
     if caller is None:
         return {
             "ok": False,

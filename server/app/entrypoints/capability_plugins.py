@@ -70,6 +70,7 @@ def bootstrap_all_plugins(
     from app.ai.harness.tools.generic.exec_tools import register_exec_wss_gateway
     from app.ai.harness.tools.generic.local_plugin_tool import register_local_plugin_gateway
     from app.ai.memory.long_term import ensure_dreaming_hitl_committer
+    from app.domains.config_control.cloud_source_policy import workspace_allows_source_transfer
     from app.domains.devices.service import lookup_workspace_devices
     from app.domains.devices.ws_hub import get_edge_ws_hub
     from app.domains.study.voice_mock_workflow import register_voice_mock_runtime_hooks
@@ -84,6 +85,7 @@ def bootstrap_all_plugins(
     register_exec_wss_gateway(
         dispatch_rpc_fn=hub.dispatch_rpc,
         has_live_fn=hub.has_live_connection,
+        allows_source_fn=workspace_allows_source_transfer,
     )
     ensure_dreaming_hitl_committer()
     register_voice_mock_runtime_hooks()

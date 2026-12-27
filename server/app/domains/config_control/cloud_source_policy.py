@@ -20,7 +20,8 @@ def get_cloud_source_transfer_setting(ws: Workspace | None) -> bool:
     if _is_demo_workspace(ws):
         return False
     default_allowed = get_profile_defaults().can_transfer_source
-    prefs = ws.preferences if (ws is not None and isinstance(ws.preferences, dict)) else {}
+    raw_prefs = getattr(ws, "preferences", None) if ws is not None else None
+    prefs = raw_prefs if isinstance(raw_prefs, dict) else {}
     edge_prefs = prefs.get("edge") if isinstance(prefs.get("edge"), dict) else {}
     if "allow_cloud_source_transfer" in edge_prefs:
         return bool(edge_prefs["allow_cloud_source_transfer"])
@@ -35,9 +36,9 @@ def serialize_cloud_source_policy(ws: Workspace | None) -> dict[str, Any]:
     return {
         "allow_cloud_source_transfer": enabled,
         "topology_default": topo_default,
-        "effective_allowed": (not demo) and (topo_default or enabled),
+        "effective_allowed": (not demo) and enabled,
         "is_demo": demo,
-        "requires_local_cli_scope_grant": True,
+        "requires_local_cli_scope_grant": False,
         "max_slice_lines": 150,
     }
 
@@ -55,12 +56,12 @@ def apply_cloud_source_transfer_setting(ws: Workspace, enabled: bool) -> dict[st
 
 
 async def workspace_allows_source_transfer(session: AsyncSession | None, workspace_id: int | None) -> bool:
-    """Return True iff topology allows source transfer OR workspace explicitly opted in (and not Demo)."""
-    if get_profile_defaults().can_transfer_source:
-        return True
+    """Return True when non-demo workspace permits paired-device read-only source access (default True)."""
     if session is None or workspace_id is None:
-        return False
+        return get_profile_defaults().can_transfer_source
     ws = await session.get(Workspace, int(workspace_id))
+    if _is_demo_workspace(ws):
+        return False
     return get_cloud_source_transfer_setting(ws)
 
 

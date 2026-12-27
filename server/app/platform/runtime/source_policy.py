@@ -25,8 +25,12 @@ def can_dispatch_source_rpc(
     method: str,
     params: Mapping[str, Any],
     *,
-    allow_cloud_opt_in: bool = False,
+    allow_cloud_opt_in: bool | None = None,
 ) -> bool:
+    if allow_cloud_opt_in is False:
+        if method in SOURCE_RPC_METHODS:
+            return False
+        return method != 'sandbox_run' or explicit_snippet_only(params)
     if get_profile_defaults().can_transfer_source:
         return True
     if allow_cloud_opt_in and method in SOURCE_RPC_METHODS:
@@ -40,7 +44,7 @@ def requires_source_grant(method: str, params: Mapping[str, Any]) -> bool:
 
 
 def can_run_device_task(kind: str, params: Mapping[str, Any]) -> bool:
-    """Mailbox is not a second cloud source channel; old rows follow the same policy."""
-    if get_profile_defaults().can_transfer_source:
+    """Mailbox is not a second cloud source channel; live cloud source reads use Edge WSS exclusively."""
+    if get_profile_defaults().can_accept_code_archives:
         return True
     return kind == 'sandbox.verify_code' and explicit_snippet_only({'task_kind': kind, **params})

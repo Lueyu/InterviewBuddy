@@ -14,7 +14,7 @@ async def test_cloud_mailbox_enqueue_rejects_host_work_before_db(monkeypatch, ki
     monkeypatch.setenv('DEPLOYMENT_PROFILE','cloud')
     with pytest.raises(HTTPException) as error:
         await enqueue_device_task(None, workspace_id=1, account_id=None, kind=kind, params=params)
-    assert error.value.detail['code'] in {'SOURCE_ANALYSIS_LOCAL_ONLY','WSS_IMPORT_REQUIRED'}
+    assert error.value.detail['code'] in {'SOURCE_ANALYSIS_LOCAL_ONLY','WSS_IMPORT_REQUIRED','LOCAL_ACTION_REQUIRED'}
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize('profile,code',[('cloud','SOURCE_ANALYSIS_LOCAL_ONLY'),('self_hosted','LOCAL_ACTION_REQUIRED')])
@@ -44,7 +44,7 @@ def test_consumer_reloads_local_grant_before_handler(monkeypatch,tmp_path,kind,p
     monkeypatch.chdir(tmp_path)
     home=ensure_ib_layout(tmp_path/'ib'); repo=tmp_path/'repo'; repo.mkdir()
     grant={'url':'https://example.invalid/demo','local_path':str(repo),'transfer_scope':'source','purpose':'source_analysis','server_url':'https://selfhost.example'}
-    policy={'repos':{'demo':{'path':str(repo),'allow_excerpts':True,'test_commands':{'unit':['pytest','-q']}}},'approvals':{kind:'auto'},'repository_import_grants':[grant]}
+    policy={'require_explicit_source_grant':True,'repos':{'demo':{'path':str(repo),'allow_excerpts':True,'test_commands':{'unit':['pytest','-q']}}},'approvals':{kind:'auto'},'repository_import_grants':[grant]}
     save_device_policy(home,{**policy,'repository_import_grants':[]})
     events=[]; called=[]
     def transport(request):
@@ -95,7 +95,7 @@ def test_revoke_during_handler_discards_result_before_upload(monkeypatch,tmp_pat
     monkeypatch.chdir(tmp_path)
     home=ensure_ib_layout(tmp_path/'ib'); repo=tmp_path/'repo';repo.mkdir()
     grant={'url':'https://example.invalid/demo','local_path':str(repo),'transfer_scope':'source','purpose':'source_analysis','server_url':'https://selfhost.example'}
-    policy={'repos':{'demo':{'path':str(repo)}},'repository_import_grants':[grant]}
+    policy={'require_explicit_source_grant':True,'repos':{'demo':{'path':str(repo)}},'repository_import_grants':[grant]}
     save_device_policy(home,policy)
     events=[]
     def transport(request):

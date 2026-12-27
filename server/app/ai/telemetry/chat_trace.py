@@ -275,12 +275,25 @@ async def persist_chat_otel_trace(
             emitted.append(root_span)
 
             cursor_ms = 0
+            doc_parse = trace.get("document_parse")
+            if isinstance(doc_parse, Mapping):
+                from app.ai.telemetry.chat_span_builders import record_rag_pipeline_spans
+
+                doc_spans = record_rag_pipeline_spans(
+                    otel_session, otel_trace, root_span.otel_span_id, {"document_parse": doc_parse},
+                    started_at=base_dt + timedelta(milliseconds=cursor_ms),
+                )
+                emitted.extend(doc_spans)
+                cursor_ms += sum(int(s.duration_ms or 0) for s in doc_spans)
+
             hr = trace.get("hybrid_router")
+            router_span = None
+            r_start = None
             linker = link_decision_trace_fn or getattr(trace_sink, "link_decision_trace", None)
             if isinstance(hr, dict):
                 router_ms = max(0, int(round(float(latency.get("hybrid_router_ms") or 0))))
                 r_start = base_dt + timedelta(milliseconds=cursor_ms)
-                emitted.append(add_span(
+                router_span = add_span(
                     otel_session,
                     otel_trace,
                     "router.hybrid",
@@ -298,7 +311,8 @@ async def persist_chat_otel_trace(
                         "matched_rule_id": hr.get("matched_rule_id"),
                         "decision_record_id": hr.get("decision_record_id"),
                     },
-                ))
+                )
+                emitted.append(router_span)
                 cursor_ms += router_ms
                 dec_id = hr.get("decision_record_id")
                 if isinstance(dec_id, int) and linker is not None:
@@ -312,6 +326,7 @@ async def persist_chat_otel_trace(
             gather_ms = int(round(float(latency.get("gather_sources_ms") or 0)))
             branches = trace.get("gather_branches") if isinstance(trace.get("gather_branches"), dict) else {}
             rag_span = None
+            rag_start = None
             if gather_ms > 0 or branches:
                 sources = turn.get("sources") or []
                 rag_start = base_dt + timedelta(milliseconds=cursor_ms)
@@ -349,7 +364,7 @@ async def persist_chat_otel_trace(
             wf_cond = coach_wf.get("conditional_state") if isinstance(coach_wf, Mapping) else None
             battle_payload: dict[str, Any] = {
                 bk: trace[bk]
-                for bk in ("rag_diagnostics", "document_parse", "query_rewrite", "hybrid_retrieve", "cross_encoder_rerank", "workflow_semantic_eval", "memory_nli", "memory_async_extract_nli")
+                for bk in ("rag_diagnostics", "query_rewrite", "hybrid_retrieve", "cross_encoder_rerank", "workflow_semantic_eval", "memory_nli", "memory_async_extract_nli")
                 if isinstance(trace.get(bk), Mapping)
             }
             if isinstance(hr, Mapping):
@@ -361,6 +376,9 @@ async def persist_chat_otel_trace(
                     otel_session, otel_trace, root_span.otel_span_id, battle_payload,
                     started_at=base_dt + timedelta(milliseconds=cursor_ms),
                     rag_parent_span_id=rag_span.otel_span_id if rag_span is not None else root_span.otel_span_id,
+                    rag_started_at=rag_start,
+                    router_parent_span_id=router_span.otel_span_id if router_span is not None else root_span.otel_span_id,
+                    router_started_at=r_start,
                 ))
 
             ctx_tel = trace.get("context_memory") or {}
