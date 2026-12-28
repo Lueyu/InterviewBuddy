@@ -129,7 +129,55 @@ test("ChatSessionHeader renders all 4 session note states and routes forceFull t
   });
   const errBanner = view.root.findByProps({ "data-testid": "session-header-note-error" });
   assert.match(textContent(errBanner), /模型响应超时/);
+
+  // 5. Conflict state renders conflict banner with version link
+  await act(async () => {
+    view.update(
+      h(ChatSessionHeader, {
+        mobile: false,
+        english: false,
+        title: "RAG 混合检索复盘",
+        turnCount: 6,
+        sessionNote: {
+          ...baseNote,
+          status: "synced",
+          label: "查看笔记",
+          noteId: 42,
+          viewNoteUrl: "/library/materials?note=42",
+          conflict: true,
+        },
+        onOpenNote: (url) => events.push(`conflict:${url}`),
+        onIntake: () => {},
+        onPodcast: () => {},
+        onVoiceCompanion: () => {},
+      }),
+    );
+  });
+  const conflictBanner = view.root.findByProps({ "data-testid": "session-header-note-conflict" });
+  assert.match(textContent(conflictBanner), /冲突草稿/);
+  await act(async () => {
+    conflictBanner.findByType("button").props.onClick();
+  });
+  assert.ok(events.includes("conflict:/library/materials?note=42"));
   await act(async () => view.unmount());
+});
+
+test("resolveActiveNoteJob preserves same-ID retry RUNNING and poll completion while yielding to fresher server state", async () => {
+  const { resolveActiveNoteJob } = await import("../src/interview/chat/MaterialCards.tsx");
+  const failedServer = { id: 10, request_id: "r1", status: "FAILED" };
+  const retriedLive = { id: 10, request_id: "r1", status: "RUNNING", stage: "synthesizing" };
+  // Same-ID /retry: newer live RUNNING must override stale cached FAILED
+  assert.equal(resolveActiveNoteJob({ job: retriedLive, at: 1500 }, failedServer, 1000)?.status, "RUNNING");
+  // Immediate poll SUCCEEDED must override older cached RUNNING
+  const runningServer = { id: 10, request_id: "r1", status: "RUNNING" };
+  const succeededLive = { id: 10, request_id: "r1", status: "SUCCEEDED", note_id: 7 };
+  assert.equal(resolveActiveNoteJob({ job: succeededLive, at: 2000 }, runningServer, 1000)?.status, "SUCCEEDED");
+  // Cross-tab / refetch completion (serverUpdatedAt > liveAt) must override older liveJob
+  const newerServer = { id: 10, request_id: "r1", status: "SUCCEEDED", note_id: 7 };
+  assert.equal(resolveActiveNoteJob({ job: retriedLive, at: 1500 }, newerServer, 2500)?.status, "SUCCEEDED");
+  // Higher job ID from server always wins
+  const higherServer = { id: 11, request_id: "r2", status: "RUNNING" };
+  assert.equal(resolveActiveNoteJob({ job: succeededLive, at: 9999 }, higherServer, 1000)?.id, 11);
 });
 
 test("ActiveSessionBarProvider publishes active session state and clears on unmount", async () => {

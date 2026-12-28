@@ -1668,14 +1668,16 @@ function Conversation({
           data-minimal-empty={isMinimalEmpty ? "true" : undefined}
           data-has-top-bar={
             (isSplitExamOpen && activeReportId) ||
-            (!isMinimalEmpty && (!isMobileViewport || isStudySplitOpen))
+            (!isMinimalEmpty && (!isMobileViewport || isStudySplitOpen)) ||
+            (isMobileViewport && !isStudySplitOpen && Boolean(sessionNote?.error || (sessionNote?.conflict && sessionNote?.noteId)))
               ? "true"
               : undefined
           }
           ref={mainRef}
         >
           {((isSplitExamOpen && activeReportId) ||
-            (!isMinimalEmpty && (!isMobileViewport || isStudySplitOpen))) && (
+            (!isMinimalEmpty && (!isMobileViewport || isStudySplitOpen)) ||
+            (isMobileViewport && !isStudySplitOpen && Boolean(sessionNote?.error || (sessionNote?.conflict && sessionNote?.noteId)))) && (
             <div className="ia-chat-top-slot">
               {isSplitExamOpen && activeReportId && (
                 <div className="ia-tutor-mode-bar" data-testid="exam-tutor-mode-bar">
@@ -1737,25 +1739,12 @@ function Conversation({
                   onDeleteSession={handleHeaderDeleteSession}
                 />
               )}
-            </div>
-          )}
-          <div
-            className={`ia-chat-scroll${isMinimalEmpty ? " is-minimal-empty" : ""}`}
-            ref={scroll}
-            onScroll={(event) => {
-              const element = event.currentTarget;
-              stickToEnd.current =
-                element.scrollHeight - element.clientHeight - element.scrollTop < 96;
-            }}
-          >
-            <div className="ia-chat-content">
               {isMobileViewport && !isStudySplitOpen && sessionNote?.error && (
                 <div className="cp-session-note-error cp-mobile-note-banner" role="alert" data-testid="mobile-session-note-error">
                   <KitIcon name="alert" size={14} />
                   <span>{sessionNote.error}</span>
                 </div>
               )}
-
               {isMobileViewport && !isStudySplitOpen && !sessionNote?.error && sessionNote?.conflict && sessionNote.noteId && (
                 <div className="cp-session-note-conflict cp-mobile-note-banner" role="status" data-testid="mobile-session-note-conflict">
                   <KitIcon name="history" size={14} />
@@ -1774,7 +1763,18 @@ function Conversation({
                   </button>
                 </div>
               )}
-
+            </div>
+          )}
+          <div
+            className={`ia-chat-scroll${isMinimalEmpty ? " is-minimal-empty" : ""}`}
+            ref={scroll}
+            onScroll={(event) => {
+              const element = event.currentTarget;
+              stickToEnd.current =
+                element.scrollHeight - element.clientHeight - element.scrollTop < 96;
+            }}
+          >
+            <div className="ia-chat-content">
               {session?.context?.archived_message_count ? (
                 <p className="ia-archive-notice" role="status" data-testid="archived-chat-notice">
                   <KitIcon name="history" size={16} />

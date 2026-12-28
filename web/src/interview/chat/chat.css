@@ -7460,9 +7460,9 @@
   margin: 0 auto 6px;
   padding: 6px 10px;
   border-radius: var(--cp-radius-sm, 6px);
-  background: var(--cp-surface-subtle);
+  background: var(--cp-bg-surface);
   border: 1px solid var(--cp-border-subtle);
-  color: var(--cp-ink-secondary);
+  color: var(--cp-text-secondary);
   font-size: 12px;
   display: flex;
   align-items: center;
@@ -7473,7 +7473,7 @@
   margin-left: auto;
   border: 0;
   background: transparent;
-  color: var(--cp-accent-seal, #b04a33);
+  color: var(--cp-accent-text);
   font-size: 12px;
   font-weight: 500;
   cursor: pointer;
@@ -7482,8 +7482,8 @@
 }
 
 .cp-mobile-note-banner {
-  width: 100%;
-  margin: 0 0 10px;
+  width: calc(100% - 24px);
+  margin: 6px auto;
 }
 
 .cp-m-more-note-alert {
@@ -7501,7 +7501,7 @@
 }
 
 .cp-m-more-note-alert.is-conflict {
-  color: var(--cp-accent-seal, #b04a33);
+  color: var(--cp-accent-text);
 }
 
 .ia-chat-top-slot .cp-study-chat-header {

@@ -18,7 +18,7 @@ _TOKEN_RE = re.compile(r"[A-Za-z0-9_]{2,}|[\u4e00-\u9fff]{2,}")
 _STOPWORD_TOKENS = frozenset(
     {
         "系统", "可以", "因为", "所以", "如果", "需要", "使用", "进行", "通过", "问题",
-        "方法", "实现", "方式", "情况", "机制", "结构", "内容", "主要", "包括", "需要",
+        "方法", "实现", "方式", "情况", "机制", "结构", "内容", "主要", "包括",
         "the", "and", "for", "with", "this", "that", "from", "into", "when", "what",
         "how", "use", "using", "can", "are", "was", "not", "but", "all",
     }
@@ -65,8 +65,7 @@ def extract_title_and_body(
     match = _H1_TITLE_RE.match(lines[first_non_empty])
     if match:
         title = match.group(1).strip().strip("*`")
-        title = _STRICT_CITE_RE.sub("", title)
-        title = _SOFT_M_CITE_RE.sub("", title).strip()[:160]
+        title = _STRICT_CITE_RE.sub("", title).strip()[:160]
         body_lines = lines[first_non_empty + 1 :] if strip_title_heading else lines[first_non_empty:]
         body = "\n".join(body_lines).strip()
         return (title or fallback_title.strip() or "学习笔记")[:160], body

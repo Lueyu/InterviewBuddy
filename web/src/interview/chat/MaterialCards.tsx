@@ -331,6 +331,20 @@ function stageDisplayLabel(stage: string | null | undefined, english: boolean): 
   }
 }
 
+export function resolveActiveNoteJob(
+  liveJobState: { job: NoteJob; at: number } | null,
+  latestFromServer: NoteJob | null,
+  serverUpdatedAt: number,
+): NoteJob | null {
+  if (!liveJobState) return latestFromServer;
+  if (!latestFromServer) return liveJobState.job;
+  if (latestFromServer.id > liveJobState.job.id) return latestFromServer;
+  if (latestFromServer.id === liveJobState.job.id) {
+    return serverUpdatedAt > liveJobState.at ? latestFromServer : liveJobState.job;
+  }
+  return liveJobState.job;
+}
+
 export function useSessionNoteController({
   sessionId,
   completedAssistantCount,
@@ -351,7 +365,7 @@ export function useSessionNoteController({
     () => [...queryKeys.chatSession(sessionId ?? 0), "note-jobs"],
     [sessionId],
   );
-  const { data, refetch } = useAppQuery<SessionNoteJobsResponse>({
+  const { data, dataUpdatedAt, refetch } = useAppQuery<SessionNoteJobsResponse>({
     queryKey,
     enabled: !!sessionId,
     queryFn: ({ signal }) =>
@@ -359,7 +373,7 @@ export function useSessionNoteController({
     staleTime: 0,
   });
 
-  const [liveJob, setLiveJob] = useState<NoteJob | null>(null);
+  const [liveJobState, setLiveJobState] = useState<{ job: NoteJob; at: number } | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [localError, setLocalError] = useState("");
   const onNavigateRef = useRef(onNavigate);
@@ -372,7 +386,7 @@ export function useSessionNoteController({
   useEffect(() => {
     if (prevSessionIdRef.current !== sessionId) {
       prevSessionIdRef.current = sessionId;
-      setLiveJob(null);
+      setLiveJobState(null);
       setSubmitting(false);
       setLocalError("");
       prevTurnCountRef.current = completedAssistantCount;
@@ -391,17 +405,10 @@ export function useSessionNoteController({
   }, [completedAssistantCount, generating, refetch, sessionId]);
 
   const latestFromServer = data?.items?.[0] ?? null;
-  const activeJob = useMemo(() => {
-    if (!liveJob) return latestFromServer;
-    if (!latestFromServer) return liveJob;
-    if (latestFromServer.id > liveJob.id) return latestFromServer;
-    if (latestFromServer.id === liveJob.id) {
-      const serverTerminal = !["RUNNING", "QUEUED", "PENDING"].includes(latestFromServer.status);
-      const livePending = ["RUNNING", "QUEUED", "PENDING"].includes(liveJob.status);
-      if (serverTerminal || !livePending) return latestFromServer;
-    }
-    return liveJob;
-  }, [latestFromServer, liveJob]);
+  const activeJob = useMemo(
+    () => resolveActiveNoteJob(liveJobState, latestFromServer, dataUpdatedAt),
+    [dataUpdatedAt, latestFromServer, liveJobState],
+  );
 
   const isPending = Boolean(
     activeJob && ["RUNNING", "QUEUED", "PENDING"].includes(activeJob.status),
@@ -416,7 +423,7 @@ export function useSessionNoteController({
         .get<NoteJob>("/study/note-jobs/" + pendingJobId)
         .then((next) => {
           if (!active) return;
-          setLiveJob(next);
+          setLiveJobState({ job: next, at: Date.now() });
           setLocalError("");
           if (!["RUNNING", "QUEUED", "PENDING"].includes(next.status)) {
             void refetch();
@@ -484,7 +491,7 @@ export function useSessionNoteController({
             ...(forceFull ? { force_full: true } : {}),
           });
         }
-        setLiveJob(nextJob);
+        setLiveJobState({ job: nextJob, at: Date.now() });
         if (nextJob.status === "SUCCEEDED") {
           void refetch();
           invalidateStudyNotesCache(queryClient);
