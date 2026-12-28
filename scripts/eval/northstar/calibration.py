@@ -2,13 +2,99 @@
 from __future__ import annotations
 
 import json
+import re
 import statistics
 from collections import Counter, defaultdict
-from math import comb
+from math import ceil, comb
 from pathlib import Path
 from typing import Any
 
 from . import NORTHSTAR_STAGES, STAGE_LABELS_ZH
+
+_FENCED_BLOCK_RE = re.compile(r"```[\s\S]*?```")
+_VALID_END_CHARS = frozenset(".。!！?？)）]】`*_—…:：»”\"'|}")
+
+
+def _extract_prose_paragraph_lengths(text: str) -> list[int]:
+    """Measure prose paragraph lengths excluding fenced code blocks, headings, and markdown tables."""
+    cleaned = _FENCED_BLOCK_RE.sub("", text or "")
+    lengths: list[int] = []
+    for raw_para in re.split(r"\n\s*\n", cleaned):
+        lines = [ln.strip() for ln in raw_para.splitlines() if ln.strip()]
+        if not lines:
+            continue
+        prose_lines = [
+            ln
+            for ln in lines
+            if not ln.startswith("#")
+            and not ln.startswith("|")
+            and not ln.startswith("---")
+            and not ln.startswith("```")
+        ]
+        if not prose_lines:
+            continue
+        # Measure both full paragraph and longest single non-list line to catch dense un-spaced walls
+        joined = " ".join(prose_lines)
+        lengths.append(len(joined))
+    return lengths
+
+
+def _is_suspected_truncation(msg: dict[str, Any]) -> bool:
+    status = str(msg.get("status") or "").strip().lower()
+    if status in {"generating", "interrupted", "truncated"}:
+        return True
+    text = str(msg.get("content") or "").strip()
+    if not text:
+        return False
+    if text.count("```") % 2 == 1:
+        return True
+    last_ch = text[-1]
+    return last_ch not in _VALID_END_CHARS
+
+
+def compute_readability_metrics(records: list[dict[str, Any]]) -> dict[str, Any]:
+    """Compute assistant readability & anti-truncation telemetry across transcripts."""
+    turn_lengths: list[int] = []
+    turn_max_paras: list[int] = []
+    dense_wall_turns = 0
+    suspected_truncations = 0
+
+    for rec in records:
+        for msg in rec.get("transcript") or []:
+            if msg.get("role") != "assistant":
+                continue
+            text = str(msg.get("content") or "").strip()
+            if not text:
+                continue
+            turn_lengths.append(len(text))
+            para_lens = _extract_prose_paragraph_lengths(text)
+            max_para = max(para_lens) if para_lens else 0
+            turn_max_paras.append(max_para)
+            if max_para > 300:
+                dense_wall_turns += 1
+            if _is_suspected_truncation(msg):
+                suspected_truncations += 1
+
+    if not turn_lengths:
+        return {
+            "assistant_turns": 0,
+            "avg_assistant_chars": None,
+            "p50_assistant_chars": None,
+            "max_paragraph_chars_p90": None,
+            "dense_wall_turns": 0,
+            "suspected_truncations": 0,
+        }
+
+    sorted_max_paras = sorted(turn_max_paras)
+    p90_idx = min(len(sorted_max_paras) - 1, max(0, ceil(0.9 * len(sorted_max_paras)) - 1))
+    return {
+        "assistant_turns": len(turn_lengths),
+        "avg_assistant_chars": round(sum(turn_lengths) / len(turn_lengths), 1),
+        "p50_assistant_chars": round(float(statistics.median(turn_lengths)), 1),
+        "max_paragraph_chars_p90": round(float(sorted_max_paras[p90_idx]), 1),
+        "dense_wall_turns": dense_wall_turns,
+        "suspected_truncations": suspected_truncations,
+    }
 
 
 def compute_pass_at_k(n: int, c: int, k: int) -> float:
@@ -147,6 +233,7 @@ def aggregate_northstar_results(records: list[dict[str, Any]], *, k_report: int 
             "details": monotonicity_summary,
         },
         "root_cause_ranking": [{"bucket": b, "count": cnt} for b, cnt in root_causes.most_common()],
+        "readability": compute_readability_metrics(records),
         "economics": {
             "total_cost_cny": round(total_cost_cny, 4),
             "total_tokens": total_tokens,
@@ -379,4 +466,13 @@ def render_northstar_report_zh(summary: dict[str, Any], *, split: str, target_mo
         lines.extend(["", "## 四、高频失败根因排行榜（直接指导下一轮 Agent 打磨）", "", "| 根因分桶 | 失败次数 |", "|---|---:|"])
         for row in rc:
             lines.append(f"| `{row['bucket']}` | {row['count']} |")
+    rd = summary.get("readability") or {}
+    if rd.get("assistant_turns"):
+        lines.extend(
+            [
+                "",
+                "## 五、可读性与防截断遥测（STE100 留白监控）",
+                f"- 助手回复均值 `{rd['avg_assistant_chars']} 字`（P50 `{rd['p50_assistant_chars']} 字`）· 单段最大长度 P90 `{rd['max_paragraph_chars_p90']} 字` · 长段墙回合 `{rd['dense_wall_turns']}/{rd['assistant_turns']}` · 疑似截断 **`{rd['suspected_truncations']}`**",
+            ]
+        )
     return "\n".join(lines) + "\n"

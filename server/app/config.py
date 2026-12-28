@@ -86,7 +86,7 @@ class Settings(BaseSettings):
     private_llm_prices: list[dict] = []
     # Deployment-wide UTC+8 daily cap shared by every private workspace.
     private_llm_daily_budget_cny: str = "100"
-    private_llm_max_output_tokens: int = Field(default=4096, ge=1, le=32000)
+    private_llm_max_output_tokens: int = Field(default=12000, ge=1, le=32000)
 
     # Flash inherits the active connection and model unless explicitly overridden.
     # Default thinking="enabled" enables transparent step-by-step reasoning on hybrid-reasoning
@@ -101,8 +101,8 @@ class Settings(BaseSettings):
     study_output_budget: int = 48000
     # 单档最大输出 token。reasoning 模型会把思考 token 计入 max_tokens,
     # 预算过小会导致思考阶段就触顶截断, 触发不必要的档位升级重跑。
-    study_flash_output_tokens: int = 12000
-    study_strong_output_tokens: int = 24000
+    study_flash_output_tokens: int = 16384
+    study_strong_output_tokens: int = 24576
     # 用户可调; 默认给足 30 分钟(上限 MAX_STUDY_TIMEOUT_SECONDS)。
     study_timeout_seconds: int = Field(default=MAX_STUDY_TIMEOUT_SECONDS, ge=1, le=MAX_STUDY_TIMEOUT_SECONDS)
     study_generation_workspace_limit: int = Field(default=4, ge=1, le=100)

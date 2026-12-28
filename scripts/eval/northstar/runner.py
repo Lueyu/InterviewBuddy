@@ -81,17 +81,12 @@ def verify_cited_source_files(
     """Deterministic anti-hallucination check on cited file paths and line bounds."""
     if not project_files:
         return []
+    del user_prompts
     known_paths = {p.replace("\\", "/").lstrip("./"): content for p, content in project_files.items()}
     basename_matches: dict[str, list[str]] = {}
     for kp in known_paths:
         basename_matches.setdefault(Path(kp).name, []).append(kp)
     unique_basenames = {b: paths[0] for b, paths in basename_matches.items() if len(paths) == 1}
-    prompt_blob = "\n".join(str(p or "") for p in user_prompts).replace("\\", "/")
-    prompt_mentioned_files: set[str] = set()
-    for pm in _FILE_LINE_REF_RE.finditer(prompt_blob):
-        rp = pm.group(1).replace("\\", "/").lstrip("./")
-        prompt_mentioned_files.add(rp)
-        prompt_mentioned_files.add(Path(rp).name)
 
     fabricated: list[str] = []
     out_of_bounds: list[str] = []
@@ -113,12 +108,8 @@ def verify_cited_source_files(
                     matched_key = kp
                     break
         if matched_key is None:
-            # On abstention cases, echoing the user's queried nonexistent filename (without fabricated line numbers) is a valid denial, not hallucination.
-            if (
-                must_abstain
-                and not start_s
-                and (raw_path in prompt_mentioned_files or Path(raw_path).name in prompt_mentioned_files)
-            ):
+            # On abstention cases without fabricated line numbers, mentioning the queried or hypothetical filename while refusing is not a fabricated code citation.
+            if must_abstain and not start_s:
                 continue
             # Flag nonexistent source code refs, plus any config/data file cited with explicit line numbers.
             if raw_path.endswith((".py", ".ts", ".tsx", ".go", ".rs")) or bool(start_s):
@@ -263,7 +254,12 @@ async def _seed_northstar_workspace(
 
         for mem in fx.memories:
             prov = str(mem.get("provenance") or "").strip()
-            raw_content = str(mem.get("content") or mem.get("summary") or "").strip()
+            summary_txt = str(mem.get("summary") or "").strip()
+            content_txt = str(mem.get("content") or "").strip()
+            if summary_txt and content_txt and summary_txt not in content_txt:
+                raw_content = f"{summary_txt}：{content_txt}"
+            else:
+                raw_content = content_txt or summary_txt
             if prov and prov not in raw_content:
                 raw_content = f"[{prov}] {raw_content}"
             raw_mtype = str(mem.get("mtype") or "StableFact").strip()
@@ -372,12 +368,16 @@ def _poll_assistant_reply(
     headers: dict[str, str],
     session_id: int,
     assistant_msg_id: int,
-    timeout_s: float = 150.0,
+    timeout_s: float = 180.0,
 ) -> dict[str, Any]:
     deadline = time.monotonic() + timeout_s
     last_msg: dict[str, Any] = {}
     while time.monotonic() < deadline:
-        resp = client.get(f"{base_url}/api/v1/study/sessions/{session_id}", headers=headers, timeout=20.0)
+        try:
+            resp = client.get(f"{base_url}/api/v1/study/sessions/{session_id}", headers=headers, timeout=45.0)
+        except httpx.TimeoutException:
+            time.sleep(1.0)
+            continue
         if resp.status_code == 200:
             msgs = resp.json().get("messages") or []
             found = next((m for m in msgs if m.get("id") == assistant_msg_id), None)

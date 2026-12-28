@@ -144,9 +144,9 @@ def _build_rubric_judge_prompt(
             {
                 "role": m.get("role"),
                 "turn": m.get("turn"),
-                "content": str(m.get("content") or "")[:2400],
+                "content": str(m.get("content") or "")[:8000],
                 **(
-                    {"visual_blocks_digest": str(m.get("visual_blocks_digest") or "")[:1800]}
+                    {"visual_blocks_digest": str(m.get("visual_blocks_digest") or "")[:2400]}
                     if m.get("visual_blocks_digest")
                     else {}
                 ),

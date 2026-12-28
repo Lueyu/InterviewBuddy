@@ -1,14 +1,14 @@
 """Strictly RAM-only session-scoped authorized folder storage (<= 1h TTL, zero disk persistence)."""
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
-from datetime import datetime, timezone
 import json
 import os
-from pathlib import Path, PurePosixPath
 import re
 import threading
 import time
+from collections.abc import Mapping, Sequence
+from datetime import datetime, timezone
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 MAX_FOLDER_FILES = 200
@@ -36,8 +36,41 @@ _SECRET_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"\bAKIA[0-9A-Z]{16}\b"), "AKIA[REDACTED]"),
     (re.compile(r"\bLTAI[0-9A-Za-z]{12,24}\b"), "LTAI[REDACTED]"),
     (re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9._-]{10,}\.[A-Za-z0-9._-]{10,}\b"), "[REDACTED_JWT]"),
-    (re.compile(r"(?im)^(\s*[A-Za-z0-9_]*(?:API_KEY|SECRET|TOKEN|PASSWORD|PASSWD|PRIVATE_KEY|ACCESS_KEY|DATABASE_URL)[A-Za-z0-9_]*\s*[:=]\s*[\"']?)[^\s\"']+"), r"\1[REDACTED]"),
 )
+
+_SECRET_ASSIGN_RE = re.compile(
+    r"(?im)^(\s*(?:export\s+)?[A-Za-z0-9_]*"
+    r"(?:API_KEY|SECRET|PASSWORD|PASSWD|PRIVATE_KEY|ACCESS_KEY|DATABASE_URL"
+    r"|(?:AUTH|ACCESS|REFRESH|SESSION|API|BOT|CLIENT|BEARER|GITHUB|GITLAB|OAUTH|SIGNING|WEBHOOK)_?TOKEN)"
+    r"[A-Za-z0-9_]*\s*[:=]\s*|\s*(?:export\s+)?TOKEN\s*[:=]\s*)([^\r\n#]+)"
+)
+_QUOTED_LITERAL_RE = re.compile(r"""^(["'])([^"'\r\n]{6,})\1(?:\s*[,;]?\s*)$""")
+_SAFE_CODE_VALUE_RE = re.compile(
+    r"^(?:-?\d+(?:\.\d+)?|True|False|None|null|true|false|undefined|\[REDACTED[^\]]*\]|\{\}|\[\])(?:\s*[,;]?\s*)$"
+)
+_DSN_VALUE_RE = re.compile(r"(?i)^[a-z][a-z0-9+.-]*://[^\s\"']+")
+_CODE_EXPR_HINT_RE = re.compile(r"[()\[\]]|^[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_]")
+_PLACEHOLDER_SECRET_RE = re.compile(r"(?i)^(?:<[^>]+>|your[_-].*|todo|changeme|placeholder|example|dummy|test|none|null)$")
+
+
+def _redact_secret_assignment(match: re.Match[str]) -> str:
+    prefix, raw_val = match.group(1), match.group(2).strip()
+    if not raw_val or _SAFE_CODE_VALUE_RE.match(raw_val):
+        return match.group(0)
+    quoted = _QUOTED_LITERAL_RE.match(raw_val)
+    if quoted:
+        inner = quoted.group(2).strip()
+        if _PLACEHOLDER_SECRET_RE.match(inner):
+            return match.group(0)
+        return f"{prefix}{quoted.group(1)}[REDACTED]{quoted.group(1)}"
+    # Preserve real source code expressions (e.g. `token = self.redis.incr(...)`, `api_key = os.getenv(...)`)
+    if _CODE_EXPR_HINT_RE.search(raw_val) and not _DSN_VALUE_RE.match(raw_val):
+        return match.group(0)
+    # Redact unquoted .env / YAML secret literals (e.g. `API_KEY=live_abc123456`, `DATABASE_URL=postgres://...`)
+    first_tok = raw_val.split()[0].rstrip(",;")
+    if _DSN_VALUE_RE.match(first_tok) or (len(first_tok) >= 8 and not _PLACEHOLDER_SECRET_RE.match(first_tok)):
+        return f"{prefix}[REDACTED]"
+    return match.group(0)
 
 _RAM_LOCK = threading.Lock()
 _RAM_FOLDERS: dict[tuple[int, int], dict[str, Any]] = {}
@@ -78,7 +111,7 @@ def redact_folder_text(text: str) -> str:
     out = text.replace("\x00", "")
     for pat, repl in _SECRET_PATTERNS:
         out = pat.sub(repl, out)
-    return out
+    return _SECRET_ASSIGN_RE.sub(_redact_secret_assignment, out)
 
 
 def _sweep_ram_locked(now_ts: float, ttl_seconds: int) -> int:
