@@ -20,6 +20,7 @@ from app.ai.harness.subagents.runtime import (
     SubagentCallTelemetry,
     build_subagent_llm_caller,
     build_subagent_prompt_cache_key,
+    build_subagent_react_budget,
 )
 from app.ai.harness.subagents.tree_budget import (
     DEFAULT_MAX_CONCURRENT_CHILDREN,
@@ -320,7 +321,7 @@ async def run_project_deep_dive_subagent(
 ) -> ProjectDeepDiveSummary:
     """Execute read-only `project_source_deep_dive` subagent in an isolated context with parallel backpressure."""
     from app.ai.harness.loop.react import run_bounded_react_loop
-    from app.ai.harness.loop.react_helpers import DEFAULT_REACT_BUDGET, BoundedReActBudget, _estimate_turn_tokens
+    from app.ai.harness.loop.react_helpers import DEFAULT_REACT_BUDGET, _estimate_turn_tokens
 
     active_parent = parent_budget if parent_budget is not None else get_active_tree_budget()
     if active_parent is None:
@@ -454,9 +455,11 @@ async def run_project_deep_dive_subagent(
                                 "step": _step,
                             })
 
-                        react_budget = BoundedReActBudget(
-                            max_rounds=child_budget.max_rounds, max_tool_calls=child_budget.max_tool_calls,
-                            max_total_tokens=child_budget.max_tokens, per_tool_timeout_seconds=None, min_remaining_wall_seconds=0.5,
+                        react_budget = build_subagent_react_budget(
+                            child_budget,
+                            cfg=getattr(base_caller, "cfg", None),
+                            model=telemetry.model,
+                            model_slot=telemetry.model_slot,
                         )
                         outcome = await run_bounded_react_loop(
                             initial_result=initial_res, base_messages=private_messages, tools=subagent_tools,

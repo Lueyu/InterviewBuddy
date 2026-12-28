@@ -29,7 +29,7 @@ from app.ai.memory.long_term.taxonomy import (
     load_review_feedback,
     memory_provenance,
 )
-from app.ai.memory.recall_gate import select_recalled_memories
+from app.ai.memory.recall_gate import MEMORY_RERANK_POOL_LIMIT, select_recalled_memories
 from app.models import MemoryItem, Skill
 from app.platform.runtime.excerpts import excerpt
 
@@ -154,7 +154,7 @@ async def load_eligible_active_memories(
             query=query,
             mtypes=allowed_types,
             project_id=project_id,
-            limit=32,
+            limit=MEMORY_RERANK_POOL_LIMIT,
             include_project_memories=include_project_memories,
             ambiguous_project_names=ambiguous_project_names,
         )

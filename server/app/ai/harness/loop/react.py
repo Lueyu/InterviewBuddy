@@ -7,7 +7,7 @@ from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.ai.harness.context.masking import EVIDENCE_TOOL_OUTPUT_BUDGET, ObservationMasker
+from app.ai.harness.context import masking as _masking
 from app.ai.harness.loop import budget_guard as _bg
 from app.ai.harness.loop import react_batch as _rb
 from app.ai.harness.loop import react_helpers as _rh
@@ -75,22 +75,18 @@ async def run_bounded_react_loop(
         registry = {k: v for k, v in registry.items() if k in allowed_tool_names}
     runtime_max_visual_blocks, visual_validator = get_visual_tools_runtime()
     max_visual_blocks = min(runtime_max_visual_blocks, max(0, int(budget.max_visual_blocks_per_turn)))
-    masker = ObservationMasker(
-        keep_recent_rounds=1,
-        fold_threshold_chars=360,
-        preview_chars=140,
-        min_total_obs_chars=max(8_000, budget.tool_output_budget.max_chars),
-        never_mask_tools=frozenset({"load_skill"}),
-    )
-    effective_tool_executor = tool_executor or execute_single_agent_tool
+    masker = _masking.build_react_observation_masker(budget)
+    effective_tool_executor, initial_wall_budget = tool_executor or execute_single_agent_tool, _bg.remaining_wall_seconds(wall_deadline)
+    sig_by_msg_index, masked_reread_counts = {}, {}
 
     if resume_state is not None:
         rs = init_react_counters_from_resume(resume_state)
-        working_messages = rs["working_messages"] or [dict(m) for m in base_messages]
+        working_messages = [_masking.deep_copy_message(m) for m in (rs["working_messages"] or base_messages)]
         rounds_used, tool_calls_executed, non_visual_tool_calls_executed = rs["rounds_used"], rs["tool_calls_executed"], rs["non_visual_tool_calls_executed"]
         total_tokens, budget_tokens, base_prompt_tokens = rs["total_tokens"], rs["budget_tokens"], rs["base_prompt_tokens"]
         seen_tool_signatures, tool_name_counts = rs["seen_tool_signatures"], rs["tool_name_counts"]
         evidence_sources, visual_blocks, proposal_blocks, seen_visual_keys = rs["evidence_sources"], rs["visual_blocks"], rs["proposal_blocks"], rs["seen_visual_keys"]
+        sig_by_msg_index = _masking.rebuild_tool_signatures_by_index(working_messages, seen_tool_signatures=seen_tool_signatures, canonical_sig_fn=_rh._canonical_tool_signature)
         resume_stop: str | None = None
         if initial_result is None:
             pre_stop, rem_res = await _bg.check_before_action(wall_deadline=wall_deadline, cancel_check=cancel_check)
@@ -103,14 +99,14 @@ async def run_bounded_react_loop(
             if resume_stop is not None:
                 current_result = LLMCallResult(ok=False, error={"kind": resume_stop})
             else:
-                resumed_masked = masker.mask_messages(working_messages)
+                resumed_masked, _ = _masking.apply_epoch_observation_masking(working_messages, masker=masker, keep_indices=(), sig_by_msg_index=sig_by_msg_index, seen_tool_signatures=seen_tool_signatures, reread_counts=masked_reread_counts)
                 current_result = await llm_caller(resumed_masked, tools, "auto" if tools else None, rounds_used)
                 r_raw, r_bud, _ = _rh._estimate_round_budget_tokens(current_result, resumed_masked, tools, base_prompt_tokens=base_prompt_tokens)
                 total_tokens, budget_tokens = total_tokens + r_raw, budget_tokens + r_bud
         else:
             current_result = initial_result
     else:
-        working_messages = [dict(m) for m in base_messages]
+        working_messages = [_masking.deep_copy_message(m) for m in base_messages]
         current_result = initial_result if initial_result is not None else LLMCallResult(ok=False, error={"kind": "missing_initial_result"})
         rounds_used = tool_calls_executed = non_visual_tool_calls_executed = 0
         total_tokens, budget_tokens, base_prompt_tokens = _rh._estimate_round_budget_tokens(current_result, working_messages, tools)
@@ -122,13 +118,9 @@ async def run_bounded_react_loop(
             step_index=current_step_index, round_no=current_step_index + 1, messages=working_messages,
             tools=tools, tool_choice="auto" if tools else None, result=current_result,
         )
-    visual_followup_retries = 0
+    visual_followup_retries, project_import_payload, readonly_violation_seen = 0, None, False
     steps, visual_warnings, memory_events, config_cards, client_effects = [], [], [], [], []
-    project_import_payload: dict[str, Any] | None = None
-    visual_schema_errors_by_tool: dict[str, int] = {}
-    visual_round_prose_parts: list[str] = []
-    recent_reads: set[int] = set()
-    readonly_violation_seen = False
+    visual_schema_errors_by_tool, visual_round_prose_parts, recent_reads = {}, [], set()
     stop_reason = resume_stop or ("completed" if current_result.ok else "llm_error")
 
     while current_result.ok and current_result.tool_calls:
@@ -167,7 +159,7 @@ async def run_bounded_react_loop(
         if any(not tc.name.startswith("render_") and tc.name != "describe_capabilities"
                for tc in current_result.tool_calls):
             recent_reads.clear()
-        read_chars_left = max(EVIDENCE_TOOL_OUTPUT_BUDGET.max_chars, budget.tool_output_budget.max_chars) if any(tc.name in ("run_workflow", "get_resource") for tc in current_result.tool_calls) else budget.tool_output_budget.max_chars
+        read_chars_left = max(_masking.EVIDENCE_TOOL_OUTPUT_BUDGET.max_chars, budget.tool_output_budget.max_chars) if any(tc.name in ("run_workflow", "get_resource") for tc in current_result.tool_calls) else budget.tool_output_budget.max_chars
         if _rb.can_parallelize_round(current_result.tool_calls, registry, wall_deadline=wall_deadline):
             p_res = await _rb.execute_parallel_readonly_round(
                 tool_calls=current_result.tool_calls, effective_tool_executor=effective_tool_executor,
@@ -404,7 +396,9 @@ async def run_bounded_react_loop(
             if step_rec.evidence_sources:
                 evidence_sources.extend(step_rec.evidence_sources)
 
+        tool_start_idx = len(working_messages)
         working_messages.extend(tool_wire_msgs)
+        _masking.record_executed_tool_signatures_by_index(working_messages, current_result.tool_calls, start_index=tool_start_idx, seen_tool_signatures=seen_tool_signatures, canonical_sig_fn=_rh._canonical_tool_signature, sig_by_msg_index=sig_by_msg_index)
         if trajectory_capture is not None:
             trajectory_capture.attach_observations(current_step_index, step_observations)
         if on_checkpoint is not None:
@@ -453,6 +447,9 @@ async def run_bounded_react_loop(
                 stop_reason = "duplicate_or_rejected_round"
             hard_budget_stop = True
 
+        if not hard_budget_stop and _bg.should_enter_synthesis_reserve(wall_deadline, initial_wall_budget):
+            stop_reason, hard_budget_stop = "wall_time_exhausted", True
+
         if hard_budget_stop:
             working_messages.append({"role": "user", "content": _rh._BUDGET_EXHAUSTED_GUIDANCE})
         elif only_visual_calls and not round_recoverable_visual_retry:
@@ -461,7 +458,7 @@ async def run_bounded_react_loop(
         if (only_visual_calls or round_recoverable_visual_retry) and clean_assistant_content.strip():
             visual_round_prose_parts.append(clean_assistant_content.strip())
 
-        masked_for_llm = masker.mask_messages(working_messages, keep_indices=recent_reads)
+        masked_for_llm, _ = _masking.apply_epoch_observation_masking(working_messages, masker=masker, keep_indices=recent_reads, sig_by_msg_index=sig_by_msg_index, seen_tool_signatures=seen_tool_signatures, reread_counts=masked_reread_counts)
         # Normal multi-round ReAct (including only_visual_calls) keeps tool_choice="auto"
         # so Prefix KV-Cache stays hot; only hard budget exhaustion forces tool_choice="none".
         next_tool_choice: str | None = (
@@ -486,7 +483,7 @@ async def run_bounded_react_loop(
         current_result = next_result
 
         if not current_result.ok:
-            stop_reason = "llm_error"
+            stop_reason = _bg.resolve_llm_error_stop_reason(stop_reason, current_result, wall_deadline)
             break
         if hard_budget_stop:
             break

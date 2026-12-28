@@ -17,19 +17,19 @@ Provides `compile_strict_response_format(schema)` and `run_structured_completion
 """
 from __future__ import annotations
 
-from collections import OrderedDict
-from collections.abc import Mapping, Sequence
 import copy
 import inspect
 import json
 import re
+from collections import OrderedDict
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Generic, TypeVar
 
 from pydantic import BaseModel, ValidationError
 
-from app.ai.llm.dialect import resolve_dialect
 from app.ai.llm.billing import BillingScope
+from app.ai.llm.dialect import resolve_dialect
 
 T = TypeVar("T", bound=BaseModel)
 
@@ -67,7 +67,7 @@ def _endpoint_cache_key(cfg: Mapping[str, Any]) -> tuple[str, str, str]:
     )
 
 
-def _mark_endpoint_schema_unsupported(cfg: Mapping[str, Any]) -> None:
+def mark_endpoint_schema_unsupported(cfg: Mapping[str, Any]) -> None:
     key = _endpoint_cache_key(cfg)
     _SCHEMA_UNSUPPORTED_ENDPOINTS[key] = True
     _SCHEMA_UNSUPPORTED_ENDPOINTS.move_to_end(key)
@@ -75,8 +75,39 @@ def _mark_endpoint_schema_unsupported(cfg: Mapping[str, Any]) -> None:
         _SCHEMA_UNSUPPORTED_ENDPOINTS.popitem(last=False)
 
 
-def _is_endpoint_schema_unsupported(cfg: Mapping[str, Any]) -> bool:
+def is_endpoint_schema_unsupported(cfg: Mapping[str, Any]) -> bool:
     return _endpoint_cache_key(cfg) in _SCHEMA_UNSUPPORTED_ENDPOINTS
+
+
+def unwrap_json_text(raw_text: str) -> str:
+    """Strip leading `<think>` block and a single outer Markdown JSON fence when present."""
+    stripped = _LEADING_THINK_RE.sub("", raw_text).strip()
+    fence = _CODE_FENCE_RE.match(stripped)
+    return fence.group(1).strip() if fence else stripped
+
+
+def loads_strict_json(raw_text: str) -> tuple[str, Any]:
+    """Unwrap optional `<think>`/fence and decode JSON strictly (no duplicate keys or NaN/Infinity)."""
+    unwrapped = unwrap_json_text(raw_text)
+
+    def _no_dup_pairs(items: list[tuple[str, Any]]) -> dict[str, Any]:
+        obj: dict[str, Any] = {}
+        for key, val in items:
+            if key in obj:
+                raise ValueError("duplicate")
+            obj[key] = val
+        return obj
+
+    parsed = json.loads(
+        unwrapped,
+        object_pairs_hook=_no_dup_pairs,
+        parse_constant=lambda _: (_ for _ in ()).throw(ValueError("nonfinite")),
+    )
+    return unwrapped, parsed
+
+
+_mark_endpoint_schema_unsupported = mark_endpoint_schema_unsupported
+_is_endpoint_schema_unsupported = is_endpoint_schema_unsupported
 
 
 @dataclass(frozen=True)

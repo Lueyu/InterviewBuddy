@@ -46,7 +46,10 @@ const MOCK_CARD = {
 
 test("Legacy inline Flashcards widget is retired from PracticeCards and ChatWorkspace", async () => {
   const practiceSrc = await readFile(new URL("../src/interview/chat/PracticeCards.tsx", import.meta.url), "utf8");
-  const chatSrc = await readFile(new URL("../src/interview/chat/ChatWorkspace.tsx", import.meta.url), "utf8");
+  const chatSrc = [
+    await readFile(new URL("../src/interview/chat/ChatWorkspace.tsx", import.meta.url), "utf8"),
+    await readFile(new URL("../src/interview/chat/ChatPanelRenderer.tsx", import.meta.url), "utf8"),
+  ].join("\n");
   const studyCss = await readFile(new URL("../src/interview/study-pane/studyPane.css", import.meta.url), "utf8");
 
   assert.doesNotMatch(practiceSrc, /export function Flashcards\b/);
@@ -254,7 +257,7 @@ test("MasteryAntiPeekVeil wires return and confirm-peek callbacks cleanly", () =
 });
 
 test("Slice 2 release-audit regressions: sendTo precedes navigate/refresh, ACTIVE cards filter, pack-agnostic copy & EN pips", async () => {
-  const chatSrc = await readFile(new URL("../src/interview/chat/ChatWorkspace.tsx", import.meta.url), "utf8");
+  const chatSrc = await readFile(new URL("../src/interview/chat/useChatStudyActions.ts", import.meta.url), "utf8");
   const startFnIdx = chatSrc.indexOf("const handleStartMasteryGate = async");
   const peekFnIdx = chatSrc.indexOf("const handlePeekMasteryGate = async");
   assert.ok(startFnIdx > 0 && peekFnIdx > startFnIdx);

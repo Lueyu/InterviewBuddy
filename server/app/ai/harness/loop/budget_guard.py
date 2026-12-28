@@ -31,6 +31,48 @@ def remaining_wall_seconds(wall_deadline: float | None, *, now: float | None = N
     return TurnFuse(wall_deadline=float(wall_deadline)).remaining_wall_seconds(now=now)
 
 
+SYNTHESIS_RESERVE_MIN_WALL_SECONDS = 30.0
+MAX_SYNTHESIS_RESERVE_SECONDS = 15.0
+
+
+def should_enter_synthesis_reserve(
+    wall_deadline: float | None,
+    max_wall_seconds: float | None,
+    *,
+    now: float | None = None,
+) -> bool:
+    """Return True when a long turn enters its final synthesis reserve window (<= min(15s, 15% wall)).
+
+    Triggers graceful `tool_choice='none'` wrap-up BEFORE hard expiration so gathered tool evidence
+    is synthesized instead of discarded as an empty string on `wall_time_exhausted`. Short budgets
+    (<30s) and already-expired deadlines (`rem <= 0`) return False to preserve immediate fail-closed stops.
+    """
+    if wall_deadline is None or max_wall_seconds is None or max_wall_seconds < SYNTHESIS_RESERVE_MIN_WALL_SECONDS:
+        return False
+    rem = remaining_wall_seconds(wall_deadline, now=now)
+    if rem is None or rem <= 0.0:
+        return False
+    reserve = min(MAX_SYNTHESIS_RESERVE_SECONDS, float(max_wall_seconds) * 0.15)
+    return rem <= reserve
+
+
+def resolve_llm_error_stop_reason(
+    current_stop_reason: str,
+    result: Any,
+    wall_deadline: float | None,
+) -> str:
+    """Preserve `wall_time_exhausted` instead of masking deadline expiry as `llm_error`."""
+    if current_stop_reason == "wall_time_exhausted":
+        return "wall_time_exhausted"
+    err = getattr(result, "error", None)
+    err_kind = str(err.get("kind") or "") if isinstance(err, Mapping) else ""
+    if err_kind in {"timeout", "budget_or_deadline_exhausted"}:
+        rem = remaining_wall_seconds(wall_deadline)
+        if rem is not None and rem <= 0.0:
+            return "wall_time_exhausted"
+    return "llm_error"
+
+
 async def is_turn_cancelled(cancel_check: CancelCheck | None) -> bool:
     """Evaluate task cancellation and optional sync/async cancellation callback fail-safe."""
     return await TurnFuse(wall_deadline=float("inf"), cancel_check=cancel_check).is_cancelled()
@@ -417,6 +459,8 @@ __all__ = [
     "is_turn_cancelled",
     "make_db_turn_cancel_check",
     "remaining_wall_seconds",
+    "resolve_llm_error_stop_reason",
+    "should_enter_synthesis_reserve",
     "source_read_scope",
     "sync_ctx_after_step",
 ]

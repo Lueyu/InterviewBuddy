@@ -9,6 +9,9 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+from app.ai.harness.context.masking import (
+    derive_tool_output_budget,
+)
 from app.ai.harness.tools.registry import AgentToolContext
 from app.ai.llm.adapter.types import LLMCallResult
 from app.ai.llm.billing import BillingScope
@@ -155,6 +158,7 @@ def build_subagent_llm_caller(
             cfg, slot_label = await resolve_subagent_llm_config(ctx)
             resolved_state["loaded"] = True
             resolved_state["cfg"] = cfg
+            _caller.cfg = cfg  # type: ignore[attr-defined]
             telemetry.model_slot = slot_label
             if isinstance(cfg, Mapping) and cfg.get("model"):
                 telemetry.model = str(cfg["model"])
@@ -173,12 +177,71 @@ def build_subagent_llm_caller(
             prompt_cache_key=cache_key,
         )
 
+    _caller.cfg = None  # type: ignore[attr-defined]
     return _caller
+
+
+def resolve_subagent_context_window(
+    cfg: Mapping[str, Any] | None = None,
+    *,
+    model: str | None = None,
+    model_slot: str | None = None,
+) -> int:
+    """Resolve effective context window tokens for a read-only subagent, honoring explicit config & settings."""
+    if isinstance(cfg, Mapping):
+        for key in ("context_window", "context", "max_context_tokens"):
+            raw = cfg.get(key)
+            if isinstance(raw, int) and not isinstance(raw, bool) and raw >= 8_000:
+                return int(raw)
+    try:
+        from app.config import get_settings
+
+        settings = get_settings()
+        flash_ctx = int(getattr(settings, "study_flash_context", 0) or 0)
+        strong_ctx = int(getattr(settings, "study_strong_context", 0) or 0)
+        slot_low = str(model_slot or "").strip().lower()
+        prefer_strong = slot_low in {"primary", "primary_fallback", "strong"}
+        preferred = strong_ctx if prefer_strong else flash_ctx
+        fallback = flash_ctx if prefer_strong else strong_ctx
+        if preferred >= 8_000:
+            return preferred
+        if fallback >= 8_000:
+            return fallback
+    except Exception:
+        pass
+    m_low = str(model or (cfg.get("model") if isinstance(cfg, Mapping) else "") or "").strip().lower()
+    if any(tag in m_low for tag in ("max", "pro", "sonnet", "opus", "gpt-5", "gpt-4.1", "gemini-2.5", "deepseek", "qwen3", "qwen4")):
+        return 128_000
+    return 64_000
+
+
+def build_subagent_react_budget(
+    child_budget: Any,
+    *,
+    cfg: Mapping[str, Any] | None = None,
+    model: str | None = None,
+    model_slot: str | None = None,
+) -> Any:
+    """Build a context-window-scaled `BoundedReActBudget` for isolated subagent loops."""
+    from app.ai.harness.loop.react_helpers import BoundedReActBudget
+
+    ctx_win = resolve_subagent_context_window(cfg, model=model, model_slot=model_slot)
+    return BoundedReActBudget(
+        max_rounds=child_budget.max_rounds,
+        max_tool_calls=child_budget.max_tool_calls,
+        max_total_tokens=child_budget.max_tokens,
+        per_tool_timeout_seconds=None,
+        min_remaining_wall_seconds=0.5,
+        tool_output_budget=derive_tool_output_budget(ctx_win),
+        context_window_tokens=ctx_win,
+    )
 
 
 __all__ = [
     "SubagentCallTelemetry",
     "build_subagent_llm_caller",
     "build_subagent_prompt_cache_key",
+    "build_subagent_react_budget",
+    "resolve_subagent_context_window",
     "resolve_subagent_llm_config",
 ]

@@ -30,6 +30,9 @@ class _ExamLifecycleAdapter:
     def maybe_expire_exam(self, exam: Any) -> bool:
         return bool(exams._maybe_expire(exam))
 
+    async def expire_or_auto_submit_exam(self, session: Any, ws: Any, exam: Any) -> Any:
+        return await exams._expire_or_auto_submit(session, ws, exam)
+
 
 def register_default_exam_hooks() -> None:
     register_exam_lifecycle_adapter(_ExamLifecycleAdapter())
