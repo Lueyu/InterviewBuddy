@@ -141,7 +141,9 @@ _MAX_SCRIPTS_TO_CHECK = 16
 _REGEX_PREV_CHARS = frozenset("([{,;:!=?&|+-*%^~<>")
 _REGEX_PREV_WORDS = frozenset({"return", "case", "throw", "typeof", "in", "of", "delete", "void", "new", "else"})
 _LEFT_STRIP_RE = re.compile(
-    r"border-left(?:-width|-color|-style)?\s*:|border-inline-start(?:-width|-color|-style)?\s*:|box-shadow\s*:[^;\n]*\binset\s+[1-9]\d*px\s+0\b",
+    r"border-left(?:-width|-color|-style)?\s*:|border-inline-start(?:-width|-color|-style)?\s*:"
+    r"|box-shadow\s*:[^;\n]*\binset\s+[1-9]\d*(?:\.\d+)?(?:px|rem|em)\s+0(?:px|rem|em)?\b"
+    r"|box-shadow\s*:[^;\n]*\b[1-9]\d*(?:\.\d+)?(?:px|rem|em)\s+0(?:px|rem|em)?\s+[^;\n]*\binset\b",
     re.IGNORECASE,
 )
 _DECORATIVE_EMOJI_RE = re.compile(r"[\U0001F300-\U0001FAFF\u2600-\u27BF]")

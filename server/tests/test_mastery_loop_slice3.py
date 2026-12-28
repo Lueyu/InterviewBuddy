@@ -97,6 +97,13 @@ def test_v3_explorable_validator_blocks_left_strip_and_decorative_emoji() -> Non
     assert val_inset["ok"] is False
     assert any("HTML_FORBIDDEN_LEFT_STRIP" in e for e in val_inset["errors"])
 
+    trailing_inset_html = assemble_explorable_html_from_spec(
+        _base_valid_spec(extra_body="<div style='box-shadow: 0.25rem 0px 0px #274C77 inset;'>note</div>")
+    )
+    val_trailing = validate_explorable_lesson({"body_html": trailing_inset_html, "cards": _base_valid_spec()["cards"]})
+    assert val_trailing["ok"] is False
+    assert any("HTML_FORBIDDEN_LEFT_STRIP" in e for e in val_trailing["errors"])
+
     emoji_html = assemble_explorable_html_from_spec(
         _base_valid_spec(extra_body="<p>🔥 重点结论与排查清单</p>")
     )
@@ -235,3 +242,136 @@ async def test_create_exam_gap_patch_task_delegates_to_update_author_task(monkey
     assert captured["content_format"] == "html_explorable"
     assert captured["runner_type"] == "cloud_concept"
     assert captured["note_id"] == 7
+
+    # Demo workspace MUST be rejected with 403 before touching patch plan / gaps
+    demo_ws = SimpleNamespace(id=2, slug="demo", is_demo=True)
+    with pytest.raises(HTTPException) as demo_exc:
+        await create_exam_gap_patch_task(None, demo_ws, 99999)  # type: ignore[arg-type]
+    assert demo_exc.value.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_build_patch_plan_explicit_unscored_exam_returns_409(monkeypatch) -> None:
+    concept_note = SimpleNamespace(
+        id=7,
+        workspace_id=1,
+        kind="curriculum",
+        title="05A Prefix KV-Cache",
+        source_repo=None,
+        current_version_id=70,
+    )
+    concept_ver = SimpleNamespace(id=70, content_format="html_explorable")
+    unscored_exam = SimpleNamespace(id=99, status="COMPLETED", score=None, exam_phase="post", questions=[])
+
+    class _FakeDb:
+        def __init__(self):
+            self._calls = 0
+
+        async def scalar(self, _stmt):
+            self._calls += 1
+            return concept_note if self._calls == 1 else unscored_exam
+
+        async def get(self, _cls, _pk):
+            return concept_ver
+
+    async def _empty_summary(_db, _ws_id, _note_id):
+        return {"latest_completed_exam": None, "hake_gain": None, "zero_rubric_holes": 0, "latest_gaps": []}
+
+    monkeypatch.setattr("app.domains.study.curriculum.patch_service.build_note_mastery_loop_summary", _empty_summary)
+    with pytest.raises(HTTPException) as exc_info:
+        await build_exam_gap_patch_plan(_FakeDb(), 1, 7, exam_id=99)  # type: ignore[arg-type]
+    assert exc_info.value.status_code == 409
+
+
+@pytest.mark.asyncio
+async def test_cloud_concept_create_author_task_ignores_dirty_source_repo(monkeypatch) -> None:
+    from app.domains.study.curriculum.author_service import create_author_task
+
+    added: list[object] = []
+
+    class _FakeDb:
+        def add(self, obj):
+            added.append(obj)
+
+        async def commit(self):
+            return None
+
+        async def refresh(self, obj):
+            obj.id = 123
+
+    async def _fake_load(_db, _ws_id, **_kwargs):
+        return (
+            SimpleNamespace(
+                id=7,
+                external_key="05a_kv",
+                title="05A Prefix KV-Cache",
+                domain_id="d1",
+                topic_id="05a_kv",
+                order_no=1,
+                source_repo=None,
+            ),
+            {"content_format": "html_explorable", "body_markdown": "old", "cards": []},
+        )
+
+    async def _fake_pers(*_args, **_kwargs):
+        return {}
+
+    monkeypatch.setattr("app.domains.study.curriculum.author_service._load_existing_lesson_dict", _fake_load)
+    monkeypatch.setattr("app.domains.study.curriculum.author_service.build_learner_personalization_packet", _fake_pers)
+    monkeypatch.setattr(
+        "app.domains.study.curriculum.author_service.get_edge_ws_hub",
+        lambda: SimpleNamespace(get_workspace_live_telemetry=lambda _ws: {"online_wss": True}),
+    )
+    monkeypatch.setattr(
+        "app.domains.study.curriculum.author_service.schedule_cloud_concept_task",
+        lambda *_args, **_kwargs: None,
+    )
+    monkeypatch.setattr(
+        "app.domains.study.curriculum.author_service.serialize_author_task",
+        lambda task: {"task_id": task.id, "source_repo": task.source_repo},
+    )
+
+    ws = SimpleNamespace(id=1, slug="personal", is_demo=False)
+    res = await create_author_task(
+        _FakeDb(),  # type: ignore[arg-type]
+        ws,  # type: ignore[arg-type]
+        mode="update",
+        content_format="html_explorable",
+        topic="05A Prefix KV-Cache",
+        note_id=7,
+        source_repo="dirty-local-repo",
+        runner_type="cloud_concept",
+        auto_dispatch=False,
+    )
+    assert res["ok"] is True
+    assert added and getattr(added[0], "source_repo") is None
+
+
+@pytest.mark.asyncio
+async def test_html_explorable_update_mode_passes_existing_card_keys_to_llm() -> None:
+    import json
+    from codekit.curriculum_author_engine import AuthorLlmReply
+    from codekit.curriculum_html_author import author_html_explorable_lesson
+
+    captured_prompts: list[str] = []
+
+    async def _fake_llm(msgs: list[dict], _max_tok: int) -> AuthorLlmReply:
+        captured_prompts.append(str(msgs[-1].get("content") or ""))
+        return AuthorLlmReply(ok=True, content=json.dumps(_base_valid_spec(), ensure_ascii=False), tokens_used=120)
+
+    out = await author_html_explorable_lesson(
+        llm_caller=_fake_llm,
+        mode="update",
+        topic="05A Prefix KV-Cache",
+        external_key="05a_kv",
+        existing_lesson={
+            "title": "05A Prefix KV-Cache",
+            "body_markdown": "Old summary",
+            "cards": [{"external_card_key": "kv_prefix_invalidation"}, {"external_card_key": "kv_4block_pitch"}],
+        },
+        user_instructions="Patch exam gaps",
+    )
+    assert out["ok"] is True
+    assert captured_prompts
+    assert '"existing_card_keys"' in captured_prompts[0]
+    assert "kv_prefix_invalidation" in captured_prompts[0]

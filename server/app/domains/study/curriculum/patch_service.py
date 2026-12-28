@@ -116,7 +116,7 @@ async def build_exam_gap_patch_plan(
         )
         if exam is None:
             raise HTTPException(404, "未找到绑定到本讲义的对应正式考试记录。")
-        if exam.status != Exam.STATUS_COMPLETED:
+        if exam.status != Exam.STATUS_COMPLETED or exam.score is None:
             raise HTTPException(409, "该场考试尚未完成评分，请等待评分结束后再按失分打补丁。")
         gaps, zero_holes = extract_exam_gap_items(exam)
         target_exam_id = int(exam.id)
@@ -200,6 +200,8 @@ async def create_exam_gap_patch_task(
     is_owner: bool = False,
 ) -> dict[str, Any]:
     """Explicitly trigger an incremental `update` CurriculumAuthorTask to patch verified exam gaps."""
+    if getattr(ws, "is_demo", False) or getattr(ws, "slug", "") == "demo":
+        raise HTTPException(403, "演示工作区为只读模式，不允许生成或更新课程精讲。")
     plan = await build_exam_gap_patch_plan(
         db,
         ws.id,

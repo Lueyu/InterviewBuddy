@@ -183,7 +183,7 @@ export function ExamReport({ attempt, routeSession }: { attempt: Attempt; routeS
                 {copy("回到讲义对比 Hake", "Compare Hake in lesson")}
               </Link>
             ) : null}
-            {sourceNoteId && gapCount > 0 ? (
+            {sourceNoteId && !practice && gapCount > 0 ? (
               <Link
                 className="cp-btn cp-btn--secondary cp-btn--sm"
                 data-testid="report-patch-note-gaps-btn"

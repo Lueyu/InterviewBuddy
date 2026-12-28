@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { RefreshCw } from "lucide-react";
-import { normalizeError } from "../../api/client";
+import { ApiError, normalizeError } from "../../api/client";
 import {
   cleanCurriculumLessonTitle,
   curriculumApi,
@@ -112,6 +112,7 @@ export function StudySplitPane({
   const [authorInitialInstructions, setAuthorInitialInstructions] = useState("");
   const [authorPatchHint, setAuthorPatchHint] = useState<string | null>(null);
   const [loadingPatchPlan, setLoadingPatchPlan] = useState(false);
+  const patchPlanReqSeqRef = useRef(0);
   const consumedPatchRef = useRef<string | null>(null);
   const [refreshNonce, setRefreshNonce] = useState(0);
   const drawerRef = useRef<HTMLDivElement>(null);
@@ -162,6 +163,11 @@ export function StudySplitPane({
 
   useEffect(() => {
     setPendingLessonSwitch(null);
+    patchPlanReqSeqRef.current += 1;
+    setAuthorOpen(false);
+    setAuthorInitialInstructions("");
+    setAuthorPatchHint(null);
+    setLoadingPatchPlan(false);
     if (!effectiveNoteId) {
       setNote(null);
       onLoadedNoteMeta?.(null);
@@ -381,10 +387,16 @@ export function StudySplitPane({
   const openPatchModalFromExam = useCallback(
     async (targetExamId?: number | null) => {
       if (!note || demoReadonly || loadingPatchPlan) return;
+      const targetNoteId = note.id;
+      const reqSeq = ++patchPlanReqSeqRef.current;
+      const isStale = () =>
+        activeNoteIdRef.current !== targetNoteId || patchPlanReqSeqRef.current !== reqSeq;
+
       setLoadingPatchPlan(true);
       setError(null);
       try {
-        const plan = await curriculumApi.getNotePatchPlan(note.id, targetExamId);
+        const plan = await curriculumApi.getNotePatchPlan(targetNoteId, targetExamId);
+        if (isStale()) return;
         setAuthorInitialInstructions(plan.user_instructions);
         const phaseTxt =
           plan.exam_phase === "pre"
@@ -399,7 +411,8 @@ export function StudySplitPane({
           ),
         );
         setAuthorOpen(true);
-      } catch {
+      } catch (err) {
+        if (isStale()) return;
         const gaps = note.mastery_loop?.latest_gaps ?? [];
         const lines = gaps
           .slice(0, 5)
@@ -407,10 +420,13 @@ export function StudySplitPane({
             (g, i) =>
               `${i + 1}. Q${g.order_no} ${g.question_title.slice(0, 80)} — ${[...g.zero_criteria, ...g.missed_points].slice(0, 3).join(" / ") || g.advice}`,
           );
+        const isClientRejection = err instanceof ApiError && err.status >= 400 && err.status < 500;
+        if (targetExamId != null || isClientRejection || lines.length === 0) {
+          setError(normalizeError(err));
+          return;
+        }
         setAuthorInitialInstructions(
-          lines.length
-            ? `${copy("按最近闭卷考试暴露的失分项增量补洞（保留未漂移章节与原卡片 key）：", "Patch the lesson incrementally for these recent exam gaps (preserve unaffected sections & card keys):")}\n${lines.join("\n")}`
-            : "",
+          `${copy("按最近闭卷考试暴露的失分项增量补洞（保留未漂移章节与原卡片 key）：", "Patch the lesson incrementally for these recent exam gaps (preserve unaffected sections & card keys):")}\n${lines.join("\n")}`,
         );
         setAuthorPatchHint(
           copy(
@@ -420,20 +436,37 @@ export function StudySplitPane({
         );
         setAuthorOpen(true);
       } finally {
-        setLoadingPatchPlan(false);
+        if (patchPlanReqSeqRef.current === reqSeq) {
+          setLoadingPatchPlan(false);
+        }
       }
     },
     [copy, demoReadonly, loadingPatchPlan, note],
   );
 
   useEffect(() => {
-    if (!initialPatchExamId || !note || note.kind !== "curriculum" || demoReadonly) return;
+    if (
+      !initialPatchExamId ||
+      !note ||
+      note.id !== effectiveNoteId ||
+      note.kind !== "curriculum" ||
+      demoReadonly
+    ) {
+      return;
+    }
     const key = `${note.id}:${initialPatchExamId}`;
     if (consumedPatchRef.current === key) return;
     consumedPatchRef.current = key;
     onConsumedPatchExamParam?.();
     void openPatchModalFromExam(initialPatchExamId);
-  }, [demoReadonly, initialPatchExamId, note, onConsumedPatchExamParam, openPatchModalFromExam]);
+  }, [
+    demoReadonly,
+    effectiveNoteId,
+    initialPatchExamId,
+    note,
+    onConsumedPatchExamParam,
+    openPatchModalFromExam,
+  ]);
 
   const dueBadgeCount = useMemo(() => {
     if (tab === "srs" && lessonCards.length > 0) {

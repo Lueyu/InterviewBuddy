@@ -244,12 +244,12 @@ export function CurriculumAuthorModal({
         if (cancelled) return;
         setRunnersData(res);
         const repos = [...(res.managed_repos || []), ...(res.authorized_roots || [])];
-        if (!initLesson?.source_repo && repos.length > 0) {
+        if (initMode === "create" && !initLesson?.source_repo && repos.length > 0) {
           setSourceRepo(repos[0]);
         }
         const builtin = res.runners.find((r) => r.runner_id === "builtin");
         if (initMode === "update" && !initLesson?.source_repo) {
-          setSelectedRunnerId(builtin?.available ? "builtin" : "cloud_concept");
+          setSelectedRunnerId("cloud_concept");
         } else if (builtin?.available) {
           setSelectedRunnerId("builtin");
         } else if (initMode === "create") {
@@ -451,7 +451,8 @@ export function CurriculumAuthorModal({
         domain_id: mode === "update" ? targetLesson?.domain_id ?? undefined : undefined,
         topic_id: mode === "update" ? targetLesson?.topic_id ?? undefined : undefined,
         order_no: mode === "update" ? targetLesson?.order_no ?? undefined : undefined,
-        source_repo: sourceRepo.trim() || undefined,
+        source_repo:
+          selectedRunner.runner_type === "cloud_concept" ? undefined : sourceRepo.trim() || undefined,
         user_instructions: instructions.trim(),
         runner_type: selectedRunner.runner_type as CurriculumAuthorRunnerType,
         runner_id: selectedRunner.runner_id,
@@ -787,7 +788,7 @@ export function CurriculumAuthorModal({
                           const nextId = Number(e.target.value);
                           setSelectedNoteId(Number.isFinite(nextId) ? nextId : null);
                           const found = lessons.find((l) => l.id === nextId);
-                          if (found?.source_repo) setSourceRepo(found.source_repo);
+                          setSourceRepo(found?.source_repo || "");
                           if (found) {
                             setContentFormat(found.content_format === "html_explorable" ? "html_explorable" : "markdown");
                           }

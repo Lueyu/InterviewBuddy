@@ -8,7 +8,7 @@ from __future__ import annotations
 import inspect
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
+from fastapi import APIRouter, Body, Depends, Header, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -265,7 +265,7 @@ async def get_note_exam_patch_plan(
 @router.post("/notes/{note_id}/patch-from-exam", status_code=201)
 async def post_note_patch_from_exam(
     note_id: int,
-    body: PatchFromExamIn = PatchFromExamIn(),
+    body: PatchFromExamIn = Body(default_factory=PatchFromExamIn),
     ws_ctx: tuple[Workspace, bool] = Depends(_resolve_author_workspace),
     db: AsyncSession = Depends(get_session),
 ) -> dict[str, Any]:

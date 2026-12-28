@@ -11,6 +11,7 @@ Layers:
 from __future__ import annotations
 
 import hashlib
+import logging
 import re
 from typing import Any
 
@@ -26,6 +27,7 @@ from app.models.study_notes import StudyCard, StudyNote
 from app.models.tool_invocation import ToolInvocation
 
 _TOPIC_TOKEN_RE = re.compile(r"[A-Za-z0-9_]{2,}|[\u4e00-\u9fff]{2,}")
+logger = logging.getLogger(__name__)
 _RELEVANT_MTYPES = (
     "Identity",
     "CareerGoal",
@@ -190,7 +192,8 @@ async def build_learner_personalization_packet(
                     "zero_criteria": list(g.get("zero_criteria") or [])[:3],
                     "critical_errors": list(g.get("critical_errors") or [])[:3],
                 })
-        except Exception:
+        except Exception as exc:
+            logger.warning("Failed to load note_exam_gaps for note=%s: %s", note_id, type(exc).__name__)
             note_exam_gaps = []
 
     target_focus = twin_brief.get("target_focus") or []

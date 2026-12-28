@@ -302,8 +302,14 @@ async def author_html_explorable_lesson(
         library_chunks=library_chunks,
     )
     existing_summary = ""
+    existing_card_keys: list[str] = []
     if mode == "update" and isinstance(existing_lesson, dict):
         existing_summary = str(existing_lesson.get("body_markdown") or "")[:4500]
+        existing_card_keys = [
+            str(c.get("external_card_key")).strip()
+            for c in (existing_lesson.get("cards") or [])
+            if isinstance(c, dict) and str(c.get("external_card_key") or "").strip()
+        ][:20]
 
     context_payload = {
         "mode": mode,
@@ -315,6 +321,7 @@ async def author_html_explorable_lesson(
         "personalization": personalization_packet or {},
         "evidence": evidence,
         **({"existing_semantic_outline": existing_summary} if existing_summary else {}),
+        **({"existing_card_keys": existing_card_keys} if existing_card_keys else {}),
     }
 
     messages: list[dict[str, Any]] = [
