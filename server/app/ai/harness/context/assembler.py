@@ -193,7 +193,13 @@ def _apply_staging_and_exam_directives(
                 + (f" on repo `{repo_hint}`" if repo_hint else "")
                 + ". If source access is offline or unauthorized, explain honestly from the lesson excerpt without fabricating live code."
             )
-        turn_directives["study_pane_context"] = {"lesson": payload, "guidance": guidance}
+        pane_directive: dict[str, Any] = {"lesson": payload, "guidance": guidance}
+        mloop = turn.get("study_mastery_loop") if isinstance(turn.get("study_mastery_loop"), dict) else None
+        if mloop and mloop.get("note_id") == nid:
+            pane_directive["mastery_loop"] = {k: v for k, v in mloop.items() if k != "directive"}
+            if mloop.get("directive"):
+                pane_directive["guidance"] = f"{guidance} {mloop['directive']}"
+        turn_directives["study_pane_context"] = pane_directive
     else:
         curr_summary = turn.get("curriculum_summary") if isinstance(turn.get("curriculum_summary"), dict) else None
         if pack_allows_code and curr_summary and int(curr_summary.get("total_lessons") or 0) > 0:

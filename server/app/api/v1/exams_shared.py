@@ -169,6 +169,8 @@ def _exam_list_data(history: Sequence[Exam], counts: dict[str, int]) -> dict:
             "created_at": e.created_at.isoformat(),
             "started_at": e.started_at.isoformat() if e.started_at else None,
             "completed_at": e.completed_at.isoformat() if e.completed_at else None,
+            "source_note_id": e.source_note_id,
+            "exam_phase": e.exam_phase,
             **({"interview_agent": True, "origin_session_id": e.interview_config.get("origin_session_id")}
                if e.interview_config else {}),
         }

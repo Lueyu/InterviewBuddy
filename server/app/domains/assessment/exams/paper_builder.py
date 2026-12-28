@@ -13,6 +13,10 @@ from sqlalchemy import Text, cast, func, or_, select
 from app.ai.llm.adapter import prompt_messages
 from app.ai.llm.billing import BillingScope
 from app.ai.packs import industry_key_for_pack, pack_allows_capability, resolve_pack_id_for_workspace
+from app.domains.assessment.exams.note_mastery import (
+    build_note_phase_prompt_directive,
+    load_note_exam_generation_context,
+)
 from app.domains.assessment.exams.schemas import (
     CODE_IDE_ONLY_FORMATS,
     InterviewExamConfig,
@@ -262,17 +266,27 @@ async def generate_ai_live_paper(
         "total_questions": total,
         "question_mix": mix,
     }
+    note_ctx = await load_note_exam_generation_context(
+        session, workspace_id, config.source_note_id, exam_phase=config.exam_phase,
+    )
+    sys_prompt = build_live_exam_system_prompt(
+        mix,
+        industry_label=ind_meta["zh_name"],
+        target_role=role_name,
+        target_level=lvl_name,
+        focus_domains=focus_list,
+        focus_topic=requested_focus,
+    )
+    if note_ctx:
+        if note_ctx.get("lesson_excerpt"):
+            user_payload["lesson_anchor"] = {"note_id": note_ctx["note_id"], "title": note_ctx["note_title"], "excerpt": note_ctx["lesson_excerpt"]}
+        if note_ctx.get("exam_phase"):
+            user_payload["exam_phase"] = note_ctx["exam_phase"]
+        if note_ctx.get("avoid_titles"):
+            user_payload["avoid_duplicate_titles"] = note_ctx["avoid_titles"]
+        sys_prompt = f"{sys_prompt}\n\n{build_note_phase_prompt_directive(note_ctx)}"
     messages = prompt_messages(
-        with_output_language(
-            build_live_exam_system_prompt(
-                mix,
-                industry_label=ind_meta["zh_name"],
-                target_role=role_name,
-                target_level=lvl_name,
-                focus_domains=focus_list,
-                focus_topic=requested_focus,
-            )
-        ),
+        with_output_language(sys_prompt),
         json.dumps(user_payload, ensure_ascii=False),
     )
     result = await _pkg().llm_adapter.complete_structured(

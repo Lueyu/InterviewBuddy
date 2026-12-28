@@ -70,6 +70,8 @@ export type Attempt = Omit<ExamDetail, "questions"> & {
   interview_agent?: boolean;
   source?: ExamSource | null;
   origin_session_id?: number | null;
+  source_note_id?: number | null;
+  exam_phase?: "pre" | "post" | null;
   deadline_at?: string | null;
   server_now?: string;
 };
@@ -79,6 +81,8 @@ export type Report = Omit<ExamReportData, "questions" | "observations" | "summar
   started_at?: string | null;
   submitted_at?: string | null;
   origin_session_id?: number | null;
+  source_note_id?: number | null;
+  exam_phase?: "pre" | "post" | null;
   questions: (ExamReportData["questions"][number] & {
     correct_choice_index?: number | null;
     correct_choice_indices?: number[] | null;
@@ -129,6 +133,32 @@ export function examHref(id?: number, report = false, session?: number, topic?: 
     (id ? "/" + id + (report ? "/report" : "") : "") +
     (query.size ? "?" + query.toString() : "")
   );
+}
+
+export function noteExamHref(
+  noteId: number,
+  phase: "pre" | "post",
+  opts?: { topic?: string | null; skillKey?: string | null; sessionId?: number | null },
+) {
+  const query = new URLSearchParams();
+  query.set("note_id", String(noteId));
+  query.set("phase", phase);
+  if (opts?.topic?.trim()) query.set("topic", opts.topic.trim().slice(0, 120));
+  if (opts?.skillKey?.trim()) query.set("skill", opts.skillKey.trim().slice(0, 64));
+  if (opts?.sessionId && opts.sessionId > 0) query.set("session", String(opts.sessionId));
+  return `/exam?${query.toString()}`;
+}
+
+export function studyNoteHref(
+  noteId: number,
+  opts?: { originSessionId?: number | null; tab?: "read" | "notes" | "srs"; patchExamId?: number | null },
+) {
+  const sid = positiveId(opts?.originSessionId);
+  const query = new URLSearchParams();
+  query.set("study_note", String(noteId));
+  query.set("tab", opts?.tab ?? "read");
+  if (opts?.patchExamId && opts.patchExamId > 0) query.set("patch_exam", String(opts.patchExamId));
+  return `/chat${sid ? "/" + sid : ""}?${query.toString()}`;
 }
 
 export function errorMessage(error: unknown) {

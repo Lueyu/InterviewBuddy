@@ -733,6 +733,9 @@ export function TaskCenterProvider({ children }: { children: ReactNode }) {
         typeof ia.origin_session_id === "number"
           ? ia.origin_session_id
           : task.origin_session_id ?? null;
+      const sourceNoteId = typeof ia.source_note_id === "number" ? ia.source_note_id : null;
+      const examPhase = ia.exam_phase === "pre" || ia.exam_phase === "post" ? ia.exam_phase : null;
+      const skillKey = typeof ia.skill_key === "string" && ia.skill_key.trim() ? ia.skill_key.trim() : null;
 
       try {
         const attempt = await api.post<{ id: number; status: string }>("/exams", {
@@ -747,6 +750,9 @@ export function TaskCenterProvider({ children }: { children: ReactNode }) {
             duration_minutes: durationMinutes,
             difficulty,
             origin_session_id: originSessionId,
+            source_note_id: sourceNoteId,
+            exam_phase: sourceNoteId ? examPhase : null,
+            skill_key: skillKey,
             topic,
           },
         });

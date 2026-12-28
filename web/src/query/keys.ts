@@ -102,6 +102,8 @@ export interface ExamAttemptSummary {
   score?: number | null;
   question_count?: number;
   origin_session_id?: number | null;
+  source_note_id?: number | null;
+  exam_phase?: "pre" | "post" | null;
   interview_agent?: boolean;
 }
 

@@ -131,6 +131,7 @@ async def _stream_single_batch(
     remaining_deadline_sec: float,
     on_question_seen: Callable[[], Any],
     grounding: dict[str, Any] | None = None,
+    note_exam_ctx: dict[str, Any] | None = None,
 ) -> tuple[list[dict[str, Any]], Any, dict[str, Any] | None, dict[str, Any]]:
     """Run one streaming LLM call for a bounded batch of questions (with schema/non-stream fallbacks)."""
     batch_total = sum(batch_mix.values())
@@ -159,7 +160,16 @@ async def _stream_single_batch(
     if g.get("target_level"):
         user_payload["seniority"] = g["target_level"]
     if avoid_titles:
-        user_payload["avoid_duplicate_titles"] = avoid_titles[-20:]
+        user_payload["avoid_duplicate_titles"] = avoid_titles[-24:]
+    if note_exam_ctx:
+        if note_exam_ctx.get("lesson_excerpt"):
+            user_payload["lesson_anchor"] = {
+                "note_id": note_exam_ctx["note_id"],
+                "title": note_exam_ctx["note_title"],
+                "excerpt": note_exam_ctx["lesson_excerpt"],
+            }
+        if note_exam_ctx.get("exam_phase"):
+            user_payload["exam_phase"] = note_exam_ctx["exam_phase"]
     if repair_feedback:
         user_payload["previous_validation_issues_to_fix"] = repair_feedback[-8:]
 
@@ -172,6 +182,12 @@ async def _stream_single_batch(
         focus_domains=effective_focus_domains,
         focus_topic=requested_focus,
     )
+    if note_exam_ctx:
+        from app.domains.assessment.exams.note_mastery import build_note_phase_prompt_directive
+
+        note_dir = build_note_phase_prompt_directive(note_exam_ctx)
+        if note_dir:
+            sys_prompt = f"{sys_prompt}\n\n{note_dir}"
     if repair_feedback:
         sys_prompt += (
             "\nIMPORTANT REPAIR INSTRUCTIONS: You are generating ONLY the missing/replacement items "

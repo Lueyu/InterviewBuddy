@@ -391,6 +391,17 @@ async def _load_turn(session, message_id, attempt, coach, trace):
         "voice.effective_daily_mock_limit": voice_policy["effective_limit"],
         **({"voice.daily_mock_limit": voice_policy["effective_limit"]} if voice_policy["effective_limit"] is not None else {}),
     }
+    study_context_raw = coach.get("study_context") if isinstance(coach.get("study_context"), dict) else None
+    study_mastery_loop = None
+    if study_context_raw and study_context_raw.get("note_id"):
+        try:
+            from app.domains.study.mastery_tutor_context import load_study_pane_mastery_context
+
+            study_mastery_loop = await load_study_pane_mastery_context(
+                session, row.workspace_id, int(study_context_raw["note_id"]),
+            )
+        except Exception:
+            study_mastery_loop = None
     return {"message_id": message_id, "attempt": attempt, "reply": reply, "row": row,
             "session_id": row.id, "curriculum_summary": curriculum_summary,
             "history": history, "question": question, "action": action, "prior": prior,
@@ -402,7 +413,8 @@ async def _load_turn(session, message_id, attempt, coach, trace):
             "nl_bound_project_id": nl_bound_project_id, "nl_bound_project_name": nl_bound_project_name,
             "nl_ambiguous_projects": nl_ambiguous_projects, "skip_repo_urls": skip_repo_urls,
             "active_skills": active_skill_ids, "grill_state": grill_state, "exam_review": exam_review,
-            "study_context": coach.get("study_context") if isinstance(coach.get("study_context"), dict) else None,
+            "study_context": study_context_raw,
+            "study_mastery_loop": study_mastery_loop,
             "voice_context": voice_context, "is_voice_companion": is_voice_companion,
             "sources": sources, "coach": coach, "report_evidence": report_evidence,
             "hybrid_decision": hybrid_decision, "effective_agent_role": effective_role,

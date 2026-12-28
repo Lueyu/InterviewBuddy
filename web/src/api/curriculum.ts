@@ -62,6 +62,48 @@ export interface CurriculumListResponse {
   total_due_cards: number;
 }
 
+export interface NoteMasteryExamSummary {
+  exam_id: number;
+  title: string;
+  phase: "pre" | "post" | null;
+  status: string;
+  score: number | null;
+  question_count: number;
+  completed_at: string | null;
+  started_at: string | null;
+  zero_rubric_holes?: number;
+}
+
+export interface NoteMasteryGapItem {
+  exam_id: number;
+  phase: "pre" | "post" | null;
+  order_no: number;
+  question_title: string;
+  verdict: string;
+  points: number;
+  max_points: number;
+  missed_points: string[];
+  zero_criteria: string[];
+  critical_errors: string[];
+  advice: string;
+}
+
+export interface NoteMasteryLoopSummary {
+  note_id: number;
+  attempt_count: number;
+  completed_count: number;
+  active_exam: NoteMasteryExamSummary | null;
+  pre_exam: NoteMasteryExamSummary | null;
+  post_exam: NoteMasteryExamSummary | null;
+  latest_completed_exam: NoteMasteryExamSummary | null;
+  hake_gain: number | null;
+  hake_status: "pending" | "baseline_full" | "negative" | "in_progress" | "mastered" | string;
+  passed: boolean;
+  zero_rubric_holes: number;
+  latest_gaps: NoteMasteryGapItem[];
+  recommended_action: "start_pre" | "resume_exam" | "tutor_gaps" | "start_post" | "patch_and_retest" | "mastered" | string;
+}
+
 export interface CurriculumNoteDetail {
   id: number;
   version_id: number;
@@ -83,6 +125,7 @@ export interface CurriculumNoteDetail {
   sections: StudySectionMeta[];
   due_cards_count: number;
   total_cards_count: number;
+  mastery_loop?: NoteMasteryLoopSummary | null;
   updated_at: string;
 }
 

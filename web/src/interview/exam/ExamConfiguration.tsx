@@ -8,6 +8,7 @@ import {
   workspaceStorageKey,
   type BackgroundTaskItem,
 } from "../../api/client";
+import { cleanCurriculumLessonTitle, curriculumApi } from "../../api/curriculum";
 import { invalidateExamState, useAppQuery, useOptionalQueryClient } from "../../query/client";
 import { interviewSetsQuery } from "../../query/keys";
 import { ErrorNotice, type ErrorLike } from "../kit/ErrorNotice";
@@ -29,6 +30,7 @@ import {
   errorMessage,
   examHref,
   positiveId,
+  studyNoteHref,
   useCopy,
   type Attempt,
   type CanonicalQuestionFormat,
@@ -151,6 +153,7 @@ function minutesToStep(minutes: number): number {
 }
 
 const DURATION_PRESETS = [15, 30, 45, 60] as const;
+const NOTE_DURATION_PRESETS = [20, 25, 30, 45] as const;
 
 // The shipped reviewed catalog can be entirely open-ended.
 const BANK_MIX: Record<CanonicalQuestionFormat, number> = {
@@ -167,6 +170,8 @@ export function ExamConfiguration({
   sessionId,
   topic = "",
   skillKey,
+  sourceNoteId,
+  examPhase,
   embedded = false,
   onDismiss,
   onLiveExamStarted,
@@ -175,6 +180,8 @@ export function ExamConfiguration({
   sessionId?: number;
   topic?: string;
   skillKey?: string;
+  sourceNoteId?: number;
+  examPhase?: "pre" | "post";
   embedded?: boolean;
   onDismiss?: () => void;
   onLiveExamStarted?: (task: BackgroundTaskItem) => void;
@@ -200,10 +207,20 @@ export function ExamConfiguration({
   const [launchedFallbackTask, setLaunchedFallbackTask] = useState<BackgroundTaskItem | null>(null);
   const [mode, setMode] = useState<ExamMode>("test");
   const [source, setSource] = useState<ExamSource>("ai_live");
+  const effectivePhase: "pre" | "post" | null = sourceNoteId ? (examPhase ?? "pre") : null;
+  const [linkedNoteTitle, setLinkedNoteTitle] = useState<string>(() => topic.trim());
   // Industry defaults may arrive after the first click. They only describe
   // an untouched paper, never an edit to the user's chosen counts.
   const [customMix, setMix] = useState<Record<CanonicalQuestionFormat, number>>();
-  const mix = customMix ?? (source === "bank" ? BANK_MIX : {
+  const mix = customMix ?? (source === "bank" ? BANK_MIX : sourceNoteId ? {
+    single_choice: 1,
+    multi_choice: 1,
+    fill_blank: caps.canCodeIde ? 0 : 1,
+    spot_bug: caps.canCodeIde ? 1 : 0,
+    open: 2,
+    case_proposal: 0,
+    code: 0,
+  } : {
     single_choice: 2,
     multi_choice: 1,
     fill_blank: 1,
@@ -213,13 +230,37 @@ export function ExamConfiguration({
     code: caps.canCodeIde && defaultPracticalFmt === "code" ? 1 : 0,
   });
   const [difficulty, setDifficulty] = useState(0);
-  const [durationStep, setDurationStep] = useState(() => minutesToStep(30));
+  const [durationStep, setDurationStep] = useState(() => minutesToStep(sourceNoteId ? 25 : 30));
   const initialTopic = (topic || skillKey || "").slice(0, 120);
   const [query, setQuery] = useState(initialTopic);
   const [boundSkillKey, setBoundSkillKey] = useState<string | null>(() => {
     const clean = (skillKey || "").trim();
     return clean ? clean : null;
   });
+
+  useEffect(() => {
+    if (!sourceNoteId) return;
+    let alive = true;
+    void curriculumApi
+      .getNoteDetail(sourceNoteId)
+      .then((detail) => {
+        if (!alive) return;
+        const cleanTitle = (cleanCurriculumLessonTitle(detail.title) || detail.title || "").slice(0, 120);
+        if (cleanTitle) {
+          setLinkedNoteTitle(cleanTitle);
+          setQuery((prev) => (prev.trim() ? prev : cleanTitle));
+        }
+        if (detail.domain_id && detail.domain_id.trim()) {
+          setBoundSkillKey((prev) => prev || detail.domain_id!.trim());
+        }
+      })
+      .catch(() => {
+        /* Fallback to URL params if lesson metadata fails to fetch */
+      });
+    return () => {
+      alive = false;
+    };
+  }, [sourceNoteId]);
   const queryClient = useOptionalQueryClient();
   const [setId, setSetId] = useState("");
   const setsQuery = useAppQuery({
@@ -246,11 +287,20 @@ export function ExamConfiguration({
   const lastRequest = useRef<ExamRequest>();
   const storageKey = workspaceStorageKey("ia-exam-create:" + (positiveId(sessionId) ?? "new"));
 
+  const durationPresets = sourceNoteId ? NOTE_DURATION_PRESETS : DURATION_PRESETS;
   const minutes = stepToMinutes(durationStep);
   const selectedFormats = CANONICAL_FORMATS.filter(
     (fmt) => (caps.canCodeIde || (fmt !== "code" && fmt !== "spot_bug")) && mix[fmt] > 0,
   );
   const totalCount = selectedFormats.reduce((sum, fmt) => sum + mix[fmt], 0);
+  const heavyOpenCount = mix.open + mix.code + mix.case_proposal;
+  const heavyOpenFloorActive = heavyOpenCount >= 4;
+
+  useEffect(() => {
+    if (heavyOpenFloorActive && minutes < 30) {
+      setDurationStep(minutesToStep(30));
+    }
+  }, [heavyOpenFloorActive, minutes]);
 
   const selectedSet =
     sets.kind === "ready" ? sets.items.find((item) => item.id === setId) : undefined;
@@ -332,6 +382,8 @@ export function ExamConfiguration({
         duration_minutes: minutes,
         difficulty: difficulty || null,
         origin_session_id: positiveId(sessionId) ?? null,
+        source_note_id: sourceNoteId ?? null,
+        exam_phase: effectivePhase,
         topic: query.trim(),
         skill_key: boundSkillKey,
         interview_set_id: selectedSet && source === "interview_set" ? selectedSet.id : null,
@@ -483,6 +535,81 @@ export function ExamConfiguration({
     </div>
   );
 
+  const noteBanner = sourceNoteId ? (
+    <div className="cp-exam-note-banner" data-testid="exam-note-binding-banner">
+      <div className="cp-exam-note-banner-main">
+        <span className="cp-exam-note-phase">
+          {effectivePhase === "post"
+            ? copy("陌生域迁移后测", "Unseen-domain post-test")
+            : copy("学前基线测", "Pre-test baseline")}
+        </span>
+        <strong className="cp-exam-note-title">
+          {linkedNoteTitle || query.trim() || copy(`讲义 #${sourceNoteId}`, `Lesson #${sourceNoteId}`)}
+        </strong>
+        <span className="cp-exam-note-meta">
+          {effectivePhase === "post"
+            ? copy("自动防撞题 · 切陌生业务场景验迁移", "Anti-collision · fresh transfer domain")
+            : copy("已自动绑定讲义与能力域 · 均衡 5 题", "Bound to lesson & domain · balanced 5Q")}
+        </span>
+      </div>
+      <Link
+        className="cp-exam-note-back"
+        to={studyNoteHref(sourceNoteId, { originSessionId: sessionId, tab: "read" })}
+      >
+        {copy("返回讲义", "Back to lesson")}
+      </Link>
+    </div>
+  ) : null;
+
+  const startMobileNoteExam = async () => {
+    if (activeRequest.current || starting || !sourceNoteId) return;
+    activeRequest.current = true;
+    setStarting(true);
+    setError("");
+    setLlmErrorCode(null);
+    const activeMix: Partial<Record<CanonicalQuestionFormat, number>> = {};
+    for (const fmt of selectedFormats) activeMix[fmt] = mix[fmt];
+    const safeMinutes = Math.max(minutes, heavyOpenFloorActive ? 30 : 20);
+    const payload = {
+      kind: "bank_exam",
+      question_count: totalCount,
+      duration_minutes: safeMinutes,
+      interview_agent: {
+        mode: "test" as ExamMode,
+        source: "ai_live" as ExamSource,
+        practical_format: defaultPracticalFmt,
+        question_types: [...selectedFormats],
+        question_mix: activeMix,
+        duration_minutes: safeMinutes,
+        difficulty: null,
+        origin_session_id: positiveId(sessionId) ?? null,
+        source_note_id: sourceNoteId,
+        exam_phase: effectivePhase,
+        topic: query.trim() || linkedNoteTitle,
+        skill_key: boundSkillKey,
+        interview_set_id: null,
+      },
+    };
+    try {
+      const key = creationKey(payload);
+      const createdTask = await launchLiveExamTask({
+        question_count: totalCount,
+        duration_minutes: safeMinutes,
+        idempotency_key: key,
+        interview_agent: payload.interview_agent,
+      });
+      clearCreationKey();
+      setLaunchedTaskId(createdTask.id);
+      setLaunchedFallbackTask(createdTask);
+      if (onLiveExamStarted) onLiveExamStarted(createdTask);
+    } catch (failure) {
+      setError(normalizeError(failure, errorMessage(failure)));
+    } finally {
+      activeRequest.current = false;
+      setStarting(false);
+    }
+  };
+
   if (isMobile) {
     const triggerVoiceMock = () => {
       if (onOpenVoiceMock) {
@@ -614,7 +741,42 @@ export function ExamConfiguration({
 
         {mobileExamMode === "cards" ? (
           <>
-            {(topic.trim() || (skillKey || "").trim()) && focusField}
+            {!onLiveExamStarted && activeLaunchedTask && (
+              <div className="cp-exam-live-task-wrap">
+                <InlineExamTaskCard
+                  task={activeLaunchedTask}
+                  onRetried={(spawned) => {
+                    setLaunchedTaskId(spawned.id);
+                    setLaunchedFallbackTask(spawned);
+                  }}
+                />
+              </div>
+            )}
+            {sourceNoteId ? (
+              <article className="cp-m-note-exam-card" data-testid="mobile-note-exam-card">
+                {noteBanner}
+                <p className="cp-m-note-exam-spec cp-tabular">
+                  {copy(
+                    `均衡 ${totalCount} 题 · 限时 ${Math.max(minutes, 20)} 分钟 · 正式闭卷 AI 实时出卷`,
+                    `Balanced ${totalCount}Q · ${Math.max(minutes, 20)} min · Closed-book AI Live`,
+                  )}
+                </p>
+                <button
+                  type="button"
+                  className="ib-v33-mob-cta is-primary"
+                  data-testid="mobile-start-note-exam-btn"
+                  disabled={starting}
+                  onClick={() => void startMobileNoteExam()}
+                >
+                  {starting
+                    ? copy("正在出卷…", "Generating paper…")
+                    : effectivePhase === "post"
+                      ? copy("开始陌生域迁移后测 →", "Start transfer post-test →")
+                      : copy("开始本讲学前测 →", "Start lesson pre-test →")}
+                </button>
+              </article>
+            ) : null}
+            {(topic.trim() || (skillKey || "").trim()) && !sourceNoteId && focusField}
             <SwipeCardDeck
               count={quickDecks.length}
               heading={copy("左右滑动选题", "Swipe to pick a deck")}
@@ -734,6 +896,7 @@ export function ExamConfiguration({
         className={`ia-exam ia-exam-config ia-exam-card ib-v32-exam-studio${embedded ? " is-embedded" : ""}`}
         onSubmit={submit}
       >
+      {noteBanner}
       <div className="cp-exam-pod-body ib-v32-exam-studio-body">
         <fieldset
           className="cp-exam-mix-col ib-v32-swiss-mix-col"
@@ -909,10 +1072,13 @@ export function ExamConfiguration({
                 incrementLabel={copy("增加 5 分钟", "Increase 5 minutes")}
                 disabled={starting}
                 testId="mobile-exam-duration-stepper"
-                presets={DURATION_PRESETS.map((presetMin) => ({
+                presets={durationPresets.map((presetMin) => ({
                   label: copy(`${presetMin} 分`, `${presetMin}m`),
                   active: minutes === presetMin,
-                  onSelect: () => setDurationStep(minutesToStep(presetMin)),
+                  onSelect: () => {
+                    if (heavyOpenFloorActive && presetMin < 30) return;
+                    setDurationStep(minutesToStep(presetMin));
+                  },
                 }))}
               />
             ) : (
@@ -926,36 +1092,40 @@ export function ExamConfiguration({
                   aria-labelledby="cp-exam-duration-label"
                   data-testid="exam-duration-pills"
                 >
-                  {DURATION_PRESETS.map((preset, idx) => {
+                  {durationPresets.map((preset, idx) => {
                     const checked = minutes === preset;
                     const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
                       if (starting) return;
                       let nextIdx = -1;
                       if (event.key === "ArrowRight" || event.key === "ArrowDown") {
-                        nextIdx = (idx + 1) % DURATION_PRESETS.length;
+                        nextIdx = (idx + 1) % durationPresets.length;
                       } else if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
-                        nextIdx = (idx - 1 + DURATION_PRESETS.length) % DURATION_PRESETS.length;
+                        nextIdx = (idx - 1 + durationPresets.length) % durationPresets.length;
                       } else if (event.key === "Home") {
                         nextIdx = 0;
                       } else if (event.key === "End") {
-                        nextIdx = DURATION_PRESETS.length - 1;
+                        nextIdx = durationPresets.length - 1;
                       }
                       if (nextIdx >= 0) {
                         event.preventDefault();
+                        const nextMin = durationPresets[nextIdx];
+                        if (heavyOpenFloorActive && nextMin < 30) return;
                         triggerTactile("segment");
-                        setDurationStep(minutesToStep(DURATION_PRESETS[nextIdx]));
+                        setDurationStep(minutesToStep(nextMin));
                       }
                     };
+                    const disabledByFloor = heavyOpenFloorActive && preset < 30;
                     return (
                       <button
                         key={preset}
                         type="button"
                         role="radio"
                         aria-checked={checked}
-                        disabled={starting}
+                        disabled={starting || disabledByFloor}
                         className={`cp-exam-pill cp-tabular${checked ? " is-active" : ""}`}
                         onKeyDown={onKeyDown}
                         onClick={() => {
+                          if (disabledByFloor) return;
                           triggerTactile("segment");
                           setDurationStep(minutesToStep(preset));
                         }}
@@ -965,6 +1135,14 @@ export function ExamConfiguration({
                     );
                   })}
                 </div>
+                {heavyOpenFloorActive ? (
+                  <small className="cp-exam-timing-guard" data-testid="exam-timing-guard-note">
+                    {copy(
+                      "开放类题目 ≥ 4 道时最低限时 30 分钟，避免超时交白卷。",
+                      "4+ open/code/case essays require at least 30 minutes to prevent timeout distortion.",
+                    )}
+                  </small>
+                ) : null}
               </div>
             )}
           </div>

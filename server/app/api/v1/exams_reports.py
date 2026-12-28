@@ -388,6 +388,8 @@ async def _exam_report(session: AsyncSession, ws: Workspace, exam_id: int) -> di
                 and stored.status == "COMPLETED" and stored.report):
             result = deepcopy(stored.report)
             restore_report_scores(result)
+            result.setdefault("source_note_id", exam.source_note_id)
+            result.setdefault("exam_phase", exam.exam_phase)
             if deep:
                 result.update(diagnosis_deep=deep, has_deep=True)
             return result
@@ -410,6 +412,8 @@ async def _exam_report(session: AsyncSession, ws: Workspace, exam_id: int) -> di
         "scoring_task": scoring_task,
         "score": None if degraded else exam.score,
         "origin_session_id": (exam.interview_config or {}).get("origin_session_id"),
+        "source_note_id": exam.source_note_id,
+        "exam_phase": exam.exam_phase,
         "started_at": exam.started_at.isoformat() if exam.started_at else None,
         "submitted_at": exam.submitted_at.isoformat() if exam.submitted_at else None,
         "total_points": exam.total_points,

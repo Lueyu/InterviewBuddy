@@ -245,6 +245,8 @@ async def _exam_detail(session: AsyncSession, ws: Workspace, exam_id: int) -> di
         "deadline_at": deadline.isoformat() if deadline else None,
         "server_now": _dt.datetime.now(_dt.timezone.utc).isoformat(),
         "origin_session_id": (exam.interview_config or {}).get("origin_session_id"),
+        "source_note_id": exam.source_note_id,
+        "exam_phase": exam.exam_phase,
         "interview_agent": bool(exam.interview_config),
         "source": delivered_src_fn(exam),
         "questions": [
