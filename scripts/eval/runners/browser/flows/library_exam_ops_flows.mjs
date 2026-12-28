@@ -1,6 +1,7 @@
 /**
  * Strict E2E click-through flows for Library (all 6 sections + podcasts),
- * Exam full lifecycle, Competency, Settings (all 4 tabs), and Dev Telemetry (all 6 tabs + /ops).
+ * Exam full lifecycle, Twin Profile, Settings (all 5 tabs), Dev Telemetry (all 5 tabs),
+ * Plugins & Edge Center (`/plugins`), and Bedside Voice (`/voice`).
  */
 import {
   clickAndWaitApi,
@@ -384,8 +385,8 @@ export async function runLibraryHistoryToReport(page, ctx) {
     record(checks, 'history_sort_filter_present', true);
   }
 
-  // Click into a completed exam report link -> verify /chat/exam/:id/report
-  const reportLink = page.locator('a[href*="/chat/exam/"][href*="/report"]').first();
+  // Click into a completed exam report link -> verify /exam/:id/report
+  const reportLink = page.locator('a[href*="/exam/"][href*="/report"]').first();
   if (await waitVisible(reportLink, 4000)) {
     if (
       await mustClick(page, checks, reportLink, 'history_navigate_to_exam_report', {
@@ -497,7 +498,7 @@ export async function runExamReportAskAi(page, ctx) {
   if (ctx.isMobile) return checks;
 
   // Enter first completed exam report from /library/history
-  const reportLink = page.locator('a[href*="/chat/exam/"][href*="/report"]').first();
+  const reportLink = page.locator('a[href*="/exam/"][href*="/report"]').first();
   if (!(await mustClick(page, checks, reportLink, 'ask_ai_open_completed_report', { expectUrlIncludes: '/report' }))) {
     return checks;
   }

@@ -1352,7 +1352,7 @@
       "domain": "ui_mobile_podcast",
       "module_target": "ui_mobile",
       "kind": "l3_flow",
-      "title": "L3 E2E: /library/history search/status/sort filters & click-through into /chat/exam/:id/report",
+      "title": "L3 E2E: /library/history search/status/sort filters & click-through into /exam/:id/report",
       "is_p0_chain": false,
       "tiers": [
         "full"

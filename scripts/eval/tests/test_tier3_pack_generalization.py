@@ -10,6 +10,7 @@ Verifies that InterviewBuddy's core Agent Harness generalizes cleanly across:
 from __future__ import annotations
 
 import json
+import os
 import sys
 from pathlib import Path
 from typing import Any
@@ -17,10 +18,11 @@ from typing import Any
 import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-SERVER_ROOT = REPO_ROOT / "server"
-for p in (str(REPO_ROOT), str(SERVER_ROOT)):
-    if p not in sys.path:
-        sys.path.insert(0, p)
+for _p in (REPO_ROOT, REPO_ROOT / "server", REPO_ROOT / "packages" / "codekit"):
+    if _p.is_dir() and str(_p) not in sys.path:
+        sys.path.insert(0, str(_p))
+
+os.environ.setdefault("DATABASE_URL", "postgresql+asyncpg://eval:eval@127.0.0.1:5432/eval_unused")
 
 from app.ai.harness.contracts import (
     OpSpec,
@@ -30,8 +32,9 @@ from app.ai.harness.contracts import (
 )
 from app.ai.harness.policy import PolicyEngine
 from app.ai.harness.registry import bootstrap as reg_bootstrap
-from app.ai.harness.registry import get_harness_registry
+from app.ai.harness.registry.bootstrap import HarnessRegistry
 from app.ai.harness.tools import AgentToolContext
+from app.ai.harness.tools.generic import skill_tool as skill_tool_mod
 from app.ai.harness.tools.generic.skill_tool import LoadSkillArgs, load_skill_tool
 from app.ai.harness.tools.registry import StrictToolArgs
 from app.ai.harness.tools.toolset import (
@@ -248,85 +251,86 @@ async def test_unseen_third_industry_pack_generalizes_without_code_leakage_or_en
 
     _write_unseen_clinical_pack(staged_root)
 
-    reg = get_harness_registry()
-    reg.clear()
+    # Use a completely isolated HarnessRegistry via monkeypatch so we NEVER mutate or clear
+    # the process-wide default singleton or leave _PLUGINS_BOOTSTRAPPED inconsistent on teardown.
+    reg = HarnessRegistry()
+    monkeypatch.setattr(reg_bootstrap, "_DEFAULT_HARNESS_REGISTRY", reg)
     monkeypatch.setattr(reg_bootstrap, "_PLUGINS_BOOTSTRAPPED", True)
-    try:
-        reg.register_plugin(STUDY_PLUGIN)
-        loaded = reg.packs.load_from_dir(staged_root)
-        assert {p.manifest.id for p in loaded} == {"ai-engineering", "management-consulting", "clinical-medicine"}
+    monkeypatch.setattr(skill_tool_mod, "_WS_SKILL_RESOLVER", None)
+    monkeypatch.setattr(skill_tool_mod, "_WS_SKILL_LISTER", None)
 
-        ai_pack = reg.packs.get("ai-engineering")
-        mc_pack = reg.packs.get("management-consulting")
-        med_pack = reg.packs.get("clinical-medicine")
-        assert ai_pack is not None and mc_pack is not None and med_pack is not None
+    reg.register_plugin(STUDY_PLUGIN)
+    loaded = reg.packs.load_from_dir(staged_root)
+    assert {p.manifest.id for p in loaded} == {"ai-engineering", "management-consulting", "clinical-medicine"}
 
-        # Even if a user has a paired local computer, docker, and bound project, non-coding packs MUST NOT expose code tools
-        rt = RuntimeCapabilities(
-            web_search_enabled=True,
-            paired_devices=("edge-laptop-01",),
-            device_capabilities=frozenset({"docker"}),
-            bound_project_id=42,
-            has_ephemeral_code_upload=True,
-        )
-        composer = ToolsetComposer()
-        ai_names = [t["function"]["name"] for t in composer.compose(rt, registry=reg, pack=ai_pack)]
-        mc_names = [t["function"]["name"] for t in composer.compose(rt, registry=reg, pack=mc_pack)]
-        med_names = [t["function"]["name"] for t in composer.compose(rt, registry=reg, pack=med_pack)]
+    ai_pack = reg.packs.get("ai-engineering")
+    mc_pack = reg.packs.get("management-consulting")
+    med_pack = reg.packs.get("clinical-medicine")
+    assert ai_pack is not None and mc_pack is not None and med_pack is not None
 
-        assert all(ct in ai_names for ct in CODE_TOOL_ORDER)
-        for non_code_names in (mc_names, med_names):
-            assert not any(n.startswith("code_") for n in non_code_names)
-            assert "run_readonly_command" not in non_code_names
-            assert "sandbox_run" not in non_code_names
-            assert set(CORE_TOOL_ORDER).issubset(set(non_code_names))
+    # Even if a user has a paired local computer, docker, and bound project, non-coding packs MUST NOT expose code tools
+    rt = RuntimeCapabilities(
+        web_search_enabled=True,
+        paired_devices=("edge-laptop-01",),
+        device_capabilities=frozenset({"docker"}),
+        bound_project_id=42,
+        has_ephemeral_code_upload=True,
+    )
+    composer = ToolsetComposer()
+    ai_names = [t["function"]["name"] for t in composer.compose(rt, registry=reg, pack=ai_pack)]
+    mc_names = [t["function"]["name"] for t in composer.compose(rt, registry=reg, pack=mc_pack)]
+    med_names = [t["function"]["name"] for t in composer.compose(rt, registry=reg, pack=med_pack)]
 
-        # Session toolset pinning preserves byte-identical KV-cache fingerprint and locks pack_id
-        sess_ctx: dict[str, Any] = {}
-        pinned_1, fp_1 = composer.pin_session_toolset(sess_ctx, rt, registry=reg, pack=med_pack)
-        pinned_2, fp_2 = composer.pin_session_toolset(sess_ctx, rt, registry=reg, pack=ai_pack)
-        assert sess_ctx["toolset_pinned_flags"]["pack_id"] == "clinical-medicine"
-        assert fp_1 == fp_2
-        assert json.dumps(pinned_1, sort_keys=True) == json.dumps(pinned_2, sort_keys=True)
+    assert all(ct in ai_names for ct in CODE_TOOL_ORDER)
+    for non_code_names in (mc_names, med_names):
+        assert not any(n.startswith("code_") for n in non_code_names)
+        assert "run_readonly_command" not in non_code_names
+        assert "sandbox_run" not in non_code_names
+        assert set(CORE_TOOL_ORDER).issubset(set(non_code_names))
 
-        # PolicyEngine denies code-only workflow in non-coding packs, allows in ai-engineering
-        class _NoopArgs(StrictToolArgs):
-            pass
+    # Session toolset pinning preserves byte-identical KV-cache fingerprint and locks pack_id
+    sess_ctx: dict[str, Any] = {}
+    pinned_1, fp_1 = composer.pin_session_toolset(sess_ctx, rt, registry=reg, pack=med_pack)
+    pinned_2, fp_2 = composer.pin_session_toolset(sess_ctx, rt, registry=reg, pack=ai_pack)
+    assert sess_ctx["toolset_pinned_flags"]["pack_id"] == "clinical-medicine"
+    assert fp_1 == fp_2
+    assert json.dumps(pinned_1, sort_keys=True) == json.dumps(pinned_2, sort_keys=True)
 
-        async def _noop(*_a: Any) -> dict[str, Any]:
-            return {"ok": True}
+    # PolicyEngine denies code-only workflow in non-coding packs, allows in ai-engineering
+    class _NoopArgs(StrictToolArgs):
+        pass
 
-        wf_deep_dive = WorkflowSpec(
-            name="project_deep_dive",
-            description="Deep source trace",
-            actions={"start": OpSpec(name="start", args_model=_NoopArgs, risk="T0", handler=_noop)},
-        )
-        engine = PolicyEngine()
-        principal = PolicyPrincipal(channel="web")
-        target = (wf_deep_dive, wf_deep_dive.actions["start"])
-        assert engine.decide(principal, rt, ai_pack, target).kind == "allow"
-        mc_dec = engine.decide(principal, rt, mc_pack, target)
-        med_dec = engine.decide(principal, rt, med_pack, target)
-        assert mc_dec.kind == "deny" and mc_dec.reason_code == "PACK_FORBIDDEN"
-        assert med_dec.kind == "deny" and med_dec.reason_code == "PACK_FORBIDDEN"
+    async def _noop(*_a: Any) -> dict[str, Any]:
+        return {"ok": True}
 
-        # Skill isolation: clinical-medicine registers /triage and never exposes foreign pack skills
-        merged_med = {s.name for s in reg.skills.merged_entries(pack_id="clinical-medicine", pack_registry=reg.packs)}
-        assert "triage" in merged_med
-        for foreign_skill in ("sysdesign", "repo", "case", "pei"):
-            assert foreign_skill not in merged_med, f"Foreign skill '{foreign_skill}' leaked into clinical-medicine"
+    wf_deep_dive = WorkflowSpec(
+        name="project_deep_dive",
+        description="Deep source trace",
+        actions={"start": OpSpec(name="start", args_model=_NoopArgs, risk="T0", handler=_noop)},
+    )
+    engine = PolicyEngine()
+    principal = PolicyPrincipal(channel="web")
+    target = (wf_deep_dive, wf_deep_dive.actions["start"])
+    assert engine.decide(principal, rt, ai_pack, target).kind == "allow"
+    mc_dec = engine.decide(principal, rt, mc_pack, target)
+    med_dec = engine.decide(principal, rt, med_pack, target)
+    assert mc_dec.kind == "deny" and mc_dec.reason_code == "PACK_FORBIDDEN"
+    assert med_dec.kind == "deny" and med_dec.reason_code == "PACK_FORBIDDEN"
 
-        med_ctx = AgentToolContext(workspace_id=99, channel="web", pack_id="clinical-medicine")
-        triage_res = await load_skill_tool(None, med_ctx, LoadSkillArgs(name="triage"))  # type: ignore[arg-type]
-        assert triage_res.get("ok") is True
-        assert "红旗征识别" in str(triage_res.get("content") or "")
+    # Skill isolation: clinical-medicine registers /triage and never exposes foreign pack skills
+    merged_med = {s.name for s in reg.skills.merged_entries(pack_id="clinical-medicine", pack_registry=reg.packs)}
+    assert "triage" in merged_med
+    for foreign_skill in ("sysdesign", "repo", "case", "pei"):
+        assert foreign_skill not in merged_med, f"Foreign skill '{foreign_skill}' leaked into clinical-medicine"
 
-        # Foreign pack-only skill (`/case`) fails closed; legacy alias (`/sysdesign`) maps to core `/review`, never `ai-engineering`'s sysdesign.md
-        case_res = await load_skill_tool(None, med_ctx, LoadSkillArgs(name="case"))  # type: ignore[arg-type]
-        assert case_res.get("ok") is False
-        sysdesign_res = await load_skill_tool(None, med_ctx, LoadSkillArgs(name="sysdesign"))  # type: ignore[arg-type]
-        assert sysdesign_res.get("name") != "sysdesign"
-        assert "系统设计白板" not in str(sysdesign_res.get("content") or "")
-    finally:
-        reg.clear()
-        monkeypatch.setattr(reg_bootstrap, "_PLUGINS_BOOTSTRAPPED", False)
+    med_ctx = AgentToolContext(workspace_id=99, channel="web", pack_id="clinical-medicine")
+    triage_res = await load_skill_tool(None, med_ctx, LoadSkillArgs(name="triage"))  # type: ignore[arg-type]
+    assert triage_res.get("ok") is True
+    assert "红旗征识别" in str(triage_res.get("content") or "")
+
+    # Foreign pack-only skill (`/case`) fails closed; legacy alias (`/sysdesign`) maps to core `/review`, never `ai-engineering`'s sysdesign.md
+    case_res = await load_skill_tool(None, med_ctx, LoadSkillArgs(name="case"))  # type: ignore[arg-type]
+    assert case_res.get("ok") is False
+    sysdesign_res = await load_skill_tool(None, med_ctx, LoadSkillArgs(name="sysdesign"))  # type: ignore[arg-type]
+    assert sysdesign_res.get("name") != "sysdesign"
+    assert "系统设计白板" not in str(sysdesign_res.get("content") or "")

@@ -90,7 +90,7 @@ export async function runShellWorkspaceSwitch(page, ctx) {
   // 1. Click all 4 primary sidebar destinations sequentially & verify real route + content
   for (const [href, name] of [
     ['/library', 'nav_click_library'],
-    ['/competency', 'nav_click_competency'],
+    ['/twin', 'nav_click_twin'],
     ['/settings', 'nav_click_settings'],
     ['/chat', 'nav_click_chat'],
   ]) {
