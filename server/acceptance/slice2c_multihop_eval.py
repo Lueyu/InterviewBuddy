@@ -66,11 +66,13 @@ from slice2_memory_scoring import build_memory_item_from_dict  # noqa: E402
 from app.ai.memory.long_term.multihop import MULTIHOP_DECOMPOSE_SYSTEM, rank_memories_with_multihop  # noqa: E402
 from app.ai.memory.long_term.ranking import rank_memories_hybrid  # noqa: E402
 from app.ai.memory.recall_gate import (  # noqa: E402
+    MEMORY_DIVERSITY_MIN_RATIO,
     MEMORY_MAX_PER_SESSION,
     MEMORY_MULTIHOP_UNCERTAINTY_CEILING,
     MEMORY_RECALL_MIN_SCORE,
     MEMORY_RECALL_SECONDARY_MIN_SCORE,
     MEMORY_RERANK_POOL_LIMIT,
+    MEMORY_SHORTLIST_RRF_K,
     clean_lexical_coverage,
     extract_clean_shortlist_tokens,
     rrf_shortlist_indices,
@@ -281,7 +283,7 @@ async def run_slice2c_eval(args: argparse.Namespace) -> None:
         concurrency=args.concurrency,
         stage="slice2c_eval_signals",
     )
-    ckpt = JsonlCheckpointer(CHECKPOINT_DIR / "slice2c_qa_v2.jsonl")
+    ckpt = JsonlCheckpointer(CHECKPOINT_DIR / f"slice2c_qa_{args.ckpt_tag}.jsonl")
     dec_ckpt = JsonlCheckpointer(CHECKPOINT_DIR / "slice2c_decompose_v1.jsonl")
     gw_base = rsi_env["LLM_BASE_URL"]
     gw_key = rsi_env["LLM_API_KEY"]
@@ -655,9 +657,11 @@ async def run_slice2c_eval(args: argparse.Namespace) -> None:
         },
         "production_params": {
             "shortlist": f"rrf_dense_clean_lex@{MEMORY_RERANK_POOL_LIMIT}",
+            "shortlist_rrf_k": MEMORY_SHORTLIST_RRF_K,
             "primary_cutoff": MEMORY_RECALL_MIN_SCORE,
             "secondary_cutoff": MEMORY_RECALL_SECONDARY_MIN_SCORE,
             "max_per_session": MEMORY_MAX_PER_SESSION,
+            "diversity_min_ratio": MEMORY_DIVERSITY_MIN_RATIO,
             "multihop_uncertainty_ceiling": MEMORY_MULTIHOP_UNCERTAINTY_CEILING,
             "sub_query_damping": 0.92,
         },
@@ -699,6 +703,7 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--concurrency", type=int, default=12)
     parser.add_argument("--retrieval-only", action="store_true")
+    parser.add_argument("--ckpt-tag", type=str, default="v2")
     parser.add_argument("--output", type=Path, default=None)
     args = parser.parse_args()
     asyncio.run(run_slice2c_eval(args))
