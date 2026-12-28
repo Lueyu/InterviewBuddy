@@ -152,6 +152,9 @@ async def test_frozen_and_open_judge_unwrap_fences_but_still_reject_duplicate_ke
         text=text,
     )
     assert res["validation_status"] == "VALID"
+    # P1-1: successful raw_response MUST be stored as clean unwrapped JSON so cache & outbox json.loads() never fail!
+    rehydrated = json.loads(res["raw_response"])
+    assert rehydrated["question_id"] == 7
 
     class DupKeyFencedAdapter:
         async def complete(self, messages, **kwargs):
@@ -169,26 +172,86 @@ async def test_frozen_and_open_judge_unwrap_fences_but_still_reject_duplicate_ke
         )
     assert exc.value.category == "INVALID_JSON"
 
-    # Open answer judge also unwraps fenced JSON and uses strict schema when supported
+    # Open answer judge also unwraps fenced JSON, rejects duplicate keys, uses workspace-aware probing,
+    # and NEVER overrides adapter.complete's tenant routing with `cfg=...`.
     clear_schema_capability_cache()
     open_calls: list[dict] = []
+    ws_probe_calls: list[int] = []
+    global_probe_calls = 0
 
-    class OpenStrictAdapter:
+    class OpenStrictTenantAdapter:
         async def _effective(self):
-            return {"provider": "openai", "model": "gpt-4.1-mini", "base_url": "https://api.openai.test/v1", "api_key": "sk-test"}
+            nonlocal global_probe_calls
+            global_probe_calls += 1
+            return {"provider": "openai", "model": "owner-global", "base_url": "https://owner.test/v1", "api_key": "sk-owner"}
+
+        async def _effective_for_workspace(self, workspace_id, *, session=None):
+            del session
+            ws_probe_calls.append(workspace_id)
+            return {"provider": "openai", "model": "gpt-4.1", "base_url": "https://tenant.test/v1", "api_key": "sk-tenant"}
 
         async def complete(self, messages, **kwargs):
             open_calls.append(kwargs)
+            if "response_format" in kwargs and len(open_calls) == 1:
+                return LLMCallResult(ok=False, error={"kind": "http", "status": 400, "schema_rejected": True})
             body = json.dumps({"points": 4.0, "reasoning": "Covered Retrieval clearly.", "hit": ["Retrieval"], "missing": ["Abstention"]})
             return LLMCallResult(ok=True, content=f"```json\n{body}\n```", finish_reason="stop")
 
+    class _FakeTrace:
+        workspace_id = 42
+
     open_res = await judge_open_answer(
-        OpenStrictAdapter(),
+        OpenStrictTenantAdapter(),
         title="RAG",
         skill_name="RAG",
         rubric={"max_points": 5.0, "points": [{"title": "Retrieval"}, {"title": "Abstention"}]},
         text="We retrieve evidence first.",
+        trace=_FakeTrace(),
+        session=object(),
     )
     assert open_res is not None and open_res["points"] == 4.0 and open_res["verdict"] == "CORRECT"
+    assert ws_probe_calls == [42] and global_probe_calls == 0
+    assert len(open_calls) == 2
     assert open_calls[0]["response_format"]["type"] == "json_schema"
+    assert "cfg" not in open_calls[0] and "cfg" not in open_calls[1]
+    assert open_calls[1].get("json_mode") is True
+
+    # Duplicate keys & NaN rejected in judge_open_answer too
+    class OpenBadJsonAdapter:
+        async def complete(self, messages, **kwargs):
+            return LLMCallResult(ok=True, content='{"points":4,"points":5,"reasoning":"dup","hit":[],"missing":[]}', finish_reason="stop")
+
+    assert await judge_open_answer(
+        OpenBadJsonAdapter(),
+        title="RAG",
+        skill_name="RAG",
+        rubric={"max_points": 5.0, "points": [{"title": "Retrieval"}]},
+        text="We retrieve evidence first.",
+    ) is None
+
+    # Non-schema HTTP 400 (e.g. context_too_long) must NOT fall back or poison negative schema cache
+    clear_schema_capability_cache()
+    non_schema_calls: list[dict] = []
+    cfg_ns = {"provider": "openai", "model": "gpt-4.1-mini", "base_url": "https://ns.test/v1", "api_key": "sk-test"}
+
+    class NonSchema400Adapter:
+        async def complete(self, messages, **kwargs):
+            non_schema_calls.append(kwargs)
+            return LLMCallResult(ok=False, error={"kind": "http", "status": 400, "schema_rejected": False})
+
+    with pytest.raises(AssessmentJudgeError) as exc_ns:
+        await judge_frozen_answer(
+            NonSchema400Adapter(),
+            question_id=7,
+            answer_revision_id="rev-1",
+            title="RAG safety",
+            skill_name="RAG",
+            rubric=rubric,
+            text=text,
+            llm_config=cfg_ns,
+        )
+    assert exc_ns.value.category == "PROVIDER_REJECTED"
+    assert len(non_schema_calls) == 1
+    from app.ai.llm.structured_output import is_endpoint_schema_unsupported
+    assert is_endpoint_schema_unsupported(cfg_ns) is False
     clear_schema_capability_cache()
