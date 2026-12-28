@@ -55,7 +55,7 @@ async def test_stream_opt_in_reassembles_split_utf8_and_retains_only_content_usa
     result=await adapter.complete(prompt_messages('exact system','exact user'),cfg=CONFIG,json_mode=True,timeout=1,stream=True)
     assert result.ok and result.content=='{"answer":"你好"}' and result.usage=={'prompt_tokens':7,'completion_tokens':12,'total_tokens':19}
     assert requests==[{'model':'unchanged-model','messages':[{'role':'system','content':'exact system'},{'role':'user','content':'exact user'}],
-        'temperature':0.2,'max_tokens':4096,'stream_options':{'include_usage':True},'response_format':{'type':'json_object'},'stream':True}]
+        'temperature':0.2,'max_tokens':12000,'stream_options':{'include_usage':True},'response_format':{'type':'json_object'},'stream':True}]
     assert body.closed and result.error is None
     meta=result.meta
     assert meta['stream_done'] and meta['response_body_complete'] and meta['finish_reason']=='stop'
@@ -290,7 +290,7 @@ async def test_explicit_reasoning_effort_is_preserved_with_billing_output_limit(
     res = await adapter.complete(prompt_messages('s','u'),cfg=CONFIG,reasoning_effort='low',stream=True)
     assert res.ok and res.content=='ok'
     assert requests[0]['reasoning_effort']=='low' and requests[0]['stream'] is True
-    assert requests[0]['stream_options'] == {'include_usage': True} and requests[0]['max_tokens'] == 4096
+    assert requests[0]['stream_options'] == {'include_usage': True} and requests[0]['max_tokens'] == 12000
 
 @pytest.mark.asyncio
 async def test_loopback_http_stream_enforces_idle_timeout_and_one_post(monkeypatch):

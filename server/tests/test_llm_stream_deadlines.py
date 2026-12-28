@@ -79,7 +79,7 @@ async def test_stream_activity_can_outlast_io_timeout_within_explicit_total(monk
         assert result.ok and result.content=='{"ok":true}' and result.error is None
         assert elapsed>.08 and elapsed<.75 and timeouts==[.08]
         assert requests==[{'model':'unchanged-model','messages':[{'role':'system','content':'exact system'},{'role':'user','content':'exact user'}],
-                           'temperature':.2,'max_tokens':4096,'stream_options':{'include_usage':True},'response_format':{'type':'json_object'},'stream':True}]
+                           'temperature':.2,'max_tokens':12000,'stream_options':{'include_usage':True},'response_format':{'type':'json_object'},'stream':True}]
 
 
 @pytest.mark.asyncio
@@ -130,7 +130,7 @@ async def test_valid_total_override_never_becomes_a_model_payload_parameter(monk
     res = await adapter.complete(prompt_messages('s','u'),cfg=CONFIG,json_mode=True,timeout=180,stream=True,total_timeout=total,reasoning_effort='low')
     assert res.ok and res.content=='ok'
     assert requests==[{'model':'unchanged-model','messages':[{'role':'system','content':'s'},{'role':'user','content':'u'}],
-        'temperature':.2,'max_tokens':4096,'stream_options':{'include_usage':True},'response_format':{'type':'json_object'},'reasoning_effort':'low','stream':True}]
+        'temperature':.2,'max_tokens':12000,'stream_options':{'include_usage':True},'response_format':{'type':'json_object'},'reasoning_effort':'low','stream':True}]
 
 
 @pytest.mark.asyncio
@@ -141,7 +141,7 @@ async def test_explicit_none_preserves_nonstream_default_request(monkeypatch):
     requests=install(monkeypatch,Body([]),handler=handler);adapter=AgentAdapter()
     res = await adapter.complete(prompt_messages('s','u'),cfg=CONFIG,timeout=180,total_timeout=None)
     assert res.ok and res.content=='ok'
-    assert requests==[{'model':'unchanged-model','messages':[{'role':'system','content':'s'},{'role':'user','content':'u'}],'temperature':.2,'max_tokens':4096}]
+    assert requests==[{'model':'unchanged-model','messages':[{'role':'system','content':'s'},{'role':'user','content':'u'}],'temperature':.2,'max_tokens':12000}]
 
 
 @pytest.mark.asyncio

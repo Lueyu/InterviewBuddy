@@ -29,47 +29,73 @@ _SENSITIVE_EXTS = frozenset(str(x).lower() for x in _SHARED_FOLDER_FILTER.get("b
 
 _SECRET_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"-----BEGIN [A-Z0-9 ]+ PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]+ PRIVATE KEY-----"), "[REDACTED_PRIVATE_KEY]"),
+    (re.compile(r"([a-zA-Z][a-zA-Z0-9+.-]{1,20}://)([^/\s:@\"']{1,80}):([^/\s@\"']{1,120})@"), r"\1\2:[REDACTED]@"),
     (re.compile(r"\bBearer\s+[A-Za-z0-9._\-]{16,}"), "Bearer [REDACTED]"),
     (re.compile(r"\bsk-[A-Za-z0-9_\-]{16,}"), "sk-[REDACTED]"),
     (re.compile(r"\bAIza[0-9A-Za-z\-_]{24,}"), "AIza[REDACTED]"),
     (re.compile(r"\bgh[pousr]_[A-Za-z0-9]{20,}"), "gh_[REDACTED]"),
+    (re.compile(r"\bgithub_pat_[A-Za-z0-9_]{20,}"), "github_pat_[REDACTED]"),
+    (re.compile(r"\bxox[baprs]-[A-Za-z0-9\-]{10,}"), "xox-[REDACTED]"),
+    (re.compile(r"\bhf_[A-Za-z0-9]{16,}"), "hf_[REDACTED]"),
+    (re.compile(r"\bnpm_[A-Za-z0-9]{16,}"), "npm_[REDACTED]"),
     (re.compile(r"\bAKIA[0-9A-Z]{16}\b"), "AKIA[REDACTED]"),
     (re.compile(r"\bLTAI[0-9A-Za-z]{12,24}\b"), "LTAI[REDACTED]"),
     (re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9._-]{10,}\.[A-Za-z0-9._-]{10,}\b"), "[REDACTED_JWT]"),
 )
 
 _SECRET_ASSIGN_RE = re.compile(
-    r"(?im)^(\s*(?:export\s+)?[A-Za-z0-9_]*"
-    r"(?:API_KEY|SECRET|PASSWORD|PASSWD|PRIVATE_KEY|ACCESS_KEY|DATABASE_URL"
-    r"|(?:AUTH|ACCESS|REFRESH|SESSION|API|BOT|CLIENT|BEARER|GITHUB|GITLAB|OAUTH|SIGNING|WEBHOOK)_?TOKEN)"
-    r"[A-Za-z0-9_]*\s*[:=]\s*|\s*(?:export\s+)?TOKEN\s*[:=]\s*)([^\r\n#]+)"
+    r"(?im)"
+    r"((?:^|[\s{,])(?:(?:export|const|let|var|final|val)\s+)?"
+    r"[\"']?[A-Za-z0-9_]*"
+    r"(?:API_KEY|SECRET|PASSWORD|PASSWD|PRIVATE_KEY|ACCESS_KEY|DATABASE_URL|TOKEN(?!S\b))"
+    r"[A-Za-z0-9_]*[\"']?"
+    r"(?:\s*:\s*[A-Za-z_][A-Za-z0-9_\[\]| .]*\s*=\s*|\s*[:=]\s*))"
+    r"([^\r\n]+)"
 )
-_QUOTED_LITERAL_RE = re.compile(r"""^(["'])([^"'\r\n]{6,})\1(?:\s*[,;]?\s*)$""")
+_QUOTED_VALUE_HEAD_RE = re.compile(r"""^(["'])([^"'\r\n]+)\1(.*)$""")
 _SAFE_CODE_VALUE_RE = re.compile(
-    r"^(?:-?\d+(?:\.\d+)?|True|False|None|null|true|false|undefined|\[REDACTED[^\]]*\]|\{\}|\[\])(?:\s*[,;]?\s*)$"
+    r"^(?:-?\d+(?:\.\d+)?|True|False|None|null|true|false|undefined|\[REDACTED[^\]]*\]|\{\}|\[\])(?:\s*[,;}]?\s*(?:(?:#|//).*)?)$"
 )
 _DSN_VALUE_RE = re.compile(r"(?i)^[a-z][a-z0-9+.-]*://[^\s\"']+")
-_CODE_EXPR_HINT_RE = re.compile(r"[()\[\]]|^[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_]")
+_DOTTED_CALL_OR_ENV_RE = re.compile(
+    r"^(?:process\.env\.[A-Za-z0-9_]+|os\.environ\[[^\]]+\]|[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)+\([^)]*\))"
+    r"(?:\s*(?:\|\||\?\?|\bor\b)\s*.*|\s*[,;}]?\s*(?:(?:#|//).*)?)?$"
+)
+_ENV_FALLBACK_LITERAL_RE = re.compile(r"""((?:,\s*(?:default\s*=\s*)?|\|\|\s*|\?\?\s*|\bor\s+))(["'])([^"'\r\n]{6,})\2""")
+_INLINE_COMMENT_RE = re.compile(r"\s+(?:#|//).*$")
 _PLACEHOLDER_SECRET_RE = re.compile(r"(?i)^(?:<[^>]+>|your[_-].*|todo|changeme|placeholder|example|dummy|test|none|null)$")
+
+
+def _redact_env_fallback(expr: str) -> str:
+    def _repl(m: re.Match[str]) -> str:
+        inner = m.group(3).strip()
+        if _PLACEHOLDER_SECRET_RE.match(inner) or _SAFE_CODE_VALUE_RE.match(inner):
+            return m.group(0)
+        return f"{m.group(1)}{m.group(2)}[REDACTED]{m.group(2)}"
+
+    return _ENV_FALLBACK_LITERAL_RE.sub(_repl, expr)
 
 
 def _redact_secret_assignment(match: re.Match[str]) -> str:
     prefix, raw_val = match.group(1), match.group(2).strip()
     if not raw_val or _SAFE_CODE_VALUE_RE.match(raw_val):
         return match.group(0)
-    quoted = _QUOTED_LITERAL_RE.match(raw_val)
+    quoted = _QUOTED_VALUE_HEAD_RE.match(raw_val)
     if quoted:
-        inner = quoted.group(2).strip()
-        if _PLACEHOLDER_SECRET_RE.match(inner):
-            return match.group(0)
-        return f"{prefix}{quoted.group(1)}[REDACTED]{quoted.group(1)}"
-    # Preserve real source code expressions (e.g. `token = self.redis.incr(...)`, `api_key = os.getenv(...)`)
-    if _CODE_EXPR_HINT_RE.search(raw_val) and not _DSN_VALUE_RE.match(raw_val):
+        inner, tail = quoted.group(2).strip(), quoted.group(3)
+        if len(inner) >= 6 and not _PLACEHOLDER_SECRET_RE.match(inner) and not _SAFE_CODE_VALUE_RE.match(inner):
+            return f"{prefix}{quoted.group(1)}[REDACTED]{quoted.group(1)}{tail}"
         return match.group(0)
-    # Redact unquoted .env / YAML secret literals (e.g. `API_KEY=live_abc123456`, `DATABASE_URL=postgres://...`)
-    first_tok = raw_val.split()[0].rstrip(",;")
-    if _DSN_VALUE_RE.match(first_tok) or (len(first_tok) >= 8 and not _PLACEHOLDER_SECRET_RE.match(first_tok)):
-        return f"{prefix}[REDACTED]"
+    # Preserve safe dotted method calls / env lookups (e.g. `token = self.redis.incr(...)`, `api_key = os.getenv("KEY")`),
+    # while still redacting any hardcoded fallback literal (e.g. `os.getenv("KEY", "live_secret_123")`).
+    if _DOTTED_CALL_OR_ENV_RE.match(raw_val) and not _DSN_VALUE_RE.match(raw_val):
+        return f"{prefix}{_redact_env_fallback(raw_val)}"
+    # Redact unquoted .env / YAML secret literals (e.g. `PASSWORD=abc1234`, `API_KEY=live.abc123`, `PASSWORD=my(pass)123`)
+    uncommented = _INLINE_COMMENT_RE.sub("", raw_val).strip()
+    comment_tail = raw_val[len(uncommented):]
+    first_tok = uncommented.split()[0].rstrip(",;}") if uncommented else ""
+    if _DSN_VALUE_RE.match(first_tok) or (len(first_tok) >= 6 and not _PLACEHOLDER_SECRET_RE.match(first_tok)):
+        return f"{prefix}[REDACTED]{comment_tail}"
     return match.group(0)
 
 _RAM_LOCK = threading.Lock()

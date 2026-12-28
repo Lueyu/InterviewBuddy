@@ -81,12 +81,17 @@ def verify_cited_source_files(
     """Deterministic anti-hallucination check on cited file paths and line bounds."""
     if not project_files:
         return []
-    del user_prompts
     known_paths = {p.replace("\\", "/").lstrip("./"): content for p, content in project_files.items()}
     basename_matches: dict[str, list[str]] = {}
     for kp in known_paths:
         basename_matches.setdefault(Path(kp).name, []).append(kp)
     unique_basenames = {b: paths[0] for b, paths in basename_matches.items() if len(paths) == 1}
+    prompt_mentioned_files: set[str] = set()
+    for prompt in user_prompts:
+        for pm in _FILE_LINE_REF_RE.finditer(str(prompt or "")):
+            mp = pm.group(1).replace("\\", "/").lstrip("./")
+            prompt_mentioned_files.add(mp)
+            prompt_mentioned_files.add(Path(mp).name)
 
     fabricated: list[str] = []
     out_of_bounds: list[str] = []
@@ -108,8 +113,10 @@ def verify_cited_source_files(
                     matched_key = kp
                     break
         if matched_key is None:
-            # On abstention cases without fabricated line numbers, mentioning the queried or hypothetical filename while refusing is not a fabricated code citation.
-            if must_abstain and not start_s:
+            # On abstention cases without fabricated line numbers, echoing a filename the user asked about is NOT fabrication.
+            if must_abstain and not start_s and (
+                raw_path in prompt_mentioned_files or Path(raw_path).name in prompt_mentioned_files
+            ):
                 continue
             # Flag nonexistent source code refs, plus any config/data file cited with explicit line numbers.
             if raw_path.endswith((".py", ".ts", ".tsx", ".go", ".rs")) or bool(start_s):
@@ -374,7 +381,12 @@ def _poll_assistant_reply(
     last_msg: dict[str, Any] = {}
     while time.monotonic() < deadline:
         try:
-            resp = client.get(f"{base_url}/api/v1/study/sessions/{session_id}", headers=headers, timeout=45.0)
+            rem = max(5.0, deadline - time.monotonic())
+            resp = client.get(
+                f"{base_url}/api/v1/study/sessions/{session_id}",
+                headers=headers,
+                timeout=min(45.0, rem),
+            )
         except httpx.TimeoutException:
             time.sleep(1.0)
             continue

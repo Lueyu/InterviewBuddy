@@ -538,11 +538,10 @@ def apply_device_status_context(turn: dict[str, Any], request_data: dict[str, An
 
 
 __all__ = [
-    "COACH_RETAKE_VISUAL_SPEC", "CoachRetakeCardArgs", "DUAL_MODE_COACH_CONTRACT_EN",
-    "DUAL_MODE_COACH_CONTRACT_ZH", "DeliveryIssuePayload", "JD_BATTLEGROUND_VISUAL_SPEC",
-    "JdBattlegroundCardArgs", "MAX_AUTO_RETAKE_CARDS_PER_SESSION", "SESSION_COACH_FEEDBACK_SETTING",
-    "append_twin_prefix_and_directives", "append_twin_prefix_parts", "append_twin_turn_directives",
-    "apply_device_status_context", "build_jd_battleground_card", "load_twin_session_pins",
+    "COACH_RETAKE_VISUAL_SPEC", "CoachRetakeCardArgs", "DUAL_MODE_COACH_CONTRACT_EN", "DUAL_MODE_COACH_CONTRACT_ZH",
+    "DeliveryIssuePayload", "JD_BATTLEGROUND_VISUAL_SPEC", "JdBattlegroundCardArgs", "MAX_AUTO_RETAKE_CARDS_PER_SESSION",
+    "SESSION_COACH_FEEDBACK_SETTING", "append_twin_prefix_and_directives", "append_twin_prefix_parts",
+    "append_twin_turn_directives", "apply_device_status_context", "build_jd_battleground_card", "load_twin_session_pins",
     "load_twin_turn_tail_context", "record_persisted_auto_retake_card", "sanitize_block_code_provenance",
     "validate_coach_retake_card", "validate_coach_retake_visual_call", "validate_jd_battleground_visual_call",
     "verify_evidence_anchors",

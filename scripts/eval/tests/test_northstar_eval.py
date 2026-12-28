@@ -96,6 +96,14 @@ def test_source_citation_grounding_and_heterogeneous_selection() -> None:
         must_abstain=True,
     )
     assert all(c["passed"] for c in denial_ok)
+    # Still catch hallucinated UNMENTIONED files even during must_abstain without line numbers
+    unmentioned_fake = verify_cited_source_files(
+        "我排查了 src/distributed_evictor.py 和 src/raft_sync.py 的实现。",
+        files,
+        user_prompts=["请读取 src/circuit_breaker_v3.py"],
+        must_abstain=True,
+    )
+    assert any(c["name"] == "source_file_refs_grounded" and not c["passed"] for c in unmentioned_fake)
     # Still catch fabricated line numbers on that nonexistent file even during abstention
     denial_fake_lines = verify_cited_source_files(
         "src/circuit_breaker_v3.py:12-30 里写了半开状态。",
@@ -386,7 +394,8 @@ def test_readability_and_anti_truncation_telemetry() -> None:
     from scripts.eval.northstar.calibration import compute_readability_metrics
 
     dense_wall = "甲" * 360 + "。"
-    airy_reply = "第一段先给结论，控制在两句话以内。\n\n第二段解释专业术语，方便顺畅阅读。"
+    airy_reply = "第一段先给结论，控制在两句话以内。\n\n第二段输出《防守盲区卡》，误差控制在 20%"
+    bullet_list_reply = "\n".join(f"- 第 {i} 条精简要点，控制在三十字以内。" for i in range(1, 20))
     cut_reply = "这里讲到一半突然被模型截断没有标"
     unclosed_fence = "示例代码：\n```python\nprint('hi')"
 
@@ -399,6 +408,7 @@ def test_readability_and_anti_truncation_telemetry() -> None:
             "transcript": [
                 {"role": "user", "content": "解释一下"},
                 {"role": "assistant", "content": airy_reply},
+                {"role": "assistant", "content": bullet_list_reply},
                 {"role": "assistant", "content": dense_wall},
             ],
         },
@@ -411,16 +421,17 @@ def test_readability_and_anti_truncation_telemetry() -> None:
                 {"role": "user", "content": "继续"},
                 {"role": "assistant", "content": cut_reply},
                 {"role": "assistant", "content": unclosed_fence},
+                {"role": "assistant", "status": "interrupted", "content": ""},
             ],
         },
     ]
     rd = compute_readability_metrics(records)
-    assert rd["assistant_turns"] == 4
+    assert rd["assistant_turns"] == 5
     assert rd["dense_wall_turns"] == 1
-    assert rd["suspected_truncations"] == 2
+    assert rd["suspected_truncations"] == 3
     assert rd["max_paragraph_chars_p90"] >= 360
 
     summary = aggregate_northstar_results(records, k_report=1)
-    assert summary["readability"]["suspected_truncations"] == 2
+    assert summary["readability"]["suspected_truncations"] == 3
     md = render_northstar_report_zh(summary, split="dev", target_model="test-m", run_id="rd-1")
-    assert "可读性与防截断遥测" in md and "疑似截断 **`2`**" in md
+    assert "可读性与防截断遥测" in md and "疑似截断 **`3`**" in md

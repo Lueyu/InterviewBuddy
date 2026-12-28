@@ -12,30 +12,38 @@ from typing import Any
 from . import NORTHSTAR_STAGES, STAGE_LABELS_ZH
 
 _FENCED_BLOCK_RE = re.compile(r"```[\s\S]*?```")
-_VALID_END_CHARS = frozenset(".。!！?？)）]】`*_—…:：»”\"'|}")
+_LIST_ITEM_RE = re.compile(r"^(?:[-*+]\s+|\d+[.)]\s+)")
+_VALID_END_CHARS = frozenset(".。!！?？)）]】》」』’`*_—…:：»”\"'|}0123456789%")
 
 
 def _extract_prose_paragraph_lengths(text: str) -> list[int]:
-    """Measure prose paragraph lengths excluding fenced code blocks, headings, and markdown tables."""
+    """Measure prose paragraph lengths excluding fenced code blocks, headings, and markdown tables.
+
+    Bullet/numbered list items are measured individually so clean short bullet lists are not
+    miscounted as a single dense wall of prose.
+    """
     cleaned = _FENCED_BLOCK_RE.sub("", text or "")
     lengths: list[int] = []
     for raw_para in re.split(r"\n\s*\n", cleaned):
         lines = [ln.strip() for ln in raw_para.splitlines() if ln.strip()]
         if not lines:
             continue
-        prose_lines = [
-            ln
-            for ln in lines
-            if not ln.startswith("#")
-            and not ln.startswith("|")
-            and not ln.startswith("---")
-            and not ln.startswith("```")
-        ]
-        if not prose_lines:
-            continue
-        # Measure both full paragraph and longest single non-list line to catch dense un-spaced walls
-        joined = " ".join(prose_lines)
-        lengths.append(len(joined))
+        prose_buf: list[str] = []
+        for ln in lines:
+            if ln.startswith(("#", "|", "---", "```")):
+                if prose_buf:
+                    lengths.append(len(" ".join(prose_buf)))
+                    prose_buf = []
+                continue
+            if _LIST_ITEM_RE.match(ln):
+                if prose_buf:
+                    lengths.append(len(" ".join(prose_buf)))
+                    prose_buf = []
+                lengths.append(len(ln))
+            else:
+                prose_buf.append(ln)
+        if prose_buf:
+            lengths.append(len(" ".join(prose_buf)))
     return lengths
 
 
@@ -63,6 +71,9 @@ def compute_readability_metrics(records: list[dict[str, Any]]) -> dict[str, Any]
         for msg in rec.get("transcript") or []:
             if msg.get("role") != "assistant":
                 continue
+            truncated = _is_suspected_truncation(msg)
+            if truncated:
+                suspected_truncations += 1
             text = str(msg.get("content") or "").strip()
             if not text:
                 continue
@@ -72,8 +83,6 @@ def compute_readability_metrics(records: list[dict[str, Any]]) -> dict[str, Any]
             turn_max_paras.append(max_para)
             if max_para > 300:
                 dense_wall_turns += 1
-            if _is_suspected_truncation(msg):
-                suspected_truncations += 1
 
     if not turn_lengths:
         return {

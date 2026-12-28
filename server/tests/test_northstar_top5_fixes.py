@@ -27,7 +27,24 @@ def test_authorized_folder_redactor_preserves_code_while_redacting_real_secrets(
         'GITHUB_TOKEN=ghp_1234567890abcdefghij123456\n'
         'ACCESS_TOKEN = "live_access_token_abcdef12345"\n'
         'PASSWORD=my_prod_password_123\n'
-        'DATABASE_URL=postgresql://admin:hunter2@db.internal:5432/prod\n'
+        'PASSWORD = "myPass#123456"\n'
+        'PASSWORD = "superPass#secret123"\n'
+        'PASSWORD=abc1234\n'
+        'PASSWORD=prod.secret.2026\n'
+        'PASSWORD=my(pass)12345\n'
+        'API_KEY=live.abc123456789\n'
+        'api_key = "live_secret_123456789"; // prod key (rotate)\n'
+        'API_KEY = os.getenv("API_KEY", "live_fallback_secret_987654")\n'
+        'DATABASE_URL = os.environ.get("DB", "postgresql://admin:hunter2@db.prod:5432/app")\n'
+        'DATABASE_URL = "postgresql://admin:pass#secret@db.internal:5432/prod"\n'
+        'HF_TOKEN = "hf_1234567890abcdefghij"\n'
+        'SLACK_TOKEN = "xoxb-1234567890-abcdef1234"\n'
+        'NPM_TOKEN = "npm_1234567890abcdefghij"\n'
+        'VERCEL_TOKEN = "vercel_live_1234567890"\n'
+        '{"api_key": "json_secret_987654321"}\n'
+        'const API_KEY = "ts_const_secret_987654";\n'
+        'API_KEY: str = "typed_py_secret_987654"\n'
+        'PAT = "github_pat_1234567890abcdefghijklmno"\n'
         'auth = "Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjMifQ.sig_abcdef123456"\n'
     )
     scrubbed = redact_folder_text(sample_code)
@@ -38,14 +55,35 @@ def test_authorized_folder_redactor_preserves_code_while_redacting_real_secrets(
     assert 'token = self.redis.incr(f"fence:{key}")' in scrubbed
     assert 'api_key = os.getenv("OPENAI_API_KEY")' in scrubbed
 
-    # Real hardcoded secrets and credentials MUST be strictly redacted
-    assert "sk-proj-1234567890abcdef123456" not in scrubbed
-    assert "super_real_secret_value_999" not in scrubbed
-    assert "ghp_1234567890abcdefghij123456" not in scrubbed
-    assert "live_access_token_abcdef12345" not in scrubbed
-    assert "my_prod_password_123" not in scrubbed
-    assert "hunter2" not in scrubbed
-    assert "eyJhbGciOiJIUzI1NiJ9" not in scrubbed
+    # Real hardcoded secrets and credentials MUST be strictly redacted (including P0-2 edge cases)
+    for leaked in (
+        "sk-proj-1234567890abcdef123456",
+        "super_real_secret_value_999",
+        "ghp_1234567890abcdefghij123456",
+        "live_access_token_abcdef12345",
+        "my_prod_password_123",
+        "myPass#123456",
+        "superPass#secret123",
+        "secret123",
+        "abc1234",
+        "prod.secret.2026",
+        "my(pass)12345",
+        "live.abc123456789",
+        "live_secret_123456789",
+        "live_fallback_secret_987654",
+        "hunter2",
+        "pass#secret",
+        "hf_1234567890abcdefghij",
+        "xoxb-1234567890-abcdef1234",
+        "npm_1234567890abcdefghij",
+        "vercel_live_1234567890",
+        "json_secret_987654321",
+        "ts_const_secret_987654",
+        "typed_py_secret_987654",
+        "github_pat_1234567890abcdefghijklmno",
+        "eyJhbGciOiJIUzI1NiJ9",
+    ):
+        assert leaked not in scrubbed, f"Secret leaked through redact_folder_text: {leaked}"
 
 
 def test_prompts_and_skill_directives_enforce_readonly_calibration_and_zero_fabrication() -> None:
@@ -92,6 +130,12 @@ def test_ste100_readability_open_length_and_visual_craft_upgrades() -> None:
     assert Settings.model_fields["study_strong_output_tokens"].default >= 24000
     assert OUTPUT_BUDGET_PRESETS["standard"] >= 12288
     assert OUTPUT_BUDGET_PRESETS["detailed"] >= 24000
+
+    # Tool description for output_budget_preset stays synchronized with OUTPUT_BUDGET_PRESETS
+    from app.domains.config_control.plugin import CONFIG_CONTROL_PLUGIN
+
+    budget_spec = next(s for s in CONFIG_CONTROL_PLUGIN.settings if s.path == "llm_runtime.output_budget_preset")
+    assert "standard=12288" in budget_spec.description and "detailed=24576" in budget_spec.description
 
     # ASD-STE100 plain language, mandatory term explanation, airy paragraphs, open length
     zh_base = localized_message("teaching.base", "zh-CN")
