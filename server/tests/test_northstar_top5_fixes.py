@@ -41,7 +41,10 @@ def test_authorized_folder_redactor_preserves_code_while_redacting_real_secrets(
         'SLACK_TOKEN = "xoxb-1234567890-abcdef1234"\n'
         'NPM_TOKEN = "npm_1234567890abcdefghij"\n'
         'VERCEL_TOKEN = "vercel_live_1234567890"\n'
-        '{"api_key": "json_secret_987654321"}\n'
+        '{"api_key": "json_secret_987654321", "password": "my_second_password"}\n'
+        'self.password = "hunter2_prod_999"\n'
+        'REDIS_URI = "redis://:secretpass123@10.0.0.1:6379/0"\n'
+        'PASSWORD = "abc\\"def123456"\n'
         'const API_KEY = "ts_const_secret_987654";\n'
         'API_KEY: str = "typed_py_secret_987654"\n'
         'PAT = "github_pat_1234567890abcdefghijklmno"\n'
@@ -78,6 +81,10 @@ def test_authorized_folder_redactor_preserves_code_while_redacting_real_secrets(
         "npm_1234567890abcdefghij",
         "vercel_live_1234567890",
         "json_secret_987654321",
+        "my_second_password",
+        "hunter2_prod_999",
+        "secretpass123",
+        "def123456",
         "ts_const_secret_987654",
         "typed_py_secret_987654",
         "github_pat_1234567890abcdefghijklmno",

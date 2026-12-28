@@ -29,7 +29,7 @@ _SENSITIVE_EXTS = frozenset(str(x).lower() for x in _SHARED_FOLDER_FILTER.get("b
 
 _SECRET_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"-----BEGIN [A-Z0-9 ]+ PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]+ PRIVATE KEY-----"), "[REDACTED_PRIVATE_KEY]"),
-    (re.compile(r"([a-zA-Z][a-zA-Z0-9+.-]{1,20}://)([^/\s:@\"']{1,80}):([^/\s@\"']{1,120})@"), r"\1\2:[REDACTED]@"),
+    (re.compile(r"([a-zA-Z][a-zA-Z0-9+.-]{1,20}://)([^/\s:@\"']{0,80}):([^/\s@\"']{1,120})@"), r"\1\2:[REDACTED]@"),
     (re.compile(r"\bBearer\s+[A-Za-z0-9._\-]{16,}"), "Bearer [REDACTED]"),
     (re.compile(r"\bsk-[A-Za-z0-9_\-]{16,}"), "sk-[REDACTED]"),
     (re.compile(r"\bAIza[0-9A-Za-z\-_]{24,}"), "AIza[REDACTED]"),
@@ -45,14 +45,14 @@ _SECRET_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
 
 _SECRET_ASSIGN_RE = re.compile(
     r"(?im)"
-    r"((?:^|[\s{,])(?:(?:export|const|let|var|final|val)\s+)?"
+    r"((?:^|[\s{,.])(?:(?:export|const|let|var|final|val)\s+)?"
     r"[\"']?[A-Za-z0-9_]*"
     r"(?:API_KEY|SECRET|PASSWORD|PASSWD|PRIVATE_KEY|ACCESS_KEY|DATABASE_URL|TOKEN(?!S\b))"
     r"[A-Za-z0-9_]*[\"']?"
     r"(?:\s*:\s*[A-Za-z_][A-Za-z0-9_\[\]| .]*\s*=\s*|\s*[:=]\s*))"
     r"([^\r\n]+)"
 )
-_QUOTED_VALUE_HEAD_RE = re.compile(r"""^(["'])([^"'\r\n]+)\1(.*)$""")
+_QUOTED_VALUE_HEAD_RE = re.compile(r"""^(["'])((?:\\.|(?!\1)[^\r\n])+)\1(.*)$""")
 _SAFE_CODE_VALUE_RE = re.compile(
     r"^(?:-?\d+(?:\.\d+)?|True|False|None|null|true|false|undefined|\[REDACTED[^\]]*\]|\{\}|\[\])(?:\s*[,;}]?\s*(?:(?:#|//).*)?)$"
 )
@@ -83,9 +83,10 @@ def _redact_secret_assignment(match: re.Match[str]) -> str:
     quoted = _QUOTED_VALUE_HEAD_RE.match(raw_val)
     if quoted:
         inner, tail = quoted.group(2).strip(), quoted.group(3)
+        scrubbed_tail = _SECRET_ASSIGN_RE.sub(_redact_secret_assignment, tail) if tail else ""
         if len(inner) >= 6 and not _PLACEHOLDER_SECRET_RE.match(inner) and not _SAFE_CODE_VALUE_RE.match(inner):
-            return f"{prefix}{quoted.group(1)}[REDACTED]{quoted.group(1)}{tail}"
-        return match.group(0)
+            return f"{prefix}{quoted.group(1)}[REDACTED]{quoted.group(1)}{scrubbed_tail}"
+        return f"{prefix}{quoted.group(1)}{quoted.group(2)}{quoted.group(1)}{scrubbed_tail}"
     # Preserve safe dotted method calls / env lookups (e.g. `token = self.redis.incr(...)`, `api_key = os.getenv("KEY")`),
     # while still redacting any hardcoded fallback literal (e.g. `os.getenv("KEY", "live_secret_123")`).
     if _DOTTED_CALL_OR_ENV_RE.match(raw_val) and not _DSN_VALUE_RE.match(raw_val):
@@ -94,9 +95,11 @@ def _redact_secret_assignment(match: re.Match[str]) -> str:
     uncommented = _INLINE_COMMENT_RE.sub("", raw_val).strip()
     comment_tail = raw_val[len(uncommented):]
     first_tok = uncommented.split()[0].rstrip(",;}") if uncommented else ""
+    rest_after_tok = uncommented[len(first_tok):]
+    scrubbed_rest = _SECRET_ASSIGN_RE.sub(_redact_secret_assignment, rest_after_tok) if rest_after_tok else ""
     if _DSN_VALUE_RE.match(first_tok) or (len(first_tok) >= 6 and not _PLACEHOLDER_SECRET_RE.match(first_tok)):
-        return f"{prefix}[REDACTED]{comment_tail}"
-    return match.group(0)
+        return f"{prefix}[REDACTED]{scrubbed_rest}{comment_tail}"
+    return f"{prefix}{first_tok}{scrubbed_rest}{comment_tail}"
 
 _RAM_LOCK = threading.Lock()
 _RAM_FOLDERS: dict[tuple[int, int], dict[str, Any]] = {}

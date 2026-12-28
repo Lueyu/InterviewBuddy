@@ -91,7 +91,7 @@ def compute_readability_metrics(records: list[dict[str, Any]]) -> dict[str, Any]
             "p50_assistant_chars": None,
             "max_paragraph_chars_p90": None,
             "dense_wall_turns": 0,
-            "suspected_truncations": 0,
+            "suspected_truncations": suspected_truncations,
         }
 
     sorted_max_paras = sorted(turn_max_paras)

@@ -435,3 +435,9 @@ def test_readability_and_anti_truncation_telemetry() -> None:
     assert summary["readability"]["suspected_truncations"] == 3
     md = render_northstar_report_zh(summary, split="dev", target_model="test-m", run_id="rd-1")
     assert "可读性与防截断遥测" in md and "疑似截断 **`3`**" in md
+
+    # Empty-content-only interrupted turns must still report suspected_truncations > 0
+    empty_only = compute_readability_metrics(
+        [{"case_id": "NS-E1", "stage": "digital_twin", "trial_index": 1, "transcript": [{"role": "assistant", "status": "interrupted", "content": ""}]}]
+    )
+    assert empty_only["assistant_turns"] == 0 and empty_only["suspected_truncations"] == 1
