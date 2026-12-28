@@ -288,19 +288,20 @@ export function ExamConfiguration({
   const storageKey = workspaceStorageKey("ia-exam-create:" + (positiveId(sessionId) ?? "new"));
 
   const durationPresets = sourceNoteId ? NOTE_DURATION_PRESETS : DURATION_PRESETS;
-  const minutes = stepToMinutes(durationStep);
+  const rawMinutes = stepToMinutes(durationStep);
   const selectedFormats = CANONICAL_FORMATS.filter(
     (fmt) => (caps.canCodeIde || (fmt !== "code" && fmt !== "spot_bug")) && mix[fmt] > 0,
   );
   const totalCount = selectedFormats.reduce((sum, fmt) => sum + mix[fmt], 0);
   const heavyOpenCount = mix.open + mix.code + mix.case_proposal;
   const heavyOpenFloorActive = heavyOpenCount >= 4;
+  const minutes = heavyOpenFloorActive ? Math.max(30, rawMinutes) : rawMinutes;
 
   useEffect(() => {
-    if (heavyOpenFloorActive && minutes < 30) {
+    if (heavyOpenFloorActive && rawMinutes < 30) {
       setDurationStep(minutesToStep(30));
     }
-  }, [heavyOpenFloorActive, minutes]);
+  }, [heavyOpenFloorActive, rawMinutes]);
 
   const selectedSet =
     sets.kind === "ready" ? sets.items.find((item) => item.id === setId) : undefined;

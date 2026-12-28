@@ -44,6 +44,8 @@ interface CurriculumAuthorModalProps {
   open: boolean;
   initialMode?: "create" | "update";
   initialLesson?: CurriculumAuthorTargetLesson | null;
+  initialInstructions?: string;
+  patchSummaryHint?: string | null;
   lessons?: CurriculumLessonSummary[];
   onClose: () => void;
   onCompleted?: (task: CurriculumAuthorTaskSummary) => void;
@@ -162,6 +164,8 @@ export function CurriculumAuthorModal({
   open,
   initialMode = "create",
   initialLesson = null,
+  initialInstructions = "",
+  patchSummaryHint = null,
   lessons = [],
   onClose,
   onCompleted,
@@ -196,8 +200,8 @@ export function CurriculumAuthorModal({
   const unsubRef = useRef<(() => void) | null>(null);
   const completedNotifiedRef = useRef<number | null>(null);
   const wasOpenRef = useRef(false);
-  const openPropsRef = useRef({ initialMode, initialLesson, lessons });
-  openPropsRef.current = { initialMode, initialLesson, lessons };
+  const openPropsRef = useRef({ initialMode, initialLesson, initialInstructions, lessons });
+  openPropsRef.current = { initialMode, initialLesson, initialInstructions, lessons };
 
   // Reset form cleanly ONLY on closed -> open transition (never wipe activeTask when parent reloads lessons)
   useEffect(() => {
@@ -210,13 +214,18 @@ export function CurriculumAuthorModal({
     if (wasOpenRef.current) return;
     wasOpenRef.current = true;
 
-    const { initialMode: initMode, initialLesson: initLesson, lessons: initLessons } = openPropsRef.current;
+    const {
+      initialMode: initMode,
+      initialLesson: initLesson,
+      initialInstructions: initInstr,
+      lessons: initLessons,
+    } = openPropsRef.current;
     setMode(initMode);
     setContentFormat(initLesson?.content_format === "html_explorable" ? "html_explorable" : "markdown");
     setSelectedNoteId(initLesson?.id ?? initLessons[0]?.id ?? null);
     setTopic(initLesson ? cleanCurriculumLessonTitle(initLesson.title) || initLesson.title : "");
     setSourceRepo(initLesson?.source_repo || "");
-    setInstructions("");
+    setInstructions(initInstr || "");
     setError(null);
     setActiveTask(null);
     setTaskPackMarkdown("");
@@ -239,7 +248,9 @@ export function CurriculumAuthorModal({
           setSourceRepo(repos[0]);
         }
         const builtin = res.runners.find((r) => r.runner_id === "builtin");
-        if (builtin?.available) {
+        if (initMode === "update" && !initLesson?.source_repo) {
+          setSelectedRunnerId(builtin?.available ? "builtin" : "cloud_concept");
+        } else if (builtin?.available) {
           setSelectedRunnerId("builtin");
         } else if (initMode === "create") {
           setSelectedRunnerId("cloud_concept");
@@ -304,7 +315,7 @@ export function CurriculumAuthorModal({
         name: english ? "Cloud Knowledge Concept Mode" : "云端知识库模式",
         available: true,
         requires_edge_wss: false,
-        supports_modes: ["concept_cloud"],
+        supports_modes: ["concept_cloud", "update"],
       },
       {
         runner_id: "mcp_pull",
@@ -331,8 +342,8 @@ export function CurriculumAuthorModal({
       return supported.includes("create") || supported.includes("concept_cloud");
     }
     // Never let pure-concept cloud mode overwrite a repo-backed lesson on incremental update
-    if (runner.runner_type === "cloud_concept" && Boolean(targetLesson?.source_repo)) {
-      return false;
+    if (runner.runner_type === "cloud_concept") {
+      return !Boolean(targetLesson?.source_repo);
     }
     return supported.includes("update");
   };
@@ -673,6 +684,11 @@ export function CurriculumAuthorModal({
 
           {view === "configure" ? (
             <>
+              {patchSummaryHint ? (
+                <div className="cp-author-callout is-info" data-testid="curriculum-author-patch-hint">
+                  <p className="cp-author-callout-desc">{patchSummaryHint}</p>
+                </div>
+              ) : null}
               {/* Segmented Create / Update Switch */}
               <div
                 className="cp-author-segmented"

@@ -161,7 +161,7 @@ export function StudyMasteryLoopBar({
                 disabled={locked || demoReadonly}
                 onClick={onTutorGaps}
               >
-                {copy(`围绕 ${gapCount} 处失分推演`, `Drill ${gapCount} gaps`)}
+                {copy(`推演 ${gapCount} 处失分`, `Drill ${gapCount} gaps`)}
               </button>
             ) : null}
             {!loop.passed && gapCount > 0 && onPatchFromExam && !demoReadonly ? (
@@ -172,7 +172,7 @@ export function StudyMasteryLoopBar({
                 disabled={locked}
                 onClick={onPatchFromExam}
               >
-                {copy("按失分给讲义打补丁", "Patch lesson gaps")}
+                {copy("按失分补洞", "Patch gaps")}
               </button>
             ) : null}
             <Link
@@ -186,8 +186,8 @@ export function StudyMasteryLoopBar({
               }}
             >
               {postExam
-                ? copy("再做陌生域后测", "Retake transfer test")
-                : copy("开始陌生域后测", "Start transfer post-test")}
+                ? copy("再做迁移后测", "Retake post-test")
+                : copy("陌生域后测", "Transfer post-test")}
             </Link>
           </>
         )}

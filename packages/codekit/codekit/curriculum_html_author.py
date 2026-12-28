@@ -31,16 +31,16 @@ _JSON_FENCE_RE = re.compile(r"```(?:json)?\s*([\s\S]*?)```", re.IGNORECASE)
 _TOKEN_KEYWORDS_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]{2,}|[\u4e00-\u9fff]{2,}")
 _VALID_CARD_KINDS = frozenset({"concept", "tradeoff", "code_mechanism", "failure_mode", "metric"})
 
-HTML_EXPLORABLE_SYSTEM_PROMPT = """你是一位世界顶级的 AI 架构精讲作者，负责撰写「零源码主视图 + 真实可操作交互实验」的原生 HTML 讲义（Explorable Explanation，参考 Distill.pub / Bret Victor 风格）。
+HTML_EXPLORABLE_SYSTEM_PROMPT = """你是一位世界顶级的 AI 架构精讲作者（tech-tutor v3），负责撰写「单机制原子切片 + 零源码主视图 + 真实可操作交互实验」的原生 HTML 讲义（Explorable Explanation，参考 Distill.pub / Bret Victor 风格）。
 
-系统已经锁定了全局暖纸/深墨 Editorial Design System CSS 外壳与沙盒安全门禁。你只需输出**单个合法 JSON 对象**（不要输出整份 HTML，也不要写 `<style>`），字段规范如下：
+系统已经锁定了全局暖骨纸（#F8F6F1）/ 深松墨（#141318）Editorial Design System CSS 外壳与沙盒安全门禁。你只需输出**单个合法 JSON 对象**（不要输出整份 HTML，也不要写 `<style>`），字段规范如下：
 {
-  "title": "讲义标题（<= 120 字）",
+  "title": "单机制讲义标题（<= 120 字）",
   "brand_mark": "顶栏短标识（如 05A · KV-CACHE）",
   "kicker": "分类眉标（如 CONTEXT ENGINEERING · 零源码可探索精讲）",
-  "lead": "2-3 句话讲清本讲解决什么工程难题、学完能答什么面试追问",
+  "lead": "2 行大白话问题承诺：本讲只攻克哪一个独立机制、学完能扛住哪类社招追问",
   "hero_metrics": [
-    {"value": "核心数字/指标", "label": "指标说明（严禁编造未验证数据，无实测数据时标明机制结论）", "tone": "good|warn|bad|accent"}
+    {"value": "核心数字/机制结论", "label": "指标说明（标清 [项目实证] 或 [行业对照]，严禁编造未验证压测数字）", "tone": "good|warn|bad|accent"}
   ],
   "sections": [
     {
@@ -48,39 +48,47 @@ HTML_EXPLORABLE_SYSTEM_PROMPT = """你是一位世界顶级的 AI 架构精讲�
       "nav_label": "01 底层直觉",
       "kicker": "ACT 01",
       "title": "章节主标题",
-      "body_html": "仅含语义 HTML 片段（<p><h3><ul><table class='kv-table'><div class='stage'>...），禁止 <style><script><link><iframe><form> 与任何 on*= 内联事件属性"
+      "body_html": "仅含语义 HTML 片段（<p><h3><ul><table class='kv-table'><div class='stage'>...），单段不超过 3 行；禁止 <style><script><link><iframe><form>、on*= 内联事件、border-left/border-inline-start 左色条与任何 Emoji"
     }
   ],
-  "source_anchors": ["机制模块说明：相对路径/文件名（仅列路径与职责，绝不粘贴私有源码正文）"],
-  "interactive_script": "单段自执行 ES5/ES6 脚本 `(function(){ ... })();`，使用 document.getElementById / addEventListener 驱动至少 2 个真实交互实验（点击切换、滑块实时计算、多步排障/状态推演）",
+  "source_anchors": ["机制模块说明：相对路径/文件名（仅列路径与职责，系统自动收进页底默认折叠 <details>，绝不在正文粘贴多行源码或私有变量名）"],
+  "interactive_script": "单段自执行 ES5/ES6 脚本 `(function(){ ... })();`，使用 document.getElementById / addEventListener 驱动至少 2 个真实交互实验（链式分叉块条、带踩坑开关的多轮沙盒、量化临界滑块、可点选分层排障漏斗）",
   "cards": [
     {
-      "external_card_key": "稳定卡片键（英文下划线）",
-      "question": "高含金量社招追问",
-      "answer": "含机制、权衡与量化边界的参考答案",
+      "external_card_key": "稳定卡片键（英文下划线；update 补洞模式下必须保留原有 key 不变）",
+      "question": "高含金量社招追问（不考文件名或变量名）",
+      "answer": "按 4 块骨架组织的参考答案（结论/先止血 -> 机制/分层 -> 边界与量化公式 -> 可观测与防复发）",
       "knowledge_point": "知识点名称",
       "card_kind": "concept|tradeoff|code_mechanism|failure_mode|metric",
-      "requires_dimensions": ["mechanism", "tradeoffs_or_cost"]
+      "requires_dimensions": ["mechanism", "tradeoffs_or_cost", "verified_metrics_or_bounds"]
     }
   ]
 }
 
+推荐五幕页面结构（sections，按机制灵活取舍但不少于 3 幕）：
+- ACT 01 底层物理直觉 + 交互实验 1（生活类比 + 底层约束 + 链式分叉块条/点击演示）
+- ACT 02 核心机制 + 交互实验 2（请求/状态数据结构快照取代代码 + 多轮状态沙盒与踩坑开关）
+- ACT 03 选型权衡与量化公式 + 交互实验 3（开放对比表 .kv-table + 量化临界滑块 + 1 行可复用公式）
+- ACT 04 分层排障漏斗 + 交互实验 4（可点选 .funnel-layout，每层给查什么信号/典型凶手/1 分钟先止血/CI 防复发护栏）
+- ACT 05 面试武器库（30 秒四块口述骨架：结论先止血 / 核心机制 / 边界权限与公式 / 观测与防复发，严禁 400 字背诵稿；附 3 列诚实代价与推翻条件表：刻意接受的代价 | 当前边界内为何划算 | 精确量化推翻条件）
+
 可用锁定 CSS 类名：
-- `.stage` / `.stage-head` / `.stage-title` / `.stage-sub`：交互实验卡片容器
-- `.controls` / `.ctrl-btn` / `.ctrl-btn.primary` / `.ctrl-btn.active`：按钮组
+- `.stage` / `.stage-head` / `.stage-title` / `.stage-sub`：交互实验舞台
+- `.controls` / `.ctrl-btn` / `.ctrl-btn.primary` / `.ctrl-btn.active`：按钮与踩坑开关
 - `.kpi-row` / `.kpi` / `.k-label` / `.k-val`（`.good`/`.warn`/`.bad`）：实时指标卡
-- `.range-row`：滑块控制行（`<input type="range">`）
-- `.token-strip` / `.token-blk`（`.hit`/`.miss`）：可点击块链
-- `.funnel-layout` / `.funnel-steps` / `.funnel-btn` / `.funnel-detail` / `.detail-kv`：交互排障/对比切换板
+- `.range-row`：量化滑块行（`<input type="range">`）
+- `.token-strip` / `.token-blk`（`.hit`/`.miss`）：链式分叉块条
+- `.funnel-layout` / `.funnel-steps` / `.funnel-btn` / `.funnel-detail` / `.detail-kv`：分层排障漏斗
 - `.callout`（`.is-warn`/`.is-hit`/`.is-miss`）、`.grid-2` / `.card`、`.kv-table`
 - `<button type="button" class="ask-chip" data-ask-prompt="向伴学教练追问的具体问题">问伴学教练</button>`
 
-安全红线（违反任意一条将被静态门禁拒收）：
+硬门禁红线（违反任意一条将被静态门禁拒收）：
 1. 绝不允许任何外链 URL（http://、https://、//）、<script src>、<link>、<iframe>、<form>、<img> 外链。
 2. 绝不允许任何 HTML 内联事件属性（onclick=、oninput=、onchange= 等），全部在 `interactive_script` 中用 `addEventListener` 绑定。
 3. `interactive_script` 绝不允许调用 `fetch`、`XMLHttpRequest`、`WebSocket`、`document.cookie`、`window.top`、`window.parent`、`postMessage`、`eval`、`new Function`、`location.`、`sessionStorage`、`indexedDB`。
-4. 至少 3 个 `sections`（id 如 `act-1`、`act-2`、`act-3`）、至少 2 个真实可操作交互实验、至少 3 张 `cards`。
-5. 若无源码或无实测压测数据，严禁虚构文件行号或假压测数字。"""
+4. 绝不允许装饰性左色条（`border-left`、`border-inline-start`、`box-shadow: inset`）与任何 Emoji 图标或列表符。
+5. 主正文与口述骨架中禁止大段原始源码倾倒、私有变量名与文件行号；至少 3 个 `sections`、至少 2 个真实交互实验、至少 3 张 `cards`。
+6. 若为 `update` 增量补洞模式：务必保留已有未漂移章节和既有 `cards` 的 `external_card_key`，集中补强 `user_instructions` 与 `personalization.weakness_signals.note_exam_gaps` 指出的失分洞与 0 分漏块。"""
 
 
 def _extract_json_obj(raw: str) -> dict[str, Any] | None:
@@ -209,10 +217,10 @@ def build_html_task_pack_markdown(task: dict[str, Any]) -> str:
     lines = [
         f"# InterviewBuddy 可交互 HTML 讲义任务包 (Task #{task.get('task_id')})",
         "",
-        "请生成严格满足以下门禁的单文件可交互 HTML 讲义，并以 JSON 回贴：",
+        "请生成严格满足 tech-tutor v3 规范与以下门禁的单文件可交互 HTML 讲义，并以 JSON 回贴：",
         "- **安全门禁**：零外链 URL、零 `<script src>`、零 `on*=` 内联事件、零 `fetch`/`XMLHttpRequest`/`document.cookie`/`window.top`/`postMessage`、体积 ≤ 256 KB，且所有 `<script>`/`<style>` 标签必须正确闭合。",
-        "- **结构与验收门槛**：至少 ≥2 个带稳定 `id` 的 `<section>` / `<h2>` 章节、剥离样式脚本后纯语义正文 ≥200 字、至少 1 个真实可操作交互实验脚本，且 `cards` 至少 ≥2 张 SRS 卡片。",
-        "- **Editorial 样式与提问契约**：沿用暖纸 `#F8F6F1` / 深墨 `#141318`（`:root[data-theme=\"dark\"]`）设计语言；可用 `data-ask-prompt=\"...\"` 标记实验一键提问按钮（如 `.ask-chip`），切勿直接调用 `postMessage`。",
+        "- **v3 视觉与结构门禁**：严禁装饰性 `border-left` / `border-inline-start` / `box-shadow: inset` 左色条、严禁 Emoji 图标/列表符、主视图零多行源码倾倒与私有变量名（源码路径收进页底折叠 `<details>`）；至少 ≥2 个带稳定 `id` 的 `<section>` / `<h2>` 章节、剥离样式脚本后纯语义正文 ≥200 字、至少 1 个真实可操作交互实验脚本，且 `cards` 至少 ≥2 张 SRS 卡片。",
+        "- **五幕与 Editorial 契约**：沿用暖纸 `#F8F6F1` / 深墨 `#141318`（`:root[data-theme=\"dark\"]`）设计语言，覆盖物理直觉、机制沙盒、选型量化、分层排障与 30 秒四块口述骨架；可用 `data-ask-prompt=\"...\"` 标记实验一键提问按钮（如 `.ask-chip`），切勿直接调用 `postMessage`。",
         "",
         "```json",
         "{",

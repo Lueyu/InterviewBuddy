@@ -183,6 +183,19 @@ export function ExamReport({ attempt, routeSession }: { attempt: Attempt; routeS
                 {copy("回到讲义对比 Hake", "Compare Hake in lesson")}
               </Link>
             ) : null}
+            {sourceNoteId && gapCount > 0 ? (
+              <Link
+                className="cp-btn cp-btn--secondary cp-btn--sm"
+                data-testid="report-patch-note-gaps-btn"
+                to={studyNoteHref(sourceNoteId, {
+                  originSessionId: origin,
+                  tab: "read",
+                  patchExamId: attempt.id,
+                })}
+              >
+                {copy("按本次失分给讲义打补丁", "Patch lesson from gaps")}
+              </Link>
+            ) : null}
             <Link className="cp-btn cp-btn--secondary cp-btn--sm" to={chatHref(origin, attempt.id)}>
               {copy("打开 AI 复盘", "Open AI review")}
             </Link>

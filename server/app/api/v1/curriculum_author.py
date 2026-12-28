@@ -30,6 +30,10 @@ from app.domains.study.curriculum.author_service import (
     list_available_runners,
     submit_author_artifact,
 )
+from app.domains.study.curriculum.patch_service import (
+    build_exam_gap_patch_plan,
+    create_exam_gap_patch_task,
+)
 from app.models import Workspace
 
 router = APIRouter(prefix="/study/curriculum", tags=["study-curriculum-author"])
@@ -69,6 +73,16 @@ class AuthorTaskSubmitIn(BaseModel):
     stale_memory_proposals: list[dict[str, Any]] = Field(default_factory=list, max_length=16)
     telemetry: dict[str, Any] = Field(default_factory=dict)
     submitted_by: str = Field(default="external_agent", max_length=120)
+
+
+class PatchFromExamIn(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    exam_id: int | None = Field(default=None, ge=1)
+    runner_type: Literal["builtin", "cli_adapter", "mcp_pull", "task_pack", "cloud_concept"] | None = None
+    runner_id: str | None = Field(default=None, max_length=64)
+    extra_instructions: str = Field(default="", max_length=1500)
+    session_id: int | None = Field(default=None, ge=1)
 
 
 async def _resolve_author_workspace(
@@ -235,6 +249,38 @@ async def post_cancel_author_task(
 ) -> dict[str, Any]:
     ws, _ = ws_ctx
     return await cancel_author_task(db, ws, task_id)
+
+
+@router.get("/notes/{note_id}/patch-plan")
+async def get_note_exam_patch_plan(
+    note_id: int,
+    exam_id: int | None = Query(default=None, ge=1),
+    ws_ctx: tuple[Workspace, bool] = Depends(_resolve_author_workspace),
+    db: AsyncSession = Depends(get_session),
+) -> dict[str, Any]:
+    ws, _ = ws_ctx
+    return await build_exam_gap_patch_plan(db, ws.id, note_id, exam_id=exam_id)
+
+
+@router.post("/notes/{note_id}/patch-from-exam", status_code=201)
+async def post_note_patch_from_exam(
+    note_id: int,
+    body: PatchFromExamIn = PatchFromExamIn(),
+    ws_ctx: tuple[Workspace, bool] = Depends(_resolve_author_workspace),
+    db: AsyncSession = Depends(get_session),
+) -> dict[str, Any]:
+    ws, is_owner = ws_ctx
+    return await create_exam_gap_patch_task(
+        db,
+        ws,
+        note_id,
+        exam_id=body.exam_id,
+        runner_type=body.runner_type,
+        runner_id=body.runner_id,
+        extra_instructions=body.extra_instructions,
+        session_id=body.session_id,
+        is_owner=is_owner,
+    )
 
 
 __all__ = ["router"]

@@ -425,6 +425,23 @@ export interface CurriculumAuthorTaskSummary {
   personalization_packet?: Record<string, unknown> | null;
 }
 
+export interface NoteExamPatchPlan {
+  note_id: number;
+  note_title: string;
+  content_format: CurriculumContentFormat;
+  has_source_repo: boolean;
+  device_online: boolean;
+  recommended_runner_type: CurriculumAuthorRunnerType;
+  exam_id: number;
+  exam_phase: "pre" | "post" | null;
+  exam_score: number | null;
+  hake_gain: number | null;
+  zero_rubric_holes: number;
+  gap_count: number;
+  gaps: NoteMasteryGapItem[];
+  user_instructions: string;
+}
+
 export interface CurriculumAuthorTaskCreateInput {
   mode: CurriculumAuthorMode;
   content_format?: CurriculumContentFormat;
@@ -719,6 +736,34 @@ export const curriculumApi = {
       `/study/curriculum/author-tasks/${taskId}/cancel`,
       {},
     );
+  },
+
+  getNotePatchPlan(noteId: number, examId?: number | null): Promise<NoteExamPatchPlan> {
+    const qs = examId && examId > 0 ? `?exam_id=${examId}` : "";
+    return api.get<NoteExamPatchPlan>(`/study/curriculum/notes/${noteId}/patch-plan${qs}`);
+  },
+
+  createNotePatchTask(
+    noteId: number,
+    payload: {
+      exam_id?: number | null;
+      runner_type?: CurriculumAuthorRunnerType | null;
+      runner_id?: string | null;
+      extra_instructions?: string;
+      session_id?: number | null;
+    } = {},
+  ): Promise<{
+    task: CurriculumAuthorTaskCreateResponse;
+    patch_plan: {
+      exam_id: number;
+      exam_phase: "pre" | "post" | null;
+      exam_score: number | null;
+      gap_count: number;
+      zero_rubric_holes: number;
+      runner_type: CurriculumAuthorRunnerType;
+    };
+  }> {
+    return api.post(`/study/curriculum/notes/${noteId}/patch-from-exam`, payload);
   },
 };
 
