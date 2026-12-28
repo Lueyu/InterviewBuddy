@@ -7,6 +7,7 @@ from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 from app.ai.harness.context import messages_tokens as default_messages_tokens
+from app.ai.harness.context.masking import derive_tool_output_budget
 from app.ai.harness.loop.process_timeline import ProcessTimelineCollector, use_timeline_progress_hook
 from app.ai.harness.loop.react import run_bounded_react_loop
 from app.ai.harness.loop.react_helpers import BoundedReActBudget
@@ -73,9 +74,14 @@ async def execute_react_turn(
     tool_ctx = _build_tool_context(turn, message_id)
     make_cc = getattr(ports, "make_cancel_check", None)
     default_cancel_check = make_cc(message_id=message_id, attempt=attempt) if callable(make_cc) else None
+    cfg_idle = float(
+        getattr(settings, "study_first_content_timeout_seconds", DEFAULT_STREAM_IDLE_TIMEOUT_SECONDS)
+        or DEFAULT_STREAM_IDLE_TIMEOUT_SECONDS
+    )
     active_fuse = fuse or TurnFuse(
         wall_deadline=deadline,
-        stream_idle_timeout=DEFAULT_STREAM_IDLE_TIMEOUT_SECONDS,
+        stream_idle_timeout=max(1.0, cfg_idle),
+        max_concurrent_subagents=max(1, int(getattr(settings, "subagent_max_concurrent", 3) or 3)),
         cancel_check=default_cancel_check,
     )
     effective_per_call_cap = (
@@ -189,7 +195,7 @@ async def execute_react_turn(
     base_react_budget = BoundedReActBudget(
         max_rounds=active_fuse.max_rounds,
         max_tool_calls=active_fuse.max_tool_calls,
-        max_total_tokens=max(active_fuse.max_total_tokens, selected.context),
+        max_total_tokens=active_fuse.effective_max_total_tokens(selected.context),
         per_tool_timeout_seconds=None,
         min_remaining_wall_seconds=0.5,
         max_web_search_calls_per_turn=(
@@ -197,6 +203,7 @@ async def execute_react_turn(
         ),
         max_visual_schema_retries=2,
         max_concurrent_subagents=active_fuse.max_concurrent_subagents,
+        tool_output_budget=derive_tool_output_budget(selected.context),
     )
     try:
         from app.ai.rsi.overrides import resolve_react_budget

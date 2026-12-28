@@ -124,9 +124,10 @@ class Settings(BaseSettings):
     # stream which never emits a first visible token. Both are user-tunable.
     podcast_script_timeout_seconds: int = Field(default=300, ge=30, le=900)
     podcast_first_content_timeout_seconds: int = Field(default=180, ge=5, le=600)
-    # Study chat: cap one attempt so Auto keeps a real second chance, and cut
-    # a provider that never emits visible body text. The overall turn deadline
-    # (study_timeout_seconds) stays the outer bound.
+    # Study chat: legacy attempt-timeout setting (currently bounded at 180s by
+    # checkpoint resume) and stream-idle / first-content guard (180s for slow-TTFT
+    # reasoning models; TurnFuse resets this timer on every SSE delta). The overall
+    # turn deadline (study_timeout_seconds) stays the outer bound.
     study_attempt_timeout_seconds: int = Field(default=360, ge=10, le=MAX_STUDY_TIMEOUT_SECONDS)
     study_first_content_timeout_seconds: int = Field(default=180, ge=5, le=600)
 

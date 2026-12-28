@@ -10,17 +10,18 @@ Fails open to `control` on any parse/DB error so user traffic is never interrupt
 from __future__ import annotations
 
 import asyncio
-from collections import OrderedDict
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, replace
 import hashlib
 import threading
 import time
+from collections import OrderedDict
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, replace
 from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai.harness.loop.turn_fuse import DEFAULT_MAX_SCALED_OUTER_TOKENS
 from app.ai.rsi.context import (
     RsiAttribution,
     get_release_sha,
@@ -288,13 +289,13 @@ def resolve_react_budget(
     try:
         p = exp.override_payload
         updates: dict[str, Any] = {}
-        if isinstance(p.get("max_rounds"), int):
+        if isinstance(p.get("max_rounds"), int) and not isinstance(p.get("max_rounds"), bool):
             updates["max_rounds"] = max(1, min(30, p["max_rounds"]))
-        if isinstance(p.get("max_tool_calls"), int):
+        if isinstance(p.get("max_tool_calls"), int) and not isinstance(p.get("max_tool_calls"), bool):
             updates["max_tool_calls"] = max(1, min(64, p["max_tool_calls"]))
-        if isinstance(p.get("max_total_tokens"), int):
-            updates["max_total_tokens"] = max(4000, min(256000, p["max_total_tokens"]))
-        if isinstance(p.get("per_tool_timeout_seconds"), (int, float)):
+        if isinstance(p.get("max_total_tokens"), int) and not isinstance(p.get("max_total_tokens"), bool):
+            updates["max_total_tokens"] = max(4000, min(DEFAULT_MAX_SCALED_OUTER_TOKENS, p["max_total_tokens"]))
+        if isinstance(p.get("per_tool_timeout_seconds"), (int, float)) and not isinstance(p.get("per_tool_timeout_seconds"), bool):
             updates["per_tool_timeout_seconds"] = max(2.0, min(60.0, float(p["per_tool_timeout_seconds"])))
         if updates:
             return replace(base_budget, **updates), attr

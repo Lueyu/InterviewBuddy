@@ -8,8 +8,13 @@ from contextlib import asynccontextmanager, contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 
-DEFAULT_SUBAGENT_RESERVE_RATIO = 0.25
-DEFAULT_MAX_CONCURRENT_CHILDREN = 3
+from app.ai.harness.loop.turn_fuse import (
+    DEFAULT_MAX_CONCURRENT_SUBAGENTS,
+    DEFAULT_OUTER_MAX_TOTAL_TOKENS,
+    DEFAULT_SUBAGENT_RESERVE_RATIO,
+)
+
+DEFAULT_MAX_CONCURRENT_CHILDREN = DEFAULT_MAX_CONCURRENT_SUBAGENTS
 
 
 class SubagentBudgetError(Exception):
@@ -33,7 +38,7 @@ class TreeBudget:
     4. `max_depth`: structural DAG invariant preventing infinite recursion.
     """
 
-    max_tokens: int = 256_000
+    max_tokens: int = DEFAULT_OUTER_MAX_TOTAL_TOKENS
     used_tokens: int = 0
     max_rounds: int | None = None
     used_rounds: int = 0
