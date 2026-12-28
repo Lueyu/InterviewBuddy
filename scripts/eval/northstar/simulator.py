@@ -170,9 +170,9 @@ def generate_misconception_student_turn(
     compact_history = [
         {
             "role": m.get("role"),
-            "content": str(m.get("content") or "")[:1200],
+            "content": str(m.get("content") or "")[:6000],
             **(
-                {"visual_blocks_digest": str(m.get("visual_blocks_digest") or "")[:1000]}
+                {"visual_blocks_digest": str(m.get("visual_blocks_digest") or "")[:1600]}
                 if m.get("visual_blocks_digest")
                 else {}
             ),

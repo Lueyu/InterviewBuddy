@@ -1,4 +1,4 @@
-"""Scenario catalog loader (modular catalog/*.json + legacy single-file fallback), Pydantic schemas, and profile selectors."""
+"""Scenario catalog loader (modular catalogs/domains/*.json), Pydantic schemas, and profile selectors."""
 from __future__ import annotations
 
 import hashlib
@@ -12,7 +12,6 @@ from .. import CORE_DOMAINS, DEFAULT_TARGET_MODELS
 from .tool_contract import validate_tool_spec
 
 EVAL_ROOT = Path(__file__).resolve().parents[1]
-CATALOG_PATH = EVAL_ROOT / "catalogs" / "legacy_catalog.json"
 CATALOG_DIR = EVAL_ROOT / "catalogs" / "domains"
 PERSONAS_CATALOG_PATH = EVAL_ROOT / "catalogs" / "personas" / "personas_50.json"
 
@@ -158,7 +157,7 @@ def _iter_catalog_files(path: Path | None = None) -> list[Path]:
         files = sorted(CATALOG_DIR.glob("*.json"))
         if files:
             return files
-    return [CATALOG_PATH]
+    raise FileNotFoundError(f"Modular domain scenario catalogs not found in {CATALOG_DIR}")
 
 
 def catalog_sha256(path: Path | None = None) -> str:

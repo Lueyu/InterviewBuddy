@@ -1,6 +1,7 @@
 /**
  * Strict E2E click-through flows for Library (all 6 sections + podcasts),
- * Exam full lifecycle, Competency, Settings (all 4 tabs), and Dev Telemetry (all 6 tabs + /ops).
+ * Exam full lifecycle, Twin Profile, Settings (all 5 tabs), Dev Telemetry (all 5 tabs),
+ * Plugins & Edge Center (`/plugins`), and Bedside Voice (`/voice`).
  */
 import {
   clickAndWaitApi,
@@ -384,8 +385,8 @@ export async function runLibraryHistoryToReport(page, ctx) {
     record(checks, 'history_sort_filter_present', true);
   }
 
-  // Click into a completed exam report link -> verify /chat/exam/:id/report
-  const reportLink = page.locator('a[href*="/chat/exam/"][href*="/report"]').first();
+  // Click into a completed exam report link -> verify /exam/:id/report
+  const reportLink = page.locator('a[href*="/exam/"][href*="/report"]').first();
   if (await waitVisible(reportLink, 4000)) {
     if (
       await mustClick(page, checks, reportLink, 'history_navigate_to_exam_report', {
@@ -419,7 +420,7 @@ export async function runExamTakeAndSubmit(page, ctx) {
     await mustClick(page, checks, diffPill, 'exam_select_difficulty_pill');
   }
 
-  // 2. Click start exam -> real POST /api/v1/exams -> navigates to /chat/exam/:attemptId
+  // 2. Click start exam -> real POST /api/v1/exams -> navigates to /exam/:attemptId
   const startBtn = page.locator('button[type="submit"]:has-text("开考"), button[type="submit"]:has-text("Start")').first();
   const { ok: started } = await clickAndWaitApi(page, checks, startBtn, 'exam_start_create_api_2xx', '/exams', {
     method: 'POST',
@@ -428,7 +429,7 @@ export async function runExamTakeAndSubmit(page, ctx) {
   if (!started) return checks;
 
   try {
-    await page.waitForURL((u) => /\/chat\/exam\/\d+/.test(u.pathname), { timeout: 15000 });
+    await page.waitForURL((u) => /\/exam\/\d+/.test(u.pathname), { timeout: 15000 });
     record(checks, 'exam_navigated_to_timed_attempt', true, page.url());
   } catch {
     record(checks, 'exam_navigated_to_timed_attempt', false, `Still at ${page.url()}`);
@@ -497,7 +498,7 @@ export async function runExamReportAskAi(page, ctx) {
   if (ctx.isMobile) return checks;
 
   // Enter first completed exam report from /library/history
-  const reportLink = page.locator('a[href*="/chat/exam/"][href*="/report"]').first();
+  const reportLink = page.locator('a[href*="/exam/"][href*="/report"]').first();
   if (!(await mustClick(page, checks, reportLink, 'ask_ai_open_completed_report', { expectUrlIncludes: '/report' }))) {
     return checks;
   }
@@ -599,7 +600,21 @@ export async function runSettingsAllTabsFullFlow(page, ctx) {
     }
   }
 
-  // 2. Tab: appearance -> toggle theme -> restore
+  // 2. Tab: devices -> verify Edge pairing panel or pack-disabled notice
+  if (
+    await mustClick(page, checks, '[data-testid="settings-tab-devices"]', 'settings_click_tab_devices', {
+      expectVisible: '[data-testid="settings-panel-devices"]',
+    })
+  ) {
+    await mustVisible(
+      page,
+      checks,
+      '[data-testid="devices-panel"], [data-testid="settings-devices-disabled-notice"]',
+      'settings_devices_panel_visible',
+    );
+  }
+
+  // 3. Tab: appearance -> toggle theme -> restore
   if (
     await mustClick(page, checks, '[data-testid="settings-tab-appearance"]', 'settings_click_tab_appearance', {
       expectVisible: '[data-testid="settings-panel-appearance"]',
@@ -726,12 +741,7 @@ export async function runTelemetryAll6TabsAndButtons(page, ctx) {
     }
   }
 
-  // Tab 5: System Health
-  await mustClick(page, checks, '[data-testid="dev-tab-health"]', 'telemetry_tab_health', {
-    expectVisible: '[data-testid="dev-view-health"]',
-  });
-
-  // Tab 6: Full-Stack Eval Console -> detail inspector + ticket checkbox + export drawer!
+  // Tab 5: Full-Stack Eval Console -> detail inspector + ticket checkbox + export drawer!
   if (
     await mustClick(page, checks, '[data-testid="dev-tab-eval"]', 'telemetry_tab_eval', {
       expectVisible: '[data-testid="dev-view-eval"]',
@@ -779,10 +789,43 @@ export async function runTelemetryTrajectoryReplay(page) {
   return checks;
 }
 
-export async function runOpsRedirectToTelemetry(page) {
+export async function runSettingsDevicesDirectRoute(page) {
   const checks = [];
-  await page.waitForTimeout(600);
-  record(checks, 'ops_redirected_to_dev_telemetry', page.url().includes('/dev/telemetry'), `url=${page.url()}`);
-  await mustVisible(page, checks, '[data-testid="dev-telemetry-page"]', 'ops_redirect_telemetry_rendered', 8000);
+  await mustVisible(page, checks, '[data-testid="settings-two-level-layout"]', 'settings_devices_route_layout_visible', 8000);
+  await mustVisible(
+    page,
+    checks,
+    '[data-testid="devices-panel"], [data-testid="settings-devices-disabled-notice"]',
+    'settings_devices_route_panel_visible',
+  );
+  return checks;
+}
+
+export async function runPluginsEdgeCenterFlow(page, ctx) {
+  const checks = [];
+  if (ctx.isMobile) {
+    await mustVisible(
+      page,
+      checks,
+      '[data-testid="mobile-plugins-readonly-guard"], [data-testid="plugins-consulting-unavailable"]',
+      'plugins_mobile_view_visible',
+      8000,
+    );
+    return checks;
+  }
+  await mustVisible(
+    page,
+    checks,
+    '[data-testid="plugins-and-edge-center"], [data-testid="plugins-consulting-unavailable"]',
+    'plugins_center_visible',
+    8000,
+  );
+  return checks;
+}
+
+export async function runVoiceBedsideFlow(page) {
+  const checks = [];
+  await mustVisible(page, checks, '[data-testid="bedside-voice-page"]', 'voice_bedside_page_visible', 8000);
+  await mustVisible(page, checks, '[data-testid="bedside-back-link"]', 'voice_bedside_back_link_visible');
   return checks;
 }

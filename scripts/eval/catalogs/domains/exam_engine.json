@@ -130,7 +130,7 @@
       "simulator_mode": "standard",
       "turns": 1,
       "source_kind": "exam_ambiguity",
-      "route": "/chat/exam/1",
+      "route": "/exam/1",
       "judge_policy": "skip",
       "profiles": [
         "full"

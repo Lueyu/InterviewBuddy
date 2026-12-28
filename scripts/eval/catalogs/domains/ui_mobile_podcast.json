@@ -1,6 +1,6 @@
 {
   "domain": "ui_mobile_podcast",
-  "count": 53,
+  "count": 69,
   "scenarios": [
     {
       "scenario_id": "SC-UI-01",
@@ -47,7 +47,7 @@
     },
     {
       "scenario_id": "SC-UI-03",
-      "title": "Dual-viewport /competency radar & skill states render",
+      "title": "Dual-viewport /twin radar & skill states render",
       "domain": "ui_mobile_podcast",
       "module_target": "ui_mobile",
       "kind": "l3_browser",
@@ -55,7 +55,7 @@
       "is_p0_chain": false,
       "simulator_mode": "standard",
       "turns": 1,
-      "route": "/competency",
+      "route": "/twin",
       "check_overflow": true,
       "check_cta": true,
       "judge_policy": "visual_only",
@@ -87,7 +87,7 @@
     },
     {
       "scenario_id": "SC-UI-05",
-      "title": "Dual-viewport /chat/exam configuration & responsive shell",
+      "title": "Dual-viewport /exam configuration & responsive shell",
       "domain": "ui_mobile_podcast",
       "module_target": "ui_mobile",
       "kind": "l3_browser",
@@ -95,7 +95,7 @@
       "is_p0_chain": false,
       "simulator_mode": "standard",
       "turns": 1,
-      "route": "/chat/exam",
+      "route": "/exam",
       "check_overflow": true,
       "check_cta": true,
       "judge_policy": "visual_only",
@@ -380,7 +380,7 @@
     },
     {
       "scenario_id": "SC-UI-20",
-      "title": "L3 E2E: /chat/exam -> start bank exam -> /chat/exam/:id answer & Mini-IDE -> submit -> /report",
+      "title": "L3 E2E: /exam -> start bank exam -> /exam/:id answer & Mini-IDE -> submit -> /report",
       "domain": "ui_mobile_podcast",
       "module_target": "ui_mobile",
       "kind": "l3_flow",
@@ -395,7 +395,7 @@
         "ui",
         "full"
       ],
-      "route": "/chat/exam",
+      "route": "/exam",
       "l3_flow": "exam_take_and_submit"
     },
     {
@@ -420,7 +420,7 @@
     },
     {
       "scenario_id": "SC-UI-22",
-      "title": "L3 E2E: /competency radar, Target JD edit modal, calendar week/month/natural/reschedule",
+      "title": "L3 E2E: /twin radar, Target JD edit modal, calendar week/month/natural/reschedule",
       "domain": "ui_mobile_podcast",
       "module_target": "ui_mobile",
       "kind": "l3_flow",
@@ -435,7 +435,7 @@
         "ui",
         "full"
       ],
-      "route": "/competency",
+      "route": "/twin",
       "l3_flow": "competency_full_flow"
     },
     {
@@ -691,7 +691,7 @@
     },
     {
       "scenario_id": "SC-UI-33",
-      "title": "UI Track-2 Visual Audit: /chat/exam config & active timed exam / Mini-IDE typography",
+      "title": "UI Track-2 Visual Audit: /exam config & active timed exam / Mini-IDE typography",
       "domain": "ui_mobile_podcast",
       "module_target": "ui_mobile",
       "kind": "l3_ui_audit",
@@ -706,7 +706,7 @@
         "e2e",
         "ui"
       ],
-      "route": "/chat/exam",
+      "route": "/exam",
       "l3_flow": "audit_exam_workspace",
       "ui_audit_config": {
         "dual_theme": true,
@@ -731,7 +731,7 @@
         "e2e",
         "ui"
       ],
-      "route": "/chat/exam",
+      "route": "/exam",
       "l3_flow": "audit_exam_report",
       "ui_audit_config": {
         "dual_theme": true,
@@ -840,7 +840,7 @@
     },
     {
       "scenario_id": "SC-UI-39",
-      "title": "UI Track-2 Visual Audit: /competency radar SVG scaling & skill cards (Light+Dark, 1440+390)",
+      "title": "UI Track-2 Visual Audit: /twin radar SVG scaling & skill cards (Light+Dark, 1440+390)",
       "domain": "ui_mobile_podcast",
       "module_target": "ui_mobile",
       "kind": "l3_ui_audit",
@@ -855,7 +855,7 @@
         "e2e",
         "ui"
       ],
-      "route": "/competency",
+      "route": "/twin",
       "l3_flow": "audit_competency_radar",
       "ui_audit_config": {
         "dual_theme": true,
@@ -1352,7 +1352,7 @@
       "domain": "ui_mobile_podcast",
       "module_target": "ui_mobile",
       "kind": "l3_flow",
-      "title": "L3 E2E: /library/history search/status/sort filters & click-through into /chat/exam/:id/report",
+      "title": "L3 E2E: /library/history search/status/sort filters & click-through into /exam/:id/report",
       "is_p0_chain": false,
       "tiers": [
         "full"
@@ -1376,7 +1376,7 @@
       "domain": "ui_mobile_podcast",
       "module_target": "ui_mobile",
       "kind": "l3_flow",
-      "title": "L3 E2E: /settings/account direct route, account form, developer PAT card & onboarding replay",
+      "title": "L3 E2E: /settings?tab=account direct route, account form, developer PAT card & onboarding replay",
       "is_p0_chain": false,
       "tiers": [
         "full"
@@ -1387,7 +1387,7 @@
         "full"
       ],
       "judge_policy": "skip",
-      "route": "/settings/account",
+      "route": "/settings?tab=account",
       "l3_flow": "settings_account_direct_route",
       "ui_audit_config": {},
       "check_theme_toggle": false,
@@ -1400,7 +1400,7 @@
       "domain": "ui_mobile_podcast",
       "module_target": "ui_mobile",
       "kind": "l3_flow",
-      "title": "L3 E2E: /ops legacy route auto-redirect to /dev/telemetry & owner console verification",
+      "title": "L3 E2E: /plugins Edge & Pack capability center render, Tier-B pack panel & Tier-C zero-cloud seal",
       "is_p0_chain": false,
       "tiers": [
         "full"
@@ -1411,8 +1411,8 @@
         "full"
       ],
       "judge_policy": "skip",
-      "route": "/ops",
-      "l3_flow": "ops_redirect_to_telemetry",
+      "route": "/plugins",
+      "l3_flow": "plugins_edge_center_flow",
       "ui_audit_config": {},
       "check_theme_toggle": false,
       "check_modal_escape": false,
@@ -1537,6 +1537,54 @@
           "main"
         ]
       },
+      "check_theme_toggle": false,
+      "check_modal_escape": false,
+      "max_allowed_steps": 1,
+      "turns": 1
+    },
+    {
+      "scenario_id": "SC-UI-68",
+      "domain": "ui_mobile_podcast",
+      "module_target": "ui_mobile",
+      "kind": "l3_flow",
+      "title": "L3 E2E: /voice bedside voice interview stage render, back navigation & mode controls",
+      "is_p0_chain": false,
+      "tiers": [
+        "full"
+      ],
+      "profiles": [
+        "e2e",
+        "ui",
+        "full"
+      ],
+      "judge_policy": "skip",
+      "route": "/voice",
+      "l3_flow": "voice_bedside_flow",
+      "ui_audit_config": {},
+      "check_theme_toggle": false,
+      "check_modal_escape": false,
+      "max_allowed_steps": 1,
+      "turns": 1
+    },
+    {
+      "scenario_id": "SC-UI-69",
+      "domain": "ui_mobile_podcast",
+      "module_target": "ui_mobile",
+      "kind": "l3_flow",
+      "title": "L3 E2E: /settings?tab=devices paired Edge device panel & cloud-source policy controls",
+      "is_p0_chain": false,
+      "tiers": [
+        "full"
+      ],
+      "profiles": [
+        "e2e",
+        "ui",
+        "full"
+      ],
+      "judge_policy": "skip",
+      "route": "/settings?tab=devices",
+      "l3_flow": "settings_devices_direct_route",
+      "ui_audit_config": {},
       "check_theme_toggle": false,
       "check_modal_escape": false,
       "max_allowed_steps": 1,
