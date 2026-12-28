@@ -204,6 +204,7 @@ async def execute_react_turn(
         max_visual_schema_retries=2,
         max_concurrent_subagents=active_fuse.max_concurrent_subagents,
         tool_output_budget=derive_tool_output_budget(selected.context),
+        context_window_tokens=selected.context,
     )
     try:
         from app.ai.rsi.overrides import resolve_react_budget

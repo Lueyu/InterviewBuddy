@@ -47,6 +47,8 @@ class BoundedReActBudget:
     max_visual_blocks_per_turn: int = 3
     max_concurrent_subagents: int = DEFAULT_MAX_CONCURRENT_SUBAGENTS
     tool_output_budget: _masking.ToolOutputBudget = PER_TOOL_OUTPUT_BUDGET
+    context_window_tokens: int | None = None
+    observation_mask_watermark_chars: int | None = None
 
 DEFAULT_REACT_BUDGET = BoundedReActBudget()
 

@@ -37,6 +37,7 @@ if str(_SERVER_DIR) not in sys.path:
 
 os.environ.setdefault("DATABASE_URL", "postgresql+asyncpg://bench:bench@127.0.0.1:5432/bench_unused")
 
+from app.ai.harness.context.masking import derive_tool_output_budget  # noqa: E402
 from app.ai.harness.context.token_counter import DEFAULT_TOKEN_COUNTER  # noqa: E402
 from app.ai.harness.loop.react import run_bounded_react_loop  # noqa: E402
 from app.ai.harness.loop.react_helpers import BoundedReActBudget  # noqa: E402
@@ -50,6 +51,7 @@ from app.ai.harness.subagents import (  # noqa: E402
     build_subagent_prompt_cache_key,
     run_project_deep_dive_subagent,
 )
+from app.ai.harness.subagents.runtime import resolve_subagent_context_window  # noqa: E402
 from app.ai.harness.tools.registry import AgentToolContext, get_agent_openai_tools  # noqa: E402
 from app.ai.llm.adapter.transport import build_transport_hooks, execute_transport_call  # noqa: E402
 from app.ai.llm.adapter.types import LLMCallResult, ToolCallItem, normalize_messages  # noqa: E402
@@ -579,6 +581,7 @@ async def run_live_benchmark(
                 base_rounds = 1
                 base_main_tokens = max(base_caller.message_tokens_per_call or [0])
             elif b_init.tool_calls:
+                base_ctx_win = resolve_subagent_context_window(parent_llm_cfg)
                 b_out = await run_bounded_react_loop(
                     initial_result=b_init,
                     base_messages=base_msgs,
@@ -588,7 +591,14 @@ async def run_live_benchmark(
                     ctx=ctx,
                     allow_visual_tools=False,
                     include_proposal_tools=False,
-                    budget=BoundedReActBudget(max_rounds=None, max_tool_calls=None, max_total_tokens=256_000, per_tool_timeout_seconds=None),
+                    budget=BoundedReActBudget(
+                        max_rounds=None,
+                        max_tool_calls=None,
+                        max_total_tokens=256_000,
+                        per_tool_timeout_seconds=None,
+                        tool_output_budget=derive_tool_output_budget(base_ctx_win),
+                        context_window_tokens=base_ctx_win,
+                    ),
                     wall_deadline=time.monotonic() + 180.0,
                 )
                 base_answer = b_out.final_text
