@@ -11,7 +11,7 @@ export interface MobileStepperProps {
   onIncrement: () => void;
   decrementLabel: string;
   incrementLabel: string;
-  presets?: Array<{ label: string; active: boolean; onSelect: () => void }>;
+  presets?: Array<{ label: string; active: boolean; disabled?: boolean; onSelect: () => void }>;
   disabled?: boolean;
   testId?: string;
 }
@@ -80,7 +80,7 @@ export function MobileStepper({
               type="button"
               className={`cp-m-preset-pill cp-tabular${preset.active ? " is-active" : ""}`}
               aria-pressed={preset.active}
-              disabled={disabled}
+              disabled={disabled || Boolean(preset.disabled)}
               onClick={() => {
                 triggerTactile("segment");
                 preset.onSelect();

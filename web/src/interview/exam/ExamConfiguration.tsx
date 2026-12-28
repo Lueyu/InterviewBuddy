@@ -288,19 +288,20 @@ export function ExamConfiguration({
   const storageKey = workspaceStorageKey("ia-exam-create:" + (positiveId(sessionId) ?? "new"));
 
   const durationPresets = sourceNoteId ? NOTE_DURATION_PRESETS : DURATION_PRESETS;
-  const minutes = stepToMinutes(durationStep);
+  const rawMinutes = stepToMinutes(durationStep);
   const selectedFormats = CANONICAL_FORMATS.filter(
     (fmt) => (caps.canCodeIde || (fmt !== "code" && fmt !== "spot_bug")) && mix[fmt] > 0,
   );
   const totalCount = selectedFormats.reduce((sum, fmt) => sum + mix[fmt], 0);
   const heavyOpenCount = mix.open + mix.code + mix.case_proposal;
   const heavyOpenFloorActive = heavyOpenCount >= 4;
+  const minutes = heavyOpenFloorActive ? Math.max(30, rawMinutes) : rawMinutes;
 
   useEffect(() => {
-    if (heavyOpenFloorActive && minutes < 30) {
+    if (heavyOpenFloorActive && rawMinutes < 30) {
       setDurationStep(minutesToStep(30));
     }
-  }, [heavyOpenFloorActive, minutes]);
+  }, [heavyOpenFloorActive, rawMinutes]);
 
   const selectedSet =
     sets.kind === "ready" ? sets.items.find((item) => item.id === setId) : undefined;
@@ -1070,9 +1071,13 @@ export function ExamConfiguration({
                 title={copy("考试倒计时", "Exam duration")}
                 subtitle={copy("到点自动锁定原答并触发 AI 评分", "Auto-locks answers and grades at timeout")}
                 valueLabel={copy(`${minutes} 分钟`, `${minutes} min`)}
-                canDecrement={durationStep > 0}
+                canDecrement={durationStep > (heavyOpenFloorActive ? minutesToStep(30) : 0)}
                 canIncrement={durationStep < DURATION_GEAR_STEPS - 1}
-                onDecrement={() => setDurationStep((s) => Math.max(0, s - 1))}
+                onDecrement={() =>
+                  setDurationStep((s) =>
+                    Math.max(heavyOpenFloorActive ? minutesToStep(30) : 0, s - 1),
+                  )
+                }
                 onIncrement={() => setDurationStep((s) => Math.min(DURATION_GEAR_STEPS - 1, s + 1))}
                 decrementLabel={copy("减少 5 分钟", "Decrease 5 minutes")}
                 incrementLabel={copy("增加 5 分钟", "Increase 5 minutes")}
@@ -1081,6 +1086,7 @@ export function ExamConfiguration({
                 presets={durationPresets.map((presetMin) => ({
                   label: copy(`${presetMin} 分`, `${presetMin}m`),
                   active: minutes === presetMin,
+                  disabled: heavyOpenFloorActive && presetMin < 30,
                   onSelect: () => {
                     if (heavyOpenFloorActive && presetMin < 30) return;
                     setDurationStep(minutesToStep(presetMin));
@@ -1141,16 +1147,16 @@ export function ExamConfiguration({
                     );
                   })}
                 </div>
-                {heavyOpenFloorActive ? (
-                  <small className="cp-exam-timing-guard" data-testid="exam-timing-guard-note">
-                    {copy(
-                      "开放类题目 ≥ 4 道时最低限时 30 分钟，避免超时交白卷。",
-                      "4+ open/code/case essays require at least 30 minutes to prevent timeout distortion.",
-                    )}
-                  </small>
-                ) : null}
               </div>
             )}
+            {heavyOpenFloorActive ? (
+              <small className="cp-exam-timing-guard" data-testid="exam-timing-guard-note">
+                {copy(
+                  "开放类题目 ≥ 4 道时最低限时 30 分钟，避免超时交白卷。",
+                  "4+ open/code/case essays require at least 30 minutes to prevent timeout distortion.",
+                )}
+              </small>
+            ) : null}
           </div>
           <div className="ib-v32-exam-start-row">
             <TactileButton

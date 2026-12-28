@@ -515,6 +515,8 @@ function Conversation({
     studySectionParam,
     studyTabParam,
     studySrsFilterParam,
+    studyPatchExamParamId,
+    clearStudyPatchExamParam,
     wantsStudySplit,
     isStudySplitOpen,
     openStudyPane,
@@ -1818,6 +1820,8 @@ function Conversation({
               sectionId={studySectionParam}
               tab={studyTabParam}
               initialSrsFilter={studySrsFilterParam}
+              initialPatchExamId={studyPatchExamParamId}
+              onConsumedPatchExamParam={clearStudyPatchExamParam}
               masteryGate={activeMasteryGate}
               gateBusy={masteryGateBusy}
               onTabChange={handleStudyTabChange}

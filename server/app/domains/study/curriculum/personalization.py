@@ -11,6 +11,7 @@ Layers:
 from __future__ import annotations
 
 import hashlib
+import logging
 import re
 from typing import Any
 
@@ -26,6 +27,7 @@ from app.models.study_notes import StudyCard, StudyNote
 from app.models.tool_invocation import ToolInvocation
 
 _TOPIC_TOKEN_RE = re.compile(r"[A-Za-z0-9_]{2,}|[\u4e00-\u9fff]{2,}")
+logger = logging.getLogger(__name__)
 _RELEVANT_MTYPES = (
     "Identity",
     "CareerGoal",
@@ -169,12 +171,30 @@ async def build_learner_personalization_packet(
     ][:6]
 
     personal_notes_excerpt = ""
+    note_exam_gaps: list[dict[str, Any]] = []
     if note_id is not None:
         note_row = await db.scalar(
             select(StudyNote).where(StudyNote.id == note_id, StudyNote.workspace_id == workspace_id)
         )
         if note_row and (note_row.personal_notes_md or "").strip():
             personal_notes_excerpt = str(note_row.personal_notes_md).strip()[:2000]
+        try:
+            from app.domains.assessment.exams.note_mastery import build_note_mastery_loop_summary
+
+            loop_sum = await build_note_mastery_loop_summary(db, workspace_id, note_id)
+            for g in (loop_sum.get("latest_gaps") or [])[:5]:
+                note_exam_gaps.append({
+                    "exam_id": g["exam_id"],
+                    "phase": g["phase"],
+                    "order_no": g["order_no"],
+                    "question": str(g.get("question_title") or "")[:140],
+                    "missed_points": list(g.get("missed_points") or [])[:4],
+                    "zero_criteria": list(g.get("zero_criteria") or [])[:3],
+                    "critical_errors": list(g.get("critical_errors") or [])[:3],
+                })
+        except Exception as exc:
+            logger.warning("Failed to load note_exam_gaps for note=%s: %s", note_id, type(exc).__name__)
+            note_exam_gaps = []
 
     target_focus = twin_brief.get("target_focus") or []
     pinned_habits = twin_brief.get("pinned_habits") or []
@@ -190,6 +210,7 @@ async def build_learner_personalization_packet(
             "weak_skills": weak_skills,
             "low_score_evidence": low_score_evidence,
             "high_lapse_cards": weak_cards,
+            **({"note_exam_gaps": note_exam_gaps} if note_exam_gaps else {}),
         },
         "personal_notes_readonly_excerpt": personal_notes_excerpt,
         "personal_notes_policy": "READ_ONLY_NEVER_OVERWRITE",
