@@ -437,21 +437,60 @@ class ObservationMasker:
         return masked
 
 
-def record_executed_tool_signatures(
-    tool_calls: Sequence[Any],
-    *,
-    seen_tool_signatures: Collection[tuple[str, str]],
-    canonical_sig_fn: Any,
-    sig_by_call_id: dict[str, tuple[str, str]],
+def _is_gate_skipped_tool_msg(msg: Mapping[str, Any]) -> bool:
+    content = str(msg.get("content") or "")
+    return '"error_code": "duplicate_skipped"' in content or '"error_code":"duplicate_skipped"' in content
+
+
+def record_executed_tool_signatures_by_index(
+    working_messages: Sequence[Mapping[str, Any]], tool_calls: Sequence[Any], *,
+    start_index: int, seen_tool_signatures: Collection[tuple[str, str]],
+    canonical_sig_fn: Any, sig_by_msg_index: dict[int, tuple[str, str]],
 ) -> None:
-    """Track executed non-visual tool call IDs so Epoch compaction can release evicted signatures."""
-    for tc in tool_calls:
-        tc_id = getattr(tc, "id", None)
-        tc_name = getattr(tc, "name", "")
-        if tc_id and not str(tc_name).startswith("render_"):
-            sig = canonical_sig_fn(tc_name, getattr(tc, "arguments", ""))
-            if sig in seen_tool_signatures:
-                sig_by_call_id[str(tc_id)] = sig
+    """Bind executed non-visual tool messages by exact `working_messages` index (immune to reused call IDs)."""
+    tc_iter_idx = 0
+    for msg_idx in range(max(0, start_index), len(working_messages)):
+        msg = working_messages[msg_idx]
+        if msg.get("role") != "tool":
+            continue
+        matched_tc = tool_calls[tc_iter_idx] if tc_iter_idx < len(tool_calls) else None
+        if matched_tc is not None:
+            tc_iter_idx += 1
+        if matched_tc is None or str(getattr(matched_tc, "name", "")).startswith("render_") or _is_gate_skipped_tool_msg(msg):
+            continue
+        sig = canonical_sig_fn(getattr(matched_tc, "name", ""), getattr(matched_tc, "arguments", ""))
+        if sig in seen_tool_signatures:
+            sig_by_msg_index[msg_idx] = sig
+
+
+def rebuild_tool_signatures_by_index(
+    working_messages: Sequence[Mapping[str, Any]], *,
+    seen_tool_signatures: Collection[tuple[str, str]], canonical_sig_fn: Any,
+) -> dict[int, tuple[str, str]]:
+    """Reconstruct `(msg_index -> sig)` from resumed `working_messages` so post-resume evictions allow re-read."""
+    rebuilt: dict[int, tuple[str, str]] = {}
+    pending_tcs: list[tuple[str, Any]] = []
+    for idx, msg in enumerate(working_messages):
+        role = msg.get("role")
+        if role == "assistant":
+            pending_tcs = []
+            raw_tcs = msg.get("tool_calls")
+            if isinstance(raw_tcs, Sequence) and not isinstance(raw_tcs, (str, bytes)):
+                for raw_tc in raw_tcs:
+                    if isinstance(raw_tc, Mapping):
+                        fn = raw_tc.get("function")
+                        pending_tcs.append(
+                            (str(fn.get("name") or ""), fn.get("arguments") or "")
+                            if isinstance(fn, Mapping)
+                            else (str(raw_tc.get("name") or ""), raw_tc.get("arguments") or "")
+                        )
+        elif role == "tool" and pending_tcs:
+            tname, targs = pending_tcs.pop(0)
+            if tname and not tname.startswith("render_") and not _is_gate_skipped_tool_msg(msg):
+                sig = canonical_sig_fn(tname, targs)
+                if sig in seen_tool_signatures:
+                    rebuilt[idx] = sig
+    return rebuilt
 
 
 def apply_epoch_observation_masking(
@@ -459,27 +498,37 @@ def apply_epoch_observation_masking(
     *,
     masker: ObservationMasker,
     keep_indices: Collection[int],
-    sig_by_call_id: Mapping[str, tuple[str, str]],
+    sig_by_msg_index: Mapping[int, tuple[str, str]],
     seen_tool_signatures: set[tuple[str, str]],
     reread_counts: dict[tuple[str, str], int],
     max_rereads_per_sig: int = 1,
 ) -> tuple[list[dict[str, Any]], int]:
-    """Run Epoch-persisted micro-compaction and release evicted signatures for bounded re-read.
+    """Run Epoch-persisted micro-compaction and release fully-evicted signatures for bounded re-read.
 
     Persisting folded placeholders directly into `working_messages` drops active unmasked chars
     back below the watermark so subsequent rounds stay strictly append-only (preserving Prefix
     KV-Cache) instead of re-mutating the prefix on every single round.
     """
-    masked_copy, masked_indices, masked_call_ids = masker.mask_messages_with_report(
+    masked_copy, masked_indices, _ = masker.mask_messages_with_report(
         working_messages, keep_indices=keep_indices,
     )
     if masked_indices:
         for idx in masked_indices:
             if 0 <= idx < len(working_messages):
                 working_messages[idx]["content"] = masked_copy[idx]["content"]
-        for tc_id in masked_call_ids:
-            sig = sig_by_call_id.get(tc_id)
-            if sig is None:
+        candidate_sigs: set[tuple[str, str]] = set()
+        for idx in masked_indices:
+            sig = sig_by_msg_index.get(idx)
+            if sig is not None:
+                candidate_sigs.add(sig)
+        for sig in candidate_sigs:
+            has_live_unmasked = any(
+                other_sig == sig
+                and 0 <= other_idx < len(working_messages)
+                and not str(working_messages[other_idx].get("content") or "").startswith("[observation_masked ")
+                for other_idx, other_sig in sig_by_msg_index.items()
+            )
+            if has_live_unmasked:
                 continue
             used = reread_counts.get(sig, 0)
             if used < max_rereads_per_sig:

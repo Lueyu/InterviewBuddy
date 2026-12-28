@@ -76,7 +76,8 @@ async def run_bounded_react_loop(
     runtime_max_visual_blocks, visual_validator = get_visual_tools_runtime()
     max_visual_blocks = min(runtime_max_visual_blocks, max(0, int(budget.max_visual_blocks_per_turn)))
     masker = _masking.build_react_observation_masker(budget)
-    effective_tool_executor = tool_executor or execute_single_agent_tool
+    effective_tool_executor, initial_wall_budget = tool_executor or execute_single_agent_tool, _bg.remaining_wall_seconds(wall_deadline)
+    sig_by_msg_index, masked_reread_counts = {}, {}
 
     if resume_state is not None:
         rs = init_react_counters_from_resume(resume_state)
@@ -85,6 +86,7 @@ async def run_bounded_react_loop(
         total_tokens, budget_tokens, base_prompt_tokens = rs["total_tokens"], rs["budget_tokens"], rs["base_prompt_tokens"]
         seen_tool_signatures, tool_name_counts = rs["seen_tool_signatures"], rs["tool_name_counts"]
         evidence_sources, visual_blocks, proposal_blocks, seen_visual_keys = rs["evidence_sources"], rs["visual_blocks"], rs["proposal_blocks"], rs["seen_visual_keys"]
+        sig_by_msg_index = _masking.rebuild_tool_signatures_by_index(working_messages, seen_tool_signatures=seen_tool_signatures, canonical_sig_fn=_rh._canonical_tool_signature)
         resume_stop: str | None = None
         if initial_result is None:
             pre_stop, rem_res = await _bg.check_before_action(wall_deadline=wall_deadline, cancel_check=cancel_check)
@@ -97,7 +99,7 @@ async def run_bounded_react_loop(
             if resume_stop is not None:
                 current_result = LLMCallResult(ok=False, error={"kind": resume_stop})
             else:
-                resumed_masked = masker.mask_messages(working_messages)
+                resumed_masked, _ = _masking.apply_epoch_observation_masking(working_messages, masker=masker, keep_indices=(), sig_by_msg_index=sig_by_msg_index, seen_tool_signatures=seen_tool_signatures, reread_counts=masked_reread_counts)
                 current_result = await llm_caller(resumed_masked, tools, "auto" if tools else None, rounds_used)
                 r_raw, r_bud, _ = _rh._estimate_round_budget_tokens(current_result, resumed_masked, tools, base_prompt_tokens=base_prompt_tokens)
                 total_tokens, budget_tokens = total_tokens + r_raw, budget_tokens + r_bud
@@ -116,16 +118,9 @@ async def run_bounded_react_loop(
             step_index=current_step_index, round_no=current_step_index + 1, messages=working_messages,
             tools=tools, tool_choice="auto" if tools else None, result=current_result,
         )
-    visual_followup_retries = 0
+    visual_followup_retries, project_import_payload, readonly_violation_seen = 0, None, False
     steps, visual_warnings, memory_events, config_cards, client_effects = [], [], [], [], []
-    project_import_payload: dict[str, Any] | None = None
-    visual_schema_errors_by_tool: dict[str, int] = {}
-    visual_round_prose_parts: list[str] = []
-    recent_reads: set[int] = set()
-    sig_by_call_id: dict[str, tuple[str, str]] = {}
-    masked_reread_counts: dict[tuple[str, str], int] = {}
-    initial_wall_budget = _bg.remaining_wall_seconds(wall_deadline)
-    readonly_violation_seen = False
+    visual_schema_errors_by_tool, visual_round_prose_parts, recent_reads = {}, [], set()
     stop_reason = resume_stop or ("completed" if current_result.ok else "llm_error")
 
     while current_result.ok and current_result.tool_calls:
@@ -401,8 +396,9 @@ async def run_bounded_react_loop(
             if step_rec.evidence_sources:
                 evidence_sources.extend(step_rec.evidence_sources)
 
-        _masking.record_executed_tool_signatures(current_result.tool_calls, seen_tool_signatures=seen_tool_signatures, canonical_sig_fn=_rh._canonical_tool_signature, sig_by_call_id=sig_by_call_id)
+        tool_start_idx = len(working_messages)
         working_messages.extend(tool_wire_msgs)
+        _masking.record_executed_tool_signatures_by_index(working_messages, current_result.tool_calls, start_index=tool_start_idx, seen_tool_signatures=seen_tool_signatures, canonical_sig_fn=_rh._canonical_tool_signature, sig_by_msg_index=sig_by_msg_index)
         if trajectory_capture is not None:
             trajectory_capture.attach_observations(current_step_index, step_observations)
         if on_checkpoint is not None:
@@ -462,7 +458,7 @@ async def run_bounded_react_loop(
         if (only_visual_calls or round_recoverable_visual_retry) and clean_assistant_content.strip():
             visual_round_prose_parts.append(clean_assistant_content.strip())
 
-        masked_for_llm, _ = _masking.apply_epoch_observation_masking(working_messages, masker=masker, keep_indices=recent_reads, sig_by_call_id=sig_by_call_id, seen_tool_signatures=seen_tool_signatures, reread_counts=masked_reread_counts)
+        masked_for_llm, _ = _masking.apply_epoch_observation_masking(working_messages, masker=masker, keep_indices=recent_reads, sig_by_msg_index=sig_by_msg_index, seen_tool_signatures=seen_tool_signatures, reread_counts=masked_reread_counts)
         # Normal multi-round ReAct (including only_visual_calls) keeps tool_choice="auto"
         # so Prefix KV-Cache stays hot; only hard budget exhaustion forces tool_choice="none".
         next_tool_choice: str | None = (
@@ -487,7 +483,7 @@ async def run_bounded_react_loop(
         current_result = next_result
 
         if not current_result.ok:
-            stop_reason = "llm_error"
+            stop_reason = _bg.resolve_llm_error_stop_reason(stop_reason, current_result, wall_deadline)
             break
         if hard_budget_stop:
             break

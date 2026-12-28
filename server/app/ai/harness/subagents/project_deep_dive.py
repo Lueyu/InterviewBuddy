@@ -457,8 +457,9 @@ async def run_project_deep_dive_subagent(
 
                         react_budget = build_subagent_react_budget(
                             child_budget,
-                            cfg=getattr(injected_caller, "cfg", None),
+                            cfg=getattr(base_caller, "cfg", None),
                             model=telemetry.model,
+                            model_slot=telemetry.model_slot,
                         )
                         outcome = await run_bounded_react_loop(
                             initial_result=initial_res, base_messages=private_messages, tools=subagent_tools,

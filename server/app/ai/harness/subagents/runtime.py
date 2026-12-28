@@ -158,6 +158,7 @@ def build_subagent_llm_caller(
             cfg, slot_label = await resolve_subagent_llm_config(ctx)
             resolved_state["loaded"] = True
             resolved_state["cfg"] = cfg
+            _caller.cfg = cfg  # type: ignore[attr-defined]
             telemetry.model_slot = slot_label
             if isinstance(cfg, Mapping) and cfg.get("model"):
                 telemetry.model = str(cfg["model"])
@@ -176,6 +177,7 @@ def build_subagent_llm_caller(
             prompt_cache_key=cache_key,
         )
 
+    _caller.cfg = None  # type: ignore[attr-defined]
     return _caller
 
 
@@ -183,8 +185,9 @@ def resolve_subagent_context_window(
     cfg: Mapping[str, Any] | None = None,
     *,
     model: str | None = None,
+    model_slot: str | None = None,
 ) -> int:
-    """Resolve effective context window tokens for a read-only subagent without ORM/domain imports."""
+    """Resolve effective context window tokens for a read-only subagent, honoring explicit config & settings."""
     if isinstance(cfg, Mapping):
         for key in ("context_window", "context", "max_context_tokens"):
             raw = cfg.get(key)
@@ -196,14 +199,20 @@ def resolve_subagent_context_window(
         settings = get_settings()
         flash_ctx = int(getattr(settings, "study_flash_context", 0) or 0)
         strong_ctx = int(getattr(settings, "study_strong_context", 0) or 0)
-        m_low = str(model or (cfg.get("model") if isinstance(cfg, Mapping) else "") or "").strip().lower()
-        if any(tag in m_low for tag in ("max", "pro", "sonnet", "opus", "gpt-5", "gpt-4.1", "gemini-2.5", "deepseek-v4")):
-            return max(128_000, strong_ctx, flash_ctx)
-        if flash_ctx >= 32_000:
-            return max(128_000, flash_ctx) if any(tag in m_low for tag in ("qwen3", "qwen4", "flash", "deepseek")) else flash_ctx
+        slot_low = str(model_slot or "").strip().lower()
+        prefer_strong = slot_low in {"primary", "primary_fallback", "strong"}
+        preferred = strong_ctx if prefer_strong else flash_ctx
+        fallback = flash_ctx if prefer_strong else strong_ctx
+        if preferred >= 8_000:
+            return preferred
+        if fallback >= 8_000:
+            return fallback
     except Exception:
         pass
-    return 128_000
+    m_low = str(model or (cfg.get("model") if isinstance(cfg, Mapping) else "") or "").strip().lower()
+    if any(tag in m_low for tag in ("max", "pro", "sonnet", "opus", "gpt-5", "gpt-4.1", "gemini-2.5", "deepseek", "qwen3", "qwen4")):
+        return 128_000
+    return 64_000
 
 
 def build_subagent_react_budget(
@@ -211,11 +220,12 @@ def build_subagent_react_budget(
     *,
     cfg: Mapping[str, Any] | None = None,
     model: str | None = None,
+    model_slot: str | None = None,
 ) -> Any:
     """Build a context-window-scaled `BoundedReActBudget` for isolated subagent loops."""
     from app.ai.harness.loop.react_helpers import BoundedReActBudget
 
-    ctx_win = resolve_subagent_context_window(cfg, model=model)
+    ctx_win = resolve_subagent_context_window(cfg, model=model, model_slot=model_slot)
     return BoundedReActBudget(
         max_rounds=child_budget.max_rounds,
         max_tool_calls=child_budget.max_tool_calls,

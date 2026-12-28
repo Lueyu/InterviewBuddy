@@ -629,3 +629,141 @@ async def test_synthesis_reserve_window_triggers_graceful_wrapup_before_hard_dea
     assert outcome.stop_reason == "wall_time_exhausted"
     assert seen_tool_choices == ["none"]
     assert "X=42" in outcome.final_text
+
+
+@pytest.mark.asyncio
+async def test_s1_review_p1_regressions_reused_call_ids_reread_cap_resume_and_synthesis_timeout():
+    """Cover all 4 PR #522 review P1 findings + 2nd repeat block + <32k subagent context window."""
+    from app.ai.harness.subagents.runtime import resolve_subagent_context_window
+
+    # 1) P1-1 + P2-2: Provider reuses tool_call_id="call_0" across rounds; Epoch folds Round 1 (sig_A)
+    #    while keeping Round 2 (sig_B). sig_A MUST get 1 re-read (2nd repeat blocked) while sig_B stays seen!
+    exec_calls: list[tuple[str, str]] = []
+
+    async def _exec_reused(_sf, _ctx, *, tc_id, tc_name, tc_arguments, round_no, **_kw):
+        from app.ai.harness.loop.react_helpers import ReActStepRecord
+
+        exec_calls.append((tc_id, str(tc_arguments)))
+        return (
+            {"role": "tool", "tool_call_id": tc_id, "name": tc_name, "content": f"data:{tc_arguments}:" + ("x" * 6_000)},
+            ReActStepRecord(round_no=round_no, tool_call_id=tc_id, tool_name=tc_name, side_effect_level="READ_ONLY", status="ok", elapsed_ms=1.0),
+            None,
+        )
+
+    async def _llm_reused(_msgs, _tools, _tc, round_no):
+        if round_no == 1:
+            return LLMCallResult(ok=True, content="", tool_calls=[ToolCallItem(id="call_0", name="code_read_slices", arguments='{"p":"B"}')])
+        if round_no == 2:
+            # Round 1 (A) was evicted, Round 2 (B) is still verbatim -> A must succeed, B must be duplicate_skipped!
+            return LLMCallResult(ok=True, content="", tool_calls=[
+                ToolCallItem(id="call_0", name="code_read_slices", arguments='{"p":"A"}'),
+                ToolCallItem(id="call_1", name="code_read_slices", arguments='{"p":"B"}'),
+            ])
+        if round_no == 3:
+            # 2nd re-read of A (now again live/evicted, max_rereads_per_sig=1 exhausted) MUST be blocked!
+            return LLMCallResult(ok=True, content="", tool_calls=[ToolCallItem(id="call_0", name="code_read_slices", arguments='{"p":"A"}')])
+        return LLMCallResult(ok=True, content="done", finish_reason="stop")
+
+    out_reused = await run_bounded_react_loop(
+        initial_result=LLMCallResult(ok=True, content="", tool_calls=[ToolCallItem(id="call_0", name="code_read_slices", arguments='{"p":"A"}')]),
+        base_messages=[{"role": "system", "content": "sys"}, {"role": "user", "content": "go"}],
+        tools=[{"type": "function", "function": {"name": "code_read_slices", "parameters": {"type": "object"}}}],
+        llm_caller=_llm_reused,
+        session_factory=_DummySessionCM,
+        ctx=AgentToolContext(workspace_id=1, session_id=1, message_id=1),
+        budget=BoundedReActBudget(observation_mask_watermark_chars=10_000),
+        tool_executor=_exec_reused,
+    )
+    assert out_reused.stop_reason == "duplicate_or_rejected_round"
+    # Executed: Round 1 A, Round 2 B, Round 3 re-read A (B skipped in Round 3, 2nd re-read A skipped in Round 4)
+    assert [a for _, a in exec_calls] == ['{"p":"A"}', '{"p":"B"}', '{"p":"A"}']
+
+    # 2) P1-2: resume_state persists Epoch compaction before resumed LLM call AND rebuilds sig map for evicted re-read
+    resume_snaps: list[list[str]] = []
+
+    async def _llm_resume(msgs, _tools, _tc, round_no):
+        resume_snaps.append([m["content"] for m in msgs if m.get("role") == "tool"])
+        if len(resume_snaps) == 1:
+            return LLMCallResult(ok=True, content="", tool_calls=[ToolCallItem(id="c_re", name="code_read_slices", arguments='{"p":"old"}')])
+        return LLMCallResult(ok=True, content="resumed ok", finish_reason="stop")
+
+    resumed_working = [
+        {"role": "system", "content": "sys"},
+        {"role": "user", "content": "go"},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "code_read_slices", "arguments": '{"p":"old"}'}}]},
+        {"role": "tool", "tool_call_id": "c1", "name": "code_read_slices", "content": "old=" + ("a" * 6_000)},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c2", "type": "function", "function": {"name": "code_read_slices", "arguments": '{"p":"mid"}'}}]},
+        {"role": "tool", "tool_call_id": "c2", "name": "code_read_slices", "content": "mid=" + ("b" * 5_000)},
+    ]
+    resume_exec: list[str] = []
+
+    async def _exec_resume(_sf, _ctx, *, tc_id, tc_name, tc_arguments, round_no, **_kw):
+        from app.ai.harness.loop.react_helpers import ReActStepRecord
+
+        resume_exec.append(str(tc_arguments))
+        return (
+            {"role": "tool", "tool_call_id": tc_id, "name": tc_name, "content": "reread_small"},
+            ReActStepRecord(round_no=round_no, tool_call_id=tc_id, tool_name=tc_name, side_effect_level="READ_ONLY", status="ok", elapsed_ms=1.0),
+            None,
+        )
+
+    out_resume = await run_bounded_react_loop(
+        initial_result=None,
+        base_messages=[{"role": "system", "content": "sys"}, {"role": "user", "content": "go"}],
+        tools=[{"type": "function", "function": {"name": "code_read_slices", "parameters": {"type": "object"}}}],
+        llm_caller=_llm_resume,
+        session_factory=_DummySessionCM,
+        ctx=AgentToolContext(workspace_id=1, session_id=1, message_id=1),
+        budget=BoundedReActBudget(observation_mask_watermark_chars=9_000),
+        tool_executor=_exec_resume,
+        resume_state={
+            "messages_history": resumed_working,
+            "rounds_used": 2,
+            "tool_calls_executed": 2,
+            "non_visual_tool_calls_executed": 2,
+            "total_tokens": 100,
+            "budget_tokens": 100,
+            "base_prompt_tokens": 10,
+            "seen_tool_signatures": [["code_read_slices", '{"p":"old"}'], ["code_read_slices", '{"p":"mid"}']],
+            "tool_name_counts": {"code_read_slices": 2},
+        },
+    )
+    assert out_resume.stop_reason == "completed"
+    assert resume_exec == ['{"p":"old"}'], "Evicted pre-resume signature must be allowed 1 re-read"
+    # Resumed call 1 folded c1 and persisted it; call 2 stayed below watermark so c1 & c2 remained byte-identical!
+    assert resume_snaps[0][0].startswith("[observation_masked round=1 ")
+    assert resume_snaps[1][0] == resume_snaps[0][0]
+    assert resume_snaps[1][1] == resume_snaps[0][1]
+
+    # 3) P1-4: Synthesis wrap-up timing out must preserve `wall_time_exhausted` instead of `llm_error`
+    real_rem = __import__("app.ai.harness.loop.budget_guard", fromlist=["remaining_wall_seconds"]).remaining_wall_seconds
+    rem_calls = 0
+
+    def _mock_rem(deadline, *, now=None):
+        nonlocal rem_calls
+        rem_calls += 1
+        return 120.0 if rem_calls == 1 else real_rem(deadline, now=now)
+
+    async def _llm_timeout(_msgs, _tools, _tc, _round_no):
+        return LLMCallResult(ok=False, error={"kind": "timeout"})
+
+    with patch("app.ai.harness.loop.react._bg.remaining_wall_seconds", side_effect=_mock_rem):
+        out_to = await run_bounded_react_loop(
+            initial_result=LLMCallResult(ok=True, content="", tool_calls=[ToolCallItem(id="c1", name="code_read_slices", arguments='{"p":1}')]),
+            base_messages=[{"role": "system", "content": "sys"}, {"role": "user", "content": "go"}],
+            tools=[{"type": "function", "function": {"name": "code_read_slices", "parameters": {"type": "object"}}}],
+            llm_caller=_llm_timeout,
+            session_factory=_DummySessionCM,
+            ctx=AgentToolContext(workspace_id=1, session_id=1, message_id=1),
+            budget=BoundedReActBudget(),
+            wall_deadline=time.monotonic() + 8.0,
+            tool_executor=_exec_resume,
+        )
+    assert out_to.stop_reason == "wall_time_exhausted"
+
+    # 4) P1-3: Subagent context window respects explicit <32k settings without silently inflating to 128k
+    small_settings = SimpleNamespace(study_flash_context=16_000, study_strong_context=32_000)
+    with patch("app.config.get_settings", return_value=small_settings):
+        assert resolve_subagent_context_window(None, model="qwen3-flash", model_slot="fast") == 16_000
+        assert resolve_subagent_context_window(None, model="qwen4-max", model_slot="primary_fallback") == 32_000
+        assert resolve_subagent_context_window({"context_window": 24_000, "model": "qwen4-max"}) == 24_000
