@@ -66,6 +66,7 @@ export function useStudyPaneController({
   const rawSrsFilterParam = params.get("srs_filter");
   const studySrsFilterParam: SrsFilterScope =
     rawSrsFilterParam === "due" || rawSrsFilterParam === "weak" ? rawSrsFilterParam : "lesson";
+  const studyPatchExamParamId = positiveId(params.get("patch_exam") ?? undefined) ?? null;
   const wantsStudySplit = params.has("study_note");
   const isStudySplitOpen = wantsStudySplit && !isSplitExamOpen;
 
@@ -214,6 +215,13 @@ export function useStudyPaneController({
     window.dispatchEvent(new Event("interview-context-changed"));
   }, []);
 
+  const clearStudyPatchExamParam = useCallback(() => {
+    if (!params.has("patch_exam")) return;
+    const next = new URLSearchParams(params);
+    next.delete("patch_exam");
+    setParams(next, { replace: true });
+  }, [params, setParams]);
+
   return {
     mobileStudyTab,
     setMobileStudyTab,
@@ -232,6 +240,8 @@ export function useStudyPaneController({
     studySectionParam,
     studyTabParam,
     studySrsFilterParam,
+    studyPatchExamParamId,
+    clearStudyPatchExamParam,
     wantsStudySplit,
     isStudySplitOpen,
     openStudyPane,

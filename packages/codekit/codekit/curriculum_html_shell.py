@@ -140,6 +140,13 @@ _TONE_CLASSES = frozenset({"good", "warn", "bad", "accent"})
 _MAX_SCRIPTS_TO_CHECK = 16
 _REGEX_PREV_CHARS = frozenset("([{,;:!=?&|+-*%^~<>")
 _REGEX_PREV_WORDS = frozenset({"return", "case", "throw", "typeof", "in", "of", "delete", "void", "new", "else"})
+_LEFT_STRIP_RE = re.compile(
+    r"border-left(?:-width|-color|-style)?\s*:|border-inline-start(?:-width|-color|-style)?\s*:"
+    r"|box-shadow\s*:[^;\n]*\binset\s+(?:0\.[1-9]\d*|[1-9]\d*(?:\.\d+)?)(?:px|rem|em)\s+0(?:px|rem|em)?\b"
+    r"|box-shadow\s*:[^;\n]*\b(?:0\.[1-9]\d*|[1-9]\d*(?:\.\d+)?)(?:px|rem|em)\s+0(?:px|rem|em)?\s+[^;\n]*\binset\b",
+    re.IGNORECASE,
+)
+_DECORATIVE_EMOJI_RE = re.compile(r"[\U0001F300-\U0001FAFF\u2600-\u27BF]")
 
 
 class _ScriptCollector(HTMLParser):
@@ -403,14 +410,25 @@ def validate_explorable_lesson(
     *,
     min_sections: int = 2,
     min_cards: int = 2,
+    strict_editorial: bool = True,
 ) -> dict[str, Any]:
-    """Validate an AI-generated or submitted `html_explorable` curriculum lesson (security + JS syntax + structure)."""
+    """Validate an AI-generated or submitted `html_explorable` curriculum lesson (security + JS syntax + v3 editorial + structure)."""
     errors: list[str] = []
     warnings: list[str] = []
     body_html = str(lesson.get("body_html") or "")
     html_res = validate_and_extract_explorable_html(body_html)
     for issue in html_res.issues:
         errors.append(f"[{issue.get('code', 'HTML_ERR')}] {issue.get('message', '')}")
+
+    if strict_editorial and body_html:
+        if _LEFT_STRIP_RE.search(body_html):
+            errors.append(
+                "[HTML_FORBIDDEN_LEFT_STRIP] 违反 tech-tutor v3 视觉铁律：禁止使用 border-left / border-inline-start / inset 左色条。"
+            )
+        if _DECORATIVE_EMOJI_RE.search(body_html):
+            errors.append(
+                "[HTML_FORBIDDEN_EMOJI] 违反 tech-tutor v3 视觉铁律：禁止使用 Emoji 装饰图标或列表符号。"
+            )
 
     collector = _ScriptCollector()
     if body_html:

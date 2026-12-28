@@ -62,6 +62,48 @@ export interface CurriculumListResponse {
   total_due_cards: number;
 }
 
+export interface NoteMasteryExamSummary {
+  exam_id: number;
+  title: string;
+  phase: "pre" | "post" | null;
+  status: string;
+  score: number | null;
+  question_count: number;
+  completed_at: string | null;
+  started_at: string | null;
+  zero_rubric_holes?: number;
+}
+
+export interface NoteMasteryGapItem {
+  exam_id: number;
+  phase: "pre" | "post" | null;
+  order_no: number;
+  question_title: string;
+  verdict: string;
+  points: number;
+  max_points: number;
+  missed_points: string[];
+  zero_criteria: string[];
+  critical_errors: string[];
+  advice: string;
+}
+
+export interface NoteMasteryLoopSummary {
+  note_id: number;
+  attempt_count: number;
+  completed_count: number;
+  active_exam: NoteMasteryExamSummary | null;
+  pre_exam: NoteMasteryExamSummary | null;
+  post_exam: NoteMasteryExamSummary | null;
+  latest_completed_exam: NoteMasteryExamSummary | null;
+  hake_gain: number | null;
+  hake_status: "pending" | "baseline_full" | "negative" | "in_progress" | "mastered" | string;
+  passed: boolean;
+  zero_rubric_holes: number;
+  latest_gaps: NoteMasteryGapItem[];
+  recommended_action: "start_pre" | "resume_exam" | "tutor_gaps" | "start_post" | "patch_and_retest" | "mastered" | string;
+}
+
 export interface CurriculumNoteDetail {
   id: number;
   version_id: number;
@@ -83,6 +125,7 @@ export interface CurriculumNoteDetail {
   sections: StudySectionMeta[];
   due_cards_count: number;
   total_cards_count: number;
+  mastery_loop?: NoteMasteryLoopSummary | null;
   updated_at: string;
 }
 
@@ -382,6 +425,23 @@ export interface CurriculumAuthorTaskSummary {
   personalization_packet?: Record<string, unknown> | null;
 }
 
+export interface NoteExamPatchPlan {
+  note_id: number;
+  note_title: string;
+  content_format: CurriculumContentFormat;
+  has_source_repo: boolean;
+  device_online: boolean;
+  recommended_runner_type: CurriculumAuthorRunnerType;
+  exam_id: number;
+  exam_phase: "pre" | "post" | null;
+  exam_score: number | null;
+  hake_gain: number | null;
+  zero_rubric_holes: number;
+  gap_count: number;
+  gaps: NoteMasteryGapItem[];
+  user_instructions: string;
+}
+
 export interface CurriculumAuthorTaskCreateInput {
   mode: CurriculumAuthorMode;
   content_format?: CurriculumContentFormat;
@@ -676,6 +736,34 @@ export const curriculumApi = {
       `/study/curriculum/author-tasks/${taskId}/cancel`,
       {},
     );
+  },
+
+  getNotePatchPlan(noteId: number, examId?: number | null): Promise<NoteExamPatchPlan> {
+    const qs = examId && examId > 0 ? `?exam_id=${examId}` : "";
+    return api.get<NoteExamPatchPlan>(`/study/curriculum/notes/${noteId}/patch-plan${qs}`);
+  },
+
+  createNotePatchTask(
+    noteId: number,
+    payload: {
+      exam_id?: number | null;
+      runner_type?: CurriculumAuthorRunnerType | null;
+      runner_id?: string | null;
+      extra_instructions?: string;
+      session_id?: number | null;
+    } = {},
+  ): Promise<{
+    task: CurriculumAuthorTaskCreateResponse;
+    patch_plan: {
+      exam_id: number;
+      exam_phase: "pre" | "post" | null;
+      exam_score: number | null;
+      gap_count: number;
+      zero_rubric_holes: number;
+      runner_type: CurriculumAuthorRunnerType;
+    };
+  }> {
+    return api.post(`/study/curriculum/notes/${noteId}/patch-from-exam`, payload);
   },
 };
 

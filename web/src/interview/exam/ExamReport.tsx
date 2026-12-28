@@ -10,7 +10,7 @@ import { VoiceBattleReportView } from "../voice/VoiceBattleReportView";
 import type { VoiceBattleReport } from "../voice/usePracticeSession";
 import { ExamReviewPane } from "./ExamReviewPane";
 import { reviewQuestion, verdictTier } from "./reviewScoring";
-import { chatHref, errorMessage, useCopy, type Attempt, type Report } from "./examState";
+import { chatHref, errorMessage, studyNoteHref, useCopy, type Attempt, type Report } from "./examState";
 
 function VoiceExamReport({ attempt, origin }: { attempt: Attempt; origin?: number }) {
   const copy = useCopy();
@@ -117,6 +117,8 @@ export function ExamReport({ attempt, routeSession }: { attempt: Attempt; routeS
   const loadedReport = loaded?.id === attempt.id ? loaded : null;
 
   const origin = loadedReport?.origin_session_id ?? attempt.origin_session_id ?? routeSession;
+  const sourceNoteId = loadedReport?.source_note_id ?? attempt.source_note_id ?? null;
+  const examPhase = loadedReport?.exam_phase ?? attempt.exam_phase ?? null;
   const practice =
     (loadedReport?.kind ?? attempt.kind) === "practice" || Boolean(attempt.interview_set_id);
   const itemOrigins = loadedReport?.questions?.map((q) => q.provenance?.ai_live ?? q.ai_live)
@@ -150,7 +152,13 @@ export function ExamReport({ attempt, routeSession }: { attempt: Attempt; routeS
             </svg>
           </h1>
           <span className="cp-report-provenance">
-            {practice ? copy("自由练习回顾", "Practice review") : copy("考试回顾", "Exam review")}
+            {examPhase === "pre"
+              ? copy("学前基线测", "Pre-test baseline")
+              : examPhase === "post"
+                ? copy("陌生域迁移后测", "Transfer post-test")
+                : practice
+                  ? copy("自由练习回顾", "Practice review")
+                  : copy("考试回顾", "Exam review")}
           </span>
           {rows.length > 0 && (
             <span className="ib-v5-prov-badge is-rubric">
@@ -166,6 +174,28 @@ export function ExamReport({ attempt, routeSession }: { attempt: Attempt; routeS
         </div>
         {loadedReport?.status === "COMPLETED" && rows.some((q) => q.graded) && (
           <div className="cp-report-top-actions">
+            {sourceNoteId ? (
+              <Link
+                className="cp-btn cp-btn--secondary cp-btn--sm"
+                data-testid="report-back-to-note-hake-btn"
+                to={studyNoteHref(sourceNoteId, { originSessionId: origin, tab: "read" })}
+              >
+                {copy("回到讲义对比 Hake", "Compare Hake in lesson")}
+              </Link>
+            ) : null}
+            {sourceNoteId && !practice && gapCount > 0 ? (
+              <Link
+                className="cp-btn cp-btn--secondary cp-btn--sm"
+                data-testid="report-patch-note-gaps-btn"
+                to={studyNoteHref(sourceNoteId, {
+                  originSessionId: origin,
+                  tab: "read",
+                  patchExamId: attempt.id,
+                })}
+              >
+                {copy("按本次失分给讲义打补丁", "Patch lesson from gaps")}
+              </Link>
+            ) : null}
             <Link className="cp-btn cp-btn--secondary cp-btn--sm" to={chatHref(origin, attempt.id)}>
               {copy("打开 AI 复盘", "Open AI review")}
             </Link>

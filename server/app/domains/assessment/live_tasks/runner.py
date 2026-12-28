@@ -110,8 +110,13 @@ async def _run_live_exam_task(
             return
 
         model_name = str(cfg.get("model") or "")
+        from app.domains.assessment.exams.note_mastery import load_note_exam_generation_context
+
         async with app_db.SessionLocal() as db:
             grounding = await resolve_live_exam_grounding(db, workspace_id, interview_cfg.topic, skill_key=interview_cfg.skill_key)
+            note_exam_ctx = await load_note_exam_generation_context(
+                db, workspace_id, interview_cfg.source_note_id, exam_phase=interview_cfg.exam_phase,
+            )
             skill_id = grounding["skill_id"]
             skill_key = grounding["skill_key"]
             skill_name = grounding["skill_name"]
@@ -149,8 +154,9 @@ async def _run_live_exam_task(
         t_gen = time.monotonic()
         remaining_mix: dict[QuestionFormat, int] = dict(target_mix)
         accepted_questions: list[Question] = []
-        accepted_titles_norm: set[str] = set()
-        accepted_titles_raw: list[str] = []
+        prior_note_titles = list((note_exam_ctx or {}).get("avoid_titles") or [])
+        accepted_titles_norm: set[str] = {t.casefold() for t in prior_note_titles if t}
+        accepted_titles_raw: list[str] = list(prior_note_titles)
         last_validation_issues: list[str] = []
         last_llm_result: Any = None
         fatal_error_obj: dict[str, Any] | None = None
@@ -295,6 +301,7 @@ async def _run_live_exam_task(
                         remaining_deadline_sec=remaining_time,
                         on_question_seen=on_question_seen,
                         grounding=grounding,
+                        note_exam_ctx=note_exam_ctx,
                     )
                 except OutboundPolicyError as exc:
                     fatal_error_obj = build_error_object(

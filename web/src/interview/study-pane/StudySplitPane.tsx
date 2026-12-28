@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { RefreshCw } from "lucide-react";
-import { normalizeError } from "../../api/client";
+import { ApiError, normalizeError } from "../../api/client";
 import {
   cleanCurriculumLessonTitle,
   curriculumApi,
@@ -21,6 +21,7 @@ import { SkeletonArticle } from "../kit/MotionFeedback";
 import { UnifiedProse } from "../kit/UnifiedProse";
 import { CurriculumAuthorModal } from "../library/CurriculumAuthorModal";
 import { MasteryAntiPeekVeil } from "./MasteryAntiPeekVeil";
+import { StudyMasteryLoopBar } from "./StudyMasteryLoopBar";
 import { StudyCurriculumReader, type StudyPaneAskRequest } from "./StudyCurriculumReader";
 import { StudySrsPanel, type SrsFilterScope } from "./StudySrsPanel";
 import "./studyPane.css";
@@ -39,6 +40,8 @@ interface StudySplitPaneProps {
   sectionId?: string | null;
   tab: StudyPaneTab;
   initialSrsFilter?: SrsFilterScope;
+  initialPatchExamId?: number | null;
+  onConsumedPatchExamParam?: () => void;
   masteryGate?: StudyMasteryState | null;
   gateBusy?: boolean;
   onTabChange: (tab: StudyPaneTab) => void;
@@ -70,6 +73,8 @@ export function StudySplitPane({
   sectionId,
   tab,
   initialSrsFilter = "lesson",
+  initialPatchExamId = null,
+  onConsumedPatchExamParam,
   masteryGate = null,
   gateBusy = false,
   onTabChange,
@@ -104,6 +109,11 @@ export function StudySplitPane({
   const [error, setError] = useState<ErrorLike>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [authorOpen, setAuthorOpen] = useState(false);
+  const [authorInitialInstructions, setAuthorInitialInstructions] = useState("");
+  const [authorPatchHint, setAuthorPatchHint] = useState<string | null>(null);
+  const [loadingPatchPlan, setLoadingPatchPlan] = useState(false);
+  const patchPlanReqSeqRef = useRef(0);
+  const consumedPatchRef = useRef<string | null>(null);
   const [refreshNonce, setRefreshNonce] = useState(0);
   const drawerRef = useRef<HTMLDivElement>(null);
 
@@ -150,6 +160,14 @@ export function StudySplitPane({
 
   const activeNoteIdRef = useRef<number | null>(effectiveNoteId);
   activeNoteIdRef.current = effectiveNoteId;
+
+  useEffect(() => {
+    patchPlanReqSeqRef.current += 1;
+    setAuthorOpen(false);
+    setAuthorInitialInstructions("");
+    setAuthorPatchHint(null);
+    setLoadingPatchPlan(false);
+  }, [effectiveNoteId]);
 
   useEffect(() => {
     setPendingLessonSwitch(null);
@@ -369,6 +387,90 @@ export function StudySplitPane({
     if (found) requestLessonSwitch(found);
   };
 
+  const openPatchModalFromExam = useCallback(
+    async (targetExamId?: number | null) => {
+      if (!note || demoReadonly || loadingPatchPlan) return;
+      const targetNoteId = note.id;
+      const reqSeq = ++patchPlanReqSeqRef.current;
+      const isStale = () =>
+        activeNoteIdRef.current !== targetNoteId || patchPlanReqSeqRef.current !== reqSeq;
+
+      setLoadingPatchPlan(true);
+      setError(null);
+      try {
+        const plan = await curriculumApi.getNotePatchPlan(targetNoteId, targetExamId);
+        if (isStale()) return;
+        setAuthorInitialInstructions(plan.user_instructions);
+        const phaseTxt =
+          plan.exam_phase === "pre"
+            ? copy("学前基线测", "pre-test")
+            : plan.exam_phase === "post"
+              ? copy("陌生域迁移后测", "transfer post-test")
+              : copy("最近闭卷考核", "latest exam");
+        setAuthorPatchHint(
+          copy(
+            `已载入${phaseTxt}（${plan.gap_count} 处失分${plan.zero_rubric_holes > 0 ? `，含 ${plan.zero_rubric_holes} 处 0 分漏块` : ""}）补洞指令。核对引擎与指令后点击启动，绝不后台自动扣费。`,
+            `Loaded ${plan.gap_count} missed point(s) from ${phaseTxt}. Review the runner and instructions before starting.`,
+          ),
+        );
+        setAuthorOpen(true);
+      } catch (err) {
+        if (isStale()) return;
+        const gaps = note.mastery_loop?.latest_gaps ?? [];
+        const lines = gaps
+          .slice(0, 5)
+          .map(
+            (g, i) =>
+              `${i + 1}. Q${g.order_no} ${g.question_title.slice(0, 80)} — ${[...g.zero_criteria, ...g.missed_points].slice(0, 3).join(" / ") || g.advice}`,
+          );
+        const isClientRejection = err instanceof ApiError && err.status >= 400 && err.status < 500;
+        if (targetExamId != null || isClientRejection || lines.length === 0) {
+          setError(normalizeError(err));
+          return;
+        }
+        setAuthorInitialInstructions(
+          `${copy("按最近闭卷考试暴露的失分项增量补洞（保留未漂移章节与原卡片 key）：", "Patch the lesson incrementally for these recent exam gaps (preserve unaffected sections & card keys):")}\n${lines.join("\n")}`,
+        );
+        setAuthorPatchHint(
+          copy(
+            "已从最近考试失分项预填补洞指令，确认后点击启动。",
+            "Pre-filled patch instructions from your latest exam gaps. Confirm to start.",
+          ),
+        );
+        setAuthorOpen(true);
+      } finally {
+        if (patchPlanReqSeqRef.current === reqSeq) {
+          setLoadingPatchPlan(false);
+        }
+      }
+    },
+    [copy, demoReadonly, loadingPatchPlan, note],
+  );
+
+  useEffect(() => {
+    if (
+      !initialPatchExamId ||
+      !note ||
+      note.id !== effectiveNoteId ||
+      note.kind !== "curriculum" ||
+      demoReadonly
+    ) {
+      return;
+    }
+    const key = `${note.id}:${initialPatchExamId}`;
+    if (consumedPatchRef.current === key) return;
+    consumedPatchRef.current = key;
+    onConsumedPatchExamParam?.();
+    void openPatchModalFromExam(initialPatchExamId);
+  }, [
+    demoReadonly,
+    effectiveNoteId,
+    initialPatchExamId,
+    note,
+    onConsumedPatchExamParam,
+    openPatchModalFromExam,
+  ]);
+
   const dueBadgeCount = useMemo(() => {
     if (tab === "srs" && lessonCards.length > 0) {
       return lessonCards.filter((c) => c.is_due).length;
@@ -512,7 +614,13 @@ export function StudySplitPane({
                     ? copy("按最新资料或源码增量更新本讲可交互 HTML", "Incrementally update this explorable HTML lesson")
                     : copy("按最新源码与画像增量更新本讲", "Incrementally update this lesson")
               }
-              onClick={() => setAuthorOpen(true)}
+              onClick={() => {
+                patchPlanReqSeqRef.current += 1;
+                setLoadingPatchPlan(false);
+                setAuthorInitialInstructions("");
+                setAuthorPatchHint(null);
+                setAuthorOpen(true);
+              }}
             >
               <RefreshCw size={12} aria-hidden="true" />
               <span>{copy("更新本讲", "Update")}</span>
@@ -607,6 +715,37 @@ export function StudySplitPane({
         </div>
       ) : note ? (
         <div className="cp-study-pane-body">
+          {note.kind === "curriculum" && note.mastery_loop ? (
+            <StudyMasteryLoopBar
+              note={note}
+              english={english}
+              locked={isReaderLockedByGate}
+              demoReadonly={demoReadonly}
+              onTutorGaps={() => {
+                const gaps = note.mastery_loop?.latest_gaps ?? [];
+                const topMissing = gaps
+                  .flatMap((g) => [...g.zero_criteria, ...g.missed_points])
+                  .filter(Boolean)
+                  .slice(0, 4);
+                const cleanTitle = cleanCurriculumLessonTitle(note.title) || note.title;
+                const promptText = english
+                  ? `Let's run gap-targeted derivation on "${cleanTitle}" focusing strictly on my latest missed points${topMissing.length ? ` (${topMissing.join("; ")})` : ""}. Start with the biggest gap using one crisp question at a time and drill the 4-block interview skeleton.`
+                  : `请围绕《${cleanTitle}》最近考试暴露的失分点${topMissing.length ? `（${topMissing.join("、")}）` : ""}，按缺口靶向推演带我逐个击穿：跳过已会部分，先用直觉类比再一次抛 1 个关键选型钩子，并帮我练熟 4 块答题骨架。`;
+                onAsk({
+                  noteId: note.id,
+                  noteTitle: cleanTitle,
+                  sectionId: sectionId ?? null,
+                  tocOutline: (note.sections || []).slice(0, 20).map((s) => ({
+                    id: s.section_id,
+                    title: s.title,
+                  })),
+                  quotedText: promptText,
+                  action: "ask_excerpt",
+                });
+              }}
+              onPatchFromExam={() => void openPatchModalFromExam()}
+            />
+          ) : null}
           {tab === "read" ? (
             <div className={`cp-study-reader-guard-wrap${isReaderLockedByGate ? " is-locked" : ""}`}>
               {isGatePeekedHere ? (
@@ -823,8 +962,14 @@ export function StudySplitPane({
         open={authorOpen}
         initialMode="update"
         initialLesson={note}
+        initialInstructions={authorInitialInstructions}
+        patchSummaryHint={authorPatchHint}
         lessons={lessons}
-        onClose={() => setAuthorOpen(false)}
+        onClose={() => {
+          setAuthorOpen(false);
+          setAuthorInitialInstructions("");
+          setAuthorPatchHint(null);
+        }}
         onCompleted={() => {
           void loadLessons();
           setRefreshNonce((n) => n + 1);

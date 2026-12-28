@@ -130,6 +130,14 @@ async def issue_exam(
         if config and config.duration_minutes is not None
         else req.duration_minutes
     )
+    if config is not None:
+        from app.domains.assessment.exams.note_mastery import prepare_note_bound_exam_config
+
+        config, _, guarded_duration = await prepare_note_bound_exam_config(
+            session, ws.id, config, fallback_count=effective_count, requested_duration=effective_duration,
+        )
+        if guarded_duration is not None:
+            effective_duration = guarded_duration
     config_snapshot = (
         {**config.model_dump(), "question_count": effective_count, "duration_minutes": effective_duration}
         if config else None
@@ -364,6 +372,8 @@ async def issue_exam(
         duration_minutes=effective_duration or meta["default_minutes"],
         started_at=_dt.datetime.now(_dt.timezone.utc),
         retest_task_id=req.retest_task_id,
+        source_note_id=config.source_note_id if config else None,
+        exam_phase=config.exam_phase if config else None,
         idempotency_key=req.idempotency_key,
         interview_config=config_snapshot,
     )
@@ -373,7 +383,12 @@ async def issue_exam(
         if config.source == "ai_live":
             name, origin_detail = live_paper_origin(len(selected) - len(bank_ids), len(bank_ids))
             live_suffix = f" ({name})"
-        base_title = localized("模拟考试", "Mock exam") if config.mode == "test" else localized("限时练习", "Timed practice")
+        if config.exam_phase == "pre":
+            base_title = localized("学前测", "Pre-test")
+        elif config.exam_phase == "post":
+            base_title = localized("迁移后测", "Transfer post-test")
+        else:
+            base_title = localized("模拟考试", "Mock exam") if config.mode == "test" else localized("限时练习", "Timed practice")
         if focus_skill:
             base_title = localized("定向微复测", "Focused retest")
             topic_suffix = f" · {selected[0].skill.name}"

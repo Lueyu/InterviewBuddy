@@ -884,6 +884,12 @@ EXPECTED_OPENAPI_ROUTES: dict[str, list[str]] = {
     "/api/v1/study/curriculum/import": [
         "POST"
     ],
+    "/api/v1/study/curriculum/notes/{note_id}/patch-from-exam": [
+        "POST"
+    ],
+    "/api/v1/study/curriculum/notes/{note_id}/patch-plan": [
+        "GET"
+    ],
     "/api/v1/study/curriculum/progress": [
         "GET"
     ],
