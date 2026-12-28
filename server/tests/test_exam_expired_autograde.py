@@ -388,6 +388,34 @@ async def test_p1_regressions_aborted_run_poison_sweep_auto_timeout_blank_and_le
             detail_legacy = (await http.get(f"/exams/{legacy_ex['id']}")).raise_for_status().json()
             assert detail_legacy["status"] == "EXPIRED"
 
+            # 2b. P1-#4 savepoint rollback path: when jobs.enqueue raises HTTPException(409) after dirtying ORM state,
+            # expire_or_auto_submit rolls back cleanly without MissingGreenlet and GET /exams/{id} returns EXPIRED.
+            sp_ex = await _create_exam(http, [qs[0].id], duration_minutes=10)
+            (await http.post(
+                f"/exams/{sp_ex['id']}/answers",
+                json={"order_no": 1, "structured_answer": {"choice_indices": [0, 2]}, "expected_revision": 0},
+            )).raise_for_status()
+            await db_session.execute(
+                update(Exam).where(Exam.id == sp_ex["id"]).values(
+                    started_at=datetime.now(timezone.utc) - timedelta(minutes=25),
+                )
+            )
+            await db_session.commit()
+
+            from fastapi import HTTPException as _HTTPException
+
+            async def _fail_enqueue(*_args, **_kwargs):
+                raise _HTTPException(409, "simulated enqueue conflict")
+
+            monkeypatch.setattr(exp_mod.jobs, "enqueue", _fail_enqueue)
+            detail_sp = (await http.get(f"/exams/{sp_ex['id']}")).raise_for_status().json()
+            assert detail_sp["status"] == "EXPIRED"
+            monkeypatch.undo()
+            async with factory() as sp_check:
+                sp_row = await sp_check.get(Exam, sp_ex["id"])
+                assert sp_row.status == Exam.STATUS_EXPIRED
+                assert sp_row.submitted_at is None
+
             # 3. P1-#1: ABORTED exam retaining active_scoring_run_id returns None from expire_or_auto_submit
             aborted_ex = await _create_exam(http, [qs[0].id], duration_minutes=10)
             (await http.post(

@@ -168,26 +168,36 @@ async def expire_or_auto_submit(
         exam.status = Exam.STATUS_EXPIRED
         return None
 
-    prev_submitted_at = exam.submitted_at
-    if exam.submitted_at is None:
-        exam.submitted_at = min(current_now, effective_deadline) if effective_deadline else current_now
+    was_active = exam.status == Exam.STATUS_ACTIVE
+    exam_id = exam.id
     mode = "PRACTICE" if exam.kind == "practice" else "OFFICIAL"
     try:
         async with session.begin_nested():
+            if exam.submitted_at is None:
+                exam.submitted_at = min(current_now, effective_deadline) if effective_deadline else current_now
             run = await jobs.enqueue(session, ws, exam, mode=mode)
             run.meta = {**(run.meta or {}), "auto_submitted_on_timeout": True}
             await session.flush()
             return run
     except (HTTPException, ValueError) as exc:
-        if exam.status != Exam.STATUS_ACTIVE:
+        if not was_active:
             raise
         log.warning(
             "exam.timeout.auto_submit_fallback_expired exam_id=%s reason=%s",
-            exam.id,
+            exam_id,
             getattr(exc, "detail", str(exc)),
         )
-        exam.submitted_at = prev_submitted_at
-        exam.status = Exam.STATUS_EXPIRED
+        # Savepoint rollback expires dirty ORM state in AsyncSession; reload eagerly to avoid MissingGreenlet.
+        from sqlalchemy.orm import selectinload
+
+        refreshed = await session.scalar(
+            select(Exam)
+            .where(Exam.id == exam_id)
+            .options(selectinload(Exam.questions).selectinload(ExamQuestion.answer))
+            .execution_options(populate_existing=True)
+        )
+        target = refreshed if refreshed is not None else exam
+        target.status = Exam.STATUS_EXPIRED
         await session.flush()
         return None
 
