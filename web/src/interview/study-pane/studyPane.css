@@ -2348,3 +2348,51 @@
   border-color: var(--cp-status-gap-border);
   color: var(--cp-status-gap-fg);
 }
+
+/* =========================================================================
+ * Native Explorable HTML Lesson Sandbox Frame & Selection Bridge Popover
+ * ========================================================================= */
+.interview-app .cp-study-explorable-shell {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  height: 100%;
+  padding: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  background: var(--cp-bg-canvas);
+}
+
+.interview-app .cp-study-explorable-iframe {
+  flex: 1 1 auto;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  border: 0;
+  display: block;
+  background: var(--cp-bg-canvas);
+}
+
+.interview-app .cp-study-explorable-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 28px 18px;
+  color: var(--cp-text-secondary);
+  font-size: 13.5px;
+}
+
+.interview-app .cp-explorable-sel-popover {
+  position: absolute;
+  z-index: 20;
+  transform: translateX(-50%);
+}
+
+.interview-app .cp-explorable-sel-popover.is-touch-dock {
+  left: 50%;
+  top: auto;
+  bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+}

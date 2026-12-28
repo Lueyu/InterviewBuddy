@@ -4,7 +4,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any
 
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import (
@@ -196,7 +196,7 @@ async def _hydrate_entity_summaries(
     if ids := by_kind.get("study_note"):
         rows = (
             await session.execute(
-                select(StudyNote.id, StudyNote.title, StudyNoteVersion.body)
+                select(StudyNote.id, StudyNote.title, func.coalesce(StudyNoteVersion.plain_text, StudyNoteVersion.body))
                 .outerjoin(StudyNoteVersion, StudyNoteVersion.id == StudyNote.current_version_id)
                 .where(StudyNote.workspace_id == workspace_id, StudyNote.id.in_(ids))
             )

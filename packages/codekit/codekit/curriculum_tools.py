@@ -255,6 +255,42 @@ def _redact_ordinary_code_fences(lines: list[str]) -> list[str]:
     return out
 
 
+_SOURCE_ANCHOR_DETAILS_RE = re.compile(
+    r"<details\b[^>]*\bclass\s*=\s*['\"][^'\"]*\bsource-anchor\b[^'\"]*['\"][^>]*>[\s\S]*?</details\s*>",
+    re.IGNORECASE,
+)
+_HARD_HTML_SECRET_RES: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"-----BEGIN [^-]*PRIVATE KEY-----.*?-----END [^-]*PRIVATE KEY-----", re.DOTALL), "[REDACTED]"),
+    (
+        re.compile(
+            r"(?i)\b(?:sk-(?:ant-|proj-|svcacct-|live-|test-)?[a-z0-9_-]{16,}|"
+            r"gh[pousr]_[a-z0-9]{16,}|github_pat_[a-z0-9_]{16,}|"
+            r"AKIA[A-Z0-9]{16}|AIza[0-9A-Za-z_-]{20,}|LTAI[0-9A-Za-z]{12,24}|"
+            r"cp_dev_live_[A-Za-z0-9_-]{16,})\b"
+        ),
+        "[REDACTED]",
+    ),
+    (re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9._-]{10,}\.[A-Za-z0-9._-]{10,}\b"), "[REDACTED]"),
+    (re.compile(r"(?i)\bBearer\s+[A-Za-z0-9._\-]{16,}"), "Bearer [REDACTED]"),
+    (re.compile(r"""(?i)([a-z][a-z0-9+.-]*://)[^\s/'"]+:[^\s/@'"]+@"""), r"\1[REDACTED]@"),
+)
+_SCRIPT_STYLE_SPLIT_RE = re.compile(r"(<(?:script|style)\b[^>]*>[\s\S]*?</(?:script|style)\s*>)", re.IGNORECASE)
+
+
+def _sanitize_explorable_html_body(raw_html: str, *, source_disclosure_allowed: bool) -> str:
+    """Scrub credentials across HTML (preserving JS/CSS syntax) and strip source anchors when disclosure is off."""
+    html = raw_html or ""
+    if not source_disclosure_allowed:
+        html = _SOURCE_ANCHOR_DETAILS_RE.sub("", html)
+    for pat, repl in _HARD_HTML_SECRET_RES:
+        html = pat.sub(repl, html)
+    parts = _SCRIPT_STYLE_SPLIT_RE.split(html)
+    for idx in range(0, len(parts), 2):
+        # Scrub prose/tags outside <script>/<style> with redact_source (preserves valid JS/CSS assignments).
+        parts[idx] = redact_source(parts[idx])
+    return "".join(parts)
+
+
 def sanitize_lesson_for_cloud_policy(
     lesson: dict[str, Any],
     *,
@@ -262,6 +298,21 @@ def sanitize_lesson_for_cloud_policy(
 ) -> dict[str, Any]:
     """Scrub secrets structurally (never corrupting JSON fences); redact raw code when disclosure is off."""
     out = deepcopy(lesson)
+    is_html = (
+        str(out.get("content_format") or "").strip() == "html_explorable"
+        or (bool(out.get("body_html")) and not out.get("body_markdown"))
+    )
+    if is_html:
+        out.pop("body_markdown", None)
+        out["content_format"] = "html_explorable"
+        out["body_html"] = _sanitize_explorable_html_body(
+            str(out.get("body_html") or ""),
+            source_disclosure_allowed=source_disclosure_allowed,
+        )
+        out["title"] = redact_source(str(out.get("title") or ""))
+        out["cards"] = redact_value(out.get("cards") or [])
+        return out
+
     raw_body = str(out.get("body_markdown") or "")
     parsed = parse_markdown_blocks(raw_body)
     lines = list(parsed["lines"])

@@ -37,6 +37,7 @@ interface CurriculumAuthorTargetLesson {
   domain_id?: string | null;
   topic_id?: string | null;
   order_no?: number | null;
+  content_format?: "markdown" | "html_explorable";
 }
 
 interface CurriculumAuthorModalProps {
@@ -171,6 +172,9 @@ export function CurriculumAuthorModal({
   const { demoReadonly } = useWorkspaceSession();
 
   const [mode, setMode] = useState<"create" | "update">(initialMode);
+  const [contentFormat, setContentFormat] = useState<"markdown" | "html_explorable">(
+    initialLesson?.content_format === "html_explorable" ? "html_explorable" : "markdown",
+  );
   const [selectedNoteId, setSelectedNoteId] = useState<number | null>(initialLesson?.id ?? null);
   const [topic, setTopic] = useState("");
   const [sourceRepo, setSourceRepo] = useState("");
@@ -208,6 +212,7 @@ export function CurriculumAuthorModal({
 
     const { initialMode: initMode, initialLesson: initLesson, lessons: initLessons } = openPropsRef.current;
     setMode(initMode);
+    setContentFormat(initLesson?.content_format === "html_explorable" ? "html_explorable" : "markdown");
     setSelectedNoteId(initLesson?.id ?? initLessons[0]?.id ?? null);
     setTopic(initLesson ? cleanCurriculumLessonTitle(initLesson.title) || initLesson.title : "");
     setSourceRepo(initLesson?.source_repo || "");
@@ -425,6 +430,7 @@ export function CurriculumAuthorModal({
 
       const res = await curriculumApi.createAuthorTask({
         mode: effectiveMode,
+        content_format: contentFormat,
         topic:
           mode === "update" && targetLesson
             ? cleanCurriculumLessonTitle(targetLesson.title) || targetLesson.title
@@ -695,6 +701,39 @@ export function CurriculumAuthorModal({
                 </button>
               </div>
 
+              {/* Lesson Format Switch (Markdown vs Interactive HTML Explorable) */}
+              <div className="cp-author-field">
+                <span className="cp-author-label">{text("讲义形态", "Lesson Format")}</span>
+                <div
+                  className="cp-author-segmented"
+                  role="tablist"
+                  aria-label={text("讲义输出格式", "Lesson output format")}
+                >
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={contentFormat === "markdown"}
+                    data-testid="author-format-markdown"
+                    className={`cp-author-seg-btn${contentFormat === "markdown" ? " is-active" : ""}`}
+                    disabled={demoReadonly || submitting}
+                    onClick={() => setContentFormat("markdown")}
+                  >
+                    {text("标准精讲（Markdown）", "Standard Markdown")}
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={contentFormat === "html_explorable"}
+                    data-testid="author-format-html"
+                    className={`cp-author-seg-btn${contentFormat === "html_explorable" ? " is-active" : ""}`}
+                    disabled={demoReadonly || submitting}
+                    onClick={() => setContentFormat("html_explorable")}
+                  >
+                    {text("可交互实验讲义（HTML）", "Explorable HTML")}
+                  </button>
+                </div>
+              </div>
+
               {/* Topic / Target Lesson + Repo */}
               <div className="cp-author-grid-2">
                 {mode === "create" ? (
@@ -733,6 +772,9 @@ export function CurriculumAuthorModal({
                           setSelectedNoteId(Number.isFinite(nextId) ? nextId : null);
                           const found = lessons.find((l) => l.id === nextId);
                           if (found?.source_repo) setSourceRepo(found.source_repo);
+                          if (found) {
+                            setContentFormat(found.content_format === "html_explorable" ? "html_explorable" : "markdown");
+                          }
                         }}
                         disabled={demoReadonly || submitting}
                       >
@@ -1027,7 +1069,11 @@ export function CurriculumAuthorModal({
                   rows={6}
                   value={pasteJson}
                   onChange={(e) => setPasteJson(e.target.value)}
-                  placeholder={'{\n  "external_key": "d2_bounded_react_loop",\n  "title": "第 05 讲 · ReAct 边界循环与上下文预算治理",\n  "body_markdown": "## 1. 核心痛点 {#pain}\\n...",\n  "cards": []\n}'}
+                  placeholder={
+                    activeTask.content_format === "html_explorable"
+                      ? '{\n  "external_key": "d2_prefix_kv_cache",\n  "title": "Prefix KV-Cache 可探索精讲",\n  "content_format": "html_explorable",\n  "body_html": "<!doctype html><html lang=\\"zh-CN\\">...</html>",\n  "cards": []\n}'
+                      : '{\n  "external_key": "d2_bounded_react_loop",\n  "title": "第 05 讲 · ReAct 边界循环与上下文预算治理",\n  "body_markdown": "## 1. 核心痛点 {#pain}\\n...",\n  "cards": []\n}'
+                  }
                 />
               </div>
             </>

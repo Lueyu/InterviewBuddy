@@ -1,6 +1,7 @@
 """Unified A2A Curriculum Authoring Task Service (create, list, claim, progress, submit, cancel)."""
 from __future__ import annotations
 
+import asyncio
 from datetime import datetime, timedelta, timezone
 import re
 from typing import Any, Literal
@@ -10,9 +11,11 @@ from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.eval.curriculum_validator import (
+    build_html_task_pack_markdown,
     build_task_pack_markdown,
     sanitize_lesson_for_cloud_policy,
     validate_curriculum_lesson,
+    validate_explorable_lesson,
 )
 from app.ai.packs import resolve_pack_id_for_workspace
 from app.domains.config_control.cloud_source_policy import get_cloud_source_transfer_setting
@@ -92,7 +95,8 @@ async def _load_existing_lesson_dict(
         "topic_id": note.topic_id or note.external_key,
         "order_no": note.order_no,
         "source_repo": note.source_repo,
-        "body_markdown": ver.body if ver else "",
+        "content_format": (getattr(ver, "content_format", "markdown") or "markdown") if ver else "markdown",
+        "body_markdown": ver.semantic_body if ver else "",
         "cards": [
             {
                 "external_card_key": c.external_card_key or f"card_{c.id}",
@@ -112,6 +116,7 @@ async def create_author_task(
     ws: Workspace,
     *,
     mode: Literal["create", "update", "concept_cloud"] = "create",
+    content_format: Literal["markdown", "html_explorable"] | None = None,
     topic: str = "",
     external_key: str | None = None,
     note_id: int | None = None,
@@ -163,6 +168,11 @@ async def create_author_task(
             "云端纯概念模式无法直读本地代码仓以增量更新源码讲义；请改选内置本机精讲引擎、外部 IDE 协作或任务包模式。",
         )
 
+    eff_format = (
+        content_format
+        if content_format in {"markdown", "html_explorable"}
+        else (str(existing_lesson.get("content_format") or "markdown") if (mode == "update" and existing_lesson) else "markdown")
+    )
     eff_ek = (external_key or (existing_note.external_key if existing_note else None) or _slugify_key(topic)).strip()[:120]
     eff_topic = (topic or (existing_note.title if existing_note else None) or eff_ek).strip()[:240]
     eff_domain = domain_id if domain_id is not None else (existing_note.domain_id if existing_note else None)
@@ -206,6 +216,7 @@ async def create_author_task(
         session_id=session_id,
         project_id=project_id,
         mode=mode,
+        content_format=eff_format,
         runner_type=runner_type,
         runner_id=(runner_id or runner_type).strip()[:64],
         status=CurriculumAuthorTask.STATUS_QUEUED,
@@ -237,19 +248,25 @@ async def create_author_task(
             schedule_cloud_concept_task(task.id, ws.id, existing_lesson=existing_lesson)
             dispatch_meta = {"dispatched": True, "transport": "cloud_async"}
         elif runner_type == "task_pack":
+            pack_ctx = {
+                "task_id": task.id,
+                "mode": task.mode,
+                "content_format": eff_format,
+                "topic": task.topic,
+                "external_key": task.external_key,
+                "focus_paths": list(task.focus_paths_json or []),
+                "user_instructions": task.user_instructions,
+                "personalization_packet": personalization,
+                "existing_lesson": existing_lesson,
+            }
             dispatch_meta = {
                 "dispatched": True,
                 "transport": "task_pack",
-                "task_pack_markdown": build_task_pack_markdown({
-                    "task_id": task.id,
-                    "mode": task.mode,
-                    "topic": task.topic,
-                    "external_key": task.external_key,
-                    "focus_paths": list(task.focus_paths_json or []),
-                    "user_instructions": task.user_instructions,
-                    "personalization_packet": personalization,
-                    "existing_lesson": existing_lesson,
-                }),
+                "task_pack_markdown": (
+                    build_html_task_pack_markdown(pack_ctx)
+                    if eff_format == "html_explorable"
+                    else build_task_pack_markdown(pack_ctx)
+                ),
             }
         elif runner_type == "mcp_pull":
             dispatch_meta = {
@@ -322,6 +339,7 @@ async def claim_author_task(
         "envelope": {
             "task_id": task.id,
             "mode": task.mode,
+            "content_format": getattr(task, "content_format", "markdown") or "markdown",
             "external_key": task.external_key,
             "topic": task.topic,
             "domain_id": task.domain_id,
@@ -378,31 +396,36 @@ async def submit_author_artifact(
     submitted_by: str = "agent",
     validation_mode: Literal["repo_lesson", "concept_lesson", "capstone", "plan_doc"] | None = None,
 ) -> dict[str, Any]:
-    """Validate, privacy-sanitize, idempotently import lesson, and emit T2 stale-memory proposals."""
+    """Validate off-lock, privacy-sanitize, idempotently import lesson, and emit T2 stale-memory proposals."""
     _ensure_writable_workspace(ws)
-    task = await db.scalar(
+    # Phase 1: unlocked read + off-loop sanitization & validation (never hold FOR UPDATE across node --check).
+    task_ro = await db.scalar(
         select(CurriculumAuthorTask)
         .where(CurriculumAuthorTask.id == task_id, CurriculumAuthorTask.workspace_id == ws.id)
-        .with_for_update()
     )
-    if task is None:
+    if task_ro is None:
         raise HTTPException(404, f"精讲任务 #{task_id} 不存在。")
-    if task.status in CurriculumAuthorTask.TERMINAL_STATUSES:
-        raise HTTPException(409, f"精讲任务 #{task_id} 已处于终态 {task.status}，拒绝重复提交。")
+    if task_ro.status in CurriculumAuthorTask.TERMINAL_STATUSES:
+        raise HTTPException(409, f"精讲任务 #{task_id} 已处于终态 {task_ro.status}，拒绝重复提交。")
 
-    eff_val_mode = validation_mode or ("concept_lesson" if task.mode == "concept_cloud" else "repo_lesson")
+    eff_val_mode = validation_mode or ("concept_lesson" if task_ro.mode == "concept_cloud" else "repo_lesson")
     source_allowed = get_cloud_source_transfer_setting(ws)
-    sanitized = sanitize_lesson_for_cloud_policy(lesson_payload, source_disclosure_allowed=source_allowed)
-    sanitized.setdefault("external_key", task.external_key)
-    sanitized.setdefault("domain_id", task.domain_id)
-    sanitized["topic_id"] = str(sanitized.get("topic_id") or task.topic_id or task.external_key).strip()[:80]
-    if sanitized.get("order_no") is None and task.order_no is not None:
-        sanitized["order_no"] = task.order_no
-    if not sanitized.get("source_repo") and task.source_repo:
-        sanitized["source_repo"] = task.source_repo
+    is_html = (
+        str(lesson_payload.get("content_format") or "").strip() == "html_explorable"
+        or (getattr(task_ro, "content_format", "markdown") or "markdown") == "html_explorable"
+    )
+    base_payload = {**dict(lesson_payload), "content_format": "html_explorable"} if is_html else dict(lesson_payload)
+    sanitized = sanitize_lesson_for_cloud_policy(base_payload, source_disclosure_allowed=source_allowed)
+    sanitized.setdefault("external_key", task_ro.external_key)
+    sanitized.setdefault("domain_id", task_ro.domain_id)
+    sanitized["topic_id"] = str(sanitized.get("topic_id") or task_ro.topic_id or task_ro.external_key).strip()[:80]
+    if sanitized.get("order_no") is None and task_ro.order_no is not None:
+        sanitized["order_no"] = task_ro.order_no
+    if not sanitized.get("source_repo") and task_ro.source_repo:
+        sanitized["source_repo"] = task_ro.source_repo
 
-    if task.mode == "update":
-        _, prev_lesson = await _load_existing_lesson_dict(db, ws.id, note_id=task.note_id, external_key=task.external_key)
+    if task_ro.mode == "update":
+        _, prev_lesson = await _load_existing_lesson_dict(db, ws.id, note_id=task_ro.note_id, external_key=task_ro.external_key)
         if prev_lesson and prev_lesson.get("cards"):
             prev_by_key = {str(c["external_card_key"]): c for c in prev_lesson["cards"] if c.get("external_card_key")}
             sub_cards = [c for c in (sanitized.get("cards") or []) if isinstance(c, dict)]
@@ -412,9 +435,31 @@ async def submit_author_artifact(
                     sub_cards.append(pc)
             sanitized["cards"] = sub_cards[:40]
 
-    val = validate_curriculum_lesson(
-        sanitized, repo_root=None, mode=eff_val_mode, check_disk=False, allow_redacted_code=not source_allowed
+    val = (
+        await asyncio.to_thread(validate_explorable_lesson, sanitized)
+        if is_html
+        else await asyncio.to_thread(
+            validate_curriculum_lesson,
+            sanitized,
+            repo_root=None,
+            mode=eff_val_mode,
+            check_disk=False,
+            allow_redacted_code=not source_allowed,
+        )
     )
+
+    # Phase 2: short atomic FOR UPDATE lock to persist validation / import result.
+    task = await db.scalar(
+        select(CurriculumAuthorTask)
+        .where(CurriculumAuthorTask.id == task_id, CurriculumAuthorTask.workspace_id == ws.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if task is None:
+        raise HTTPException(404, f"精讲任务 #{task_id} 不存在。")
+    if task.status in CurriculumAuthorTask.TERMINAL_STATUSES:
+        raise HTTPException(409, f"精讲任务 #{task_id} 已处于终态 {task.status}，拒绝重复提交。")
+
     task.validation_json = val
     if not val["ok"]:
         task.progress_json = {**(task.progress_json or {}), "stage": "validation_failed", "message": f"校验未通过（{len(val['errors'])} 项错误），可修复后重新提交", "progress_pct": 85}

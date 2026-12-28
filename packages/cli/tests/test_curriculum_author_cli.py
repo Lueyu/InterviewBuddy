@@ -100,3 +100,67 @@ def test_p0_remote_curriculum_author_blocks_unlisted_repo_path_and_fails_closed_
     )
     assert not res["ok"]
     assert res["error_code"] == "LOCAL_REPO_NOT_FOUND"
+
+
+def test_mcp_verify_and_submit_supports_html_explorable_with_redaction(tmp_path: Path) -> None:
+    """P1-2/P1-7 regression: MCP verify_and_submit validates & redacts html_explorable even with an authorized repo."""
+    import httpx
+    from interviewbuddy_cli.curriculum import dispatch_mcp_curriculum_tool
+    from interviewbuddy_cli.keychain import KeychainStore
+    from interviewbuddy_cli.state_db import ensure_ib_layout, save_config, save_device_policy
+
+    ib_home = ensure_ib_layout(tmp_path / ".ib")
+    repo = tmp_path / "demo_repo"
+    repo.mkdir()
+    (repo / "app.py").write_text("x = 1\n", encoding="utf-8")
+    save_config(ib_home, {"server_url": "http://127.0.0.1:8000"})
+    save_device_policy(ib_home, {"mode": "allowlist", "authorized_roots": [str(repo)]})
+    KeychainStore(fallback_path=ib_home / ".credentials").set_secret("device_token", "ib_dev_test_token_123456")
+
+    posted: list[dict[str, object]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/v1/study/curriculum/author-tasks/77/submit":
+            posted.append(json.loads(request.content.decode("utf-8")))
+            return httpx.Response(200, json={"ok": True, "status": "completed"})
+        return httpx.Response(404)
+
+    html_body = (
+        "<!doctype html><html><head><title>CLI HTML</title></head><body>"
+        "<section id='s1'><h2>第一章</h2><p>"
+        + ("本地离线单文件交互精讲语义内容验证，含令牌 sk-live-secret1234567890abcdef 需自动脱敏。" * 4)
+        + "</p></section>"
+        "<section id='s2'><h2>第二章</h2><p>"
+        + ("第二章详细机制解析与工程权衡说明，保证剥离脚本后正文充分。" * 4)
+        + "</p></section>"
+        '<details class="source-anchor"><summary>源码</summary><ul><li>demo_repo/app.py:1</li></ul></details>'
+        "<script>(function(){ var n = 1; return n; })();</script></body></html>"
+    )
+    mock_client = httpx.Client(base_url="http://127.0.0.1:8000", transport=httpx.MockTransport(handler))
+    res = dispatch_mcp_curriculum_tool(
+        "ib_curriculum_verify_and_submit",
+        {
+            "task_id": 77,
+            "lesson": {
+                "external_key": "cli_html_77",
+                "title": "CLI HTML",
+                "content_format": "html_explorable",
+                "body_html": html_body,
+                "cards": [
+                    {"external_card_key": "c1", "question": "Q1", "answer": "A1", "knowledge_point": "KP1"},
+                    {"external_card_key": "c2", "question": "Q2", "answer": "A2", "knowledge_point": "KP2"},
+                ],
+            },
+        },
+        ib_home=ib_home,
+        http_client=mock_client,
+    )
+    assert res["ok"] is True, res
+    assert len(posted) == 1
+    sent_lesson = posted[0]["lesson"]
+    assert isinstance(sent_lesson, dict)
+    assert sent_lesson["content_format"] == "html_explorable"
+    assert "body_markdown" not in sent_lesson
+    assert "sk-live-secret1234567890abcdef" not in str(sent_lesson["body_html"])
+    assert "demo_repo/app.py" not in str(sent_lesson["body_html"])
+

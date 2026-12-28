@@ -44,6 +44,9 @@ class CurriculumAuthorTask(Base):
     )
 
     mode: Mapped[str] = mapped_column(String(24), nullable=False, default="create")
+    content_format: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="markdown", server_default="markdown"
+    )
     runner_type: Mapped[str] = mapped_column(String(24), nullable=False, default="builtin")
     runner_id: Mapped[str] = mapped_column(String(64), nullable=False, default="builtin")
     status: Mapped[str] = mapped_column(String(24), nullable=False, default=STATUS_QUEUED, index=True)

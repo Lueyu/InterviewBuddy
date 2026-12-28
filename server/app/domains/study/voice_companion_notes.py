@@ -192,15 +192,22 @@ async def finish_voice_companion_note(
     existing_ctx: ExistingNoteContext | None = None
     if existing_note_row and existing_note_row.current_version_id:
         base_ver = await db.get(StudyNoteVersion, existing_note_row.current_version_id)
-        if base_ver is not None and base_ver.note_id == existing_note_row.id and (base_ver.body or "").strip():
-            existing_ctx = ExistingNoteContext(
-                title=base_ver.title or srow.title,
-                body=base_ver.body,
-                covered_message_ids=tuple(int(x) for x in (base_ver.coverage or []) if isinstance(x, int)),
-                sources=tuple(dict(s) for s in (base_ver.sources or []) if isinstance(s, dict)),
-                is_user_edited=(base_ver.author == "USER"),
-                session_all_message_ids=tuple(int(m.id) for m in messages),
-            )
+        if base_ver is not None and base_ver.note_id == existing_note_row.id:
+            if getattr(base_ver, "content_format", "markdown") == "html_explorable":
+                raise VoiceCompanionNoteError(
+                    "EXPLORABLE_HTML_READONLY",
+                    "可交互 HTML 讲义不支持语音笔记直接覆盖，请保存为独立笔记或使用精讲更新任务。",
+                    status_code=409,
+                )
+            if base_ver.semantic_body.strip():
+                existing_ctx = ExistingNoteContext(
+                    title=base_ver.title or srow.title,
+                    body=base_ver.semantic_body,
+                    covered_message_ids=tuple(int(x) for x in (base_ver.coverage or []) if isinstance(x, int)),
+                    sources=tuple(dict(s) for s in (base_ver.sources or []) if isinstance(s, dict)),
+                    is_user_edited=(base_ver.author == "USER"),
+                    session_all_message_ids=tuple(int(m.id) for m in messages),
+                )
 
     preferred_model_id = str(ctx.get("active_model_id") or "").strip() or None
     session_title = srow.title
@@ -289,6 +296,13 @@ async def finish_voice_companion_note(
         if note.current_version_id
         else None
     )
+    if base is not None and getattr(base, "content_format", "markdown") == "html_explorable":
+        await db.commit()
+        raise VoiceCompanionNoteError(
+            "EXPLORABLE_HTML_READONLY",
+            "可交互 HTML 讲义不支持语音笔记直接覆盖，请保存为独立笔记或使用精讲更新任务。",
+            status_code=409,
+        )
     # Only a true concurrent edit during Phase 2 LLM generation sets conflict=True.
     conflict = note.current_version_id != base_version_id
     session_ids = sorted({session_id, *(base.session_ids if base else [])})

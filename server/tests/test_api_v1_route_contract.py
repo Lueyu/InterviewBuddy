@@ -903,6 +903,9 @@ EXPECTED_OPENAPI_ROUTES: dict[str, list[str]] = {
     "/api/v1/study/notes/{note_id}/cards": [
         "POST"
     ],
+    "/api/v1/study/notes/{note_id}/explorable": [
+        "GET"
+    ],
     "/api/v1/study/notes/{note_id}/personal-notes": [
         "PATCH"
     ],

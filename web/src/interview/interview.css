@@ -3323,6 +3323,11 @@
   gap: 12px;
 }
 
+.cp-cur-modal-head button {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
 .cp-cur-modal-head h2 {
   margin: 0 0 4px;
   font-family: var(--cp-font-serif, "Noto Serif SC", Georgia, serif);
@@ -3428,7 +3433,105 @@
   overflow-wrap: anywhere;
 }
 
+.cp-cur-html-drafts {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: var(--cp-radius-md);
+  border: 1px solid var(--cp-border-default);
+  background: var(--cp-bg-well);
+}
+
+.cp-cur-html-drafts-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.cp-cur-html-draft-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--cp-radius-sm);
+  border: 1px solid var(--cp-border-subtle);
+  background: var(--cp-bg-surface);
+}
+
+.cp-cur-html-draft-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--cp-text-muted);
+}
+
+.cp-cur-html-filename {
+  font-family: var(--cp-font-mono);
+  overflow-wrap: anywhere;
+}
+
+.cp-cur-html-size {
+  white-space: nowrap;
+}
+
+.cp-cur-html-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) 88px;
+  gap: 8px;
+}
+
+.cp-cur-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--cp-text-secondary);
+}
+
+.cp-cur-field input {
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 9px;
+  border-radius: var(--cp-radius-sm);
+  border: 1px solid var(--cp-border-default);
+  background: var(--cp-bg-well);
+  color: var(--cp-text-primary);
+  font-size: 13px;
+}
+
+.cp-cur-html-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.cp-curr-format-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: var(--cp-radius-full);
+  border: 1px solid var(--cp-accent-border);
+  background: var(--cp-accent-tint);
+  color: var(--cp-accent-text);
+  font-family: var(--cp-font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
 @media (max-width: 768px), (pointer: coarse) and (max-width: 1120px) and (max-height: 500px) {
+  .cp-cur-html-fields {
+    grid-template-columns: 1fr;
+  }
+  .cp-cur-field input {
+    min-height: 44px;
+    font-size: 16px;
+  }
   .cp-cur-modal-backdrop {
     z-index: 120;
     padding: max(12px, env(safe-area-inset-top, 0px)) 0 0;

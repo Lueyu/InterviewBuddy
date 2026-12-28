@@ -110,7 +110,7 @@ async def _material(session, chat, card_id, focus_message_id=None):
         origin.update(card_id=card.id, note_id=card.note_id, note_version_id=version.id,
                       card_content_version=digest([card.question, card.answer, card.knowledge_point]),
                       retest_topic=f'{card.question}\n{card.knowledge_point}',
-                      _note_skill_context=(version.title, version.body))
+                      _note_skill_context=(version.title, version.semantic_body))
         return card.question, card.answer, card.knowledge_point, origin
     query = select(StudyMessage).where(StudyMessage.session_id == chat.id, StudyMessage.role == 'assistant', StudyMessage.status == 'completed')
     if focus_message_id:
@@ -364,7 +364,7 @@ async def resolve_retest_skill(session, row):
     if not skill:
         reference = (snapshot.get('assessment_question') or {}).get('answer_html') or ''
         skill = await _resolve_skill(session, {}, row.knowledge_point, None, card_evidence=(prompt, reference),
-            note_evidence=(version.title, version.body))
+            note_evidence=(version.title, version.semantic_body))
     if skill:
         row.skill_id = skill.id
         row.source = {**row.source, 'retest_topic': f'{prompt}\n{row.knowledge_point}'}

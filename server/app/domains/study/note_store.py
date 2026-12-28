@@ -6,8 +6,9 @@ from datetime import datetime, timezone
 
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 
+from app.domains.study.curriculum.html_frame import build_explorable_frame_url
 from app.domains.study.curriculum.sections import extract_sections
 from app.domains.study.note_compiler import select_active_branch_messages, slice_incremental_entries
 from app.models.study_chat import StudyMessage, StudySession
@@ -53,8 +54,9 @@ async def own_version(db, note_id, version_id, *, lock=False):
 
 def version_view(row):
     msg_ids = [x for x in (row.coverage or []) if isinstance(x, int)] if isinstance(row.coverage, list) else []
+    fmt = getattr(row, "content_format", "markdown") or "markdown"
     return {"id": row.id, "version_id": row.id, "note_id": row.note_id, "title": row.title,
-            "author": row.author, "model": row.model, "created_at": row.created_at,
+            "content_format": fmt, "author": row.author, "model": row.model, "created_at": row.created_at,
             "base_version_id": row.base_version_id, "source_version_id": row.source_version_id,
             "session_ids": row.session_ids, "message_ids": msg_ids, "conflict": row.conflict}
 
@@ -70,12 +72,14 @@ async def list_notes(db, workspace_id, q: str = "", kind: str | None = None):
         stmt = stmt.order_by(StudyNote.updated_at.desc(), StudyNote.id.desc())
     if q.strip():
         term = q.strip()[:300]
+        searchable_body = func.coalesce(StudyNoteVersion.plain_text, StudyNoteVersion.body)
         stmt = stmt.where(or_(StudyNote.title.icontains(term, autoescape=True),
-                              StudyNoteVersion.body.icontains(term, autoescape=True)))
+                              searchable_body.icontains(term, autoescape=True)))
     rows = (await db.execute(stmt)).all()
     return {"items": [{
         "id": n.id, "title": n.title, "version_id": v.id, "session_ids": v.session_ids,
-        "kind": n.kind, "external_key": n.external_key, "domain_id": n.domain_id,
+        "kind": n.kind, "content_format": getattr(v, "content_format", "markdown") or "markdown",
+        "external_key": n.external_key, "domain_id": n.domain_id,
         "topic_id": n.topic_id, "order_no": n.order_no, "source_repo": n.source_repo,
         "mastery_status": n.mastery_status, "last_study_session_id": n.last_study_session_id,
         "has_personal_notes": bool((n.personal_notes_md or "").strip()),
@@ -90,6 +94,14 @@ async def get_note(db, workspace_id, note_id: int):
     versions = (await db.scalars(select(StudyNoteVersion).where(StudyNoteVersion.note_id == note.id)
                                  .order_by(StudyNoteVersion.id.desc()))).all()
     active = next(v for v in versions if v.id == note.current_version_id)
+    fmt = getattr(active, "content_format", "markdown") or "markdown"
+    is_html = fmt == "html_explorable"
+    semantic_body = active.semantic_body
+    sections = (
+        list(active.toc_json)
+        if is_html and isinstance(active.toc_json, list)
+        else extract_sections(semantic_body)
+    )
     now = utcnow()
     cards = (await db.scalars(
         select(StudyCard).where(
@@ -101,7 +113,12 @@ async def get_note(db, workspace_id, note_id: int):
     due_count = sum(1 for c in cards if c.status == "ACTIVE" and c.next_review_at is not None and c.next_review_at <= now)
     return {
         **version_view(active),
-        "body": active.body,
+        "body": semantic_body if is_html else active.body,
+        "explorable_url": (
+            build_explorable_frame_url(workspace_id=workspace_id, note_id=note.id, version_id=active.id)
+            if is_html
+            else None
+        ),
         "sources": active.sources,
         "id": note.id,
         "kind": note.kind,
@@ -114,7 +131,7 @@ async def get_note(db, workspace_id, note_id: int):
         "last_study_session_id": note.last_study_session_id,
         "personal_notes_md": note.personal_notes_md or "",
         "personal_notes_updated_at": note.personal_notes_updated_at,
-        "sections": extract_sections(active.body),
+        "sections": sections,
         "due_cards_count": due_count,
         "total_cards_count": len(cards),
         "updated_at": note.updated_at,
@@ -125,7 +142,8 @@ async def get_note(db, workspace_id, note_id: int):
 async def get_version(db, workspace_id, note_id: int, version_id: int):
     await own_note(db, workspace_id, note_id)
     row = await own_version(db, note_id, version_id)
-    return {**version_view(row), "body": row.body, "sources": row.sources}
+    is_html = (getattr(row, "content_format", "markdown") or "markdown") == "html_explorable"
+    return {**version_view(row), "body": row.semantic_body if is_html else row.body, "sources": row.sources}
 
 
 async def edit_note(db, workspace_id, note_id: int, body: EditIn):
@@ -133,6 +151,8 @@ async def edit_note(db, workspace_id, note_id: int, body: EditIn):
     if note.current_version_id != body.expected_version_id:
         raise HTTPException(409, localized_message("errors.this_note_changed_keep_your_edits_and_compare_them"))
     source = await own_version(db, note.id, body.source_version_id or note.current_version_id)
+    if (getattr(source, "content_format", "markdown") or "markdown") == "html_explorable":
+        raise HTTPException(409, "原生可交互 HTML 讲义不支持纯文本直接编辑，请通过重新导入 HTML 更新。")
     next_coverage = (
         [str(s["section_id"]) for s in extract_sections(body.body) if s.get("section_id")]
         if note.kind == "curriculum"

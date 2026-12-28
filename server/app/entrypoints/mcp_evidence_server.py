@@ -7,7 +7,7 @@ import stat
 from typing import Any, Literal
 
 from pydantic import Field, model_validator
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.harness.mcp.gateway import register_mcp_domain_validators
@@ -89,7 +89,12 @@ async def _exec_search_bank(session: AsyncSession, ctx: AgentToolContext, args: 
 async def _exec_read_note(session: AsyncSession, ctx: AgentToolContext, args: ReadNoteArgs) -> dict[str, Any]:
     row = (
         await session.execute(
-            select(StudyNote.id, StudyNote.title, StudyNote.updated_at, StudyNoteVersion.body)
+            select(
+                StudyNote.id,
+                StudyNote.title,
+                StudyNote.updated_at,
+                func.coalesce(StudyNoteVersion.plain_text, StudyNoteVersion.body),
+            )
             .join(StudyNoteVersion, StudyNoteVersion.id == StudyNote.current_version_id)
             .where(StudyNote.id == args.note_id, StudyNote.workspace_id == ctx.workspace_id)
         )

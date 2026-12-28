@@ -49,7 +49,7 @@ def list_available_runners(workspace_id: int) -> dict[str, Any]:
             "name": "云端知识库精讲引擎（纯概念/资料模式）",
             "available": True,
             "requires_edge_wss": False,
-            "supports_modes": ["concept_cloud"],
+            "supports_modes": ["concept_cloud", "update"],
             "reason": "",
         },
         {
@@ -117,6 +117,7 @@ async def dispatch_edge_author_task(
     rpc_params: dict[str, Any] = {
         "task_id": task.id,
         "mode": task.mode,
+        "content_format": getattr(task, "content_format", "markdown") or "markdown",
         "runner_type": task.runner_type,
         "runner_id": task.runner_id,
         "external_key": task.external_key,
@@ -234,7 +235,10 @@ async def handle_edge_author_completed_frame(workspace_id: int, payload: dict[st
         )
         if task is not None and task.status not in CurriculumAuthorTask.TERMINAL_STATUSES:
             task.status = CurriculumAuthorTask.STATUS_FAILED
-            task.error_code = str(payload.get("error_code") or "EDGE_AUTHOR_FAILED")[:64]
+            task.error_code = str(
+                payload.get("error_code")
+                or ("DEGRADED_NO_LLM" if payload.get("generation_mode") == "degraded_no_llm" else "EDGE_AUTHOR_FAILED")
+            )[:64]
             task.error_message = str(payload.get("error") or payload.get("message") or "本机精讲执行失败")[:1000]
             task.validation_json = payload.get("validation") if isinstance(payload.get("validation"), dict) else None
             task.result_json = {"telemetry": payload.get("telemetry") or {}}

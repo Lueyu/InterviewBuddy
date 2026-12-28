@@ -686,8 +686,8 @@ test("T4-12, T4-13, T4-14, T5-01, T5-02, T4-15: Enum humanization, honest clipbo
     );
   });
   const modalText = collectText(modalView.toJSON());
-  assert.match(modalText, /Import Curriculum JSON/);
-  assert.match(modalText, /Choose JSON Files/);
+  assert.match(modalText, /Import Curriculum \(JSON \/ Explorable HTML\)/);
+  assert.match(modalText, /Choose HTML \/ JSON Files/);
   modalView.unmount();
 
   // T4-15 & T4-12 static checks for CommuteSourceSynthesizer language & IngestProgressCard Experience Profile

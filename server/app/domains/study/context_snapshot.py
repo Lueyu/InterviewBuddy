@@ -310,12 +310,13 @@ async def library_sources(session, workspace_id, question, *, inventory: bool = 
                                    "题目数": len(titles), "命中题目": (matched or titles)[:8],
                                }, "imported_interview_notes"))
 
+    note_body_expr = func.coalesce(StudyNoteVersion.plain_text, StudyNoteVersion.body)
     note_query = (
         select(
             StudyNote.id,
             StudyNote.title,
             StudyNote.updated_at,
-            func.left(StudyNoteVersion.body, 240),
+            func.left(note_body_expr, 240),
             func.count().over(),
         )
         .join(StudyNoteVersion, StudyNoteVersion.id == StudyNote.current_version_id)
@@ -326,7 +327,7 @@ async def library_sources(session, workspace_id, question, *, inventory: bool = 
             or_(*[
                 or_(
                     StudyNote.title.icontains(term, autoescape=True),
-                    StudyNoteVersion.body.icontains(term, autoescape=True),
+                    note_body_expr.icontains(term, autoescape=True),
                 )
                 for term in terms
             ])

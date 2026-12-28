@@ -221,7 +221,7 @@ async def test_library_sources_pushes_interview_sets_and_notes_to_sql(db_session
         event.remove(sync_engine, "before_cursor_execute", _capture_lex)
     lex_joined = "\n".join(lexical_sql).lower()
     assert "limit 6" in lex_joined
-    assert "left(study_note_versions.body" in lex_joined
+    assert "left(coalesce(study_note_versions.plain_text, study_note_versions.body)" in lex_joined
 
 
 @pytest.mark.asyncio

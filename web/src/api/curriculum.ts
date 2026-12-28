@@ -1,5 +1,7 @@
 import { api } from "./client";
-import { localFetch } from "./localTransport";
+import { apiBaseUrl, localFetch } from "./localTransport";
+
+type CurriculumContentFormat = "markdown" | "html_explorable";
 
 export interface StudyCodeRef {
   repo?: string;
@@ -43,6 +45,7 @@ export interface CurriculumLessonSummary {
   topic_id: string | null;
   order_no: number | null;
   source_repo: string | null;
+  content_format?: CurriculumContentFormat;
   mastery_status: MasteryStatus;
   last_study_session_id: number | null;
   has_personal_notes: boolean;
@@ -65,6 +68,8 @@ export interface CurriculumNoteDetail {
   note_id: number;
   title: string;
   body: string;
+  content_format?: CurriculumContentFormat;
+  explorable_url?: string | null;
   kind: "session_note" | "curriculum" | string;
   external_key?: string | null;
   domain_id?: string | null;
@@ -97,7 +102,9 @@ export interface CurriculumLessonInput {
   topic_id?: string | null;
   order_no?: number | null;
   source_repo?: string | null;
-  body_markdown: string;
+  content_format?: CurriculumContentFormat;
+  body_markdown?: string;
+  body_html?: string;
   cards?: CurriculumCardSeedInput[];
 }
 
@@ -105,6 +112,7 @@ interface CurriculumImportResultItem {
   external_key: string;
   note_id: number;
   version_id: number;
+  content_format?: CurriculumContentFormat;
   status: "imported" | "updated" | "unchanged" | string;
   cards_created: number;
   cards_updated: number;
@@ -331,6 +339,7 @@ export interface CurriculumAuthorTaskSummary {
   session_id?: number | null;
   project_id?: number | null;
   mode: CurriculumAuthorMode;
+  content_format?: CurriculumContentFormat;
   status: "QUEUED" | "CLAIMED" | "RUNNING" | "VALIDATING" | "COMPLETED" | "FAILED" | "CANCELLED" | string;
   runner_type: CurriculumAuthorRunnerType;
   runner_id: string;
@@ -375,6 +384,7 @@ export interface CurriculumAuthorTaskSummary {
 
 export interface CurriculumAuthorTaskCreateInput {
   mode: CurriculumAuthorMode;
+  content_format?: CurriculumContentFormat;
   topic?: string;
   external_key?: string | null;
   note_id?: number | null;
@@ -668,6 +678,17 @@ export const curriculumApi = {
     );
   },
 };
+
+export function resolveExplorableFrameUrl(
+  explorableUrl: string | null | undefined,
+  theme: "light" | "dark",
+): string | null {
+  const clean = (explorableUrl || "").trim();
+  if (!clean.startsWith("/api/v1/study/notes/")) return null;
+  const originBase = apiBaseUrl().replace(/\/api\/v1\/?$/, "");
+  const sep = clean.includes("?") ? "&" : "?";
+  return `${originBase}${clean}${sep}theme=${theme === "dark" ? "dark" : "light"}`;
+}
 
 export function cleanCurriculumLessonTitle(title: string): string {
   const trimmed = (title || "").trim();

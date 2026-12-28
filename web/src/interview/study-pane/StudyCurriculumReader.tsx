@@ -10,6 +10,7 @@ import { TeachingBlockBody } from "../teaching/TeachingRenderers";
 import { blockCategoryMeta, type TeachingBlock } from "../teaching/teachingTypes";
 import "../teaching/teaching.css";
 import { AnnotatedCodeBlock, type LiveSourceAskPayload } from "./AnnotatedCodeBlock";
+import { ExplorableHtmlFrame } from "./ExplorableHtmlFrame";
 import { MermaidCanvas } from "./MermaidCanvas";
 import { SelectionAskPopover, type SelectionAskEvent } from "./SelectionAskPopover";
 import { StudyEditorialToc } from "./StudyEditorialToc";
@@ -313,7 +314,21 @@ interface StudyCurriculumReaderProps {
   english?: boolean;
 }
 
-export function StudyCurriculumReader({
+export function StudyCurriculumReader(props: StudyCurriculumReaderProps) {
+  if (props.note.content_format === "html_explorable") {
+    return (
+      <ExplorableHtmlFrame
+        note={props.note}
+        activeSectionId={props.activeSectionId}
+        onAsk={props.onAsk}
+        english={props.english}
+      />
+    );
+  }
+  return <MarkdownCurriculumReader {...props} />;
+}
+
+function MarkdownCurriculumReader({
   note,
   activeSectionId,
   onActiveSectionChange,

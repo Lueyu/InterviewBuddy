@@ -175,7 +175,7 @@ export function MaterialsCurriculumPanel() {
             disabled={demoReadonly}
             onClick={() => setImportOpen(true)}
           >
-            {text("导入 JSON", "Import JSON")}
+            {text("导入讲义", "Import Lesson")}
           </button>
           <button
             type="button"
@@ -264,7 +264,7 @@ export function MaterialsCurriculumPanel() {
               disabled={demoReadonly}
               onClick={() => setImportOpen(true)}
             >
-              {text("导入 JSON", "Import JSON")}
+              {text("导入 HTML / JSON", "Import HTML / JSON")}
             </button>
           </div>
         </div>
@@ -303,6 +303,11 @@ export function MaterialsCurriculumPanel() {
                     <span className={`cp-curr-status-pill ${statusPillTone(lesson.mastery_status)}`}>
                       {masteryStatusLabel(lesson.mastery_status, english)}
                     </span>
+                    {lesson.content_format === "html_explorable" ? (
+                      <span className="cp-curr-format-badge" data-testid={`curriculum-format-badge-${lesson.id}`}>
+                        {text("交互 HTML", "Explorable")}
+                      </span>
+                    ) : null}
                     {metaParts.length > 0 ? (
                       <span className="cp-curr-meta-text">{metaParts.join(" · ")}</span>
                     ) : null}
@@ -318,7 +323,9 @@ export function MaterialsCurriculumPanel() {
                     title={
                       demoReadonly
                         ? text("只读体验模式，登录后可更新", "Read-only demo mode")
-                        : text("按最新源码与个人画像增量更新本讲", "Incrementally update this lesson")
+                        : lesson.content_format === "html_explorable"
+                          ? text("AI 增量更新本讲可交互 HTML 讲义", "AI update this explorable HTML lesson")
+                          : text("按最新源码与个人画像增量更新本讲", "Incrementally update this lesson")
                     }
                     onClick={() => setAuthorState({ open: true, mode: "update", lesson })}
                   >
