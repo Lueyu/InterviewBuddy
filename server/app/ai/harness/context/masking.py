@@ -76,6 +76,54 @@ def derive_tool_output_budget(context_window: int | None) -> ToolOutputBudget:
     )
 
 
+MIN_CONTEXT_MASK_WATERMARK_CHARS = 24_000
+MAX_CONTEXT_MASK_WATERMARK_CHARS = 160_000
+
+
+def derive_observation_mask_watermark_chars(
+    context_window: int | None,
+    tool_output_budget: ToolOutputBudget = BASE_REACT_TOOL_BUDGET,
+) -> int:
+    """Scale Epoch micro-compaction watermark with model context window (24k..160k chars).
+
+    When `context_window` is known, keep ReAct turns 100% append-only until unmasked tool
+    observations reach ~60% of `context_window` characters (~25% of context tokens), preserving
+    intra-turn Prefix KV-Cache and preventing premature fact amnesia. Falls back to the legacy
+    `max(8_000, tool_output_budget.max_chars)` floor when `context_window` is omitted.
+    """
+    base_floor = max(8_000, int(tool_output_budget.max_chars))
+    if not isinstance(context_window, int) or isinstance(context_window, bool) or context_window <= 0:
+        return base_floor
+    scaled = int(context_window * 0.6)
+    ctx_floor = max(MIN_CONTEXT_MASK_WATERMARK_CHARS, int(tool_output_budget.max_chars) * 2)
+    return max(ctx_floor, min(MAX_CONTEXT_MASK_WATERMARK_CHARS, scaled))
+
+
+def derive_observation_keep_recent_rounds(context_window: int | None) -> int:
+    """Retain the last 2 tool rounds verbatim on >=64k models so Epoch compaction never causes amnesia."""
+    if isinstance(context_window, int) and not isinstance(context_window, bool) and context_window >= 64_000:
+        return 2
+    return 1
+
+
+def build_react_observation_masker(budget: Any) -> ObservationMasker:
+    """Construct the ReAct `ObservationMasker` scaled to `budget`'s context window and tool budget."""
+    explicit_wm = getattr(budget, "observation_mask_watermark_chars", None)
+    ctx_win = getattr(budget, "context_window_tokens", None)
+    tool_budget = getattr(budget, "tool_output_budget", BASE_REACT_TOOL_BUDGET)
+    if isinstance(explicit_wm, int) and not isinstance(explicit_wm, bool) and explicit_wm > 0:
+        watermark = explicit_wm
+    else:
+        watermark = derive_observation_mask_watermark_chars(ctx_win, tool_budget)
+    return ObservationMasker(
+        keep_recent_rounds=derive_observation_keep_recent_rounds(ctx_win),
+        fold_threshold_chars=360,
+        preview_chars=140,
+        min_total_obs_chars=watermark,
+        never_mask_tools=frozenset({"load_skill"}),
+    )
+
+
 def resolve_tool_output_budget(
     tool_name: str,
     raw_out: Any = None,
@@ -270,7 +318,7 @@ def _detect_tool_error_status(msg: Mapping[str, Any], content: str) -> bool:
     return bool(_ERROR_HINT_RE.search(content[:600]) and ("error" in content[:600].lower() or "traceback" in content[:600].lower()))
 
 
-def _deep_copy_message(msg: Mapping[str, Any]) -> dict[str, Any]:
+def deep_copy_message(msg: Mapping[str, Any]) -> dict[str, Any]:
     out = dict(msg)
     for k, v in list(out.items()):
         if isinstance(v, (dict, list)):
@@ -278,6 +326,9 @@ def _deep_copy_message(msg: Mapping[str, Any]) -> dict[str, Any]:
         elif isinstance(v, tuple):
             out[k] = tuple(copy.deepcopy(x) for x in v)
     return out
+
+
+_deep_copy_message = deep_copy_message
 
 
 @dataclass(frozen=True)
@@ -290,10 +341,10 @@ class ObservationMasker:
     min_total_obs_chars: int = 0
     never_mask_tools: frozenset[str] = frozenset({"load_skill"})
 
-    def mask_messages(
+    def mask_messages_with_report(
         self, messages: Sequence[Mapping[str, Any]], *, keep_indices: Collection[int] = (),
-    ) -> list[dict[str, Any]]:
-        """Fold stale observations except for explicitly retained positions or exempt skill tools."""
+    ) -> tuple[list[dict[str, Any]], set[int], set[str]]:
+        """Fold stale observations and return `(masked_copy, newly_masked_indices, newly_masked_call_ids)`."""
         copied = [_deep_copy_message(m) for m in messages]
         round_by_msg_index: dict[int, int] = {}
         tool_name_by_call_id: dict[str, str] = {}
@@ -318,10 +369,10 @@ class ObservationMasker:
 
         total_rounds = current_round + 1
         if total_rounds <= self.keep_recent_rounds:
-            return copied
+            return copied, set(), set()
 
-        # Watermark-batched folding (Pillar 2 Tier 1): skip in-place mutation on short/moderate ReAct
-        # turns so intra-turn Prefix KV-Cache stays 100% hot until total non-exempt obs exceed watermark.
+        # Watermark-batched folding: stay 100% append-only (Prefix KV-Cache hot) until
+        # active unmasked non-exempt tool observations exceed `min_total_obs_chars`.
         if self.min_total_obs_chars > 0:
             total_non_exempt_chars = 0
             for idx in round_by_msg_index:
@@ -335,9 +386,11 @@ class ObservationMasker:
                     continue
                 total_non_exempt_chars += len(content)
             if total_non_exempt_chars < self.min_total_obs_chars:
-                return copied
+                return copied, set(), set()
 
         cutoff_round = total_rounds - self.keep_recent_rounds
+        masked_indices: set[int] = set()
+        masked_call_ids: set[str] = set()
         for idx, round_no in round_by_msg_index.items():
             if round_no >= cutoff_round or idx in keep_indices:
                 continue
@@ -371,4 +424,65 @@ class ObservationMasker:
                 f"tool_call_id={tc_id} refs={anchor_str} original_chars={len(content)} sha256={digest}: "
                 f"{summary_snippet} — {guidance}]"
             )
-        return copied
+            masked_indices.add(idx)
+            if tc_id and tc_id != "unknown":
+                masked_call_ids.add(tc_id)
+        return copied, masked_indices, masked_call_ids
+
+    def mask_messages(
+        self, messages: Sequence[Mapping[str, Any]], *, keep_indices: Collection[int] = (),
+    ) -> list[dict[str, Any]]:
+        """Fold stale observations except for explicitly retained positions or exempt skill tools."""
+        masked, _, _ = self.mask_messages_with_report(messages, keep_indices=keep_indices)
+        return masked
+
+
+def record_executed_tool_signatures(
+    tool_calls: Sequence[Any],
+    *,
+    seen_tool_signatures: Collection[tuple[str, str]],
+    canonical_sig_fn: Any,
+    sig_by_call_id: dict[str, tuple[str, str]],
+) -> None:
+    """Track executed non-visual tool call IDs so Epoch compaction can release evicted signatures."""
+    for tc in tool_calls:
+        tc_id = getattr(tc, "id", None)
+        tc_name = getattr(tc, "name", "")
+        if tc_id and not str(tc_name).startswith("render_"):
+            sig = canonical_sig_fn(tc_name, getattr(tc, "arguments", ""))
+            if sig in seen_tool_signatures:
+                sig_by_call_id[str(tc_id)] = sig
+
+
+def apply_epoch_observation_masking(
+    working_messages: list[dict[str, Any]],
+    *,
+    masker: ObservationMasker,
+    keep_indices: Collection[int],
+    sig_by_call_id: Mapping[str, tuple[str, str]],
+    seen_tool_signatures: set[tuple[str, str]],
+    reread_counts: dict[tuple[str, str], int],
+    max_rereads_per_sig: int = 1,
+) -> tuple[list[dict[str, Any]], int]:
+    """Run Epoch-persisted micro-compaction and release evicted signatures for bounded re-read.
+
+    Persisting folded placeholders directly into `working_messages` drops active unmasked chars
+    back below the watermark so subsequent rounds stay strictly append-only (preserving Prefix
+    KV-Cache) instead of re-mutating the prefix on every single round.
+    """
+    masked_copy, masked_indices, masked_call_ids = masker.mask_messages_with_report(
+        working_messages, keep_indices=keep_indices,
+    )
+    if masked_indices:
+        for idx in masked_indices:
+            if 0 <= idx < len(working_messages):
+                working_messages[idx]["content"] = masked_copy[idx]["content"]
+        for tc_id in masked_call_ids:
+            sig = sig_by_call_id.get(tc_id)
+            if sig is None:
+                continue
+            used = reread_counts.get(sig, 0)
+            if used < max_rereads_per_sig:
+                seen_tool_signatures.discard(sig)
+                reread_counts[sig] = used + 1
+    return masked_copy, len(masked_indices)

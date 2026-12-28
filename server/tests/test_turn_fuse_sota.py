@@ -438,3 +438,194 @@ async def test_react_loop_scales_masker_watermark_with_tool_output_budget():
     # - Under 128k-derived 20k budget (watermark=20k), round 1 stays verbatim (KV-Cache hot!)
     tools_20k = await _run_with_budget(derive_tool_output_budget(128_000))
     assert not tools_20k[0]["content"].startswith("[observation_masked ")
+
+
+def test_derive_observation_mask_watermark_and_keep_recent_scale_with_context():
+    from app.ai.harness.context.masking import (
+        derive_observation_keep_recent_rounds,
+        derive_observation_mask_watermark_chars,
+    )
+    from app.ai.harness.subagents.runtime import build_subagent_react_budget
+
+    assert derive_observation_mask_watermark_chars(None) == BASE_REACT_TOOL_BUDGET.max_chars
+    assert derive_observation_mask_watermark_chars(32_000) == 24_000
+    assert derive_observation_mask_watermark_chars(128_000, derive_tool_output_budget(128_000)) == 76_800
+    assert derive_observation_mask_watermark_chars(256_000, derive_tool_output_budget(256_000)) == 153_600
+    assert derive_observation_mask_watermark_chars(1_000_000, EVIDENCE_TOOL_OUTPUT_BUDGET) == 160_000
+    assert derive_observation_keep_recent_rounds(None) == 1
+    assert derive_observation_keep_recent_rounds(32_000) == 1
+    assert derive_observation_keep_recent_rounds(64_000) == 2
+    assert derive_observation_keep_recent_rounds(128_000) == 2
+
+    sub_budget = build_subagent_react_budget(
+        TreeBudget(max_tokens=192_000),
+        cfg={"model": "qwen3.8-flash", "context_window": 128_000},
+    )
+    assert sub_budget.context_window_tokens == 128_000
+    assert sub_budget.tool_output_budget == derive_tool_output_budget(128_000)
+
+
+@pytest.mark.asyncio
+async def test_epoch_persisted_compaction_keeps_subsequent_prefix_cache_hot_and_allows_evicted_reread():
+    """S1 SOTA invariants:
+    1. Once an Epoch compaction folds old rounds, placeholders are persisted into `working_messages`
+       so subsequent rounds drop below the watermark and stay 100% append-only (zero per-round cache bust).
+    2. A tool call whose observation was evicted by Epoch compaction is released from `seen_tool_signatures`
+       for 1 bounded re-read instead of dying with `duplicate_or_rejected_round`, while a 2nd repeat is still blocked.
+    """
+    seen_tool_snapshots: list[list[str]] = []
+    exec_log: list[str] = []
+
+    async def _fake_exec(_sf, _ctx, *, tc_id, tc_name, tc_arguments, round_no, **_kw):
+        from app.ai.harness.loop.react_helpers import ReActStepRecord
+
+        exec_log.append(f"r{round_no}:{tc_id}:{tc_arguments}")
+        body = f"path={tc_id}.py RRF_K=20\n" + ("x" * 5_200)
+        return (
+            {"role": "tool", "tool_call_id": tc_id, "name": tc_name, "content": body},
+            ReActStepRecord(round_no=round_no, tool_call_id=tc_id, tool_name=tc_name, side_effect_level="READ_ONLY", status="ok", elapsed_ms=1.0),
+            None,
+        )
+
+    async def _fake_llm(msgs, _tools, _tc, round_no):
+        seen_tool_snapshots.append([m["content"] for m in msgs if m.get("role") == "tool"])
+        if round_no == 1:
+            return LLMCallResult(ok=True, content="", tool_calls=[ToolCallItem(id="c2", name="code_read_slices", arguments='{"path":"b.py"}')])
+        if round_no == 2:
+            # Round 1+2 total 10,400 chars >= 10,000 watermark -> Epoch 1 folds c1 & persists it.
+            # Now Round 3 reads a small new file c3; total unmasked is c2 (5200) + c3 (5200) -> wait, use 3000-char c3 via same exec?
+            # Even better: watermark=10_000, c1+c2=10_400 triggers Epoch 1; after persisting c1, unmasked=5_200.
+            # Now re-read evicted a.py (c1's exact signature!) -> MUST succeed (not duplicate_skipped)!
+            return LLMCallResult(ok=True, content="", tool_calls=[ToolCallItem(id="c3_reread_a", name="code_read_slices", arguments='{"path":"a.py"}')])
+        if round_no == 3:
+            # Round 4 reads another distinct file while c2 is still verbatim if below watermark, or verify c1 stays byte-identical.
+            return LLMCallResult(ok=True, content="", tool_calls=[ToolCallItem(id="c4", name="code_read_slices", arguments='{"path":"c.py"}')])
+        return LLMCallResult(ok=True, content="RRF_K=20 verified", finish_reason="stop")
+
+    # Watermark=10_000 with 5_200-char tool outputs -> Round 2 (10_400) triggers Epoch 1 folding c1.
+    # For Round 3, re-reading evicted a.py MUST execute cleanly instead of terminating with duplicate_or_rejected_round!
+    base_msgs = [{"role": "system", "content": "sys"}, {"role": "user", "content": "audit"}]
+    outcome = await run_bounded_react_loop(
+        initial_result=LLMCallResult(
+            ok=True, content="", tool_calls=[ToolCallItem(id="c1", name="code_read_slices", arguments='{"path":"a.py"}')]
+        ),
+        base_messages=base_msgs,
+        tools=[{"type": "function", "function": {"name": "code_read_slices", "parameters": {"type": "object"}}}],
+        llm_caller=_fake_llm,
+        session_factory=_DummySessionCM,
+        ctx=AgentToolContext(workspace_id=1, session_id=1, message_id=1),
+        budget=BoundedReActBudget(observation_mask_watermark_chars=10_000),
+        tool_executor=_fake_exec,
+    )
+    assert outcome.stop_reason == "completed"
+    # Round 2 snapshot: c1 was folded by Epoch 1
+    assert seen_tool_snapshots[1][0].startswith("[observation_masked round=1 ")
+    # Round 3 re-read of evicted `a.py` executed cleanly (not duplicate_skipped!)
+    assert outcome.steps[2].status == "ok" and outcome.steps[2].tool_call_id == "c3_reread_a"
+    assert len(exec_log) == 4
+    # Prefix KV-Cache byte invariance: Epoch 1's folded placeholder for c1 stayed byte-identical in rounds 2, 3, 4!
+    assert seen_tool_snapshots[2][0] == seen_tool_snapshots[1][0]
+    assert seen_tool_snapshots[3][0] == seen_tool_snapshots[1][0]
+
+
+@pytest.mark.asyncio
+async def test_epoch_persisted_compaction_stops_per_round_prefix_mutation_after_epoch():
+    """After Epoch 1 persists folded placeholders, subsequent round below watermark MUST NOT mutate prior round."""
+    seen_snapshots: list[list[str]] = []
+
+    async def _fake_exec(_sf, _ctx, *, tc_id, tc_name, round_no, **_kw):
+        from app.ai.harness.loop.react_helpers import ReActStepRecord
+
+        # Round 1: 7000 chars, Round 2: 2000 chars (total 9000 >= 8500 -> Epoch 1 folds Round 1!).
+        # After persisting Round 1, unmasked = 2000 chars.
+        # Round 3: 2000 chars (unmasked = 4000 < 8500 -> MUST stay append-only; Round 2 MUST remain verbatim!).
+        size = 7_000 if round_no == 1 else 2_000
+        return (
+            {"role": "tool", "tool_call_id": tc_id, "name": tc_name, "content": f"r={round_no} " + ("z" * size)},
+            ReActStepRecord(round_no=round_no, tool_call_id=tc_id, tool_name=tc_name, side_effect_level="READ_ONLY", status="ok", elapsed_ms=1.0),
+            None,
+        )
+
+    async def _fake_llm(msgs, _tools, _tc, round_no):
+        seen_snapshots.append([m["content"] for m in msgs if m.get("role") == "tool"])
+        if round_no == 1:
+            return LLMCallResult(ok=True, content="", tool_calls=[ToolCallItem(id="c2", name="code_read_slices", arguments='{"p":2}')])
+        if round_no == 2:
+            return LLMCallResult(ok=True, content="", tool_calls=[ToolCallItem(id="c3", name="code_read_slices", arguments='{"p":3}')])
+        return LLMCallResult(ok=True, content="done", finish_reason="stop")
+
+    outcome = await run_bounded_react_loop(
+        initial_result=LLMCallResult(
+            ok=True, content="", tool_calls=[ToolCallItem(id="c1", name="code_read_slices", arguments='{"p":1}')]
+        ),
+        base_messages=[{"role": "system", "content": "sys"}, {"role": "user", "content": "go"}],
+        tools=[{"type": "function", "function": {"name": "code_read_slices", "parameters": {"type": "object"}}}],
+        llm_caller=_fake_llm,
+        session_factory=_DummySessionCM,
+        ctx=AgentToolContext(workspace_id=1, session_id=1, message_id=1),
+        budget=BoundedReActBudget(observation_mask_watermark_chars=8_500),
+        tool_executor=_fake_exec,
+    )
+    assert outcome.stop_reason == "completed"
+    # Round 2 crossed 8500 -> Epoch 1 folded c1, kept c2 verbatim
+    assert seen_snapshots[1][0].startswith("[observation_masked round=1 ")
+    assert seen_snapshots[1][1].startswith("r=2 ")
+    # Round 3 stayed below 8500 after Epoch 1 persisted c1 -> BOTH c1 AND c2 remained 100% byte-identical (hot KV-Cache!)
+    assert seen_snapshots[2][0] == seen_snapshots[1][0]
+    assert seen_snapshots[2][1] == seen_snapshots[1][1]
+    assert seen_snapshots[2][2].startswith("r=3 ")
+
+
+@pytest.mark.asyncio
+async def test_synthesis_reserve_window_triggers_graceful_wrapup_before_hard_deadline():
+    """Long turns entering final synthesis reserve window force tool_choice='none' wrap-up instead of empty discard."""
+    from app.ai.harness.loop.budget_guard import should_enter_synthesis_reserve
+
+    now = time.monotonic()
+    assert should_enter_synthesis_reserve(now + 10.0, 120.0, now=now) is True
+    assert should_enter_synthesis_reserve(now + 25.0, 120.0, now=now) is False
+    # Short wall budgets (<30s) and already-expired deadlines keep strict fail-closed semantics
+    assert should_enter_synthesis_reserve(now + 2.0, 10.0, now=now) is False
+    assert should_enter_synthesis_reserve(now - 0.1, 120.0, now=now) is False
+
+    seen_tool_choices: list[str | None] = []
+
+    async def _fake_exec(_sf, _ctx, *, tc_id, tc_name, round_no, **_kw):
+        from app.ai.harness.loop.react_helpers import ReActStepRecord
+
+        return (
+            {"role": "tool", "tool_call_id": tc_id, "name": tc_name, "content": "verified constant X=42"},
+            ReActStepRecord(round_no=round_no, tool_call_id=tc_id, tool_name=tc_name, side_effect_level="READ_ONLY", status="ok", elapsed_ms=1.0),
+            None,
+        )
+
+    async def _fake_llm(_msgs, _tools, tool_choice, _round_no):
+        seen_tool_choices.append(tool_choice)
+        return LLMCallResult(ok=True, content="Synthesized summary: X=42", finish_reason="stop")
+
+    # Simulate a turn that began with 120s budget and has entered its final 8s synthesis reserve window.
+    real_rem = __import__("app.ai.harness.loop.budget_guard", fromlist=["remaining_wall_seconds"]).remaining_wall_seconds
+    rem_calls = 0
+
+    def _mock_rem(deadline, *, now=None):
+        nonlocal rem_calls
+        rem_calls += 1
+        return 120.0 if rem_calls == 1 else real_rem(deadline, now=now)
+
+    with patch("app.ai.harness.loop.react._bg.remaining_wall_seconds", side_effect=_mock_rem):
+        outcome = await run_bounded_react_loop(
+            initial_result=LLMCallResult(
+                ok=True, content="", tool_calls=[ToolCallItem(id="c1", name="code_read_slices", arguments='{"p":1}')]
+            ),
+            base_messages=[{"role": "system", "content": "sys"}, {"role": "user", "content": "find X"}],
+            tools=[{"type": "function", "function": {"name": "code_read_slices", "parameters": {"type": "object"}}}],
+            llm_caller=_fake_llm,
+            session_factory=_DummySessionCM,
+            ctx=AgentToolContext(workspace_id=1, session_id=1, message_id=1),
+            budget=BoundedReActBudget(),
+            wall_deadline=time.monotonic() + 8.0,  # Inside final 15s reserve window of 120s budget
+            tool_executor=_fake_exec,
+        )
+    assert outcome.stop_reason == "wall_time_exhausted"
+    assert seen_tool_choices == ["none"]
+    assert "X=42" in outcome.final_text

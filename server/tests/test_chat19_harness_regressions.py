@@ -16,6 +16,10 @@ from uuid import uuid4
 import httpx
 import pytest
 import pytest_asyncio
+from fastapi import BackgroundTasks
+from sqlalchemy.ext.asyncio import async_sessionmaker
+from test_llm_stream_transport import CONFIG, DONE, Body, event, frame, install
+
 from app.ai.harness.context import attach_prompt_debug
 from app.ai.harness.context.token_counter import DEFAULT_TOKEN_COUNTER
 from app.ai.harness.loop.react import BoundedReActBudget, run_bounded_react_loop
@@ -36,9 +40,6 @@ from app.domains.study.import_staging import parse_and_stage_chat_materials
 from app.domains.study.routing_policy import profile as routing_profile
 from app.domains.study.routing_policy import tutoring_intent, tutoring_profiles
 from app.models import MemoryItem, Project, StudyMessage, StudySession
-from fastapi import BackgroundTasks
-from sqlalchemy.ext.asyncio import async_sessionmaker
-from test_llm_stream_transport import CONFIG, DONE, Body, event, frame, install
 
 _ensure_codekit()
 from codekit.autopilot import sources as autopilot_sources  # noqa: E402
@@ -1631,7 +1632,7 @@ async def test_visual_retry_keeps_current_bounded_reads_without_unmasking_histor
     old = {"role": "tool", "tool_call_id": "src", "content": "old" * 400}
     limits = PER_TOOL_OUTPUT_BUDGET.max_chars
     outputs = {"src": "s" * 1048, "test": "t" * 593, "denied": "d" * 800,
-            "change": "c" * 600, "extra": "x" * (limits - 800), "new": "n" * 900, "meta": "m" * 2608}
+            "change": "c" * 600, "extra": "x" * (limits - 800), "new": "n" * limits, "meta": "m" * 2608}
     seen = []
 
     async def execute(_sf, _ctx, *, tc_id, tc_name, round_no, **kwargs):
@@ -1684,13 +1685,19 @@ async def test_visual_retry_keeps_current_bounded_reads_without_unmasking_histor
         assert batch[1:3] == [outputs["src"], outputs["test"]]
         assert all(batch[i].startswith("[observation_masked ") for i in (0, 3, 4, 5))
     if describe:
+        # Epoch-persisted masking keeps post-Epoch-1 observations verbatim while below watermark (hot KV-Cache).
         assert seen[2][-1] == outputs["meta"]
-        assert seen[3][-2].startswith("[observation_masked ")
+        assert seen[3][-2] == outputs["meta"]
     if next_read:
+        # A subsequent full read crosses the Epoch 2 watermark and folds prior unpinned reads (`src`, `test`, `meta`).
         assert seen[-1][-1] == outputs["new"]
         assert all(m.startswith("[observation_masked ") for m in seen[-1][:6])
+        if describe:
+            assert seen[-1][-3].startswith("[observation_masked ")
     history = [m["content"] for m in outcome.messages_history if m["role"] == "tool"]
-    assert all(m.startswith("[observation_masked ") for m in history[:6])
+    assert all(history[i].startswith("[observation_masked ") for i in (0, 3, 4, 5))
+    if next_read:
+        assert all(m.startswith("[observation_masked ") for m in history[:6])
     assert old["content"] == "old" * 400
 
 

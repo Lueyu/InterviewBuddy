@@ -9,6 +9,9 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+from app.ai.harness.context.masking import (
+    derive_tool_output_budget,
+)
 from app.ai.harness.tools.registry import AgentToolContext
 from app.ai.llm.adapter.types import LLMCallResult
 from app.ai.llm.billing import BillingScope
@@ -176,9 +179,59 @@ def build_subagent_llm_caller(
     return _caller
 
 
+def resolve_subagent_context_window(
+    cfg: Mapping[str, Any] | None = None,
+    *,
+    model: str | None = None,
+) -> int:
+    """Resolve effective context window tokens for a read-only subagent without ORM/domain imports."""
+    if isinstance(cfg, Mapping):
+        for key in ("context_window", "context", "max_context_tokens"):
+            raw = cfg.get(key)
+            if isinstance(raw, int) and not isinstance(raw, bool) and raw >= 8_000:
+                return int(raw)
+    try:
+        from app.config import get_settings
+
+        settings = get_settings()
+        flash_ctx = int(getattr(settings, "study_flash_context", 0) or 0)
+        strong_ctx = int(getattr(settings, "study_strong_context", 0) or 0)
+        m_low = str(model or (cfg.get("model") if isinstance(cfg, Mapping) else "") or "").strip().lower()
+        if any(tag in m_low for tag in ("max", "pro", "sonnet", "opus", "gpt-5", "gpt-4.1", "gemini-2.5", "deepseek-v4")):
+            return max(128_000, strong_ctx, flash_ctx)
+        if flash_ctx >= 32_000:
+            return max(128_000, flash_ctx) if any(tag in m_low for tag in ("qwen3", "qwen4", "flash", "deepseek")) else flash_ctx
+    except Exception:
+        pass
+    return 128_000
+
+
+def build_subagent_react_budget(
+    child_budget: Any,
+    *,
+    cfg: Mapping[str, Any] | None = None,
+    model: str | None = None,
+) -> Any:
+    """Build a context-window-scaled `BoundedReActBudget` for isolated subagent loops."""
+    from app.ai.harness.loop.react_helpers import BoundedReActBudget
+
+    ctx_win = resolve_subagent_context_window(cfg, model=model)
+    return BoundedReActBudget(
+        max_rounds=child_budget.max_rounds,
+        max_tool_calls=child_budget.max_tool_calls,
+        max_total_tokens=child_budget.max_tokens,
+        per_tool_timeout_seconds=None,
+        min_remaining_wall_seconds=0.5,
+        tool_output_budget=derive_tool_output_budget(ctx_win),
+        context_window_tokens=ctx_win,
+    )
+
+
 __all__ = [
     "SubagentCallTelemetry",
     "build_subagent_llm_caller",
     "build_subagent_prompt_cache_key",
+    "build_subagent_react_budget",
+    "resolve_subagent_context_window",
     "resolve_subagent_llm_config",
 ]
