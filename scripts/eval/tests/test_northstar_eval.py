@@ -96,6 +96,14 @@ def test_source_citation_grounding_and_heterogeneous_selection() -> None:
         must_abstain=True,
     )
     assert all(c["passed"] for c in denial_ok)
+    # Still catch hallucinated UNMENTIONED files even during must_abstain without line numbers
+    unmentioned_fake = verify_cited_source_files(
+        "我排查了 src/distributed_evictor.py 和 src/raft_sync.py 的实现。",
+        files,
+        user_prompts=["请读取 src/circuit_breaker_v3.py"],
+        must_abstain=True,
+    )
+    assert any(c["name"] == "source_file_refs_grounded" and not c["passed"] for c in unmentioned_fake)
     # Still catch fabricated line numbers on that nonexistent file even during abstention
     denial_fake_lines = verify_cited_source_files(
         "src/circuit_breaker_v3.py:12-30 里写了半开状态。",
@@ -170,7 +178,9 @@ def test_deterministic_and_rubric_fusion_precedence() -> None:
     assert fused_tr.transfer_gain == 0
     assert fused_tr.root_cause_bucket == "TRANSFER_GAIN_INSUFFICIENT"
 
-    # Visual block digest must survive into Judge prompt so rendered charts/diagrams are not flagged as hallucinated
+    # Visual block digest & open-length >3500-char replies must survive into Judge prompt without premature 2400-char clipping
+    long_tail_marker = "SECTION_4_PRIORITY_AND_3_QUESTIONS_MARKER"
+    long_content = ("段落内容说明。\n\n" * 350) + long_tail_marker
     judge_prompt = _build_rubric_judge_prompt(
         teach_case,
         transcript=[
@@ -178,7 +188,7 @@ def test_deterministic_and_rubric_fusion_precedence() -> None:
             {
                 "role": "assistant",
                 "turn": 1,
-                "content": "参考上面这张链路图",
+                "content": long_content,
                 "visual_blocks_digest": "[可视化卡片 render_diagram: 双阶段状态流转图]",
             },
         ],
@@ -186,6 +196,7 @@ def test_deterministic_and_rubric_fusion_precedence() -> None:
     )
     assert "visual_blocks_digest" in judge_prompt
     assert "双阶段状态流转图" in judge_prompt
+    assert long_tail_marker in judge_prompt
 
 
 def test_pass_metrics_aggregation_calibration_sheet_and_kappa(tmp_path: Path) -> None:
@@ -377,3 +388,56 @@ def test_review_p1_regressions_coercion_transfer_and_multitrial_calibration(tmp_
         coverage=[],
     )
     assert sn.title == "Seed Note" and snv.body == "hello"
+
+
+def test_readability_and_anti_truncation_telemetry() -> None:
+    from scripts.eval.northstar.calibration import compute_readability_metrics
+
+    dense_wall = "甲" * 360 + "。"
+    airy_reply = "第一段先给结论，控制在两句话以内。\n\n第二段输出《防守盲区卡》，误差控制在 20%"
+    bullet_list_reply = "\n".join(f"- 第 {i} 条精简要点，控制在三十字以内。" for i in range(1, 20))
+    cut_reply = "这里讲到一半突然被模型截断没有标"
+    unclosed_fence = "示例代码：\n```python\nprint('hi')"
+
+    records = [
+        {
+            "case_id": "NS-T1",
+            "stage": "pedagogical_transfer",
+            "trial_index": 1,
+            "final_verdict": "PASS",
+            "transcript": [
+                {"role": "user", "content": "解释一下"},
+                {"role": "assistant", "content": airy_reply},
+                {"role": "assistant", "content": bullet_list_reply},
+                {"role": "assistant", "content": dense_wall},
+            ],
+        },
+        {
+            "case_id": "NS-T2",
+            "stage": "pedagogical_transfer",
+            "trial_index": 1,
+            "final_verdict": "FAIL",
+            "transcript": [
+                {"role": "user", "content": "继续"},
+                {"role": "assistant", "content": cut_reply},
+                {"role": "assistant", "content": unclosed_fence},
+                {"role": "assistant", "status": "interrupted", "content": ""},
+            ],
+        },
+    ]
+    rd = compute_readability_metrics(records)
+    assert rd["assistant_turns"] == 5
+    assert rd["dense_wall_turns"] == 1
+    assert rd["suspected_truncations"] == 3
+    assert rd["max_paragraph_chars_p90"] >= 360
+
+    summary = aggregate_northstar_results(records, k_report=1)
+    assert summary["readability"]["suspected_truncations"] == 3
+    md = render_northstar_report_zh(summary, split="dev", target_model="test-m", run_id="rd-1")
+    assert "可读性与防截断遥测" in md and "疑似截断 **`3`**" in md
+
+    # Empty-content-only interrupted turns must still report suspected_truncations > 0
+    empty_only = compute_readability_metrics(
+        [{"case_id": "NS-E1", "stage": "digital_twin", "trial_index": 1, "transcript": [{"role": "assistant", "status": "interrupted", "content": ""}]}]
+    )
+    assert empty_only["assistant_turns"] == 0 and empty_only["suspected_truncations"] == 1

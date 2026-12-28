@@ -6,9 +6,7 @@ from typing import Any
 
 from pydantic import BaseModel, ValidationError
 
-from app.platform.i18n.core import Locale
 from app.domains.study.source_verification import is_verified_code_source
-
 from app.domains.study.teaching_tools.schemas_a import (
     AnalogyCardArgs,
     DiagramArgs,
@@ -26,6 +24,7 @@ from app.domains.study.teaching_tools.schemas_b import (
     MicroCheckArgs,
     MindmapArgs,
 )
+from app.platform.i18n.core import Locale
 
 _TOOL_REGISTRY: tuple[tuple[str, str, str, type[BaseModel]], ...] = (
     (
@@ -418,18 +417,29 @@ def visual_tools_prompt(language: Locale | None = None) -> str:
             "Visual Teaching Tool (default 0; hard cap 1-2 per turn): Call `render_visual(kind, spec)` "
             "with one of the 11 declarative kinds (`analogy_card`, `diagram`, `table`, `step_stepper`, "
             "`interactive_lab`, `code_block`, `metric_chart`, `micro_check`, `interview_playbook`, "
-            "`formula_breakdown`, `mindmap`). Default to 0 calls: answer directly in concise Markdown for "
+            "`formula_breakdown`, `mindmap`). Default to 0 calls: answer directly in airy Markdown for "
             "normal tables, short code snippets, and bullet points. Call `render_visual` at most 1-2 times "
-            "ONLY when a genuine architecture diagram, step-by-step walkthrough, or interactive lab adds clarity "
-            "Markdown cannot express. Never emit Mermaid fences or executable JS. For `metric_chart`, set "
-            "`data_origin='teaching'` for illustrative numbers and `'observed'` only when matching cited sources."
+            "ONLY when a diagram, step walkthrough, analogy card, or formula breakdown makes a hard mechanism "
+            "noticeably easier to grasp than prose alone. Visual craft rules when calling `render_visual`: "
+            "(1) match kind to concept (use `diagram(kind='sequence')` for crash/timing windows, `architecture` "
+            "for layers/dataflow, `step_stepper` for multi-step algorithms, `analogy_card` for plain-language "
+            "intuition, `formula_breakdown` for equations); (2) keep labels ultra-short (<=4 English words per "
+            "node, 4-7 nodes total, concise numbered action/failure edge labels—never stuff prose paragraphs into "
+            "nodes); (3) reference the diagram's numbered steps explicitly in your prose so text and visual reinforce "
+            "each other. Never emit Mermaid fences or executable JS. For `metric_chart`, set `data_origin='teaching'` "
+            "for illustrative numbers and `'observed'` only when matching cited sources."
         )
     return (
         "视觉教学工具（默认 0 项，每轮硬上限 1–2 项）：通过统一工具 `render_visual(kind, spec)` 渲染 "
         "11 种声明式教学组件（`analogy_card` / `diagram` / `table` / `step_stepper` / `interactive_lab` / "
         "`code_block` / `metric_chart` / `micro_check` / `interview_playbook` / `formula_breakdown` / `mindmap`）。"
-        "默认不调用（0 项）：常规表格、短代码片段、要点列表直接用纯 Markdown 输出，零额外往返延迟。"
-        "仅当交互架构图、状态步进演练或可视化沙盒能带来 Markdown 无法表达的增益时，才按需调用 1–2 次；"
-        "严禁把普通文字、常规表格或短代码包装进 `table` 或 `code_block`。禁止输出 Mermaid 代码块或可执行 JS；"
+        "默认不调用（0 项）：常规表格、短代码片段、要点列表直接用留白清晰的纯 Markdown 输出，零额外往返延迟。"
+        "仅当架构/时序图、步进演练、人话类比卡或公式拆解能把抽象机制讲得比纯文字明显更直观时，才按需调用 1–2 次；"
+        "严禁把普通文字、常规表格或短代码硬包装进 `table` 或 `code_block`。调用 `render_visual` 时必须遵守高质量画图规范："
+        "① 按教学目的选对组件（故障/崩溃时间窗用 `diagram(kind='sequence')`，系统分层/数据流用 `diagram(kind='architecture')`，"
+        "算法步骤用 `step_stepper`，生活化直觉用 `analogy_card`，公式逐项释义用 `formula_breakdown`）；"
+        "② 极简留白标签——每个图节点名控制在 ≤10 个中文字，整图 4–7 个核心节点，边标签用带序号的短动宾词标清动作或故障点"
+        "（如 `① 原子写库`、`④ 崩溃重发窗口`），严禁把一整句话塞进节点框；"
+        "③ 图文强呼应——正文按序号引用图中关键步骤讲透因果，绝不孤立甩图。禁止输出 Mermaid 代码块或可执行 JS；"
         "调用 `metric_chart` 时，教学示意数字必须声明 `data_origin='teaching'`，仅严格来自引用来源时才用 `'observed'`。"
     )

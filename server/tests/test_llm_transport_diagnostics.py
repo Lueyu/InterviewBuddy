@@ -83,7 +83,7 @@ async def test_success_keeps_existing_payload_and_only_safe_header_metadata(monk
     result=await adapter.complete(prompt_messages('exact system','exact user'),cfg=CONFIG,json_mode=True,timeout=180)
     assert result.ok and result.content=='{"ok":true}' and result.usage=={'prompt_tokens':4,'completion_tokens':3,'total_tokens':7}
     assert captured==[{'model':'unchanged-model','messages':[{'role':'system','content':'exact system'},
-        {'role':'user','content':'exact user'}],'temperature':0.2,'max_tokens':4096,'response_format':{'type':'json_object'}}]
+        {'role':'user','content':'exact user'}],'temperature':0.2,'max_tokens':12000,'response_format':{'type':'json_object'}}]
     meta=result.meta
     assert meta['response_headers_received'] is True and meta['response_body_complete'] is True
     assert meta['transport_phase']=='response_body_received'
