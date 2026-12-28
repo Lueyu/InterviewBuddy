@@ -767,3 +767,43 @@ async def test_s1_review_p1_regressions_reused_call_ids_reread_cap_resume_and_sy
         assert resolve_subagent_context_window(None, model="qwen3-flash", model_slot="fast") == 16_000
         assert resolve_subagent_context_window(None, model="qwen4-max", model_slot="primary_fallback") == 32_000
         assert resolve_subagent_context_window({"context_window": 24_000, "model": "qwen4-max"}) == 24_000
+
+    # 5) Round 2 P1: A prior `status="duplicate_skipped"` stub must NEVER poison `has_live_unmasked`
+    #    and block re-reading an evicted observation after Epoch 1 folds Round 1's real observation.
+    stub_exec: list[str] = []
+
+    async def _exec_stub_case(_sf, _ctx, *, tc_id, tc_name, tc_arguments, round_no, **_kw):
+        from app.ai.harness.loop.react_helpers import ReActStepRecord
+
+        stub_exec.append(f"r{round_no}:{tc_arguments}")
+        return (
+            {"role": "tool", "tool_call_id": tc_id, "name": tc_name, "content": f"body:{tc_arguments}:" + ("q" * 6_000)},
+            ReActStepRecord(round_no=round_no, tool_call_id=tc_id, tool_name=tc_name, side_effect_level="READ_ONLY", status="ok", elapsed_ms=1.0),
+            None,
+        )
+
+    async def _llm_stub_case(_msgs, _tools, _tc, round_no):
+        if round_no == 1:
+            return LLMCallResult(ok=True, content="", tool_calls=[
+                ToolCallItem(id="c2_b", name="code_read_slices", arguments='{"p":"B"}'),
+                ToolCallItem(id="c2_a_dup", name="code_read_slices", arguments='{"p":"A"}'),
+            ])
+        if round_no == 2:
+            # Round 1's A was folded by Epoch 1; c2_a_dup was only a duplicate_skipped stub -> re-read A MUST execute!
+            return LLMCallResult(ok=True, content="", tool_calls=[
+                ToolCallItem(id="c3_a_reread", name="code_read_slices", arguments='{"p":"A"}'),
+            ])
+        return LLMCallResult(ok=True, content="recovered ok", finish_reason="stop")
+
+    out_stub = await run_bounded_react_loop(
+        initial_result=LLMCallResult(ok=True, content="", tool_calls=[ToolCallItem(id="c1_a", name="code_read_slices", arguments='{"p":"A"}')]),
+        base_messages=[{"role": "system", "content": "sys"}, {"role": "user", "content": "go"}],
+        tools=[{"type": "function", "function": {"name": "code_read_slices", "parameters": {"type": "object"}}}],
+        llm_caller=_llm_stub_case,
+        session_factory=_DummySessionCM,
+        ctx=AgentToolContext(workspace_id=1, session_id=1, message_id=1),
+        budget=BoundedReActBudget(observation_mask_watermark_chars=10_000),
+        tool_executor=_exec_stub_case,
+    )
+    assert out_stub.stop_reason == "completed"
+    assert stub_exec == ['r1:{"p":"A"}', 'r2:{"p":"B"}', 'r3:{"p":"A"}']

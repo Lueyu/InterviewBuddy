@@ -437,9 +437,22 @@ class ObservationMasker:
         return masked
 
 
+_GATE_SKIPPED_STATUSES = frozenset({"duplicate_skipped", "skipped", "cancelled"})
+_GATE_SKIPPED_CODES = frozenset({"duplicate_skipped", "SOURCE_DISCLOSURE_NOT_AUTHORIZED", "tool_call_budget_exhausted", "web_search_turn_cap_reached", "SESSION_READONLY", "turn_cancelled", "wall_time_exhausted"})
+
+
 def _is_gate_skipped_tool_msg(msg: Mapping[str, Any]) -> bool:
-    content = str(msg.get("content") or "")
-    return '"error_code": "duplicate_skipped"' in content or '"error_code":"duplicate_skipped"' in content
+    raw = str(msg.get("content") or "").strip()
+    if not raw.startswith("{"):
+        return False
+    try:
+        parsed = json.loads(raw)
+    except Exception:
+        return False
+    return isinstance(parsed, Mapping) and (
+        str(parsed.get("status") or "") in _GATE_SKIPPED_STATUSES or parsed.get("dispatched") is False
+        or parsed.get("executed") is False or str(parsed.get("error_code") or "") in _GATE_SKIPPED_CODES
+    )
 
 
 def record_executed_tool_signatures_by_index(
