@@ -1749,6 +1749,32 @@ function Conversation({
             }}
           >
             <div className="ia-chat-content">
+              {isMobileViewport && !isStudySplitOpen && sessionNote?.error && (
+                <div className="cp-session-note-error cp-mobile-note-banner" role="alert" data-testid="mobile-session-note-error">
+                  <KitIcon name="alert" size={14} />
+                  <span>{sessionNote.error}</span>
+                </div>
+              )}
+
+              {isMobileViewport && !isStudySplitOpen && !sessionNote?.error && sessionNote?.conflict && sessionNote.noteId && (
+                <div className="cp-session-note-conflict cp-mobile-note-banner" role="status" data-testid="mobile-session-note-conflict">
+                  <KitIcon name="history" size={14} />
+                  <span>
+                    {label(
+                      "检测到并发手改，本次已存为冲突草稿。",
+                      "Concurrent edit detected; saved as draft.",
+                    )}
+                  </span>
+                  <button
+                    type="button"
+                    className="cp-session-note-conflict-link"
+                    onClick={() => navigate(sessionNote.viewNoteUrl)}
+                  >
+                    {label("查看", "View")}
+                  </button>
+                </div>
+              )}
+
               {session?.context?.archived_message_count ? (
                 <p className="ia-archive-notice" role="status" data-testid="archived-chat-notice">
                   <KitIcon name="history" size={16} />

@@ -1653,7 +1653,7 @@
   }
 
   @media (max-height: 450px) {
-    .interview-app .ia-chat-main:has(.cp-composer-skill-strip):has(.cp-composer-context-chips) {
+    .interview-app .ia-chat-main:not([data-has-top-bar="true"]):has(.cp-composer-skill-strip):has(.cp-composer-context-chips) {
       grid-template-rows: minmax(0, 1fr) fit-content(100%);
     }
 

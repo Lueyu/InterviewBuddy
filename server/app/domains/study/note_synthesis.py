@@ -80,7 +80,10 @@ async def synthesize_session_note_draft(
     if not cfg.get("provider") or not cfg.get("api_key"):
         raise generation_error_cls(localized_message("errors.no_model_is_configured_for_this_study_tier_check"))
 
+    fallback_title = lesson_title or chat.title or "学习笔记"
     pinned_facts = load_pinned_facts(chat.context if isinstance(chat.context, dict) else None)
+    # Release Phase 1 DB transaction before entering potentially multi-call LLM compilation.
+    await db.commit()
     try:
         compiled = await compile_session_note(
             snapshot,
@@ -88,8 +91,8 @@ async def synthesize_session_note_draft(
             language=language,
             cfg=cfg,
             billing_scope=billing_scope,
-            session=db,
-            fallback_title=lesson_title or chat.title or "学习笔记",
+            session=None,
+            fallback_title=fallback_title,
             lesson_title=lesson_title,
             existing_personal_notes_md=existing_notes_md,
             pinned_facts=pinned_facts,

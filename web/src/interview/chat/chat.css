@@ -7455,6 +7455,55 @@
   gap: 6px;
 }
 
+.cp-session-note-conflict {
+  width: min(calc(100% - 36px), 900px);
+  margin: 0 auto 6px;
+  padding: 6px 10px;
+  border-radius: var(--cp-radius-sm, 6px);
+  background: var(--cp-surface-subtle);
+  border: 1px solid var(--cp-border-subtle);
+  color: var(--cp-ink-secondary);
+  font-size: 12px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.cp-session-note-conflict-link {
+  margin-left: auto;
+  border: 0;
+  background: transparent;
+  color: var(--cp-accent-seal, #b04a33);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  padding: 2px 4px;
+}
+
+.cp-mobile-note-banner {
+  width: 100%;
+  margin: 0 0 10px;
+}
+
+.cp-m-more-note-alert {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.cp-m-more-note-alert.is-error {
+  background: var(--cp-status-gap-bg, #f7eae7);
+  color: var(--cp-status-gap-fg, #a8382b);
+}
+
+.cp-m-more-note-alert.is-conflict {
+  color: var(--cp-accent-seal, #b04a33);
+}
+
 .ia-chat-top-slot .cp-study-chat-header {
   position: static;
   margin-bottom: 0;

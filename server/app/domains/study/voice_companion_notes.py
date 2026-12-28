@@ -18,7 +18,7 @@ from app.domains.study.note_compiler import (
     build_snapshot_entries,
     compile_session_note,
 )
-from app.domains.study.note_store import create_note, own_note, utcnow
+from app.domains.study.note_store import create_note, utcnow
 from app.models.study_chat import StudyMessage, StudySession
 from app.models.study_notes import StudyNote, StudyNoteVersion
 from app.platform.i18n.core import Locale
@@ -110,7 +110,8 @@ async def _hydrate_receipt_payload(
         "model": version.model or receipt.get("model"),
         "conflict": bool(version.conflict if version.conflict is not None else receipt.get("conflict", False)),
         "message_count": int(receipt.get("message_count") or len(version.coverage or [])),
-        "generation_mode": "llm",
+        "strategy": str(receipt.get("strategy") or "single_pass"),
+        "generation_mode": str(receipt.get("generation_mode") or "llm"),
         "side_effects": {"srs_cards_created": 0, "memories_created": 0},
     }
 
@@ -157,7 +158,11 @@ async def finish_voice_companion_note(
 
     existing_note_row: StudyNote | None = None
     if note_id is not None:
-        existing_note_row = await own_note(db, workspace_id, note_id)
+        existing_note_row = await db.scalar(
+            select(StudyNote).where(StudyNote.id == note_id, StudyNote.workspace_id == workspace_id)
+        )
+        if existing_note_row is None:
+            raise VoiceCompanionNoteError("NOTE_NOT_FOUND", "目标学习笔记不存在。", status_code=404)
     else:
         existing_note_row = await db.scalar(
             select(StudyNote).where(
@@ -165,19 +170,6 @@ async def finish_voice_companion_note(
                 StudyNote.workspace_id == workspace_id,
             )
         )
-
-    base_version_id: int | None = existing_note_row.current_version_id if existing_note_row else None
-    existing_ctx: ExistingNoteContext | None = None
-    if existing_note_row and existing_note_row.current_version_id:
-        base_ver = await db.get(StudyNoteVersion, existing_note_row.current_version_id)
-        if base_ver is not None and (base_ver.body or "").strip():
-            existing_ctx = ExistingNoteContext(
-                title=base_ver.title or srow.title,
-                body=base_ver.body,
-                covered_message_ids=tuple(int(x) for x in (base_ver.coverage or []) if isinstance(x, int)),
-                sources=tuple(dict(s) for s in (base_ver.sources or []) if isinstance(s, dict)),
-                is_user_edited=(base_ver.author == "USER"),
-            )
 
     messages = list(
         (
@@ -195,6 +187,20 @@ async def finish_voice_companion_note(
             "当前语音会话还没有可整理的有效对话内容。",
             status_code=409,
         )
+
+    base_version_id: int | None = existing_note_row.current_version_id if existing_note_row else None
+    existing_ctx: ExistingNoteContext | None = None
+    if existing_note_row and existing_note_row.current_version_id:
+        base_ver = await db.get(StudyNoteVersion, existing_note_row.current_version_id)
+        if base_ver is not None and base_ver.note_id == existing_note_row.id and (base_ver.body or "").strip():
+            existing_ctx = ExistingNoteContext(
+                title=base_ver.title or srow.title,
+                body=base_ver.body,
+                covered_message_ids=tuple(int(x) for x in (base_ver.coverage or []) if isinstance(x, int)),
+                sources=tuple(dict(s) for s in (base_ver.sources or []) if isinstance(s, dict)),
+                is_user_edited=(base_ver.author == "USER"),
+                session_all_message_ids=tuple(int(m.id) for m in messages),
+            )
 
     preferred_model_id = str(ctx.get("active_model_id") or "").strip() or None
     session_title = srow.title
@@ -288,7 +294,7 @@ async def finish_voice_companion_note(
     session_ids = sorted({session_id, *(base.session_ids if base else [])})
     version = StudyNoteVersion(
         note_id=note.id,
-        base_version_id=note.current_version_id,
+        base_version_id=base_version_id,
         author="MODEL",
         model=model_used,
         title=title,
@@ -322,7 +328,7 @@ async def finish_voice_companion_note(
         "conflict": conflict,
         "message_count": len(snapshot),
         "strategy": compiled.strategy,
-        "generation_mode": "llm",
+        "generation_mode": compiled.generation_mode,
         "side_effects": {"srs_cards_created": 0, "memories_created": 0},
         "replayed": False,
     }
@@ -334,6 +340,8 @@ async def finish_voice_companion_note(
         "model": model_used,
         "conflict": conflict,
         "message_count": len(snapshot),
+        "strategy": compiled.strategy,
+        "generation_mode": compiled.generation_mode,
     }
     if len(receipts) > _MAX_SAVED_RECEIPTS:
         for old_key in list(receipts.keys())[:-_MAX_SAVED_RECEIPTS]:

@@ -66,7 +66,16 @@ export function MobileMoreSheet({
                 }}
               >
                 <span className="cp-m-more-row-left">
-                  <Icon name={activeSession.note.status === "synced" ? "check" : "file"} size={17} />
+                  <Icon
+                    name={
+                      activeSession.note.status === "synced"
+                        ? "check"
+                        : activeSession.note.status === "failed"
+                          ? "alert"
+                          : "file"
+                    }
+                    size={17}
+                  />
                   <span>
                     {activeSession.note.status === "synced"
                       ? label("查看已整理学习笔记", "Open compiled study notes")
@@ -77,11 +86,61 @@ export function MobileMoreSheet({
                           )
                         : activeSession.note.status === "running"
                           ? activeSession.note.label
-                          : label("一键整理整场学习笔记", "Compile full session notes")}
+                          : activeSession.note.status === "failed"
+                            ? label("重试整理学习笔记", "Retry compiling notes")
+                            : label("一键整理整场学习笔记", "Compile full session notes")}
                   </span>
                 </span>
                 <Icon name="chevron-right" size={15} />
               </button>
+
+              {activeSession.note.error && (
+                <div className="cp-m-more-note-alert is-error" role="alert" data-testid="mobile-more-session-note-error">
+                  <Icon name="alert" size={14} />
+                  <span>{activeSession.note.error}</span>
+                </div>
+              )}
+
+              {activeSession.note.conflict && activeSession.note.noteId && (
+                <button
+                  type="button"
+                  className="cp-m-more-row cp-m-more-note-alert is-conflict"
+                  data-testid="mobile-more-session-note-conflict"
+                  onClick={() => {
+                    onClose();
+                    onNavigate(activeSession.note.viewNoteUrl);
+                  }}
+                >
+                  <span className="cp-m-more-row-left">
+                    <Icon name="history" size={16} />
+                    <span>
+                      {label(
+                        "检测到并发手改，已保留冲突草稿（查看版本）",
+                        "Concurrent edit saved as draft (view versions)",
+                      )}
+                    </span>
+                  </span>
+                  <Icon name="chevron-right" size={15} />
+                </button>
+              )}
+
+              {activeSession.note.noteId && activeSession.note.status !== "synced" && (
+                <button
+                  type="button"
+                  className="cp-m-more-row"
+                  data-testid="mobile-more-session-open-note"
+                  onClick={() => {
+                    onClose();
+                    onNavigate(activeSession.note.viewNoteUrl);
+                  }}
+                >
+                  <span className="cp-m-more-row-left">
+                    <Icon name="file" size={17} />
+                    <span>{label("查看已整理笔记", "Open compiled notes")}</span>
+                  </span>
+                  <Icon name="chevron-right" size={15} />
+                </button>
+              )}
 
               {activeSession.note.noteId && (
                 <button

@@ -10,7 +10,7 @@ from sqlalchemy import or_, select
 
 from app.domains.study.curriculum.sections import extract_sections
 from app.domains.study.note_compiler import select_active_branch_messages, slice_incremental_entries
-from app.models.study_chat import StudyMessage
+from app.models.study_chat import StudyMessage, StudySession
 from app.models.study_notes import StudyCard, StudyNote, StudyNoteVersion
 from app.platform.i18n.core import message as localized_message
 
@@ -159,12 +159,18 @@ async def get_session_note_summary(db, workspace_id: int, session_id: int) -> di
     messages = (
         await db.scalars(
             select(StudyMessage)
-            .where(StudyMessage.session_id == session_id, StudyMessage.status == "completed")
+            .join(StudySession, StudySession.id == StudyMessage.session_id)
+            .where(
+                StudySession.workspace_id == workspace_id,
+                StudyMessage.session_id == session_id,
+                StudyMessage.status == "completed",
+            )
             .order_by(StudyMessage.id.asc())
         )
     ).all()
     active_msgs = select_active_branch_messages(messages, include_interrupted=False)
     active_ids = [int(m.id) for m in active_msgs]
+    all_session_ids = [int(m.id) for m in messages]
     assistant_count = sum(1 for m in active_msgs if m.role == "assistant")
 
     note = await db.scalar(
@@ -175,7 +181,9 @@ async def get_session_note_summary(db, workspace_id: int, session_id: int) -> di
     )
     active_version: StudyNoteVersion | None = None
     if note and note.current_version_id:
-        active_version = await db.get(StudyNoteVersion, note.current_version_id)
+        candidate = await db.get(StudyNoteVersion, note.current_version_id)
+        if candidate is not None and candidate.note_id == note.id:
+            active_version = candidate
 
     covered_ids: list[int] = []
     if active_version and isinstance(active_version.coverage, list):
@@ -185,6 +193,7 @@ async def get_session_note_summary(db, workspace_id: int, session_id: int) -> di
         _cov, new_entries, _anchor = slice_incremental_entries(
             [{"id": mid} for mid in active_ids],
             covered_ids,
+            session_all_ids=all_session_ids,
         )
         new_id_set = {int(e["id"]) for e in new_entries}
         new_message_count = len(new_entries)

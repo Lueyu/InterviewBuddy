@@ -142,6 +142,9 @@ async def enqueue(
             raise HTTPException(409, localized_message("errors.this_request_id_has_already_been_used_for_another_study_message"))
         if requested_note is not None and reused.note_id != requested_note:
             raise HTTPException(409, localized_message("errors.this_request_id_has_already_been_used_for_another_note"))
+        previous_force_full = bool(reused.snapshot and reused.snapshot[0].get("force_full"))
+        if previous_force_full != force_full:
+            raise HTTPException(409, localized_message("errors.this_request_id_has_already_been_used_for_another_note"))
         return reused
 
     if requested_note:
@@ -196,7 +199,7 @@ async def enqueue(
     )
     if (
         prior
-        and prior.status != "FAILED"
+        and (prior.status in ("QUEUED", "RUNNING") if force_full else prior.status != "FAILED")
         and prior.snapshot == snapshot
         and (prior.base_version_id == note.current_version_id or prior.version_id == note.current_version_id)
     ):
@@ -434,13 +437,27 @@ async def _load_compile_context(
         job = await db.get(StudyNoteJob, job_id)
         if job is None:
             return None, [], "学习笔记"
-        sess = await db.get(StudySession, job.session_id)
+        sess = await db.scalar(
+            select(StudySession).where(StudySession.id == job.session_id, StudySession.workspace_id == job.workspace_id)
+        )
         fallback_title = (sess.title if sess and sess.title else "学习笔记")
         pinned = load_pinned_facts(sess.context if sess else None)
         existing_ctx: ExistingNoteContext | None = None
         if job.base_version_id:
-            base = await db.get(StudyNoteVersion, job.base_version_id)
+            base = await db.scalar(
+                select(StudyNoteVersion).where(
+                    StudyNoteVersion.id == job.base_version_id, StudyNoteVersion.note_id == job.note_id
+                )
+            )
             if base is not None and (base.body or "").strip():
+                snap_sids = sorted({int(x["session_id"]) for x in (job.snapshot or []) if isinstance(x.get("session_id"), int)})
+                all_ids = (
+                    await db.scalars(
+                        select(StudyMessage.id)
+                        .join(StudySession, StudySession.id == StudyMessage.session_id)
+                        .where(StudySession.workspace_id == job.workspace_id, StudyMessage.session_id.in_(snap_sids or [job.session_id]))
+                    )
+                ).all()
                 covered = tuple(int(x) for x in (base.coverage or []) if isinstance(x, int))
                 sources = tuple(dict(s) for s in (base.sources or []) if isinstance(s, dict))
                 existing_ctx = ExistingNoteContext(
@@ -449,6 +466,7 @@ async def _load_compile_context(
                     covered_message_ids=covered,
                     sources=sources,
                     is_user_edited=(base.author == "USER"),
+                    session_all_message_ids=tuple(int(mid) for mid in all_ids),
                 )
         return existing_ctx, pinned, fallback_title
 

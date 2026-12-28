@@ -10,10 +10,19 @@ from app.domains.study.note_compiler.transcript import extract_blocks_text, norm
 from app.platform.i18n.core import Locale
 from app.platform.i18n.core import message as localized_message
 
-_OUTER_MD_FENCE_RE = re.compile(r"^```(?:markdown|md)?\s*\n([\s\S]*?)\n```\s*$", re.IGNORECASE)
+_OUTER_MD_FENCE_RE = re.compile(r"^```(markdown|md)?\s*\n([\s\S]*?)\n```\s*$", re.IGNORECASE)
 _H1_TITLE_RE = re.compile(r"^\s*#\s+(.+?)\s*$")
-_INLINE_CITE_RE = re.compile(r"\[(?:#|M|消息\s*|Message\s*)(\d+)\]", re.IGNORECASE)
+_STRICT_CITE_RE = re.compile(r"\[(?:#|消息\s*|Message\s*)(\d+)\]", re.IGNORECASE)
+_SOFT_M_CITE_RE = re.compile(r"\[M(\d+)\]")
 _TOKEN_RE = re.compile(r"[A-Za-z0-9_]{2,}|[\u4e00-\u9fff]{2,}")
+_STOPWORD_TOKENS = frozenset(
+    {
+        "系统", "可以", "因为", "所以", "如果", "需要", "使用", "进行", "通过", "问题",
+        "方法", "实现", "方式", "情况", "机制", "结构", "内容", "主要", "包括", "需要",
+        "the", "and", "for", "with", "this", "that", "from", "into", "when", "what",
+        "how", "use", "using", "can", "are", "was", "not", "but", "all",
+    }
+)
 
 
 @dataclass(frozen=True)
@@ -29,7 +38,14 @@ def strip_outer_markdown_fence(text: str) -> str:
     """Strip a single outer ```markdown ... ``` fence if the LLM wrapped the whole reply."""
     cleaned = (text or "").strip()
     match = _OUTER_MD_FENCE_RE.match(cleaned)
-    return match.group(1).strip() if match else cleaned
+    if not match:
+        return cleaned
+    info, inner = match.group(1), match.group(2).strip()
+    # Never strip a bare ``` ... ``` pair when inner itself contains code fence delimiters
+    # (that means the note merely begins and ends with separate fenced code blocks).
+    if not info and "\n```" in inner:
+        return cleaned
+    return inner
 
 
 def extract_title_and_body(
@@ -49,14 +65,15 @@ def extract_title_and_body(
     match = _H1_TITLE_RE.match(lines[first_non_empty])
     if match:
         title = match.group(1).strip().strip("*`")
-        title = _INLINE_CITE_RE.sub("", title).strip()[:160]
+        title = _STRICT_CITE_RE.sub("", title)
+        title = _SOFT_M_CITE_RE.sub("", title).strip()[:160]
         body_lines = lines[first_non_empty + 1 :] if strip_title_heading else lines[first_non_empty:]
         body = "\n".join(body_lines).strip()
         return (title or fallback_title.strip() or "学习笔记")[:160], body
     return (fallback_title.strip() or "学习笔记")[:160], cleaned
 
 
-def _extract_tokens(text: str) -> set[str]:
+def _extract_tokens(text: str, *, drop_stopwords: bool = False) -> set[str]:
     norm = normalize_for_match(text)
     tokens: set[str] = set()
     for match in _TOKEN_RE.findall(norm):
@@ -66,6 +83,8 @@ def _extract_tokens(text: str) -> set[str]:
             if all("\u4e00" <= ch <= "\u9fff" for ch in match) and len(match) > 2:
                 for idx in range(len(match) - 1):
                     tokens.add(match[idx : idx + 2])
+    if drop_stopwords:
+        return tokens - _STOPWORD_TOKENS
     return tokens
 
 
@@ -145,7 +164,7 @@ def finalize_compiled_markdown(
     context_by_id: dict[int, list[str]] = {}
 
     def _rewrite_line(line: str) -> str:
-        def _replace(match: re.Match[str]) -> str:
+        def _replace_strict(match: re.Match[str]) -> str:
             mid = int(match.group(1))
             raw_cited_ids.append(mid)
             if mid in by_id or mid in prior_by_id:
@@ -157,21 +176,43 @@ def finalize_compiled_markdown(
                 stripped_ids.append(mid)
             return ""
 
-        updated = _INLINE_CITE_RE.sub(_replace, line)
+        def _replace_soft_m(match: re.Match[str]) -> str:
+            mid = int(match.group(1))
+            # Only treat uppercase [M<id>] as a citation when it matches a real message ID;
+            # leave prose/math notation like [M1], [m1], [m2] untouched.
+            if mid in by_id or mid in prior_by_id:
+                raw_cited_ids.append(mid)
+                if mid not in valid_cited_ids:
+                    valid_cited_ids.append(mid)
+                context_by_id.setdefault(mid, []).append(line)
+                return cite_template.format(id=mid)
+            return match.group(0)
+
+        updated = _STRICT_CITE_RE.sub(_replace_strict, line)
+        updated = _SOFT_M_CITE_RE.sub(_replace_soft_m, updated)
         # Clean dangling spaces caused by stripping invalid citation tokens.
         updated = re.sub(r"[ \t]{2,}", " ", updated).rstrip()
         return updated
 
     # Preserve fenced code blocks verbatim without rewriting `#123` inside code.
     normalized_lines: list[str] = []
-    in_fence = False
+    fence_marker: str | None = None
     for line in body.splitlines():
         stripped = line.lstrip()
-        if stripped.startswith("```") or stripped.startswith("~~~"):
-            in_fence = not in_fence
+        if fence_marker is None:
+            if stripped.startswith("```"):
+                fence_marker = "```"
+                normalized_lines.append(line)
+                continue
+            if stripped.startswith("~~~"):
+                fence_marker = "~~~"
+                normalized_lines.append(line)
+                continue
+            normalized_lines.append(_rewrite_line(line))
+        else:
+            if stripped.startswith(fence_marker):
+                fence_marker = None
             normalized_lines.append(line)
-            continue
-        normalized_lines.append(line if in_fence else _rewrite_line(line))
     normalized_body = "\n".join(normalized_lines).strip()
     if not normalized_body:
         raise ValueError("EMPTY_OUTPUT")
@@ -188,13 +229,15 @@ def finalize_compiled_markdown(
             # Model emitted citation tags, and EVERY SINGLE ONE pointed to a non-existent message -> fail closed.
             raise ValueError("UNGROUNDED_CITATIONS")
         if not sources:
-            # Model omitted inline tags; verify lexical grounding against snapshot before attaching top matches.
-            body_tokens = _extract_tokens(normalized_body)
+            # Model omitted inline tags; verify non-stopword lexical grounding before attaching top matches.
+            body_tokens = _extract_tokens(normalized_body, drop_stopwords=True)
             scored: list[tuple[int, Mapping[str, Any]]] = []
             for item in snapshot:
                 item_text = str(item.get("text") or "") + "\n" + extract_blocks_text(item.get("blocks"))
-                overlap = len(body_tokens & _extract_tokens(item_text))
-                if overlap > 0:
+                item_tokens = _extract_tokens(item_text, drop_stopwords=True)
+                min_overlap = 2 if len(item_tokens) >= 3 else 1
+                overlap = len(body_tokens & item_tokens)
+                if overlap >= min_overlap:
                     scored.append((overlap, item))
             scored.sort(key=lambda pair: pair[0], reverse=True)
             if not scored:

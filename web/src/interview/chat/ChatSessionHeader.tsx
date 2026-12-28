@@ -54,12 +54,16 @@ export function ChatSessionHeader({
 }: Props) {
   const [moreOpen, setMoreOpen] = useState(false);
   const moreWrapRef = useRef<HTMLDivElement>(null);
+  const moreBtnRef = useRef<HTMLButtonElement>(null);
   const moreMenuId = useId();
 
   useEffect(() => {
     if (!moreOpen || typeof document === "undefined") return;
     const onKey = (ev: KeyboardEvent) => {
-      if (ev.key === "Escape") setMoreOpen(false);
+      if (ev.key === "Escape") {
+        setMoreOpen(false);
+        moreBtnRef.current?.focus();
+      }
     };
     const onDown = (ev: Event) => {
       if (moreWrapRef.current && !moreWrapRef.current.contains(ev.target as Node)) {
@@ -191,6 +195,7 @@ export function ChatSessionHeader({
 
           <div className="cp-session-more-wrap" ref={moreWrapRef}>
             <button
+              ref={moreBtnRef}
               type="button"
               className={`ib-v5-skill-pill cp-session-more-trigger${moreOpen ? " is-open" : ""}`}
               data-testid="session-header-more-btn"
@@ -302,6 +307,28 @@ export function ChatSessionHeader({
         <div className="cp-session-note-error" role="alert" data-testid="session-header-note-error">
           <Icon name="alert" size={13} />
           <span>{sessionNote.error}</span>
+        </div>
+      )}
+
+      {!sessionNote?.error && sessionNote?.conflict && sessionNote.noteId && (
+        <div className="cp-session-note-conflict" role="status" data-testid="session-header-note-conflict">
+          <Icon name="history" size={13} />
+          <span>
+            {copy(
+              "检测到并发手动修改，本次编译已保存为冲突草稿。",
+              "Concurrent manual edit detected; saved as a draft version.",
+            )}
+          </span>
+          <button
+            type="button"
+            className="cp-session-note-conflict-link"
+            onClick={() => {
+              if (onOpenNote) onOpenNote(sessionNote.viewNoteUrl);
+              else sessionNote.onPrimaryAction();
+            }}
+          >
+            {copy("查看版本", "View versions")}
+          </button>
         </div>
       )}
     </header>

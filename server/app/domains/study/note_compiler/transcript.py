@@ -72,8 +72,15 @@ def _compact_material_refs(materials: object) -> list[dict[str, Any]]:
     return out
 
 
-def _active_branch_for_single_session(rows: Sequence[Any]) -> list[Any]:
-    """Walk parent_message_id edges from the latest message back to root (mirroring branch_history)."""
+def _has_meaningful_content(msg: Any) -> bool:
+    text = str(getattr(msg, "content", "") or "").strip()
+    coach = getattr(msg, "coach", None)
+    blocks = coach.get("blocks") if isinstance(coach, Mapping) else None
+    return bool(text or extract_blocks_text(blocks))
+
+
+def _active_branch_for_bucket(rows: Sequence[Any], *, include_interrupted: bool = False) -> list[Any]:
+    """Walk parent_message_id edges from the latest message back to root before filtering empties."""
     if not rows:
         return []
     ordered = sorted(rows, key=lambda m: int(m.id))
@@ -104,8 +111,45 @@ def _active_branch_for_single_session(rows: Sequence[Any]) -> list[Any]:
         seen.add(int(nxt.id))
         cursor = nxt
 
-    lineage.reverse()
-    return lineage
+    if include_interrupted:
+        # Real voice barge-ins skip interrupted rows in parent_message_id (status=='completed' lookup)
+        # and link them via voice_context.interrupted_message_id; pull those into the active branch.
+        referenced_ids: set[int] = set()
+        revised_ids: set[int] = set()
+        for msg in lineage:
+            coach = getattr(msg, "coach", None)
+            if not isinstance(coach, Mapping):
+                continue
+            vc = coach.get("voice_context")
+            if isinstance(vc, Mapping) and vc.get("interrupted_message_id"):
+                try:
+                    referenced_ids.add(int(vc["interrupted_message_id"]))
+                except (TypeError, ValueError):
+                    pass
+            if coach.get("revision_of"):
+                try:
+                    revised_ids.add(int(coach["revision_of"]))
+                except (TypeError, ValueError):
+                    pass
+
+        for msg in ordered:
+            mid = int(msg.id)
+            if mid in seen or getattr(msg, "status", "completed") != "interrupted":
+                continue
+            coach = getattr(msg, "coach", None) if isinstance(getattr(msg, "coach", None), Mapping) else {}
+            parent_val = coach.get("parent_message_id")
+            parent_int: int | None = None
+            if parent_val is not None:
+                try:
+                    parent_int = int(parent_val)
+                except (TypeError, ValueError):
+                    parent_int = None
+            if mid in referenced_ids or (parent_int in seen and mid not in revised_ids):
+                lineage.append(msg)
+                seen.add(mid)
+
+    lineage.sort(key=lambda m: int(m.id))
+    return [m for m in lineage if _has_meaningful_content(m)]
 
 
 def select_active_branch_messages(
@@ -113,28 +157,27 @@ def select_active_branch_messages(
     *,
     include_interrupted: bool = False,
 ) -> list[Any]:
-    """Filter raw StudyMessage rows down to the chronological active branch per session."""
+    """Filter raw StudyMessage rows down to the chronological active branch per (session, project)."""
     allowed_statuses = {"completed", "interrupted"} if include_interrupted else {"completed"}
-    by_session: dict[int, list[Any]] = {}
-    session_order: list[int] = []
+    by_bucket: dict[tuple[int, int | None], list[Any]] = {}
+    bucket_order: list[tuple[int, int | None]] = []
 
     for msg in sorted(messages, key=lambda m: int(m.id)):
         status = getattr(msg, "status", "completed")
         if status not in allowed_statuses:
             continue
-        text = str(getattr(msg, "content", "") or "").strip()
-        blocks = (getattr(msg, "coach", None) or {}).get("blocks") if isinstance(getattr(msg, "coach", None), Mapping) else None
-        if not text and not extract_blocks_text(blocks):
-            continue
         sid = int(getattr(msg, "session_id", 0))
-        if sid not in by_session:
-            by_session[sid] = []
-            session_order.append(sid)
-        by_session[sid].append(msg)
+        raw_pid = getattr(msg, "project_id", None)
+        pid = int(raw_pid) if isinstance(raw_pid, int) else None
+        key = (sid, pid)
+        if key not in by_bucket:
+            by_bucket[key] = []
+            bucket_order.append(key)
+        by_bucket[key].append(msg)
 
     active: list[Any] = []
-    for sid in session_order:
-        active.extend(_active_branch_for_single_session(by_session[sid]))
+    for key in bucket_order:
+        active.extend(_active_branch_for_bucket(by_bucket[key], include_interrupted=include_interrupted))
     active.sort(key=lambda m: int(m.id))
     return active
 
@@ -245,12 +288,15 @@ def estimate_transcript_tokens(
 def slice_incremental_entries(
     entries: Sequence[Mapping[str, Any]],
     covered_ids: Sequence[int] | None,
+    *,
+    session_all_ids: Sequence[int] | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], dict[str, Any] | None]:
     """Split active-branch entries at the watermark covered_ids.
 
     Returns ``(covered_entries, new_entries, anchor_entry)``.
-    If the active branch no longer contains any prior covered ID (e.g. session reset/forked
-    before watermark), returns ``([], list(entries), None)`` so caller triggers a clean full compile.
+    Triggers a clean full recompile (``([], list(entries), None)``) whenever no prior covered ID
+    survives on the active branch OR previously covered IDs from this session were superseded by a
+    mid-session fork/regeneration.
     """
     normalized = [dict(e) for e in entries]
     valid_covered = {int(x) for x in (covered_ids or []) if isinstance(x, int)}
@@ -258,9 +304,21 @@ def slice_incremental_entries(
         return [], normalized, None
 
     entry_ids = [int(e["id"]) for e in normalized if isinstance(e.get("id"), int)]
+    active_set = set(entry_ids)
     overlap_ids = [mid for mid in entry_ids if mid in valid_covered]
     if not overlap_ids:
         return [], normalized, None
+
+    # Branch divergence check: if a previously covered message belonging to this session is no
+    # longer on the active branch, append-only merge would bake abandoned answers in forever.
+    if session_all_ids is not None:
+        session_scope = {int(x) for x in session_all_ids if isinstance(x, int)}
+        if (valid_covered & session_scope) - active_set:
+            return [], normalized, None
+    elif entry_ids:
+        lo, hi = min(entry_ids), max(entry_ids)
+        if any(lo <= cid <= hi and cid not in active_set for cid in valid_covered):
+            return [], normalized, None
 
     watermark = max(overlap_ids)
     covered: list[dict[str, Any]] = []
@@ -298,16 +356,19 @@ def chunk_entries_by_token_budget(
         # Prefer starting a new chunk on a user turn once past 75% of budget to keep Q&A intact.
         is_good_boundary = (
             item.get("role") == "user"
-            and current
+            and bool(current)
             and current_tokens >= int(budget * 0.75)
-            and current_tokens + item_tokens > budget
         )
         exceeds_budget = bool(current) and (current_tokens + item_tokens > budget)
         if is_good_boundary or exceeds_budget:
             chunks.append(current)
             tail = current[-overlap_turns:] if overlap_turns > 0 else []
+            tail_tokens = sum(count_entry_tokens(x, language=language, model=model) for x in tail)
+            if tail and (tail_tokens + item_tokens > budget):
+                tail = []
+                tail_tokens = 0
             current = [*tail, item]
-            current_tokens = sum(count_entry_tokens(x, language=language, model=model) for x in current)
+            current_tokens = tail_tokens + item_tokens
         else:
             current.append(item)
             current_tokens += item_tokens

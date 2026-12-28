@@ -1,7 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, workspaceStorageKey } from "../../api/client";
-import { useAppQuery, useOptionalQueryClient } from "../../query/client";
+import {
+  invalidateLibraryResource,
+  useAppQuery,
+  useOptionalQueryClient,
+} from "../../query/client";
 import { queryKeys } from "../../query/keys";
 import { errorText, positiveId } from "./model";
 import { sessionPath } from "./useConversation";
@@ -268,10 +272,26 @@ export interface NoteJob {
   request_id: string;
   status: string;
   stage?: string | null;
+  base_version_id?: number | null;
   note_id?: number;
   version_id?: number | null;
+  message_ids?: number[];
   conflict?: boolean;
   error?: string;
+}
+
+function invalidateStudyNotesCache(
+  queryClient: ReturnType<typeof useOptionalQueryClient>,
+): void {
+  if (!queryClient) return;
+  invalidateLibraryResource(queryClient, "/study/notes");
+  void queryClient.invalidateQueries({
+    predicate: (query) =>
+      Array.isArray(query.queryKey) &&
+      query.queryKey[0] === "resource" &&
+      typeof query.queryKey[1] === "string" &&
+      query.queryKey[1].startsWith("/study/notes"),
+  });
 }
 
 export interface SessionNoteSummary {
@@ -372,10 +392,15 @@ export function useSessionNoteController({
 
   const latestFromServer = data?.items?.[0] ?? null;
   const activeJob = useMemo(() => {
-    if (liveJob && (!latestFromServer || liveJob.id >= latestFromServer.id)) {
-      return liveJob;
+    if (!liveJob) return latestFromServer;
+    if (!latestFromServer) return liveJob;
+    if (latestFromServer.id > liveJob.id) return latestFromServer;
+    if (latestFromServer.id === liveJob.id) {
+      const serverTerminal = !["RUNNING", "QUEUED", "PENDING"].includes(latestFromServer.status);
+      const livePending = ["RUNNING", "QUEUED", "PENDING"].includes(liveJob.status);
+      if (serverTerminal || !livePending) return latestFromServer;
     }
-    return latestFromServer;
+    return liveJob;
   }, [latestFromServer, liveJob]);
 
   const isPending = Boolean(
@@ -395,13 +420,22 @@ export function useSessionNoteController({
           setLocalError("");
           if (!["RUNNING", "QUEUED", "PENDING"].includes(next.status)) {
             void refetch();
-            if (next.status === "SUCCEEDED" && queryClient) {
-              void queryClient.invalidateQueries({ queryKey: ["resource", "/study/notes"] });
+            if (next.status === "SUCCEEDED") {
+              invalidateStudyNotesCache(queryClient);
             }
           }
         })
         .catch((err) => {
-          if (active) setLocalError(errorText(err));
+          if (!active) return;
+          setLocalError(errorText(err));
+          const status =
+            err && typeof err === "object" && "status" in err
+              ? Number((err as { status?: unknown }).status)
+              : 0;
+          if (status === 401 || status === 403 || status === 404) {
+            active = false;
+            clearInterval(timer);
+          }
         });
     }, 1500);
     return () => {
@@ -428,15 +462,23 @@ export function useSessionNoteController({
       setLocalError("");
       try {
         const latestFailed = !forceFull && activeJob?.status === "FAILED" ? activeJob : null;
+        const canRetrySameSnapshot =
+          Boolean(latestFailed) &&
+          (latestFailed!.base_version_id ?? null) === (summary?.version_id ?? null) &&
+          (!Array.isArray(latestFailed!.message_ids) ||
+            !summary ||
+            latestFailed!.message_ids.length === summary.active_message_count);
         let nextJob: NoteJob;
-        if (latestFailed) {
+        if (latestFailed && canRetrySameSnapshot) {
           nextJob = await api.post<NoteJob>(`/study/note-jobs/${latestFailed.id}/retry`);
         } else {
           const verTag = summary?.version_id ?? 0;
           const msgTag = summary?.active_message_count ?? completedAssistantCount;
           const requestId = forceFull
             ? `session-note-${sessionId}-full-${Date.now()}`
-            : `session-note-${sessionId}-v${verTag}-m${msgTag}`;
+            : latestFailed
+              ? `session-note-${sessionId}-v${verTag}-m${msgTag}-retry-${Date.now()}`
+              : `session-note-${sessionId}-v${verTag}-m${msgTag}`;
           nextJob = await api.post<NoteJob>(sessionPath(sessionId) + "/note-jobs", {
             request_id: requestId,
             ...(forceFull ? { force_full: true } : {}),
@@ -445,9 +487,7 @@ export function useSessionNoteController({
         setLiveJob(nextJob);
         if (nextJob.status === "SUCCEEDED") {
           void refetch();
-          if (queryClient) {
-            void queryClient.invalidateQueries({ queryKey: ["resource", "/study/notes"] });
-          }
+          invalidateStudyNotesCache(queryClient);
         }
       } catch (err) {
         setLocalError(errorText(err));
@@ -465,8 +505,7 @@ export function useSessionNoteController({
       refetch,
       sessionId,
       submitting,
-      summary?.active_message_count,
-      summary?.version_id,
+      summary,
     ],
   );
 

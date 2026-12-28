@@ -59,6 +59,7 @@ class ExistingNoteContext:
     covered_message_ids: tuple[int, ...] = ()
     sources: tuple[dict[str, Any], ...] = ()
     is_user_edited: bool = False
+    session_all_message_ids: tuple[int, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -72,7 +73,7 @@ class CompiledNoteResult:
     message_ids: list[int]
     covered_until_message_id: int | None
     chunk_count: int
-    generation_mode: Literal["llm"] = "llm"
+    generation_mode: Literal["llm", "preserved_user_edits"] = "llm"
 
 
 def _format_pinned_facts(pinned_facts: Sequence[Mapping[str, Any]] | None, language: Locale) -> str:
@@ -115,15 +116,17 @@ async def _call_llm_markdown(
         "enable_thinking": False,
     }
     adapter = AgentAdapter()
-    per_call_timeout = max(15.0, float(timeout_seconds))
+    per_call_timeout = max(8.0, float(timeout_seconds))
+    inner_total = max(5.0, per_call_timeout - 2.0)
+    inner_step = max(5.0, min(inner_total, per_call_timeout - 8.0))
     try:
         res = await asyncio.wait_for(
             adapter.complete(
                 prompt_messages(system_prompt, user_payload),
                 cfg=run_cfg,
-                timeout=max(12.0, per_call_timeout - 10.0),
+                timeout=inner_step,
                 stream=True,
-                total_timeout=max(15.0, per_call_timeout - 2.0),
+                total_timeout=inner_total,
                 billing_scope=billing_scope,
                 session=session,
                 span_name=span_name,
@@ -199,13 +202,21 @@ async def _run_map_phase(
                 output_limit=2200,
                 timeout_seconds=min(75.0, remaining),
                 billing_scope=billing_scope,
-                session=session,
+                session=None,  # Never share a single AsyncSession across concurrent MAP coroutines.
                 span_name=f"note_compile_map_{idx + 1}",
                 language=language,
             )
             return idx, text, model_name, tokens
 
-    results = await asyncio.gather(*(_map_one(i, ch) for i, ch in enumerate(chunks)))
+    tasks = [asyncio.create_task(_map_one(i, ch)) for i, ch in enumerate(chunks)]
+    try:
+        results = await asyncio.gather(*tasks)
+    except BaseException:
+        for task in tasks:
+            if not task.done():
+                task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        raise
     results.sort(key=lambda item: item[0])
     digests = [r[1] for r in results]
     model_used = next((r[2] for r in results if r[2]), None)
@@ -329,7 +340,28 @@ async def compile_session_note(
     raw_markdown = ""
 
     if use_incremental and existing_note is not None:
-        covered, new_turns, anchor = slice_incremental_entries(entries, existing_note.covered_message_ids)
+        covered, new_turns, anchor = slice_incremental_entries(
+            entries,
+            existing_note.covered_message_ids,
+            session_all_ids=existing_note.session_all_message_ids or None,
+        )
+        if covered and not new_turns and existing_note.is_user_edited:
+            # No new messages since watermark and user manually edited the note: never wipe manual
+            # edits via a non-force_full compile; return preserved content explicitly.
+            _emit("verifying")
+            msg_ids = [int(item["id"]) for item in entries if isinstance(item.get("id"), int)]
+            return CompiledNoteResult(
+                title=(existing_note.title or fallback_title or "学习笔记")[:160],
+                body=existing_note.body,
+                sources=[dict(s) for s in existing_note.sources],
+                model=model_used,
+                tokens_used=0,
+                strategy="incremental",
+                message_ids=msg_ids,
+                covered_until_message_id=max(msg_ids) if msg_ids else None,
+                chunk_count=0,
+                generation_mode="preserved_user_edits",
+            )
         if covered and new_turns:
             delta_entries = ([anchor] if anchor else []) + new_turns
             existing_tokens = int(DEFAULT_TOKEN_COUNTER.count_text(existing_note.body, model=model_hint).tokens)

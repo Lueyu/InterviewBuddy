@@ -314,7 +314,7 @@ async function run() {
   const browser = await chromium.launch({ executablePath: requireChromiumExecutable(), headless: true });
   try {
     // 1. Desktop 1440x900 Light & Dark: sticky bar stays pinned after scrolling, 4-state note flow, overflow menu, zero per-message SaveNote
-    const desktopCtx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const desktopCtx = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: "zh-CN" });
     const page = await desktopCtx.newPage();
     const consoleErrors = [];
     page.on("pageerror", (e) => consoleErrors.push(String(e)));
@@ -415,6 +415,7 @@ async function run() {
         viewport: { width: spec.width, height: spec.height },
         hasTouch: true,
         isMobile: true,
+        locale: "zh-CN",
       });
       const mPage = await ctx.newPage();
       await mPage.goto(`${baseUrl}/chat/1`, { waitUntil: "networkidle" });

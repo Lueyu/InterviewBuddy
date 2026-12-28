@@ -84,12 +84,12 @@ def test_slice_incremental_entries_handles_watermark_and_branch_divergence():
 
 def test_chunk_entries_preserves_qa_boundaries_with_overlap():
     entries = [
-        {"id": i, "session_id": 1, "role": "user" if i % 2 else "assistant", "text": f"段落 {i} " + ("架构设计权衡与性能指标分析 " * 90), "materials": []}
+        {"id": i, "session_id": 1, "role": "user" if i % 2 else "assistant", "text": f"段落 {i} " + ("架构设计权衡与性能指标分析 " * 60), "materials": []}
         for i in range(1, 13)
     ]
-    chunks = chunk_entries_by_token_budget(entries, max_chunk_tokens=1600, overlap_turns=1)
+    chunks = chunk_entries_by_token_budget(entries, max_chunk_tokens=2200, overlap_turns=1)
     assert len(chunks) >= 3
-    # Consecutive chunks overlap by the last turn of the previous chunk
+    # Consecutive chunks overlap by the last turn of the previous chunk when overlap fits in budget
     for prev, nxt in zip(chunks, chunks[1:]):
         assert nxt[0]["id"] == prev[-1]["id"]
 
@@ -220,3 +220,156 @@ async def test_compile_session_note_fails_closed_when_unconfigured():
             cfg={},
         )
     assert exc.value.code == "NO_MODEL"
+
+
+def test_active_branch_survives_empty_middle_turn_and_preserves_multi_project():
+    rows = [
+        _msg(1, "user", "解释 MVCC", parent_id=None),
+        _msg(2, "assistant", "MVCC 基于 ReadView 与 Undo Log 实现无锁读。", parent_id=1),
+        _msg(3, "user", "展示项目配置卡片", parent_id=2),
+        _msg(4, "assistant", "", parent_id=3),  # empty tool-card turn in middle
+        _msg(5, "user", "再解释下快照读", parent_id=4),
+        _msg(6, "assistant", "RC 每次语句生成新 ReadView，RR 复用首次快照。", parent_id=5),
+    ]
+    # Also attach a mid-session project_id deep-dive turn bucket
+    p_user = _msg(7, "user", "深挖项目 A 的锁竞争", parent_id=None)
+    p_user.project_id = 42
+    p_asst = _msg(8, "assistant", "项目 A 使用 pg_advisory_xact_lock 消除竞态。", parent_id=7)
+    p_asst.project_id = 42
+    rows.extend([p_user, p_asst])
+
+    active = select_active_branch_messages(rows)
+    assert [m.id for m in active] == [1, 2, 3, 5, 6, 7, 8]
+
+
+def test_real_voice_barge_in_preserves_interrupted_turn_and_heard_up_to():
+    # Mirrors real study_chat_accept.py: M12's parent_message_id skips interrupted M11 and points to M10,
+    # while M13 links M11 via coach.voice_context.interrupted_message_id.
+    rows = [
+        _msg(10, "user", "讲一下 KV Cache", parent_id=None),
+        _msg(11, "assistant", "KV Cache 缓存自回归解码的 Key/Value，避免重复投影……", status="interrupted", parent_id=10),
+        _msg(12, "user", "等等，直接讲显存公式", parent_id=10),
+        _msg(
+            13,
+            "assistant",
+            "GQA 下每 token 显存 = 2 * L * n_kv * d_head * dtype。",
+            parent_id=12,
+            coach_extra={"voice_context": {"interrupted_message_id": 11, "spoken_up_to": "避免重复投影"}},
+        ),
+    ]
+    snap = build_snapshot_entries(rows, include_interrupted=True)
+    by_id = {item["id"]: item for item in snap}
+    assert sorted(by_id.keys()) == [10, 11, 12, 13]
+    assert by_id[11]["heard_up_to"] == "避免重复投影"
+
+
+def test_slice_incremental_entries_detects_branch_divergence():
+    # Session previously covered [1, 2, 3, 4], then user forked after 2 -> active branch is [1, 2, 5, 6]
+    entries = [{"id": 1}, {"id": 2}, {"id": 5}, {"id": 6}]
+    covered, new_turns, anchor = slice_incremental_entries(
+        entries,
+        [1, 2, 3, 4],
+        session_all_ids=[1, 2, 3, 4, 5, 6],
+    )
+    assert covered == []
+    assert [e["id"] for e in new_turns] == [1, 2, 5, 6]
+    assert anchor is None
+
+    # Forked back to [1, 2] (shorter than prior coverage [1, 2, 3, 4]) also detects divergence
+    covered2, new_turns2, anchor2 = slice_incremental_entries(
+        [{"id": 1}, {"id": 2}],
+        [1, 2, 3, 4],
+        session_all_ids=[1, 2, 3, 4],
+    )
+    assert covered2 == []
+    assert [e["id"] for e in new_turns2] == [1, 2]
+    assert anchor2 is None
+
+
+def test_grounding_preserves_technical_m_notation_and_rejects_stopword_only_overlap():
+    snapshot = [
+        {"id": 101, "session_id": 1, "role": "assistant", "text": "Adam 优化器维护一阶矩与二阶矩，系统可以自适应步长。", "materials": []},
+    ]
+    # [m1] / [m2] / [M2] are mathematical notation, NOT hallucinated citations!
+    res = finalize_compiled_markdown(
+        "# Adam 优化器\n\nAdam 优化器维护一阶矩 [m1] 与二阶矩 [m2]（矩阵 [M2]）。",
+        snapshot,
+        language="zh-CN",
+    )
+    assert "[m1]" in res.body and "[m2]" in res.body and "[M2]" in res.body
+    assert res.stripped_hallucinated_ids == []
+    assert res.sources[0]["message_id"] == 101
+
+    # Single stopword bigram ("系统" / "可以") alone must NOT pass tagless grounding
+    with pytest.raises(ValueError, match="UNGROUNDED_CITATIONS"):
+        finalize_compiled_markdown(
+            "# 虚构笔记\n\n这个系统可以部署量子区块链共识。",
+            snapshot,
+            language="zh-CN",
+        )
+
+
+@pytest.mark.asyncio
+async def test_manual_edit_preserved_when_no_new_turns_and_map_cancels_siblings_on_error(monkeypatch):
+    import asyncio
+    from app.domains.study.note_compiler import engine as nc_engine
+
+    snap = [
+        {"id": 1, "session_id": 1, "role": "user", "text": "讲 Raft", "materials": []},
+        {"id": 2, "session_id": 1, "role": "assistant", "text": "Raft 通过 Term 和多数派投票保证安全。", "materials": []},
+    ]
+    # 1. Manual edit with zero new turns must NOT overwrite user edits without force_full
+    existing = ExistingNoteContext(
+        title="我的手改标题",
+        body="## 手工批注\n这是我亲自修改的笔记内容。",
+        covered_message_ids=(1, 2),
+        sources=({"session_id": 1, "message_id": 2, "role": "assistant", "quote": "Raft"},),
+        is_user_edited=True,
+        session_all_message_ids=(1, 2),
+    )
+    preserved = await compile_session_note(
+        snap,
+        cfg={"provider": "openai", "api_key": "k", "model": "m"},
+        existing_note=existing,
+        force_full=False,
+    )
+    assert preserved.body == existing.body
+    assert preserved.title == "我的手改标题"
+    assert preserved.generation_mode == "preserved_user_edits"
+
+    # 2. Map-Reduce cancels sibling MAP tasks on first error & always passes session=None
+    cancelled = False
+    seen_sessions: list[object] = []
+
+    class _FailAndSlowAdapter:
+        call_idx = 0
+
+        async def complete(self, messages, **kwargs):
+            seen_sessions.append(kwargs.get("session"))
+            _FailAndSlowAdapter.call_idx += 1
+            if _FailAndSlowAdapter.call_idx == 1:
+                await asyncio.sleep(0.01)
+                return LLMCallResult(ok=False, content="", error={"message": "boom"})
+            nonlocal cancelled
+            try:
+                await asyncio.sleep(10.0)
+            except asyncio.CancelledError:
+                cancelled = True
+                raise
+            return LLMCallResult(ok=True, content="# ok\n\nRaft [#2]")
+
+    monkeypatch.setattr(nc_engine, "AgentAdapter", _FailAndSlowAdapter)
+    big_snap = [
+        {"id": i, "session_id": 1, "role": "user" if i % 2 else "assistant", "text": f"Raft term {i} " + ("细节" * 600), "materials": []}
+        for i in range(1, 7)
+    ]
+    with pytest.raises(NoteCompileError, match="boom"):
+        await compile_session_note(
+            big_snap,
+            cfg={"provider": "openai", "api_key": "k", "model": "m"},
+            session=object(),  # Must NOT leak into concurrent MAP calls
+            single_pass_token_budget=500,
+            map_chunk_token_budget=1500,
+        )
+    assert cancelled is True
+    assert seen_sessions and all(s is None for s in seen_sessions)
