@@ -20,6 +20,7 @@ def serialize_author_task(task: CurriculumAuthorTask, *, include_snapshot: bool 
         "session_id": task.session_id,
         "project_id": task.project_id,
         "mode": task.mode,
+        "content_format": getattr(task, "content_format", "markdown") or "markdown",
         "runner_type": task.runner_type,
         "runner_id": task.runner_id,
         "status": task.status,

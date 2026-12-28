@@ -159,6 +159,8 @@ async def enqueue(
         note = await create_note(db, workspace_id, session_id, chat.title)
 
     base = await own_version(db, note.id, note.current_version_id) if note.current_version_id else None
+    if base and getattr(base, "content_format", "markdown") == "html_explorable":
+        raise HTTPException(409, "可交互 HTML 讲义不支持用会话笔记整理覆盖，请新建独立笔记或使用精讲更新任务。")
     session_ids = sorted(set([session_id, *(base.session_ids if base else [])]))
     messages = (
         await db.scalars(
@@ -449,7 +451,7 @@ async def _load_compile_context(
                     StudyNoteVersion.id == job.base_version_id, StudyNoteVersion.note_id == job.note_id
                 )
             )
-            if base is not None and (base.body or "").strip():
+            if base is not None and base.semantic_body.strip():
                 snap_sids = sorted({int(x["session_id"]) for x in (job.snapshot or []) if isinstance(x.get("session_id"), int)})
                 all_ids = (
                     await db.scalars(
@@ -462,7 +464,7 @@ async def _load_compile_context(
                 sources = tuple(dict(s) for s in (base.sources or []) if isinstance(s, dict))
                 existing_ctx = ExistingNoteContext(
                     title=base.title or fallback_title,
-                    body=base.body,
+                    body=base.semantic_body,
                     covered_message_ids=covered,
                     sources=sources,
                     is_user_edited=(base.author == "USER"),

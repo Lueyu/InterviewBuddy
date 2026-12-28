@@ -1547,7 +1547,7 @@ export function Materials({ initialTab = "notes" }: { initialTab?: MaterialsTab 
               data-testid="open-curriculum-import-btn"
               onClick={() => setImportModalOpen(true)}
             >
-              + 导入精讲 JSON
+              + 导入精讲 (JSON / HTML)
             </button>
             <ButtonLink to={chatLink("review", query.trim())}>
               开始学习

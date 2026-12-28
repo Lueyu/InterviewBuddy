@@ -367,7 +367,7 @@ async def evaluate_mastery_gate(
     snap_cards = await _load_active_target_cards(db, workspace_id, note_id, card_ids, lock=False)
     note = await db.scalar(select(StudyNote).where(StudyNote.id == note_id, StudyNote.workspace_id == workspace_id))
     ver = await db.get(StudyNoteVersion, note.current_version_id) if (note and note.current_version_id) else None
-    note_excerpt = (ver.body or "")[:3000] if ver is not None else ""
+    note_excerpt = (ver.semantic_body or "")[:3000] if ver is not None else ""
     required_dims = list(cur.get("required_dimensions") or DEFAULT_REQUIRED_DIMENSIONS)
     pass_score = int(cur.get("pass_score") or 80)
     score_cap = int(cur.get("missing_dimension_score_cap") or 60)

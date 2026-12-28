@@ -3,11 +3,13 @@ from __future__ import annotations
 import inspect
 from typing import Any, Literal
 
-from fastapi import APIRouter, Body, Depends, Header, HTTPException, Request
+from fastapi import APIRouter, Body, Depends, Header, HTTPException, Query, Request
 from fastapi.exceptions import RequestValidationError
+from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import select
 
+from app.ai.eval.curriculum_validator import render_explorable_html_document
 from app.ai.llm.billing import BillingScope, BudgetPolicyError
 from app.api.deps import get_workspace, require_auth
 from app.db import get_session
@@ -24,13 +26,16 @@ from app.domains.study.curriculum import (
     abort_mastery_gate,
     apply_srs_review,
     build_curriculum_progress,
+    build_explorable_response_headers,
     import_curriculum_items,
     list_curriculum_lessons,
     mark_mastery_peeked,
+    normalize_explorable_theme,
     recompute_note_mastery_status,
     serialize_study_card,
     start_mastery_gate,
     update_personal_notes,
+    verify_explorable_frame_ticket,
 )
 from app.domains.study.note_store import EditIn
 from app.models import Workspace
@@ -285,6 +290,59 @@ async def get_note(note_id: int, ws=Depends(get_workspace), db=Depends(get_sessi
     return await notebook.get_note(db, ws.id, note_id)
 
 
+@router.get("/notes/{note_id}/explorable", response_class=HTMLResponse)
+async def get_note_explorable_html(
+    note_id: int,
+    request: Request,
+    v: int | None = Query(default=None, gt=0),
+    ticket: str | None = Query(default=None, max_length=256),
+    theme: str | None = Query(default=None, max_length=16),
+    authorization: str | None = Header(default=None),
+    x_api_token: str | None = Header(default=None),
+    x_workspace: str | None = Header(default=None),
+    db=Depends(get_session),
+):
+    """Serve a sandboxed HTML explorable lesson with standalone strict CSP and bridge script."""
+    target_version_id: int | None = v
+    if ticket is not None:
+        verified = verify_explorable_frame_ticket(ticket, expected_note_id=note_id)
+        if verified is None:
+            raise HTTPException(403, "讲义预览票据无效或已过期，请刷新页面重试。")
+        workspace_id, ticket_ver_id = verified
+        if v is not None and v != ticket_ver_id:
+            raise HTTPException(403, "讲义版本与票据不匹配。")
+        target_version_id = ticket_ver_id
+    else:
+        ws_override = request.app.dependency_overrides.get(get_workspace)
+        if ws_override is not None:
+            ws = await ws_override() if inspect.iscoroutinefunction(ws_override) else ws_override()
+        else:
+            principal = await require_auth(request=request, authorization=authorization, x_api_token=x_api_token)
+            ws = await get_workspace(request=request, session=db, _auth=principal, x_workspace=x_workspace)
+        workspace_id = int(ws.id)
+
+    note = await notebook.own_note(db, workspace_id, note_id)
+    ver_id = target_version_id or note.current_version_id
+    if not ver_id:
+        raise HTTPException(404, localized_message("errors.this_note_has_no_generated_version_yet"))
+    version = await notebook.own_version(db, note.id, ver_id)
+    if (getattr(version, "content_format", "markdown") or "markdown") != "html_explorable":
+        raise HTTPException(400, "该讲义不是原生可交互 HTML 格式。")
+    rendered = render_explorable_html_document(
+        version.body or "",
+        initial_theme=normalize_explorable_theme(theme),
+        hide_builtin_theme_toggle=True,
+    )
+    return HTMLResponse(
+        content=rendered,
+        media_type="text/html; charset=utf-8",
+        headers=build_explorable_response_headers(
+            request_host=request.headers.get("host"),
+            client_host=request.client.host if request.client else None,
+        ),
+    )
+
+
 @router.get("/notes/{note_id}/versions/{version_id}")
 async def get_version(note_id: int, version_id: int, ws=Depends(get_workspace), db=Depends(get_session)):
     return await notebook.get_version(db, ws.id, note_id, version_id)
@@ -338,7 +396,7 @@ async def create_cards(note_id: int, body: CardGenIn, ws=Depends(get_workspace),
     if not version.cards_generated:
         try:
             with using_language(language):
-                generated = await service.generate_cards(version.body, billing_scope=BillingScope(ws.id, f"note_version:{version.id}:cards"))
+                generated = await service.generate_cards(version.semantic_body, billing_scope=BillingScope(ws.id, f"note_version:{version.id}:cards"))
         except service.GenerationError as exc:
             raise HTTPException(502, str(exc)) from exc
         for item in generated:

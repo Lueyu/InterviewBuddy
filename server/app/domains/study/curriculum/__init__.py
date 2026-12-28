@@ -18,6 +18,14 @@ from app.domains.study.curriculum.author_service import (
     record_author_progress,
     submit_author_artifact,
 )
+from app.domains.study.curriculum.html_frame import (
+    build_explorable_frame_url,
+    build_explorable_response_headers,
+    format_html_validation_errors,
+    issue_explorable_frame_ticket,
+    normalize_explorable_theme,
+    verify_explorable_frame_ticket,
+)
 from app.domains.study.curriculum.importer import (
     CurriculumCardIn,
     CurriculumImportBatchIn,
@@ -78,14 +86,19 @@ __all__ = [
     "apply_deterministic_mastery_verdict",
     "apply_srs_review",
     "build_curriculum_progress",
+    "build_explorable_frame_url",
+    "build_explorable_response_headers",
     "build_toc_outline",
     "compute_next_srs_state",
     "evaluate_mastery_gate",
     "extract_sections",
+    "format_html_validation_errors",
     "import_curriculum_items",
     "is_card_due",
+    "issue_explorable_frame_ticket",
     "list_curriculum_lessons",
     "mark_mastery_peeked",
+    "normalize_explorable_theme",
     "preview_rating_intervals",
     "recompute_note_mastery_status",
     "record_mastery_turn",
@@ -94,4 +107,5 @@ __all__ = [
     "slice_section_by_id",
     "start_mastery_gate",
     "update_personal_notes",
+    "verify_explorable_frame_ticket",
 ]

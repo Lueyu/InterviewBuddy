@@ -299,7 +299,7 @@ async def sync_workspace_library_chunks(
             source_kind="library_note",
             external_ref_id=str(note.id),
             title=title,
-            markdown_body=ver.body or "",
+            markdown_body=ver.semantic_body,
             parser_meta={
                 "id": note.id,
                 "title": title,

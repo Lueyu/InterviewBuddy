@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+from codekit.curriculum_html_shell import validate_explorable_lesson
 from codekit.curriculum_tools import auto_reanchor_code_walkthroughs, sanitize_lesson_for_cloud_policy
 from codekit.curriculum_validator import validate_curriculum_lesson
 import httpx
@@ -147,23 +148,38 @@ def dispatch_mcp_curriculum_tool(
             dec = evaluate_edge_path_access(policy, repo=args.get("repo") or lesson.get("source_repo"))
             if dec.allowed and dec.resolved_path is not None and dec.resolved_path.is_dir():
                 repo_root = dec.resolved_path
-            if repo_root is not None:
-                lesson, _ = auto_reanchor_code_walkthroughs(lesson, repo_root)
-                local_val = validate_curriculum_lesson(lesson, repo_root, mode="repo_lesson", check_disk=True)
-                if not local_val["ok"]:
-                    return {
-                        "ok": False,
-                        "error_code": "LOCAL_DISK_VALIDATION_FAILED",
-                        "message": f"Local disk validation failed with {len(local_val['errors'])} error(s).",
-                        "validation": local_val,
-                    }
             # Enforce local CLI source disclosure consent BEFORE transmitting over the wire (ADR 0013)
             local_disclosure = (
                 False
                 if repo_root is None
                 else bool(source_disclosure_allowed(policy, repo_root, server_url=server_url, ib_home=ib_home))
             )
-            outbound_lesson = sanitize_lesson_for_cloud_policy(lesson, source_disclosure_allowed=local_disclosure)
+            is_html = (
+                str(lesson.get("content_format") or "").strip() == "html_explorable"
+                or (bool(lesson.get("body_html")) and not lesson.get("body_markdown"))
+            )
+            if is_html:
+                outbound_lesson = sanitize_lesson_for_cloud_policy(lesson, source_disclosure_allowed=local_disclosure)
+                local_val = validate_explorable_lesson(outbound_lesson)
+                if not local_val["ok"]:
+                    return {
+                        "ok": False,
+                        "error_code": "LOCAL_HTML_VALIDATION_FAILED",
+                        "message": f"Local HTML validation failed with {len(local_val['errors'])} error(s).",
+                        "validation": local_val,
+                    }
+            else:
+                if repo_root is not None:
+                    lesson, _ = auto_reanchor_code_walkthroughs(lesson, repo_root)
+                    local_val = validate_curriculum_lesson(lesson, repo_root, mode="repo_lesson", check_disk=True)
+                    if not local_val["ok"]:
+                        return {
+                            "ok": False,
+                            "error_code": "LOCAL_DISK_VALIDATION_FAILED",
+                            "message": f"Local disk validation failed with {len(local_val['errors'])} error(s).",
+                            "validation": local_val,
+                        }
+                outbound_lesson = sanitize_lesson_for_cloud_policy(lesson, source_disclosure_allowed=local_disclosure)
             r = client.post(
                 f"/api/v1/study/curriculum/author-tasks/{tid}/submit",
                 json={
@@ -227,6 +243,7 @@ def run_curriculum_cli_command(
                         "runner_id": getattr(args, "runner", "builtin"),
                         "user_instructions": getattr(args, "instructions", "") or "",
                         "existing_lesson": existing,
+                        **({"content_format": args.content_format} if getattr(args, "content_format", None) else {}),
                     },
                     allow_unlisted_repo_path=True,
                     local_only=True,
@@ -252,6 +269,7 @@ def run_curriculum_cli_command(
                     getattr(args, "runner", "builtin") if getattr(args, "runner", "builtin") in {"mcp_pull", "task_pack", "cloud_concept"} else "cli_adapter"
                 ),
                 "user_instructions": getattr(args, "instructions", "") or "",
+                **({"content_format": args.content_format} if getattr(args, "content_format", None) else {}),
             }
             r = client.post("/api/v1/study/curriculum/author-tasks", json=body, headers=_api_headers(token, ws_slug))
             return (0 if r.status_code < 400 else 1), (r.json() if r.headers.get("content-type", "").startswith("application/json") else {"error": r.text[:400]})

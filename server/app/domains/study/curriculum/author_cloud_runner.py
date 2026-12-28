@@ -11,6 +11,7 @@ import logging
 from typing import Any
 
 from codekit.curriculum_author_engine import AuthorLlmReply, author_curriculum_lesson
+from codekit.curriculum_html_author import author_html_explorable_lesson
 from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -166,6 +167,7 @@ async def execute_cloud_concept_task(
 
         task_snapshot = {
             "mode": "concept_cloud" if existing_lesson is None else "update",
+            "content_format": getattr(task, "content_format", "markdown") or "markdown",
             "topic": task.topic,
             "external_key": task.external_key,
             "domain_id": task.domain_id,
@@ -183,23 +185,43 @@ async def execute_cloud_concept_task(
             )
 
     try:
-        engine_res = await author_curriculum_lesson(
-            llm_caller=llm_caller,
-            mode="update" if task_snapshot["mode"] == "update" else "concept_cloud",
-            topic=task_snapshot["topic"],
-            external_key=task_snapshot["external_key"],
-            domain_id=task_snapshot["domain_id"],
-            topic_id=task_snapshot["topic_id"],
-            order_no=task_snapshot["order_no"],
-            source_repo=task_snapshot["source_repo"],
-            repo_root=None,
-            library_chunks=chunks,
-            personalization_packet=task_snapshot["personalization_packet"],
-            existing_lesson=existing_lesson,
-            user_instructions=task_snapshot["user_instructions"],
-            source_disclosure_allowed=True,
-            progress_cb=_on_progress,
-        )
+        eff_mode = "update" if task_snapshot["mode"] == "update" else "concept_cloud"
+        if task_snapshot["content_format"] == "html_explorable":
+            engine_res = await author_html_explorable_lesson(
+                llm_caller=llm_caller,
+                mode=eff_mode,
+                topic=task_snapshot["topic"],
+                external_key=task_snapshot["external_key"],
+                domain_id=task_snapshot["domain_id"],
+                topic_id=task_snapshot["topic_id"],
+                order_no=task_snapshot["order_no"],
+                source_repo=task_snapshot["source_repo"],
+                repo_root=None,
+                library_chunks=chunks,
+                personalization_packet=task_snapshot["personalization_packet"],
+                existing_lesson=existing_lesson,
+                user_instructions=task_snapshot["user_instructions"],
+                source_disclosure_allowed=True,
+                progress_cb=_on_progress,
+            )
+        else:
+            engine_res = await author_curriculum_lesson(
+                llm_caller=llm_caller,
+                mode=eff_mode,
+                topic=task_snapshot["topic"],
+                external_key=task_snapshot["external_key"],
+                domain_id=task_snapshot["domain_id"],
+                topic_id=task_snapshot["topic_id"],
+                order_no=task_snapshot["order_no"],
+                source_repo=task_snapshot["source_repo"],
+                repo_root=None,
+                library_chunks=chunks,
+                personalization_packet=task_snapshot["personalization_packet"],
+                existing_lesson=existing_lesson,
+                user_instructions=task_snapshot["user_instructions"],
+                source_disclosure_allowed=True,
+                progress_cb=_on_progress,
+            )
     except Exception as exc:
         logger.exception("concept_cloud authoring failed task=%s", task_id)
         engine_res = {

@@ -12,7 +12,10 @@ from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.ai.eval.curriculum_validator import build_task_pack_markdown
+from app.ai.eval.curriculum_validator import (
+    build_html_task_pack_markdown,
+    build_task_pack_markdown,
+)
 from app.ai.harness.contracts import OpSpec, WorkflowSpec
 from app.domains.study.curriculum.author_service import (
     claim_author_task,
@@ -35,6 +38,7 @@ class AuthorCreateArgs(BaseModel):
     topic: str = Field(min_length=1, max_length=240)
     external_key: str | None = Field(default=None, max_length=120)
     mode: Literal["create", "concept_cloud"] = "create"
+    content_format: Literal["markdown", "html_explorable"] = "markdown"
     domain_id: str | None = Field(default=None, max_length=64)
     topic_id: str | None = Field(default=None, max_length=80)
     order_no: int | None = Field(default=None, ge=0, le=9999)
@@ -51,6 +55,7 @@ class AuthorUpdateArgs(BaseModel):
     note_id: int | None = Field(default=None, ge=1)
     external_key: str | None = Field(default=None, max_length=120)
     topic: str = Field(default="", max_length=240)
+    content_format: Literal["markdown", "html_explorable"] | None = None
     source_repo: str | None = Field(default=None, max_length=200)
     focus_paths: list[str] = Field(default_factory=list, max_length=24)
     user_instructions: str = Field(default="", max_length=4000)
@@ -124,6 +129,7 @@ async def _wf_create(db: AsyncSession, ctx: Any, params: Any) -> dict[str, Any]:
             db,
             ws,
             mode=args.mode,
+            content_format=args.content_format,
             topic=args.topic,
             external_key=args.external_key,
             session_id=getattr(ctx, "session_id", None),
@@ -152,6 +158,7 @@ async def _wf_update(db: AsyncSession, ctx: Any, params: Any) -> dict[str, Any]:
             db,
             ws,
             mode="update",
+            content_format=args.content_format,
             topic=args.topic,
             external_key=args.external_key,
             note_id=args.note_id,
@@ -215,7 +222,12 @@ async def _wf_export_pack(db: AsyncSession, ctx: Any, params: Any) -> dict[str, 
         task = await get_author_task(db, int(ctx.workspace_id), args.task_id, include_snapshot=True)
     except HTTPException as exc:
         return _translate_http_err(exc)
-    return {"ok": True, "task_id": args.task_id, "task_pack_markdown": build_task_pack_markdown(task)}
+    pack_md = (
+        build_html_task_pack_markdown(task)
+        if task.get("content_format") == "html_explorable"
+        else build_task_pack_markdown(task)
+    )
+    return {"ok": True, "task_id": args.task_id, "task_pack_markdown": pack_md}
 
 
 CURRICULUM_AUTHOR_WORKFLOW_SPEC = WorkflowSpec(
