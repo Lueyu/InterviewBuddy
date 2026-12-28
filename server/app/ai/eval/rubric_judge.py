@@ -9,14 +9,87 @@
 from __future__ import annotations
 
 import html as _html
+import inspect
 import json
 import math
 import re as _re
 from typing import Any
 
+from pydantic import BaseModel, ConfigDict
+
+from app.ai.llm.structured_output import (
+    compile_strict_response_format,
+    is_endpoint_schema_unsupported,
+    loads_strict_json,
+    mark_endpoint_schema_unsupported,
+)
 from app.ai.telemetry.http_middleware import get_logger
-from app.platform.i18n.generation import with_output_language
 from app.platform.i18n.core import Locale
+from app.platform.i18n.generation import with_output_language
+
+
+class _OpenAnswerJudgement(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    points: float
+    reasoning: str
+    hit: list[str]
+    missing: list[str]
+
+
+def _resolve_strict_judge_format(llm_config: Any, schema_cls: type[BaseModel]) -> dict[str, Any] | None:
+    """Return compiled OpenAI Strict `json_schema` response_format when endpoint dialect supports it."""
+    if not isinstance(llm_config, dict):
+        return None
+    from app.ai.llm.dialect import resolve_dialect
+
+    dialect = resolve_dialect(llm_config.get("provider"), llm_config.get("model"))
+    if not dialect.supports_json_schema or is_endpoint_schema_unsupported(llm_config):
+        return None
+    return compile_strict_response_format(schema_cls)
+
+
+async def _probe_open_judge_cfg(adapter: Any, *, trace: Any, session: Any) -> dict[str, Any] | None:
+    """Inspect workspace-aware LLM config for capability probing without overriding adapter routing."""
+    from app.ai.llm.adapter.replay_transport import current_replay_transport
+
+    replay = current_replay_transport()
+    if replay is not None and replay.should_short_circuit:
+        return None
+    ws_id = getattr(trace, "workspace_id", None) if trace is not None else None
+    ws_fn = getattr(adapter, "_effective_for_workspace", None)
+    if ws_id is not None and callable(ws_fn):
+        maybe = ws_fn(ws_id, session=session)
+        cfg = await maybe if inspect.isawaitable(maybe) else maybe
+        return cfg if isinstance(cfg, dict) else None
+    eff_fn = getattr(adapter, "_effective", None)
+    if callable(eff_fn):
+        maybe = eff_fn()
+        cfg = await maybe if inspect.isawaitable(maybe) else maybe
+        return cfg if isinstance(cfg, dict) else None
+    return None
+
+
+def _is_schema_rejected_result(result: Any) -> bool:
+    err = getattr(result, "error", None)
+    return (
+        not getattr(result, "ok", False)
+        and isinstance(err, dict)
+        and err.get("kind") == "http"
+        and err.get("status") == 400
+        and bool(err.get("schema_rejected"))
+    )
+
+
+def _adapter_accepts_kwarg(adapter: Any, kwarg: str) -> bool:
+    fn = getattr(adapter, "complete", None)
+    if fn is None:
+        return False
+    try:
+        sig = inspect.signature(fn)
+    except (TypeError, ValueError):
+        return True
+    return any(p.kind == inspect.Parameter.VAR_KEYWORD or p.name == kwarg for p in sig.parameters.values())
 
 
 _GRADING_CACHE_HOOKS: tuple[Any, Any] | None = None
@@ -112,17 +185,28 @@ async def judge_open_answer(
 
     trace_options = {"trace": trace, "session": session, "span_name": span_name} if trace is not None and session is not None else {}
     from app.ai.llm.adapter import prompt_messages
-    res = await adapter.complete(
-        prompt_messages(with_output_language(JUDGE_SYSTEM), user),
-        json_mode=True,
-        timeout=90.0,
-        **trace_options,
-    )
+    msgs = prompt_messages(with_output_language(JUDGE_SYSTEM), user)
+    strict_fmt: dict[str, Any] | None = None
+    eff_cfg: dict[str, Any] | None = None
+    if _adapter_accepts_kwarg(adapter, "response_format"):
+        try:
+            eff_cfg = await _probe_open_judge_cfg(adapter, trace=trace, session=session)
+            strict_fmt = _resolve_strict_judge_format(eff_cfg, _OpenAnswerJudgement)
+        except Exception:
+            strict_fmt = None
+    if strict_fmt is not None and eff_cfg is not None:
+        # Never pass `cfg=eff_cfg` into adapter.complete so workspace BYOK/Edge/sharing guards stay intact.
+        res = await adapter.complete(msgs, response_format=strict_fmt, timeout=90.0, **trace_options)
+        if _is_schema_rejected_result(res):
+            mark_endpoint_schema_unsupported(eff_cfg)
+            res = await adapter.complete(msgs, json_mode=True, timeout=90.0, **trace_options)
+    else:
+        res = await adapter.complete(msgs, json_mode=True, timeout=90.0, **trace_options)
     if not res.ok or not isinstance(res.content, str):
         return None
     try:
-        raw = json.loads(res.content)
-    except ValueError:
+        _, raw = loads_strict_json(res.content)
+    except (ValueError, TypeError, RecursionError):
         return None
     if not isinstance(raw, dict):
         return None
@@ -290,11 +374,17 @@ async def judge_frozen_answer(adapter, *, question_id, answer_revision_id, title
     # Its unreviewed prose is not an additional source of scoring requirements.
     scoring_rubric = {**rubric, 'reference_standard': {k: v for k, v in rubric['reference_standard'].items()
                                                      if k != 'legacy_reference'}}
+    strict_format = (
+        _resolve_strict_judge_format(llm_config, Judgement)
+        if _adapter_accepts_kwarg(adapter, 'response_format')
+        else None
+    )
     payload = {'question_id': question_id, 'answer_revision_id': answer_revision_id,
         'rubric_version': rubric['rubric_version'], 'judge_version': JUDGE_VERSION,
         'title': title, 'skill_name': skill_name, 'rubric': scoring_rubric, 'answer': text,
-        'reference_input_policy': 'frozen_criteria_authoritative_legacy_reference_not_sent',
-        'output_schema': Judgement.model_json_schema()}
+        'reference_input_policy': 'frozen_criteria_authoritative_legacy_reference_not_sent'}
+    if strict_format is None:
+        payload['output_schema'] = Judgement.model_json_schema()
     if sandbox_evidence is not None:
         payload['sandbox_verification'] = sandbox_evidence
     empty_truncation = repair_diagnostic == 'EMPTY_TRUNCATED_OUTPUT'
@@ -328,14 +418,19 @@ async def judge_frozen_answer(adapter, *, question_id, answer_revision_id, title
             'prompt_version': LEGACY_JUDGE_PROMPT_VERSION if language is None else JUDGE_PROMPT_VERSION,
             'prompt_sha256': hashlib.sha256((system + '\n' + user).encode()).hexdigest(),
             'input_chars': len(user) + len(system),
-            'input_bytes': len((system + user).encode()), 'request_started': False}
+            'input_bytes': len((system + user).encode()), 'request_started': False,
+            'structured_output_mode': 'json_schema' if strict_format is not None else 'json_object'}
     if quote_repair:
         meta['quote_repair_version'] = 'verbatim-v1'
     if sandbox_evidence is not None:
         meta['sandbox_executed'] = True
     if meta['input_chars'] > _MAX_JUDGE_INPUT_CHARS:
         raise AssessmentJudgeError('INPUT_TOO_LARGE', '完整评分输入超出单次上限，未截断原答或标准', request_meta=meta)
-    options = {'json_mode': True, 'timeout': timeout, 'billing_scope': billing_scope, 'max_retries': 0}
+    options: dict[str, Any] = {'timeout': timeout, 'billing_scope': billing_scope, 'max_retries': 0}
+    if strict_format is not None:
+        options['response_format'] = strict_format
+    else:
+        options['json_mode'] = True
     # A reasoning model can exhaust the entire limit before emitting any JSON.
     # Only the already-budgeted repair may ask for visible output in auto mode.
     if (empty_truncation and llm_config and llm_config.get('source') == 'local_byok'
@@ -360,6 +455,32 @@ async def judge_frozen_answer(adapter, *, question_id, answer_revision_id, title
             adapter.complete(prompt_messages(system, user), cfg=llm_config, meta_sink=call_meta, **options),
             timeout=timeout,
         )
+        if strict_format is not None and _is_schema_rejected_result(result):
+            mark_endpoint_schema_unsupported(llm_config)
+            meta['structured_output_mode'] = 'json_object_fallback'
+            fb_payload = {**payload, 'output_schema': Judgement.model_json_schema()}
+            if quote_repair and excerpts:
+                fb_payload['repair_request'] = repair
+            fb_user = json.dumps(fb_payload, ensure_ascii=False, separators=(',', ':'), allow_nan=False)
+            fb_input_chars = len(system) + len(fb_user)
+            if fb_input_chars > _MAX_JUDGE_INPUT_CHARS:
+                raise AssessmentJudgeError('INPUT_TOO_LARGE', '评分上下文超过单次输入上限，未生成有效成绩')
+            meta.update(input_chars=fb_input_chars, input_bytes=len((system + fb_user).encode()),
+                        prompt_sha256=hashlib.sha256(f"{system}\n{fb_user}".encode()).hexdigest())
+            rem_timeout = float(timeout) - (time.perf_counter() - started)
+            if rem_timeout <= 0.0:
+                raise asyncio.TimeoutError()
+            fb_opts = {k: v for k, v in options.items() if k != 'response_format'}
+            fb_opts['json_mode'] = True
+            fb_opts['timeout'] = rem_timeout
+            if billing_scope is not None and hasattr(billing_scope, 'workspace_id') and hasattr(billing_scope, 'operation'):
+                from app.ai.llm.billing import BillingScope
+                fb_opts['billing_scope'] = BillingScope(billing_scope.workspace_id, f"{billing_scope.operation}:schema_fallback"[:160])
+            call_meta = {}
+            result = await asyncio.wait_for(
+                adapter.complete(prompt_messages(system, fb_user), cfg=llm_config, meta_sink=call_meta, **fb_opts),
+                timeout=rem_timeout,
+            )
         resp_meta = dict(result.meta or call_meta)
         if result.finish_reason and 'finish_reason' not in resp_meta:
             resp_meta['finish_reason'] = result.finish_reason
@@ -389,20 +510,14 @@ async def judge_frozen_answer(adapter, *, question_id, answer_revision_id, title
                     output_sha256=hashlib.sha256(raw_response.encode()).hexdigest())
         if meta.get('finish_reason') == 'length':
             raise AssessmentJudgeError('OUTPUT_TRUNCATED', '模型输出被截断，未生成有效分数')
-        def pairs(items):
-            obj = {}
-            for key, value in items:
-                if key in obj: raise ValueError('duplicate')
-                obj[key] = value
-            return obj
         try:
-            parsed = json.loads(raw_response, object_pairs_hook=pairs,
-                                parse_constant=lambda _: (_ for _ in ()).throw(ValueError('nonfinite')))
+            unwrapped_json, parsed = loads_strict_json(raw_response)
         except (ValueError, TypeError, RecursionError):
             raise AssessmentJudgeError('INVALID_JSON', '模型返回的JSON无效，未生成有效成绩') from None
         value = validate_judgement(parsed, rubric=rubric, text=text, question_id=question_id, answer_revision_id=answer_revision_id)
         meta['elapsed_ms'] = int((time.perf_counter() - started) * 1000)
-        out_payload = {**value, 'usage': usage, 'request_meta': meta, 'raw_response': raw_response}
+        # Store unwrapped JSON so AssessmentJudgeCache & Outbox rehydration always parse deterministically.
+        out_payload = {**value, 'usage': usage, 'request_meta': meta, 'raw_response': unwrapped_json}
         if use_cache and not repair_diagnostic and isinstance(llm_config, dict) and active_cache_hooks is not None:
             _, store_fn = active_cache_hooks
             await store_fn(

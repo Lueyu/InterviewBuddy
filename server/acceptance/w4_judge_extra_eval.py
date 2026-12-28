@@ -9,15 +9,15 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-from copy import deepcopy
-from datetime import datetime, timezone
 import json
 import math
-from pathlib import Path
 import re
 import statistics
 import sys
 import time
+from copy import deepcopy
+from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 
 SERVER_DIR = Path(__file__).resolve().parents[1]
@@ -118,6 +118,7 @@ class _TrackedJudgeAdapter:
         *,
         cfg: dict[str, Any] | None = None,
         json_mode: bool = False,
+        response_format: dict[str, Any] | None = None,
         timeout: float = 90.0,
         meta_sink: dict[str, Any] | None = None,
         **_extra: Any,
@@ -137,7 +138,7 @@ class _TrackedJudgeAdapter:
             cfg=cfg,
             stream=False,
             json_mode=json_mode,
-            response_format=None,
+            response_format=response_format,
             tools=None,
             tool_choice=None,
             reasoning_effort=cfg.get("reasoning_effort"),
