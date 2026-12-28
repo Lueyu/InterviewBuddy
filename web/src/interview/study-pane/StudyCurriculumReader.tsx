@@ -10,6 +10,7 @@ import "../teaching/teaching.css";
 import { AnnotatedCodeBlock, type LiveSourceAskPayload } from "./AnnotatedCodeBlock";
 import { MermaidCanvas } from "./MermaidCanvas";
 import { SelectionAskPopover, type SelectionAskEvent } from "./SelectionAskPopover";
+import { StudyEditorialToc } from "./StudyEditorialToc";
 import { parseCurriculumMarkdown, type SelfCheckSpec } from "./sections";
 
 export interface StudyPaneAskRequest {
@@ -134,6 +135,7 @@ export function StudyCurriculumReader({
 }: StudyCurriculumReaderProps) {
   const copy = (zh: string, en: string) => (english ? en : zh);
   const readerRef = useRef<HTMLDivElement>(null);
+  const programmaticScrollUntilRef = useRef<number>(0);
   const [highlightedSec, setHighlightedSec] = useState<string | null>(activeSectionId ?? null);
 
   const parsed = useMemo(() => parseCurriculumMarkdown(note.body), [note.body]);
@@ -142,10 +144,48 @@ export function StudyCurriculumReader({
     [parsed.sections],
   );
 
+  // Reset active section when switching lessons without an explicit deep-link target
+  useEffect(() => {
+    if (!activeSectionId) {
+      setHighlightedSec(parsed.sections[0]?.section_id ?? null);
+    }
+  }, [note.id, activeSectionId, parsed.sections]);
+
+  // Passive scroll-spy tracking reading position across lesson headings
+  useEffect(() => {
+    const root = readerRef.current;
+    if (!root || parsed.sections.length === 0 || typeof IntersectionObserver === "undefined") return;
+    const headings = Array.from(root.querySelectorAll<HTMLElement>(".cp-study-heading[data-section]"));
+    if (headings.length === 0) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (Date.now() < programmaticScrollUntilRef.current) return;
+        const visible = entries
+          .filter((entry) => entry.isIntersecting)
+          .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
+        const topHeading = visible[0]?.target as HTMLElement | undefined;
+        const secId = topHeading?.dataset.section;
+        if (secId) {
+          setHighlightedSec(secId);
+        }
+      },
+      {
+        root,
+        rootMargin: "-8% 0px -74% 0px",
+        threshold: [0, 1],
+      },
+    );
+
+    for (const heading of headings) observer.observe(heading);
+    return () => observer.disconnect();
+  }, [note.id, parsed.sections]);
+
   // Scroll & flash-highlight whenever URL/AI specifies a target section
   useEffect(() => {
     if (!activeSectionId || !readerRef.current) return;
     setHighlightedSec(activeSectionId);
+    programmaticScrollUntilRef.current = Date.now() + 700;
     const el = readerRef.current.querySelector<HTMLElement>(
       `[data-section="${CSS.escape(activeSectionId)}"]`,
     );
@@ -159,6 +199,7 @@ export function StudyCurriculumReader({
 
   const jumpToSection = (sectionId: string) => {
     setHighlightedSec(sectionId);
+    programmaticScrollUntilRef.current = Date.now() + 700;
     onActiveSectionChange?.(sectionId);
     const el = readerRef.current?.querySelector<HTMLElement>(
       `[data-section="${CSS.escape(sectionId)}"]`,
@@ -238,20 +279,13 @@ export function StudyCurriculumReader({
           </div>
           <h1 className="cp-study-title">{note.title}</h1>
 
-          {parsed.sections.length > 0 ? (
-            <nav className="cp-study-toc" aria-label={copy("本讲小节目录", "Lesson outline")}>
-              {parsed.sections.map((sec) => (
-                <button
-                  key={sec.section_id}
-                  type="button"
-                  className={`cp-study-toc-pill${highlightedSec === sec.section_id ? " is-active" : ""}${sec.level === 3 ? " is-sub" : ""}`}
-                  onClick={() => jumpToSection(sec.section_id)}
-                >
-                  {sec.title}
-                </button>
-              ))}
-            </nav>
-          ) : null}
+          <StudyEditorialToc
+            sections={parsed.sections}
+            activeSectionId={highlightedSec}
+            onJump={jumpToSection}
+            noteId={note.id}
+            english={english}
+          />
         </header>
 
         <div className="cp-study-body">
@@ -264,7 +298,7 @@ export function StudyCurriculumReader({
                   data-section={seg.section_id}
                   className={`cp-study-heading cp-study-h${seg.level}`}
                 >
-                  {seg.title}
+                  <InlineCodeText text={seg.title} />
                 </Tag>
               );
             }

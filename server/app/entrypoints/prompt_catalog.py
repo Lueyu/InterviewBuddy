@@ -462,7 +462,7 @@ def register_default_prompts(registry: PromptRegistry) -> PromptRegistry:
         ),
         PromptBundleSpec(
             bundle_id="study_notes.summarize",
-            bundle_version="study-notes-prompts-v4",
+            bundle_version="study-notes-prompts-v5",
             category="study_notes",
             description="Unified adaptive study-note compiler (single-pass, Map-Reduce, watermark incremental merge) and review card generation prompts.",
             eval_gates=(),

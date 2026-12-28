@@ -97,7 +97,7 @@ async def synthesize_session_note_draft(
             existing_personal_notes_md=existing_notes_md,
             pinned_facts=pinned_facts,
             focus_message_id=focus_message_id,
-            timeout_seconds=80.0,
+            timeout_seconds=120.0,
         )
     except NoteCompileError as exc:
         raise generation_error_cls(exc.message) from exc
