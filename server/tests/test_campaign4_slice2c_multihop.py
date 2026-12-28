@@ -1,4 +1,4 @@
-"""Campaign 4 (Slice 2C) Tests: Zero-ORM Recall Gate, RRF@32 Shortlist, Session Diversity & Gated Multi-Hop."""
+"""Campaign 4 (Slice 2C + S3) Tests: Zero-ORM Recall Gate, RRF@40/k=20 Shortlist, Score-Aware Diversity & Gated Multi-Hop."""
 from __future__ import annotations
 
 import ast
@@ -18,10 +18,13 @@ from app.ai.llm.billing import BillingScope
 from app.ai.memory.long_term.multihop import decompose_multihop_query, rank_memories_with_multihop
 from app.ai.memory.long_term.ranking import rank_memories_hybrid
 from app.ai.memory.recall_gate import (
+    MEMORY_DIVERSITY_MIN_RATIO,
     MEMORY_MAX_PER_SESSION,
     MEMORY_MULTIHOP_UNCERTAINTY_CEILING,
     MEMORY_RECALL_MIN_SCORE,
     MEMORY_RECALL_SECONDARY_MIN_SCORE,
+    MEMORY_RERANK_POOL_LIMIT,
+    MEMORY_SHORTLIST_RRF_K,
     clean_lexical_coverage,
     rrf_shortlist_indices,
     select_recalled_memories,
@@ -168,6 +171,80 @@ def test_select_recalled_memories_soft_per_session_cap_and_overflow_backfill() -
         max_per_session=MEMORY_MAX_PER_SESSION,
     )
     assert [m["id"] for m, _ in kept_full] == [1, 2, 4, 5, 3]
+
+
+def test_select_recalled_memories_score_aware_diversity_blocks_weak_noise_eviction() -> None:
+    s1_a = {"id": 1, "session_id": "sess_A"}
+    s1_b = {"id": 2, "session_id": "sess_A"}
+    s1_c = {"id": 3, "session_id": "sess_A"}
+    s2_rel = {"id": 4, "session_id": "sess_B"}
+    s3_noise = {"id": 5, "session_id": "sess_C"}
+
+    # Relevant cross-session clue (0.35 >= 0.68 * 0.35) gets diversity priority,
+    # while weak cross-session noise (0.11 < 0.68 * 0.35) CANNOT evict high-scoring same-session evidence (0.68).
+    kept, _ = select_recalled_memories(
+        [(s1_a, 0.82), (s1_b, 0.75), (s1_c, 0.68), (s2_rel, 0.35), (s3_noise, 0.11)],
+        primary_cutoff=MEMORY_RECALL_MIN_SCORE,
+        secondary_cutoff=MEMORY_RECALL_SECONDARY_MIN_SCORE,
+        max_items=4,
+        max_per_session=MEMORY_MAX_PER_SESSION,
+        diversity_min_ratio=MEMORY_DIVERSITY_MIN_RATIO,
+    )
+    assert [m["id"] for m, _ in kept] == [1, 2, 4, 3]
+
+    # Exact boundary (`score == deferred * min_ratio`) still grants cross-session diversity priority.
+    kept_eq, _ = select_recalled_memories(
+        [(s1_a, 0.90), (s1_b, 0.85), (s1_c, 0.80), (s2_rel, 0.28)],
+        primary_cutoff=MEMORY_RECALL_MIN_SCORE,
+        secondary_cutoff=MEMORY_RECALL_SECONDARY_MIN_SCORE,
+        max_items=3,
+        max_per_session=MEMORY_MAX_PER_SESSION,
+        diversity_min_ratio=0.35,
+    )
+    assert [m["id"] for m, _ in kept_eq] == [1, 2, 4]
+
+    # diversity_min_ratio=0.0 degrades cleanly to pure soft session cap; NaN/out-of-range ratios clamp safely.
+    kept_zero, _ = select_recalled_memories(
+        [(s1_a, 0.82), (s1_b, 0.75), (s1_c, 0.68), (s3_noise, 0.11)],
+        primary_cutoff=MEMORY_RECALL_MIN_SCORE,
+        secondary_cutoff=MEMORY_RECALL_SECONDARY_MIN_SCORE,
+        max_items=3,
+        max_per_session=MEMORY_MAX_PER_SESSION,
+        diversity_min_ratio=0.0,
+    )
+    assert [m["id"] for m, _ in kept_zero] == [1, 2, 5]
+
+    kept_nan, _ = select_recalled_memories(
+        [(s1_a, 0.82), (s1_b, 0.75), (s1_c, 0.68), (s3_noise, 0.11)],
+        primary_cutoff=MEMORY_RECALL_MIN_SCORE,
+        secondary_cutoff=MEMORY_RECALL_SECONDARY_MIN_SCORE,
+        max_items=3,
+        max_per_session=MEMORY_MAX_PER_SESSION,
+        diversity_min_ratio=float("nan"),
+    )
+    assert [m["id"] for m, _ in kept_nan] == [1, 2, 5]
+
+    # Multiple deferred same-session items draining against weak cross-session noise respect max_items strictly.
+    s1_d = {"id": 6, "session_id": "sess_A"}
+    kept_multi, _ = select_recalled_memories(
+        [(s1_a, 0.90), (s1_b, 0.85), (s1_c, 0.80), (s1_d, 0.75), (s3_noise, 0.11)],
+        primary_cutoff=MEMORY_RECALL_MIN_SCORE,
+        secondary_cutoff=MEMORY_RECALL_SECONDARY_MIN_SCORE,
+        max_items=4,
+        max_per_session=MEMORY_MAX_PER_SESSION,
+        diversity_min_ratio=0.35,
+    )
+    assert [m["id"] for m, _ in kept_multi] == [1, 2, 3, 6]
+
+
+def test_rrf_shortlist_uses_k20_pool40_defaults() -> None:
+    assert MEMORY_RERANK_POOL_LIMIT == 40
+    assert MEMORY_SHORTLIST_RRF_K == 20.0
+    cos_scores = [0.90] + [0.20 + 0.001 * i for i in range(49)]
+    lex_scores = [0.0] + [1.0 for _ in range(49)]
+    selected = rrf_shortlist_indices(cos_scores, lex_scores)
+    assert len(selected) == 40
+    assert 0 in selected
 
 
 @pytest.mark.asyncio
@@ -377,9 +454,9 @@ async def test_decompose_multihop_query_tenant_isolation_billing_scope_and_byok_
     assert captured["billing_scope"] is scope
 
 
-def test_rank_memories_hybrid_uses_rrf32_shortlist_without_stopword_swamping() -> None:
+def test_rank_memories_hybrid_uses_rrf40_shortlist_without_stopword_swamping() -> None:
     now = datetime.now(timezone.utc)
-    # Construct 36 memories: #0 is exact dense match (no English stopwords), #1..#35 are stopword-heavy distractors.
+    # Construct 46 memories: #0 is exact dense match (no English stopwords), #1..#45 are stopword-heavy distractors.
     rows = [
         MemoryItem(id=1, workspace_id=1, mtype="EpisodicNote", content="Yosemite summit altitude 3000m", created_at=now),
     ] + [
@@ -390,7 +467,7 @@ def test_rank_memories_hybrid_uses_rrf32_shortlist_without_stopword_swamping() -
             content=f"Distractor {i} in on at may did about talking thinking going Saturday",
             created_at=now,
         )
-        for i in range(35)
+        for i in range(45)
     ]
 
     class _Emb:
@@ -417,7 +494,7 @@ def test_rank_memories_hybrid_uses_rrf32_shortlist_without_stopword_swamping() -
     with using_rag_providers(embedder=_Emb(), reranker=_RR()):
         ranked = rank_memories_hybrid(rows, "How high did I climb in Yosemite on Saturday?", now=now)
 
-    assert len(seen_rerank_docs) == 32
+    assert len(seen_rerank_docs) == MEMORY_RERANK_POOL_LIMIT
     assert any("Yosemite" in d for d in seen_rerank_docs)
     assert ranked[0][0].id == 1
     assert ranked[0][1] >= MEMORY_RECALL_MIN_SCORE

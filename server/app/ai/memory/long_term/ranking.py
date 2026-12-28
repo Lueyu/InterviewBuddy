@@ -266,7 +266,7 @@ def rank_memories_hybrid(
         q_vec = []
         row_vecs = [[] for _ in rows]
 
-    # Pre-select up to Top-32 via RRF(dense_rank, clean_lex_rank) to feed Cross-Encoder in one batch
+    # Pre-select up to Top-40 via RRF(dense_rank, clean_lex_rank, k=20) to feed Cross-Encoder in one batch
     # without unbounded stopword substring hits swamping dense cosine similarity.
     ce_probs_map: dict[int, float] = {}
     if len(rows) > 1:
@@ -401,7 +401,7 @@ async def query_workspace_memories_pgvector(
     query: str,
     mtypes: Sequence[str],
     project_id: int | None = None,
-    limit: int = 32,
+    limit: int = MEMORY_RERANK_POOL_LIMIT,
     include_project_memories: bool | None = None,
     ambiguous_project_names: Sequence[str] = (),
 ) -> list[MemoryItem]:

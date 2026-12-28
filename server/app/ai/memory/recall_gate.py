@@ -1,20 +1,23 @@
-"""Zero-ORM Memory Recall Gate, Clean Lexical Shortlist & Session Diversity (Slice 2C).
+"""Zero-ORM Memory Recall Gate, Clean Lexical Shortlist & Session Diversity (Slice 2C + S3).
 
-Calibrated strictly on isolated 120-query DEV (`DEV_40` + zero-overlap `DEV_MULTIHOP_80`):
-- Replaces unbounded `cos + 0.15 * hits` Stage-1 shortlist (`Top-24`) with bounded word-boundary
-  lexical coverage + `RRF(dense_rank, clean_lex_rank, k=60)` (`Top-32`, aligned with pgvector).
-- Decouples Query-Level OOD Gate (`MEMORY_RECALL_MIN_SCORE = 0.16`) from Item-Level Secondary
-  Multi-Hop Support Retention (`MEMORY_RECALL_SECONDARY_MIN_SCORE = 0.10`, strictly above the
-  `0.80 * sqrt(0.01) * 1.12 = 0.0896` orthogonal-distractor noise ceiling), preserving OOD
-  abstention while rescuing secondary multi-session / temporal clues at 0ms latency.
-- Enforces soft per-session diversity (`MEMORY_MAX_PER_SESSION = 2` with overflow backfill)
-  so one verbose session never crowds out multi-session evidence in Top-K slots.
+Parameter provenance:
+- Slice 2C (`DEV_40` + zero-overlap `DEV_MULTIHOP_80`, 120 queries): decoupled two-stage gate
+  (`MEMORY_RECALL_MIN_SCORE = 0.16`, `MEMORY_RECALL_SECONDARY_MIN_SCORE = 0.10`, above the
+  `0.80 * sqrt(0.01) * 1.12 = 0.0896` orthogonal-distractor noise ceiling) and base soft session
+  cap (`MEMORY_MAX_PER_SESSION = 2`).
+- S3 Polish (RAG alignment + zero-overlap `DEV_MULTIHOP_80` shortlist & diversity sweep):
+  - Aligns Stage-1 shortlist to `RRF(dense_rank, clean_lex_rank, k=20)` (`Top-40`, matching
+    RAG `RRF_K = 20`, single Cross-Encoder batch, and pgvector HNSW pool limit).
+  - Upgrades session cap to score-aware diversity (`MEMORY_DIVERSITY_MIN_RATIO = 0.35`, zero
+    regression on `DEV_MULTIHOP_80`) so low-scoring cross-session noise (`< 0.35x` of deferred
+    same-session evidence) cannot evict high-confidence temporal/single-session evidence.
 
 Pure Python (zero SQLAlchemy / ORM imports) so both `ai/memory/long_term/*` and Zero-ORM
 `ai/harness/context/auto_recall.py` share a single source of truth.
 """
 from __future__ import annotations
 
+import math
 import re
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any, TypeVar
@@ -26,7 +29,9 @@ MEMORY_RECALL_MIN_SCORE = 0.16
 MEMORY_RECALL_SECONDARY_MIN_SCORE = 0.10
 MEMORY_MULTIHOP_UNCERTAINTY_CEILING = 0.20
 MEMORY_MAX_PER_SESSION = 2
-MEMORY_RERANK_POOL_LIMIT = 32
+MEMORY_RERANK_POOL_LIMIT = 40
+MEMORY_SHORTLIST_RRF_K = 20.0
+MEMORY_DIVERSITY_MIN_RATIO = 0.35
 
 _EN_SHORTLIST_STOPWORDS: frozenset[str] = frozenset(
     {
@@ -105,7 +110,7 @@ def rrf_shortlist_indices(
     lex_scores: Sequence[float],
     *,
     top_n: int = MEMORY_RERANK_POOL_LIMIT,
-    k: float = 60.0,
+    k: float = MEMORY_SHORTLIST_RRF_K,
     lex_weight: float = 0.45,
 ) -> list[int]:
     """Select top-N candidate indices via Reciprocal Rank Fusion of dense cosine and clean lexical ranks."""
@@ -153,17 +158,20 @@ def select_recalled_memories(
     secondary_cutoff: float = MEMORY_RECALL_SECONDARY_MIN_SCORE,
     max_items: int = 8,
     max_per_session: int | None = MEMORY_MAX_PER_SESSION,
+    diversity_min_ratio: float = MEMORY_DIVERSITY_MIN_RATIO,
     session_key_fn: Callable[[T], str] | None = memory_session_group_key,
     bypass_item_fn: Callable[[T], bool] | None = None,
 ) -> tuple[list[tuple[T, float]], list[tuple[T, float, str]]]:
-    """Apply Two-Stage Decoupled Gate + soft per-session diversity cap.
+    """Apply Two-Stage Decoupled Gate + score-aware soft per-session diversity cap.
 
     1. Query-level OOD Gate: checks the highest-scoring non-bypass item against `primary_cutoff`.
        If no non-bypass item reaches `primary_cutoff`, all non-bypass items are rejected (OOD safe).
     2. Item-level Secondary Retention: once the query clears `primary_cutoff`, remaining items down
        to `secondary_cutoff` (<= `primary_cutoff`) are retained to rescue multi-session/multi-hop clues.
-    3. Soft Session Diversity: caps items sharing the same session/source key at `max_per_session`
-       during the primary pass, backfilling deferred passing items if fewer than `max_items` were filled.
+    3. Score-Aware Soft Session Diversity: caps items sharing the same session/source key at
+       `max_per_session` during the primary pass, while admitting a deferred high-scoring same-session
+       item ahead of any weaker cross-session candidate whose score falls below
+       `deferred_best * diversity_min_ratio`, then backfilling remaining slots from overflow.
     """
     if not ranked or max_items <= 0:
         return [], []
@@ -205,11 +213,27 @@ def select_recalled_memories(
     kept: list[tuple[T, float]] = []
     overflow: list[tuple[T, float]] = []
     sess_counts: dict[str, int] = {}
+    raw_ratio = float(diversity_min_ratio)
+    min_ratio = max(0.0, min(1.0, raw_ratio)) if math.isfinite(raw_ratio) else 0.0
     for item, score in passing:
         skey = session_key_fn(item)
         if skey and sess_counts.get(skey, 0) >= max_per_session:
             overflow.append((item, score))
             continue
+        while (
+            overflow
+            and len(kept) < max_items
+            and min_ratio > 0.0
+            and overflow[0][1] > 0.0
+            and score < overflow[0][1] * min_ratio
+        ):
+            ov_item, ov_score = overflow.pop(0)
+            kept.append((ov_item, ov_score))
+            ov_key = session_key_fn(ov_item)
+            if ov_key:
+                sess_counts[ov_key] = sess_counts.get(ov_key, 0) + 1
+        if len(kept) >= max_items:
+            break
         kept.append((item, score))
         if skey:
             sess_counts[skey] = sess_counts.get(skey, 0) + 1
@@ -226,11 +250,13 @@ def select_recalled_memories(
 
 
 __all__ = [
+    "MEMORY_DIVERSITY_MIN_RATIO",
     "MEMORY_MAX_PER_SESSION",
     "MEMORY_MULTIHOP_UNCERTAINTY_CEILING",
     "MEMORY_RECALL_MIN_SCORE",
     "MEMORY_RECALL_SECONDARY_MIN_SCORE",
     "MEMORY_RERANK_POOL_LIMIT",
+    "MEMORY_SHORTLIST_RRF_K",
     "clean_lexical_coverage",
     "extract_clean_shortlist_tokens",
     "memory_session_group_key",
