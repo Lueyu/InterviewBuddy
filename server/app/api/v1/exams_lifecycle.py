@@ -17,10 +17,10 @@ from app.api.v1.exams_shared import (
     _assessment_question,
     _delivered_source,
     _exam_deadline,
+    _expire_or_auto_submit,
     _get_own_exam,
     _is_bank_practice,
     _is_experienced_practice,
-    _maybe_expire,
     _parent_attr,
     _submitted_answer,
 )
@@ -52,7 +52,8 @@ async def save_answer(
     session: AsyncSession = Depends(get_session),
 ):
     get_own_exam = _parent_attr("_get_own_exam", _get_own_exam)
-    maybe_expire = _parent_attr("_maybe_expire", _maybe_expire)
+    deadline_fn = _parent_attr("_exam_deadline", _exam_deadline)
+    expire_or_submit = _parent_attr("_expire_or_auto_submit", _expire_or_auto_submit)
     _dt = _parent_attr("dt", dt)
 
     exam = await get_own_exam(session, ws, exam_id, lock=True)
@@ -62,8 +63,14 @@ async def save_answer(
     if eq is None:
         raise HTTPException(status_code=404, detail="question not found in exam")
 
-    if maybe_expire(exam):
+    deadline = deadline_fn(exam)
+    if deadline and _dt.datetime.now(_dt.timezone.utc) >= deadline:
+        run = await expire_or_submit(session, ws, exam)
         await session.commit()
+        if run is not None:
+            from app.domains.assessment.local_runner import schedule_ephemeral_local_grading
+
+            schedule_ephemeral_local_grading(run.id, run.meta)
         raise HTTPException(409, localized_message("errors.the_exam_has_timed_out_your_saved_answers_are"))
     from app.domains.assessment.versions import save_revision
     answer = await save_revision(session, eq, req)
@@ -80,12 +87,15 @@ async def submit_exam(
 ):
     """Atomically save the last edits and freeze; independent Worker grades later."""
     from app.domains.assessment import jobs
+    from app.domains.assessment.local_runner import schedule_ephemeral_local_grading
     from app.domains.assessment.versions import save_revision
 
     get_own_exam = _parent_attr("_get_own_exam", _get_own_exam)
     exam_report_fn = _parent_attr("_exam_report", _exam_report)
-    maybe_expire = _parent_attr("_maybe_expire", _maybe_expire)
+    deadline_fn = _parent_attr("_exam_deadline", _exam_deadline)
+    expire_or_submit = _parent_attr("_expire_or_auto_submit", _expire_or_auto_submit)
     is_bank_practice = _parent_attr("_is_bank_practice", _is_bank_practice)
+    _dt = _parent_attr("dt", dt)
 
     exam = await get_own_exam(session, ws, exam_id, lock=True)
     if exam.kind == Exam.KIND_VOICE_MOCK:
@@ -98,9 +108,25 @@ async def submit_exam(
         run = await session.get(ScoringRun, exam.active_scoring_run_id)
         await session.commit()
         return jobs.ack(run)
-    if maybe_expire(exam):
+    deadline = deadline_fn(exam)
+    overdue = (
+        exam.status == Exam.STATUS_ACTIVE
+        and deadline is not None
+        and _dt.datetime.now(_dt.timezone.utc) >= deadline
+    )
+    if overdue or exam.status == Exam.STATUS_EXPIRED:
+        if req and req.answers:
+            run = await expire_or_submit(session, ws, exam, allow_expired_recovery=False)
+            await session.commit()
+            if run is not None:
+                schedule_ephemeral_local_grading(run.id, run.meta)
+            raise HTTPException(409, localized_message("errors.the_exam_time_limit_was_reached_saved_answers_have"))
+        run = await expire_or_submit(session, ws, exam, allow_expired_recovery=True)
         await session.commit()
-        raise HTTPException(409, localized_message("errors.the_exam_time_limit_was_reached_saved_answers_have"))
+        if run is None:
+            raise HTTPException(409, localized_message("errors.the_exam_time_limit_was_reached_saved_answers_have"))
+        schedule_ephemeral_local_grading(run.id, run.meta)
+        return jobs.ack(run)
     if exam.status not in ("ACTIVE", "SUBMITTED", "SCORING_FAILED"):
         raise HTTPException(409, localized_message("errors.the_exam_is_locked_answers_cannot_be_resubmitted"))
     if req and req.answers:
@@ -115,8 +141,6 @@ async def submit_exam(
             await save_revision(session, by_order[item.order_no], item)
     run = await jobs.enqueue(session, ws, exam, mode="PRACTICE" if is_bank_practice(exam) else "OFFICIAL")
     await session.commit()
-    from app.domains.assessment.local_runner import schedule_ephemeral_local_grading
-
     schedule_ephemeral_local_grading(run.id, run.meta)
     return jobs.ack(run)
 
@@ -185,7 +209,7 @@ async def _exam_detail(session: AsyncSession, ws: Workspace, exam_id: int) -> di
     # Expiration mutates state: serialize with submit, then refresh any stale
     # ACTIVE identity-map value before deciding whether the exam is overdue.
     get_own_exam = _parent_attr("_get_own_exam", _get_own_exam)
-    maybe_expire = _parent_attr("_maybe_expire", _maybe_expire)
+    expire_or_submit = _parent_attr("_expire_or_auto_submit", _expire_or_auto_submit)
     deadline_fn = _parent_attr("_exam_deadline", _exam_deadline)
     is_exp_fn = _parent_attr("_is_experienced_practice", _is_experienced_practice)
     delivered_src_fn = _parent_attr("_delivered_source", _delivered_source)
@@ -193,9 +217,14 @@ async def _exam_detail(session: AsyncSession, ws: Workspace, exam_id: int) -> di
     _dt = _parent_attr("dt", dt)
 
     exam = await get_own_exam(session, ws, exam_id, lock=True)
-    if maybe_expire(exam):
-        await session.commit()  # 懒惰置为 EXPIRED, 让考试中心如实显示
     deadline = deadline_fn(exam)
+    if exam.status == Exam.STATUS_ACTIVE and deadline and _dt.datetime.now(_dt.timezone.utc) >= deadline:
+        run = await expire_or_submit(session, ws, exam)
+        await session.commit()
+        if run is not None:
+            from app.domains.assessment.local_runner import schedule_ephemeral_local_grading
+
+            schedule_ephemeral_local_grading(run.id, run.meta)
     return {
         "id": exam.id,
         "title": exam.title,

@@ -119,6 +119,7 @@ async def serve(
     from app.ai.telemetry.metrics import disable_worker_metric_rollup, enable_worker_metric_rollup, flush_worker_metric_rollups
     enable_worker_metric_rollup(worker_id)
     next_outbox_sweep=0.0
+    next_expired_exam_sweep=0.0
     next_metrics_flush=0.0
 
     async def _flush_metrics_now() -> None:
@@ -142,6 +143,10 @@ async def serve(
                     database_identity=str(session.get_bind().url)
                 await assessment_worker.sweep_outbox(factory,database_identity)
                 next_outbox_sweep=time.monotonic()+60
+            if time.monotonic()>=next_expired_exam_sweep:
+                from app.domains.assessment.expiration import sweep_expired_exams
+                await sweep_expired_exams(factory)
+                next_expired_exam_sweep=time.monotonic()+15.0
             await assessment_worker.reconcile(factory)
             if _stopping():
                 break

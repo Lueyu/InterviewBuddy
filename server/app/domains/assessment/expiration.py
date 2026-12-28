@@ -1,0 +1,228 @@
+"""Exam deadline resolution, answer presence checks, and automatic timeout grading."""
+from __future__ import annotations
+
+import datetime as dt
+import logging
+
+from fastapi import HTTPException
+from sqlalchemy import select, text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.domains.assessment import jobs
+from app.models import Exam, ExamQuestion, ScoringRun, Workspace
+from app.platform.runtime.recovery_control import require_normal
+
+log = logging.getLogger("interviewbuddy.assessment_worker")
+
+
+def exam_deadline(exam: Exam, *, timedelta_cls=dt.timedelta) -> dt.datetime | None:
+    if exam.started_at is None or not exam.duration_minutes or exam.kind == Exam.KIND_VOICE_MOCK:
+        return None
+    grace_minutes = 0 if exam.interview_config else 2
+    return exam.started_at + timedelta_cls(minutes=exam.duration_minutes + grace_minutes)
+
+
+def is_exam_overdue(
+    exam: Exam,
+    *,
+    now: dt.datetime | None = None,
+    deadline: dt.datetime | None = None,
+) -> bool:
+    if exam.status != Exam.STATUS_ACTIVE or exam.kind == Exam.KIND_VOICE_MOCK:
+        return False
+    effective_deadline = deadline if deadline is not None else exam_deadline(exam)
+    if effective_deadline is None:
+        return False
+    current_now = now or dt.datetime.now(dt.timezone.utc)
+    return current_now >= effective_deadline
+
+
+def question_has_answer(eq: ExamQuestion) -> bool:
+    answer = eq.answer
+    if answer is None:
+        return False
+    snapshot = eq.frozen_snapshot or eq.creation_snapshot or {}
+    qtype = snapshot.get("qtype") or (eq.question.qtype if eq.question is not None else None) or "open"
+    ans_fmt = snapshot.get("answer_format") or qtype
+    sa = answer.structured_answer if isinstance(answer.structured_answer, dict) else {}
+
+    if qtype in ("mcq", "single_choice"):
+        return answer.choice_index is not None
+    if qtype == "multi_choice":
+        picks = sa.get("choice_indices")
+        return isinstance(picks, list) and len(picks) > 0
+    if qtype == "fill_blank":
+        blanks = sa.get("blanks")
+        if isinstance(blanks, list) and any(str(v or "").strip() for v in blanks):
+            return True
+        return bool((answer.text_answer or "").strip())
+    if qtype == "spot_bug":
+        if answer.choice_index is not None or sa.get("choice_index") is not None:
+            return True
+        if str(sa.get("reason") or "").strip():
+            return True
+        return bool((answer.text_answer or "").strip())
+    if qtype == "case_proposal" or ans_fmt == "case_proposal":
+        if (answer.text_answer or "").strip():
+            return True
+        sections = sa.get("sections")
+        return isinstance(sections, list) and any(
+            isinstance(sec, dict) and bool(str(sec.get("body") or sec.get("content") or "").strip())
+            for sec in sections
+        )
+    text_val = (answer.text_answer or "").strip()
+    if ans_fmt in ("code", "coding") and text_val:
+        starter = str(snapshot.get("starter_code") or "").replace("\r\n", "\n").strip()
+        if starter and text_val.replace("\r\n", "\n").strip() == starter:
+            return False
+    if text_val:
+        return True
+    return bool((answer.transcript or "").strip())
+
+
+def exam_has_any_answer(exam: Exam) -> bool:
+    return any(question_has_answer(eq) for eq in (exam.questions or ()))
+
+
+def can_auto_submit_expired(exam: Exam) -> bool:
+    if exam.kind == Exam.KIND_VOICE_MOCK or exam.active_scoring_run_id is not None:
+        return False
+    questions = exam.questions or ()
+    if not questions:
+        return False
+    if not all(eq.creation_snapshot or eq.frozen_snapshot for eq in questions):
+        return False
+    if not exam_has_any_answer(exam):
+        return False
+    for eq in questions:
+        if (eq.creation_snapshot or {}).get("study_practice_id") and not question_has_answer(eq):
+            return False
+    return True
+
+
+async def expire_or_auto_submit(
+    session: AsyncSession,
+    ws: Workspace,
+    exam: Exam,
+    *,
+    now: dt.datetime | None = None,
+    deadline: dt.datetime | None = None,
+    allow_expired_recovery: bool = False,
+) -> ScoringRun | None:
+    """Handle an overdue ACTIVE exam (or recover a legacy EXPIRED exam with saved answers).
+
+    Caller must hold the canonical `Workspace -> Exam` row lock.
+    Returns the enqueued/existing ScoringRun when auto-submitted, or None when expired/unchanged.
+    """
+    current_now = now or dt.datetime.now(dt.timezone.utc)
+    if exam.kind == Exam.KIND_VOICE_MOCK:
+        return None
+    if exam.active_scoring_run_id is not None:
+        return await session.get(ScoringRun, exam.active_scoring_run_id)
+
+    effective_deadline = deadline if deadline is not None else exam_deadline(exam)
+    if exam.status == Exam.STATUS_ACTIVE:
+        if effective_deadline is None or current_now < effective_deadline:
+            return None
+    elif exam.status == Exam.STATUS_EXPIRED:
+        if not allow_expired_recovery:
+            return None
+    else:
+        return None
+
+    if not can_auto_submit_expired(exam):
+        exam.status = Exam.STATUS_EXPIRED
+        return None
+
+    if exam.submitted_at is None:
+        exam.submitted_at = min(current_now, effective_deadline) if effective_deadline else current_now
+    mode = "PRACTICE" if exam.kind == "practice" else "OFFICIAL"
+    run = await jobs.enqueue(session, ws, exam, mode=mode)
+    run.meta = {**(run.meta or {}), "auto_submitted_on_timeout": True}
+    await session.flush()
+    return run
+
+
+async def sweep_expired_exams(
+    factory,
+    *,
+    limit: int = 20,
+    now: dt.datetime | None = None,
+) -> int:
+    """Background sweep: auto-submit answered overdue ACTIVE exams and expire untouched ones."""
+    current_now = now or dt.datetime.now(dt.timezone.utc)
+    async with factory() as session:
+        await require_normal(session)
+        candidates = (
+            await session.execute(
+                select(Exam.id, Exam.workspace_id)
+                .where(
+                    Exam.status == Exam.STATUS_ACTIVE,
+                    Exam.kind != Exam.KIND_VOICE_MOCK,
+                    Exam.started_at.is_not(None),
+                    Exam.duration_minutes > 0,
+                    Exam.active_scoring_run_id.is_(None),
+                    Exam.started_at + (Exam.duration_minutes * text("interval '1 minute'")) <= current_now,
+                )
+                .order_by(Exam.id)
+                .limit(limit)
+            )
+        ).all()
+
+    processed = 0
+    for exam_id, workspace_id in candidates:
+        async with factory() as session:
+            ws = await session.scalar(
+                select(Workspace)
+                .where(Workspace.id == workspace_id)
+                .with_for_update(skip_locked=True)
+            )
+            if ws is None:
+                continue
+            exam = await session.scalar(
+                select(Exam)
+                .where(Exam.id == exam_id, Exam.workspace_id == workspace_id)
+                .with_for_update(of=Exam, skip_locked=True)
+                .execution_options(populate_existing=True)
+            )
+            if exam is None or exam.status != Exam.STATUS_ACTIVE or exam.active_scoring_run_id is not None:
+                await session.commit()
+                continue
+            if not is_exam_overdue(exam, now=current_now):
+                await session.commit()
+                continue
+            try:
+                run = await expire_or_auto_submit(session, ws, exam, now=current_now)
+                await session.commit()
+                processed += 1
+                if run is not None:
+                    log.info(
+                        "exam.timeout.auto_submitted exam_id=%s run_id=%s workspace_id=%s",
+                        exam.id,
+                        run.id,
+                        ws.id,
+                    )
+            except (HTTPException, ValueError) as exc:
+                await session.rollback()
+                log.warning(
+                    "exam.timeout.auto_submit_fallback_expired exam_id=%s reason=%s",
+                    exam_id,
+                    getattr(exc, "detail", str(exc)),
+                )
+                async with factory() as fallback_session:
+                    fallback_ws = await fallback_session.scalar(
+                        select(Workspace.id).where(Workspace.id == workspace_id).with_for_update(skip_locked=True)
+                    )
+                    if fallback_ws is None:
+                        continue
+                    fallback_exam = await fallback_session.scalar(
+                        select(Exam)
+                        .where(Exam.id == exam_id, Exam.workspace_id == workspace_id)
+                        .with_for_update(of=Exam, skip_locked=True)
+                        .execution_options(populate_existing=True)
+                    )
+                    if fallback_exam is not None and fallback_exam.status == Exam.STATUS_ACTIVE:
+                        fallback_exam.status = Exam.STATUS_EXPIRED
+                        await fallback_session.commit()
+                        processed += 1
+    return processed

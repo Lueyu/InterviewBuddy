@@ -54,3 +54,7 @@ async def get_owned_exam(session: Any, ws: Any, exam_id: int, *, lock: bool = Fa
 
 def maybe_expire_exam(exam: Any) -> bool:
     return bool(_get_adapter().maybe_expire_exam(exam))
+
+
+async def expire_or_auto_submit_exam(session: Any, ws: Any, exam: Any) -> Any:
+    return await _get_adapter().expire_or_auto_submit_exam(session, ws, exam)

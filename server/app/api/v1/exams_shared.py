@@ -16,6 +16,11 @@ from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domains.assessment.exams import InterviewExamConfig, localized
+from app.domains.assessment.expiration import (
+    can_auto_submit_expired,
+    exam_deadline,
+    expire_or_auto_submit,
+)
 from app.domains.assessment.report_scores import feedback_failed
 from app.domains.bank.practice import is_bank_practice_snapshot
 from app.models import Exam, ExamQuestion, Workspace
@@ -101,10 +106,8 @@ def _exam_history_query(ws: Workspace):
 
 
 def _exam_deadline(exam: Exam) -> dt.datetime | None:
-    if exam.started_at is None or not exam.duration_minutes:
-        return None
     _dt = _parent_attr("dt", dt)
-    return exam.started_at + _dt.timedelta(minutes=exam.duration_minutes + (0 if exam.interview_config else 2))
+    return exam_deadline(exam, timedelta_cls=_dt.timedelta)
 
 
 def _maybe_expire(exam: Exam) -> bool:
@@ -117,6 +120,26 @@ def _maybe_expire(exam: Exam) -> bool:
     return False
 
 
+async def _expire_or_auto_submit(
+    session: AsyncSession,
+    ws: Workspace,
+    exam: Exam,
+    *,
+    allow_expired_recovery: bool = False,
+):
+    """Auto-submit answered overdue exams for grading, or mark untouched papers EXPIRED."""
+    _dt = _parent_attr("dt", dt)
+    deadline = _parent_attr("_exam_deadline", _exam_deadline)(exam)
+    return await expire_or_auto_submit(
+        session,
+        ws,
+        exam,
+        now=_dt.datetime.now(_dt.timezone.utc),
+        deadline=deadline,
+        allow_expired_recovery=allow_expired_recovery,
+    )
+
+
 def _exam_list_data(history: Sequence[Exam], counts: dict[str, int]) -> dict:
     # Match the locked detail endpoint on read. Loading the list must not change rows.
     _dt = _parent_attr("dt", dt)
@@ -127,12 +150,18 @@ def _exam_list_data(history: Sequence[Exam], counts: dict[str, int]) -> dict:
 
     def summary(e: Exam) -> dict:
         deadline = deadline_fn(e) if e.status == Exam.STATUS_ACTIVE and e.kind != Exam.KIND_VOICE_MOCK else None
+        overdue = bool(deadline and now >= deadline)
+        status = (
+            Exam.STATUS_SCORING
+            if overdue and can_auto_submit_expired(e)
+            else (Exam.STATUS_EXPIRED if overdue else e.status)
+        )
         return {
             "id": e.id,
             "title": e.title,
             "kind": e.kind,
             "experienced_bank_practice": is_exp_fn(e),
-            "status": Exam.STATUS_EXPIRED if deadline and now >= deadline else e.status,
+            "status": status,
             "deadline_at": deadline.isoformat() if deadline else None,
             "question_count": len(e.questions),
             "score": e.score,

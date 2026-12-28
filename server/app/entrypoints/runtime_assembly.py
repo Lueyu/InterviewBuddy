@@ -90,6 +90,9 @@ class _LazyExamLifecycleAdapter:
     def maybe_expire_exam(self, exam: Any) -> bool:
         return bool(self._resolve().maybe_expire_exam(exam))
 
+    async def expire_or_auto_submit_exam(self, session: Any, ws: Any, exam: Any) -> Any:
+        return await self._resolve().expire_or_auto_submit_exam(session, ws, exam)
+
 
 def register_runtime_hooks(*, force: bool = False) -> None:
     """Register all cross-layer DI callbacks idempotently without triggering DB or eager plugin imports."""

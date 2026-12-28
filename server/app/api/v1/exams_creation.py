@@ -20,9 +20,9 @@ from app.api.v1.exams_lifecycle import _exam_detail
 from app.api.v1.exams_shared import (
     EXAM_KINDS,
     CreateExamReq,
+    _expire_or_auto_submit,
     _get_own_exam,
     _is_experienced_practice,
-    _maybe_expire,
     _parent_attr,
 )
 from app.db import get_session
@@ -79,7 +79,7 @@ async def issue_exam(
     exam_kinds = _parent_attr("EXAM_KINDS", EXAM_KINDS)
     exam_detail_fn = _parent_attr("_exam_detail", _exam_detail)
     get_own_exam_fn = _parent_attr("_get_own_exam", _get_own_exam)
-    maybe_expire_fn = _parent_attr("_maybe_expire", _maybe_expire)
+    expire_or_submit_fn = _parent_attr("_expire_or_auto_submit", _expire_or_auto_submit)
     is_exp_fn = _parent_attr("_is_experienced_practice", _is_experienced_practice)
     select_interview_fn = _parent_attr("select_interview_paper", select_interview_paper)
     select_questions_fn = _parent_attr("select_questions_for_exam", select_questions_for_exam)
@@ -228,7 +228,13 @@ async def issue_exam(
         )
         if study_practice.retest_exam_id:
             previous = await get_own_exam_fn(session, ws, study_practice.retest_exam_id, lock=True)
-            maybe_expire_fn(previous)
+            prev_run = await expire_or_submit_fn(session, ws, previous)
+            if prev_run is not None:
+                await session.commit()
+                from app.domains.assessment.local_runner import schedule_ephemeral_local_grading
+
+                schedule_ephemeral_local_grading(prev_run.id, prev_run.meta)
+                return await exam_detail_fn(session, ws, previous.id)
             if previous.status not in ("ABORTED", "EXPIRED"):
                 return await exam_detail_fn(session, ws, previous.id)
             prior = (study_practice.source or {}).get("closed_retests", [])
