@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from types import SimpleNamespace
+from typing import Any
 import pytest
 from fastapi import HTTPException
 
@@ -294,7 +295,7 @@ async def test_build_patch_plan_explicit_unscored_exam_returns_409(monkeypatch) 
 async def test_cloud_concept_create_author_task_ignores_dirty_source_repo(monkeypatch) -> None:
     from app.domains.study.curriculum.author_service import create_author_task
 
-    added: list[object] = []
+    added: list[Any] = []
 
     class _FakeDb:
         def add(self, obj):
@@ -351,7 +352,7 @@ async def test_cloud_concept_create_author_task_ignores_dirty_source_repo(monkey
         auto_dispatch=False,
     )
     assert res["ok"] is True
-    assert added and getattr(added[0], "source_repo") is None
+    assert added and added[0].source_repo is None
 
 
 @pytest.mark.asyncio
