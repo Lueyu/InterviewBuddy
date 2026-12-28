@@ -11,7 +11,7 @@ from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.ai.harness.context.masking import ToolOutputBudget, bound_tool_output, resolve_tool_output_budget
+from app.ai.harness.context import masking as _masking
 from app.ai.harness.context.token_counter import DEFAULT_TOKEN_COUNTER
 from app.ai.harness.context.untrusted_envelope import source_json
 from app.ai.harness.loop.evidence_sync import extract_tool_evidence_sources
@@ -30,7 +30,7 @@ from app.ai.harness.tools.validation import extract_tool_target, extract_validat
 from app.ai.llm.adapter.types import LLMCallResult
 from app.platform.security.chat_secret_guard import redact_telemetry_text, scrub_chat_secrets
 
-PER_TOOL_OUTPUT_BUDGET = ToolOutputBudget(max_chars=8_000, max_lines=220, head_lines=160, tail_lines=45)
+PER_TOOL_OUTPUT_BUDGET = _masking.BASE_REACT_TOOL_BUDGET
 
 
 @dataclass(frozen=True)
@@ -46,6 +46,7 @@ class BoundedReActBudget:
     max_visual_schema_retries: int = 2
     max_visual_blocks_per_turn: int = 3
     max_concurrent_subagents: int = DEFAULT_MAX_CONCURRENT_SUBAGENTS
+    tool_output_budget: _masking.ToolOutputBudget = PER_TOOL_OUTPUT_BUDGET
 
 DEFAULT_REACT_BUDGET = BoundedReActBudget()
 
@@ -291,13 +292,10 @@ async def execute_single_agent_tool(
     )
 
     serialized = source_json(raw_out)
-    bounded = bound_tool_output(
+    bounded = _masking.bound_tool_output(
         serialized,
-        source_id=str(raw_out.get("source_id")) if isinstance(raw_out, dict) and raw_out.get("source_id") else None,
-        path=str(raw_out.get("path")) if isinstance(raw_out, dict) and raw_out.get("path") else None,
-        start_line=raw_out.get("start_line") if isinstance(raw_out, dict) else None,
-        end_line=raw_out.get("end_line") if isinstance(raw_out, dict) else None,
-        budget=resolve_tool_output_budget(tc_name, raw_out, default_budget=PER_TOOL_OUTPUT_BUDGET),
+        **_masking.extract_provenance_from_output(raw_out),
+        budget=_masking.resolve_tool_output_budget(tc_name, raw_out, default_budget=budget.tool_output_budget),
     )
     return (
         {"role": "tool", "tool_call_id": tc_id, "content": bounded.content},

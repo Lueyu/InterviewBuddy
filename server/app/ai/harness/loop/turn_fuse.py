@@ -14,7 +14,10 @@ DEFAULT_STREAM_IDLE_TIMEOUT_SECONDS = 90.0
 # Explicit numeric caps may still be passed by callers/tests/experiments when needed.
 DEFAULT_OUTER_MAX_ROUNDS: int | None = None
 DEFAULT_OUTER_MAX_TOOL_CALLS: int | None = None
-DEFAULT_OUTER_MAX_TOTAL_TOKENS = 256_000
+# Incremental cache-deduplicated outer token ceiling (shared by TurnFuse, TreeBudget, ReAct).
+DEFAULT_OUTER_MAX_TOTAL_TOKENS = 600_000
+DEFAULT_CONTEXT_WINDOW_TOKEN_MULTIPLIER = 4
+DEFAULT_MAX_SCALED_OUTER_TOKENS = 2_000_000
 DEFAULT_SUBAGENT_RESERVE_RATIO = 0.25
 DEFAULT_MAX_CONCURRENT_SUBAGENTS = 3
 
@@ -112,10 +115,25 @@ class TurnFuse:
             return min(usable, max(0, int(cap_tokens)))
         return usable
 
+    def effective_max_total_tokens(self, context_window: int | None = None) -> int:
+        """Scale the outer incremental token fuse with model context window while respecting explicit lower caps."""
+        base = max(1024, int(self.max_total_tokens))
+        if isinstance(context_window, int) and not isinstance(context_window, bool) and context_window > 0:
+            if base >= DEFAULT_OUTER_MAX_TOTAL_TOKENS:
+                scaled = min(
+                    DEFAULT_MAX_SCALED_OUTER_TOKENS,
+                    int(context_window) * DEFAULT_CONTEXT_WINDOW_TOKEN_MULTIPLIER,
+                )
+                return max(base, scaled)
+            return max(base, min(DEFAULT_MAX_SCALED_OUTER_TOKENS, int(context_window)))
+        return base
+
 
 __all__ = [
     "CancelCheck",
+    "DEFAULT_CONTEXT_WINDOW_TOKEN_MULTIPLIER",
     "DEFAULT_MAX_CONCURRENT_SUBAGENTS",
+    "DEFAULT_MAX_SCALED_OUTER_TOKENS",
     "DEFAULT_OUTER_MAX_ROUNDS",
     "DEFAULT_OUTER_MAX_TOOL_CALLS",
     "DEFAULT_OUTER_MAX_TOTAL_TOKENS",

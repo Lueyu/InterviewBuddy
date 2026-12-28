@@ -45,7 +45,9 @@ from app.ai.harness.loop.trajectory import (
     record_study_step0,
 )
 from app.ai.harness.loop.turn_fuse import (
+    DEFAULT_CONTEXT_WINDOW_TOKEN_MULTIPLIER,
     DEFAULT_MAX_CONCURRENT_SUBAGENTS,
+    DEFAULT_MAX_SCALED_OUTER_TOKENS,
     DEFAULT_OUTER_MAX_ROUNDS,
     DEFAULT_OUTER_MAX_TOOL_CALLS,
     DEFAULT_OUTER_MAX_TOTAL_TOKENS,
@@ -59,7 +61,9 @@ __all__ = [
     "BoundedReActBudget",
     "BoundedReActOutcome",
     "CheckpointIntegrityError",
+    "DEFAULT_CONTEXT_WINDOW_TOKEN_MULTIPLIER",
     "DEFAULT_MAX_CONCURRENT_SUBAGENTS",
+    "DEFAULT_MAX_SCALED_OUTER_TOKENS",
     "DEFAULT_OUTER_MAX_ROUNDS",
     "DEFAULT_OUTER_MAX_TOOL_CALLS",
     "DEFAULT_OUTER_MAX_TOTAL_TOKENS",
