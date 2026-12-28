@@ -1,8 +1,8 @@
 """Slice 2C One-Shot Held-Out Evaluation on SHA-256 Locked 240 Items (BLIND 60 + LongMemEval-S 100 + LoCoMo 80).
 
 Strictly evaluates ACTUAL production Slice 2C code:
-- `Arm 4A (slice2c_fast, 0ms / ¥0)`: production `rank_memories_hybrid` (`RRF@32` + clean lexical)
-  + production `select_recalled_memories` (`primary=0.16, secondary=0.10, max_per_session=2`).
+- `Arm 4A (slice2c_fast, 0ms / ¥0)`: production `rank_memories_hybrid` (`RRF@40, k=20` + clean lexical)
+  + production `select_recalled_memories` (`primary=0.16, secondary=0.10, max_per_session=2, diversity_min_ratio=0.35`).
 - `Arm 4B (slice2c_multihop, SCMR)`: production `rank_memories_with_multihop` (`top1 < 0.20`
   zero-regex uncertainty gate -> real `deepseek-v4-flash` decomposer -> parallel sub-query
   `RRF@12 + Qwen3-Reranker` -> `0.92` damped max-score fusion) + production `select_recalled_memories`.
@@ -451,7 +451,7 @@ async def run_slice2c_eval(args: argparse.Namespace) -> None:
             ref_now = datetime.fromisoformat(ref_iso.replace("Z", "+00:00"))
             qv = q_vecs[q_str]
 
-            # Production RRF(dense, clean_lex) @ Top-32 shortlist (matching ranking.py)
+            # Production RRF(dense, clean_lex, k=20) @ Top-40 shortlist (matching ranking.py)
             clean_toks = extract_clean_shortlist_tokens(q_str, q_tokens=q_toks)
             cos_scores = [cosine_sim(qv, m_vecs[str(m["content"])]) for m in mems]
             lex_scores = [clean_lexical_coverage(q_str, str(m["content"]), precomputed=clean_toks) for m in mems]

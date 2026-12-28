@@ -1,23 +1,23 @@
 """Zero-ORM Memory Recall Gate, Clean Lexical Shortlist & Session Diversity (Slice 2C + S3).
 
-Calibrated strictly on isolated 120-query DEV (`DEV_40` + zero-overlap `DEV_MULTIHOP_80`):
-- Replaces unbounded `cos + 0.15 * hits` Stage-1 shortlist (`Top-24`) with bounded word-boundary
-  lexical coverage + `RRF(dense_rank, clean_lex_rank, k=20)` (`Top-40`, aligned with RAG `RRF_K=20`
-  and single-batch Cross-Encoder / pgvector HNSW pool).
-- Decouples Query-Level OOD Gate (`MEMORY_RECALL_MIN_SCORE = 0.16`) from Item-Level Secondary
-  Multi-Hop Support Retention (`MEMORY_RECALL_SECONDARY_MIN_SCORE = 0.10`, strictly above the
-  `0.80 * sqrt(0.01) * 1.12 = 0.0896` orthogonal-distractor noise ceiling), preserving OOD
-  abstention while rescuing secondary multi-session / temporal clues at 0ms latency.
-- Enforces score-aware soft per-session diversity (`MEMORY_MAX_PER_SESSION = 2`,
-  `MEMORY_DIVERSITY_MIN_RATIO = 0.35`) so one verbose session never crowds out genuinely relevant
-  multi-session evidence while low-scoring cross-session noise (`< 0.35x` of deferred same-session
-  evidence) can never evict high-confidence temporal/single-session proof.
+Parameter provenance:
+- Slice 2C (`DEV_40` + zero-overlap `DEV_MULTIHOP_80`, 120 queries): decoupled two-stage gate
+  (`MEMORY_RECALL_MIN_SCORE = 0.16`, `MEMORY_RECALL_SECONDARY_MIN_SCORE = 0.10`, above the
+  `0.80 * sqrt(0.01) * 1.12 = 0.0896` orthogonal-distractor noise ceiling) and base soft session
+  cap (`MEMORY_MAX_PER_SESSION = 2`).
+- S3 Polish (RAG alignment + zero-overlap `DEV_MULTIHOP_80` shortlist & diversity sweep):
+  - Aligns Stage-1 shortlist to `RRF(dense_rank, clean_lex_rank, k=20)` (`Top-40`, matching
+    RAG `RRF_K = 20`, single Cross-Encoder batch, and pgvector HNSW pool limit).
+  - Upgrades session cap to score-aware diversity (`MEMORY_DIVERSITY_MIN_RATIO = 0.35`, zero
+    regression on `DEV_MULTIHOP_80`) so low-scoring cross-session noise (`< 0.35x` of deferred
+    same-session evidence) cannot evict high-confidence temporal/single-session evidence.
 
 Pure Python (zero SQLAlchemy / ORM imports) so both `ai/memory/long_term/*` and Zero-ORM
 `ai/harness/context/auto_recall.py` share a single source of truth.
 """
 from __future__ import annotations
 
+import math
 import re
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any, TypeVar
@@ -213,13 +213,20 @@ def select_recalled_memories(
     kept: list[tuple[T, float]] = []
     overflow: list[tuple[T, float]] = []
     sess_counts: dict[str, int] = {}
-    min_ratio = max(0.0, float(diversity_min_ratio))
+    raw_ratio = float(diversity_min_ratio)
+    min_ratio = max(0.0, min(1.0, raw_ratio)) if math.isfinite(raw_ratio) else 0.0
     for item, score in passing:
         skey = session_key_fn(item)
         if skey and sess_counts.get(skey, 0) >= max_per_session:
             overflow.append((item, score))
             continue
-        while overflow and len(kept) < max_items and min_ratio > 0.0 and score < overflow[0][1] * min_ratio:
+        while (
+            overflow
+            and len(kept) < max_items
+            and min_ratio > 0.0
+            and overflow[0][1] > 0.0
+            and score < overflow[0][1] * min_ratio
+        ):
             ov_item, ov_score = overflow.pop(0)
             kept.append((ov_item, ov_score))
             ov_key = session_key_fn(ov_item)

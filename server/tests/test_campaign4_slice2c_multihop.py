@@ -1,4 +1,4 @@
-"""Campaign 4 (Slice 2C) Tests: Zero-ORM Recall Gate, RRF@32 Shortlist, Session Diversity & Gated Multi-Hop."""
+"""Campaign 4 (Slice 2C + S3) Tests: Zero-ORM Recall Gate, RRF@40/k=20 Shortlist, Score-Aware Diversity & Gated Multi-Hop."""
 from __future__ import annotations
 
 import ast
@@ -191,6 +191,50 @@ def test_select_recalled_memories_score_aware_diversity_blocks_weak_noise_evicti
         diversity_min_ratio=MEMORY_DIVERSITY_MIN_RATIO,
     )
     assert [m["id"] for m, _ in kept] == [1, 2, 4, 3]
+
+    # Exact boundary (`score == deferred * min_ratio`) still grants cross-session diversity priority.
+    kept_eq, _ = select_recalled_memories(
+        [(s1_a, 0.90), (s1_b, 0.85), (s1_c, 0.80), (s2_rel, 0.28)],
+        primary_cutoff=MEMORY_RECALL_MIN_SCORE,
+        secondary_cutoff=MEMORY_RECALL_SECONDARY_MIN_SCORE,
+        max_items=3,
+        max_per_session=MEMORY_MAX_PER_SESSION,
+        diversity_min_ratio=0.35,
+    )
+    assert [m["id"] for m, _ in kept_eq] == [1, 2, 4]
+
+    # diversity_min_ratio=0.0 degrades cleanly to pure soft session cap; NaN/out-of-range ratios clamp safely.
+    kept_zero, _ = select_recalled_memories(
+        [(s1_a, 0.82), (s1_b, 0.75), (s1_c, 0.68), (s3_noise, 0.11)],
+        primary_cutoff=MEMORY_RECALL_MIN_SCORE,
+        secondary_cutoff=MEMORY_RECALL_SECONDARY_MIN_SCORE,
+        max_items=3,
+        max_per_session=MEMORY_MAX_PER_SESSION,
+        diversity_min_ratio=0.0,
+    )
+    assert [m["id"] for m, _ in kept_zero] == [1, 2, 5]
+
+    kept_nan, _ = select_recalled_memories(
+        [(s1_a, 0.82), (s1_b, 0.75), (s1_c, 0.68), (s3_noise, 0.11)],
+        primary_cutoff=MEMORY_RECALL_MIN_SCORE,
+        secondary_cutoff=MEMORY_RECALL_SECONDARY_MIN_SCORE,
+        max_items=3,
+        max_per_session=MEMORY_MAX_PER_SESSION,
+        diversity_min_ratio=float("nan"),
+    )
+    assert [m["id"] for m, _ in kept_nan] == [1, 2, 5]
+
+    # Multiple deferred same-session items draining against weak cross-session noise respect max_items strictly.
+    s1_d = {"id": 6, "session_id": "sess_A"}
+    kept_multi, _ = select_recalled_memories(
+        [(s1_a, 0.90), (s1_b, 0.85), (s1_c, 0.80), (s1_d, 0.75), (s3_noise, 0.11)],
+        primary_cutoff=MEMORY_RECALL_MIN_SCORE,
+        secondary_cutoff=MEMORY_RECALL_SECONDARY_MIN_SCORE,
+        max_items=4,
+        max_per_session=MEMORY_MAX_PER_SESSION,
+        diversity_min_ratio=0.35,
+    )
+    assert [m["id"] for m, _ in kept_multi] == [1, 2, 3, 6]
 
 
 def test_rrf_shortlist_uses_k20_pool40_defaults() -> None:
