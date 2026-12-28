@@ -9,7 +9,7 @@
 """
 from datetime import datetime
 
-from sqlalchemy import DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint, desc, func, text
+from sqlalchemy import CheckConstraint, DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint, desc, func, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -20,6 +20,7 @@ class Exam(Base):
     __tablename__ = "exams"
     __table_args__ = (
         UniqueConstraint("workspace_id", "idempotency_key", name="uq_exams_workspace_request"),
+        CheckConstraint("exam_phase IS NULL OR exam_phase IN ('pre', 'post')", name="ck_exams_exam_phase"),
         Index("ix_exams_ws_status_completed", "workspace_id", "status", desc("completed_at"), desc("id")),
         Index(
             "ix_exams_ws_retest_task",
@@ -27,6 +28,14 @@ class Exam(Base):
             "retest_task_id",
             "id",
             postgresql_where=text("retest_task_id IS NOT NULL"),
+        ),
+        Index(
+            "ix_exams_ws_source_note_phase",
+            "workspace_id",
+            "source_note_id",
+            "exam_phase",
+            "id",
+            postgresql_where=text("source_note_id IS NOT NULL"),
         ),
     )
 
@@ -53,6 +62,8 @@ class Exam(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     workspace_id: Mapped[int] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"))
     retest_task_id: Mapped[int | None] = mapped_column(ForeignKey("learning_tasks.id", ondelete="SET NULL"), nullable=True)
+    source_note_id: Mapped[int | None] = mapped_column(ForeignKey("study_notes.id", ondelete="SET NULL"), nullable=True)
+    exam_phase: Mapped[str | None] = mapped_column(String(16), nullable=True)
     idempotency_key: Mapped[str | None] = mapped_column(String(120), nullable=True)
     interview_config: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     title: Mapped[str] = mapped_column(String(200))

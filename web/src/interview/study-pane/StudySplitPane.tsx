@@ -21,6 +21,7 @@ import { SkeletonArticle } from "../kit/MotionFeedback";
 import { UnifiedProse } from "../kit/UnifiedProse";
 import { CurriculumAuthorModal } from "../library/CurriculumAuthorModal";
 import { MasteryAntiPeekVeil } from "./MasteryAntiPeekVeil";
+import { StudyMasteryLoopBar } from "./StudyMasteryLoopBar";
 import { StudyCurriculumReader, type StudyPaneAskRequest } from "./StudyCurriculumReader";
 import { StudySrsPanel, type SrsFilterScope } from "./StudySrsPanel";
 import "./studyPane.css";
@@ -607,6 +608,36 @@ export function StudySplitPane({
         </div>
       ) : note ? (
         <div className="cp-study-pane-body">
+          {note.kind === "curriculum" && note.mastery_loop ? (
+            <StudyMasteryLoopBar
+              note={note}
+              english={english}
+              locked={isReaderLockedByGate}
+              demoReadonly={demoReadonly}
+              onTutorGaps={() => {
+                const gaps = note.mastery_loop?.latest_gaps ?? [];
+                const topMissing = gaps
+                  .flatMap((g) => [...g.zero_criteria, ...g.missed_points])
+                  .filter(Boolean)
+                  .slice(0, 4);
+                const cleanTitle = cleanCurriculumLessonTitle(note.title) || note.title;
+                const promptText = english
+                  ? `Let's run gap-targeted derivation on "${cleanTitle}" focusing strictly on my latest missed points${topMissing.length ? ` (${topMissing.join("; ")})` : ""}. Start with the biggest gap using one crisp question at a time and drill the 4-block interview skeleton.`
+                  : `请围绕《${cleanTitle}》最近考试暴露的失分点${topMissing.length ? `（${topMissing.join("、")}）` : ""}，按缺口靶向推演带我逐个击穿：跳过已会部分，先用直觉类比再一次抛 1 个关键选型钩子，并帮我练熟 4 块答题骨架。`;
+                onAsk({
+                  noteId: note.id,
+                  noteTitle: cleanTitle,
+                  sectionId: sectionId ?? null,
+                  tocOutline: (note.sections || []).slice(0, 20).map((s) => ({
+                    id: s.section_id,
+                    title: s.title,
+                  })),
+                  quotedText: promptText,
+                  action: "ask_excerpt",
+                });
+              }}
+            />
+          ) : null}
           {tab === "read" ? (
             <div className={`cp-study-reader-guard-wrap${isReaderLockedByGate ? " is-locked" : ""}`}>
               {isGatePeekedHere ? (

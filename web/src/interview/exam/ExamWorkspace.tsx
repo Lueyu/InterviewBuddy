@@ -30,7 +30,19 @@ function paperTitle(attempt: ExamAttemptSummary, english: boolean) {
   return [attempt.title, paperTime(attempt, english)].filter(Boolean).join(" · ");
 }
 
-function ConfigurationPage({ sessionId, topic, skillKey }: { sessionId?: number; topic?: string; skillKey?: string }) {
+function ConfigurationPage({
+  sessionId,
+  topic,
+  skillKey,
+  sourceNoteId,
+  examPhase,
+}: {
+  sessionId?: number;
+  topic?: string;
+  skillKey?: string;
+  sourceNoteId?: number;
+  examPhase?: 'pre' | 'post';
+}) {
   const copy = useCopy();
   const isMobile = useIsMobile();
   const english = useLocale() === 'en';
@@ -220,6 +232,8 @@ function ConfigurationPage({ sessionId, topic, skillKey }: { sessionId?: number;
       sessionId={sessionId}
       topic={topic}
       skillKey={skillKey}
+      sourceNoteId={sourceNoteId}
+      examPhase={examPhase}
       onOpenVoiceMock={(minutes) => { setVoiceMinutes(minutes); setVoicePodOpen(true); }}
     />
     {isMobile ? (
@@ -407,11 +421,15 @@ export default function ExamWorkspace() {
   const sessionId = positiveId(search.get('session'));
   const skillKey = search.get('skill')?.trim() || undefined;
   const topic = search.get('topic')?.trim() || skillKey || undefined;
+  const sourceNoteId = positiveId(search.get('note_id'));
+  const rawPhase = search.get('phase')?.trim().toLowerCase();
+  const examPhase: 'pre' | 'post' | undefined =
+    sourceNoteId && (rawPhase === 'pre' || rawPhase === 'post') ? rawPhase : undefined;
   const id = positiveId(attemptId);
   return <div className="ia-exam ia-exam-workspace">
     {attemptId && !id ? <Navigate replace to={examHref(undefined, false, sessionId)} />
       : id ? <AttemptPage key={`${id}${/\/report\/?$/.test(pathname) ? '/report' : ''}`} id={id}
           reportRoute={/\/report\/?$/.test(pathname)} session={sessionId} />
-        : <ConfigurationPage key={`${sessionId ?? ''}:${skillKey ?? ''}:${topic ?? ''}`} sessionId={sessionId} topic={topic} skillKey={skillKey} />}
+        : <ConfigurationPage key={`${sessionId ?? ''}:${skillKey ?? ''}:${topic ?? ''}:${sourceNoteId ?? ''}:${examPhase ?? ''}`} sessionId={sessionId} topic={topic} skillKey={skillKey} sourceNoteId={sourceNoteId} examPhase={examPhase} />}
   </div>;
 }

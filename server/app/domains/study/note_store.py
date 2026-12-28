@@ -111,6 +111,11 @@ async def get_note(db, workspace_id, note_id: int):
         )
     )).all()
     due_count = sum(1 for c in cards if c.status == "ACTIVE" and c.next_review_at is not None and c.next_review_at <= now)
+    mastery_loop = None
+    if note.kind == "curriculum":
+        from app.domains.assessment.exams.note_mastery import build_note_mastery_loop_summary
+
+        mastery_loop = await build_note_mastery_loop_summary(db, workspace_id, note.id)
     return {
         **version_view(active),
         "body": semantic_body if is_html else active.body,
@@ -134,6 +139,7 @@ async def get_note(db, workspace_id, note_id: int):
         "sections": sections,
         "due_cards_count": due_count,
         "total_cards_count": len(cards),
+        "mastery_loop": mastery_loop,
         "updated_at": note.updated_at,
         "versions": [version_view(v) for v in versions],
     }
