@@ -205,22 +205,34 @@ async def test_cards_use_admitted_language_only_for_composite_action(
     expected = admitted if composite else current
 
     async def config():
-        return {}
+        return {"provider": "fixture", "api_key": "test-key", "model": "controlled-fixture"}
 
-    async def model(prompt, payload, schema, *, config, billing_scope=None):
+    async def note_complete(self, messages, *, cfg, **kwargs):
+        from app.ai.llm.adapter.types import LLMCallResult
+
+        assert cfg["thinking"] == "disabled"
+        note_prompts.append(messages[0]["content"])
+        if admitted == "en":
+            assert "Full-Session Study Note" in messages[0]["content"]
+        else:
+            assert "整场会话学习笔记" in messages[0]["content"]
+        assert question.content in messages[-1]["content"]
+        if len(note_prompts) == 1:
+            return LLMCallResult(ok=False, content="", error={"message": "Synthetic note failure"})
+        md = (
+            f"# Probes\n\n> **TL;DR**: Readiness probes control service traffic.\n\n"
+            f"## Core Concepts\n- Readiness controls traffic without restarting containers. [#{question.id}]"
+        )
+        return LLMCallResult(
+            ok=True,
+            content=md,
+            finish_reason="stop",
+            usage={"total_tokens": 90},
+            meta={"reported_model": "controlled-fixture"},
+        )
+
+    async def card_model(prompt, payload, schema, *, config, billing_scope=None):
         assert config["thinking"] == "disabled"
-        if schema is service.NoteOutput:
-            note_prompts.append(prompt)
-            assert localized_message("language", admitted) in prompt
-            original = payload[0]
-            assert original["text"] == question.content
-            if len(note_prompts) == 1:
-                raise service.GenerationError("Synthetic note failure")
-            return schema(title="Probes", points=[service.NotePoint(
-                kind="question", text="Readiness", citations=[
-                    service.Citation(message_id=original["id"], quote=original["text"]),
-                ],
-            )]), "controlled-fixture"
         card_prompts.append(prompt)
         assert localized_message("language", expected) in prompt
         if len(card_prompts) == 1:
@@ -230,7 +242,8 @@ async def test_cards_use_admitted_language_only_for_composite_action(
         )]), "controlled-fixture"
 
     monkeypatch.setattr(service, "get_llm_config", config)
-    monkeypatch.setattr(service, "read_json", model)
+    monkeypatch.setattr(service.AgentAdapter, "complete", note_complete)
+    monkeypatch.setattr(service, "read_json", card_model)
     admission = api.JobIn(request_id="organize")
     with using_language(admitted):
         queued = await api.enqueue_note(chat.id, admission, ws, db)
@@ -317,59 +330,48 @@ async def test_card_answer_is_recorded_separately_from_self_rating_and_evidence(
     assert not (await api.create_cards(job.note_id, request, ws, db))["items"]
 
 
-def test_hallucinated_quotes_and_message_ids_are_dropped_without_crashing():
-    snapshot = [{"id": 7, "session_id": 8, "role": "assistant", "text": "需要核实", "materials": []}]
-    # Mixed note: valid grounded citation survives while unknown message_id / mismatched quote are dropped cleanly.
-    mixed = service.NoteOutput(title="笔记", points=[
-        service.NotePoint(kind="explanation", text="已证实结论",
-                          citations=[service.Citation(message_id=7, quote="需要核实")]),
-        service.NotePoint(kind="unresolved", text="待核实",
-                          citations=[
-                              service.Citation(message_id=99, quote="需要核实"),
-                              service.Citation(message_id=7, quote="已核实"),
-                          ]),
-    ])
-    body, sources = service.render_note(mixed, snapshot)
-    assert "## 核心解释" in body and "## 待核实" in body and "[消息 99]" not in body
-    assert len(sources) == 1 and sources[0]["quote"] == "需要核实"
+def test_hallucinated_citations_are_stripped_and_pure_fabrication_fails_closed():
+    from app.domains.study.note_compiler import finalize_compiled_markdown
 
-    # Purely fabricated notes (0 verified citations anywhere) still fail closed for D9 anti-hallucination gate.
-    for fake in (
-        service.Citation(message_id=99, quote="需要核实"),
-        service.Citation(message_id=7, quote="已核实"),
-    ):
-        fabricated = service.NoteOutput(title="笔记", points=[
-            service.NotePoint(kind="unresolved", text="待核实", citations=[fake]),
-        ])
-        with pytest.raises(service.GenerationError):
-            service.render_note(fabricated, snapshot)
+    snapshot = [{"id": 7, "session_id": 8, "role": "assistant", "text": "需要核实具体延迟指标。", "materials": []}]
+    # Mixed note: valid grounded anchor survives while unknown message_id is stripped cleanly.
+    mixed = finalize_compiled_markdown(
+        "# 笔记\n\n## 核心解释\n- 已证实结论 [#7]\n\n## 待核实\n- 幻觉来源 [#99]",
+        snapshot,
+        language="zh-CN",
+    )
+    assert "## 核心解释" in mixed.body and "[消息 7]" in mixed.body and "[消息 99]" not in mixed.body and "[#99]" not in mixed.body
+    assert mixed.stripped_hallucinated_ids == [99]
+    assert len(mixed.sources) == 1 and mixed.sources[0]["message_id"] == 7
+
+    # Purely fabricated citations (all emitted tags invalid) still fail closed.
+    with pytest.raises(ValueError, match="UNGROUNDED_CITATIONS"):
+        finalize_compiled_markdown(
+            "# 笔记\n\n## 待核实\n- 编造结论 [#99]",
+            snapshot,
+            language="zh-CN",
+        )
 
 
-def test_quote_matching_tolerates_markdown_punctuation_and_blocks():
-    # 容忍空白、Markdown 修饰符、全半角标点差异，并覆盖结构化教学卡片 blocks 里的内容。
+def test_grounding_covers_structured_blocks_and_preserves_code_fences():
+    from app.domains.study.note_compiler import finalize_compiled_markdown
+
     snapshot = [{
         "id": 7,
         "session_id": 8,
         "role": "assistant",
-        "text": "**第一行结论**：`RRF` 融合。\n\n第二行\n细节与结尾。",
+        "text": "**第一行结论**：`RRF` 融合。",
         "blocks": [{"type": "takeaway_card", "title": "卡片要点", "points": ["Cross-Encoder 需在线拼接计算"]}],
         "materials": [],
     }]
-    for quote in [
-        "第一行结论: RRF 融合",
-        "第二行\n\n细节",
-        "Cross-Encoder 需在线拼接计算",
-    ]:
-        output = service.NoteOutput(title="笔记", points=[service.NotePoint(kind="explanation", text="结论",
-                                     citations=[service.Citation(message_id=7, quote=quote)])])
-        body, sources = service.render_note(output, snapshot)
-        assert sources and sources[0]["quote"] == quote
-        assert "## 核心解释" in body
-    # 整份笔记无任何合法引文且顺序/内容不存在于原文时，仍按 D9 防幻觉契约 fail-closed。
-    output = service.NoteOutput(title="笔记", points=[service.NotePoint(kind="explanation", text="结论",
-                                 citations=[service.Citation(message_id=7, quote="结尾。第一行")])])
-    with pytest.raises(service.GenerationError):
-        service.render_note(output, snapshot)
+    compiled = finalize_compiled_markdown(
+        "# RAG 重排\n\n## 延迟分析\n- Cross-Encoder 需在线拼接计算 [#7]\n\n```python\n# [#999] inside code fence stays untouched\nx = 1\n```",
+        snapshot,
+        language="zh-CN",
+    )
+    assert compiled.sources and compiled.sources[0]["message_id"] == 7
+    assert "[消息 7]" in compiled.body
+    assert "[#999] inside code fence stays untouched" in compiled.body
 
 @pytest.mark.asyncio
 async def test_overlapping_card_requests_generate_once(db_session, test_workspace, monkeypatch):
@@ -458,7 +460,7 @@ async def test_request_local_note_excludes_worker_and_rebinds_retry(db_session, 
 @pytest.mark.asyncio
 async def test_note_missing_configuration_is_not_a_malformed_model_reply():
     with pytest.raises(service.GenerationError, match=localized_message("errors.no_model_is_configured_for_this_study_tier_check")):
-        await service.read_json("note", [], service.NoteOutput, config={})
+        await service.read_json("note", [], service.CardBatch, config={})
 
 
 @pytest.mark.asyncio
@@ -470,4 +472,100 @@ async def test_note_length_error_is_distinct_from_invalid_json(monkeypatch):
 
     monkeypatch.setattr(service.AgentAdapter, "complete_structured", exhausted)
     with pytest.raises(service.GenerationError, match=localized_message("note.limit")):
-        await service.read_json("note", [], service.NoteOutput, config={"provider": "fixture", "api_key": "test"})
+        await service.read_json("note", [], service.CardBatch, config={"provider": "fixture", "api_key": "test"})
+
+
+@pytest.mark.asyncio
+async def test_session_note_watermark_incremental_merge_preserves_user_edits_and_summary(
+    db_session, test_workspace, monkeypatch
+):
+    from app.ai.llm.adapter.types import LLMCallResult
+
+    db, ws = db_session, test_workspace
+    chat, q1, a1 = await conversation(db, ws)
+    factory = async_sessionmaker(db.bind, expire_on_commit=False)
+
+    # Initially no note yet, 1 completed assistant turn available
+    initial_jobs = await api.session_jobs(chat.id, ws, db)
+    assert initial_jobs["session_summary"]["has_note"] is False
+    assert initial_jobs["session_summary"]["can_organize"] is True
+    assert initial_jobs["session_summary"]["new_turn_count"] == 1
+
+    calls: list[dict] = []
+
+    async def fake_cfg(_billing_scope=None, *, session=None):
+        return {"provider": "fixture", "api_key": "test-key", "model": "deepseek-chat"}
+
+    async def fake_complete(self, messages, *, cfg, **kwargs):
+        calls.append({"system": messages[0]["content"], "user": messages[-1]["content"], "span": kwargs.get("span_name")})
+        if len(calls) == 1:
+            return LLMCallResult(
+                ok=True,
+                content=f"# Pod 探针机制\n\n> **核心结论**：就绪探针失败只摘流量不重启。\n\n## 核心原理\n- 就绪失败会摘除服务流量。 [#{a1.id}]",
+                finish_reason="stop",
+                usage={"total_tokens": 110},
+                meta={"reported_model": "deepseek-chat"},
+            )
+        return LLMCallResult(
+            ok=True,
+            content=(
+                "# Pod 探针机制（含手写与新增）\n\n> **核心结论**：就绪探针摘流量，存活探针重启容器。\n\n"
+                "## 核心原理\n- 就绪失败会摘除服务流量。 "
+                f"[#{a1.id}]\n- 我的手写批注：线上超时建议 3s。\n- 存活探针失败才会触发容器重启。 [#{a2.id}]"
+            ),
+            finish_reason="stop",
+            usage={"total_tokens": 140},
+            meta={"reported_model": "deepseek-chat"},
+        )
+
+    monkeypatch.setattr(service, "_resolve_note_llm_config", fake_cfg)
+    monkeypatch.setattr(service.AgentAdapter, "complete", fake_complete)
+
+    # 1. First full-session compile
+    j1 = await service.enqueue(db, ws.id, chat.id, "full-1", None)
+    assert await service.process_next_note_job(factory)
+    await db.refresh(j1)
+    assert j1.status == "SUCCEEDED" and not j1.conflict
+    assert calls[0]["span"] == "note_compile_single_pass"
+
+    # 2. User manually edits the note
+    v1 = await api.get_note(j1.note_id, ws, db)
+    await api.edit_note(
+        j1.note_id,
+        api.EditIn(
+            expected_version_id=v1["version_id"],
+            title=v1["title"],
+            body=v1["body"] + "\n- 我的手写批注：线上超时建议 3s。",
+        ),
+        ws,
+        db,
+    )
+
+    # 3. Conversation continues with a new turn -> summary reports +1 new turn
+    q2 = message(chat.id, "user", "那存活探针失败呢？")
+    a2 = message(chat.id, "assistant", "存活探针失败会重启容器。")
+    db.add_all([q2, a2])
+    await db.commit()
+
+    mid_jobs = await api.session_jobs(chat.id, ws, db)
+    assert mid_jobs["session_summary"]["has_note"] is True
+    assert mid_jobs["session_summary"]["new_turn_count"] == 1
+    assert mid_jobs["session_summary"]["new_message_count"] == 2
+
+    # 4. Trigger incremental update -> merges cleanly without USER conflict block and preserves user version in history
+    j2 = await service.enqueue(db, ws.id, chat.id, "inc-2", None)
+    assert await service.process_next_note_job(factory)
+    await db.refresh(j2)
+    assert j2.status == "SUCCEEDED" and not j2.conflict
+    assert calls[1]["span"] == "note_compile_incremental"
+    assert "我的手写批注：线上超时建议 3s" in calls[1]["user"]
+    assert "存活探针失败会重启容器" in calls[1]["user"]
+
+    latest = await api.get_note(j1.note_id, ws, db)
+    assert "我的手写批注" in latest["body"]
+    assert "存活探针失败才会触发容器重启" in latest["body"]
+    assert len(latest["versions"]) == 3  # v1 MODEL -> v2 USER -> v3 MODEL merged
+
+    after_jobs = await api.session_jobs(chat.id, ws, db)
+    assert after_jobs["session_summary"]["new_turn_count"] == 0
+    assert after_jobs["session_summary"]["new_message_count"] == 0

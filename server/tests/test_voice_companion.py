@@ -2,20 +2,15 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
-from types import SimpleNamespace
 
 import pytest
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import func, select
 
+from app.ai.llm.adapter.types import LLMCallResult
 from app.domains.study.chat import _compose_request, _gather_sources, _load_turn
 from app.domains.study.voice_companion import VOICE_COMPANION_CHANNEL
-from app.domains.study.voice_companion_notes import (
-    VoiceCompanionNoteOutput,
-    VoiceCompanionNotePoint,
-    VoiceNoteCitation,
-    build_voice_transcript_snapshot,
-)
+from app.domains.study.voice_companion_notes import build_voice_transcript_snapshot
 from app.main import app
 from app.models import (
     JdSource,
@@ -384,39 +379,35 @@ async def test_voice_companion_finish_note_strict_llm_idempotency_and_zero_srs_m
         assert r_no_llm.status_code == 503
         assert r_no_llm.json()["detail"]["code"] == "LLM_UNCONFIGURED"
 
-    # 2. Real structured LLM path
+    # 2. Real unified compiler LLM path
     llm_calls = 0
 
     async def _ok_llm(*_args, **_kwargs):
         return {"provider": "volcengine", "model": "doubao-seed-1-6", "api_key": "test-key", "base_url": "https://ark.cn-beijing.volces.com/api/v3"}
 
-    async def _fake_complete_structured(self, messages, schema, **_kwargs):
+    async def _fake_complete(self, messages, **_kwargs):
         nonlocal llm_calls
         llm_calls += 1
-        parsed = VoiceCompanionNoteOutput(
-            title="三阶段短事务与写回围栏复盘",
-            points=[
-                VoiceCompanionNotePoint(
-                    kind="concept",
-                    text="将耗时外部调用移出数据库短事务，避免长耗时锁竞争。",
-                    citations=[VoiceNoteCitation(message_id=m2_id, quote="核心思路是把慢速外部模型调用和材料拉取移出数据库行锁事务")],
-                ),
-                VoiceCompanionNotePoint(
-                    kind="project_interview",
-                    text="面试讲 InterviewBuddy 时可围绕 accept_turn_short_tx 先落票放锁 + attempt/accept_version 写回围栏展开。",
-                    citations=[VoiceNoteCitation(message_id=m4_id, quote="通过比较 attempt 和 accept_version 做写回围栏")],
-                ),
-                VoiceCompanionNotePoint(
-                    kind="blindspot",
-                    text="需补强租约过期后迟到写入的边界条件表达。",
-                    citations=[VoiceNoteCitation(message_id=m3_id, quote="租约写回如果晚到覆盖怎么办")],
-                ),
-            ],
+        md = (
+            "# 三阶段短事务与写回围栏复盘\n\n"
+            "> **核心结论**：将耗时外部模型调用移出数据库短事务，并用写回围栏防止晚到写入覆盖。\n\n"
+            "## 核心概念精炼\n"
+            f"- 将耗时外部调用移出数据库短事务，避免长耗时锁竞争。 [#{m2_id}]\n\n"
+            "## 结合我的项目 · 面试表达要点\n"
+            f"- 面试讲 InterviewBuddy 时可围绕 accept_turn_short_tx 先落票放锁 + attempt/accept_version 写回围栏展开。 [#{m4_id}]\n\n"
+            "## 本次暴露的盲区与追问风险\n"
+            f"- 需补强租约过期后迟到写入的边界条件表达。 [#{m3_id}]"
         )
-        return SimpleNamespace(ok=True, parsed=parsed, usage={"total_tokens": 320})
+        return LLMCallResult(
+            ok=True,
+            content=md,
+            finish_reason="stop",
+            usage={"prompt_tokens": 200, "completion_tokens": 120, "total_tokens": 320},
+            meta={"reported_model": "doubao-seed-1-6"},
+        )
 
     monkeypatch.setattr("app.domains.study.voice_companion_notes.resolve_effective_llm_config", _ok_llm)
-    monkeypatch.setattr("app.domains.study.voice_companion_notes.AgentAdapter.complete_structured", _fake_complete_structured)
+    monkeypatch.setattr("app.domains.study.voice_companion_notes.AgentAdapter.complete", _fake_complete)
 
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         r_ok = await client.post(
@@ -469,7 +460,8 @@ async def test_voice_companion_finish_note_strict_llm_idempotency_and_zero_srs_m
     assert stored_receipt["version_id"] == data["version_id"]
     assert "body" not in stored_receipt and "payload" not in stored_receipt
 
-    # Verify Phase 3 conflict protection when user manually edits the note between requests
+    # Verify sequential manual edit + re-organize preserves user version in history and advances cleanly,
+    # while a true concurrent edit during Phase 2 LLM execution still triggers conflict=True protection.
     saved_note = await db_session.get(StudyNote, note_id)
     assert saved_note is not None
     user_ver = StudyNoteVersion(
@@ -480,7 +472,7 @@ async def test_voice_companion_finish_note_strict_llm_idempotency_and_zero_srs_m
         body="用户手工批注内容",
         sources=[],
         session_ids=[sess_id],
-        coverage=[],
+        coverage=[m2_id],
         conflict=False,
     )
     db_session.add(user_ver)
@@ -489,6 +481,38 @@ async def test_voice_companion_finish_note_strict_llm_idempotency_and_zero_srs_m
     saved_note.current_version_id = user_ver_id
     saved_note.title = user_ver.title
     await db_session.commit()
+
+    # Simulate a true concurrent manual edit racing Phase 2 LLM call
+    concurrent_injected = False
+    orig_fake_complete = _fake_complete
+
+    async def _racing_complete(self, messages, **kwargs):
+        nonlocal concurrent_injected
+        if not concurrent_injected:
+            concurrent_injected = True
+            from app.db import SessionLocal
+
+            async with SessionLocal() as racer_db:
+                racer_note = await racer_db.get(StudyNote, note_id)
+                racer_ver = StudyNoteVersion(
+                    note_id=note_id,
+                    base_version_id=racer_note.current_version_id,
+                    author="USER",
+                    title="并发手改标题",
+                    body="并发手改正文",
+                    sources=[],
+                    session_ids=[sess_id],
+                    coverage=[m2_id],
+                    conflict=False,
+                )
+                racer_db.add(racer_ver)
+                await racer_db.flush()
+                racer_note.current_version_id = racer_ver.id
+                racer_note.title = racer_ver.title
+                await racer_db.commit()
+        return await orig_fake_complete(self, messages, **kwargs)
+
+    monkeypatch.setattr("app.domains.study.voice_companion_notes.AgentAdapter.complete", _racing_complete)
 
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         r_second = await client.post(
@@ -500,11 +524,11 @@ async def test_voice_companion_finish_note_strict_llm_idempotency_and_zero_srs_m
         d2 = r_second.json()
         assert d2["conflict"] is True
 
-    # Manual USER version must remain the note's current_version_id (not overwritten)
+    # In-flight concurrent USER edit must remain current_version_id (never clobbered)
     db_session.expire_all()
     refreshed_note = await db_session.get(StudyNote, note_id)
     assert refreshed_note is not None
-    assert refreshed_note.current_version_id == user_ver_id
+    assert refreshed_note.title == "并发手改标题"
 
     # Verify DB state: StudyNote & StudyNoteVersion created; ZERO StudyCard and ZERO MemoryItem created
     note_count = await db_session.scalar(select(func.count(StudyNote.id)).where(StudyNote.workspace_id == ws_id))
@@ -514,7 +538,7 @@ async def test_voice_companion_finish_note_strict_llm_idempotency_and_zero_srs_m
     card_count = await db_session.scalar(select(func.count(StudyCard.id)).where(StudyCard.workspace_id == ws_id))
     mem_count = await db_session.scalar(select(func.count(MemoryItem.id)).where(MemoryItem.workspace_id == ws_id))
     assert note_count == 1
-    assert ver_count == 3
+    assert ver_count == 4
     assert card_count == 0
     assert mem_count == 0
 

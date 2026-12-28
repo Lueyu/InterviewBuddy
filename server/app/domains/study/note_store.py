@@ -9,8 +9,10 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import or_, select
 
 from app.domains.study.curriculum.sections import extract_sections
-from app.platform.i18n.core import message as localized_message
+from app.domains.study.note_compiler import select_active_branch_messages, slice_incremental_entries
+from app.models.study_chat import StudyMessage
 from app.models.study_notes import StudyCard, StudyNote, StudyNoteVersion
+from app.platform.i18n.core import message as localized_message
 
 
 class EditIn(BaseModel):
@@ -150,3 +152,56 @@ async def edit_note(db, workspace_id, note_id: int, body: EditIn):
     except ModuleNotFoundError:
         pass
     return await get_note(db, workspace_id, note.id)
+
+
+async def get_session_note_summary(db, workspace_id: int, session_id: int) -> dict:
+    """Compute live session-level note sync status (watermark coverage & pending new turns)."""
+    messages = (
+        await db.scalars(
+            select(StudyMessage)
+            .where(StudyMessage.session_id == session_id, StudyMessage.status == "completed")
+            .order_by(StudyMessage.id.asc())
+        )
+    ).all()
+    active_msgs = select_active_branch_messages(messages, include_interrupted=False)
+    active_ids = [int(m.id) for m in active_msgs]
+    assistant_count = sum(1 for m in active_msgs if m.role == "assistant")
+
+    note = await db.scalar(
+        select(StudyNote).where(
+            StudyNote.origin_session_id == session_id,
+            StudyNote.workspace_id == workspace_id,
+        )
+    )
+    active_version: StudyNoteVersion | None = None
+    if note and note.current_version_id:
+        active_version = await db.get(StudyNoteVersion, note.current_version_id)
+
+    covered_ids: list[int] = []
+    if active_version and isinstance(active_version.coverage, list):
+        covered_ids = [int(x) for x in active_version.coverage if isinstance(x, int)]
+
+    if active_version is not None:
+        _cov, new_entries, _anchor = slice_incremental_entries(
+            [{"id": mid} for mid in active_ids],
+            covered_ids,
+        )
+        new_id_set = {int(e["id"]) for e in new_entries}
+        new_message_count = len(new_entries)
+        new_turn_count = sum(1 for m in active_msgs if int(m.id) in new_id_set and m.role == "assistant")
+    else:
+        new_message_count = len(active_ids)
+        new_turn_count = assistant_count
+
+    return {
+        "has_note": active_version is not None,
+        "note_id": note.id if active_version is not None and note is not None else None,
+        "note_title": active_version.title if active_version is not None else None,
+        "version_id": active_version.id if active_version is not None else None,
+        "updated_at": note.updated_at if active_version is not None and note is not None else None,
+        "active_message_count": len(active_ids),
+        "covered_message_count": len([mid for mid in active_ids if mid in set(covered_ids)]),
+        "new_message_count": new_message_count,
+        "new_turn_count": new_turn_count,
+        "can_organize": assistant_count > 0,
+    }

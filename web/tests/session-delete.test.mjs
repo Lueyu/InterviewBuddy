@@ -99,7 +99,7 @@ test("Session Delete CSS enforces hover reveal on desktop, 44px visible mobile d
   assert.match(kitCss, /\.cp-dialog-error\s*\{/);
 });
 
-test("ChatSessionHeader renders 5th icon-only trash button only when onDeleteSession is provided", async () => {
+test("ChatSessionHeader renders delete action inside the overflow menu only when onDeleteSession is provided", async () => {
   const noop = () => {};
   let clicked = 0;
 
@@ -114,6 +114,8 @@ test("ChatSessionHeader renders 5th icon-only trash button only when onDeleteSes
       onStudy: noop,
     }),
   );
+  const moreWithout = withoutDel.root.find((n) => n.props?.["data-testid"] === "session-header-more-btn");
+  await act(async () => moreWithout.props.onClick());
   assert.equal(
     withoutDel.root.findAll((n) => n.props?.["data-testid"] === "header-delete-session-btn").length,
     0,
@@ -134,6 +136,8 @@ test("ChatSessionHeader renders 5th icon-only trash button only when onDeleteSes
       },
     }),
   );
+  const moreWith = withDel.root.find((n) => n.props?.["data-testid"] === "session-header-more-btn");
+  await act(async () => moreWith.props.onClick());
   const delBtn = withDel.root.find((n) => n.props?.["data-testid"] === "header-delete-session-btn");
   assert.equal(delBtn.props["aria-label"], "删除当前对话");
   await act(async () => delBtn.props.onClick());

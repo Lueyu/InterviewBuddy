@@ -642,7 +642,77 @@
     font-size: .9375rem;
     font-weight: 500;
     letter-spacing: 0;
-    max-width: 132px;
+    max-width: clamp(88px, 32vw, 152px);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* Compact session note pill merged into mobile topbar (zero double-header height) */
+  .interview-app .ia-topbar .cp-m-topbar-note-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 44px;
+    padding: 0;
+    border: 0 solid transparent;
+    border-block-width: 6px;
+    background: transparent;
+    background-clip: padding-box;
+    box-shadow: none;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+
+  .interview-app .ia-topbar .cp-m-topbar-note-btn > span {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 32px;
+    padding: 0 9px;
+    border-radius: 999px;
+    border: 1px solid var(--cp-border-default);
+    background: var(--cp-bg-surface);
+    color: var(--cp-text-primary);
+    font-size: 12px;
+    font-weight: 500;
+    white-space: nowrap;
+    line-height: 1;
+  }
+
+  .interview-app .ia-topbar .cp-m-topbar-note-btn.is-accent > span {
+    border-color: var(--cp-accent-border);
+    background: var(--cp-accent-tint);
+    color: var(--cp-accent-text);
+    font-weight: 600;
+  }
+
+  .interview-app .ia-topbar .cp-m-topbar-note-btn.is-danger > span {
+    border-color: var(--cp-status-gap-border, rgba(168, 56, 43, 0.32));
+    background: var(--cp-status-gap-bg, #f7eae7);
+    color: var(--cp-status-gap-fg, #a8382b);
+  }
+
+  .interview-app .ia-topbar .cp-m-topbar-note-btn:disabled {
+    opacity: 0.52;
+  }
+
+  .cp-m-more-session-group {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-bottom: 10px;
+  }
+
+  .cp-m-more-section-label {
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--cp-text-muted);
+    padding: 0 4px;
+  }
+
+  .cp-m-more-row.is-danger {
+    color: var(--cp-status-gap-fg, #a8382b);
   }
 
   .interview-app .ia-topbar .ib-v5-edge-capsule {
@@ -1527,6 +1597,10 @@
   /* Confine the controls to the space left by both navigation bars, even after rotation. */
   .interview-app .ia-chat-workspace:not([data-split-exam="true"]) .ia-chat-main {
     grid-template-rows: minmax(0, 1fr) fit-content(calc(100% - min(40px, 14%)));
+  }
+
+  .interview-app .ia-chat-workspace .ia-chat-main[data-has-top-bar="true"] {
+    grid-template-rows: auto minmax(0, 1fr) fit-content(calc(100% - min(40px, 14%)));
   }
 
   .interview-app .ia-chat-composer--minimal {

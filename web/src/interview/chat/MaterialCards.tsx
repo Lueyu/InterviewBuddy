@@ -1,12 +1,12 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, workspaceStorageKey } from "../../api/client";
-import { useAppQuery } from "../../query/client";
+import { useAppQuery, useOptionalQueryClient } from "../../query/client";
 import { queryKeys } from "../../query/keys";
-import { useLocale, useT } from "../../i18n";
 import { errorText, positiveId } from "./model";
 import { sessionPath } from "./useConversation";
 import { Card } from "./ui";
+import type { ActiveSessionNoteState, SessionNoteUiStatus } from "../layout/ActiveSessionBarContext";
 
 interface JdResult {
   id: number;
@@ -263,115 +263,284 @@ export function MaterialCard({ initial, sessionId }: { initial?: string; session
   );
 }
 
-interface NoteJob {
+export interface NoteJob {
   id: number;
   request_id: string;
   status: string;
+  stage?: string | null;
   note_id?: number;
+  version_id?: number | null;
   conflict?: boolean;
   error?: string;
 }
-export function useSessionNoteJobs(sessionId?: number) {
-  const { data } = useAppQuery({
-    queryKey: [...queryKeys.chatSession(sessionId ?? 0), "note-jobs"],
-    enabled: !!sessionId,
-    queryFn: ({ signal }) =>
-      api.get<{ items: NoteJob[] }>(sessionPath(sessionId!) + "/note-jobs", signal),
-    staleTime: 0,
-  });
-  return useMemo(() => new Map((data?.items ?? []).map((job) => [job.request_id, job])), [data]);
+
+export interface SessionNoteSummary {
+  has_note: boolean;
+  note_id?: number | null;
+  note_title?: string | null;
+  version_id?: number | null;
+  updated_at?: string | null;
+  active_message_count: number;
+  covered_message_count: number;
+  new_message_count: number;
+  new_turn_count: number;
+  can_organize: boolean;
 }
 
-export function SaveNote({
+interface SessionNoteJobsResponse {
+  items: NoteJob[];
+  session_summary?: SessionNoteSummary;
+}
+
+function stageDisplayLabel(stage: string | null | undefined, english: boolean): string {
+  switch (stage) {
+    case "preparing":
+      return english ? "Preparing…" : "整理分支…";
+    case "synthesizing":
+      return english ? "Synthesizing…" : "提炼结构…";
+    case "mapping":
+      return english ? "Mapping segments…" : "分段提炼…";
+    case "reducing":
+      return english ? "Synthesizing…" : "全局融合…";
+    case "merging":
+      return english ? "Merging updates…" : "增量合并…";
+    case "verifying":
+      return english ? "Verifying…" : "核验溯源…";
+    default:
+      return english ? "Organizing…" : "整理中…";
+  }
+}
+
+export function useSessionNoteController({
   sessionId,
-  messageId,
-  history,
+  completedAssistantCount,
+  generating,
+  disabled,
+  english,
+  onNavigate,
 }: {
-  sessionId: number;
-  messageId: number;
-  history: Map<string, NoteJob>;
-}) {
-  const t = useT();
-  const shortLabel = useLocale() === "en" ? "Save" : "记笔记";
-  const requestId = "interview-message-" + messageId;
-  const [latest, setJob] = useState<NoteJob>();
-  const job = latest ?? history.get(requestId);
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  const pending = job && ["RUNNING", "QUEUED", "PENDING"].includes(job.status);
-  const jobId = job?.id;
+  sessionId?: number;
+  completedAssistantCount: number;
+  generating: boolean;
+  disabled: boolean;
+  english: boolean;
+  onNavigate: (to: string) => void;
+}): ActiveSessionNoteState | null {
+  const queryClient = useOptionalQueryClient();
+  const queryKey = useMemo(
+    () => [...queryKeys.chatSession(sessionId ?? 0), "note-jobs"],
+    [sessionId],
+  );
+  const { data, refetch } = useAppQuery<SessionNoteJobsResponse>({
+    queryKey,
+    enabled: !!sessionId,
+    queryFn: ({ signal }) =>
+      api.get<SessionNoteJobsResponse>(sessionPath(sessionId!) + "/note-jobs", signal),
+    staleTime: 0,
+  });
+
+  const [liveJob, setLiveJob] = useState<NoteJob | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [localError, setLocalError] = useState("");
+  const onNavigateRef = useRef(onNavigate);
+  onNavigateRef.current = onNavigate;
+  const prevSessionIdRef = useRef(sessionId);
+  const prevTurnCountRef = useRef(completedAssistantCount);
+  const prevGeneratingRef = useRef(generating);
+
+  // Reset per-session ephemeral state on session switch; refresh watermark summary when a reply finishes
   useEffect(() => {
-    if (!jobId || !pending) return;
+    if (prevSessionIdRef.current !== sessionId) {
+      prevSessionIdRef.current = sessionId;
+      setLiveJob(null);
+      setSubmitting(false);
+      setLocalError("");
+      prevTurnCountRef.current = completedAssistantCount;
+      prevGeneratingRef.current = generating;
+      return;
+    }
+    if (!sessionId) return;
+    const turnedComplete =
+      completedAssistantCount !== prevTurnCountRef.current ||
+      (prevGeneratingRef.current && !generating);
+    prevTurnCountRef.current = completedAssistantCount;
+    prevGeneratingRef.current = generating;
+    if (turnedComplete) {
+      void refetch();
+    }
+  }, [completedAssistantCount, generating, refetch, sessionId]);
+
+  const latestFromServer = data?.items?.[0] ?? null;
+  const activeJob = useMemo(() => {
+    if (liveJob && (!latestFromServer || liveJob.id >= latestFromServer.id)) {
+      return liveJob;
+    }
+    return latestFromServer;
+  }, [latestFromServer, liveJob]);
+
+  const isPending = Boolean(
+    activeJob && ["RUNNING", "QUEUED", "PENDING"].includes(activeJob.status),
+  );
+  const pendingJobId = isPending ? activeJob?.id : undefined;
+
+  useEffect(() => {
+    if (!pendingJobId) return;
     let active = true;
-    const timer = setInterval(
-      () =>
-        void api
-          .get<NoteJob>("/study/note-jobs/" + jobId)
-          .then((value) => {
-            if (active) {
-              setJob(value);
-              setError("");
+    const timer = setInterval(() => {
+      void api
+        .get<NoteJob>("/study/note-jobs/" + pendingJobId)
+        .then((next) => {
+          if (!active) return;
+          setLiveJob(next);
+          setLocalError("");
+          if (!["RUNNING", "QUEUED", "PENDING"].includes(next.status)) {
+            void refetch();
+            if (next.status === "SUCCEEDED" && queryClient) {
+              void queryClient.invalidateQueries({ queryKey: ["resource", "/study/notes"] });
             }
-          })
-          .catch((err) => {
-            if (active) setError(errorText(err));
-          }),
-      1800,
-    );
+          }
+        })
+        .catch((err) => {
+          if (active) setLocalError(errorText(err));
+        });
+    }, 1500);
     return () => {
       active = false;
       clearInterval(timer);
     };
-  }, [jobId, pending]);
+  }, [pendingJobId, queryClient, refetch]);
 
-  async function save() {
-    if (busy || pending) return;
-    setBusy(true);
-    setError("");
-    try {
-      const value =
-        job?.status === "FAILED"
-          ? await api.post<NoteJob>("/study/note-jobs/" + job.id + "/retry")
-          : await api.post<NoteJob>(sessionPath(sessionId) + "/note-jobs", {
-              focus_message_id: messageId,
-              request_id: requestId,
-            });
-      setJob(value);
-    } catch (err) {
-      setError(errorText(err));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <span className="ia-chat-note">
-      {job?.status === "SUCCEEDED" ? (
-        <Link
-          className="ia-minimal-action-btn cp-note-saved-pill"
-          to={"/library/materials" + (job.note_id ? "?note=" + job.note_id : "")}
-        >
-          {job.conflict ? t("interview.note.draft") : t("interview.note.view")}
-        </Link>
-      ) : (
-        <button
-          type="button"
-          className="ia-minimal-action-btn"
-          disabled={busy || !!pending}
-          onClick={() => void save()}
-          aria-label={pending || busy || job?.status === "FAILED" ? undefined : t("interview.note.save")}
-        >
-          {pending || busy
-            ? t("interview.note.saving")
-            : job?.status === "FAILED"
-              ? t("interview.note.retry")
-              : <>
-                  <span className="ia-action-full">{shortLabel}</span>
-                  <span className="ia-action-short">{shortLabel}</span>
-                </>}
-        </button>
-      )}
-      {(error || job?.error) && <span role="alert">{error || job?.error}</span>}
-    </span>
+  const summary = data?.session_summary;
+  const hasNote = Boolean(summary?.has_note || (activeJob?.status === "SUCCEEDED" && activeJob.note_id));
+  const noteId = summary?.note_id ?? (activeJob?.status === "SUCCEEDED" ? activeJob.note_id ?? null : null);
+  const noteTitle = summary?.note_title ?? null;
+  const newTurnCount = summary?.new_turn_count ?? (hasNote ? 0 : completedAssistantCount);
+  const canOrganize = Boolean(
+    sessionId && !disabled && !generating && (summary ? summary.can_organize : completedAssistantCount > 0),
   );
+  const viewNoteUrl = noteId ? `/library/materials?note=${noteId}` : "/library/materials";
+
+  const triggerOrganize = useCallback(
+    async (opts?: { forceFull?: boolean }) => {
+      if (!sessionId || submitting || isPending || disabled || generating) return;
+      const forceFull = Boolean(opts?.forceFull);
+      setSubmitting(true);
+      setLocalError("");
+      try {
+        const latestFailed = !forceFull && activeJob?.status === "FAILED" ? activeJob : null;
+        let nextJob: NoteJob;
+        if (latestFailed) {
+          nextJob = await api.post<NoteJob>(`/study/note-jobs/${latestFailed.id}/retry`);
+        } else {
+          const verTag = summary?.version_id ?? 0;
+          const msgTag = summary?.active_message_count ?? completedAssistantCount;
+          const requestId = forceFull
+            ? `session-note-${sessionId}-full-${Date.now()}`
+            : `session-note-${sessionId}-v${verTag}-m${msgTag}`;
+          nextJob = await api.post<NoteJob>(sessionPath(sessionId) + "/note-jobs", {
+            request_id: requestId,
+            ...(forceFull ? { force_full: true } : {}),
+          });
+        }
+        setLiveJob(nextJob);
+        if (nextJob.status === "SUCCEEDED") {
+          void refetch();
+          if (queryClient) {
+            void queryClient.invalidateQueries({ queryKey: ["resource", "/study/notes"] });
+          }
+        }
+      } catch (err) {
+        setLocalError(errorText(err));
+      } finally {
+        setSubmitting(false);
+      }
+    },
+    [
+      activeJob,
+      completedAssistantCount,
+      disabled,
+      generating,
+      isPending,
+      queryClient,
+      refetch,
+      sessionId,
+      submitting,
+      summary?.active_message_count,
+      summary?.version_id,
+    ],
+  );
+
+  const status: SessionNoteUiStatus = useMemo(() => {
+    if (submitting || isPending) return "running";
+    if (activeJob?.status === "FAILED") return "failed";
+    if (hasNote) return newTurnCount > 0 ? "needs_update" : "synced";
+    return "idle";
+  }, [activeJob?.status, hasNote, isPending, newTurnCount, submitting]);
+
+  const errorMessage = localError || (activeJob?.status === "FAILED" ? activeJob.error || "" : "");
+
+  const label = useMemo(() => {
+    if (status === "running") return stageDisplayLabel(activeJob?.stage, english);
+    if (status === "failed") return english ? "Retry Notes" : "重试整理";
+    if (status === "needs_update") {
+      return english ? `Update Notes +${newTurnCount}` : `更新笔记 +${newTurnCount}`;
+    }
+    if (status === "synced") return english ? "View Notes" : "查看笔记";
+    return english ? "Compile Notes" : "整理笔记";
+  }, [activeJob?.stage, english, newTurnCount, status]);
+
+  const mobileLabel = useMemo(() => {
+    if (status === "running") return english ? "Saving…" : "整理中";
+    if (status === "failed") return english ? "Retry" : "重试笔记";
+    if (status === "needs_update") return english ? `Notes +${newTurnCount}` : `笔记 +${newTurnCount}`;
+    if (status === "synced") return english ? "Notes" : "看笔记";
+    return english ? "Notes" : "笔记";
+  }, [english, newTurnCount, status]);
+
+  const onPrimaryAction = useCallback(() => {
+    if (status === "synced") {
+      onNavigateRef.current(viewNoteUrl);
+      return;
+    }
+    void triggerOrganize();
+  }, [status, triggerOrganize, viewNoteUrl]);
+
+  const onForceFull = useCallback(() => {
+    void triggerOrganize({ forceFull: true });
+  }, [triggerOrganize]);
+
+  return useMemo(() => {
+    if (!sessionId) return null;
+    return {
+      status,
+      label,
+      mobileLabel,
+      newTurnCount,
+      canOrganize,
+      busy: submitting || isPending,
+      noteId,
+      noteTitle,
+      viewNoteUrl,
+      error: errorMessage,
+      conflict: Boolean(activeJob?.conflict),
+      onPrimaryAction,
+      onForceFull,
+    };
+  }, [
+    activeJob?.conflict,
+    canOrganize,
+    errorMessage,
+    isPending,
+    label,
+    mobileLabel,
+    newTurnCount,
+    noteId,
+    noteTitle,
+    onForceFull,
+    onPrimaryAction,
+    sessionId,
+    status,
+    submitting,
+    viewNoteUrl,
+  ]);
 }

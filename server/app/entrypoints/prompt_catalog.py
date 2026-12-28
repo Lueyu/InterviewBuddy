@@ -282,19 +282,18 @@ def _resolve_teaching_coach_prompts() -> dict[str, Any]:
 
 # 14. study_notes.summarize
 def _resolve_study_notes_prompts() -> dict[str, Any]:
+    from app.domains.study.note_compiler.prompts import build_compile_system_prompt
+    from app.domains.study.notes import CardBatch
     from app.platform.i18n.core import message
-    from app.domains.study.notes import CardBatch, NoteOutput
-    from app.domains.study.teaching_strategy import teaching_prompt
 
     out: dict[str, Any] = {}
     for lang in LOCALES:
-        out[f"note:{lang}"] = (
-            teaching_prompt("notes", lang) + "\n" + message("note.schema", lang)  # type: ignore[arg-type]
-        )
+        for profile in ("session", "curriculum", "voice"):
+            for mode in ("full", "incremental", "map", "reduce"):
+                out[f"note:{profile}:{mode}:{lang}"] = build_compile_system_prompt(profile, mode, lang)  # type: ignore[arg-type]
         out[f"cards:{lang}"] = (
             message("note.cards", lang) + "\n" + message("language", lang)  # type: ignore[arg-type]
         )
-    out["note_schema"] = NoteOutput.model_json_schema()
     out["card_schema"] = CardBatch.model_json_schema()
     return out
 
@@ -463,9 +462,9 @@ def register_default_prompts(registry: PromptRegistry) -> PromptRegistry:
         ),
         PromptBundleSpec(
             bundle_id="study_notes.summarize",
-            bundle_version="study-notes-prompts-v3",
+            bundle_version="study-notes-prompts-v4",
             category="study_notes",
-            description="Study session note summarization and review card generation prompts.",
+            description="Unified adaptive study-note compiler (single-pass, Map-Reduce, watermark incremental merge) and review card generation prompts.",
             eval_gates=(),
             resolve_prompts=_resolve_study_notes_prompts,
         ),

@@ -30,6 +30,10 @@ import { ChatFountainPenDoodle, WarmBrushHighlight } from "../kit/ConsoleArtwork
 import { ErrorNotice, type ErrorLike } from "../kit/ErrorNotice";
 import { Icon as KitIcon } from "../kit/Icon";
 import { SkeletonRows } from "../kit/MotionFeedback";
+import {
+  usePublishActiveSessionBar,
+  type ActiveSessionBarState,
+} from "../layout/ActiveSessionBarContext";
 import { useIsMobile } from "../mobile/useMobileViewport";
 import { usePackCapabilities } from "../packCapabilities";
 import { SplitResizeHandle } from "../study-pane/SplitResizeHandle";
@@ -85,7 +89,7 @@ import {
 import { GrillProgressBar } from "./GrillProgressBar";
 import { InChatBankCommitCard } from "./InChatBankCommitCard";
 import { InlinePressureCard } from "./InlinePressureCard";
-import { JdCard, MaterialCard, useSessionNoteJobs } from "./MaterialCards";
+import { JdCard, MaterialCard, useSessionNoteController } from "./MaterialCards";
 import { mockInterviewProgress } from "./mockInterview";
 import MockInterviewGuide from "./MockInterviewGuide";
 import {
@@ -162,7 +166,10 @@ function Conversation({
     applyInterruption,
   } = useConversation(sessionId);
   const presentMessage = useReplyPresentation(session?.messages, english);
-  const noteJobs = useSessionNoteJobs(session?.id === sessionId ? sessionId : undefined);
+  const completedAssistantCount = useMemo(
+    () => messages.filter((m) => m.role === "assistant" && m.status === "completed").length,
+    [messages],
+  );
 
   const run = session?.context.interview_workflow;
   const mockState = run?.id === "mock" ? mockInterviewProgress(run, messages) : undefined;
@@ -255,8 +262,6 @@ function Conversation({
   const [audioMessageId, setAudioMessageId] = useState<number | null>(null);
   const [clearingStudyChat, setClearingStudyChat] = useState(false);
   const [synthesizingNote, setSynthesizingNote] = useState(false);
-  const [synthesizingMessageId, setSynthesizingMessageId] = useState<number | null>(null);
-  const [synthesizedMessageId, setSynthesizedMessageId] = useState<number | null>(null);
   const [pendingNoteDraft, setPendingNoteDraft] = useState<StudyNoteDraft | null>(null);
   const [synthesizeNoteError, setSynthesizeNoteError] = useState<ErrorLike>(null);
   const synthReqSeqRef = useRef(0);
@@ -1298,10 +1303,8 @@ function Conversation({
   useEffect(() => {
     synthReqSeqRef.current += 1;
     setSynthesizingNote(false);
-    setSynthesizingMessageId(null);
     setPendingNoteDraft(null);
     setSynthesizeNoteError(null);
-    setSynthesizedMessageId(null);
   }, [activeStudyNoteId]);
 
   const canClearStudyChat = Boolean(
@@ -1328,7 +1331,6 @@ function Conversation({
     setError("");
     setPendingNoteDraft(null);
     setSynthesizeNoteError(null);
-    setSynthesizedMessageId(null);
     try {
       await curriculumApi.clearSessionMessages(sessionId);
       chatTts.bargeInStop();
@@ -1350,7 +1352,6 @@ function Conversation({
     }
     const reqSeq = ++synthReqSeqRef.current;
     setSynthesizingNote(true);
-    setSynthesizingMessageId(focusMessageId ?? null);
     setSynthesizeNoteError(null);
     try {
       const res = await curriculumApi.synthesizeNoteFromChat(sessionId, {
@@ -1366,7 +1367,6 @@ function Conversation({
         model: res.model ?? null,
         messageCount: res.message_count,
       });
-      if (focusMessageId) setSynthesizedMessageId(focusMessageId);
       handleStudyTabChange("notes");
       if (isMobileViewport) setMobileStudyTab("study");
     } catch (err) {
@@ -1379,10 +1379,101 @@ function Conversation({
     } finally {
       if (synthReqSeqRef.current === reqSeq) {
         setSynthesizingNote(false);
-        setSynthesizingMessageId(null);
       }
     }
   }
+
+  const sessionNote = useSessionNoteController({
+    sessionId: session?.id === sessionId ? sessionId : undefined,
+    completedAssistantCount,
+    generating: Boolean(generating),
+    disabled: Boolean(
+      unavailable ||
+        (workspaceSession.activeWorkspace || getWorkspace()) === "demo" ||
+        workspaceSession.demoReadonly ||
+        onboardWs?.is_demo,
+    ),
+    english,
+    onNavigate: navigate,
+  });
+
+  const handleHeaderIntake = useCallback(() => {
+    const intakeResolved = resolveSkillAlias("profile", availableSkills);
+    const sk = intakeResolved.skill ?? getBuiltinSkill("grill", availableSkills);
+    if (sk) {
+      handleSelectSkill(sk, undefined, intakeResolved.defaultParams);
+    } else {
+      put(
+        english
+          ? "Start reverse-interview cold-start intake on my resume and repository."
+          : "启动反向访谈冷启动建档：结合我的简历与代码库，帮我梳理核心架构亮点与 30 问防线。",
+      );
+    }
+    composerTextareaRef.current?.focus?.();
+  }, [availableSkills, english, handleSelectSkill, put]);
+
+  const handleHeaderPodcast = useCallback(() => {
+    put(
+      english
+        ? "Synthesize my current weak spots and project evidence into an 8-minute dual-host commute podcast."
+        : "请把本轮薄弱考点与项目证据合成为一期 8 分钟双人通勤播客（面试官追问 + 架构师拆解）。",
+    );
+    composerTextareaRef.current?.focus?.();
+  }, [english, put]);
+
+  const handleHeaderVoiceCompanion = useCallback(() => {
+    navigate(sessionId ? `/voice?session=${sessionId}` : "/voice");
+  }, [navigate, sessionId]);
+
+  const canDeleteCurrentSession = Boolean(
+    sessionId &&
+      (workspaceSession.activeWorkspace || getWorkspace()) !== "demo" &&
+      !workspaceSession.demoReadonly &&
+      !onboardWs?.is_demo,
+  );
+
+  const handleHeaderDeleteSession = useMemo(
+    () =>
+      canDeleteCurrentSession && sessionId
+        ? () =>
+            requestSessionDelete({
+              sessionId,
+              title: session?.title || t("interview.heading"),
+              working: Boolean(generating),
+            })
+        : undefined,
+    [canDeleteCurrentSession, generating, session?.title, sessionId, t],
+  );
+
+  const publishedSessionBar = useMemo<ActiveSessionBarState | null>(() => {
+    if (isMinimalEmpty || !sessionId || !sessionNote) return null;
+    return {
+      sessionId,
+      title: session?.title || t("interview.heading"),
+      turnCount: completedAssistantCount,
+      studyOpen: isStudySplitOpen,
+      note: sessionNote,
+      onStudy: toggleStudySplit,
+      onVoiceCompanion: handleHeaderVoiceCompanion,
+      onIntake: handleHeaderIntake,
+      onPodcast: handleHeaderPodcast,
+      onDeleteSession: handleHeaderDeleteSession,
+    };
+  }, [
+    completedAssistantCount,
+    handleHeaderDeleteSession,
+    handleHeaderIntake,
+    handleHeaderPodcast,
+    handleHeaderVoiceCompanion,
+    isMinimalEmpty,
+    isStudySplitOpen,
+    session?.title,
+    sessionId,
+    sessionNote,
+    t,
+    toggleStudySplit,
+  ]);
+  usePublishActiveSessionBar(publishedSessionBar);
 
   function openVoicePractice() {
     chatTts.bargeInStop();
@@ -1575,42 +1666,77 @@ function Conversation({
         <div
           className="ia-chat-main"
           data-minimal-empty={isMinimalEmpty ? "true" : undefined}
+          data-has-top-bar={
+            (isSplitExamOpen && activeReportId) ||
+            (!isMinimalEmpty && (!isMobileViewport || isStudySplitOpen))
+              ? "true"
+              : undefined
+          }
           ref={mainRef}
         >
-          {isSplitExamOpen && activeReportId && (
-            <div className="ia-tutor-mode-bar" data-testid="exam-tutor-mode-bar">
-              <div className="ia-tutor-bound-pill">
-                <KitIcon name="target" size={13} />
-                <span>
-                  {label(
-                    `已绑定考试${boundExamTitle ? ` · ${boundExamTitle}` : ""}`,
-                    `Bound Exam${boundExamTitle ? ` · ${boundExamTitle}` : ""}`,
-                  )}
-                </span>
-              </div>
-              <div
-                className="ia-tutor-mode-pills"
-                role="group"
-                aria-label={label("AI 精讲教学模式", "AI Tutor teaching mode")}
-              >
-                {(
-                  [
-                    { id: "direct" as const, zh: "直讲精解", en: "Direct" },
-                    { id: "socratic" as const, zh: "苏格拉底引导", en: "Socratic" },
-                    { id: "interviewer" as const, zh: "面试官追问", en: "Interviewer" },
-                  ]
-                ).map((m) => (
-                  <button
-                    key={m.id}
-                    type="button"
-                    aria-pressed={reviewMode === m.id}
-                    className={`ia-tutor-mode-pill${reviewMode === m.id ? " is-active" : ""}`}
-                    onClick={() => setReviewMode(m.id)}
+          {((isSplitExamOpen && activeReportId) ||
+            (!isMinimalEmpty && (!isMobileViewport || isStudySplitOpen))) && (
+            <div className="ia-chat-top-slot">
+              {isSplitExamOpen && activeReportId && (
+                <div className="ia-tutor-mode-bar" data-testid="exam-tutor-mode-bar">
+                  <div className="ia-tutor-bound-pill">
+                    <KitIcon name="target" size={13} />
+                    <span>
+                      {label(
+                        `已绑定考试${boundExamTitle ? ` · ${boundExamTitle}` : ""}`,
+                        `Bound Exam${boundExamTitle ? ` · ${boundExamTitle}` : ""}`,
+                      )}
+                    </span>
+                  </div>
+                  <div
+                    className="ia-tutor-mode-pills"
+                    role="group"
+                    aria-label={label("AI 精讲教学模式", "AI Tutor teaching mode")}
                   >
-                    {label(m.zh, m.en)}
-                  </button>
-                ))}
-              </div>
+                    {(
+                      [
+                        { id: "direct" as const, zh: "直讲精解", en: "Direct" },
+                        { id: "socratic" as const, zh: "苏格拉底引导", en: "Socratic" },
+                        { id: "interviewer" as const, zh: "面试官追问", en: "Interviewer" },
+                      ]
+                    ).map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        aria-pressed={reviewMode === m.id}
+                        className={`ia-tutor-mode-pill${reviewMode === m.id ? " is-active" : ""}`}
+                        onClick={() => setReviewMode(m.id)}
+                      >
+                        {label(m.zh, m.en)}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+              {!isMinimalEmpty && (!isMobileViewport || isStudySplitOpen) && (
+                <ChatSessionHeader
+                  mobile={isMobileViewport}
+                  english={english}
+                  title={session?.title || t("interview.heading")}
+                  firstPrompt={messages.find((message) => message.role === "user")?.content}
+                  studyOpen={isStudySplitOpen}
+                  messageCount={messages.length}
+                  turnCount={completedAssistantCount}
+                  canClearChat={canClearStudyChat}
+                  clearingChat={clearingStudyChat}
+                  onClearChat={handleClearStudyChat}
+                  canSynthesizeNote={canSynthesizeStudyNote}
+                  synthesizingNote={synthesizingNote}
+                  onSynthesizeNote={() => handleSynthesizeStudyNote()}
+                  sessionNote={sessionNote}
+                  onOpenNote={(url) => navigate(url)}
+                  onStudy={toggleStudySplit}
+                  onIntake={handleHeaderIntake}
+                  onPodcast={handleHeaderPodcast}
+                  onVoiceCompanion={handleHeaderVoiceCompanion}
+                  onDeleteSession={handleHeaderDeleteSession}
+                />
+              )}
             </div>
           )}
           <div
@@ -1623,63 +1749,6 @@ function Conversation({
             }}
           >
             <div className="ia-chat-content">
-              {!isMinimalEmpty && (
-                <ChatSessionHeader
-                  mobile={isMobileViewport}
-                  english={english}
-                  title={session?.title || t("interview.heading")}
-                  firstPrompt={messages.find((message) => message.role === "user")?.content}
-                  studyOpen={isStudySplitOpen}
-                  messageCount={messages.length}
-                  canClearChat={canClearStudyChat}
-                  clearingChat={clearingStudyChat}
-                  onClearChat={handleClearStudyChat}
-                  canSynthesizeNote={canSynthesizeStudyNote}
-                  synthesizingNote={synthesizingNote}
-                  onSynthesizeNote={() => handleSynthesizeStudyNote()}
-                  onStudy={toggleStudySplit}
-                  onIntake={() => {
-                    const intakeResolved = resolveSkillAlias("profile", availableSkills);
-                    const sk = intakeResolved.skill ?? getBuiltinSkill("grill", availableSkills);
-                    if (sk) {
-                      handleSelectSkill(sk, undefined, intakeResolved.defaultParams);
-                    } else {
-                      put(
-                        label(
-                          "启动反向访谈冷启动建档：结合我的简历与代码库，帮我梳理核心架构亮点与 30 问防线。",
-                          "Start reverse-interview cold-start intake on my resume and repository.",
-                        ),
-                      );
-                    }
-                    composerTextareaRef.current?.focus?.();
-                  }}
-                  onPodcast={() => {
-                    put(
-                      label(
-                        "请把本轮薄弱考点与项目证据合成为一期 8 分钟双人通勤播客（面试官追问 + 架构师拆解）。",
-                        "Synthesize my current weak spots and project evidence into an 8-minute dual-host commute podcast.",
-                      ),
-                    );
-                    composerTextareaRef.current?.focus?.();
-                  }}
-                  onVoiceCompanion={() =>
-                    navigate(sessionId ? `/voice?session=${sessionId}` : "/voice")
-                  }
-                  onDeleteSession={
-                    sessionId &&
-                    (workspaceSession.activeWorkspace || getWorkspace()) !== "demo" &&
-                    !workspaceSession.demoReadonly &&
-                    !onboardWs?.is_demo
-                      ? () =>
-                          requestSessionDelete({
-                            sessionId,
-                            title: session?.title || t("interview.heading"),
-                            working: Boolean(generating),
-                          })
-                      : undefined
-                  }
-                />
-              )}
               {session?.context?.archived_message_count ? (
                 <p className="ia-archive-notice" role="status" data-testid="archived-chat-notice">
                   <KitIcon name="history" size={16} />
@@ -2054,7 +2123,6 @@ function Conversation({
                 generating={generating}
                 selectedModel={selectedModel}
                 presentMessage={presentMessage}
-                noteJobs={noteJobs}
                 pressure={pressure}
                 updatePressure={updatePressure}
                 interruptEnabled={interruptEnabled}
@@ -2064,11 +2132,6 @@ function Conversation({
                 audioMessageId={audioMessageId}
                 speakingMessageId={speakingMessageId}
                 ttsState={chatTts.state}
-                synthesizingNote={synthesizingNote}
-                canSynthesizeNote={canSynthesizeStudyNote}
-                synthesizingMessageId={synthesizingMessageId}
-                synthesizedMessageId={synthesizedMessageId}
-                onSynthesizeMessageNote={(mid) => void handleSynthesizeStudyNote(mid)}
                 isImportParseFailure={isImportParseFailure}
                 canRetryFailedUpload={hasRecoverableUpload}
                 onRetryFailedUpload={retryLastFailedUpload}

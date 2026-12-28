@@ -19,7 +19,6 @@ from app.api.v1.exams import DEEP_DIAG_FIX, DEEP_DIAG_SYSTEM
 from app.api.v1.memory import MEMORY_EXTRACT_SYSTEM
 from app.config import get_settings
 from app.platform.i18n.generation import generation_message, with_output_language
-from app.platform.i18n.core import message as localized_message
 from app.models import PrivateModelCall
 from app.models.metric import AgentMetric
 from app.models.trace import Trace, TraceSpan
@@ -243,9 +242,11 @@ def test_auto_recognition_across_production_bundles():
         fp_teach = resolve_call_fingerprint(prompt_messages(sys_prompt, "u"))
         assert (fp_teach.bundle_id, fp_teach.bundle_version) == ("teaching.coach", "teaching-prompts-v2")
 
-    note_sys = teaching_prompt("notes", "zh-CN") + "\n" + localized_message("note.schema", "zh-CN")
+    from app.domains.study.note_compiler import COMPILER_PROMPT_VERSION, build_compile_system_prompt
+
+    note_sys = build_compile_system_prompt("session", "full", "zh-CN")
     fp_notes = resolve_call_fingerprint(prompt_messages(note_sys, "[]"))
-    assert (fp_notes.bundle_id, fp_notes.bundle_version) == ("study_notes.summarize", "study-notes-prompts-v3")
+    assert (fp_notes.bundle_id, fp_notes.bundle_version) == ("study_notes.summarize", COMPILER_PROMPT_VERSION)
 
     fp_rewrite = resolve_call_fingerprint(prompt_messages(with_output_language(INTERVIEW_REWRITE_SYSTEM, "zh-CN"), "{}"))
     assert (fp_rewrite.bundle_id, fp_rewrite.bundle_version) == ("interview.rewrite", "interview-rewrite-prompts-v2")

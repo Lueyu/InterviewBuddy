@@ -5,6 +5,7 @@ import { Icon } from "../kit/Icon";
 import { MobileBottomSheet } from "../mobile/MobileBottomSheet";
 import { MobileFullscreenAction } from "../mobile/MobileFullscreenAction";
 import { useTaskCenter } from "../tasks/TaskCenterContext";
+import type { ActiveSessionBarState } from "./ActiveSessionBarContext";
 
 interface MobileMoreSheetProps {
   open: boolean;
@@ -12,6 +13,7 @@ interface MobileMoreSheetProps {
   onOpenSearch: () => void;
   onNavigate: (to: string) => void;
   onOpenFeedback: () => void;
+  activeSession?: ActiveSessionBarState | null;
   displayName: string;
   isOwner: boolean;
   canRepoScan?: boolean;
@@ -27,6 +29,7 @@ export function MobileMoreSheet({
   onOpenSearch,
   onNavigate,
   onOpenFeedback,
+  activeSession,
   displayName,
   isOwner,
   canRepoScan = true,
@@ -45,6 +48,146 @@ export function MobileMoreSheet({
       closeLabel={label("关闭快捷工具", "Close quick tools")}
     >
       <div className="cp-m-more-sheet-body">
+        {activeSession && (
+          <div className="cp-m-more-session-group" data-testid="mobile-more-session-section">
+            <div className="cp-m-more-section-label">{label("当前会话", "Current Session")}</div>
+            <div className="cp-m-more-list cp-m-more-hairline-list">
+              <button
+                type="button"
+                className="cp-m-more-row"
+                data-testid="mobile-more-session-note"
+                disabled={
+                  activeSession.note.busy ||
+                  (activeSession.note.status !== "synced" && !activeSession.note.canOrganize)
+                }
+                onClick={() => {
+                  onClose();
+                  activeSession.note.onPrimaryAction();
+                }}
+              >
+                <span className="cp-m-more-row-left">
+                  <Icon name={activeSession.note.status === "synced" ? "check" : "file"} size={17} />
+                  <span>
+                    {activeSession.note.status === "synced"
+                      ? label("查看已整理学习笔记", "Open compiled study notes")
+                      : activeSession.note.status === "needs_update"
+                        ? label(
+                            `更新整场学习笔记 (+${activeSession.note.newTurnCount} 轮)`,
+                            `Update session notes (+${activeSession.note.newTurnCount})`,
+                          )
+                        : activeSession.note.status === "running"
+                          ? activeSession.note.label
+                          : label("一键整理整场学习笔记", "Compile full session notes")}
+                  </span>
+                </span>
+                <Icon name="chevron-right" size={15} />
+              </button>
+
+              {activeSession.note.noteId && (
+                <button
+                  type="button"
+                  className="cp-m-more-row"
+                  data-testid="mobile-more-session-force-full-note"
+                  disabled={activeSession.note.busy || !activeSession.note.canOrganize}
+                  onClick={() => {
+                    onClose();
+                    activeSession.note.onForceFull();
+                  }}
+                >
+                  <span className="cp-m-more-row-left">
+                    <Icon name="sparkles" size={17} />
+                    <span>{label("全量重新整理笔记", "Recompile full session notes")}</span>
+                  </span>
+                  <Icon name="chevron-right" size={15} />
+                </button>
+              )}
+
+              {activeSession.onStudy && (
+                <button
+                  type="button"
+                  className="cp-m-more-row"
+                  data-testid="mobile-more-session-study"
+                  onClick={() => {
+                    onClose();
+                    activeSession.onStudy?.();
+                  }}
+                >
+                  <span className="cp-m-more-row-left">
+                    <Icon name="book" size={17} />
+                    <span>{label("精读分屏", "Study split pane")}</span>
+                  </span>
+                  <Icon name="chevron-right" size={15} />
+                </button>
+              )}
+
+              <button
+                type="button"
+                className="cp-m-more-row"
+                data-testid="mobile-more-session-voice"
+                onClick={() => {
+                  onClose();
+                  activeSession.onVoiceCompanion();
+                }}
+              >
+                <span className="cp-m-more-row-left">
+                  <Icon name="audio" size={17} />
+                  <span>{label("语音伴学", "Voice companion")}</span>
+                </span>
+                <Icon name="chevron-right" size={15} />
+              </button>
+
+              <button
+                type="button"
+                className="cp-m-more-row"
+                data-testid="mobile-more-session-intake"
+                onClick={() => {
+                  onClose();
+                  activeSession.onIntake();
+                }}
+              >
+                <span className="cp-m-more-row-left">
+                  <Icon name="user" size={17} />
+                  <span>{label("反向访谈建档", "Profile intake")}</span>
+                </span>
+                <Icon name="chevron-right" size={15} />
+              </button>
+
+              <button
+                type="button"
+                className="cp-m-more-row"
+                data-testid="mobile-more-session-podcast"
+                onClick={() => {
+                  onClose();
+                  activeSession.onPodcast();
+                }}
+              >
+                <span className="cp-m-more-row-left">
+                  <Icon name="headphones" size={17} />
+                  <span>{label("合成双人播客", "Synthesize podcast")}</span>
+                </span>
+                <Icon name="chevron-right" size={15} />
+              </button>
+
+              {activeSession.onDeleteSession && (
+                <button
+                  type="button"
+                  className="cp-m-more-row is-danger"
+                  data-testid="mobile-more-session-delete"
+                  onClick={() => {
+                    onClose();
+                    activeSession.onDeleteSession?.();
+                  }}
+                >
+                  <span className="cp-m-more-row-left">
+                    <Icon name="trash" size={17} />
+                    <span>{label("删除当前对话", "Delete conversation")}</span>
+                  </span>
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
         <div className="cp-m-more-list cp-m-more-hairline-list">
           <button
             type="button"
