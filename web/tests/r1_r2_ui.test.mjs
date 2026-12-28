@@ -302,7 +302,11 @@ test('R1 & R2 UI integration is wired into DevTelemetryPage and TimedExam', () =
   assert.match(devPage, /"trajectory"/);
   assert.match(devPage, /<TrajectoryReplayTab/);
 
-  const timedExam = readFileSync(new URL('../src/interview/exam/TimedExam.tsx', import.meta.url), 'utf8');
+  const timedExam = [
+    readFileSync(new URL('../src/interview/exam/TimedExam.tsx', import.meta.url), 'utf8'),
+    readFileSync(new URL('../src/interview/exam/useTimedExamSandbox.ts', import.meta.url), 'utf8'),
+    readFileSync(new URL('../src/interview/exam/TimedExamCodeWorkspace.tsx', import.meta.url), 'utf8'),
+  ].join('\n');
   assert.match(timedExam, /sandboxApi/);
   assert.match(timedExam, /runExamQuestionCode/);
   assert.match(timedExam, /exam-sandbox-result-status/);
