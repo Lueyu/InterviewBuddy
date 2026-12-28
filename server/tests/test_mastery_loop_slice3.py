@@ -104,6 +104,13 @@ def test_v3_explorable_validator_blocks_left_strip_and_decorative_emoji() -> Non
     assert val_trailing["ok"] is False
     assert any("HTML_FORBIDDEN_LEFT_STRIP" in e for e in val_trailing["errors"])
 
+    leading_frac_inset_html = assemble_explorable_html_from_spec(
+        _base_valid_spec(extra_body="<div style='box-shadow: inset 0.25rem 0 0 #274C77;'>note</div>")
+    )
+    val_frac = validate_explorable_lesson({"body_html": leading_frac_inset_html, "cards": _base_valid_spec()["cards"]})
+    assert val_frac["ok"] is False
+    assert any("HTML_FORBIDDEN_LEFT_STRIP" in e for e in val_frac["errors"])
+
     emoji_html = assemble_explorable_html_from_spec(
         _base_valid_spec(extra_body="<p>🔥 重点结论与排查清单</p>")
     )

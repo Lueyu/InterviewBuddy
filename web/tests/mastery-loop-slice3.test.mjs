@@ -42,6 +42,11 @@ test("Slice 3 round-2 review fixes guard concept source_repo pollution, patch-pl
   assert.match(split, /patchPlanReqSeqRef/);
   assert.match(split, /note\.id !== effectiveNoteId/);
   assert.match(split, /isClientRejection = err instanceof ApiError && err\.status >= 400 && err\.status < 500/);
+  assert.match(
+    split,
+    /setAuthorOpen\(false\);[\s\S]{0,160}\}, \[effectiveNoteId\]\);/,
+    "Author modal reset must only run on effectiveNoteId change, never on refreshNonce completion reload",
+  );
 
   const config = readRel("src/interview/exam/ExamConfiguration.tsx");
   assert.match(config, /canDecrement=\{durationStep > \(heavyOpenFloorActive \? minutesToStep\(30\) : 0\)\}/);

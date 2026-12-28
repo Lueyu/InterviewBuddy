@@ -162,12 +162,15 @@ export function StudySplitPane({
   activeNoteIdRef.current = effectiveNoteId;
 
   useEffect(() => {
-    setPendingLessonSwitch(null);
     patchPlanReqSeqRef.current += 1;
     setAuthorOpen(false);
     setAuthorInitialInstructions("");
     setAuthorPatchHint(null);
     setLoadingPatchPlan(false);
+  }, [effectiveNoteId]);
+
+  useEffect(() => {
+    setPendingLessonSwitch(null);
     if (!effectiveNoteId) {
       setNote(null);
       onLoadedNoteMeta?.(null);
@@ -612,6 +615,8 @@ export function StudySplitPane({
                     : copy("按最新源码与画像增量更新本讲", "Incrementally update this lesson")
               }
               onClick={() => {
+                patchPlanReqSeqRef.current += 1;
+                setLoadingPatchPlan(false);
                 setAuthorInitialInstructions("");
                 setAuthorPatchHint(null);
                 setAuthorOpen(true);
