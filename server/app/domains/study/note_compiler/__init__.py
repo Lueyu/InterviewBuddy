@@ -19,6 +19,12 @@ from app.domains.study.note_compiler.grounding import (
     finalize_compiled_markdown,
     strip_outer_markdown_fence,
 )
+from app.domains.study.note_compiler.llm_runner import (
+    MAX_LENGTH_CONTINUATIONS,
+    PROFILE_OUTPUT_FUSES,
+    resolve_compile_output_limit,
+    stitch_markdown_continuation,
+)
 from app.domains.study.note_compiler.prompts import (
     COMPILER_PROMPT_VERSION,
     NoteCompileMode,
@@ -45,10 +51,12 @@ __all__ = [
     "MAP_CHUNK_TOKEN_BUDGET",
     "MAP_MAX_CONCURRENCY",
     "MAX_COMPILE_MESSAGES",
+    "MAX_LENGTH_CONTINUATIONS",
     "NoteCompileError",
     "NoteCompileMode",
     "NoteCompileProfile",
     "OUTER_COMPILE_TIMEOUT_SECONDS",
+    "PROFILE_OUTPUT_FUSES",
     "REDUCE_MIN_BUDGET_SECONDS",
     "SINGLE_PASS_TOKEN_BUDGET",
     "build_compile_system_prompt",
@@ -62,7 +70,9 @@ __all__ = [
     "finalize_compiled_markdown",
     "format_entry_for_llm",
     "normalize_for_match",
+    "resolve_compile_output_limit",
     "select_active_branch_messages",
     "slice_incremental_entries",
+    "stitch_markdown_continuation",
     "strip_outer_markdown_fence",
 ]

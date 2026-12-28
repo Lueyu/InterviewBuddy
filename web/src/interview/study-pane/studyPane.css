@@ -483,34 +483,227 @@
 }
 
 .interview-app .cp-study-toc {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 4px;
-}
-
-.interview-app .cp-study-toc-pill {
-  padding: 4px 10px;
-  border-radius: var(--cp-radius-full);
-  border: 1px solid var(--cp-border-subtle);
+  margin-top: 6px;
+  border: 1px solid var(--cp-border-default);
+  border-radius: var(--cp-radius-md);
   background: var(--cp-bg-surface);
-  color: var(--cp-text-secondary);
-  font-size: 12px;
+  overflow: hidden;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.interview-app .cp-study-toc-head {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  border: 0;
+  background: transparent;
+  color: var(--cp-text-primary);
   cursor: pointer;
-  transition: border-color 0.14s ease, background-color 0.14s ease, color 0.14s ease;
+  text-align: left;
+  transition: background-color var(--cp-dur-fast, 140ms) ease;
 }
 
-.interview-app .cp-study-toc-pill.is-sub {
+.interview-app .cp-study-toc-head:hover {
+  background: var(--cp-bg-hover);
+}
+
+.interview-app .cp-study-toc-head:focus-visible,
+.interview-app .cp-study-toc-chapter:focus-visible,
+.interview-app .cp-study-toc-sub:focus-visible {
+  outline: 2px solid var(--cp-focus-ring);
+  outline-offset: -2px;
+}
+
+.interview-app .cp-study-toc-head-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.interview-app .cp-study-toc-icon {
+  flex: none;
+  color: var(--cp-text-muted);
+}
+
+.interview-app .cp-study-toc-label {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--cp-text-primary);
+  letter-spacing: 0.01em;
+}
+
+.interview-app .cp-study-toc-count {
+  font-family: var(--cp-font-mono);
   font-size: 11.5px;
-  opacity: 0.88;
+  color: var(--cp-text-muted);
 }
 
-.interview-app .cp-study-toc-pill:hover,
-.interview-app .cp-study-toc-pill.is-active {
-  border-color: var(--cp-accent-border);
+.interview-app .cp-study-toc-toggle-text {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  font-size: 12px;
+  color: var(--cp-text-muted);
+}
+
+.interview-app .cp-study-toc-chevron {
+  transition: transform var(--cp-dur-fast, 140ms) ease;
+}
+
+.interview-app .cp-study-toc.is-expanded .cp-study-toc-chevron {
+  transform: rotate(180deg);
+}
+
+.interview-app .cp-study-toc-tree {
+  margin: 0;
+  padding: 10px 10px 12px;
+  list-style: none;
+  border-top: 1px solid var(--cp-border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.interview-app .cp-study-toc-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.interview-app .cp-study-toc-chapter,
+.interview-app .cp-study-toc-sub {
+  width: 100%;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  min-width: 0;
+  transition: background-color var(--cp-dur-fast, 140ms) ease, color var(--cp-dur-fast, 140ms) ease;
+}
+
+.interview-app .cp-study-toc-chapter {
+  padding: 6px 10px;
+  font-size: 13.5px;
+  line-height: 1.48;
+  font-weight: 500;
+  color: var(--cp-text-primary);
+}
+
+.interview-app .cp-study-toc-chapter:hover,
+.interview-app .cp-study-toc-sub:hover {
+  background: var(--cp-bg-hover);
+}
+
+.interview-app .cp-study-toc-chapter.is-active,
+.interview-app .cp-study-toc-sub.is-active {
   background: var(--cp-accent-tint);
   color: var(--cp-accent-text);
   font-weight: 600;
+}
+
+.interview-app .cp-study-toc-dot {
+  flex: none;
+  width: 5px;
+  height: 5px;
+  border-radius: var(--cp-radius-full);
+  margin-top: 8px;
+  background: var(--cp-border-strong);
+  transition: background-color var(--cp-dur-fast, 140ms) ease;
+}
+
+.interview-app .cp-study-toc-chapter.is-active .cp-study-toc-dot {
+  background: var(--cp-accent-text);
+}
+
+.interview-app .cp-study-toc-ch-num {
+  flex: none;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--cp-text-muted);
+}
+
+.interview-app .cp-study-toc-chapter.is-active .cp-study-toc-ch-num {
+  color: var(--cp-accent-text);
+}
+
+.interview-app .cp-study-toc-sublist {
+  margin: 0 0 4px 12px;
+  padding: 0 0 0 10px;
+  list-style: none;
+  border-left: 1px solid var(--cp-border-default);
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.interview-app .cp-study-toc-subitem {
+  min-width: 0;
+}
+
+.interview-app .cp-study-toc-sub {
+  padding: 4px 8px;
+  font-size: 12.5px;
+  line-height: 1.52;
+  font-weight: 400;
+  color: var(--cp-text-secondary);
+}
+
+.interview-app .cp-study-toc-sub-num {
+  flex: none;
+  min-width: 24px;
+  font-family: var(--cp-font-mono);
+  font-size: 11.5px;
+  line-height: 1.65;
+  color: var(--cp-text-muted);
+}
+
+.interview-app .cp-study-toc-sub.is-active .cp-study-toc-sub-num {
+  color: var(--cp-accent-text);
+}
+
+.interview-app .cp-study-toc-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.interview-app .cp-study-toc-text .cp-tb-inline-code {
+  font-family: var(--cp-font-mono);
+  font-size: 0.89em;
+  padding: 0 3px;
+  border-radius: 3px;
+  background: transparent;
+  border: 0;
+  color: var(--cp-text-primary);
+  overflow-wrap: anywhere;
+}
+
+.interview-app .cp-study-toc-chapter.is-active .cp-study-toc-text .cp-tb-inline-code,
+.interview-app .cp-study-toc-sub.is-active .cp-study-toc-text .cp-tb-inline-code {
+  color: var(--cp-accent-text);
+}
+
+.interview-app .cp-study-heading .cp-tb-inline-code {
+  font-family: var(--cp-font-mono);
+  font-size: 0.84em;
+  font-weight: 500;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--cp-bg-code);
+  color: var(--cp-text-code);
+  overflow-wrap: anywhere;
 }
 
 .interview-app .cp-study-body {
@@ -1404,11 +1597,23 @@
     font-size: 12px;
     justify-content: center;
   }
-  .interview-app .cp-study-toc-pill {
+  .interview-app .cp-study-toc-head {
     min-height: 44px;
-    padding: 6px 12px;
-    display: inline-flex;
-    align-items: center;
+    padding: 10px 12px;
+  }
+  .interview-app .cp-study-toc-tree {
+    padding: 8px 8px 10px;
+    gap: 4px;
+  }
+  .interview-app .cp-study-toc-chapter {
+    min-height: 44px;
+    padding: 10px 10px;
+    font-size: 13.5px;
+  }
+  .interview-app .cp-study-toc-sub {
+    min-height: 44px;
+    padding: 9px 8px;
+    font-size: 13px;
   }
   .interview-app .cp-study-notes-panel,
   .interview-app .cp-study-srs-panel {

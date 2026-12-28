@@ -373,3 +373,122 @@ async def test_manual_edit_preserved_when_no_new_turns_and_map_cancels_siblings_
         )
     assert cancelled is True
     assert seen_sessions and all(s is None for s in seen_sessions)
+
+
+def test_resolve_compile_output_limit_respects_profile_fuses_and_model_caps():
+    from app.domains.study.note_compiler import resolve_compile_output_limit, stitch_markdown_continuation
+
+    assert resolve_compile_output_limit({"provider": "custom", "model": "qwen4-max"}, profile="curriculum") == 8192
+    assert resolve_compile_output_limit({"provider": "custom", "model": "qwen4-max"}, profile="session") == 12000
+    assert resolve_compile_output_limit({"provider": "custom", "model": "qwen4-max"}, profile="map") == 4096
+    # Explicit lower model cap is respected; higher model cap is bounded by profile outer fuse
+    assert resolve_compile_output_limit({"output_limit": 4096}, profile="curriculum") == 4096
+    assert resolve_compile_output_limit({"output_limit": 16384}, profile="curriculum") == 8192
+    assert resolve_compile_output_limit({"output_limit": 16384}, profile="session") == 12000
+
+    # Continuation stitching deduplicates overlapping boundary text without corrupting flow
+    stitched = stitch_markdown_continuation(
+        "### Outbox 核心\n- 借用本地事务托管消息意图",
+        "借用本地事务托管消息意图，投递异步化。\n### 待核实\n- WAL 延迟",
+    )
+    assert stitched == "### Outbox 核心\n- 借用本地事务托管消息意图，投递异步化。\n### 待核实\n- WAL 延迟"
+    assert stitched.count("借用本地事务托管消息意图") == 1
+
+    # Block starter after non-newline cut gets a clean line break
+    block_stitched = stitch_markdown_continuation("### 第一节\n- 结论完整。", "### 第二节\n- 续写内容")
+    assert block_stitched == "### 第一节\n- 结论完整。\n### 第二节\n- 续写内容"
+
+    # Mid-citation `[` + `#2]`, mid-table-row `| a ` + `| b |`, and unclosed code fences stay intact
+    assert stitch_markdown_continuation("投递异步化 [", "#2]") == "投递异步化 [#2]"
+    assert stitch_markdown_continuation("| Outbox ", "| 12ms |") == "| Outbox | 12ms |"
+    assert stitch_markdown_continuation("```python\nx = a ", "- b\n```") == "```python\nx = a - b\n```"
+    assert stitch_markdown_continuation("```python\nx = 1", "```") == "```python\nx = 1\n```"
+
+
+@pytest.mark.asyncio
+async def test_compile_session_note_maps_adapter_timeout_error_to_timeout_code(monkeypatch):
+    entries = [
+        {"id": 1, "session_id": 1, "role": "user", "text": "讲 TurnFuse", "materials": []},
+        {"id": 2, "session_id": 1, "role": "assistant", "text": "TurnFuse 是外层物理熔断器。", "materials": []},
+    ]
+
+    async def fake_timeout_result(self, messages, *, cfg, **kwargs):
+        return LLMCallResult(ok=False, content=None, error={"kind": "timeout"})
+
+    monkeypatch.setattr("app.domains.study.note_compiler.engine.AgentAdapter.complete", fake_timeout_result)
+    with pytest.raises(NoteCompileError) as exc:
+        await compile_session_note(
+            entries,
+            profile="curriculum",
+            language="zh-CN",
+            cfg={"provider": "custom", "api_key": "k", "model": "qwen4-max"},
+        )
+    assert exc.value.code == "TIMEOUT"
+
+
+@pytest.mark.asyncio
+async def test_compile_session_note_auto_continues_on_length_finish_and_fails_closed_when_exhausted(monkeypatch):
+    entries = [
+        {"id": 1, "session_id": 445, "role": "user", "text": "outbox 解决什么问题？", "materials": []},
+        {"id": 2, "session_id": 445, "role": "assistant", "text": "借用数据库本地事务托管消息意图，投递异步化，并支持至少一次投递。", "materials": []},
+    ]
+    seen_cfgs: list[dict] = []
+    seen_spans: list[str] = []
+    calls = {"n": 0}
+
+    async def fake_complete_continue(self, messages, *, cfg, **kwargs):
+        seen_cfgs.append(dict(cfg))
+        seen_spans.append(str(kwargs.get("span_name") or ""))
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return LLMCallResult(
+                ok=True,
+                content="### Outbox 核心机制\n- 借用数据库本地事务",
+                finish_reason="length",
+                usage={"total_tokens": 3200},
+                meta={"reported_model": "qwen4-max"},
+            )
+        # Verify continuation call receives prior partial Markdown in assistant turn
+        assert any(m.get("role") == "assistant" and "借用数据库本地事务" in str(m.get("content")) for m in messages)
+        return LLMCallResult(
+            ok=True,
+            content="借用数据库本地事务托管消息意图，投递异步化。\n\n### 待核实\n- 下游幂等键设计 [#2]",
+            finish_reason="stop",
+            usage={"total_tokens": 900},
+            meta={"reported_model": "qwen4-max"},
+        )
+
+    monkeypatch.setattr("app.domains.study.note_compiler.engine.AgentAdapter.complete", fake_complete_continue)
+    res = await compile_session_note(
+        entries,
+        profile="curriculum",
+        language="zh-CN",
+        cfg={"provider": "custom", "api_key": "test", "model": "qwen4-max"},
+    )
+    assert seen_cfgs[0]["allow_length_finish"] is True
+    assert seen_cfgs[0]["output_limit"] == 8192
+    assert seen_spans == ["note_compile_single_pass", "note_compile_single_pass_cont_1"]
+    assert res.tokens_used == 4100
+    assert res.body.count("借用数据库本地事务") == 1
+    assert "下游幂等键设计" in res.body
+
+    # Exhausting all continuations must fail closed with LENGTH_LIMIT (never silently return truncated notes)
+    async def fake_always_length(self, messages, *, cfg, **kwargs):
+        return LLMCallResult(
+            ok=True,
+            content="### 永远截断的部分内容\n- 一直未完成",
+            finish_reason="length",
+            usage={"total_tokens": 4096},
+            meta={"reported_model": "qwen4-max"},
+        )
+
+    monkeypatch.setattr("app.domains.study.note_compiler.engine.AgentAdapter.complete", fake_always_length)
+    with pytest.raises(NoteCompileError) as exc:
+        await compile_session_note(
+            entries,
+            profile="curriculum",
+            language="zh-CN",
+            cfg={"provider": "custom", "api_key": "test", "model": "qwen4-max", "output_limit": 4096},
+        )
+    assert exc.value.code == "LENGTH_LIMIT"
+

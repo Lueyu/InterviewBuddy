@@ -5,7 +5,7 @@ from typing import Literal
 
 from app.platform.i18n.core import Locale
 
-COMPILER_PROMPT_VERSION = "study-notes-prompts-v4"
+COMPILER_PROMPT_VERSION = "study-notes-prompts-v5"
 NoteCompileProfile = Literal["session", "curriculum", "voice"]
 NoteCompileMode = Literal["full", "incremental", "map", "reduce"]
 
@@ -33,7 +33,7 @@ _PROFILE_RULES_ZH: dict[NoteCompileProfile, str] = {
 - 直接输出干净 Markdown，不要客套话，不要套外层 ```markdown 代码块。""",
     "curriculum": """输出体裁与格式（课程精讲个人笔记草稿）：
 - 直接输出干净 Markdown（使用 `###` 小标题与精炼要点列表，不加 `#` 一级大标题），方便直接并入「个人笔记」。
-- 保留真实讨论出的核心结论、架构取舍、代码/踩坑例子、误区纠正与待确认疑问（待确认放入 `### 待核实`）。
+- 按复习笔记的高密度标准提炼浓缩：优先保留核心结论、架构取舍、关键代码/踩坑点、误区纠正与待确认疑问（待确认放入 `### 待核实`），避免整段照搬原对话。
 - 若提供了「已有个人笔记」，避免重复照抄已有内容，只补充新增洞察或明确纠正。
 - 若存在标记 `[FOCUS]` 的消息，以该消息为核心展开，其余轮次仅作上下文。
 - 不要客套话，不要套外层 ```markdown 代码块。""",
@@ -55,7 +55,7 @@ _PROFILE_RULES_EN: dict[NoteCompileProfile, str] = {
 - Output clean Markdown directly with no preamble and no outer ```markdown code fence.""",
     "curriculum": """Output Format (Personal Lesson Note Draft):
 - Output clean Markdown directly using `###` headings and crisp bullets (omit top-level `#` title) ready to paste into personal notes.
-- Put unverified assumptions or open questions under `### To Verify`.
+- Distill to high-density review bullets covering key conclusions, trade-offs, critical code/pitfalls, corrections, and open questions (under `### To Verify`) rather than copying long verbatim prose.
 - If existing personal notes are provided, avoid repeating points already captured unless the chat updates or corrects them.
 - If a message is marked `[FOCUS]`, center the draft on that turn and treat surrounding turns as context.
 - No preamble and no outer ```markdown code fence.""",
