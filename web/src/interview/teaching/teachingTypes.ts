@@ -99,6 +99,8 @@ export interface TableBlock extends BaseTeachingBlock {
   columns: string[];
   rows: string[][];
   highlight_row?: number | null;
+  highlight_col?: number | null;
+  highlight_label?: string;
   verdict?: string;
   badges?: TableBadge[];
 }
@@ -180,11 +182,14 @@ interface MetricSeriesPoint {
 
 export interface MetricChartBlock extends BaseTeachingBlock {
   type: "chart";
-  basis: "observed" | "teaching" | string;
-  data_origin?: "observed" | "teaching";
+  basis: "observed" | "teaching" | "illustrative" | string;
+  data_origin?: "observed" | "teaching" | "illustrative" | string;
   chart_kind?: "bar" | "line";
   unit: string;
-  points: [string, number, number?, (string | number)[]?][];
+  points: Array<
+    | [string, number, number?, (string | number)[]?]
+    | MetricSeriesPoint
+  >;
   series_points?: MetricSeriesPoint[];
   footnote?: string;
 }
@@ -240,13 +245,15 @@ export interface FormulaBreakdownBlock extends BaseTeachingBlock {
 interface MindmapNode {
   label: string;
   detail?: string;
+  note?: string;
 }
 
 interface MindmapBranch {
   label: string;
   detail?: string;
+  note?: string;
   tone?: PaletteTone;
-  children: MindmapNode[];
+  children?: Array<MindmapNode | string>;
 }
 
 export interface MindmapBlock extends BaseTeachingBlock {

@@ -1,17 +1,207 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { masteryStatusLabel, type CurriculumNoteDetail, type StudyCodeRef, type StudyTocItem } from "../../api/curriculum";
+import { Component, useEffect, useMemo, useRef, useState, type ErrorInfo, type ReactNode } from "react";
+import { cleanCurriculumLessonTitle, masteryStatusLabel, type CurriculumNoteDetail, type StudyCodeRef, type StudyTocItem } from "../../api/curriculum";
 import { Icon } from "../kit/Icon";
+import { triggerTactile } from "../kit/tactileFeedback";
 import { UnifiedProse } from "../kit/UnifiedProse";
 import type { JdBattlegroundCardData } from "../chat/JdBattlegroundCard";
 import type { DiagramAskNodePayload } from "../teaching/DiagramCanvas";
 import { InlineCodeText } from "../teaching/InlineCodeText";
 import { TeachingBlockBody } from "../teaching/TeachingRenderers";
+import { blockCategoryMeta, type TeachingBlock } from "../teaching/teachingTypes";
 import "../teaching/teaching.css";
 import { AnnotatedCodeBlock, type LiveSourceAskPayload } from "./AnnotatedCodeBlock";
 import { MermaidCanvas } from "./MermaidCanvas";
 import { SelectionAskPopover, type SelectionAskEvent } from "./SelectionAskPopover";
 import { StudyEditorialToc } from "./StudyEditorialToc";
 import { parseCurriculumMarkdown, type SelfCheckSpec } from "./sections";
+
+class StudyBlockErrorBoundary extends Component<
+  { title?: string; english?: boolean; children: ReactNode },
+  { hasError: boolean }
+> {
+  constructor(props: { title?: string; english?: boolean; children: ReactNode }) {
+    super(props);
+    this.state = { hasError: false };
+  }
+
+  static getDerivedStateFromError(): { hasError: boolean } {
+    return { hasError: true };
+  }
+
+  componentDidCatch(_err: Error, _info: ErrorInfo): void {
+    // Contained per-block failure so the rest of the lesson stays readable.
+  }
+
+  render() {
+    if (this.state.hasError) {
+      const msg = this.props.english
+        ? `Unable to render visual block${this.props.title ? ` (${this.props.title})` : ""}. The rest of the lesson remains readable.`
+        : `该视觉卡片渲染异常${this.props.title ? `（${this.props.title}）` : ""}，其余精讲正文不受影响。`;
+      return (
+        <div className="cp-study-block-error" role="status" data-testid="study-block-error-fallback">
+          <Icon name="alert" size={14} />
+          <span>{msg}</span>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+function StudyTeachingBlockCard({
+  block,
+  onStartMock,
+  onRetest,
+  onAskNode,
+  english = false,
+}: {
+  block: TeachingBlock;
+  onStartMock?: (durationMinutes: 15 | 30 | 45, block: JdBattlegroundCardData) => void;
+  onRetest?: (topic: string) => void;
+  onAskNode?: (payload: DiagramAskNodePayload) => void;
+  english?: boolean;
+}) {
+  const copy = (zh: string, en: string) => (english ? en : zh);
+  const [zoom, setZoom] = useState(false);
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const zoomTrigger = useRef<HTMLButtonElement>(null);
+
+  const isSelfFramed =
+    block.type === "jd_battleground_card" || block.type === "coach_retake_card";
+  const isLayeredArchitecture =
+    block.type === "diagram" &&
+    block.kind === "layered_architecture" &&
+    Array.isArray(block.layers) &&
+    block.layers.length > 0;
+  const hasBuiltInViewport =
+    block.type === "mindmap" ||
+    block.type === "formula_breakdown" ||
+    (block.type === "diagram" && !isLayeredArchitecture);
+  const meta = blockCategoryMeta(block, copy);
+
+  const closeZoom = () => {
+    dialogRef.current?.close?.();
+    setZoom(false);
+  };
+
+  useEffect(() => {
+    if (zoom && dialogRef.current && !dialogRef.current.open) {
+      zoomTrigger.current?.focus({ preventScroll: true });
+      dialogRef.current.showModal?.();
+    }
+  }, [zoom]);
+
+  return (
+    <div
+      className={`cp-tb-card${isSelfFramed ? " is-self-framed" : ""}`}
+      data-block-type={block.type}
+    >
+      {!isSelfFramed ? (
+        <div className="cp-tb-card-head">
+          <div className="cp-tb-card-title-wrap">
+            <span className={`cp-tb-sec-pill cp-tb-sec-${meta.tone}`}>
+              <Icon name={meta.icon} size={12} />
+              <span>{meta.badgeLabel}</span>
+            </span>
+            <h4 className="cp-tb-card-title">{block.title}</h4>
+          </div>
+          {!hasBuiltInViewport ? (
+            <button
+              ref={zoomTrigger}
+              type="button"
+              className="cp-tb-zoom-btn"
+              data-testid="study-tb-zoom-btn"
+              aria-label={copy(`放大查看：${block.title}`, `Expand: ${block.title}`)}
+              onClick={() => {
+                triggerTactile("tick");
+                setZoom(true);
+              }}
+            >
+              {copy("放大", "Expand")}
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+
+      <div className="cp-tb-card-body">
+        <TeachingBlockBody
+          block={block}
+          sources={[]}
+          onStartMock={onStartMock}
+          onRetest={onRetest}
+          onAskNode={onAskNode}
+        />
+      </div>
+
+      {!isSelfFramed && block.summary ? (
+        <footer className="cp-tb-card-foot">
+          <p className="cp-tb-card-summary">
+            <InlineCodeText text={block.summary} />
+          </p>
+        </footer>
+      ) : null}
+
+      {zoom ? (
+        <dialog
+          ref={dialogRef}
+          className="cp-tb-dialog"
+          aria-label={block.title}
+          onClose={() => setZoom(false)}
+          onClick={(ev) => {
+            if (ev.target === dialogRef.current) {
+              closeZoom();
+            }
+          }}
+        >
+          <div className="cp-tb-dialog-head">
+            <div>
+              <span className={`cp-tb-sec-pill cp-tb-sec-${meta.tone}`}>{meta.badgeLabel}</span>
+              <h3>{block.title}</h3>
+            </div>
+            <button type="button" className="cp-tb-zoom-btn" onClick={closeZoom}>
+              {copy("关闭", "Close")}
+            </button>
+          </div>
+          <div className="cp-tb-dialog-body">
+            <TeachingBlockBody
+              block={block}
+              sources={[]}
+              onStartMock={
+                onStartMock
+                  ? (dur, b) => {
+                      closeZoom();
+                      onStartMock(dur, b);
+                    }
+                  : undefined
+              }
+              onRetest={
+                onRetest
+                  ? (topic) => {
+                      closeZoom();
+                      onRetest(topic);
+                    }
+                  : undefined
+              }
+              onAskNode={
+                onAskNode
+                  ? (payload) => {
+                      closeZoom();
+                      onAskNode(payload);
+                    }
+                  : undefined
+              }
+            />
+            {block.summary ? (
+              <p className="cp-tb-card-summary">
+                <InlineCodeText text={block.summary} />
+              </p>
+            ) : null}
+          </div>
+        </dialog>
+      ) : null}
+    </div>
+  );
+}
 
 export interface StudyPaneAskRequest {
   noteId: number;
@@ -63,7 +253,9 @@ function SelfCheckCard({
         </div>
       </div>
 
-      <p className="cp-sc-prompt">{spec.prompt}</p>
+      <p className="cp-sc-prompt">
+        <InlineCodeText text={spec.prompt} />
+      </p>
       {spec.hint ? (
         <p className="cp-sc-hint">
           {copy("提示：", "Hint: ")}
@@ -143,6 +335,7 @@ export function StudyCurriculumReader({
     () => parsed.sections.slice(0, 24).map((s) => ({ id: s.section_id, title: s.title })),
     [parsed.sections],
   );
+  const displayTitle = cleanCurriculumLessonTitle(note.title) || note.title;
 
   // Reset active section when switching lessons without an explicit deep-link target
   useEffect(() => {
@@ -277,7 +470,7 @@ export function StudyCurriculumReader({
               </span>
             ) : null}
           </div>
-          <h1 className="cp-study-title">{note.title}</h1>
+          <h1 className="cp-study-title">{displayTitle}</h1>
 
           <StudyEditorialToc
             sections={parsed.sections}
@@ -320,14 +513,16 @@ export function StudyCurriculumReader({
                   data-section={seg.section_id ?? undefined}
                   className="cp-study-visual-seg"
                 >
-                  <AnnotatedCodeBlock
-                    spec={seg.spec}
-                    repoScanAllowed={repoScanAllowed}
-                    liveDeviceOnline={liveDeviceOnline}
-                    cloudSourceAllowed={cloudSourceAllowed}
-                    onAsk={(payload) => handleCodeAsk(seg.section_id, payload)}
-                    english={english}
-                  />
+                  <StudyBlockErrorBoundary title={seg.spec.title || seg.spec.code_ref?.path} english={english}>
+                    <AnnotatedCodeBlock
+                      spec={seg.spec}
+                      repoScanAllowed={repoScanAllowed}
+                      liveDeviceOnline={liveDeviceOnline}
+                      cloudSourceAllowed={cloudSourceAllowed}
+                      onAsk={(payload) => handleCodeAsk(seg.section_id, payload)}
+                      english={english}
+                    />
+                  </StudyBlockErrorBoundary>
                 </div>
               );
             }
@@ -338,37 +533,28 @@ export function StudyCurriculumReader({
                   data-section={seg.section_id ?? undefined}
                   className="cp-study-visual-seg"
                 >
-                  <MermaidCanvas code={seg.code} english={english} />
+                  <StudyBlockErrorBoundary title="Mermaid" english={english}>
+                    <MermaidCanvas code={seg.code} english={english} />
+                  </StudyBlockErrorBoundary>
                 </div>
               );
             }
             if (seg.kind === "teaching-block") {
-              const isSelfFramed =
-                seg.block.type === "jd_battleground_card" ||
-                seg.block.type === "coach_retake_card";
               return (
                 <div
                   key={`tb-${idx}`}
                   data-section={seg.section_id ?? undefined}
                   className="cp-study-visual-seg"
                 >
-                  <div
-                    className={`cp-tb-card${isSelfFramed ? " is-self-framed" : ""}`}
-                    data-block-type={seg.block.type}
-                  >
-                    {!isSelfFramed ? (
-                      <div className="cp-tb-card-head">
-                        <strong>{seg.block.title}</strong>
-                      </div>
-                    ) : null}
-                    <TeachingBlockBody
+                  <StudyBlockErrorBoundary title={seg.block.title} english={english}>
+                    <StudyTeachingBlockCard
                       block={seg.block}
-                      sources={[]}
                       onStartMock={onStartMock}
                       onRetest={onRetest}
                       onAskNode={(payload) => handleDiagramAskNode(seg.section_id, payload)}
+                      english={english}
                     />
-                  </div>
+                  </StudyBlockErrorBoundary>
                 </div>
               );
             }

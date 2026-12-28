@@ -282,6 +282,8 @@
   position: relative;
   display: inline-grid;
   align-items: stretch;
+  max-width: 100%;
+  box-sizing: border-box;
   padding: var(--cp-segmented-pad);
   border-radius: var(--cp-radius-md);
   border: 1px solid var(--cp-border-subtle);
@@ -319,7 +321,7 @@
   justify-content: center;
   gap: 6px;
   min-width: 0;
-  padding: 6px 12px;
+  padding: 6px 10px;
   border: 0;
   border-radius: calc(var(--cp-radius-md) - 3px);
   background: transparent;
@@ -327,6 +329,10 @@
   font-family: var(--cp-font-sans);
   font-size: 13px;
   font-weight: 500;
+  line-height: 1.35;
+  text-align: center;
+  white-space: normal;
+  overflow-wrap: anywhere;
   cursor: pointer;
   transition: color var(--cp-dur-fast) var(--cp-ease-out);
 }
