@@ -347,8 +347,10 @@ async def test_worker_sweep_auto_submits_answered_and_expires_blank_overdue_exam
 async def test_p1_regressions_aborted_run_poison_sweep_auto_timeout_blank_and_legacy_rubric(
     db_session, test_workspace, factory, monkeypatch,
 ):
+    from sqlalchemy import select
+
     from app.domains.assessment import expiration as exp_mod
-    from app.models import ExamQuestion, ScoringRun
+    from app.models import ExamQuestion, ScoringRun, Workspace
 
     skill, qs = await _seed_paper_questions(db_session, test_workspace)
     try:
