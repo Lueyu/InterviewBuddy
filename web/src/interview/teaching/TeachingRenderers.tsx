@@ -246,57 +246,268 @@ function DiagramSources({
 /* 3. Structured Trade-off Table                                              */
 /* -------------------------------------------------------------------------- */
 
+const DIMENSION_COL0_RE =
+  /维度|指标|方面|对比维度|对比项|特性|属性|阶段|场景|能力|评价项|维度项|dimension|metric|aspect|criterion|feature/i;
+const OPTION_COL0_RE = /方案|策略|模型|框架|option|approach|candidate/i;
+const PROJECT_COL_RE = /本项目|推荐|ours|recommended/i;
+const VALID_BADGE_TONES = new Set(["pass", "partial", "gap", "accent", "neutral"]);
+const MULTI_CLAUSE_RE = /[。；！!?\n]|，[^，]*，|,\s*[^,]+,\s*/;
+
+export function isShortTableBadge(text: string): boolean {
+  const clean = text.trim();
+  if (!clean || clean.length > 16) return false;
+  return !MULTI_CLAUSE_RE.test(clean);
+}
+
+export interface TablePresentation {
+  isDimensionTable: boolean;
+  highlightCol: number | null;
+  inferredHighlightCol: boolean;
+  recommendedRow: number | null;
+  focusRow: number | null;
+  isDenseCols: boolean;
+}
+
+interface NormalizedTableBadge {
+  row: number;
+  col: number;
+  tone: string;
+}
+
+function normalizeTableBadges(raw: unknown): NormalizedTableBadge[] {
+  if (Array.isArray(raw)) {
+    const out: NormalizedTableBadge[] = [];
+    for (const item of raw) {
+      if (!item || typeof item !== "object") continue;
+      const b = item as Record<string, unknown>;
+      const row = b.row;
+      const col = b.col;
+      const tone = typeof b.tone === "string" ? b.tone.trim().toLowerCase() : "";
+      if (
+        typeof row === "number" &&
+        typeof col === "number" &&
+        Number.isInteger(row) &&
+        Number.isInteger(col) &&
+        row >= 0 &&
+        col >= 0 &&
+        VALID_BADGE_TONES.has(tone)
+      ) {
+        out.push({ row, col, tone });
+      }
+    }
+    return out;
+  }
+  if (raw && typeof raw === "object") {
+    const out: NormalizedTableBadge[] = [];
+    for (const [key, val] of Object.entries(raw as Record<string, unknown>)) {
+      const m = /^(\d+)\s*[,:]\s*(\d+)$/.exec(key.trim());
+      const tone = typeof val === "string" ? val.trim().toLowerCase() : "";
+      if (!m || !VALID_BADGE_TONES.has(tone)) continue;
+      out.push({ row: Number(m[1]), col: Number(m[2]), tone });
+    }
+    return out;
+  }
+  return [];
+}
+
+export function resolveTablePresentation(block: TableBlock): TablePresentation {
+  const columns = Array.isArray(block.columns) ? block.columns : [];
+  const rows = Array.isArray(block.rows) ? block.rows : [];
+  const badges = normalizeTableBadges(block.badges);
+  const colCount = columns.length;
+  const rowCount = rows.length;
+
+  const explicitCol =
+    typeof block.highlight_col === "number" &&
+    Number.isInteger(block.highlight_col) &&
+    block.highlight_col >= 0 &&
+    block.highlight_col < colCount
+      ? block.highlight_col
+      : null;
+
+  const col0 = String(columns[0] ?? "");
+  const isDimensionTable =
+    explicitCol !== null ||
+    (colCount >= 3 && DIMENSION_COL0_RE.test(col0) && !OPTION_COL0_RE.test(col0));
+
+  let highlightCol = explicitCol;
+  let inferredHighlightCol = false;
+
+  // Smart legacy compatibility: transposed tables generated before `highlight_col`
+  // often tagged an entire option column with long `pass` badges to indicate the recommended column.
+  if (highlightCol === null && isDimensionTable && rowCount >= 2 && colCount >= 3) {
+    const passCountByCol = new Map<number, number>();
+    const longPassByCol = new Map<number, number>();
+    for (const b of badges) {
+      if (b.tone !== "pass") continue;
+      if (b.col < 1 || b.col >= colCount || b.row < 0 || b.row >= rowCount) continue;
+      passCountByCol.set(b.col, (passCountByCol.get(b.col) ?? 0) + 1);
+      const cellTxt = String(rows[b.row]?.[b.col] ?? "");
+      if (!isShortTableBadge(cellTxt)) {
+        longPassByCol.set(b.col, (longPassByCol.get(b.col) ?? 0) + 1);
+      }
+    }
+    const minNeeded = Math.max(2, Math.ceil(rowCount * 0.6));
+    const candidates = [...passCountByCol.entries()]
+      .filter(([col, count]) => count >= minNeeded && (longPassByCol.get(col) ?? 0) >= 2)
+      .map(([col]) => col);
+    if (candidates.length === 1) {
+      highlightCol = candidates[0];
+      inferredHighlightCol = true;
+    } else if (candidates.length > 1) {
+      const preferred = candidates.find((c) => PROJECT_COL_RE.test(String(columns[c] ?? "")));
+      if (preferred !== undefined) {
+        highlightCol = preferred;
+        inferredHighlightCol = true;
+      }
+    }
+  }
+
+  const validRow =
+    typeof block.highlight_row === "number" &&
+    Number.isInteger(block.highlight_row) &&
+    block.highlight_row >= 0 &&
+    block.highlight_row < rowCount
+      ? block.highlight_row
+      : null;
+
+  const recommendedRow = isDimensionTable ? null : validRow;
+  const focusRow = isDimensionTable ? validRow : null;
+
+  let maxCellLen = 0;
+  for (const r of rows) {
+    if (!Array.isArray(r)) continue;
+    for (const cell of r) {
+      const len = String(cell ?? "").length;
+      if (len > maxCellLen) maxCellLen = len;
+    }
+  }
+  const isDenseCols = colCount >= 4 && (colCount >= 5 || maxCellLen >= 24);
+
+  return {
+    isDimensionTable,
+    highlightCol,
+    inferredHighlightCol,
+    recommendedRow,
+    focusRow,
+    isDenseCols,
+  };
+}
+
 function TableView({ block, copy }: { block: TableBlock; copy: CopyFn }) {
-  const columns = block.columns ?? [];
+  const columns = Array.isArray(block.columns) ? block.columns : [];
+  const rows = Array.isArray(block.rows) ? block.rows : [];
   const colCount = columns.length;
   const badgeMap = useMemo(() => {
     const map = new Map<string, string>();
-    for (const b of block.badges ?? []) {
+    for (const b of normalizeTableBadges(block.badges)) {
       map.set(`${b.row}:${b.col}`, b.tone);
     }
     return map;
   }, [block.badges]);
 
+  const pres = useMemo(() => resolveTablePresentation(block), [block]);
+  const customLabel = (block.highlight_label ?? "").trim();
+  const colRecLabel =
+    customLabel ||
+    (pres.highlightCol !== null && PROJECT_COL_RE.test(String(columns[pres.highlightCol] ?? ""))
+      ? copy("推荐方案", "Recommended")
+      : copy("推荐", "Rec"));
+  const rowRecLabel = customLabel || copy("推荐", "Rec");
+
   return (
     <div className="cp-tb-table-wrap">
-      <div className="cp-tb-table-scroll">
+      {pres.isDenseCols || colCount >= 6 ? (
+        <div className="cp-tb-table-scroll-hint" aria-hidden="true">
+          {copy("← 首列固定 · 左右滑动对比全部列 →", "← Sticky 1st col · Scroll horizontally to compare →")}
+        </div>
+      ) : null}
+      <div
+        className={`cp-tb-table-scroll${pres.isDenseCols || colCount >= 6 ? " is-scrollable" : ""}`}
+      >
         <table
           className="cp-tb-table"
           data-wide-table={colCount >= 6 ? "true" : undefined}
           data-many-cols={colCount >= 4 ? "true" : undefined}
+          data-dense-cols={pres.isDenseCols ? "true" : undefined}
+          data-highlight-col={pres.highlightCol !== null ? String(pres.highlightCol) : undefined}
         >
           <thead>
             <tr>
-              {columns.map((col, idx) => (
-                <th key={`${col}-${idx}`}>
-                  <InlineCodeText text={col} />
-                </th>
-              ))}
+              {columns.map((col, idx) => {
+                const isColRec = pres.highlightCol === idx;
+                return (
+                  <th
+                    key={`${col}-${idx}`}
+                    className={`${idx === 0 ? "is-first-col" : ""}${isColRec ? " is-col-highlight" : ""}`.trim() || undefined}
+                  >
+                    {isColRec ? (
+                      <span className="cp-tb-col-rec-pill" data-testid="table-col-rec-pill">
+                        {colRecLabel}
+                      </span>
+                    ) : null}
+                    <span className="cp-tb-th-label">
+                      <InlineCodeText text={col} />
+                    </span>
+                  </th>
+                );
+              })}
             </tr>
           </thead>
           <tbody>
-            {(block.rows ?? []).map((row, rIdx) => {
-              const isHighlighted = block.highlight_row === rIdx;
+            {rows.map((row, rIdx) => {
+              const safeRow = Array.isArray(row) ? row : [];
+              const isRecRow = pres.recommendedRow === rIdx;
+              const isFocusRow = pres.focusRow === rIdx;
+              const rowCls = isRecRow
+                ? "is-highlight"
+                : isFocusRow
+                  ? "is-focus-row"
+                  : undefined;
               return (
-                <tr key={rIdx} className={isHighlighted ? "is-highlight" : undefined}>
-                  {row.map((cell, cIdx) => {
+                <tr key={rIdx} className={rowCls}>
+                  {safeRow.map((cell, cIdx) => {
                     const cellText = String(cell ?? "");
-                    const tone = badgeMap.get(`${rIdx}:${cIdx}`);
+                    const rawTone = badgeMap.get(`${rIdx}:${cIdx}`);
+                    const isColRec = pres.highlightCol === cIdx;
+                    // Suppress redundant long `pass` cell tint when the whole column is already highlighted
+                    const effectiveTone =
+                      isColRec && rawTone === "pass" && !isShortTableBadge(cellText)
+                        ? undefined
+                        : rawTone;
+                    const shortBadge = effectiveTone ? isShortTableBadge(cellText) : false;
                     const numeric = /^[\d.,+\-%<>=~\s]+(ms|s|MB|GB|KB|x|×|%|次|条)?$/i.test(
                       cellText.trim(),
                     );
+                    const tdCls = [
+                      numeric ? "cp-tabular" : "",
+                      cIdx === 0 ? "is-first-col" : "",
+                      isColRec ? "is-col-highlight" : "",
+                    ]
+                      .filter(Boolean)
+                      .join(" ");
                     return (
-                      <td key={cIdx} className={numeric ? "cp-tabular" : undefined}>
-                        {tone ? (
-                          <span className={`cp-tb-badge cp-tb-badge-${tone}`}>{cellText}</span>
+                      <td key={cIdx} className={tdCls || undefined}>
+                        {effectiveTone ? (
+                          shortBadge ? (
+                            <span className={`cp-tb-badge cp-tb-badge-${effectiveTone}`}>
+                              <InlineCodeText text={cellText} />
+                            </span>
+                          ) : (
+                            <div className={`cp-tb-cell-tone cp-tb-cell-tone-${effectiveTone}`}>
+                              <InlineCodeText text={cellText} />
+                            </div>
+                          )
                         ) : (
                           <span>
                             <InlineCodeText text={cellText} />
-                            {isHighlighted && cIdx === 0 ? (
-                              <span className="cp-tb-rec-pill">{copy("推荐", "Rec")}</span>
-                            ) : null}
                           </span>
                         )}
+                        {isRecRow && cIdx === 0 ? (
+                          <span className="cp-tb-rec-pill" data-testid="table-row-rec-pill">
+                            {rowRecLabel}
+                          </span>
+                        ) : null}
                       </td>
                     );
                   })}
@@ -323,17 +534,24 @@ function TableView({ block, copy }: { block: TableBlock; copy: CopyFn }) {
 /* -------------------------------------------------------------------------- */
 
 function StepStepperView({ block, copy }: { block: StepStepperBlock; copy: CopyFn }) {
+  const steps = Array.isArray(block.steps) ? block.steps : [];
   const [stepIdx, setStepIdx] = useState(0);
-  const clamped = Math.min(Math.max(0, stepIdx), Math.max(0, block.steps.length - 1));
-  const step = block.steps[clamped];
+  const clamped = Math.min(Math.max(0, stepIdx), Math.max(0, steps.length - 1));
+  const step = steps[clamped];
+
+  if (steps.length === 0) return null;
 
   const move = (next: number) => {
-    const target = Math.min(block.steps.length - 1, Math.max(0, next));
+    const target = Math.min(steps.length - 1, Math.max(0, next));
     if (target !== clamped) {
       triggerTactile("detent");
       setStepIdx(target);
     }
   };
+
+  const nextStepLabel = clamped < steps.length - 1 ? String(steps[clamped + 1]?.label ?? "") : "";
+  const compactNextLabel =
+    nextStepLabel.length > 12 ? `${nextStepLabel.slice(0, 11)}…` : nextStepLabel;
 
   return (
     <div
@@ -350,7 +568,7 @@ function StepStepperView({ block, copy }: { block: StepStepperBlock; copy: CopyF
       }}
     >
       <div className="cp-tb-step-pills" role="tablist" aria-label={block.title}>
-        {block.steps.map((item, idx) => (
+        {steps.map((item, idx) => (
           <button
             key={`${item.label}-${idx}`}
             type="button"
@@ -403,22 +621,20 @@ function StepStepperView({ block, copy }: { block: StepStepperBlock; copy: CopyF
         </TactileButton>
         <span className="cp-tb-step-count cp-tabular">
           {copy(
-            `Step ${clamped + 1} / ${block.steps.length} · 键盘 ←/→`,
-            `Step ${clamped + 1} / ${block.steps.length} · Keys ←/→`,
+            `Step ${clamped + 1} / ${steps.length} · 键盘 ←/→`,
+            `Step ${clamped + 1} / ${steps.length} · Keys ←/→`,
           )}
         </span>
         <TactileButton
           size="sm"
           variant="primary"
-          disabled={clamped >= block.steps.length - 1}
+          disabled={clamped >= steps.length - 1}
+          title={nextStepLabel ? copy(`下一步：${nextStepLabel}`, `Next: ${nextStepLabel}`) : undefined}
           onClick={() => move(clamped + 1)}
         >
-          <span>
-            {clamped < block.steps.length - 1
-              ? copy(
-                  `下一步：${block.steps[clamped + 1].label}`,
-                  `Next: ${block.steps[clamped + 1].label}`,
-                )
+          <span className="cp-tb-step-next-label">
+            {clamped < steps.length - 1
+              ? copy(`下一步：${compactNextLabel}`, `Next: ${compactNextLabel}`)
               : copy("推演完毕", "Complete")}
           </span>
           <Icon name="arrow-right" size={14} />
@@ -880,19 +1096,43 @@ function MetricChartView({
   sources: TeachingEvidence[];
   copy: CopyFn;
 }) {
-  const origin = block.data_origin ?? (block.basis === "observed" ? "observed" : "teaching");
-  const isObserved = origin === "observed";
+  const originRaw = String(block.data_origin || block.basis || "teaching").toLowerCase();
+  const isObserved = originRaw === "observed";
   const series = useMemo(() => {
-    if (block.series_points && block.series_points.length > 0) {
-      return block.series_points;
+    if (Array.isArray(block.series_points) && block.series_points.length > 0) {
+      return block.series_points.map((pt) => ({
+        label: String(pt?.label ?? ""),
+        value: Number(pt?.value ?? 0) || 0,
+        delta: pt?.delta ?? "",
+        tone: pt?.tone ?? ("accent" as const),
+        source_ref: typeof pt?.source_ref === "number" ? pt.source_ref : null,
+      }));
     }
-    return block.points.map(([label, value, ref]) => ({
-      label,
-      value,
-      delta: "",
-      tone: "accent" as const,
-      source_ref: ref ?? null,
-    }));
+    const rawPoints = Array.isArray(block.points) ? block.points : [];
+    return rawPoints
+      .map((item) => {
+        if (Array.isArray(item)) {
+          const [label, value, ref] = item;
+          return {
+            label: String(label ?? ""),
+            value: Number(value ?? 0) || 0,
+            delta: "",
+            tone: "accent" as const,
+            source_ref: typeof ref === "number" ? ref : null,
+          };
+        }
+        if (item && typeof item === "object") {
+          return {
+            label: String(item.label ?? ""),
+            value: Number(item.value ?? 0) || 0,
+            delta: item.delta ?? "",
+            tone: item.tone ?? ("accent" as const),
+            source_ref: typeof item.source_ref === "number" ? item.source_ref : null,
+          };
+        }
+        return null;
+      })
+      .filter((pt): pt is NonNullable<typeof pt> => pt !== null && Boolean(pt.label));
   }, [block.points, block.series_points]);
 
   const maxVal = Math.max(1, ...series.map((p) => Math.abs(p.value)));
@@ -1056,7 +1296,9 @@ function MicroCheckView({
     <div className="cp-tb-check">
       {block.kind === "single_choice" ? (
         <>
-          <p className="cp-tb-check-prompt">{block.prompt}</p>
+          <p className="cp-tb-check-prompt">
+            <InlineCodeText text={block.prompt} />
+          </p>
           <div className="cp-tb-check-options">
             {(block.options ?? []).map((opt, idx) => {
               const selected = picked === idx;
@@ -1077,7 +1319,9 @@ function MicroCheckView({
                   <span className="cp-tb-check-letter cp-tabular">
                     {String.fromCharCode(65 + idx)}.
                   </span>
-                  <span>{opt}</span>
+                  <span>
+                    <InlineCodeText text={opt} />
+                  </span>
                 </button>
               );
             })}
@@ -1087,7 +1331,9 @@ function MicroCheckView({
         <div className="cp-tb-check-sentence">
           {blankSegments.map((seg, idx) =>
             seg.kind === "text" ? (
-              <span key={`t-${idx}`}>{seg.text}</span>
+              <span key={`t-${idx}`}>
+                <InlineCodeText text={seg.text} />
+              </span>
             ) : (
               <input
                 key={`b-${idx}-${seg.index}`}
@@ -1255,7 +1501,9 @@ function InterviewPlaybookView({ block, copy }: { block: InterviewPlaybookBlock;
             if (maskMode && !revealedPitch) setRevealedPitch(true);
           }}
         >
-          <p>{block.opening_pitch}</p>
+          <p>
+            <InlineCodeText text={block.opening_pitch} />
+          </p>
           {maskMode && !revealedPitch ? (
             <span className="cp-tb-mask-hint">{copy("先自己口述一遍，点击揭晓参考话术", "Speak first, click to reveal")}</span>
           ) : null}
@@ -1336,14 +1584,19 @@ function InterviewPlaybookView({ block, copy }: { block: InterviewPlaybookBlock;
       </div>
 
       <ol className="cp-tb-layers-list">
-        {(block.answer_layers ?? []).map((layer, idx) => (
-          <li key={`${layer.tag}-${idx}`}>
-            <span className="cp-tb-layer-tag">{layer.tag}</span>
-            <span>
-              <InlineCodeText text={layer.content} />
-            </span>
-          </li>
-        ))}
+        {(block.answer_layers ?? []).map((rawLayer, idx) => {
+          const isStr = typeof rawLayer === "string";
+          const tag = isStr ? copy(`第 ${idx + 1} 层`, `Layer ${idx + 1}`) : String(rawLayer?.tag ?? copy(`第 ${idx + 1} 层`, `Layer ${idx + 1}`));
+          const content = isStr ? rawLayer : String(rawLayer?.content ?? "");
+          return (
+            <li key={`${tag}-${idx}`}>
+              <span className="cp-tb-layer-tag">{tag}</span>
+              <span>
+                <InlineCodeText text={content} />
+              </span>
+            </li>
+          );
+        })}
       </ol>
 
       {block.follow_ups && block.follow_ups.length > 0 ? (
@@ -1391,21 +1644,59 @@ function MindmapView({
   copy: CopyFn;
   english?: boolean;
 }) {
+  const safeRoot = useMemo(() => {
+    const r = block.root && typeof block.root === "object" ? block.root : { label: block.title || "Root" };
+    return {
+      label: String(r.label || block.title || "Root"),
+      detail: String(r.detail || r.note || block.summary || ""),
+    };
+  }, [block.root, block.summary, block.title]);
+
+  const safeBranches = useMemo(() => {
+    const raw = Array.isArray(block.branches) ? block.branches : [];
+    return raw
+      .filter((b): b is NonNullable<typeof b> => Boolean(b && typeof b === "object"))
+      .map((br) => {
+        const rawChildren = Array.isArray(br.children) ? br.children : [];
+        const normChildren = rawChildren
+          .map((ch) => {
+            if (typeof ch === "string") {
+              const trimmed = ch.trim();
+              return trimmed ? { label: trimmed, detail: "" } : null;
+            }
+            if (ch && typeof ch === "object") {
+              const lbl = String(ch.label ?? "").trim();
+              if (!lbl) return null;
+              return { label: lbl, detail: String(ch.detail || ch.note || "") };
+            }
+            return null;
+          })
+          .filter((x): x is { label: string; detail: string } => x !== null);
+        return {
+          label: String(br.label || ""),
+          detail: String(br.detail || br.note || ""),
+          tone: br.tone ?? ("accent" as const),
+          children: normChildren,
+        };
+      })
+      .filter((br) => Boolean(br.label));
+  }, [block.branches]);
+
   const [collapsed, setCollapsed] = useState<Record<number, boolean>>({});
   const [selected, setSelected] = useState<{ label: string; detail: string }>({
-    label: block.root.label,
-    detail: block.root.detail || block.summary,
+    label: safeRoot.label,
+    detail: safeRoot.detail,
   });
 
   const rows = useMemo(() => {
     const out: {
       bIdx: number;
-      branch: MindmapBlock["branches"][number];
+      branch: (typeof safeBranches)[number];
       yCenter: number;
       leaves: { label: string; detail: string; y: number }[];
     }[] = [];
     let yCursor = 24;
-    block.branches.forEach((branch, bIdx) => {
+    safeBranches.forEach((branch, bIdx) => {
       const isClosed = Boolean(collapsed[bIdx]);
       const visibleChildren = isClosed ? [] : branch.children;
       const count = Math.max(1, visibleChildren.length);
@@ -1420,12 +1711,12 @@ function MindmapView({
       yCursor += blockH + 14;
     });
     return { items: out, totalHeight: Math.max(150, yCursor + 12) };
-  }, [block.branches, collapsed]);
+  }, [safeBranches, collapsed]);
 
   const rootY = rows.totalHeight / 2;
   const width = 760;
   const allCollapsed =
-    block.branches.length > 0 && block.branches.every((_, idx) => Boolean(collapsed[idx]));
+    safeBranches.length > 0 && safeBranches.every((_, idx) => Boolean(collapsed[idx]));
 
   const toggleAllBranches = () => {
     triggerTactile("tick");
@@ -1433,7 +1724,7 @@ function MindmapView({
       setCollapsed({});
     } else {
       const next: Record<number, boolean> = {};
-      block.branches.forEach((_, idx) => {
+      safeBranches.forEach((_, idx) => {
         next[idx] = true;
       });
       setCollapsed(next);
@@ -1473,14 +1764,14 @@ function MindmapView({
               onClick={() => {
                 triggerTactile("tick");
                 setCollapsed((prev) => ({ ...prev, [bIdx]: !prev[bIdx] }));
-                setSelected({ label: branch.label, detail: branch.detail || block.summary });
+                setSelected({ label: branch.label, detail: branch.detail || safeRoot.detail });
               }}
               onKeyDown={(ev: KeyboardEvent<SVGGElement>) => {
                 if (ev.key === "Enter" || ev.key === " ") {
                   ev.preventDefault();
                   triggerTactile("tick");
                   setCollapsed((prev) => ({ ...prev, [bIdx]: !prev[bIdx] }));
-                  setSelected({ label: branch.label, detail: branch.detail || block.summary });
+                  setSelected({ label: branch.label, detail: branch.detail || safeRoot.detail });
                 }
               }}
             >
@@ -1525,23 +1816,23 @@ function MindmapView({
           className="cp-tb-mm-root"
           onClick={() => {
             triggerTactile("tick");
-            setSelected({ label: block.root.label, detail: block.root.detail || block.summary });
+            setSelected({ label: safeRoot.label, detail: safeRoot.detail });
           }}
           onKeyDown={(ev: KeyboardEvent<SVGGElement>) => {
             if (ev.key === "Enter" || ev.key === " ") {
               ev.preventDefault();
               triggerTactile("tick");
               setSelected({
-                label: block.root.label,
-                detail: block.root.detail || block.summary,
+                label: safeRoot.label,
+                detail: safeRoot.detail,
               });
             }
           }}
         >
-          <title>{block.root.label}</title>
+          <title>{safeRoot.label}</title>
           <rect x={12} y={rootY - 20} width={152} height={40} rx={12} />
           <text x={88} y={rootY + 5} textAnchor="middle">
-            {truncateVisualText(block.root.label, 10.2)}
+            {truncateVisualText(safeRoot.label, 10.2)}
           </text>
         </g>
       </svg>
@@ -1559,7 +1850,7 @@ function MindmapView({
         fullscreenBtnTestId="mindmap-fullscreen-btn"
         english={english}
         toolbarActions={
-          block.branches.length > 1 ? (
+          safeBranches.length > 1 ? (
             <button
               type="button"
               className="cp-tb-dagre-btn"

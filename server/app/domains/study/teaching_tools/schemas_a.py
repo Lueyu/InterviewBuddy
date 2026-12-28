@@ -157,12 +157,14 @@ class TableArgs(StrictModel):
     columns: list[str] = Field(min_length=2, max_length=6)
     rows: list[list[str]] = Field(min_length=1, max_length=12)
     highlight_row: int | None = None
+    highlight_col: int | None = None
+    highlight_label: str = Field(default="", max_length=24)
     verdict: str = Field(default="", max_length=320)
     badges: list[TableBadge] = Field(default_factory=list, max_length=24)
 
-    @field_validator("highlight_row", mode="before")
+    @field_validator("highlight_row", "highlight_col", mode="before")
     @classmethod
-    def _strict_highlight_row(cls, v: Any) -> int | None:
+    def _strict_highlight_index(cls, v: Any) -> int | None:
         if v is None:
             return None
         return _reject_bool_int(v)
@@ -181,6 +183,10 @@ class TableArgs(StrictModel):
             _reject_bool_int(self.highlight_row)
             if not 0 <= self.highlight_row < len(self.rows):
                 raise ValueError("highlight_row out of bounds")
+        if self.highlight_col is not None:
+            _reject_bool_int(self.highlight_col)
+            if not 0 <= self.highlight_col < cols:
+                raise ValueError("highlight_col out of bounds")
         for b in self.badges:
             if not (0 <= b.row < len(self.rows) and 0 <= b.col < cols):
                 raise ValueError("badge coordinates out of bounds")

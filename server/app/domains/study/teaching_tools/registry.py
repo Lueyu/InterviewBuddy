@@ -44,7 +44,7 @@ _TOOL_REGISTRY: tuple[tuple[str, str, str, type[BaseModel]], ...] = (
     (
         "render_table",
         "table",
-        "Render a structured comparison or trade-off matrix with optional recommended row and status badges.",
+        "Render a structured comparison or trade-off matrix with optional recommended row or column (`highlight_row` for option-rows, `highlight_col` for option-columns) and short status badges.",
         TableArgs,
     ),
     (
@@ -217,6 +217,8 @@ def _to_block(tool_name: str, parsed: BaseModel, sources: list[dict[str, Any]], 
             "columns": parsed.columns,
             "rows": parsed.rows,
             "highlight_row": parsed.highlight_row,
+            "highlight_col": parsed.highlight_col,
+            "highlight_label": parsed.highlight_label,
             "verdict": parsed.verdict,
             "badges": [b.model_dump() for b in parsed.badges],
         }

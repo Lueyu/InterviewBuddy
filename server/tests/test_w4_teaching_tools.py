@@ -335,6 +335,8 @@ def test_w4_strict_validation_review_regressions():
     # 1. bool-as-int / bool-as-float rejected everywhere
     bad_cases = [
         ("render_table", {"title": "T", "summary": "S", "columns": ["A", "B"], "rows": [["1", "2"]], "highlight_row": True}),
+        ("render_table", {"title": "T", "summary": "S", "columns": ["A", "B"], "rows": [["1", "2"]], "highlight_col": True}),
+        ("render_table", {"title": "T", "summary": "S", "columns": ["A", "B"], "rows": [["1", "2"]], "highlight_col": 5}),
         ("render_micro_check", {"title": "C", "summary": "S", "kind": "single_choice", "prompt": "Q?", "options": ["A", "B"], "answer_index": True, "explanation": "E"}),
         ("render_diagram", {"title": "D", "summary": "S", "kind": "flow", "basis": "teaching", "nodes": ["A", "B"], "edges": [[0, 1, "go"]], "sources": [True]}),
         ("render_interactive_lab", {"title": "L", "summary": "S", "controls": [{"id": "x", "label": "X", "kind": "slider", "min": False, "max": True, "default": 0}], "scenarios": [{"when": {"x": 0}, "outcome": "O", "metrics": [{"label": "M", "value": "1"}]}]}),

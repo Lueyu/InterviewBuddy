@@ -387,3 +387,43 @@ def test_p1_task_pack_update_and_inline_path_section_mapping(tmp_path: Path) -> 
 
     sanitized = sanitize_lesson_for_cloud_policy(lesson, source_disclosure_allowed=False)
     assert "SECRET_WITH_INFO_STRING" not in sanitized["body_markdown"]
+
+
+def test_table_highlight_col_and_mindmap_children_validation() -> None:
+    """Validator enforces table highlight_col/row/badge bounds and mindmap children list shape."""
+    bad_lesson = {
+        "external_key": "tbl_mm_val",
+        "title": "Table & Mindmap Validation",
+        "body_markdown": (
+            "## 一、痛点 {#s1}\n\n" + ("内容说明" * 600) + "\n\n"
+            "## 二、对比 {#s2}\n\n"
+            "```teaching-block\n"
+            + json.dumps({
+                "id": "t1",
+                "type": "table",
+                "title": "对比",
+                "summary": "摘要",
+                "columns": ["对比维度", "方案A", "方案B"],
+                "rows": [["延迟", "10ms", "5ms"], ["成本", "高", "低"]],
+                "highlight_col": 9,
+                "badges": [{"row": 5, "col": 0, "tone": "pass"}],
+            })
+            + "\n```\n\n"
+            "```teaching-block\n"
+            + json.dumps({
+                "id": "m1",
+                "type": "mindmap",
+                "title": "导图",
+                "summary": "摘要",
+                "root": {"label": "Root"},
+                "branches": [{"label": "Branch1", "children": "not-a-list"}, {"label": "Branch2", "children": []}],
+            })
+            + "\n```\n"
+        ),
+        "cards": [],
+    }
+    val = validate_curriculum_lesson(bad_lesson, None, mode="plan_doc", check_disk=False)
+    assert not val["ok"]
+    assert any("highlight_col" in e for e in val["errors"])
+    assert any("badges[0]" in e for e in val["errors"])
+    assert any("branches[0]" in e for e in val["errors"])

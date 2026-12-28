@@ -364,6 +364,17 @@ def _validate_tb_fields(t: str, obj: dict[str, Any], ek: str, ln: int, sec_id: s
         for r_idx, r in enumerate(rows):
             if not isinstance(r, list) or len(r) != len(cols):
                 add_err(f"{ek}: L{ln} table row {r_idx} len != {len(cols)}", section_id=sec_id, line=ln, kind="table")
+        hr, hc = obj.get("highlight_row"), obj.get("highlight_col")
+        if hr is not None and (not is_int(hr) or not (0 <= hr < len(rows))):
+            add_err(f"{ek}: L{ln} table highlight_row {hr!r} out of bounds", section_id=sec_id, line=ln, kind="table")
+        if hc is not None and (not is_int(hc) or not (0 <= hc < len(cols))):
+            add_err(f"{ek}: L{ln} table highlight_col {hc!r} out of bounds", section_id=sec_id, line=ln, kind="table")
+        raw_badges = obj.get("badges")
+        if raw_badges is not None and not isinstance(raw_badges, list):
+            add_err(f"{ek}: L{ln} table badges must be a list", section_id=sec_id, line=ln, kind="table")
+        for bi, badge in enumerate(raw_badges if isinstance(raw_badges, list) else []):
+            if not isinstance(badge, dict) or not is_int(badge.get("row")) or not is_int(badge.get("col")) or not (0 <= badge["row"] < len(rows) and 0 <= badge["col"] < len(cols)):
+                add_err(f"{ek}: L{ln} table badges[{bi}] out of bounds", section_id=sec_id, line=ln, kind="table")
     elif t == "step_stepper":
         steps = obj.get("steps") or []
         if len(steps) < 3:
@@ -383,8 +394,15 @@ def _validate_tb_fields(t: str, obj: dict[str, Any], ek: str, ln: int, sec_id: s
         if len(obj.get("red_flags") or []) < 2:
             add_err(f"{ek}: L{ln} interview_playbook needs >=2 red_flags", section_id=sec_id, line=ln, kind="interview_playbook")
     elif t == "mindmap":
-        if not isinstance(obj.get("root"), dict) or len(obj.get("branches") or []) < 2:
-            add_err(f"{ek}: L{ln} mindmap missing root or >=2 branches", section_id=sec_id, line=ln, kind="mindmap")
+        root, branches = obj.get("root"), obj.get("branches") or []
+        if not isinstance(root, dict) or not non_empty_str(root.get("label")) or not isinstance(branches, list) or len(branches) < 2:
+            add_err(f"{ek}: L{ln} mindmap missing root.label or >=2 branches", section_id=sec_id, line=ln, kind="mindmap")
+        else:
+            for bi, br in enumerate(branches):
+                if not isinstance(br, dict) or not non_empty_str(br.get("label")):
+                    add_err(f"{ek}: L{ln} mindmap branches[{bi}] missing label", section_id=sec_id, line=ln, kind="mindmap")
+                elif "children" in br and br["children"] is not None and not isinstance(br["children"], list):
+                    add_err(f"{ek}: L{ln} mindmap branches[{bi}].children must be a list", section_id=sec_id, line=ln, kind="mindmap")
     elif t == "interactive_lab":
         for msg in validate_interactive_lab(obj, ek, ln):
             add_err(msg, section_id=sec_id, line=ln, kind="interactive_lab")
