@@ -12,6 +12,8 @@ from pathlib import Path
 from typing import Any
 
 from codekit.curriculum_author_engine import AuthorLlmReply, author_curriculum_lesson
+from codekit.curriculum_html_author import author_html_explorable_lesson, build_html_task_pack_markdown
+from codekit.curriculum_html_shell import validate_explorable_lesson
 from codekit.curriculum_tools import (
     auto_reanchor_code_walkthroughs,
     build_task_pack_markdown,
@@ -139,6 +141,7 @@ async def run_local_curriculum_author(
     resolved_home = ensure_ib_layout(ib_home)
     task_id = params.get("task_id")
     mode = str(params.get("mode") or "create")
+    content_format = str(params.get("content_format") or "markdown").strip() or "markdown"
     runner_type = str(params.get("runner_type") or "builtin")
     runner_id = str(params.get("runner_id") or "builtin")
     external_key = str(params.get("external_key") or "lesson")
@@ -188,7 +191,11 @@ async def run_local_curriculum_author(
     if runner_type == "cli_adapter" and runner_id != "builtin":
         if progress_cb:
             await progress_cb("cli_runner", f"调用本机白名单 CLI Agent ({runner_id}) 生成精讲", 30, {})
-        prompt_md = build_task_pack_markdown(dict(params))
+        prompt_md = (
+            build_html_task_pack_markdown(dict(params))
+            if content_format == "html_explorable"
+            else build_task_pack_markdown(dict(params))
+        )
         cli_res = await asyncio.to_thread(
             invoke_local_cli_runner,
             resolved_home,
@@ -207,6 +214,29 @@ async def run_local_curriculum_author(
         raw_payload = cli_res["payload"]
         lesson = raw_payload.get("lesson") if isinstance(raw_payload.get("lesson"), dict) else raw_payload
         stale_props = raw_payload.get("stale_memory_proposals") if isinstance(raw_payload.get("stale_memory_proposals"), list) else []
+        if content_format == "html_explorable" or lesson.get("content_format") == "html_explorable":
+            if progress_cb:
+                await progress_cb("verify", "对外部 CLI 产物执行隐私脱敏与 HTML 安全静态门禁校验", 85, {})
+            sanitized = sanitize_lesson_for_cloud_policy(
+                {**lesson, "content_format": "html_explorable"},
+                source_disclosure_allowed=effective_disclosure,
+            )
+            val = await asyncio.to_thread(validate_explorable_lesson, sanitized)
+            return _scrub_author_result_preserving_lesson({
+                "ok": bool(val["ok"]),
+                "task_id": task_id,
+                "runner_id": runner_id,
+                "generation_mode": "real_llm",
+                "lesson": sanitized,
+                "validation": val,
+                "stale_memory_proposals": stale_props,
+                "telemetry": {
+                    "runner_id": runner_id,
+                    "content_format": "html_explorable",
+                    "source_redacted": not effective_disclosure,
+                },
+                "error": None if val["ok"] else f"CLI runner HTML failed validation ({len(val['errors'])} errors)",
+            })
         if progress_cb:
             await progress_cb("verify", "对外部 CLI 产物执行本机磁盘源码核验", 85, {})
         lesson, adjs = auto_reanchor_code_walkthroughs(lesson, repo_root)
@@ -226,29 +256,49 @@ async def run_local_curriculum_author(
             "error": None if val["ok"] else f"CLI runner output failed validation ({len(val['errors'])} errors)",
         })
 
-    # Mode A: Built-in 5-stage Antigravity-grade Author Engine
+    # Mode A: Built-in Author Engine (HTML explorable or 5-stage Markdown)
     llm_callable = _build_local_author_llm_callable(
         resolved_home,
         byok_override=params.get("byok") if isinstance(params.get("byok"), Mapping) else None,
         llm_caller_override=llm_caller_override,
     )
-    engine_res = await author_curriculum_lesson(
-        llm_caller=llm_callable,
-        mode="update" if mode == "update" else ("concept_cloud" if repo_root is None else "create"),
-        topic=topic,
-        external_key=external_key,
-        domain_id=params.get("domain_id"),
-        topic_id=str(params.get("topic_id") or external_key)[:80],
-        order_no=params.get("order_no"),
-        source_repo=source_repo or (repo_root.name if repo_root else None),
-        repo_root=repo_root,
-        personalization_packet=params.get("personalization_packet") if isinstance(params.get("personalization_packet"), dict) else {},
-        existing_lesson=params.get("existing_lesson") if isinstance(params.get("existing_lesson"), dict) else None,
-        focus_paths=list(params.get("focus_paths") or []),
-        user_instructions=str(params.get("user_instructions") or ""),
-        source_disclosure_allowed=effective_disclosure,
-        progress_cb=progress_cb,
-    )
+    eff_mode = "update" if mode == "update" else ("concept_cloud" if repo_root is None else "create")
+    if content_format == "html_explorable":
+        engine_res = await author_html_explorable_lesson(
+            llm_caller=llm_callable,
+            mode=eff_mode,
+            topic=topic,
+            external_key=external_key,
+            domain_id=params.get("domain_id"),
+            topic_id=str(params.get("topic_id") or external_key)[:80],
+            order_no=params.get("order_no"),
+            source_repo=source_repo or (repo_root.name if repo_root else None),
+            repo_root=repo_root,
+            personalization_packet=params.get("personalization_packet") if isinstance(params.get("personalization_packet"), dict) else {},
+            existing_lesson=params.get("existing_lesson") if isinstance(params.get("existing_lesson"), dict) else None,
+            focus_paths=list(params.get("focus_paths") or []),
+            user_instructions=str(params.get("user_instructions") or ""),
+            source_disclosure_allowed=effective_disclosure,
+            progress_cb=progress_cb,
+        )
+    else:
+        engine_res = await author_curriculum_lesson(
+            llm_caller=llm_callable,
+            mode=eff_mode,
+            topic=topic,
+            external_key=external_key,
+            domain_id=params.get("domain_id"),
+            topic_id=str(params.get("topic_id") or external_key)[:80],
+            order_no=params.get("order_no"),
+            source_repo=source_repo or (repo_root.name if repo_root else None),
+            repo_root=repo_root,
+            personalization_packet=params.get("personalization_packet") if isinstance(params.get("personalization_packet"), dict) else {},
+            existing_lesson=params.get("existing_lesson") if isinstance(params.get("existing_lesson"), dict) else None,
+            focus_paths=list(params.get("focus_paths") or []),
+            user_instructions=str(params.get("user_instructions") or ""),
+            source_disclosure_allowed=effective_disclosure,
+            progress_cb=progress_cb,
+        )
     return _scrub_author_result_preserving_lesson({
         **engine_res,
         "task_id": task_id,

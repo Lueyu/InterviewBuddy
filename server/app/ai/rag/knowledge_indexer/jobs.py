@@ -372,7 +372,7 @@ async def index_study_note_by_id(session: AsyncSession, workspace_id: int, note_
         source_kind="library_note",
         external_ref_id=str(note.id),
         title=note.title or f"学习笔记 #{note.id}",
-        markdown_body=version.body or "",
+        markdown_body=version.semantic_body,
     )
 
 
@@ -420,7 +420,7 @@ async def sync_workspace_notes_and_questions(
             source_kind="library_note",
             external_ref_id=str(note.id),
             title=note.title or f"学习笔记 #{note.id}",
-            markdown_body=ver.body or "",
+            markdown_body=ver.semantic_body,
         )
         updated += 1
 

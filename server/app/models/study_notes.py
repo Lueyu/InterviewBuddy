@@ -52,6 +52,9 @@ class StudyNoteVersion(Base):
     source_version_id: Mapped[int | None] = mapped_column()
     title: Mapped[str] = mapped_column(String(160))
     body: Mapped[str] = mapped_column(Text)
+    content_format: Mapped[str] = mapped_column(String(24), default="markdown", server_default="markdown")
+    plain_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    toc_json: Mapped[list | None] = mapped_column(JSONB, nullable=True)
     author: Mapped[str] = mapped_column(String(20))
     model: Mapped[str | None] = mapped_column(String(180))
     sources: Mapped[list] = mapped_column(JSONB)
@@ -60,6 +63,13 @@ class StudyNoteVersion(Base):
     conflict: Mapped[bool] = mapped_column(Boolean, default=False)
     cards_generated: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    @property
+    def semantic_body(self) -> str:
+        """Pure semantic text safe for LLM prompts, RAG, search, and mastery evaluation."""
+        if (self.content_format or "markdown") == "html_explorable":
+            return (self.plain_text or "").strip()
+        return self.body or ""
 
 
 class StudyNoteJob(Base):

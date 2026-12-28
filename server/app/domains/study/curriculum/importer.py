@@ -7,10 +7,15 @@ from datetime import datetime, timezone
 from typing import Any, Literal
 
 from fastapi import HTTPException
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai.eval.curriculum_validator import (
+    MAX_EXPLORABLE_HTML_BYTES,
+    validate_and_extract_explorable_html,
+)
+from app.domains.study.curriculum.html_frame import format_html_validation_errors
 from app.domains.study.curriculum.sections import extract_sections
 from app.models import Workspace
 from app.models.study_notes import StudyCard, StudyNote, StudyNoteVersion
@@ -69,13 +74,29 @@ class CurriculumLessonIn(BaseModel):
     topic_id: str | None = Field(default=None, max_length=80)
     order_no: int | None = Field(default=None, ge=0, le=9999)
     source_repo: str | None = Field(default=None, max_length=200)
-    body_markdown: str = Field(min_length=1, max_length=120_000)
+    content_format: Literal["markdown", "html_explorable"] = "markdown"
+    body_markdown: str | None = Field(default=None, max_length=120_000)
+    body_html: str | None = Field(default=None, max_length=MAX_EXPLORABLE_HTML_BYTES)
     cards: list[CurriculumCardIn] = Field(default_factory=list, max_length=40)
 
     @field_validator("external_key", "title", "domain_id", "topic_id", "source_repo", "body_markdown", mode="before")
     @classmethod
     def _clean_text_fields(cls, v: Any) -> Any:
         return _sanitize_pg_text(v)
+
+    @model_validator(mode="after")
+    def _check_format_payload(self) -> CurriculumLessonIn:
+        if self.content_format == "html_explorable":
+            if not (self.body_html and self.body_html.strip()):
+                raise ValueError("content_format='html_explorable' 时必须提供非空的 body_html。")
+            if self.body_markdown is not None and self.body_markdown.strip():
+                raise ValueError("content_format='html_explorable' 时请只传 body_html，勿同时传 body_markdown。")
+        else:
+            if not (self.body_markdown and self.body_markdown.strip()):
+                raise ValueError("content_format='markdown' 时必须提供非空的 body_markdown。")
+            if self.body_html is not None and self.body_html.strip():
+                raise ValueError("content_format='markdown' 时请勿传 body_html（若导入 HTML 讲义请设 content_format='html_explorable'）。")
+        return self
 
 
 class CurriculumImportBatchIn(BaseModel):
@@ -116,7 +137,19 @@ async def import_curriculum_items(
     results: list[dict[str, Any]] = []
 
     for item in items:
-        item_sections = extract_sections(item.body_markdown)
+        if item.content_format == "html_explorable":
+            html_res = validate_and_extract_explorable_html(item.body_html or "")
+            if not html_res.valid:
+                raise HTTPException(422, detail=format_html_validation_errors(html_res.issues))
+            stored_body = item.body_html or ""
+            stored_plain_text: str | None = html_res.plain_text
+            stored_toc_json: list[dict[str, Any]] | None = html_res.toc
+            item_sections = html_res.toc
+        else:
+            stored_body = item.body_markdown or ""
+            stored_plain_text = None
+            stored_toc_json = None
+            item_sections = extract_sections(stored_body)
         section_ids = [s["section_id"] for s in item_sections]
         existing = await db.scalar(
             select(StudyNote)
@@ -144,7 +177,10 @@ async def import_curriculum_items(
             ver = StudyNoteVersion(
                 note_id=note.id,
                 title=item.title,
-                body=item.body_markdown,
+                body=stored_body,
+                content_format=item.content_format,
+                plain_text=stored_plain_text,
+                toc_json=stored_toc_json,
                 author="CURRICULUM_IMPORT",
                 model="curriculum_import",
                 sources=[],
@@ -174,7 +210,8 @@ async def import_curriculum_items(
             content_changed = (
                 active_ver is None
                 or active_ver.title != item.title
-                or active_ver.body != item.body_markdown
+                or active_ver.body != stored_body
+                or (getattr(active_ver, "content_format", "markdown") or "markdown") != item.content_format
             )
             if content_changed:
                 ver = StudyNoteVersion(
@@ -182,7 +219,10 @@ async def import_curriculum_items(
                     base_version_id=note.current_version_id,
                     source_version_id=note.current_version_id,
                     title=item.title,
-                    body=item.body_markdown,
+                    body=stored_body,
+                    content_format=item.content_format,
+                    plain_text=stored_plain_text,
+                    toc_json=stored_toc_json,
                     author="CURRICULUM_IMPORT",
                     model="curriculum_import",
                     sources=[],
@@ -203,6 +243,11 @@ async def import_curriculum_items(
                 ver = active_ver
                 if ver is not None and not ver.coverage and section_ids:
                     ver.coverage = section_ids
+                if ver is not None and item.content_format == "html_explorable":
+                    if not ver.plain_text and stored_plain_text:
+                        ver.plain_text = stored_plain_text
+                    if not ver.toc_json and stored_toc_json:
+                        ver.toc_json = stored_toc_json
                 unchanged += 1
 
         cards_created = 0
@@ -260,6 +305,7 @@ async def import_curriculum_items(
                 "external_key": item.external_key,
                 "note_id": note.id,
                 "version_id": ver.id,
+                "content_format": item.content_format,
                 "status": status_label,
                 "cards_created": cards_created,
                 "cards_updated": cards_updated,
@@ -301,6 +347,7 @@ async def list_curriculum_lessons(db: AsyncSession, workspace_id: int) -> dict[s
             (func.length(func.trim(func.coalesce(StudyNote.personal_notes_md, ""))) > 0).label("has_personal_notes"),
             StudyNote.updated_at,
             StudyNoteVersion.id.label("version_id"),
+            StudyNoteVersion.content_format.label("content_format"),
             StudyNoteVersion.coverage.label("version_coverage"),
         )
         .join(StudyNoteVersion, StudyNoteVersion.id == StudyNote.current_version_id)
@@ -343,9 +390,10 @@ async def list_curriculum_lessons(db: AsyncSession, workspace_id: int) -> dict[s
     if legacy_empty_ver_ids:
         legacy_bodies = (
             await db.execute(
-                select(StudyNoteVersion.id, StudyNoteVersion.body).where(
-                    StudyNoteVersion.id.in_(legacy_empty_ver_ids)
-                )
+                select(
+                    StudyNoteVersion.id,
+                    func.coalesce(StudyNoteVersion.plain_text, StudyNoteVersion.body),
+                ).where(StudyNoteVersion.id.in_(legacy_empty_ver_ids))
             )
         ).all()
         for vid, vbody in legacy_bodies:
@@ -367,6 +415,7 @@ async def list_curriculum_lessons(db: AsyncSession, workspace_id: int) -> dict[s
                 "topic_id": r.topic_id,
                 "order_no": r.order_no,
                 "source_repo": r.source_repo,
+                "content_format": r.content_format or "markdown",
                 "mastery_status": r.mastery_status,
                 "last_study_session_id": r.last_study_session_id,
                 "has_personal_notes": bool(r.has_personal_notes),

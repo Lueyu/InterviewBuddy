@@ -13,7 +13,10 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.ai.eval.curriculum_validator import build_task_pack_markdown
+from app.ai.eval.curriculum_validator import (
+    build_html_task_pack_markdown,
+    build_task_pack_markdown,
+)
 from app.api.deps import get_workspace, require_auth
 from app.db import get_session
 from app.domains.devices.service import authenticate_device_token, is_device_token
@@ -36,6 +39,7 @@ class AuthorTaskCreateIn(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
     mode: Literal["create", "update", "concept_cloud"] = "create"
+    content_format: Literal["markdown", "html_explorable"] | None = None
     topic: str = Field(default="", max_length=240)
     external_key: str | None = Field(default=None, max_length=120)
     note_id: int | None = Field(default=None, ge=1)
@@ -121,6 +125,7 @@ async def post_author_task(
         db,
         ws,
         mode=body.mode,
+        content_format=body.content_format,
         topic=body.topic,
         external_key=body.external_key,
         note_id=body.note_id,
@@ -214,7 +219,12 @@ async def get_author_task_pack(
         )
         if ex_lesson is not None:
             task = {**task, "existing_lesson": ex_lesson}
-    return {"task_id": task_id, "task_pack_markdown": build_task_pack_markdown(task)}
+    pack_md = (
+        build_html_task_pack_markdown(task)
+        if task.get("content_format") == "html_explorable"
+        else build_task_pack_markdown(task)
+    )
+    return {"task_id": task_id, "task_pack_markdown": pack_md}
 
 
 @router.post("/author-tasks/{task_id}/cancel")

@@ -508,7 +508,9 @@ export function StudySplitPane({
               title={
                 demoReadonly
                   ? copy("只读体验模式，登录后可更新", "Read-only demo mode")
-                  : copy("按最新源码与画像增量更新本讲", "Incrementally update this lesson")
+                  : note.content_format === "html_explorable"
+                    ? copy("按最新资料或源码增量更新本讲可交互 HTML", "Incrementally update this explorable HTML lesson")
+                    : copy("按最新源码与画像增量更新本讲", "Incrementally update this lesson")
               }
               onClick={() => setAuthorOpen(true)}
             >
