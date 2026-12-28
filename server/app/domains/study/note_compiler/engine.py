@@ -9,9 +9,14 @@ from dataclasses import dataclass
 from typing import Any, Literal
 
 from app.ai.harness.context.token_counter import DEFAULT_TOKEN_COUNTER
-from app.ai.llm.adapter import AgentAdapter, extract_usage_total_tokens, prompt_messages
-from app.ai.llm.billing import BillingScope, BudgetPolicyError
+from app.ai.llm.adapter import AgentAdapter
+from app.ai.llm.billing import BillingScope
 from app.domains.study.note_compiler.grounding import finalize_compiled_markdown
+from app.domains.study.note_compiler.llm_runner import (
+    NoteCompileError,
+    call_llm_markdown,
+    resolve_compile_output_limit,
+)
 from app.domains.study.note_compiler.prompts import (
     NoteCompileMode,
     NoteCompileProfile,
@@ -25,7 +30,6 @@ from app.domains.study.note_compiler.transcript import (
 )
 from app.platform.i18n.core import Locale
 from app.platform.i18n.core import message as localized_message
-from app.platform.security.outbound import OutboundPolicyError
 
 log = logging.getLogger(__name__)
 
@@ -38,16 +42,6 @@ OUTER_COMPILE_TIMEOUT_SECONDS = 210.0
 REDUCE_MIN_BUDGET_SECONDS = 45.0
 
 CompileStrategy = Literal["single_pass", "incremental", "map_reduce"]
-
-
-class NoteCompileError(ValueError):
-    """Explicit, non-silent compilation failure carrying a machine-readable reason code."""
-
-    def __init__(self, code: str, message: str, *, status_code: int = 502):
-        super().__init__(message)
-        self.code = code
-        self.message = message
-        self.status_code = status_code
 
 
 @dataclass(frozen=True)
@@ -108,63 +102,18 @@ async def _call_llm_markdown(
     span_name: str,
     language: Locale,
 ) -> tuple[str, str | None, int]:
-    run_cfg = {
-        **cfg,
-        "output_limit": output_limit,
-        "thinking": "disabled",
-        "thinking_mode": "disabled",
-        "enable_thinking": False,
-    }
-    adapter = AgentAdapter()
-    per_call_timeout = max(8.0, float(timeout_seconds))
-    inner_total = max(5.0, per_call_timeout - 2.0)
-    inner_step = max(5.0, min(inner_total, per_call_timeout - 8.0))
-    try:
-        res = await asyncio.wait_for(
-            adapter.complete(
-                prompt_messages(system_prompt, user_payload),
-                cfg=run_cfg,
-                timeout=inner_step,
-                stream=True,
-                total_timeout=inner_total,
-                billing_scope=billing_scope,
-                session=session,
-                span_name=span_name,
-            ),
-            timeout=per_call_timeout,
-        )
-    except (BudgetPolicyError, OutboundPolicyError):
-        raise
-    except TimeoutError as exc:
-        raise NoteCompileError(
-            "TIMEOUT",
-            localized_message("errors.the_model_timed_out_or_returned_an_incomplete_response", language),
-        ) from exc
-
-    if not res.ok:
-        if res.finish_reason == "length":
-            raise NoteCompileError("LENGTH_LIMIT", localized_message("note.limit", language))
-        err_msg = (res.error or {}).get("message") if isinstance(res.error, Mapping) else None
-        raise NoteCompileError(
-            "PROVIDER_ERROR",
-            err_msg or localized_message("errors.the_model_returned_incomplete_content_try_again", language),
-        )
-
-    content = (res.content or "").strip()
-    if not content:
-        if res.finish_reason == "length":
-            raise NoteCompileError("LENGTH_LIMIT", localized_message("note.limit", language))
-        raise NoteCompileError(
-            "EMPTY_OUTPUT",
-            localized_message("errors.the_model_returned_incomplete_content_try_again", language),
-        )
-    model_name = (
-        (res.meta or {}).get("reported_model")
-        or (res.meta or {}).get("requested_model")
-        or run_cfg.get("model")
+    return await call_llm_markdown(
+        adapter_cls=AgentAdapter,
+        system_prompt=system_prompt,
+        user_payload=user_payload,
+        cfg=cfg,
+        output_limit=output_limit,
+        timeout_seconds=timeout_seconds,
+        billing_scope=billing_scope,
+        session=session,
+        span_name=span_name,
+        language=language,
     )
-    tokens = int(extract_usage_total_tokens(res.usage) or 0)
-    return content, (str(model_name) if model_name else None), tokens
 
 
 async def _run_map_phase(
@@ -199,7 +148,7 @@ async def _run_map_phase(
                 system_prompt=map_system,
                 user_payload=header + _join_entries(chunk, language),
                 cfg=cfg,
-                output_limit=2200,
+                output_limit=resolve_compile_output_limit(cfg, profile="map"),
                 timeout_seconds=min(75.0, remaining),
                 billing_scope=billing_scope,
                 session=None,  # Never share a single AsyncSession across concurrent MAP coroutines.
@@ -321,7 +270,7 @@ async def compile_session_note(
     entries = [dict(item) for item in snapshot[-MAX_COMPILE_MESSAGES:]]
     model_hint = str(cfg.get("model") or "") or None
     deadline = time.monotonic() + max(30.0, float(timeout_seconds))
-    output_limit = 3200 if profile == "curriculum" else 6000
+    output_limit = resolve_compile_output_limit(cfg, profile=profile)
     total_tokens_used = 0
     model_used: str | None = model_hint
     chunk_count = 1

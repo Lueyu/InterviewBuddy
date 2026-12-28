@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { parseCurriculumMarkdown } from "../src/interview/study-pane/sections.ts";
+import { buildTocTree, splitHeadingPrefix } from "../src/interview/study-pane/tocTree.ts";
 import { computeCausalPath, computeDiagramLayout } from "../src/interview/teaching/diagramLayout.ts";
 
 test("parseCurriculumMarkdown matches backend section slugs and parses all 4 visual fences", () => {
@@ -123,4 +124,56 @@ test("Editorial selection highlight and full-width chat reply CSS tokens exist",
   const teachingCss = await readFile(new URL("../src/interview/teaching/teaching.css", import.meta.url), "utf8");
   assert.doesNotMatch(studyCss, /var\(--cp-accent\)/);
   assert.doesNotMatch(teachingCss, /var\(--cp-accent\)/);
+  // Editorial TOC retired legacy flat pill cloud and never uses max-width: 360px breakpoint
+  assert.doesNotMatch(studyCss, /\.cp-study-toc-pill\b/);
+  assert.doesNotMatch(studyCss, /max-width:\s*360px/);
+});
+
+test("Editorial TOC tree groups H2 chapters with nested H3 subsections and splits heading prefixes cleanly", async () => {
+  const md = [
+    "## 一、痛点现场与全局架构",
+    "## 二、底层原理、生活类比与手算推演",
+    "### 2.1 时间安全与反饥饿的核心数学约束",
+    "### 2.2 手算推演",
+    "## 三、项目完整代码链路走读",
+    "### 3.1 持久化检查点防篡改（`checkpointer.py` / `api/v1/checkpoints.py`）",
+    "## 四、专家级面试攻防演练",
+    "## 五、诚实工程边界与系统短板",
+    "### 两周下一代演进清单",
+  ].join("\n");
+
+  const { sections } = parseCurriculumMarkdown(md);
+  const tree = buildTocTree(sections);
+  assert.equal(tree.chapterCount, 5);
+  assert.equal(tree.totalCount, 9);
+  assert.equal(tree.hasSubsections, true);
+  assert.equal(tree.chapters[0].parts.prefix, "一、");
+  assert.equal(tree.chapters[0].parts.label, "痛点现场与全局架构");
+  assert.equal(tree.chapters[1].children.length, 2);
+  assert.equal(tree.chapters[1].children[0].parts.prefix, "2.1");
+  assert.equal(tree.chapters[2].children[0].parts.prefix, "3.1");
+  assert.match(tree.chapters[2].children[0].parts.label, /`checkpointer\.py`/);
+  assert.equal(tree.chapters[4].children[0].parts.prefix, null);
+  assert.equal(tree.chapters[4].children[0].parts.label, "两周下一代演进清单");
+
+  // All-H3 lessons stay flat top-level chapters instead of falsely nesting siblings under the first H3
+  const allH3 = buildTocTree([
+    { section_id: "s1", title: "1.1 开场", level: 3, start_line: 0 },
+    { section_id: "s2", title: "1.2 原理", level: 3, start_line: 5 },
+    { section_id: "s3", title: "1.3 实测", level: 3, start_line: 10 },
+  ]);
+  assert.equal(allH3.chapterCount, 3);
+  assert.equal(allH3.totalCount, 3);
+  assert.equal(allH3.hasSubsections, false);
+  assert.deepEqual(splitHeadingPrefix("1.1 开场"), { prefix: "1.1", label: "开场" });
+  // Metric / unit titles like "2.5x 加速" or "1.5GB 显存" are NOT split into fake numeric prefixes
+  assert.deepEqual(splitHeadingPrefix("2.5x 加速与延迟优化"), { prefix: null, label: "2.5x 加速与延迟优化" });
+  assert.deepEqual(splitHeadingPrefix("1.5GB 显存边界"), { prefix: null, label: "1.5GB 显存边界" });
+
+  // Reader and TOC both format inline code spans in headings instead of leaking raw backticks
+  const readerTsx = await readFile(new URL("../src/interview/study-pane/StudyCurriculumReader.tsx", import.meta.url), "utf8");
+  const tocTsx = await readFile(new URL("../src/interview/study-pane/StudyEditorialToc.tsx", import.meta.url), "utf8");
+  assert.match(readerTsx, /<InlineCodeText text=\{seg\.title\} \/>/);
+  assert.match(tocTsx, /<InlineCodeText text=\{chapter\.parts\.label\} \/>/);
+  assert.match(tocTsx, /<InlineCodeText text=\{sub\.parts\.label\} \/>/);
 });
