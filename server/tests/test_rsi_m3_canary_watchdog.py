@@ -1,19 +1,21 @@
 """Tests for RSI Milestone 3: Tier 1 canary overrides, Tier 2 rollback, Watchdog & Ops RSI Control Plane."""
 from __future__ import annotations
 
-from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
 import os
-from pathlib import Path
 import shutil
 import subprocess
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from uuid import uuid4
 
 import httpx
 import pytest
+from credential_fixtures import enroll_token
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai.harness.loop.turn_fuse import DEFAULT_MAX_SCALED_OUTER_TOKENS
 from app.ai.rsi.overrides import (
     ActiveTier1Experiment,
     invalidate_override_cache,
@@ -32,7 +34,6 @@ from app.models.metric import AgentMetric
 from app.models.rsi import RsiEvalJob, RsiExperiment, RsiExperimentEvent, RsiOnlineEval
 from app.models.system_diagnostic import SystemDiagnostic
 from app.models.workspace import Workspace
-from credential_fixtures import enroll_token
 
 WORKTREE_ROOT = Path(__file__).resolve().parents[2]
 ROLLBACK_SCRIPT = WORKTREE_ROOT / "deploy" / "ops" / "rollback-release.ps1"
@@ -74,9 +75,9 @@ def test_tier1_overrides_bucketing_dev_only_and_safety_clamping():
                     status=RsiExperiment.STATUS_FULL_100,
                     traffic_pct=100,
                     override_payload={
-                        "max_rounds": 99,  # must clamp to 16
+                        "max_rounds": 99,  # must clamp to 30
                         "max_tool_calls": 0,  # must clamp to 1
-                        "max_total_tokens": 500000,  # must clamp to 128000
+                        "max_total_tokens": 5_000_000,  # must clamp to DEFAULT_MAX_SCALED_OUTER_TOKENS
                         "per_tool_timeout_seconds": 0.5,  # must clamp to 2.0
                     },
                 ),
@@ -113,7 +114,7 @@ def test_tier1_overrides_bucketing_dev_only_and_safety_clamping():
         budget, b_attr = resolve_react_budget(_FakeBudget(), workspace_id=7)
         assert budget.max_rounds == 30
         assert budget.max_tool_calls == 1
-        assert budget.max_total_tokens == 256000
+        assert budget.max_total_tokens == DEFAULT_MAX_SCALED_OUTER_TOKENS
         assert budget.per_tool_timeout_seconds == 2.0
         assert b_attr is not None and b_attr.experiment_id == 102 and b_attr.variant == "canary"
 

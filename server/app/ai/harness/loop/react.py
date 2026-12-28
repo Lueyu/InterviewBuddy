@@ -79,7 +79,7 @@ async def run_bounded_react_loop(
         keep_recent_rounds=1,
         fold_threshold_chars=360,
         preview_chars=140,
-        min_total_obs_chars=8_000,
+        min_total_obs_chars=max(8_000, budget.tool_output_budget.max_chars),
         never_mask_tools=frozenset({"load_skill"}),
     )
     effective_tool_executor = tool_executor or execute_single_agent_tool
@@ -167,7 +167,7 @@ async def run_bounded_react_loop(
         if any(not tc.name.startswith("render_") and tc.name != "describe_capabilities"
                for tc in current_result.tool_calls):
             recent_reads.clear()
-        read_chars_left = EVIDENCE_TOOL_OUTPUT_BUDGET.max_chars if any(tc.name in ("run_workflow", "get_resource") for tc in current_result.tool_calls) else PER_TOOL_OUTPUT_BUDGET.max_chars
+        read_chars_left = max(EVIDENCE_TOOL_OUTPUT_BUDGET.max_chars, budget.tool_output_budget.max_chars) if any(tc.name in ("run_workflow", "get_resource") for tc in current_result.tool_calls) else budget.tool_output_budget.max_chars
         if _rb.can_parallelize_round(current_result.tool_calls, registry, wall_deadline=wall_deadline):
             p_res = await _rb.execute_parallel_readonly_round(
                 tool_calls=current_result.tool_calls, effective_tool_executor=effective_tool_executor,
