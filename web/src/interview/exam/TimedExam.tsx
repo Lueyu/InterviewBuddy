@@ -150,6 +150,7 @@ export function TimedExam({
   const [position, setPosition] = useState(() => readPosition(storageKey));
   const [confirmation, setConfirmation] = useState<"submit" | "leave">();
   const [working, setWorking] = useState(false);
+  const [autoSubmitting, setAutoSubmitting] = useState(false);
   const [checkSubmission, setCheckSubmission] = useState(false);
   const [error, setError] = useState<ErrorLike>(null);
   const [codeLangByOrder, setCodeLangByOrder] = useState<Record<number, SupportedCodeLang>>({});
@@ -173,14 +174,29 @@ export function TimedExam({
     fullscreenUsed: boolean;
   } | null>(null);
   const action = useRef(false);
+  const mountedRef = useRef(true);
+  const preTimeoutFlushed = useRef<number | null>(null);
+  const timeoutSubmitAttempted = useRef<number | null>(null);
   const blankInputRefs = useRef<Map<string, HTMLInputElement>>(new Map());
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
   const remaining = useRemaining(attempt, receivedAt);
   const outOfTime = remaining === 0;
+  const nearDeadline = remaining !== undefined && remaining > 0 && remaining <= 10;
   const draft = useExamDraft(
     attempt,
     !outOfTime && !checkSubmission && (!working || confirmation === "leave"),
+    nearDeadline ? 200 : 800,
   );
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
   const questions = attempt.questions;
+  const questionsRef = useRef(questions);
+  questionsRef.current = questions;
   const order = questions.some((q) => q.order_no === position.current)
     ? position.current
     : (questions[0]?.order_no ?? 1);
@@ -205,8 +221,57 @@ export function TimedExam({
   }, [position, storageKey]);
 
   useEffect(() => {
-    if (outOfTime) void refresh();
-  }, [outOfTime, refresh]);
+    if (remaining === undefined || remaining <= 0 || remaining > 1.5) return;
+    if (preTimeoutFlushed.current === attempt.id) return;
+    if (!draftRef.current.getEntries().some((e) => e.dirty && !e.conflict)) return;
+    preTimeoutFlushed.current = attempt.id;
+    void draftRef.current.flush().catch(() => undefined);
+  }, [attempt.id, remaining]);
+
+  useEffect(() => {
+    if (!outOfTime || timeoutSubmitAttempted.current === attempt.id) return;
+    if (action.current) return;
+    timeoutSubmitAttempted.current = attempt.id;
+    const runTimeoutSubmit = async () => {
+      action.current = true;
+      try {
+        await draftRef.current.waitForSave().catch(() => undefined);
+        const currentEntries = draftRef.current.getEntries();
+        const hasAnyAnswer = currentEntries.some((item, i) => answered(item.value, questionsRef.current[i]));
+        if (!hasAnyAnswer) {
+          if (mountedRef.current) {
+            await refresh();
+          }
+          return;
+        }
+        if (mountedRef.current) {
+          setAutoSubmitting(true);
+          setWorking(true);
+        }
+        await api.post(`/exams/${attempt.id}/submit`, { answers: [], auto_timeout: true });
+        invalidateExamState();
+        try {
+          clearSavedDraft(attempt.id);
+        } catch {
+          /* Submitted record is safe on the server. */
+        }
+        if (mountedRef.current) {
+          navigate(examHref(attempt.id, true, routeSession), { replace: true });
+        }
+      } catch {
+        if (mountedRef.current) {
+          await refresh();
+        }
+      } finally {
+        action.current = false;
+        if (mountedRef.current) {
+          setAutoSubmitting(false);
+          setWorking(false);
+        }
+      }
+    };
+    void runTimeoutSubmit();
+  }, [attempt.id, navigate, outOfTime, refresh, routeSession]);
 
   useEffect(() => {
     if (draft.serverExam && draft.serverExam.status !== "ACTIVE") void refresh();
@@ -570,13 +635,17 @@ export function TimedExam({
                 </span>
               ) : null}
               <small className="cp-exam-save-state">
-                {draft.saving
-                  ? copy("正在保存草稿…", "Saving…")
-                  : draft.saveError || hasConflict
-                    ? copy("草稿待同步", "Needs sync")
-                    : draft.entries.some((item) => item.dirty)
-                      ? copy("待保存", "Unsaved")
-                      : copy("自动保存已就绪", "Autosave ready")}
+                {autoSubmitting
+                  ? copy("时间已到，正在自动交卷并评分…", "Time's up, auto-submitting…")
+                  : outOfTime
+                    ? copy("考试时间已到，正在同步结果…", "Time's up, syncing status…")
+                    : draft.saving
+                    ? copy("正在保存草稿…", "Saving…")
+                    : draft.saveError || hasConflict
+                      ? copy("草稿待同步", "Needs sync")
+                      : draft.entries.some((item) => item.dirty)
+                        ? copy("待保存", "Unsaved")
+                        : copy("自动保存已就绪", "Autosave ready")}
               </small>
             </div>
           </div>

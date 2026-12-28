@@ -21,6 +21,8 @@ from app.api.v1.exams_shared import (
     _answer_excerpt,
     _assessment_question,
     _delivered_source,
+    _exam_deadline,
+    _expire_or_auto_submit,
     _frozen_rubric_summary,
     _get_own_exam,
     _interim_feedback,
@@ -360,6 +362,19 @@ async def _exam_report(session: AsyncSession, ws: Workspace, exam_id: int) -> di
     delivered_src_fn = _parent_attr("_delivered_source", _delivered_source)
 
     exam = await get_own_exam(session, ws, exam_id)
+    deadline = _parent_attr("_exam_deadline", _exam_deadline)(exam)
+    if (
+        exam.status == Exam.STATUS_ACTIVE
+        and deadline is not None
+        and _parent_attr("dt", dt).datetime.now(dt.timezone.utc) >= deadline
+    ):
+        exam = await get_own_exam(session, ws, exam_id, lock=True)
+        run = await _parent_attr("_expire_or_auto_submit", _expire_or_auto_submit)(session, ws, exam)
+        await session.commit()
+        if run is not None:
+            from app.domains.assessment.local_runner import schedule_ephemeral_local_grading
+
+            schedule_ephemeral_local_grading(run.id, run.meta)
     summary = exam.summary or {}
     deep = summary.get("diagnosis_deep") if exam.status == Exam.STATUS_COMPLETED else None
     if deep:

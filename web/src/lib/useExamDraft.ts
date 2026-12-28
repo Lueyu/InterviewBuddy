@@ -129,7 +129,7 @@ export function clearSavedDraft(id: number) {
   globalThis.sessionStorage?.removeItem(draftKey(id));
 }
 
-export function useExamDraft(exam: ExamDetail | null, enabled: boolean) {
+export function useExamDraft(exam: ExamDetail | null, enabled: boolean, debounceMs = 800) {
   const t = useT();
   const [entries, setEntries] = useState<DraftAnswer[]>([]);
   const [saveFailure, setSaveError] = useState<{ key: string; reason?: string } | null>(null);
@@ -312,9 +312,9 @@ export function useExamDraft(exam: ExamDetail | null, enabled: boolean) {
     if (!enabled || saveFailure || !entries.some((e) => e.dirty && !e.conflict)) return;
     const timer = setTimeout(() => {
       void flush().catch(() => {});
-    }, 800);
+    }, debounceMs);
     return () => clearTimeout(timer);
-  }, [entries, enabled, saveFailure, flush]);
+  }, [entries, enabled, saveFailure, flush, debounceMs]);
 
   const resolveConflict = (index: number, keepLocal: boolean) => {
     const c = current.current;

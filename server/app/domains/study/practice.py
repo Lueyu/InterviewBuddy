@@ -383,8 +383,14 @@ async def retest_result(session, ws, row):
     if row.retest_exam_id is None:
         raise HTTPException(404, localized_message("errors.this_exercise_has_no_new_scenario_retest_yet"))
     exam = await exam_hooks.get_owned_exam(session, ws, row.retest_exam_id, lock=True)
-    if exam_hooks.maybe_expire_exam(exam):
+    before_status = exam.status
+    run_auto = await exam_hooks.expire_or_auto_submit_exam(session, ws, exam)
+    if run_auto is not None or exam.status != before_status:
         await session.commit()
+        if run_auto is not None:
+            from app.domains.assessment.local_runner import schedule_ephemeral_local_grading
+
+            schedule_ephemeral_local_grading(run_auto.id, run_auto.meta)
     observed = (await session.scalars(select(Evidence).where(Evidence.workspace_id == ws.id,
         Evidence.skill_id == row.skill_id, Evidence.meta['exam_id'].as_integer() == exam.id))).all()
     skill = await session.get(Skill, row.skill_id)

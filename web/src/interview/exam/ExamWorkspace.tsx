@@ -12,7 +12,8 @@ import { VoiceCallPod } from '../voice/VoiceCallPod';
 import { ExamConfiguration } from './ExamConfiguration';
 import { ExamReport } from './ExamReport';
 import { TimedExam } from './TimedExam';
-import { chatHref, errorMessage, examHref, positiveId, reportStatuses, useCopy, type Attempt } from './examState';
+import { isStarterCode } from '../../lib/coreLoop';
+import { chatHref, errorMessage, examHref, pendingStatuses, positiveId, reportStatuses, useCopy, type Attempt } from './examState';
 import './exam.css';
 
 export { ExamConfiguration } from './ExamConfiguration';
@@ -95,6 +96,7 @@ function ConfigurationPage({ sessionId, topic, skillKey }: { sessionId?: number;
   const actionLabel = (status: string) => {
     if (status === "EXPIRED") return copy("已到期", "Expired");
     if (status === "ACTIVE") return copy("继续作答 →", "Resume →");
+    if (pendingStatuses.has(status)) return copy("评分中 →", "Scoring →");
     return copy("查看战报 →", "Report →");
   };
   const loadingHistory = examsQuery.isPending
@@ -281,6 +283,8 @@ function AttemptPage({ id, reportRoute, session }: { id: number; reportRoute: bo
   const copy = useCopy();
   const [load, setLoad] = useState<LoadState>({ kind: 'loading' });
   const [refreshError, setRefreshError] = useState<ErrorLike>(null);
+  const [gradingExpired, setGradingExpired] = useState(false);
+  const [gradeExpiredError, setGradeExpiredError] = useState<ErrorLike>(null);
   const request = useRef(0);
   const refresh = useCallback(async () => {
     const latest = ++request.current;
@@ -333,13 +337,64 @@ function AttemptPage({ id, reportRoute, session }: { id: number; reportRoute: bo
   if (reportStatuses.has(attempt.status)) return <ExamReport attempt={attempt} routeSession={routeSession} />;
 
   const expired = attempt.status === 'EXPIRED';
+  const hasSavedAnswers = attempt.kind !== 'voice_mock' && attempt.questions.some((q) => {
+    const a = q.answer;
+    if (!a) return false;
+    if (typeof a.choice_index === 'number' && a.choice_index >= 0) return true;
+    const trimmedText = typeof a.text_answer === 'string' ? a.text_answer.trim() : '';
+    if (trimmedText && !isStarterCode(q, trimmedText)) return true;
+    if (typeof a.transcript === 'string' && a.transcript.trim()) return true;
+    const sa = a.structured_answer;
+    if (!sa || typeof sa !== 'object') return false;
+    if (Array.isArray(sa.choice_indices) && sa.choice_indices.length > 0) return true;
+    if (Array.isArray(sa.blanks) && sa.blanks.some((slot) => Boolean(String(slot ?? '').trim()))) return true;
+    if (
+      Array.isArray(sa.sections)
+      && sa.sections.some((sec) => {
+        const s = sec as { body?: string; content?: string } | null | undefined;
+        return Boolean(String(s?.body ?? s?.content ?? '').trim());
+      })
+    ) return true;
+    if (typeof sa.choice_index === 'number' && sa.choice_index >= 0) return true;
+    if (typeof sa.reason === 'string' && sa.reason.trim()) return true;
+    return false;
+  });
+  const gradeExpired = async () => {
+    if (gradingExpired) return;
+    setGradingExpired(true);
+    setGradeExpiredError(null);
+    try {
+      await api.post(`/exams/${attempt.id}/submit`, { answers: [] });
+      invalidateExamState();
+      await refresh();
+    } catch (failure) {
+      setGradeExpiredError(normalizeError(failure, errorMessage(failure)));
+      await refresh();
+    } finally {
+      setGradingExpired(false);
+    }
+  };
   return <main className="ia-exam-page"><section className="ia-exam-card">
     <h1>{expired ? copy('考试时间已到', 'Time limit reached') : copy('本次作答已关闭', 'This attempt is closed')}</h1>
     <p>{expired
-      ? copy('服务器保留了到期前已同步的答案。未交卷的答卷没有评分报告。', 'Answers synced before the deadline are saved. There is no report for an unsubmitted paper.')
+      ? (hasSavedAnswers
+        ? copy('服务器已保留到期前同步的答案。点击下方按钮即可按已保存答案进行自动评分。', 'Answers synced before the deadline are saved. Click below to grade your saved answers.')
+        : copy('本次作答在到期前未保存任何题目答案，未生成评分报告。', 'No answers were saved before the deadline, so no report was generated.'))
       : copy('当前答卷没有可查看的评分报告。', 'There is no scoring report for this attempt.')}</p>
+    {gradeExpiredError ? <ErrorNotice error={gradeExpiredError} compact /> : null}
     <div className="ia-exam-actions">
-      <Link className="ia-exam-button ia-exam-primary" to={examHref(undefined, false, positiveId(attempt.origin_session_id) ?? routeSession)}>{copy('重新组卷', 'Configure another paper')}</Link>
+      {expired && hasSavedAnswers ? (
+        <button
+          type="button"
+          className="ia-exam-button ia-exam-primary"
+          data-testid="grade-expired-exam-btn"
+          disabled={gradingExpired}
+          onClick={() => void gradeExpired()}
+        >
+          {gradingExpired ? copy('正在提交评分…', 'Submitting for grading…') : copy('对已保存作答进行评分', 'Grade saved answers')}
+        </button>
+      ) : null}
+      <Link className={expired && hasSavedAnswers ? 'ia-exam-button' : 'ia-exam-button ia-exam-primary'} to={examHref(undefined, false, positiveId(attempt.origin_session_id) ?? routeSession)}>{copy('重新组卷', 'Configure another paper')}</Link>
       <Link className="ia-exam-button" to={chatHref(attempt.origin_session_id ?? routeSession)}>{copy('返回对话', 'Return to chat')}</Link>
     </div>
   </section></main>;
