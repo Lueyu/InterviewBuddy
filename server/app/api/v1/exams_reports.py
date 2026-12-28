@@ -388,8 +388,8 @@ async def _exam_report(session: AsyncSession, ws: Workspace, exam_id: int) -> di
                 and stored.status == "COMPLETED" and stored.report):
             result = deepcopy(stored.report)
             restore_report_scores(result)
-            result.setdefault("source_note_id", exam.source_note_id)
-            result.setdefault("exam_phase", exam.exam_phase)
+            result["source_note_id"] = exam.source_note_id
+            result["exam_phase"] = exam.exam_phase
             if deep:
                 result.update(diagnosis_deep=deep, has_deep=True)
             return result

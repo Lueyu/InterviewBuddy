@@ -160,7 +160,8 @@ async def _stream_single_batch(
     if g.get("target_level"):
         user_payload["seniority"] = g["target_level"]
     if avoid_titles:
-        user_payload["avoid_duplicate_titles"] = avoid_titles[-24:]
+        capped_avoid = avoid_titles if len(avoid_titles) <= 24 else list(dict.fromkeys([*avoid_titles[:16], *avoid_titles[-8:]]))
+        user_payload["avoid_duplicate_titles"] = capped_avoid
     if note_exam_ctx:
         if note_exam_ctx.get("lesson_excerpt"):
             user_payload["lesson_anchor"] = {

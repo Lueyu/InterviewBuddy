@@ -347,8 +347,8 @@ async def create_live_exam_task(
     if config.source != "ai_live":
         raise HTTPException(422, "Async task endpoint requires interview_agent.source='ai_live'.")
     from app.domains.assessment.exams.note_mastery import prepare_note_bound_exam_config
-    config, _, duration_minutes = await prepare_note_bound_exam_config(session, ws.id, config, fallback_count=question_count, requested_duration=duration_minutes)
-
+    req_dur = duration_minutes if duration_minutes is not None else (config.duration_minutes if config.duration_minutes is not None else 20)
+    config, _, duration_minutes = await prepare_note_bound_exam_config(session, ws.id, config, fallback_count=question_count, requested_duration=req_dur)
     if config.origin_session_id is not None:
         from app.domains.study.practice import owned_session
         await owned_session(session, ws.id, config.origin_session_id)

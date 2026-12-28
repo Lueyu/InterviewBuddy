@@ -25,6 +25,14 @@ def test_exam_config_rejects_exam_phase_without_source_note_id() -> None:
             question_types=["open"],
             exam_phase="post",
         )
+    with pytest.raises(ValidationError, match="exam_phase requires formal test mode"):
+        InterviewExamConfig(
+            mode="practice",
+            source="ai_live",
+            question_types=["open"],
+            source_note_id=7,
+            exam_phase="post",
+        )
 
 
 def test_exam_timing_guardrail_raises_heavy_open_floor_to_30_minutes() -> None:
@@ -110,6 +118,13 @@ def test_extract_exam_gap_items_identifies_zero_criteria_and_missed_points() -> 
             max_points=5.0,
             feedback={
                 "missed_points": ["Missing miss_reason metric"],
+                "critical_errors": [
+                    {
+                        "error_id": "ce_prefix_mutation",
+                        "answer_quotes": ["inject timestamp into system prompt"],
+                        "reasoning_summary": "Injecting per-turn timestamp into system prompt destroys prefix KV-Cache",
+                    }
+                ],
                 "criterion_scores": [
                     {"criterion_id": "c1", "score": 3},
                     {"criterion_id": "c2", "score": 0},
@@ -137,6 +152,107 @@ def test_extract_exam_gap_items_identifies_zero_criteria_and_missed_points() -> 
     assert gaps[0]["order_no"] == 1
     assert gaps[0]["zero_criteria"] == ["Observability & CI guard"]
     assert "Missing miss_reason metric" in gaps[0]["missed_points"]
+    assert any("destroys prefix KV-Cache" in c for c in gaps[0]["critical_errors"])
+
+
+def test_extract_exam_gap_items_counts_zero_holes_beyond_max_items_cap() -> None:
+    """P1-1 regression: >8 missed items must still accumulate zero_rubric_holes on later questions."""
+    questions = []
+    for idx in range(1, 11):
+        is_tenth = idx == 10
+        questions.append(
+            SimpleNamespace(
+                order_no=idx,
+                frozen_snapshot={"title": f"Q{idx}"},
+                creation_snapshot=None,
+                question=None,
+                answer=SimpleNamespace(
+                    verdict="WRONG" if is_tenth else "PARTIAL",
+                    points=0.0 if is_tenth else 2.5,
+                    max_points=5.0,
+                    feedback={"missed_points": [f"gap-{idx}"]},
+                ),
+            )
+        )
+    exam = SimpleNamespace(id=99, exam_phase="post", questions=questions)
+    gaps, zero_holes = extract_exam_gap_items(exam, max_items=8)  # type: ignore[arg-type]
+    assert len(gaps) == 8
+    assert zero_holes == 1
+
+
+@pytest.mark.asyncio
+async def test_build_note_mastery_loop_skips_unanswered_overdue_active_and_tracks_retry_wait() -> None:
+    """P1-4 regression: unanswered overdue ACTIVE exams must not hijack active_exam; retry-wait counts as active."""
+    import datetime as dt
+    from app.domains.assessment.exams.note_mastery import build_note_mastery_loop_summary
+    from app.models.exam import Exam
+
+    old_overdue_blank = SimpleNamespace(
+        id=101,
+        title="Stale abandoned pre-test",
+        kind=Exam.KIND_BANK,
+        exam_phase="pre",
+        status=Exam.STATUS_ACTIVE,
+        score=None,
+        duration_minutes=20,
+        interview_config={"mode": "test", "source": "ai_live"},
+        active_scoring_run_id=None,
+        started_at=dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=3),
+        completed_at=None,
+        questions=[SimpleNamespace(order_no=1, answer=None, frozen_snapshot=None, creation_snapshot=None, question=None)],
+    )
+    completed_pre = SimpleNamespace(
+        id=100,
+        title="Completed pre-test",
+        kind=Exam.KIND_BANK,
+        exam_phase="pre",
+        status=Exam.STATUS_COMPLETED,
+        score=40.0,
+        duration_minutes=25,
+        interview_config={"mode": "test", "source": "ai_live"},
+        active_scoring_run_id=None,
+        started_at=dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=1),
+        completed_at=dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=1),
+        questions=[],
+    )
+
+    class _FakeScalarResult:
+        def __init__(self, items):
+            self._items = items
+
+        def all(self):
+            return self._items
+
+    class _FakeSession:
+        def __init__(self, items):
+            self._items = items
+
+        async def scalars(self, _stmt):
+            return _FakeScalarResult(self._items)
+
+    summary = await build_note_mastery_loop_summary(_FakeSession([old_overdue_blank, completed_pre]), 1, 7)  # type: ignore[arg-type]
+    assert summary["active_exam"] is None
+    assert summary["pre_exam"]["exam_id"] == 100
+    assert summary["recommended_action"] == "start_post"
+
+    retry_wait = SimpleNamespace(
+        id=102,
+        title="Scoring retry wait",
+        kind=Exam.KIND_BANK,
+        exam_phase="post",
+        status=Exam.STATUS_SCORING_RETRY_WAIT,
+        score=None,
+        duration_minutes=25,
+        interview_config={"mode": "test", "source": "ai_live"},
+        active_scoring_run_id=None,
+        started_at=dt.datetime.now(dt.timezone.utc),
+        completed_at=None,
+        questions=[],
+    )
+    summary2 = await build_note_mastery_loop_summary(_FakeSession([retry_wait, completed_pre]), 1, 7)  # type: ignore[arg-type]
+    assert summary2["active_exam"]["exam_id"] == 102
+    assert summary2["active_exam"]["status"] == Exam.STATUS_SCORING_RETRY_WAIT
+    assert summary2["recommended_action"] == "resume_exam"
 
 
 @pytest.mark.asyncio

@@ -2695,7 +2695,7 @@
   display: block;
   margin-top: 6px;
   font-size: 12px;
-  color: var(--cp-warn-text, #a16207);
+  color: var(--cp-status-partial-fg);
 }
 
 .cp-m-note-exam-card {

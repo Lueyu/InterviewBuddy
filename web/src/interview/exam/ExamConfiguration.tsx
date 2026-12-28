@@ -306,6 +306,7 @@ export function ExamConfiguration({
     sets.kind === "ready" ? sets.items.find((item) => item.id === setId) : undefined;
 
   const changeMode = (value: ExamMode) => {
+    if (effectivePhase && value !== "test") return;
     setMode(value);
     if (value === "test" && source !== "ai_live" && source !== "bank") {
       setSource("bank");
@@ -383,7 +384,7 @@ export function ExamConfiguration({
         difficulty: difficulty || null,
         origin_session_id: positiveId(sessionId) ?? null,
         source_note_id: sourceNoteId ?? null,
-        exam_phase: effectivePhase,
+        exam_phase: mode === "test" ? effectivePhase : null,
         topic: query.trim(),
         skill_key: boundSkillKey,
         interview_set_id: selectedSet && source === "interview_set" ? selectedSet.id : null,
@@ -544,12 +545,12 @@ export function ExamConfiguration({
             : copy("学前基线测", "Pre-test baseline")}
         </span>
         <strong className="cp-exam-note-title">
-          {linkedNoteTitle || query.trim() || copy(`讲义 #${sourceNoteId}`, `Lesson #${sourceNoteId}`)}
+          {linkedNoteTitle || query.trim() || copy("关联课程讲义", "Linked lesson")}
         </strong>
         <span className="cp-exam-note-meta">
           {effectivePhase === "post"
             ? copy("自动防撞题 · 切陌生业务场景验迁移", "Anti-collision · fresh transfer domain")
-            : copy("已自动绑定讲义与能力域 · 均衡 5 题", "Bound to lesson & domain · balanced 5Q")}
+            : copy("已自动绑定讲义与能力域", "Bound to lesson & domain")}
         </span>
       </div>
       <Link
@@ -603,6 +604,9 @@ export function ExamConfiguration({
       setLaunchedFallbackTask(createdTask);
       if (onLiveExamStarted) onLiveExamStarted(createdTask);
     } catch (failure) {
+      if (failure instanceof ApiError && failure.status >= 400 && failure.status < 500) {
+        clearCreationKey();
+      }
       setError(normalizeError(failure, errorMessage(failure)));
     } finally {
       activeRequest.current = false;
@@ -964,13 +968,15 @@ export function ExamConfiguration({
 
         <fieldset className="cp-exam-side-col ib-v32-exam-side-col" disabled={starting}>
           <div className="ib-v32-exam-side-card">
-          <LiquidSegmented<ExamMode>
-            value={mode}
-            options={modeOptions}
-            onChange={changeMode}
-            ariaLabel={copy("作答用途", "Assessment mode")}
-            size="sm"
-          />
+          {!effectivePhase ? (
+            <LiquidSegmented<ExamMode>
+              value={mode}
+              options={modeOptions}
+              onChange={changeMode}
+              ariaLabel={copy("作答用途", "Assessment mode")}
+              size="sm"
+            />
+          ) : null}
 
           {focusField}
 

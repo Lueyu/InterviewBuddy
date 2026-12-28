@@ -144,6 +144,7 @@ export function StudyMasteryLoopBar({
             className="cp-study-mastery-btn is-primary"
             data-testid="study-mastery-start-pre-btn"
             aria-disabled={locked || demoReadonly}
+            tabIndex={locked || demoReadonly ? -1 : undefined}
             onClick={(e) => {
               if (locked || demoReadonly) e.preventDefault();
             }}
@@ -157,7 +158,7 @@ export function StudyMasteryLoopBar({
                 type="button"
                 className="cp-study-mastery-btn"
                 data-testid="study-mastery-tutor-gaps-btn"
-                disabled={locked}
+                disabled={locked || demoReadonly}
                 onClick={onTutorGaps}
               >
                 {copy(`围绕 ${gapCount} 处失分推演`, `Drill ${gapCount} gaps`)}
@@ -179,6 +180,7 @@ export function StudyMasteryLoopBar({
               className="cp-study-mastery-btn is-primary"
               data-testid="study-mastery-start-post-btn"
               aria-disabled={locked || demoReadonly}
+              tabIndex={locked || demoReadonly ? -1 : undefined}
               onClick={(e) => {
                 if (locked || demoReadonly) e.preventDefault();
               }}

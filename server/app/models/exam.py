@@ -9,7 +9,7 @@
 """
 from datetime import datetime
 
-from sqlalchemy import DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint, desc, func, text
+from sqlalchemy import CheckConstraint, DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint, desc, func, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -20,6 +20,7 @@ class Exam(Base):
     __tablename__ = "exams"
     __table_args__ = (
         UniqueConstraint("workspace_id", "idempotency_key", name="uq_exams_workspace_request"),
+        CheckConstraint("exam_phase IS NULL OR exam_phase IN ('pre', 'post')", name="ck_exams_exam_phase"),
         Index("ix_exams_ws_status_completed", "workspace_id", "status", desc("completed_at"), desc("id")),
         Index(
             "ix_exams_ws_retest_task",

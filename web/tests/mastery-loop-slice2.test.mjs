@@ -25,6 +25,10 @@ test("StudyMasteryLoopBar wires Pre -> Post, Hake gain, gap drill and zero left-
   const masteryCss = css.slice(idx);
   assert.doesNotMatch(masteryCss, /border-left\s*:/i);
   assert.doesNotMatch(masteryCss, /max-width\s*:\s*360px/i);
+  assert.doesNotMatch(masteryCss, /--cp-(?:ok|warn|danger)-text/i);
+  assert.match(masteryCss, /--cp-status-pass-fg/);
+  assert.match(masteryCss, /--cp-status-partial-fg/);
+  assert.match(masteryCss, /--cp-status-gap-fg/);
 });
 
 test("ExamConfiguration & ExamWorkspace wire note_id, phase, balanced 5Q default and 4+ open >=30m guard", () => {
@@ -35,12 +39,13 @@ test("ExamConfiguration & ExamWorkspace wire note_id, phase, balanced 5Q default
 
   const cfg = readRel("src/interview/exam/ExamConfiguration.tsx");
   assert.match(cfg, /source_note_id:\s*sourceNoteId/);
-  assert.match(cfg, /exam_phase:\s*effectivePhase/);
+  assert.match(cfg, /exam_phase:\s*mode\s*===\s*"test"\s*\?\s*effectivePhase\s*:\s*null/);
   assert.match(cfg, /heavyOpenCount\s*=\s*mix\.open\s*\+\s*mix\.code\s*\+\s*mix\.case_proposal/);
   assert.match(cfg, /heavyOpenFloorActive\s*=\s*heavyOpenCount\s*>=\s*4/);
   assert.match(cfg, /exam-timing-guard-note/);
   assert.match(cfg, /exam-note-binding-banner/);
   assert.match(cfg, /mobile-start-note-exam-btn/);
+  assert.doesNotMatch(cfg, /讲义 #\$\{sourceNoteId\}/);
 
   const report = readRel("src/interview/exam/ExamReport.tsx");
   assert.match(report, /report-back-to-note-hake-btn/);

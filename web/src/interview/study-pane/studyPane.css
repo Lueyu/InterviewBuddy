@@ -2450,15 +2450,15 @@
 }
 
 .interview-app .cp-study-mastery-v.is-good {
-  color: var(--cp-ok-text, #137356);
+  color: var(--cp-status-pass-fg);
 }
 
 .interview-app .cp-study-mastery-v.is-warn {
-  color: var(--cp-warn-text, #a16207);
+  color: var(--cp-status-partial-fg);
 }
 
 .interview-app .cp-study-mastery-v.is-bad {
-  color: var(--cp-danger-text, #b9382c);
+  color: var(--cp-status-gap-fg);
 }
 
 .interview-app .cp-study-mastery-arrow,
@@ -2470,13 +2470,13 @@
   font-family: var(--cp-font-mono);
   font-size: 11.5px;
   font-weight: 600;
-  color: var(--cp-warn-text, #a16207);
+  color: var(--cp-status-partial-fg);
 }
 
 .interview-app .cp-study-mastery-pass {
   font-size: 11.5px;
   font-weight: 600;
-  color: var(--cp-ok-text, #137356);
+  color: var(--cp-status-pass-fg);
 }
 
 .interview-app .cp-study-mastery-empty {
@@ -2524,8 +2524,8 @@
 }
 
 .interview-app .cp-study-mastery-btn.is-warn {
-  border-color: var(--cp-warn-border, #e5c470);
-  color: var(--cp-warn-text, #a16207);
+  border-color: var(--cp-status-partial-border);
+  color: var(--cp-status-partial-fg);
 }
 
 .interview-app .cp-study-mastery-btn:disabled,
@@ -2541,5 +2541,9 @@
   }
   .interview-app .cp-study-mastery-actions {
     width: 100%;
+  }
+  .interview-app .cp-study-mastery-btn {
+    min-height: 36px;
+    padding: 6px 12px;
   }
 }

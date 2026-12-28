@@ -103,6 +103,8 @@ class InterviewExamConfig(BaseModel):
     def check_source(self):
         if self.exam_phase is not None and self.source_note_id is None:
             raise ValueError("exam_phase requires source_note_id")
+        if self.exam_phase is not None and self.mode != "test":
+            raise ValueError("exam_phase requires formal test mode")
         if self.mode == "test" and self.source not in ("bank", "ai_live"):
             raise ValueError("Only assessment-ready bank or AI live questions can be used in a formal test")
         if (self.source == "interview_set") != (self.interview_set_id is not None):

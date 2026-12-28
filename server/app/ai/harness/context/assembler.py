@@ -195,7 +195,7 @@ def _apply_staging_and_exam_directives(
             )
         pane_directive: dict[str, Any] = {"lesson": payload, "guidance": guidance}
         mloop = turn.get("study_mastery_loop") if isinstance(turn.get("study_mastery_loop"), dict) else None
-        if mloop and mloop.get("note_id") == nid:
+        if mloop and mloop.get("note_id") is not None and int(mloop["note_id"]) == int(nid):
             pane_directive["mastery_loop"] = {k: v for k, v in mloop.items() if k != "directive"}
             if mloop.get("directive"):
                 pane_directive["guidance"] = f"{guidance} {mloop['directive']}"

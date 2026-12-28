@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+import datetime as dt
 from typing import Any, Literal
 
 from fastapi import HTTPException
@@ -10,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.domains.assessment.exams.schemas import InterviewExamConfig, QuestionFormat
+from app.domains.assessment.expiration import can_auto_submit_expired, exam_deadline
 from app.domains.assessment.report_scores import feedback_object
 from app.models.exam import Exam, ExamQuestion
 from app.models.study_notes import StudyNote, StudyNoteVersion
@@ -195,7 +197,16 @@ def _normalize_str_list(values: Any, *, max_items: int = 6, max_len: int = 200) 
         return []
     out: list[str] = []
     for item in values:
-        text = str(item.get("title") or item.get("detail") or "" if isinstance(item, dict) else item).strip()
+        if isinstance(item, dict):
+            text = str(
+                item.get("title")
+                or item.get("detail")
+                or item.get("reasoning_summary")
+                or item.get("error_id")
+                or ""
+            ).strip()
+        else:
+            text = str(item).strip()
         if text and text not in out:
             out.append(text[:max_len])
         if len(out) >= max_items:
@@ -229,7 +240,7 @@ def extract_exam_gap_items(exam: Exam, *, max_items: int = MAX_GAP_ITEMS) -> tup
                 if not isinstance(row, dict):
                     continue
                 score_val = row.get("score")
-                if isinstance(score_val, (int, float)) and float(score_val) <= 0.0:
+                if isinstance(score_val, (int, float)) and not isinstance(score_val, bool) and float(score_val) <= 0.0:
                     cid = str(row.get("criterion_id") or "")
                     cname = str(row.get("title") or rubric_criteria.get(cid) or cid or "未命名维度").strip()[:120]
                     zero_criteria.append(cname)
@@ -241,7 +252,7 @@ def extract_exam_gap_items(exam: Exam, *, max_items: int = MAX_GAP_ITEMS) -> tup
         elif verdict == "WRONG" and pts <= 0.0:
             zero_rubric_holes += 1
 
-        if verdict in ("WRONG", "PARTIAL") or missed or zero_criteria or crit_errors:
+        if (verdict in ("WRONG", "PARTIAL") or missed or zero_criteria or crit_errors) and len(gaps) < max_items:
             advice = str(fb.get("advice") or fb.get("judge_reasoning") or "").strip()[:260]
             gaps.append({
                 "exam_id": int(exam.id),
@@ -256,19 +267,40 @@ def extract_exam_gap_items(exam: Exam, *, max_items: int = MAX_GAP_ITEMS) -> tup
                 "critical_errors": crit_errors,
                 "advice": advice,
             })
-            if len(gaps) >= max_items:
-                break
     return gaps, zero_rubric_holes
 
 
-def _serialize_phase_exam(exam: Exam | None, *, zero_holes: int | None = None) -> dict[str, Any] | None:
+def _effective_exam_status(exam: Exam, *, now: dt.datetime) -> str:
+    if exam.status == Exam.STATUS_ACTIVE and exam.kind != Exam.KIND_VOICE_MOCK:
+        dl = exam_deadline(exam)
+        if dl is not None and now >= dl:
+            return Exam.STATUS_SCORING if can_auto_submit_expired(exam) else Exam.STATUS_EXPIRED
+    return exam.status
+
+
+_IN_PROGRESS_STATUSES: frozenset[str] = frozenset({
+    Exam.STATUS_ACTIVE,
+    Exam.STATUS_SUBMITTED,
+    Exam.STATUS_TRANSCRIPT_CONFIRMED,
+    Exam.STATUS_FROZEN,
+    Exam.STATUS_SCORING,
+    Exam.STATUS_SCORING_RETRY_WAIT,
+})
+
+
+def _serialize_phase_exam(
+    exam: Exam | None,
+    *,
+    zero_holes: int | None = None,
+    effective_status: str | None = None,
+) -> dict[str, Any] | None:
     if exam is None:
         return None
     return {
         "exam_id": int(exam.id),
         "title": exam.title,
         "phase": exam.exam_phase,
-        "status": exam.status,
+        "status": effective_status or exam.status,
         "score": round(float(exam.score), 1) if exam.score is not None else None,
         "question_count": len(exam.questions or []),
         "completed_at": exam.completed_at.isoformat() if exam.completed_at else None,
@@ -287,7 +319,12 @@ async def build_note_mastery_loop_summary(
         (
             await session.scalars(
                 select(Exam)
-                .where(Exam.workspace_id == workspace_id, Exam.source_note_id == int(note_id))
+                .where(
+                    Exam.workspace_id == workspace_id,
+                    Exam.source_note_id == int(note_id),
+                    Exam.kind != "practice",
+                    Exam.status.not_in((Exam.STATUS_ABORTED, Exam.STATUS_EXPIRED)),
+                )
                 .options(
                     selectinload(Exam.questions).selectinload(ExamQuestion.answer),
                     selectinload(Exam.questions).selectinload(ExamQuestion.question),
@@ -297,11 +334,18 @@ async def build_note_mastery_loop_summary(
             )
         ).all()
     )
-    active_exam = next(
-        (e for e in rows if e.status in (Exam.STATUS_ACTIVE, Exam.STATUS_SCORING, Exam.STATUS_FROZEN, Exam.STATUS_SUBMITTED)),
-        None,
-    )
-    completed = [e for e in rows if e.status == Exam.STATUS_COMPLETED and e.score is not None]
+    now = dt.datetime.now(dt.timezone.utc)
+    live_rows: list[tuple[Exam, str]] = []
+    for e in rows:
+        eff_st = _effective_exam_status(e, now=now)
+        if eff_st == Exam.STATUS_EXPIRED:
+            continue
+        live_rows.append((e, eff_st))
+
+    active_pair = next(((e, st) for e, st in live_rows if st in _IN_PROGRESS_STATUSES), None)
+    active_exam = active_pair[0] if active_pair else None
+    active_status = active_pair[1] if active_pair else None
+    completed = [e for e, st in live_rows if st == Exam.STATUS_COMPLETED and e.score is not None]
     pre_exam = next((e for e in completed if e.exam_phase == "pre"), None)
     post_exam = next((e for e in completed if e.exam_phase == "post"), None)
     latest_completed = completed[0] if completed else None
@@ -332,9 +376,9 @@ async def build_note_mastery_loop_summary(
 
     return {
         "note_id": int(note_id),
-        "attempt_count": len(rows),
+        "attempt_count": len(live_rows),
         "completed_count": len(completed),
-        "active_exam": _serialize_phase_exam(active_exam),
+        "active_exam": _serialize_phase_exam(active_exam, effective_status=active_status),
         "pre_exam": _serialize_phase_exam(pre_exam),
         "post_exam": _serialize_phase_exam(post_exam, zero_holes=post_zero_holes) if post_exam is not None else None,
         "latest_completed_exam": _serialize_phase_exam(latest_completed, zero_holes=latest_zero_holes),
