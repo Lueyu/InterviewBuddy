@@ -12,6 +12,7 @@ import { VoiceCallPod } from '../voice/VoiceCallPod';
 import { ExamConfiguration } from './ExamConfiguration';
 import { ExamReport } from './ExamReport';
 import { TimedExam } from './TimedExam';
+import { isStarterCode } from '../../lib/coreLoop';
 import { chatHref, errorMessage, examHref, pendingStatuses, positiveId, reportStatuses, useCopy, type Attempt } from './examState';
 import './exam.css';
 
@@ -336,17 +337,24 @@ function AttemptPage({ id, reportRoute, session }: { id: number; reportRoute: bo
   if (reportStatuses.has(attempt.status)) return <ExamReport attempt={attempt} routeSession={routeSession} />;
 
   const expired = attempt.status === 'EXPIRED';
-  const hasSavedAnswers = attempt.questions.some((q) => {
+  const hasSavedAnswers = attempt.kind !== 'voice_mock' && attempt.questions.some((q) => {
     const a = q.answer;
     if (!a) return false;
     if (typeof a.choice_index === 'number' && a.choice_index >= 0) return true;
-    if (typeof a.text_answer === 'string' && a.text_answer.trim()) return true;
+    const trimmedText = typeof a.text_answer === 'string' ? a.text_answer.trim() : '';
+    if (trimmedText && !isStarterCode(q, trimmedText)) return true;
     if (typeof a.transcript === 'string' && a.transcript.trim()) return true;
     const sa = a.structured_answer;
     if (!sa || typeof sa !== 'object') return false;
     if (Array.isArray(sa.choice_indices) && sa.choice_indices.length > 0) return true;
     if (Array.isArray(sa.blanks) && sa.blanks.some((slot) => Boolean(String(slot ?? '').trim()))) return true;
-    if (Array.isArray(sa.sections) && sa.sections.some((sec) => Boolean(String(sec?.body ?? '').trim()))) return true;
+    if (
+      Array.isArray(sa.sections)
+      && sa.sections.some((sec) => {
+        const s = sec as { body?: string; content?: string } | null | undefined;
+        return Boolean(String(s?.body ?? s?.content ?? '').trim());
+      })
+    ) return true;
     if (typeof sa.choice_index === 'number' && sa.choice_index >= 0) return true;
     if (typeof sa.reason === 'string' && sa.reason.trim()) return true;
     return false;

@@ -341,3 +341,104 @@ async def test_worker_sweep_auto_submits_answered_and_expires_blank_overdue_exam
         await db_session.execute(delete(Question).where(Question.id.in_([q.id for q in qs])))
         await db_session.execute(delete(Skill).where(Skill.id == skill.id))
         await db_session.commit()
+
+
+@pytest.mark.asyncio
+async def test_p1_regressions_aborted_run_poison_sweep_auto_timeout_blank_and_legacy_rubric(
+    db_session, test_workspace, factory, monkeypatch,
+):
+    from app.domains.assessment import expiration as exp_mod
+    from app.models import ExamQuestion, ScoringRun
+
+    skill, qs = await _seed_paper_questions(db_session, test_workspace)
+    try:
+        async with _client(test_workspace) as http:
+            # 1. P1-#3: auto_timeout=True blank exam with minor client clock skew must NOT enqueue OFFICIAL 0-score
+            blank_skew = await _create_exam(http, [qs[1].id], duration_minutes=30)
+            skew_resp = await http.post(
+                f"/exams/{blank_skew['id']}/submit",
+                json={"answers": [], "auto_timeout": True},
+            )
+            assert skew_resp.status_code == 409
+            row_skew = await db_session.get(Exam, blank_skew["id"])
+            assert row_skew.active_scoring_run_id is None
+
+            # 2. P1-#4: overdue ACTIVE exam with incompatible legacy schema_version=1 rubric degrades cleanly to EXPIRED on GET
+            legacy_ex = await _create_exam(http, [qs[1].id], duration_minutes=10)
+            (await http.post(
+                f"/exams/{legacy_ex['id']}/answers",
+                json={"order_no": 1, "text_answer": "Saved before deadline", "expected_revision": 0},
+            )).raise_for_status()
+            eq_row = (await db_session.scalars(
+                select(ExamQuestion).where(ExamQuestion.exam_id == legacy_ex["id"])
+            )).one()
+            broken_snap = dict(eq_row.creation_snapshot or {})
+            broken_snap["rubric"] = {**(broken_snap.get("rubric") or {}), "schema_version": 1}
+            await db_session.execute(
+                update(ExamQuestion).where(ExamQuestion.id == eq_row.id).values(creation_snapshot=broken_snap)
+            )
+            await db_session.execute(
+                update(Exam).where(Exam.id == legacy_ex["id"]).values(
+                    started_at=datetime.now(timezone.utc) - timedelta(minutes=25),
+                )
+            )
+            await db_session.commit()
+            detail_legacy = (await http.get(f"/exams/{legacy_ex['id']}")).raise_for_status().json()
+            assert detail_legacy["status"] == "EXPIRED"
+
+            # 3. P1-#1: ABORTED exam retaining active_scoring_run_id returns None from expire_or_auto_submit
+            aborted_ex = await _create_exam(http, [qs[0].id], duration_minutes=10)
+            (await http.post(
+                f"/exams/{aborted_ex['id']}/answers",
+                json={"order_no": 1, "structured_answer": {"choice_indices": [0, 2]}, "expected_revision": 0},
+            )).raise_for_status()
+            (await http.post(f"/exams/{aborted_ex['id']}/submit", json={"answers": []})).raise_for_status()
+            await db_session.execute(
+                update(Exam).where(Exam.id == aborted_ex["id"]).values(status="ABORTED")
+            )
+            await db_session.commit()
+            async with factory() as check_s:
+                ws_obj = await check_s.get(Workspace, test_workspace.id)
+                ex_obj = await check_s.get(Exam, aborted_ex["id"])
+                assert ex_obj.active_scoring_run_id is not None
+                assert await exp_mod.expire_or_auto_submit(check_s, ws_obj, ex_obj) is None
+
+            # 4. P1-#2: poison item raising unexpected RuntimeError in sweep does not crash worker or block sibling exam
+            poison_ex = await _create_exam(http, [qs[0].id], duration_minutes=10)
+            healthy_ex = await _create_exam(http, [qs[0].id], duration_minutes=10)
+            (await http.post(
+                f"/exams/{healthy_ex['id']}/answers",
+                json={"order_no": 1, "structured_answer": {"choice_indices": [0, 2]}, "expected_revision": 0},
+            )).raise_for_status()
+            past = datetime.now(timezone.utc) - timedelta(minutes=25)
+            await db_session.execute(
+                update(Exam).where(Exam.id.in_([poison_ex["id"], healthy_ex["id"]])).values(started_at=past)
+            )
+            await db_session.commit()
+
+            orig_fn = exp_mod.expire_or_auto_submit
+
+            async def _boom_on_poison(sess, ws_arg, exam_arg, **kw):
+                if exam_arg.id == poison_ex["id"]:
+                    raise RuntimeError("simulated corrupt jsonb poison row")
+                return await orig_fn(sess, ws_arg, exam_arg, **kw)
+
+            monkeypatch.setattr(exp_mod, "expire_or_auto_submit", _boom_on_poison)
+            processed = await exp_mod.sweep_expired_exams(factory)
+            assert processed >= 1
+            async with factory() as verify_s:
+                healthy_row = await verify_s.get(Exam, healthy_ex["id"])
+                assert healthy_row.status == Exam.STATUS_SCORING
+                assert healthy_row.active_scoring_run_id is not None
+                run_obj = await verify_s.get(ScoringRun, healthy_row.active_scoring_run_id)
+                assert run_obj is not None
+    finally:
+        await db_session.rollback()
+        await db_session.execute(delete(LearningTask).where(LearningTask.workspace_id == test_workspace.id))
+        await db_session.execute(delete(Evidence).where(Evidence.workspace_id == test_workspace.id))
+        await db_session.execute(delete(SkillState).where(SkillState.workspace_id == test_workspace.id))
+        await db_session.execute(text("DELETE FROM workspace_skills WHERE skill_id = :sid"), {"sid": skill.id})
+        await db_session.execute(delete(Exam).where(Exam.workspace_id == test_workspace.id))
+        await db_session.execute(delete(Question).where(Question.id.in_([q.id for q in qs])))
+        await db_session.execute(delete(Skill).where(Skill.id == skill.id))
+        await db_session.commit()

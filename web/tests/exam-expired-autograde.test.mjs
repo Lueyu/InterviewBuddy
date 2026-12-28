@@ -127,12 +127,81 @@ test("TimedExam auto-submits for grading and navigates to report when countdown 
 
   const submitCalls = calls.filter((c) => c.method === "POST" && c.path.endsWith("/exams/35/submit"));
   assert.equal(submitCalls.length, 1, "TimedExam must POST /submit once on timeout");
-  assert.deepEqual(JSON.parse(submitCalls[0].body), { answers: [] });
+  assert.deepEqual(JSON.parse(submitCalls[0].body), { answers: [], auto_timeout: true });
   assert.equal(
     tree.root.findAllByProps({ "data-testid": "navigated-report-sentinel" }).length,
     1,
     "TimedExam must navigate straight to /exam/35/report after auto-submit",
   );
+});
+
+test("TimedExam refreshes instead of POST /submit when countdown hits zero on an untouched blank exam", async (t) => {
+  setupDom(t);
+  const calls = [];
+  let refreshed = 0;
+  globalThis.fetch = async (url, options = {}) => {
+    const path = new URL(String(url), "http://fixture").pathname;
+    calls.push({ method: options.method || "GET", path });
+    return Response.json({});
+  };
+
+  const now = new Date();
+  const blankExpiredAttempt = {
+    id: 37,
+    title: "Blank Timeout Guard",
+    kind: "bank_exam",
+    status: "ACTIVE",
+    duration_minutes: 15,
+    started_at: new Date(now.getTime() - 16 * 60_000).toISOString(),
+    deadline_at: new Date(now.getTime() - 1000).toISOString(),
+    server_now: now.toISOString(),
+    questions: [
+      {
+        order_no: 1,
+        short_code: "Q1",
+        title: "Untouched open question",
+        qtype: "open",
+        answer_format: "open",
+        options: null,
+        skill: "Context",
+        difficulty: 3,
+        answer: null,
+      },
+    ],
+  };
+
+  let tree;
+  await act(async () => {
+    tree = create(
+      h(
+        MemoryRouter,
+        { initialEntries: ["/exam/37"] },
+        h(
+          Routes,
+          null,
+          h(Route, {
+            path: "/exam/:attemptId",
+            element: h(TimedExam, {
+              attempt: blankExpiredAttempt,
+              receivedAt: performance.now(),
+              refresh: async () => {
+                refreshed += 1;
+                return { ...blankExpiredAttempt, status: "EXPIRED" };
+              },
+            }),
+          }),
+        ),
+      ),
+    );
+    await flush();
+  });
+  t.after(async () => {
+    await act(async () => tree.unmount());
+  });
+
+  const submitCalls = calls.filter((c) => c.method === "POST" && c.path.endsWith("/exams/37/submit"));
+  assert.equal(submitCalls.length, 0, "Blank timed-out exam must never POST /submit");
+  assert.ok(refreshed >= 1, "Blank timed-out exam must call refresh() to sync EXPIRED state");
 });
 
 test("ExamWorkspace allows grading a legacy EXPIRED exam that has saved answers, and hides CTA when blank", async (t) => {

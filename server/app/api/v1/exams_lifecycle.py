@@ -127,6 +127,12 @@ async def submit_exam(
             raise HTTPException(409, localized_message("errors.the_exam_time_limit_was_reached_saved_answers_have"))
         schedule_ephemeral_local_grading(run.id, run.meta)
         return jobs.ack(run)
+    if req and req.auto_timeout and not req.answers:
+        from app.domains.assessment.expiration import can_auto_submit_expired
+
+        if not can_auto_submit_expired(exam):
+            await session.commit()
+            raise HTTPException(409, localized_message("errors.the_exam_time_limit_was_reached_saved_answers_have"))
     if exam.status not in ("ACTIVE", "SUBMITTED", "SCORING_FAILED"):
         raise HTTPException(409, localized_message("errors.the_exam_is_locked_answers_cannot_be_resubmitted"))
     if req and req.answers:

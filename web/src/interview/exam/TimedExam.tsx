@@ -195,6 +195,8 @@ export function TimedExam({
   const draftRef = useRef(draft);
   draftRef.current = draft;
   const questions = attempt.questions;
+  const questionsRef = useRef(questions);
+  questionsRef.current = questions;
   const order = questions.some((q) => q.order_no === position.current)
     ? position.current
     : (questions[0]?.order_no ?? 1);
@@ -228,17 +230,25 @@ export function TimedExam({
 
   useEffect(() => {
     if (!outOfTime || timeoutSubmitAttempted.current === attempt.id) return;
+    if (action.current) return;
     timeoutSubmitAttempted.current = attempt.id;
     const runTimeoutSubmit = async () => {
-      if (action.current) return;
       action.current = true;
-      if (mountedRef.current) {
-        setAutoSubmitting(true);
-        setWorking(true);
-      }
       try {
         await draftRef.current.waitForSave().catch(() => undefined);
-        await api.post(`/exams/${attempt.id}/submit`, { answers: [] });
+        const currentEntries = draftRef.current.getEntries();
+        const hasAnyAnswer = currentEntries.some((item, i) => answered(item.value, questionsRef.current[i]));
+        if (!hasAnyAnswer) {
+          if (mountedRef.current) {
+            await refresh();
+          }
+          return;
+        }
+        if (mountedRef.current) {
+          setAutoSubmitting(true);
+          setWorking(true);
+        }
+        await api.post(`/exams/${attempt.id}/submit`, { answers: [], auto_timeout: true });
         invalidateExamState();
         try {
           clearSavedDraft(attempt.id);
@@ -625,9 +635,11 @@ export function TimedExam({
                 </span>
               ) : null}
               <small className="cp-exam-save-state">
-                {autoSubmitting || outOfTime
+                {autoSubmitting
                   ? copy("时间已到，正在自动交卷并评分…", "Time's up, auto-submitting…")
-                  : draft.saving
+                  : outOfTime
+                    ? copy("考试时间已到，正在同步结果…", "Time's up, syncing status…")
+                    : draft.saving
                     ? copy("正在保存草稿…", "Saving…")
                     : draft.saveError || hasConflict
                       ? copy("草稿待同步", "Needs sync")

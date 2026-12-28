@@ -145,8 +145,14 @@ async def serve(
                 next_outbox_sweep=time.monotonic()+60
             if time.monotonic()>=next_expired_exam_sweep:
                 from app.domains.assessment.expiration import sweep_expired_exams
-                await sweep_expired_exams(factory)
-                next_expired_exam_sweep=time.monotonic()+15.0
+                try:
+                    await sweep_expired_exams(factory)
+                except (asyncio.CancelledError, RecoveryBlocked):
+                    raise
+                except Exception:
+                    log.exception("worker.expired_exam_sweep_failed")
+                finally:
+                    next_expired_exam_sweep=time.monotonic()+15.0
             await assessment_worker.reconcile(factory)
             if _stopping():
                 break
