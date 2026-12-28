@@ -8,7 +8,9 @@ import type {
 } from "../../api/curriculum";
 import { Icon } from "../kit/Icon";
 import { SkeletonRows } from "../kit/MotionFeedback";
+import { UnifiedProse } from "../kit/UnifiedProse";
 import { useIsMobile } from "../mobile/useMobileViewport";
+import { InlineCodeText } from "../teaching/InlineCodeText";
 
 export type SrsFilterScope = "lesson" | "due" | "weak";
 
@@ -464,7 +466,9 @@ export function StudySrsPanel({
                   </button>
                 ) : null}
 
-                <p className="cp-study-srs-q">{card.question}</p>
+                <p className="cp-study-srs-q">
+                  <InlineCodeText text={card.question} />
+                </p>
 
                 {weakTags.length > 0 ? (
                   <div className="cp-study-weak-row">
@@ -479,7 +483,9 @@ export function StudySrsPanel({
 
                 {revealed !== undefined ? (
                   <div className="cp-study-srs-a">
-                    <p>{revealed}</p>
+                    <div className="cp-study-srs-a-body">
+                      <UnifiedProse text={revealed} allowLinks />
+                    </div>
                     <div className="cp-study-srs-ratings">
                       <button
                         type="button"

@@ -3,7 +3,9 @@ import { Link } from "react-router-dom";
 import { RefreshCw } from "lucide-react";
 import { normalizeError } from "../../api/client";
 import {
+  cleanCurriculumLessonTitle,
   curriculumApi,
+  formatCurriculumOrderCode,
   masteryStatusLabel,
   type CurriculumLessonSummary,
   type CurriculumNoteDetail,
@@ -111,6 +113,7 @@ export function StudySplitPane({
   const [personalUpdatedAt, setPersonalUpdatedAt] = useState<string | null>(null);
   const [savingNotes, setSavingNotes] = useState(false);
   const [notesFeedback, setNotesFeedback] = useState<string | null>(null);
+  const [pendingLessonSwitch, setPendingLessonSwitch] = useState<CurriculumLessonSummary | null>(null);
 
   // SRS cards & progress state
   const [lessonCards, setLessonCards] = useState<StudyCardItem[]>([]);
@@ -145,7 +148,11 @@ export function StudySplitPane({
     return (inProgress ?? lessons[0]).id;
   }, [lessons, noteId]);
 
+  const activeNoteIdRef = useRef<number | null>(effectiveNoteId);
+  activeNoteIdRef.current = effectiveNoteId;
+
   useEffect(() => {
+    setPendingLessonSwitch(null);
     if (!effectiveNoteId) {
       setNote(null);
       onLoadedNoteMeta?.(null);
@@ -195,6 +202,8 @@ export function StudySplitPane({
         for (const l of progRes.lessons) titleByNote.set(l.note_id, l.title);
       }
       setLessonCards(lessonRes.items);
+      const nextDueCount = lessonRes.items.filter((c) => c.is_due).length;
+      setNote((cur) => (cur && cur.id === targetNoteId ? { ...cur, due_cards_count: nextDueCount } : cur));
       setAllDueCards(
         dueRes.items.map((c) => ({ ...c, note_title: c.note_title ?? titleByNote.get(c.note_id) ?? null })),
       );
@@ -252,6 +261,13 @@ export function StudySplitPane({
     [effectiveNoteId, lessons, note?.id],
   );
   const personalDirty = personalDraft !== savedPersonal;
+
+  useEffect(() => {
+    if (!personalDirty) {
+      setPendingLessonSwitch(null);
+    }
+  }, [personalDirty]);
+
   const visibleNoteDraft =
     noteDraft && note && (noteDraft.noteId == null || noteDraft.noteId === note.id)
       ? noteDraft
@@ -264,22 +280,40 @@ export function StudySplitPane({
     note && masteryGate?.active && masteryGate.note_id === note.id && masteryGate.peeked,
   );
 
-  const handleSavePersonalNotes = async () => {
-    if (!note || savingNotes) return;
+  const handleSavePersonalNotes = async (): Promise<boolean> => {
+    if (!note || savingNotes) return false;
+    const savingNoteId = note.id;
     setSavingNotes(true);
     setNotesFeedback(null);
     setError(null);
     try {
-      const res = await curriculumApi.savePersonalNotes(note.id, personalDraft, personalUpdatedAt);
+      const res = await curriculumApi.savePersonalNotes(savingNoteId, personalDraft, personalUpdatedAt);
+      if (activeNoteIdRef.current !== savingNoteId) {
+        return false;
+      }
       setSavedPersonal(res.personal_notes_md);
       setPersonalDraft(res.personal_notes_md);
       setPersonalUpdatedAt(res.personal_notes_updated_at);
       setNotesFeedback(copy("已保存（升级精讲模板不会覆盖个人笔记）", "Saved (preserved across curriculum re-imports)"));
+      return true;
     } catch (err) {
-      setError(normalizeError(err));
+      if (activeNoteIdRef.current === savingNoteId) {
+        setError(normalizeError(err));
+      }
+      return false;
     } finally {
       setSavingNotes(false);
     }
+  };
+
+  const requestLessonSwitch = (target: CurriculumLessonSummary) => {
+    if (target.id === (note?.id ?? effectiveNoteId)) return;
+    if (personalDirty) {
+      setPendingLessonSwitch(target);
+      return;
+    }
+    setPendingLessonSwitch(null);
+    onSelectLesson(target);
   };
 
   const handleRevealCard = async (cardId: number) => {
@@ -299,7 +333,15 @@ export function StudySplitPane({
     try {
       const reqId = `srs-${cardId}-${Date.now()}`;
       const updated = await curriculumApi.reviewStudyCard(cardId, rating, reqId);
-      setLessonCards((prev) => prev.map((c) => (c.id === cardId ? updated : c)));
+      const inCurrentLesson = lessonCards.some((c) => c.id === cardId);
+      if (inCurrentLesson) {
+        const nextList = lessonCards.map((c) => (c.id === cardId ? updated : c));
+        const nextDue = nextList.filter((c) => c.is_due).length;
+        setLessonCards(nextList);
+        setNote((cur) => (cur && cur.id === updated.note_id ? { ...cur, due_cards_count: nextDue } : cur));
+      } else {
+        setLessonCards((prev) => prev.map((c) => (c.id === cardId ? updated : c)));
+      }
       setAllDueCards((prev) =>
         updated.is_due
           ? prev.map((c) => (c.id === cardId ? { ...c, ...updated } : c))
@@ -324,7 +366,7 @@ export function StudySplitPane({
 
   const handleSelectCardLesson = (targetNoteId: number) => {
     const found = lessons.find((l) => l.id === targetNoteId);
-    if (found) onSelectLesson(found);
+    if (found) requestLessonSwitch(found);
   };
 
   const dueBadgeCount = useMemo(() => {
@@ -353,8 +395,8 @@ export function StudySplitPane({
             <span className="cp-study-switcher-label">
               {note
                 ? lessons.length > 0 && currentIndex >= 0
-                  ? `${currentIndex + 1}/${lessons.length} · ${note.title}`
-                  : note.title
+                  ? `${currentIndex + 1}/${lessons.length} · ${cleanCurriculumLessonTitle(note.title) || note.title}`
+                  : cleanCurriculumLessonTitle(note.title) || note.title
                 : lessonsLoading
                   ? copy("加载课程目录…", "Loading curriculum…")
                   : copy("尚未导入课程精讲", "No curriculum yet")}
@@ -390,14 +432,13 @@ export function StudySplitPane({
                         className={`cp-study-menu-item${active ? " is-active" : ""}`}
                         onClick={() => {
                           setDrawerOpen(false);
-                          onSelectLesson(item);
+                          requestLessonSwitch(item);
                         }}
                       >
                         <span className={`cp-study-dot is-${item.mastery_status.toLowerCase()}`} aria-hidden="true" />
                         <span className="cp-study-menu-item-main">
                           <strong>
-                            {item.order_no != null ? `${item.order_no}. ` : `${idx + 1}. `}
-                            {item.title}
+                            {formatCurriculumOrderCode(item.order_no, idx + 1)} · {cleanCurriculumLessonTitle(item.title) || item.title}
                           </strong>
                           <small>
                             {masteryStatusLabel(item.mastery_status, english)}
@@ -489,6 +530,59 @@ export function StudySplitPane({
 
       <ErrorNotice error={error} />
 
+      {pendingLessonSwitch ? (
+        <div className="cp-study-unsaved-bar" data-testid="study-unsaved-switch-bar" role="alert">
+          <span>
+            {copy(
+              `个人笔记有未保存修改，切换至「${cleanCurriculumLessonTitle(pendingLessonSwitch.title) || pendingLessonSwitch.title}」前是否先保存？`,
+              `You have unsaved personal notes before switching to "${cleanCurriculumLessonTitle(pendingLessonSwitch.title) || pendingLessonSwitch.title}".`,
+            )}
+          </span>
+          <div className="cp-study-unsaved-actions">
+            <button
+              type="button"
+              className="cp-study-draft-btn is-primary"
+              data-testid="study-unsaved-save-switch-btn"
+              disabled={savingNotes}
+              onClick={() => {
+                const target = pendingLessonSwitch;
+                const originNoteId = note?.id ?? effectiveNoteId;
+                void handleSavePersonalNotes().then((ok) => {
+                  if (ok && target && activeNoteIdRef.current === originNoteId) {
+                    setPendingLessonSwitch(null);
+                    onSelectLesson(target);
+                  }
+                });
+              }}
+            >
+              {savingNotes ? copy("保存中…", "Saving…") : copy("保存并切换", "Save & Switch")}
+            </button>
+            <button
+              type="button"
+              className="cp-study-draft-btn"
+              data-testid="study-unsaved-discard-switch-btn"
+              disabled={savingNotes}
+              onClick={() => {
+                const target = pendingLessonSwitch;
+                setPendingLessonSwitch(null);
+                setPersonalDraft(savedPersonal);
+                if (target) onSelectLesson(target);
+              }}
+            >
+              {copy("丢弃并切换", "Discard & Switch")}
+            </button>
+            <button
+              type="button"
+              className="cp-study-draft-btn is-ghost"
+              disabled={savingNotes}
+              onClick={() => setPendingLessonSwitch(null)}
+            >
+              {copy("留在本讲", "Stay")}
+            </button>
+          </div>
+        </div>
+      ) : null}
+
       {!lessonsLoading && lessons.length === 0 && !note ? (
         <div className="cp-study-empty" data-testid="study-pane-empty">
           <div className="cp-study-empty-icon">
@@ -522,6 +616,7 @@ export function StudySplitPane({
                 </div>
               ) : null}
               <StudyCurriculumReader
+                key={`${note.id}:${note.version_id}`}
                 note={note}
                 activeSectionId={sectionId}
                 onActiveSectionChange={onActiveSectionChange}

@@ -50,6 +50,7 @@ export function SelectionAskPopover({
   const clearTimerRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
+    if (typeof document === "undefined" || typeof window === "undefined") return;
     const updateSelection = () => {
       if (popoverPressingRef.current) return;
       const box = containerRef.current;

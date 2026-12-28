@@ -41,6 +41,7 @@ _SAFE_VALIDATOR_REASONS: frozenset[str] = frozenset({
     "table row length must match columns",
     "table cell too long",
     "highlight_row out of bounds",
+    "highlight_col out of bounds",
     "badge coordinates out of bounds",
     "default must be finite",
     "segmented control requires >=2 non-empty options <= 64 chars",
@@ -312,8 +313,11 @@ def _normalize_visual_spec(kind: str, spec: dict[str, Any], args_model: Any = No
     if kind == "diagram" and (not model_fields or {"nodes", "edges", "kind"} <= set(model_fields)):
         return _normalize_diagram_spec(out)
     if kind in ("chart", "metric_chart") and (not model_fields or "data_origin" in model_fields):
-        if "data_origin" not in out and "basis" in out:
-            out["data_origin"] = out.pop("basis")
+        basis = out.pop("basis", None)
+        if "data_origin" not in out and basis is not None:
+            out["data_origin"] = basis
+        if str(out.get("data_origin") or "").strip().lower() == "illustrative":
+            out["data_origin"] = "teaching"
         if isinstance(out.get("points"), list):
             out["points"] = [
                 {**dict(pt), "tone": _norm_tone(pt.get("tone"), "accent")} if isinstance(pt, Mapping) else pt
@@ -526,7 +530,7 @@ RENDER_VISUAL_SPEC = AgentToolSpec(
         'diagram={title,summary,kind:"flow"|"architecture"|"layered_architecture"|"state"|"sequence"|"decision_tree",'
         'basis:"teaching"|"project",nodes:["A","B"]|[{id,label,detail?,tone?}],edges:[[0,1,"lbl"]]|[{from,to,label?}],'
         'layers?:[{level,label,tone,nodes:[{label,detail?,tone?}]}],sources:[]}; '
-        "table={title,summary,columns:[...],rows:[[...]],highlight_row?,verdict?}; "
+        "table={title,summary,columns:[...],rows:[[...]],highlight_row?,highlight_col?,highlight_label?,verdict?}; "
         "step_stepper={title,summary,steps:[{label,note,state_badge?,payload?,metrics?}]}; "
         "analogy_card={title,summary,core_intuition,analogy,takeaway?}; "
         'chart={title,summary,data_origin:"teaching"|"observed",unit,points:[{label,value}]}; '

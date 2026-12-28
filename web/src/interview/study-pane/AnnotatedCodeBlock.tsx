@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { triggerTactile } from "../kit/tactileFeedback";
 import { InlineCodeText } from "../teaching/InlineCodeText";
 import { normalizeWalkthroughAnnotations } from "./sections";
@@ -105,6 +105,11 @@ export function AnnotatedCodeBlock({
   const [activeAnnIdx, setActiveAnnIdx] = useState<number>(annotations.length > 0 ? 0 : -1);
   const [copied, setCopied] = useState(false);
   const lineRefs = useRef<Map<number, HTMLDivElement>>(new Map());
+  const endLine = startLine + codeLines.length - 1;
+
+  useEffect(() => {
+    setActiveAnnIdx(annotations.length > 0 ? 0 : -1);
+  }, [annotations.length, spec.code, startLine]);
 
   const parsedRanges = useMemo(
     () => annotations.map((ann) => parseLineRange(ann.lines)),
@@ -150,12 +155,13 @@ export function AnnotatedCodeBlock({
   const activeSnippet = useMemo(() => {
     if (!activeRange) return spec.code.slice(0, 900);
     const [s, e] = activeRange;
-    return codeLines
+    const filtered = codeLines
       .map((text, idx) => ({ no: startLine + idx, text }))
       .filter((item) => item.no >= s && item.no <= e)
       .map((item) => `${item.no}: ${item.text}`)
       .join("\n")
       .slice(0, 1000);
+    return filtered || spec.code.slice(0, 900);
   }, [activeRange, codeLines, spec.code, startLine]);
 
   const effectiveCodeRef = useMemo<WalkthroughCodeRef | undefined>(() => {
@@ -265,6 +271,8 @@ export function AnnotatedCodeBlock({
             {annotations.map((ann, idx) => {
               const active = idx === activeAnnIdx;
               const lineBadge = ann.lines ? `L${ann.lines.replace(/^L/i, "")}` : "";
+              const rng = parsedRanges[idx];
+              const isOutOfSnippet = Boolean(rng && (rng[1] < startLine || rng[0] > endLine));
               return (
                 <button
                   key={`${ann.lines}-${idx}`}
@@ -275,6 +283,9 @@ export function AnnotatedCodeBlock({
                 >
                   <div className="cp-ac-note-head">
                     {lineBadge ? <span className="cp-ac-note-range cp-tabular">{lineBadge}</span> : null}
+                    {isOutOfSnippet ? (
+                      <span className="cp-ac-note-oob">{copy("片段外行号", "Outside excerpt")}</span>
+                    ) : null}
                     <strong>{ann.title}</strong>
                   </div>
                   {ann.body ? (

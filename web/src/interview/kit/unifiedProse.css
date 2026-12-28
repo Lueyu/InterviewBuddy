@@ -443,6 +443,7 @@
   font-weight: 600;
   text-align: start;
   padding: 9px 13px;
+  min-width: 92px;
   border: 0;
   border-bottom: 1px solid var(--cp-border-default);
   white-space: normal;
@@ -453,12 +454,17 @@
 
 .cp-prose .cp-prose-table tbody td {
   padding: 9px 13px;
+  min-width: 92px;
   border: 0;
   border-bottom: 1px solid var(--cp-border-subtle);
   color: var(--cp-prose-body, #27272a);
   vertical-align: top;
   overflow-wrap: anywhere;
   word-break: normal;
+}
+
+.cp-prose .cp-prose-table :is(th, td):first-child {
+  min-width: 84px;
 }
 
 .cp-prose .cp-prose-table :is(th, td) code {
