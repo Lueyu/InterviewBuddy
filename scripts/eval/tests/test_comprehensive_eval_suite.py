@@ -76,17 +76,14 @@ CORE_SIMULATOR_KINDS = frozenset(
 )
 
 
-def test_catalog_has_12_domains_307_scenarios_and_zero_orphan_kinds() -> None:
+def test_catalog_has_12_domains_309_scenarios_and_zero_orphan_kinds() -> None:
     specs = load_catalog()
-    assert len(specs) == 307
+    assert len(specs) == 309
     domains = {s.domain for s in specs}
     assert domains == set(CORE_DOMAINS)
 
-    # Every legacy scenario ID is preserved
-    legacy_path = REPO_ROOT / "scripts" / "eval" / "catalogs" / "legacy_catalog.json"
-    legacy_ids = {s["scenario_id"] for s in json.loads(legacy_path.read_text(encoding="utf-8"))["scenarios"]}
-    current_ids = {s.scenario_id for s in specs}
-    assert legacy_ids.issubset(current_ids)
+    # Retired single-file legacy_catalog.json must not linger alongside modular domain catalogs
+    assert not (REPO_ROOT / "scripts" / "eval" / "catalogs" / "legacy_catalog.json").exists()
 
     # Every scenario kind is handled by either a modular executor or l2_simulator
     handled = ALL_MODULAR_EXECUTOR_KINDS | CORE_SIMULATOR_KINDS
@@ -480,53 +477,54 @@ def test_frontend_100_percent_route_tab_and_flow_completeness() -> None:
     # 1. Zero legacy broken `/library/bank` routes anywhere in catalog
     assert all(s.route != "/library/bank" for s in specs), "Broken route /library/bank still in catalog"
 
-    # 2. Extract concrete routes from InterviewWorkspace.tsx & Library.tsx
+    # 2. Extract concrete routes from InterviewWorkspace.tsx & LibraryPillarBar.tsx
     ws_src = (REPO_ROOT / "web" / "src" / "interview" / "InterviewWorkspace.tsx").read_text(encoding="utf-8")
     raw_routes = set(re.findall(r'path="([^"]+)"', ws_src))
-    lib_src = (REPO_ROOT / "web" / "src" / "interview" / "library" / "Library.tsx").read_text(encoding="utf-8")
-    lib_sections = set(re.findall(r'id:\s*"([a-z_]+)"\s*,\s*\n\s*title:', lib_src))
-    assert {"memory", "projects", "questions", "notes", "materials", "history"}.issubset(lib_sections)
+    pillar_src = (REPO_ROOT / "web" / "src" / "interview" / "library" / "LibraryPillarBar.tsx").read_text(encoding="utf-8")
+    lib_sections = set(re.findall(r'section === "([a-z_]+)"', pillar_src))
+    assert {"memory", "projects", "questions", "notes", "materials", "history", "podcasts"}.issubset(lib_sections)
 
     expected_concrete_routes = {
         "/onboarding",
         "/chat",
-        "/chat/exam",
+        "/exam",
+        "/twin",
         "/library",
-        "/library/podcasts",
-        "/competency",
+        "/plugins",
+        "/voice",
         "/settings",
-        "/settings/account",
+        "/settings?tab=account",
+        "/settings?tab=devices",
         "/dev/telemetry",
-        "/ops",
         *(f"/library/{sec}" for sec in lib_sections),
     }
     missing_routes = expected_concrete_routes - e2e_routes
     assert not missing_routes, f"Frontend routes missing l3_flow E2E coverage: {sorted(missing_routes)}"
 
     # Confirm dynamic exam routes exist in InterviewWorkspace & are navigated inside library_exam_ops_flows.mjs
-    assert "/chat/exam/:attemptId" in raw_routes
-    assert "/chat/exam/:attemptId/report" in raw_routes
+    assert "/exam/:attemptId" in raw_routes
+    assert "/exam/:attemptId/report" in raw_routes
     flows_ops_src = (REPO_ROOT / "scripts" / "eval" / "runners" / "browser" / "flows" / "library_exam_ops_flows.mjs").read_text(encoding="utf-8")
-    assert r"\/chat\/exam\/\d+" in flows_ops_src
+    assert r"\/exam\/\d+" in flows_ops_src
     assert "/report" in flows_ops_src
 
-    # 3. 100% of Settings tabs (models/appearance/account/diagnostics) clicked in E2E
-    settings_src = (REPO_ROOT / "web" / "src" / "interview" / "InterviewSettings.tsx").read_text(encoding="utf-8")
-    m_settings = re.search(r"VALID_SETTINGS_TABS[^=]*=\s*\[([^\]]+)\]", settings_src, flags=re.S)
+    # 3. 100% of Settings tabs (ALLOWED_SETTINGS_TABS in routes.ts) clicked in E2E
+    routes_src = (REPO_ROOT / "web" / "src" / "interview" / "routes.ts").read_text(encoding="utf-8")
+    m_settings = re.search(r"ALLOWED_SETTINGS_TABS\s*=\s*\[([^\]]+)\]", routes_src, flags=re.S)
     assert m_settings is not None
     settings_tabs = set(re.findall(r'"([a-z_]+)"', m_settings.group(1)))
-    assert settings_tabs == {"models", "appearance", "account", "diagnostics"}
+    assert settings_tabs == {"models", "devices", "appearance", "account", "diagnostics"}
     for tab in settings_tabs:
-        assert f'settings-tab-{tab}' in flows_ops_src, f"Settings tab '{tab}' not clicked in E2E"
+        assert f"settings-tab-{tab}" in flows_ops_src, f"Settings tab '{tab}' not clicked in E2E"
 
-    # 4. 100% of DevTelemetry tabs (overview/repro/trajectory/rsi/health/eval) clicked in E2E
-    dev_src = (REPO_ROOT / "web" / "src" / "interview" / "dev" / "DevTelemetryPage.tsx").read_text(encoding="utf-8")
-    m_dev = re.search(r"type DevTab\s*=\s*([^;]+);", dev_src)
+    # 4. 100% of DevTelemetry tabs (DevTab in devTelemetryHelpers.tsx) clicked in E2E
+    dev_helpers_src = (REPO_ROOT / "web" / "src" / "interview" / "dev" / "devTelemetryHelpers.tsx").read_text(encoding="utf-8")
+    m_dev = re.search(r"export type DevTab\s*=\s*([^;]+);", dev_helpers_src)
     assert m_dev is not None
     dev_tabs = set(re.findall(r'"([a-z_]+)"', m_dev.group(1)))
-    assert dev_tabs == {"overview", "repro", "trajectory", "rsi", "health", "eval"}
+    assert dev_tabs == {"overview", "repro", "trajectory", "rsi", "eval"}
     for tab in dev_tabs:
-        assert f'dev-tab-{tab}' in flows_ops_src, f"DevTelemetry tab '{tab}' not clicked in E2E"
+        assert f"dev-tab-{tab}" in flows_ops_src, f"DevTelemetry tab '{tab}' not clicked in E2E"
 
     # 5. Unauthenticated Auth flow is present
     assert any(s.ui_audit_config.get("unauthenticated") for s in l3_flow_specs), "Missing unauthenticated AuthStage E2E flow"
@@ -606,7 +604,7 @@ def test_tier0_live_tool_contract_and_parameterized_matching() -> None:
     assert report["ok"] is True, f"Tier-0 validation failed: {report['errors']}"
     assert report["live_tools_count"] == len(LIVE_EVAL_TOOL_NAMES)
     assert report["live_resource_kinds_count"] == len(LIVE_RESOURCE_KINDS)
-    assert report["catalog_scenarios_checked"] == 307
+    assert report["catalog_scenarios_checked"] == 309
     assert report["personas_checked"] == 50
     assert eval_cli_main(["validate"]) == 0
 

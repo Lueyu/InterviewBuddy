@@ -27,12 +27,14 @@ import {
   runLibraryMemoryCrud,
   runLibraryProjectsFullFlow,
   runLibraryQuestionsFullFlow,
-  runOpsRedirectToTelemetry,
+  runPluginsEdgeCenterFlow,
   runPodcastsPlayerControls,
   runSettingsAccountDirectRoute,
   runSettingsAllTabsFullFlow,
+  runSettingsDevicesDirectRoute,
   runTelemetryAll6TabsAndButtons,
   runTelemetryTrajectoryReplay,
+  runVoiceBedsideFlow,
 } from './library_exam_ops_flows.mjs';
 
 async function prepareAuditChat(page, kind) {
@@ -67,9 +69,11 @@ const FLOW_HANDLERS = {
   competency_full_flow: runCompetencyFullFlow,
   settings_all_tabs_full_flow: runSettingsAllTabsFullFlow,
   settings_account_direct_route: runSettingsAccountDirectRoute,
+  settings_devices_direct_route: runSettingsDevicesDirectRoute,
   telemetry_all_6_tabs_and_buttons: runTelemetryAll6TabsAndButtons,
   telemetry_trajectory_replay: runTelemetryTrajectoryReplay,
-  ops_redirect_to_telemetry: runOpsRedirectToTelemetry,
+  plugins_edge_center_flow: runPluginsEdgeCenterFlow,
+  voice_bedside_flow: runVoiceBedsideFlow,
 
   // -------------------- TRACK-2 RICH-STATE VISUAL AUDIT PREPARERS --------------------
   audit_chat_rich_prose: (page) => prepareAuditChat(page, 'prose'),
