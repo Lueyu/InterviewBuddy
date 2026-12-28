@@ -50,6 +50,7 @@ class JobIn(Input):
     focus_message_id: int | None = Field(default=None, gt=0)
     request_id: str = Field(min_length=1, max_length=100)
     note_id: int | None = Field(default=None, gt=0)
+    force_full: bool = False
 
 
 class SynthesizeNoteIn(Input):
@@ -85,6 +86,7 @@ def job_view(job):
     if status == "FAILED" and not error:
         error = localized_message("note.failed", service.note_output_language(job.snapshot))
     return {"id": job.id, "session_id": job.session_id, "status": status,
+            "stage": service.job_stage(job.id) if status == "RUNNING" else None,
             "base_version_id": job.base_version_id, "version_id": job.version_id, "note_id": job.note_id,
             "request_id": job.request_id, "conflict": job.conflict, "created_at": job.created_at,
             "message_ids": [m["id"] for m in job.snapshot],
@@ -93,7 +95,17 @@ def job_view(job):
 
 @router.post("/sessions/{session_id}/note-jobs", status_code=202)
 async def enqueue_note(session_id: int, body: JobIn, ws=Depends(get_workspace), db=Depends(get_session)):
-    return job_view(await service.enqueue(db, ws.id, session_id, body.request_id, body.note_id, body.focus_message_id))
+    return job_view(
+        await service.enqueue(
+            db,
+            ws.id,
+            session_id,
+            body.request_id,
+            body.note_id,
+            body.focus_message_id,
+            force_full=body.force_full,
+        )
+    )
 
 
 @router.post("/sessions/{session_id}/synthesize-note")
@@ -127,7 +139,8 @@ async def session_jobs(session_id: int, ws=Depends(get_workspace), db=Depends(ge
     await service.own_session(db, ws.id, session_id)
     jobs = (await db.scalars(select(StudyNoteJob).where(StudyNoteJob.workspace_id == ws.id,
               StudyNoteJob.session_id == session_id).order_by(StudyNoteJob.id.desc()))).all()
-    return {"items": [job_view(job) for job in jobs]}
+    summary = await notebook.get_session_note_summary(db, ws.id, session_id)
+    return {"items": [job_view(job) for job in jobs], "session_summary": summary}
 
 
 async def own_job(db, workspace_id, job_id, *, lock=False):

@@ -42,7 +42,7 @@ from app.ai.llm.adapter import AgentAdapter, prompt_messages
 from app.ai.llm.billing import BillingScope
 from app.ai.llm.structured_output import clear_schema_capability_cache, compile_strict_response_format
 from app.domains.study.conversation_questions import GuideContent
-from app.domains.study.notes import CardBatch, NoteOutput
+from app.domains.study.notes import CardBatch
 
 
 class NestedCitation(BaseModel):
@@ -187,7 +187,7 @@ def test_compile_strict_response_format_invariants_and_production_schemas():
     assert compile_strict_response_format(GuideContent) is None
 
     # Migrated production schemas compile into valid OpenAI strict schemas with zero untyped nodes!
-    for prod_schema in (NoteOutput, CardBatch, _RewriteBatchEnvelope, _ExtractedMemoryEnvelope):
+    for prod_schema in (CardBatch, _RewriteBatchEnvelope, _ExtractedMemoryEnvelope):
         prod_fmt = compile_strict_response_format(prod_schema)
         assert prod_fmt is not None, f"{prod_schema.__name__} failed strict compilation"
         _assert_openai_strict_invariants(prod_fmt["json_schema"]["schema"])

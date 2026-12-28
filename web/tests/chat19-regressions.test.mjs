@@ -523,10 +523,22 @@ test("ChatWorkspace renders ocr_fallback chip, strips DSML in prose/Copy, positi
       return Response.json({ staging: sessionPayload.context.interview_import });
     }
     if (path.endsWith("/study/sessions/19/note-jobs")) {
-      return Response.json({ items: [
-        { id: 88, request_id: "interview-message-70", status: "FAILED", error: "other reply" },
-        { id: 75, request_id: "interview-message-72", status: "SUCCEEDED", note_id: 984 },
-      ] });
+      return Response.json({
+        items: [
+          { id: 75, request_id: "session-note-19-v1-m2", status: "SUCCEEDED", note_id: 984 },
+        ],
+        session_summary: {
+          has_note: true,
+          note_id: 984,
+          note_title: "视觉识别复盘",
+          version_id: 1,
+          active_message_count: 2,
+          covered_message_count: 2,
+          new_message_count: 0,
+          new_turn_count: 0,
+          can_organize: true,
+        },
+      });
     }
     if (path.endsWith("/study/sessions/19")) {
       return Response.json(sessionPayload);
@@ -554,9 +566,9 @@ test("ChatWorkspace renders ocr_fallback chip, strips DSML in prose/Copy, positi
       await new Promise((r) => setTimeout(r, 40));
     });
 
-    const note = view.root.findByProps({ className: "ia-chat-note" });
-    assert.equal(note.findByType("a").props.href, "/library/materials?note=984");
-    assert.doesNotMatch(textContent(note), /other reply/);
+    const noteBtn = view.root.findByProps({ "data-testid": "session-header-note-btn" });
+    assert.match(textContent(noteBtn), /查看笔记|View Notes/);
+    assert.equal(view.root.findAllByProps({ className: "ia-chat-note" }).length, 0);
 
     // 1. User attachment chip shows OCR (never "Doc") for mode === "ocr_fallback"
     const attachStrip = view.root.findByProps({ "data-testid": "user-message-attachments" });

@@ -110,9 +110,13 @@ test("Editorial selection highlight and full-width chat reply CSS tokens exist",
   assert.match(tokensCss, /\.interview-app ::selection[\s\S]*var\(--cp-selection-bg\)/);
   assert.match(chatCss, /\.ia-chat-assistant\s*\{[\s\S]*--cp-prose-measure:\s*100%/);
   assert.match(chatCss, /\[data-split-study="true"\]/);
-  // Header stays <= 5 top-level buttons
-  const buttonMatches = headerTsx.match(/<button\b/g) ?? [];
-  assert.ok(buttonMatches.length <= 5, `Expected <= 5 buttons in ChatSessionHeader, found ${buttonMatches.length}`);
+  // Header stays <= 5 top-level bar buttons (overflow menu items live behind `role="menuitem"`)
+  const allButtons = headerTsx.match(/<button\b[\s\S]*?>/g) ?? [];
+  const topLevelButtons = allButtons.filter((tag) => !tag.includes('role="menuitem"'));
+  assert.ok(
+    topLevelButtons.length <= 5,
+    `Expected <= 5 top-level buttons in ChatSessionHeader, found ${topLevelButtons.length}`,
+  );
 
   // Regression guard: zero undefined var(--cp-accent) in study-pane / teaching / interview CSS
   const studyCss = await readFile(new URL("../src/interview/study-pane/studyPane.css", import.meta.url), "utf8");
