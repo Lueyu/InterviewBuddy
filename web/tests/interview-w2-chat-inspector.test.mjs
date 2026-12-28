@@ -134,7 +134,7 @@ function makeDashboardFixture() {
 // 2. Clean 80% default Chat canvas & on-demand MockInterviewGuide reveal
 // ============================================================================
 
-test("Phone replies keep accessible copy, listen and note controls and group coach actions under More", async () => {
+test("Phone replies keep accessible copy, listen and feedback controls (with note unified to topbar) and group coach actions under More", async () => {
   const env = setupEnv({ mobileOverlay: true });
   globalThis.fetch = async (url) => {
     const path = new URL(String(url), "http://localhost").pathname;
@@ -154,7 +154,7 @@ test("Phone replies keep accessible copy, listen and note controls and group coa
     await act(async () => { view = create(h(RouterProvider, { router })); });
     const footer = view.root.findByProps({ className: "ia-minimal-reply-footer" });
     assert.equal(footer.props["data-mobile"], true);
-    for (const name of ["复制", "朗读", "保存为学习笔记", "有帮助", "待改进", "更多操作"]) {
+    for (const name of ["复制", "朗读", "有帮助", "待改进", "更多操作"]) {
       assert.equal(footer.findByProps({ "aria-label": name }).type, "button");
     }
     assert.equal(footer.findAllByProps({ "data-testid": "message-retake-btn-51" }).length, 0);

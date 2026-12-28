@@ -33,6 +33,10 @@ import { BrandEmblem } from "./kit/BrandEmblem";
 import { Icon } from "./kit/Icon";
 import { Keycap } from "./kit/TactileControls";
 import GettingStartedChecklist from "./onboarding/GettingStartedChecklist";
+import {
+  ActiveSessionBarProvider,
+  useActiveSessionBar,
+} from "./layout/ActiveSessionBarContext";
 import { EdgeStatusCapsule } from "./layout/EdgeStatusCapsule";
 import { MobileMoreSheet } from "./layout/MobileMoreSheet";
 import {
@@ -72,8 +76,10 @@ type Recent = RecentSessionItem;
 export default function InterviewShell() {
   return (
     <TaskCenterProvider>
-      <InterviewShellInner />
-      <TaskCenterDrawer />
+      <ActiveSessionBarProvider>
+        <InterviewShellInner />
+        <TaskCenterDrawer />
+      </ActiveSessionBarProvider>
     </TaskCenterProvider>
   );
 }
@@ -128,6 +134,7 @@ function InterviewShellInner() {
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
   const [mobileFeedbackSignal, setMobileFeedbackSignal] = useState(0);
   const [promptInspectorOpen, setPromptInspectorOpen] = useState(false);
+  const activeSessionBar = useActiveSessionBar();
   const isMobile = useIsMobile();
   const narrow = useMediaQuery("(max-width: 980px)");
   const location = useLocation();
@@ -943,7 +950,17 @@ function InterviewShellInner() {
               size={17}
               className="ia-location-icon"
             />
-            <strong>{currentTitle}</strong>
+            <strong
+              title={
+                isMobile && isChat && activeSessionBar && !activeSessionBar.studyOpen
+                  ? activeSessionBar.title
+                  : currentTitle
+              }
+            >
+              {isMobile && isChat && activeSessionBar && !activeSessionBar.studyOpen
+                ? activeSessionBar.title
+                : currentTitle}
+            </strong>
           </div>
           <div className="ia-top-tools">
             {caps.hydrated && caps.canRepoScan && <EdgeStatusCapsule />}
@@ -1011,6 +1028,43 @@ function InterviewShellInner() {
               </button>
             )}
             <div data-tour-id="topbar-tasks-account" className="cp-topbar-tour-group">
+              {isMobile && isChat && activeSessionBar && !activeSessionBar.studyOpen && (
+                <button
+                  type="button"
+                  className={`cp-m-topbar-note-btn${
+                    activeSessionBar.note.status === "needs_update" ||
+                    activeSessionBar.note.status === "running"
+                      ? " is-accent"
+                      : ""
+                  }${activeSessionBar.note.status === "failed" ? " is-danger" : ""}`}
+                  data-testid="mobile-topbar-note-btn"
+                  disabled={
+                    activeSessionBar.note.busy ||
+                    (activeSessionBar.note.status !== "synced" &&
+                      !activeSessionBar.note.canOrganize)
+                  }
+                  aria-label={activeSessionBar.note.label}
+                  title={activeSessionBar.note.error || activeSessionBar.note.label}
+                  onClick={() => activeSessionBar.note.onPrimaryAction()}
+                >
+                  <span>
+                    <Icon
+                      name={
+                        activeSessionBar.note.status === "synced"
+                          ? "check"
+                          : activeSessionBar.note.status === "failed"
+                            ? "alert"
+                            : "file"
+                      }
+                      size={13}
+                    />
+                    <span>{activeSessionBar.note.mobileLabel}</span>
+                    {activeSessionBar.note.status === "needs_update" && (
+                      <span className="cp-session-note-dot" aria-hidden="true" />
+                    )}
+                  </span>
+                </button>
+              )}
               {isChat && (
                 <Link
                   to="/chat?new=1"
@@ -1245,6 +1299,7 @@ function InterviewShellInner() {
         onOpenSearch={() => setCmdOpen(true)}
         onNavigate={(to) => navigate(to)}
         onOpenFeedback={() => setMobileFeedbackSignal((n) => n + 1)}
+        activeSession={isChat ? activeSessionBar : null}
         displayName={displayName}
         isOwner={isOwner}
         canRepoScan={caps.canRepoScan}

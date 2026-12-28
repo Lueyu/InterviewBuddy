@@ -1,7 +1,7 @@
 """Public reproducible benchmark runner and verified-receipt aggregator (Track W6-B).
 
 Executes fast deterministic probes directly against the live codebase:
-1. D9 anti-hallucination citation & quote rejection (`validate_judgement`, `match_answer_quote`, `notes.render_note`).
+1. D9 anti-hallucination citation & quote rejection (`validate_judgement`, `match_answer_quote`, `note_compiler.finalize_compiled_markdown`).
 2. Security boundary enforcement (`PolicyEngine`, `codekit`, `host_policy`, MCP scopes/cross-workspace, `AuthoredStore`, `scrub_chat_secrets`).
 3. 2C2G light-cloud footprint (`requirements-cloud.txt`, retired `requirements-local-extras.txt`, `Dockerfile`, live process RSS, Docker probe).
 4. Intra-session schema stability & zero cue-gating regexes (`ToolsetComposer`, `PackRegistry`, `capacity.py` AST).
@@ -275,7 +275,7 @@ def _run_d9_anti_hallucination_probes() -> dict[str, Any]:
         rubric_version,
         validate_judgement,
     )
-    from app.domains.study.notes import Citation, GenerationError, NoteOutput, NotePoint, render_note
+    from app.domains.study.note_compiler import finalize_compiled_markdown
 
     answer_text = (
         "我觉得先用  pg_advisory_xact_lock（事务锁）\n"
@@ -414,32 +414,22 @@ def _run_d9_anti_hallucination_probes() -> dict[str, Any]:
         }
     ]
     fabricated_note_probes = (
-        ("note_altered_quote", 101, "就绪探针失败会立即重启容器。"),
-        ("note_missing_message_id", 9999, "就绪探针失败会摘除 Service Endpoints 流量"),
-        ("note_whitespace_only_quote", 101, "   \n   "),
+        ("note_missing_message_id", "# Probe\n\n就绪探针失败会摘除 Service Endpoints 流量 [#9999]。"),
+        ("note_ungrounded_body", "# Probe\n\n采用 Redis RedLock 实现跨机房强一致分布式锁。"),
+        ("note_whitespace_only_body", "# Probe\n\n   \n   "),
     )
-    for name, msg_id, quote in fabricated_note_probes:
-        note = NoteOutput(
-            title="Probe",
-            points=[
-                NotePoint(
-                    kind="explanation",
-                    text="Readiness probe behavior.",
-                    citations=[Citation(message_id=msg_id, quote=quote)],
-                )
-            ],
-        )
+    for name, raw_md in fabricated_note_probes:
         rejected = False
         detail = "unexpected_accept"
         try:
-            render_note(note, snapshot)
-        except GenerationError as exc:
-            rejected = True
-            detail = type(exc).__name__
+            finalize_compiled_markdown(raw_md, snapshot, fallback_title="Probe", require_grounding=True)
+        except ValueError as exc:
+            rejected = str(exc) in {"UNGROUNDED_CITATIONS", "EMPTY_OUTPUT"}
+            detail = str(exc)
         cases.append(
             {
                 "name": name,
-                "target": "notes.render_note",
+                "target": "notes.note_compiler.finalize_compiled_markdown",
                 "kind": "fabricated_reject",
                 "passed": rejected,
                 "detail": detail,
@@ -447,29 +437,25 @@ def _run_d9_anti_hallucination_probes() -> dict[str, Any]:
         )
 
     valid_note_probes = (
-        ("note_verbatim_quote", 101, "就绪探针失败会摘除 Service Endpoints 流量"),
-        ("note_whitespace_folded_quote", 101, "就绪探针失败会摘除 Service Endpoints 流量， 但不会重启容器。"),
+        ("note_inline_grounded_citation", "# Probe\n\n就绪探针失败会摘除 Service Endpoints 流量，但不会重启容器 [#101]。", []),
+        ("note_strips_hallucinated_keeps_valid", "# Probe\n\n就绪探针失败会摘除 Service Endpoints 流量 [#101] [#9999]。", [9999]),
     )
-    for name, msg_id, quote in valid_note_probes:
-        note = NoteOutput(
-            title="Probe",
-            points=[
-                NotePoint(
-                    kind="explanation",
-                    text="Readiness probe behavior.",
-                    citations=[Citation(message_id=msg_id, quote=quote)],
-                )
-            ],
+    for name, raw_md, expected_stripped in valid_note_probes:
+        result = finalize_compiled_markdown(raw_md, snapshot, fallback_title="Probe", require_grounding=True)
+        ok = (
+            bool(result.body)
+            and len(result.sources) == 1
+            and result.sources[0]["message_id"] == 101
+            and result.stripped_hallucinated_ids == expected_stripped
+            and all(f"[#{mid}]" not in result.body for mid in expected_stripped)
         )
-        body, sources = render_note(note, snapshot)
-        ok = bool(body) and len(sources) == 1 and sources[0]["message_id"] == 101
         cases.append(
             {
                 "name": name,
-                "target": "notes.render_note",
+                "target": "notes.note_compiler.finalize_compiled_markdown",
                 "kind": "valid_accept",
                 "passed": ok,
-                "detail": f"sources={len(sources)}",
+                "detail": f"sources={len(result.sources)},stripped={len(result.stripped_hallucinated_ids)}",
             }
         )
 

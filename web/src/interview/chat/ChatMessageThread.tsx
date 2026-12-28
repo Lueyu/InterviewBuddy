@@ -22,7 +22,6 @@ import type { InspectorTab } from "./ContextInspector";
 import { LibraryInventoryCard } from "./DataCards";
 import { InlinePressureCard } from "./InlinePressureCard";
 import { InlineReferenceCard, isQuestionLinkedReply } from "./InlineReferenceCard";
-import { SaveNote, type useSessionNoteJobs } from "./MaterialCards";
 import { MemoryWritePill } from "./MemoryWritePill";
 import { MessageFeedbackBar } from "./MessageFeedbackBar";
 import {
@@ -60,7 +59,6 @@ interface ChatMessageThreadProps {
   generating: Message | undefined;
   selectedModel: ModelOption | null;
   presentMessage: ReturnType<typeof useReplyPresentation>;
-  noteJobs: ReturnType<typeof useSessionNoteJobs>;
   pressure: InterviewerPressure;
   updatePressure: (next: InterviewerPressure) => void;
   interruptEnabled: boolean;
@@ -70,11 +68,6 @@ interface ChatMessageThreadProps {
   audioMessageId: number | null;
   speakingMessageId: number | null;
   ttsState: SentenceTtsState;
-  synthesizingNote?: boolean;
-  canSynthesizeNote?: boolean;
-  synthesizingMessageId?: number | null;
-  synthesizedMessageId?: number | null;
-  onSynthesizeMessageNote?: (messageId: number) => void;
   isImportParseFailure: (message: Message) => boolean;
   canRetryFailedUpload?: boolean;
   onRetryFailedUpload?: () => Promise<void> | void;
@@ -112,7 +105,6 @@ export function ChatMessageThread({
   generating,
   selectedModel,
   presentMessage,
-  noteJobs,
   pressure,
   updatePressure,
   interruptEnabled,
@@ -122,11 +114,6 @@ export function ChatMessageThread({
   audioMessageId,
   speakingMessageId,
   ttsState,
-  synthesizingNote = false,
-  canSynthesizeNote = true,
-  synthesizingMessageId = null,
-  synthesizedMessageId = null,
-  onSynthesizeMessageNote,
   isImportParseFailure,
   canRetryFailedUpload = false,
   onRetryFailedUpload,
@@ -708,53 +695,6 @@ export function ChatMessageThread({
                           ? label("这条消息没有可朗读的文字。", "No text to read in this message.")
                           : label("语音不可用，请阅读文字或检查语音设置。", "Audio unavailable. Read the text or check your voice settings.")}
                     </span>
-                  )}
-                  {text && !message.workflow && message.status === "completed" && sessionId && (
-                    isStudySplitOpen && onSynthesizeMessageNote ? (
-                      <button
-                        type="button"
-                        className={`ia-minimal-action-btn cp-study-msg-note-btn${
-                          synthesizingMessageId === message.id
-                            ? " is-busy"
-                            : synthesizedMessageId === message.id
-                              ? " is-done"
-                              : ""
-                        }`}
-                        data-testid={`message-synthesize-note-btn-${message.id}`}
-                        disabled={
-                          synthesizingNote ||
-                          synthesizingMessageId !== null ||
-                          !canSynthesizeNote
-                        }
-                        title={
-                          !canSynthesizeNote
-                            ? label("请先在右侧加载精讲教材后再提炼笔记", "Load a curriculum lesson before synthesizing notes")
-                            : label("从本条回复提炼笔记草稿", "Synthesize note draft from this reply")
-                        }
-                        aria-label={label("记笔记", "Make note")}
-                        onClick={() => onSynthesizeMessageNote(message.id)}
-                      >
-                        <KitIcon
-                          name={
-                            synthesizingMessageId === message.id
-                              ? "sparkles"
-                              : synthesizedMessageId === message.id
-                                ? "check"
-                                : "edit"
-                          }
-                          size={isMobileViewport ? 15 : 13}
-                        />
-                        <span>
-                          {synthesizingMessageId === message.id
-                            ? label("提炼笔记中…", "Synthesizing…")
-                            : synthesizedMessageId === message.id
-                              ? label("已生成草稿 →", "Draft ready →")
-                              : label("记笔记", "Make note")}
-                        </span>
-                      </button>
-                    ) : (
-                      <SaveNote sessionId={sessionId} messageId={message.id} history={noteJobs} />
-                    )
                   )}
                   {message.status === "completed" && sessionId && (
                     <MessageFeedbackBar

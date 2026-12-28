@@ -1,3 +1,4 @@
+"""Study note job orchestration, unified compiler execution, and SRS card generation."""
 from __future__ import annotations
 
 import asyncio
@@ -5,22 +6,26 @@ import json
 import logging
 from contextvars import Context
 from datetime import timedelta
-from typing import Literal
+from typing import Any
 
 from fastapi import HTTPException
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.ai.llm.adapter import AgentAdapter, get_llm_config, prompt_messages
 from app.ai.llm.billing import BillingScope, BudgetPolicyError
+from app.ai.memory.short_term.pinned_facts import load_pinned_facts
+from app.domains.study.note_compiler import (
+    ExistingNoteContext,
+    NoteCompileError,
+    build_snapshot_entries,
+    compile_session_note,
+)
 from app.domains.study.note_store import create_note, own_note, own_version, utcnow
-from app.domains.study.note_synthesis import extract_blocks_text as _extract_blocks_text
-from app.domains.study.note_synthesis import normalize_for_match as _normalize_for_match
 from app.domains.study.note_synthesis import (
     synthesize_session_note_draft as _synthesize_session_note_draft_impl,
 )
-from app.domains.study.teaching_strategy import teaching_prompt
 from app.models.study_chat import StudyMessage, StudySession
 from app.models.study_notes import StudyCard, StudyNote, StudyNoteJob, StudyNoteVersion
 from app.platform.i18n.core import Locale, request_language, using_language
@@ -35,26 +40,9 @@ log = logging.getLogger(__name__)
 _ORIG_GET_LLM_CONFIG = get_llm_config
 NOTE_LEASE_SECONDS = 120
 NOTE_HEARTBEAT_SECONDS = 20
+_MAX_SNAPSHOT_BYTES = 1_500_000
 _local_jobs: dict[asyncio.Task, tuple] = {}
-
-
-class Citation(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
-    message_id: int
-    quote: str = Field(min_length=1, max_length=2000)
-
-
-class NotePoint(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    kind: Literal["question", "explanation", "example", "misconception", "boundary", "unresolved"]
-    text: str = Field(min_length=1, max_length=5000)
-    citations: list[Citation] = Field(min_length=1, max_length=8)
-
-
-class NoteOutput(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    title: str = Field(min_length=1, max_length=160)
-    points: list[NotePoint] = Field(min_length=1, max_length=20)
+_job_stages: dict[int, str] = {}
 
 
 class CardOutput(BaseModel):
@@ -69,6 +57,11 @@ class CardBatch(BaseModel):
 
 class GenerationError(ValueError):
     pass
+
+
+def job_stage(job_id: int) -> str | None:
+    """Return live in-process compilation stage for a running job (best-effort UI telemetry)."""
+    return _job_stages.get(job_id)
 
 
 async def _resolve_note_llm_config(billing_scope=None, *, session=None) -> dict:
@@ -109,75 +102,12 @@ async def read_json(system, payload, schema, *, config=None, billing_scope=None,
     return value, cfg.get("model")
 
 
-_ORIG_READ_JSON = read_json
-
-
 async def own_session(db, workspace_id, session_id, *, lock=False):
     stmt = select(StudySession).where(StudySession.id == session_id, StudySession.workspace_id == workspace_id)
     row = await db.scalar(stmt.with_for_update() if lock else stmt)
     if row is None:
         raise HTTPException(404, localized_message("errors.study_session_not_found"))
     return row
-
-
-async def enqueue(db, workspace_id, session_id, request_id, requested_note, focus_message_id=None):
-    chat = await own_session(db, workspace_id, session_id, lock=True)
-    reused = await db.scalar(select(StudyNoteJob).where(
-        StudyNoteJob.workspace_id == workspace_id, StudyNoteJob.session_id == session_id,
-        or_(StudyNoteJob.request_id == request_id, StudyNoteJob.request_aliases.contains([request_id])),
-    ))
-    if reused:
-        previous_focus = next((item['id'] for item in reused.snapshot if item.get('study_focus')), None)
-        if previous_focus != focus_message_id:
-            raise HTTPException(409, localized_message("errors.this_request_id_has_already_been_used_for_another_study_message"))
-        if requested_note is not None and reused.note_id != requested_note:
-            raise HTTPException(409, localized_message("errors.this_request_id_has_already_been_used_for_another_note"))
-        return reused
-    if requested_note:
-        note = await own_note(db, workspace_id, requested_note, lock=True)
-    else:
-        note = await db.scalar(select(StudyNote).where(
-            StudyNote.origin_session_id == session_id, StudyNote.workspace_id == workspace_id
-        ).with_for_update())
-    if not note:
-        note = await create_note(db, workspace_id, session_id, chat.title)
-    base = await own_version(db, note.id, note.current_version_id) if note.current_version_id else None
-    session_ids = sorted(set([session_id, *(base.session_ids if base else [])]))
-    messages = (await db.scalars(select(StudyMessage).join(StudySession, StudySession.id == StudyMessage.session_id)
-        .where(StudySession.workspace_id == workspace_id, StudyMessage.session_id.in_(session_ids),
-               StudyMessage.status == "completed")
-        .order_by(StudyMessage.id))).all()
-    snapshot = [{"id": m.id, "session_id": m.session_id, "role": m.role, "text": m.content,
-                 "materials": m.sources or [], **({"blocks": m.coach["blocks"]} if (m.coach or {}).get("blocks") else {}),
-                 **({"revision_of": m.coach["revision_of"]} if (m.coach or {}).get("revision_of") else {})} for m in messages]
-    if focus_message_id:
-        focus = next((item for item in snapshot if item['session_id'] == session_id and item['id'] == focus_message_id), None)
-        if not focus:
-            raise HTTPException(404, localized_message("errors.the_saved_study_message_could_not_be_found_in"))
-        focus['study_focus'] = True
-    if not snapshot:
-        raise HTTPException(409, localized_message("errors.this_session_has_no_complete_messages_to_organize_yet"))
-    if request_language() == "en":
-        snapshot[0]["output_language"] = "en"
-    if len(json.dumps(snapshot, ensure_ascii=False)) > 150000:
-        raise HTTPException(422, localized_message("errors.these_messages_are_too_long_to_organize_together_start"))
-    prior = await db.scalar(select(StudyNoteJob).where(
-        StudyNoteJob.note_id == note.id, StudyNoteJob.session_id == session_id,
-    ).order_by(StudyNoteJob.id.desc()).limit(1).with_for_update())
-    if prior and prior.snapshot == snapshot and (
-        prior.base_version_id == note.current_version_id or prior.version_id == note.current_version_id
-    ):
-        prior.request_aliases = [*prior.request_aliases, request_id]
-        await db.commit()
-        return prior
-    job = StudyNoteJob(workspace_id=workspace_id, note_id=note.id, session_id=chat.id,
-                       base_version_id=note.current_version_id, request_id=request_id, snapshot=snapshot)
-    db.add(job)
-    await dispatch(db, job)
-    return job
-
-
-SECTIONS = ('question', 'explanation', 'example', 'misconception', 'boundary', 'unresolved')
 
 
 def note_output_language(snapshot: list[dict]) -> Locale:
@@ -188,63 +118,147 @@ def interrupted_note_error(job: StudyNoteJob) -> str:
     return job.error or localized_message("note.interrupted", note_output_language(job.snapshot))
 
 
-def render_note(output, snapshot):
-    language = note_output_language(snapshot)
-    messages = {item["id"]: item for item in snapshot}
-    normalized_texts = {
-        item_id: _normalize_for_match(
-            str(item.get("text") or "") + "\n" + _extract_blocks_text(item.get("blocks"))
+async def enqueue(
+    db,
+    workspace_id,
+    session_id,
+    request_id,
+    requested_note,
+    focus_message_id=None,
+    *,
+    force_full: bool = False,
+):
+    chat = await own_session(db, workspace_id, session_id, lock=True)
+    reused = await db.scalar(
+        select(StudyNoteJob).where(
+            StudyNoteJob.workspace_id == workspace_id,
+            StudyNoteJob.session_id == session_id,
+            or_(StudyNoteJob.request_id == request_id, StudyNoteJob.request_aliases.contains([request_id])),
         )
-        for item_id, item in messages.items()
-    }
-    sections = {kind: [] for kind in SECTIONS}
-    sources = []
-    for point in output.points:
-        refs = []
-        for cite in point.citations:
-            msg = messages.get(cite.message_id)
-            if not msg:
-                continue
-            refs.append(localized_message("note.citation", language).format(id=msg["id"]))
-            raw_quote = (cite.quote or "").strip()
-            norm_quote = _normalize_for_match(raw_quote)
-            if raw_quote and norm_quote and norm_quote in normalized_texts.get(msg["id"], ""):
-                source = {
-                    "session_id": msg["session_id"],
-                    "message_id": msg["id"],
-                    "role": msg["role"],
-                    "quote": raw_quote,
-                    "materials": msg["materials"],
-                }
-                if source not in sources:
-                    sources.append(source)
-        ref_suffix = " ".join(dict.fromkeys(refs))
-        line = f"{point.text.strip()} {ref_suffix}".strip() if ref_suffix else point.text.strip()
-        sections[point.kind].append(line)
-    if output.points and not sources:
-        raise GenerationError(
-            localized_message("errors.the_citation_differs_from_the_original_message_try_organizing", language)
-        )
-    body = "\n\n".join(
-        "## " + localized_message(f"note.section.{kind}", language) + "\n" + "\n".join(points)
-        for kind, points in sections.items() if points
     )
-    return body, sources
+    if reused:
+        previous_focus = next((item["id"] for item in reused.snapshot if item.get("study_focus")), None)
+        if previous_focus != focus_message_id:
+            raise HTTPException(409, localized_message("errors.this_request_id_has_already_been_used_for_another_study_message"))
+        if requested_note is not None and reused.note_id != requested_note:
+            raise HTTPException(409, localized_message("errors.this_request_id_has_already_been_used_for_another_note"))
+        previous_force_full = bool(reused.snapshot and reused.snapshot[0].get("force_full"))
+        if previous_force_full != force_full:
+            raise HTTPException(409, localized_message("errors.this_request_id_has_already_been_used_for_another_note"))
+        return reused
+
+    if requested_note:
+        note = await own_note(db, workspace_id, requested_note, lock=True)
+    else:
+        note = await db.scalar(
+            select(StudyNote)
+            .where(StudyNote.origin_session_id == session_id, StudyNote.workspace_id == workspace_id)
+            .with_for_update()
+        )
+    if not note:
+        note = await create_note(db, workspace_id, session_id, chat.title)
+
+    base = await own_version(db, note.id, note.current_version_id) if note.current_version_id else None
+    session_ids = sorted(set([session_id, *(base.session_ids if base else [])]))
+    messages = (
+        await db.scalars(
+            select(StudyMessage)
+            .join(StudySession, StudySession.id == StudyMessage.session_id)
+            .where(
+                StudySession.workspace_id == workspace_id,
+                StudyMessage.session_id.in_(session_ids),
+                StudyMessage.status == "completed",
+            )
+            .order_by(StudyMessage.id)
+        )
+    ).all()
+
+    snapshot = build_snapshot_entries(
+        messages,
+        include_interrupted=False,
+        focus_message_id=focus_message_id,
+        output_language=request_language(),
+    )
+    if focus_message_id:
+        focus = next((item for item in snapshot if item["session_id"] == session_id and item["id"] == focus_message_id), None)
+        if not focus:
+            raise HTTPException(404, localized_message("errors.the_saved_study_message_could_not_be_found_in"))
+    if not snapshot:
+        raise HTTPException(409, localized_message("errors.this_session_has_no_complete_messages_to_organize_yet"))
+    if force_full:
+        snapshot[0]["force_full"] = True
+    if len(json.dumps(snapshot, ensure_ascii=False)) > _MAX_SNAPSHOT_BYTES:
+        raise HTTPException(422, localized_message("errors.these_messages_are_too_long_to_organize_together_start"))
+
+    prior = await db.scalar(
+        select(StudyNoteJob)
+        .where(StudyNoteJob.note_id == note.id, StudyNoteJob.session_id == session_id)
+        .order_by(StudyNoteJob.id.desc())
+        .limit(1)
+        .with_for_update()
+    )
+    if (
+        prior
+        and (prior.status in ("QUEUED", "RUNNING") if force_full else prior.status != "FAILED")
+        and prior.snapshot == snapshot
+        and (prior.base_version_id == note.current_version_id or prior.version_id == note.current_version_id)
+    ):
+        prior.request_aliases = [*prior.request_aliases, request_id]
+        await db.commit()
+        return prior
+
+    job = StudyNoteJob(
+        workspace_id=workspace_id,
+        note_id=note.id,
+        session_id=chat.id,
+        base_version_id=note.current_version_id,
+        request_id=request_id,
+        snapshot=snapshot,
+    )
+    db.add(job)
+    await dispatch(db, job)
+    return job
 
 
-async def generate_note(snapshot, *, billing_scope=None):
+async def generate_note(
+    snapshot: list[dict[str, Any]],
+    *,
+    billing_scope=None,
+    existing_note: ExistingNoteContext | None = None,
+    pinned_facts: list[dict[str, Any]] | None = None,
+    fallback_title: str = "学习笔记",
+    force_full: bool = False,
+    on_stage=None,
+):
     cfg = await _resolve_note_llm_config(billing_scope)
-    cfg = {**cfg, "output_limit": 8000, "thinking": "disabled"}
     language = note_output_language(snapshot)
-    read_kwargs: dict = {"config": cfg, "billing_scope": billing_scope}
-    if read_json is _ORIG_READ_JSON:
-        read_kwargs["repair_shots"] = 1
-    output, model = await read_json(
-        teaching_prompt("notes", language) + "\n" + localized_message("note.schema", language),
-        snapshot, NoteOutput, **read_kwargs,
-    )
-    body, sources = render_note(output, snapshot)
-    return {"title": output.title, "body": body, "sources": sources, "model": model}
+    focus_id = next((int(item["id"]) for item in snapshot if item.get("study_focus") and isinstance(item.get("id"), int)), None)
+    effective_force_full = bool(force_full or (snapshot and snapshot[0].get("force_full")))
+    try:
+        compiled = await compile_session_note(
+            snapshot,
+            profile="session",
+            language=language,
+            cfg=cfg,
+            billing_scope=billing_scope,
+            fallback_title=fallback_title,
+            existing_note=existing_note,
+            pinned_facts=pinned_facts,
+            force_full=effective_force_full,
+            focus_message_id=focus_id,
+            on_stage=on_stage,
+        )
+    except NoteCompileError as exc:
+        raise GenerationError(exc.message) from exc
+    return {
+        "title": compiled.title,
+        "body": compiled.body,
+        "sources": compiled.sources,
+        "model": compiled.model,
+    }
+
+
+_ORIG_GENERATE_NOTE = generate_note
 
 
 async def synthesize_session_note_draft(
@@ -275,19 +289,31 @@ async def finish_job(db, job_id, generation, result=None, error=None):
     if not note_id:
         return False
     note = await db.scalar(select(StudyNote).where(StudyNote.id == note_id).with_for_update())
-    job = await db.scalar(select(StudyNoteJob).where(StudyNoteJob.id == job_id).with_for_update()
-                          .execution_options(populate_existing=True))
+    job = await db.scalar(
+        select(StudyNoteJob)
+        .where(StudyNoteJob.id == job_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
     if not job or job.status != "RUNNING" or job.generation != generation or not job.lease_until or job.lease_until <= utcnow():
         return False
     job.lease_until = None
+    _job_stages.pop(job_id, None)
     if error:
         job.status, job.error = "FAILED", error
     else:
-        base = await db.get(StudyNoteVersion, job.base_version_id) if job.base_version_id else None
-        conflict = note.current_version_id != job.base_version_id or bool(base and base.author == "USER")
-        version = StudyNoteVersion(note_id=note.id, base_version_id=job.base_version_id, author="MODEL",
-                                   conflict=conflict, coverage=[m["id"] for m in job.snapshot],
-                                   session_ids=sorted({m["session_id"] for m in job.snapshot}), **result)
+        # Automatic watermark merge already preserves prior user edits when no concurrent race happened;
+        # only a true concurrent edit during in-flight generation triggers conflict protection.
+        conflict = note.current_version_id != job.base_version_id
+        version = StudyNoteVersion(
+            note_id=note.id,
+            base_version_id=job.base_version_id,
+            author="MODEL",
+            conflict=conflict,
+            coverage=[m["id"] for m in job.snapshot],
+            session_ids=sorted({m["session_id"] for m in job.snapshot}),
+            **result,
+        )
         db.add(version)
         await db.flush()
         job.status, job.version_id, job.conflict = "SUCCEEDED", version.id, conflict
@@ -304,12 +330,17 @@ async def finish_job(db, job_id, generation, result=None, error=None):
 async def renew_note_job(factory, job_id, generation):
     async with factory() as db:
         note_id = await db.scalar(select(StudyNoteJob.note_id).where(StudyNoteJob.id == job_id))
-        if note_id is None:return False
+        if note_id is None:
+            return False
         await db.scalar(select(StudyNote.id).where(StudyNote.id == note_id).with_for_update())
-        job = await db.scalar(select(StudyNoteJob).where(StudyNoteJob.id == job_id).with_for_update()
-                              .execution_options(populate_existing=True))
+        job = await db.scalar(
+            select(StudyNoteJob)
+            .where(StudyNoteJob.id == job_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
         at = utcnow()
-        if not job or job.status != 'RUNNING' or job.generation != generation or not job.lease_until or job.lease_until <= at:
+        if not job or job.status != "RUNNING" or job.generation != generation or not job.lease_until or job.lease_until <= at:
             return False
         job.lease_until = at + timedelta(seconds=NOTE_LEASE_SECONDS)
         await db.commit()
@@ -337,13 +368,12 @@ async def dispatch(db, job):
     job_id, generation, workspace_id, snapshot = job.id, job.generation, job.workspace_id, job.snapshot
 
     async def run():
-        # Rebind only the selected model. The request session, callbacks, speech
-        # keys and unrelated models stay out of the background task.
         with bind_local_byok(LocalByokBundle(llm=llm)):
             await _execute_job(factory, lease, job_id, generation, workspace_id, snapshot)
 
     def done(task):
         _local_jobs.pop(task, None)
+        _job_stages.pop(job_id, None)
         if not task.cancelled() and task.exception() is not None:
             record_failure(FailureCode.NOTE_FAILED)
 
@@ -353,7 +383,7 @@ async def dispatch(db, job):
 
 
 async def _stop_note(factory, job_id, generation, language):
-    # Fenced and idempotent even if cancellation preceded the first task turn.
+    _job_stages.pop(job_id, None)
     try:
         async with asyncio.timeout(2):
             async with factory() as db:
@@ -373,14 +403,24 @@ async def shutdown_local_notes():
 async def process_next_note_job(factory):
     async with factory() as db:
         await require_normal(db)
-        job = await db.scalar(select(StudyNoteJob).where(or_(
-            StudyNoteJob.status == "QUEUED",
-            (StudyNoteJob.status == "RUNNING") & (StudyNoteJob.lease_until < utcnow()),
-        )).order_by(StudyNoteJob.id).limit(1).with_for_update(skip_locked=True).execution_options(populate_existing=True))
+        job = await db.scalar(
+            select(StudyNoteJob)
+            .where(
+                or_(
+                    StudyNoteJob.status == "QUEUED",
+                    (StudyNoteJob.status == "RUNNING") & (StudyNoteJob.lease_until < utcnow()),
+                )
+            )
+            .order_by(StudyNoteJob.id)
+            .limit(1)
+            .with_for_update(skip_locked=True)
+            .execution_options(populate_existing=True)
+        )
         if not job:
             return False
         if job.status == "RUNNING":
-            if job.lease_until and job.lease_until > utcnow():return False
+            if job.lease_until and job.lease_until > utcnow():
+                return False
             job.status, job.error, job.lease_until = "FAILED", interrupted_note_error(job), None
             await db.commit()
             return True
@@ -389,26 +429,91 @@ async def process_next_note_job(factory):
     return await _execute_job(factory, lease, job.id, job.generation, job.workspace_id, job.snapshot)
 
 
+async def _load_compile_context(
+    factory, job_id: int
+) -> tuple[ExistingNoteContext | None, list[dict[str, Any]], str]:
+    """Read prior note version and session pinned facts in a short unlocked read before LLM calls."""
+    async with factory() as db:
+        job = await db.get(StudyNoteJob, job_id)
+        if job is None:
+            return None, [], "学习笔记"
+        sess = await db.scalar(
+            select(StudySession).where(StudySession.id == job.session_id, StudySession.workspace_id == job.workspace_id)
+        )
+        fallback_title = (sess.title if sess and sess.title else "学习笔记")
+        pinned = load_pinned_facts(sess.context if sess else None)
+        existing_ctx: ExistingNoteContext | None = None
+        if job.base_version_id:
+            base = await db.scalar(
+                select(StudyNoteVersion).where(
+                    StudyNoteVersion.id == job.base_version_id, StudyNoteVersion.note_id == job.note_id
+                )
+            )
+            if base is not None and (base.body or "").strip():
+                snap_sids = sorted({int(x["session_id"]) for x in (job.snapshot or []) if isinstance(x.get("session_id"), int)})
+                all_ids = (
+                    await db.scalars(
+                        select(StudyMessage.id)
+                        .join(StudySession, StudySession.id == StudyMessage.session_id)
+                        .where(StudySession.workspace_id == job.workspace_id, StudyMessage.session_id.in_(snap_sids or [job.session_id]))
+                    )
+                ).all()
+                covered = tuple(int(x) for x in (base.coverage or []) if isinstance(x, int))
+                sources = tuple(dict(s) for s in (base.sources or []) if isinstance(s, dict))
+                existing_ctx = ExistingNoteContext(
+                    title=base.title or fallback_title,
+                    body=base.body,
+                    covered_message_ids=covered,
+                    sources=sources,
+                    is_user_edited=(base.author == "USER"),
+                    session_all_message_ids=tuple(int(mid) for mid in all_ids),
+                )
+        return existing_ctx, pinned, fallback_title
+
+
 async def _execute_job(factory, lease, job_id, generation, workspace_id, snapshot):
     billing_scope = BillingScope(workspace_id, f"note_job:{job_id}")
     language = note_output_language(snapshot)
+
+    def _on_stage(stage: str) -> None:
+        _job_stages[job_id] = stage
+
     async def generate_and_publish():
         error, result = None, None
         try:
-            result = await generate_note(snapshot, billing_scope=billing_scope)
+            if generate_note is _ORIG_GENERATE_NOTE:
+                existing_ctx, pinned_facts, fallback_title = await _load_compile_context(factory, job_id)
+                result = await generate_note(
+                    snapshot,
+                    billing_scope=billing_scope,
+                    existing_note=existing_ctx,
+                    pinned_facts=pinned_facts,
+                    fallback_title=fallback_title,
+                    on_stage=_on_stage,
+                )
+            else:
+                result = await generate_note(snapshot, billing_scope=billing_scope)
         except (BudgetPolicyError, OutboundPolicyError, GenerationError) as exc:
             error = str(exc)
         except Exception:
             record_failure(FailureCode.NOTE_FAILED)
-            error = localized_message('note.failed', language)
-        if lease.remaining() <= 0:raise LostLease
+            error = localized_message("note.failed", language)
+        finally:
+            _job_stages.pop(job_id, None)
+        if lease.remaining() <= 0:
+            raise LostLease
         lease.publishing = True
         async with factory() as db:
             lease.applied = await finish_job(db, job_id, generation, result, error)
+
     try:
         with using_language(language):
-            await run_with_lease(generate_and_publish(),
-                lambda: renew_note_job(factory, job_id, generation), lease, NOTE_HEARTBEAT_SECONDS)
+            await run_with_lease(
+                generate_and_publish(),
+                lambda: renew_note_job(factory, job_id, generation),
+                lease,
+                NOTE_HEARTBEAT_SECONDS,
+            )
     except LostLease:
         return True
     except asyncio.CancelledError:
@@ -423,9 +528,7 @@ async def _execute_job(factory, lease, job_id, generation, workspace_id, snapsho
 
 
 async def generate_cards(body, *, billing_scope=None):
-    prompt = (
-        localized_message("note.cards") + "\n" + localized_message("language")
-    )
+    prompt = localized_message("note.cards") + "\n" + localized_message("language")
     cfg = await _resolve_note_llm_config(billing_scope)
     cfg = {**cfg, "output_limit": 4000, "thinking": "disabled"}
     result, _model = await read_json(prompt, body, CardBatch, config=cfg, billing_scope=billing_scope)
@@ -433,5 +536,12 @@ async def generate_cards(body, *, billing_scope=None):
 
 
 async def cards_for_version(db, version_id):
-    return list((await db.scalars(select(StudyCard).where(StudyCard.version_id == version_id, StudyCard.status != "DELETED")
-                                              .order_by(StudyCard.id))).all())
+    return list(
+        (
+            await db.scalars(
+                select(StudyCard)
+                .where(StudyCard.version_id == version_id, StudyCard.status != "DELETED")
+                .order_by(StudyCard.id)
+            )
+        ).all()
+    )

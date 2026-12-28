@@ -61,7 +61,7 @@ test('header and settings switch chat controls immediately and preserve drafts a
     assert.equal(values.get('interviewbuddy.locale'), 'en');
     assert.equal(view.root.findByProps({ 'aria-label': 'Chat input' }).props.value, '未发送的草稿');
     for (const label of ['Resume conversation', 'Skills', 'AI Live Exam', 'Mock Interview',
-      'Grill Me', 'Answer in chat', 'Save as study note', savedReply, savedQuestion, '保存的对话标题']) {
+      'Grill Me', 'Answer in chat', 'Compile Notes', savedReply, savedQuestion, '保存的对话标题']) {
       assert.ok(output().includes(label), label);
     }
     await api.get('/language-fixture');

@@ -4,9 +4,9 @@ from pathlib import Path
 
 import pytest
 
-from app.platform.i18n.core import negotiated_language
 from app.domains.study.chat import teaching_action
-from app.domains.study.notes import Citation, NoteOutput, NotePoint, render_note
+from app.domains.study.note_compiler import finalize_compiled_markdown
+from app.platform.i18n.core import negotiated_language
 
 
 @pytest.mark.parametrize(("header", "expected"), [
@@ -28,13 +28,13 @@ def test_backend_catalogs_have_the_same_keys():
 def test_saved_note_language_applies_to_headings_and_keeps_citations():
     quote = "这是我原来提交的回答。"
     snapshot = [{"output_language": "en", "session_id": 3, "id": 8, "role": "user", "text": quote, "materials": []}]
-    note = NoteOutput(title="Revision", points=[
-        NotePoint(kind="explanation", text="The learner described their implementation.",
-                  citations=[Citation(message_id=8, quote=quote)])
-    ])
-    body, sources = render_note(note, snapshot)
-    assert "## Core explanation" in body and "[Message 8]" in body
-    assert sources[0]["quote"] == quote
+    compiled = finalize_compiled_markdown(
+        "# Revision\n\n## Core explanation\n- The learner described their implementation. [#8]",
+        snapshot,
+        language="en",
+    )
+    assert "## Core explanation" in compiled.body and "[Message 8]" in compiled.body
+    assert compiled.sources[0]["quote"] == quote
 
 
 @pytest.mark.parametrize(("text", "action"), [

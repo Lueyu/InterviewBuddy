@@ -849,33 +849,47 @@ test("Composer inner textarea is borderless/transparent, auto-grows cleanly, and
   }
 });
 
-test("The session header never repeats the first prompt and keeps Intake, Podcast, and Voice Companion together without retired Debrief", async () => {
+test("The sticky session header keeps primary Voice/Study/Note controls visible and groups Intake & Podcast cleanly in the overflow menu", async () => {
   const { ChatSessionHeader } = await import("../src/interview/chat/ChatSessionHeader.tsx");
   const first = "请解释   事务隔离性。\n举例。" + "具体说明".repeat(30);
   const called = [];
   const props = {
-    mobile: true, english: false, firstPrompt: first,
+    mobile: false, english: false, firstPrompt: first,
     title: first.replace(/\s+/g, " ").slice(0, 80),
+    turnCount: 3,
     onIntake: () => called.push("intake"), onPodcast: () => called.push("podcast"),
     onVoiceCompanion: () => called.push("voice_companion"),
+    onStudy: () => called.push("study"),
   };
   let view;
   await act(async () => { view = create(h(ChatSessionHeader, props)); });
   const heading = () => view.root.findByType("h1");
-  for (const mobile of [true, false]) {
-    await act(async () => { view.update(h(ChatSessionHeader, { ...props, mobile })); });
-    assert.equal(heading().props.className, "cp-sr-only");
-    assert.equal(textContent(heading()), props.title);
-    called.length = 0;
-    const group = view.root.findByProps({ "data-testid": "feynman-companion-strip" });
-    for (const btn of group.findAllByType("button")) btn.props.onClick();
-    assert.deepEqual(called, ["intake", "podcast", "voice_companion"]);
-    assert.equal(view.root.findAllByProps({ "data-testid": "header-voice-companion-btn" }).length, 1);
-    for (const next of [{ title: "请解释" }, { firstPrompt: "" }, { title: "自定义对话" }]) {
-      await act(async () => { view.update(h(ChatSessionHeader, { ...props, mobile, ...next })); });
-      assert.notEqual(heading().props.className, "cp-sr-only");
-      assert.equal(view.root.findAllByType("button").length, 3);
-    }
-  }
+  assert.equal(textContent(heading()), props.title);
+
+  // Primary direct controls: Voice + Study + More trigger
+  assert.equal(view.root.findAllByProps({ "data-testid": "header-voice-companion-btn" }).length, 1);
+  assert.equal(view.root.findAllByProps({ "data-testid": "header-study-pane-btn" }).length, 1);
+  const moreBtn = view.root.findByProps({ "data-testid": "session-header-more-btn" });
+
+  await act(async () => {
+    view.root.findByProps({ "data-testid": "header-voice-companion-btn" }).props.onClick();
+    view.root.findByProps({ "data-testid": "header-study-pane-btn" }).props.onClick();
+  });
+  assert.deepEqual(called, ["voice_companion", "study"]);
+
+  // Open overflow menu for Intake & Podcast
+  await act(async () => { moreBtn.props.onClick(); });
+  await act(async () => {
+    view.root.findByProps({ "data-testid": "feynman-pill-cold-start" }).props.onClick();
+  });
+  await act(async () => { moreBtn.props.onClick(); });
+  await act(async () => {
+    view.root.findByProps({ "data-testid": "feynman-pill-podcast" }).props.onClick();
+  });
+  assert.deepEqual(called, ["voice_companion", "study", "intake", "podcast"]);
+
+  // Mobile fallback still hides duplicated prompt heading visually with cp-sr-only
+  await act(async () => { view.update(h(ChatSessionHeader, { ...props, mobile: true })); });
+  assert.equal(heading().props.className, "cp-sr-only");
   await act(async () => { view.unmount(); });
 });
