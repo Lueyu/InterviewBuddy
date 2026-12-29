@@ -111,6 +111,6 @@ test("skill mutual exclusion, legacy aliases, Pack overrides, and shared role_pr
     pack_id: "ai-engineering",
   });
   const merged = mergeCoreAndPackSkills(BUILTIN_SKILLS, [packRepo]);
-  assert.equal(merged.length, 6);
+  assert.equal(merged.length, 8);
   assert.equal(resolveSkillAlias("profile", merged).skill?.id, "repo");
 });

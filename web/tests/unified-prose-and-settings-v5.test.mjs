@@ -355,13 +355,13 @@ test("InterviewSettings v5 renders 4-tab left secondary navigation synced to ?ta
       view = create(h(RouterProvider, { router }));
     });
 
-    // 1. Verify 5-tab left secondary navigation (models, devices, appearance, account, diagnostics)
+    // 1. Verify 6-tab left secondary navigation (models, agent, devices, appearance, account, diagnostics)
     const nav = view.root.findByProps({ "data-testid": "settings-secondary-nav" });
     const tabs = nav.findAllByProps({ role: "tab" });
-    assert.equal(tabs.length, 5);
+    assert.equal(tabs.length, 6);
     assert.deepEqual(
       tabs.map((t) => t.props["data-tab"]),
-      ["models", "devices", "appearance", "account", "diagnostics"],
+      ["models", "agent", "devices", "appearance", "account", "diagnostics"],
     );
     assert.equal(tabs[0].props["aria-selected"], true);
 

@@ -357,7 +357,7 @@ export default function Composer({
     }
   }
 
-  const slash = /^\/([a-z\u4e00-\u9fff]*)$/i.exec(input.trim());
+  const slash = /^\/([a-z0-9_\u4e00-\u9fff-]*)$/i.exec(input.trim());
   const slashQuery = slash?.[1].toLowerCase() ?? "";
   const slashActive = Boolean(slash) && !slashDismissed;
   const skillOpen = palette || slashActive;

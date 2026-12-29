@@ -463,8 +463,10 @@ def test_five_core_skills_aliases_and_pack_prompt_composer(tmp_path: Path, monke
     from app.domains.study.plugin import STUDY_PLUGIN
 
     md_stems = sorted(p.stem for p in STUDY_PLUGIN.skills_dir.glob("*.md"))
-    assert md_stems == ["exam", "grill", "mianjing", "plan", "review"]
-    assert [s.id for s in builtin_skills.SKILL_SPECS] == ["exam", "grill", "mianjing", "review", "plan"]
+    assert md_stems == ["exam", "grill", "learn", "mianjing", "plan", "review", "writing-skills"]
+    assert [s.id for s in builtin_skills.SKILL_SPECS] == [
+        "exam", "grill", "mianjing", "review", "plan", "learn", "writing-skills",
+    ]
 
     # Legacy alias resolution
     assert builtin_skills.resolve_skill_alias("mock") == ("grill", {"mode": "mock"})
