@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "bundle_count": 24,
-  "manifest_sha256": "391892d949dc2fdb9a210be92a3b9c423c3bc3403a02a496c6637f0caa3028a2",
+  "manifest_sha256": "163761675a77dcbdf31eb3542ec93bfaae2f224407252ef5844e9ee88ed7f713",
   "bundles": [
     {
       "bundle_id": "answer.reference_gen",
@@ -11,11 +11,11 @@
       "eval_gates": [
         "D1"
       ],
-      "bundle_sha256": "dfa876b019fee1e5973fa26a1e221fb77bcfd50331187a20ef6b5ea02329553b",
+      "bundle_sha256": "d72d3c555e650cd9fe1667b3674050bc46b80f89550dc2dbfdecb00097c56888",
       "prompt_hashes": {
         "contract:en": "f9528b5e723c4fd38715ed7f90ce8913f54a0be081d8ac8b1cb7940e4ac16723",
         "contract:raw": "80be4731c5b5bb1a34e586010caaa45d073a051e352113c472a916a489cd5faa",
-        "contract:zh-CN": "c57ea6b96fdeabd95a42aefcd7ef77f948f94276a5b25ec66280c2f91c05498b",
+        "contract:zh-CN": "fb3b6ebc1a77af01a9be3ceb1f8bf8bbbe997727eb8cd83d22ced24299204b6d",
         "raw": "8428c7d7d55fc55211f7d74322a34ce6a4ad46a62a0c511b257d266f92e1e378"
       },
       "tool_schema_sha256": null
@@ -26,11 +26,11 @@
       "category": "bank",
       "description": "Interview bank import question extraction prompt.",
       "eval_gates": [],
-      "bundle_sha256": "8d8052262b78830cc832602d0dd57ff614fdcdd170edd2ceb5b3f5fe8c72931a",
+      "bundle_sha256": "4fa82e1835dc3016a35ca0ca099ae78dceeb7c048b00c4830a3497bb0768c341",
       "prompt_hashes": {
         "en": "97a7710aa158ac53120901d2b81b9b1ca28f406fd758c9cf9ac967436426c37e",
         "raw": "a33e7ff123ef49cbc9883a5776b58bc874dbec79348fdf0ccdfaece65f171420",
-        "zh-CN": "4adf0b2947b78bd0a93c2b5fc19c871e1ebac57ac0491f29fd65cef0ae79657c"
+        "zh-CN": "64e5174648e4adac1226da41cc3cc5808d9d7dfb8a14ef1197a242a5ed16db3f"
       },
       "tool_schema_sha256": null
     },
@@ -42,14 +42,14 @@
       "eval_gates": [
         "D1"
       ],
-      "bundle_sha256": "109a1c3408ad0783c76c34d2697594d7a9e576cb4db94dbd1c0af08d5c660616",
+      "bundle_sha256": "6422f3d831e54a0dfc3835ce3fa2ba732f6620c0386fc9123bbae3db5811e87d",
       "prompt_hashes": {
         "fix:en": "855c358401f51960e671b4eaacd116980dc999ce9f8025dfdfb058b1a6435cab",
         "fix:raw": "4594ef5963d3752afe0266f6143c338719408699da719c59f3b1a1873d1976f9",
-        "fix:zh-CN": "1031fb6219bfad4c4f44597df6869e96a41f541da9df4e11cde4a5fef78818f3",
+        "fix:zh-CN": "8a83143c941b6c1fb7d21da07b5a5abceff61f77d90ce04e4338940b9973e640",
         "system:en": "04fb862799e814d43d40fc454c5c973b4c0cf2442870af74c1f6fc8661f663b5",
         "system:raw": "ba3576a62f612876034547216772d7723e9fe6899de348e06ed9f8d6349fb95a",
-        "system:zh-CN": "0a3e6177ec93a9608783bbc9d6e73ec322a286b4ac0112e67eeac46415da8dbc"
+        "system:zh-CN": "3da4ae464eabac96903912a03809e47bf604dd887f7ecd3060b9de4b0655b74c"
       },
       "tool_schema_sha256": null
     },
@@ -61,11 +61,11 @@
       "eval_gates": [
         "D1"
       ],
-      "bundle_sha256": "87eaf58ace7cecd936e33d7048bac97aaf8ca4b83136adfdf9dc879fcc7a8a8e",
+      "bundle_sha256": "4acb13c3dfa13c5981e17d10aa7718f2ba4479821311576e3ce6ee51c97d26c4",
       "prompt_hashes": {
         "en": "a5938b1845c7bf741fcac2c639cb36be5909b074a9678fff48dbfd2acfe752e1",
         "raw": "52dcafd8cd60f08444f4c8074cb8fb2fe397eba131c92497187e1d52dbdb7aa5",
-        "zh-CN": "45f046e11d20771dd715c7bd32e4eb67a949cc25eab035d6e984da559d7a1cd8"
+        "zh-CN": "2489ad2141656342887b602452c5e844b91e757deed4d30d6b0699be5e280dd6"
       },
       "tool_schema_sha256": null
     },
@@ -75,11 +75,11 @@
       "category": "interview",
       "description": "Project-grounded interview question rewrite prompt.",
       "eval_gates": [],
-      "bundle_sha256": "4e15a3935a974d3a18dffd5b1ba613d9c0cde891d8eccdb4664237aeb4cfd17a",
+      "bundle_sha256": "4c40c80f1e36fab9e6d78fea6aeaed0c9056b25e85eca09ccb7d3f5fdb1d3c62",
       "prompt_hashes": {
         "en": "9bc625ae45abd9df9fc241e7e0d66fae6cb6fd0182f1d1ed4372db6b36090204",
         "raw": "8fa7afdd4e17716f50577c334a01f2eb0a0ec7b8bb3d794a4fb8665f677daf18",
-        "zh-CN": "90968e2e6fed67d63eaee85411fb052614aea84461cf9358f04cb526a6c045fa"
+        "zh-CN": "adef8e11aaee113d21f53699334cfc760f8aceab2a469e75162d81726279f2fa"
       },
       "tool_schema_sha256": null
     },
@@ -91,11 +91,11 @@
       "eval_gates": [
         "D1"
       ],
-      "bundle_sha256": "df5c954f974dc3d2bf538828ed654f36de33f40678dfa4139661242836968c08",
+      "bundle_sha256": "b86fa6a72cd2dd6a086d8ec299983f5926a55ffff0d75e894be77665a0e7cb02",
       "prompt_hashes": {
         "en": "ea0771685472053297f1b3dd536ee02921a80a20f24510dbd75f166148811b56",
         "raw": "05d812be2cd21402e4c2f8b625a430f11f0eb6def2d28e8f3f47160b82a66dc6",
-        "zh-CN": "5fbd6d88e7a40e53b165f28b14801ef9f43b2cfae0cb2e1108d956fe1273dae5"
+        "zh-CN": "2c9f778d26cf4eae71b76feae17eb5e526e07ef1c9f00549901571fa415ae61f"
       },
       "tool_schema_sha256": null
     },
@@ -107,11 +107,11 @@
       "eval_gates": [
         "D1"
       ],
-      "bundle_sha256": "25738895c9ade6c7255ab5f86f051975a8e20f7965e3de68013cbe98b565171a",
+      "bundle_sha256": "8e14b79459b4da937b2ebbba3810fdf36723f454e8ff4eff284e3a9bf2e76358",
       "prompt_hashes": {
         "en": "de12a4aa6142a7848515943efdd2a4426c28ec45dffdc12ac902817b36906ccd",
         "raw": "b76d15320fc1b13532de98cdf00db6083fa4bbf0658ed1fe2a108cf652040e06",
-        "zh-CN": "e8e2d944047a59e9bd47c52d53c1a078ab3dea97c11c3443df902d87dec16819"
+        "zh-CN": "650332fdc9a1386b33a6ddd4f753b529c6f6edef3617dd2d6dc449349e770175"
       },
       "tool_schema_sha256": null
     },
@@ -123,12 +123,12 @@
       "eval_gates": [
         "D1"
       ],
-      "bundle_sha256": "3e76c040d35f3845bfb5df92ea2b7fd011c52f1e6ee490669e5cac20ef4b14f4",
+      "bundle_sha256": "e96b6046298eb4983d3701d6e9b54a868bd71181d2ae3404030a329bbedd858d",
       "prompt_hashes": {
         "en": "e94f4fa8d7185c4267c4913cd8423ed45fa0ae2cf2b7e11a7f71b02692112e71",
         "output_schema": "48507b3aefd8e127aaa69c266def3cdb72f33c01aea08c04771cc97831e64a66",
         "raw": "99a89f897197b9de53869aa51d5775d18d142493fc1ea0f7ae14e427a9de52dc",
-        "zh-CN": "8b29d9a3cd7262b77d6376e709eb5ca3696fc3416911695b3693d9da87ffa08f"
+        "zh-CN": "30331ace8d1934ec1d0b7134892ea4a67e215570d7f8b7768b1f4351b5190272"
       },
       "tool_schema_sha256": null
     },
@@ -138,11 +138,11 @@
       "category": "memory",
       "description": "Long-term memory candidate extraction prompt from dialogue.",
       "eval_gates": [],
-      "bundle_sha256": "32a1f97a895a8801f6aa0ee2cdb18b331169dbe1a7fa68ee852f09703fb84148",
+      "bundle_sha256": "0bee53f2af645480117ff5a488557fa03c895fdc7846a5f84d5a6ff2466f0f30",
       "prompt_hashes": {
         "en": "7d8d7fcf626478b52c8833ab41eb3651050b5f8a7c199bba7012ff5a533ecaa3",
         "raw": "b3baec9bb45945cd9a038bb6ef93a441c0d652c2c3bbec37ae8fb1c46273e9f3",
-        "zh-CN": "7d356a57c0a2d78c2758179cb1e14ed775398e929a46748a1d1e0387256e562d"
+        "zh-CN": "99dbd5d264980425f561a764b6399cded78fb3b92a7b808fb247c693d33a4927"
       },
       "tool_schema_sha256": null
     },
@@ -202,7 +202,7 @@
       "eval_gates": [
         "auto_quality"
       ],
-      "bundle_sha256": "97b4a3fa4ab768658ddf4d46427ae2f8d7b7ca83997ab5bb1c5f851b7b1efc26",
+      "bundle_sha256": "ec08d0f37f4206d6e4fddfad6aa1cae36180694dc388cc3e03047889fa72f051",
       "prompt_hashes": {
         "en:project.prompt.analyze_change_impact": "4ca7c88ba08755429cdb6aabffd6612c89bf86d80d962db80e530bd58e4c3918",
         "en:project.prompt.analyze_module": "bb71dda5001d95a179c615e4a3f00fd036fb2376d640562557abc8153c6578ad",
@@ -232,12 +232,12 @@
         "zh-CN:project.prompt.system": "b37d198d83900c1625cfe7267629867c26d40a8562d634ddf62588f04bbc5034",
         "zh-CN:project.prompt.truncated": "1128f010553bb0acdd7c0b58e861f73584b0f80970db5538c1e707db96a431f7",
         "zh-CN:project.prompt.verify_cross_module": "c661abf9b303ff9b8235fb2e2587e4f1bbb3380b2b47666d58036a6b613f5816",
-        "zh-CN:task:analyze_change_impact": "f548fe00c4d96893657f0d7a261eb4d6fe3407679ae5026e03b2e4c5f71422a2",
-        "zh-CN:task:analyze_module": "0386a85413aa5bd8fcbf52389c7adf552dee6f2ea9f2f5e70218d88159417315",
-        "zh-CN:task:explain_project_section": "17be45a51b48862b30006bffc5c5553f91231e26b8df588e7b7962b3430712ce",
-        "zh-CN:task:extract_memory_candidates": "6d4805441f0ca64d070b1fbffb2d9ef0983377020a973eb145b4390c42c61722",
-        "zh-CN:task:plan_modules": "5bcc773c8bd8845c6c93644c979eb0281583db7e18ac1d5e266ea8f29bd9a182",
-        "zh-CN:task:verify_cross_module": "466f1df12f1d7baf8334a66f1cd97b30f380cb8f648c570cefb72d4cad459761"
+        "zh-CN:task:analyze_change_impact": "170e5b42cd31c95e215a6a26120b689885c78f8e5b00aa116f90b1777a6300f8",
+        "zh-CN:task:analyze_module": "e8f0664d4af6fbfa26e440e3276290622c73245c41baf3c9ba1d3cd0692d139d",
+        "zh-CN:task:explain_project_section": "fcead3c67ef02a306cd3ada0c0ba07d565011fe508e3d340d8acd99e96bc1708",
+        "zh-CN:task:extract_memory_candidates": "8e3f8656498eb125ab40f288aba7d138c57ab306d91dbaaf8d9f90e375b736ba",
+        "zh-CN:task:plan_modules": "4cd1487d0178e490472a7f32be1b3980616076c1d37223959f8c9f5a29d54983",
+        "zh-CN:task:verify_cross_module": "fb976198ca886241afb47d50105821a9845736e06fd691ed8f5c64daed320c11"
       },
       "tool_schema_sha256": null
     },
@@ -249,7 +249,7 @@
       "eval_gates": [
         "auto_quality"
       ],
-      "bundle_sha256": "35181437d9ea0a90b3fd35d1cefd3be765676d494fed8c631fb904e02c23b2ca",
+      "bundle_sha256": "550f1f2381b79c2c51b9e7cdae466559d3ce732706ddab22efd702fda67c31a0",
       "prompt_hashes": {
         "en:project.deep.final_report": "0461a974cddb3769b1f02f531823b602fc85e035e1fc909f83816c59c348bb52",
         "en:project.deep.followup_files": "ddcf4c3adb6e210958e469f825a7a6ceab630b1597fc3e348ef34b60b1b4744e",
@@ -267,10 +267,10 @@
         "zh-CN:project.deep.review_note": "b2dd6526644d83df93d6c6f2977605dccfbf47a1b820ef4b4f62f1104c6a99f0",
         "zh-CN:project.deep.select_files": "c751ccc56ab96ac221ddb2bd562a1749a4c795e60cc04c36efae2a5391ed1e9e",
         "zh-CN:project.deep.system": "ba2a0a0926f8cd48e6b80fed53c62dbc11387996d3e65cf223b15043e2ca6743",
-        "zh-CN:stage:final_report": "7a135a39f456f42a5b90256c89226949763a6b49a1422e9d07aebf35e111d1db",
-        "zh-CN:stage:followup_files": "e41f7e81818d848d1b736ef9444251e7f31af5a16397e605443ac25c3715c7a3",
-        "zh-CN:stage:review_modules": "212b6e66b583706c6af988fc832722f6bb0dceb127003e4f9733591c1f6f799a",
-        "zh-CN:stage:select_files": "25f7e7ad688047199df8a28be14bc34622b43f6315b51012592c1d95bbad0acc"
+        "zh-CN:stage:final_report": "b91eb29639ef27f998aa0e7eea44e6bf30d2775150d64349a5574a91eda4afda",
+        "zh-CN:stage:followup_files": "afe5a843b0181e1eaee07325d2c6a2dfdbdfc8592fbbde6b40b98ebc46412d1e",
+        "zh-CN:stage:review_modules": "8b233363ce7e8173d342e0301d35c8938fdf13c8192cce4ce155ffd5e451d367",
+        "zh-CN:stage:select_files": "00ebc720a912e8b1d7c486f7ca4f5ce093863ca1f1024b0398eda61df211ad5e"
       },
       "tool_schema_sha256": null
     },
@@ -282,7 +282,7 @@
       "eval_gates": [
         "A4"
       ],
-      "bundle_sha256": "f1be89a1080efc95224354516675408774fee85c9745bbd67ca90e22c5a5e025",
+      "bundle_sha256": "3df7fc5569527d3268773709d473715771ad556c8eebd91255e9da8bfb2da966",
       "prompt_hashes": {
         "en:draft.context_missing": "45647ae237b2810502d7f58ec7eb30921ce62c9e86e144be4cb2a92c63b203e6",
         "en:draft.generation_failed": "fb86bbb5b210c965678c789bf862c07cf1be4c364d301beb989ad2357718d5c3",
@@ -298,7 +298,7 @@
         "en:draft.source_user": "9d184f2b43ffc163c3c58783e3966b9195234425bd9553def999b02e2a850dad",
         "system:en": "dcdae4d18002a17d600f380b4c6a9895f7aa6055e3eb8c08f70b335e1883e0ec",
         "system:raw": "0bc2bebf4122db66d0ed6cbde08f42a27e978a19ee2c5fe8eeeffb8600f971a1",
-        "system:zh-CN": "e530b89b3cb6f21b5b00dd548d950181c30d4404c9da62be7a0dd7fbade01715",
+        "system:zh-CN": "d1ccf73547dc836da99ba2f24d43d10249b65f2dbde1457e8ab49b006316baf2",
         "zh-CN:draft.context_missing": "e53f2e1e05dd0536662968bb83a7fdd1319a85ac22e8835cc77bcd4ee6fde714",
         "zh-CN:draft.generation_failed": "f2b7640d37fd8d70b556935f3e650fcd6f4c91604589799b2978b09f1da2fe6d",
         "zh-CN:draft.generation_interrupted": "0a69157537e453a66982c1b2fb69247483b7a6cc40e3e3fb654199d62610f031",
@@ -322,12 +322,12 @@
       "eval_gates": [
         "auto_quality"
       ],
-      "bundle_sha256": "47c74cf6809226a942de7c242a48df2dd28b7cb54e0ee709c76197c6f8d700d7",
+      "bundle_sha256": "4a809cf9c29108556ca50e16c9cfb0f17d7546409a11071a4f575804940ad13f",
       "prompt_hashes": {
         "en": "afb8c72bf51f417410e332f9ddd5714989b4497163ab77b5594aacb0d907c997",
-        "zh-CN": "b1a2f9a375c65d719d4c8836db7dae8b7bb2c25d355415fa5543f0f41c4e5b34"
+        "zh-CN": "0c0b026291106f4b2fc100822197ead8354ae174f38eb2e0ad014885784b2cf6"
       },
-      "tool_schema_sha256": "57c894374f74f743b45aad468fb74fcc13d1e967d8344f264d710f3e87af93d6"
+      "tool_schema_sha256": "19af8a6e3a04a8bec4288e3b82526380e38fd99d546d3789af14cb6019a77856"
     },
     {
       "bundle_id": "study_chat.intent_router",
@@ -400,7 +400,7 @@
         "A4",
         "auto_quality"
       ],
-      "bundle_sha256": "585bd90044cb67cdececa858ca6dc2f01dc8251fcf1532cba7b3374ed3560299",
+      "bundle_sha256": "dcf4d408d1bb609796b218f27c5d349317b0796d347019cea1de2e1fe0e66c2c",
       "prompt_hashes": {
         "en:blocks.instructions": "61be4702f00e9d49a6187a0a049789215145b5d8f88503bfedd65ac23e9ef471",
         "en:blocks.proactive": "43ca010648b6a7a6ab365a42424ba30f46b14b49a88c0d6607e32736100039cd",
@@ -433,21 +433,21 @@
         "zh-CN:blocks.text_only": "03587af525c14a2f03811da0088721c971fd3fbe28473f8aab8b06742faf243e",
         "zh-CN:study_chat.artifact_repair": "e2c766368ba1213e1747e6781973f89d708bf5f7ed352435135d606db23b4c20",
         "zh-CN:study_chat.context_contract": "376709590230552c2508b8e27e72a39ae06db42a9e8999d2a0140d57b47a26c0",
-        "zh-CN:study_chat.current_turn": "c7954561f0b95ab0e6680471c3ace4783c4df50b0daf7a5b7eefed60e17f4a4b",
-        "zh-CN:study_chat.output_language": "370dd5db8976ee724bedf19a09e6edf0ce64d0815288487a71ae0526bf841c39",
-        "zh-CN:teaching.critique": "3532ad77d3be03de7392e65ac0410bd49d8cd65d21b74789995943c95213dfcf",
-        "zh-CN:teaching.demo": "806bc9bc965757d702142369a520381b8834145fb6b4e45125c5855e4399e355",
-        "zh-CN:teaching.diagram": "e8862fb4b6c7003cc60cda1f4431735416cabd0e4c9d95a9e61c3731268d45c7",
-        "zh-CN:teaching.example": "1bafee937cf4933cf5dbe7a69cf8b40cefd936ac2cbc637ff4b5e8889d74ff56",
-        "zh-CN:teaching.explain": "7f9996ef345b5e1ef34ef274e1b0005f8a8dd8f92f56ae6a959557f105d327d9",
-        "zh-CN:teaching.improve": "9816426770397b5755a818e075382a5dbbe2c58f5bff9cddf197ec30908c39a1",
-        "zh-CN:teaching.interview": "32d4cd562ef461e2b149e716c7c1fab7e75d7e122741b44f74e79d8833ecc92b",
-        "zh-CN:teaching.interview_question": "3380149177151ddcdc1aa41bfce66581ae9425a58f6f4e25d5aed8de14ac1ca5",
-        "zh-CN:teaching.jd": "de5b6971484b302eb44956941b98a0c78f239bd95253a419f47fae64a9c66537",
-        "zh-CN:teaching.mechanism": "3f89a602ef8bb1784affd514cd98b519d5189b7cb5a1f2f2834d1e0a45b606ad",
-        "zh-CN:teaching.project": "5b6692b50a956ffeeb2beee187aab258c095413b1944f1a3800dc72e5078f37c",
-        "zh-CN:teaching.simplify": "34c1568dc21d5881fe6ac5feb93e12fc6d1020f09a508c3c0b1b86ccb45fe4bc",
-        "zh-CN:teaching.why": "23329d8e86836a2ba209a5d171392841c95ea585b1396eef8534e6f8e47c87f1"
+        "zh-CN:study_chat.current_turn": "54f97c82e47b42fb1b090eae338ddea1492ab56f56054ee29b93036f9787d744",
+        "zh-CN:study_chat.output_language": "5dd0ee6ca5f96bcebc8d1d9bace3e6e6faafe9542470484ad1527a9c63d5b7fa",
+        "zh-CN:teaching.critique": "178ffa6f47fb19101320ebf909537c3be6cf5c27509363345e195d291abcd82d",
+        "zh-CN:teaching.demo": "f4cc9e9e15e3260653708613f355be508b6ccb5889d00fb80dc1cccb5caaa042",
+        "zh-CN:teaching.diagram": "a5842d9e038eb459e84b23702feb9b826b2218b57f7ea00403515cab7db7f21d",
+        "zh-CN:teaching.example": "6063d70767c88d5be237069b3bb1cadd030e345e34080c7e5b7b24a32d4a00b6",
+        "zh-CN:teaching.explain": "979be857e3999e2e795003a2d157f6eb827b006747471088b9cccf68b00f5c6b",
+        "zh-CN:teaching.improve": "53a90775dc1f90f30484e9ef112efef9dade6b98e93bffc9cac592469dcc69a4",
+        "zh-CN:teaching.interview": "0f93c8594673559a16658beb74289e3c54f8c8d74bf04c604792b70339f84e20",
+        "zh-CN:teaching.interview_question": "b0a50e2b79521047cf36847bd640c0bf6a7af47deb904285b1e4f1d70bd138cd",
+        "zh-CN:teaching.jd": "34e290c413126fd628831a52ab79f828f4311b8ff18b89a4b71429efae9de70f",
+        "zh-CN:teaching.mechanism": "acfa3959bec47cab4880191fbd552bc36ec1492087bad565fa63f2feb3047e2f",
+        "zh-CN:teaching.project": "791f2bc807df6f848dae00514af2c45d95c588cba796bbe2e49725b5977d6325",
+        "zh-CN:teaching.simplify": "4d8afae2bcd496f2683ada1f9f573978560025ab76a410a1311b31fb2da4f960",
+        "zh-CN:teaching.why": "6825378485406d2858e7e9202a671f6177e051e2ec9f9b55dc392686883e6ece"
       },
       "tool_schema_sha256": null
     },
@@ -472,11 +472,11 @@
       "category": "study_notes",
       "description": "Unified adaptive study-note compiler (single-pass, Map-Reduce, watermark incremental merge) and review card generation prompts.",
       "eval_gates": [],
-      "bundle_sha256": "afa2f3b0327830a2b4c91d654ca9c15908645e3162d0fa3c67bc57c2e8582a0d",
+      "bundle_sha256": "4bdb2586fdc969eda921760d8a19ae859e5e05242f47dca130a83770b219feb1",
       "prompt_hashes": {
         "card_schema": "c67cdacf15e395b4c1f576c689db4e8da43168bf7534d77d3d260878bc9509d5",
         "cards:en": "1e17fe86f64ff240af3dfadab975b4777f81725c3245308189e7c223fad3baea",
-        "cards:zh-CN": "73808a90380a1b562c5860d9867ac8bc0260db881fe9f62ba5b2f2d26d179571",
+        "cards:zh-CN": "e6e9e322a16600daf509f021bfe777ca4792944f3cee18b683b2361c7d60d1b0",
         "note:curriculum:full:en": "ed87e00c1c63ae5b5f1be96d0547902f7c141d6f803072312b9d43c160dd253a",
         "note:curriculum:full:zh-CN": "8140429bb4e75715583a00bea224224cabec6240d02e097fee523379987c64a0",
         "note:curriculum:incremental:en": "70761fdc8dfbe79fcff321034a5ce0ac0b6d7ef38570ac87cf9640636d6cb602",
@@ -510,14 +510,14 @@
       "category": "teaching",
       "description": "Learning task coach teaching and step-help prompts.",
       "eval_gates": [],
-      "bundle_sha256": "6046514ed88af59e3c3958afb95a8da9e7e1438129918711376a5627d533cafd",
+      "bundle_sha256": "0860918defc24ae48adba8a9cad598c735d7e6c5fab3be27aef824169d5c6828",
       "prompt_hashes": {
         "help:en": "bf0b88ffed7780ae07f5f3bd1b60256babfe4712f1cb2da1ca63799a96010425",
         "help:raw": "acc58b50d48f77aa8f8c471abb4ce5364a0688fc4fff805c43d24362b3fdeea0",
-        "help:zh-CN": "a8569b6b69c89d00a97f5393d971322dca78108796457d2bcbdeeab9ac7767f0",
+        "help:zh-CN": "71bba38bc4f7fc6fdc34e7bf3d6949dc83d8eea0f36a888e889ffdc77e15e44a",
         "teach:en": "a510ca383a4cad5889e2118b9d476e8bf449ac7675e6200afa0380bd1c752ae3",
         "teach:raw": "a45e3344e0239fda5abdc86336180c855f26b77c4a2bc8fc37c486cffdac99bd",
-        "teach:zh-CN": "883daad9539d47c51a28c6927d01c9d371350d96ab248e8c1700ffe8dbd5fae3"
+        "teach:zh-CN": "0d13328bac710d441f9b826cb149954450fe655207daf98204ef1f451803e8b3"
       },
       "tool_schema_sha256": null
     }

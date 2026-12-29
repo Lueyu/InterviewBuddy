@@ -37,13 +37,30 @@ class AuthorEmptyArgs(BaseModel):
 
 
 def _coerce_title_alias_to_topic(data: Any) -> Any:
-    if isinstance(data, dict) and "title" in data:
-        out = dict(data)
+    if not isinstance(data, dict):
+        return data
+    out = dict(data)
+    if "title" in out:
         raw_title = out.pop("title")
         if not str(out.get("topic") or "").strip() and isinstance(raw_title, str) and raw_title.strip():
             out["topic"] = raw_title.strip()
-        return out
-    return data
+    for alias_key in ("outline", "instructions", "content_outline"):
+        if alias_key in out:
+            raw_inst = out[alias_key]
+            normalized_inst: str | None = None
+            if isinstance(raw_inst, str):
+                normalized_inst = raw_inst.strip()
+            elif isinstance(raw_inst, list) and all(isinstance(x, str) for x in raw_inst):
+                normalized_inst = "\n".join(x.strip() for x in raw_inst if x.strip())
+            if normalized_inst is not None:
+                out.pop(alias_key)
+                if not str(out.get("user_instructions") or "").strip() and normalized_inst:
+                    out["user_instructions"] = normalized_inst
+    if "repo" in out:
+        raw_repo = out.pop("repo")
+        if not str(out.get("source_repo") or "").strip() and isinstance(raw_repo, str) and raw_repo.strip():
+            out["source_repo"] = raw_repo.strip()
+    return out
 
 
 class AuthorCreateArgs(BaseModel):

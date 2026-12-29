@@ -143,7 +143,7 @@ def default_rpc_timeout_ms(method: str) -> int:
         return 150_000
     if method == "query_local_code_evidence":
         return 135_000
-    if method in ("sandbox_run", "local_diagnose"):
+    if method in ("sandbox_run", "local_diagnose", "search_text", "fast_search"):
         return 30_000
     return 15_000
 

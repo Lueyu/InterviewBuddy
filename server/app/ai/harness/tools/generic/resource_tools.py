@@ -28,7 +28,7 @@ from app.ai.harness.tools.generic.errors import (
     write_config_audit_log,
 )
 from app.ai.harness.tools.registry import AgentToolContext, AgentToolSpec, StrictToolArgs
-from app.ai.harness.tools.validation import extract_validation_fields
+from app.ai.harness.tools.validation import extract_validation_fields, format_validation_error_summary
 
 ResourceProposalPreparer = Callable[
     [AsyncSession, AgentToolContext, str, dict[str, Any]],
@@ -71,19 +71,66 @@ async def _resolve_effective_pack_for_session(
     return await resolve_pack_contract_for_session(session, ctx)
 
 
+_RESOURCE_KIND_ALIASES: dict[str, str] = {
+    "study_note": "note",
+    "study_notes": "note",
+    "notes": "note",
+    "curriculum_note": "note",
+    "curriculum_notes": "note",
+    "lesson": "note",
+    "lessons": "note",
+    "memories": "memory",
+    "exams": "exam",
+    "questions": "question",
+    "projects": "project",
+    "plan_tasks": "plan_task",
+    "plan": "plan_task",
+    "skills": "skill",
+    "packs": "pack",
+    "jds": "jd",
+    "knowledge": "knowledge_doc",
+    "knowledge_docs": "knowledge_doc",
+    "competencies": "competency",
+    "profile_experiences": "profile_experience",
+    "profile_docs": "profile_doc",
+    "device_tasks": "device_task",
+}
+
+
+def _resolve_resource_kind(reg: Any, raw_kind: str) -> ResourceKind | None:
+    clean = str(raw_kind or "").strip()
+    exact = reg.resources.get(clean)
+    if exact is not None:
+        return exact
+    alias = _RESOURCE_KIND_ALIASES.get(clean.lower())
+    return reg.resources.get(alias) if alias else None
+
+
 class QueryResourcesArgs(StrictToolArgs):
-    kind: str = Field(min_length=1, max_length=64, description="Registered ResourceKind name (e.g. memory, study_note, exam, plan_task).")
+    kind: str = Field(
+        min_length=1,
+        max_length=64,
+        description="Registered ResourceKind name (e.g. memory, note, exam, plan_task, question, project, jd, skill, competency, knowledge_doc).",
+    )
     filters: dict[str, Any] | None = Field(default=None, description="Optional key-value filter dict.")
     limit: int = Field(default=20, ge=1, le=100, description="Maximum items to return (1-100).")
 
 
 class GetResourceArgs(StrictToolArgs):
-    kind: str = Field(min_length=1, max_length=64, description="Registered ResourceKind name.")
+    kind: str = Field(
+        min_length=1,
+        max_length=64,
+        description="Registered ResourceKind name (e.g. memory, note, exam, plan_task, question, project, jd, skill, knowledge_doc).",
+    )
     id: int | str = Field(description="Resource identifier.")
 
 
 class ProposeResourceChangeArgs(StrictToolArgs):
-    kind: str = Field(min_length=1, max_length=64, description="Registered ResourceKind name.")
+    kind: str = Field(
+        min_length=1,
+        max_length=64,
+        description="Registered ResourceKind name (e.g. memory, note, plan_task, question, project, jd, skill, pack, profile_doc).",
+    )
     op: str = Field(min_length=1, max_length=64, description="Operation name declared on ResourceKind.ops.")
     params: dict[str, Any] = Field(default_factory=dict, description="Typed parameters matching OpSpec.args_model.")
 
@@ -128,7 +175,7 @@ async def query_resources_tool(
     args: QueryResourcesArgs,
 ) -> dict[str, Any]:
     reg = resolve_harness_registry()
-    res_kind = reg.resources.get(args.kind)
+    res_kind = _resolve_resource_kind(reg, args.kind)
     if res_kind is None:
         return teaching_error(
             "UNKNOWN_RESOURCE_KIND",
@@ -158,7 +205,7 @@ async def get_resource_tool(
     args: GetResourceArgs,
 ) -> dict[str, Any]:
     reg = resolve_harness_registry()
-    res_kind = reg.resources.get(args.kind)
+    res_kind = _resolve_resource_kind(reg, args.kind)
     if res_kind is None:
         return teaching_error(
             "UNKNOWN_RESOURCE_KIND",
@@ -193,7 +240,7 @@ async def propose_resource_change_tool(
     args: ProposeResourceChangeArgs,
 ) -> dict[str, Any]:
     reg = resolve_harness_registry()
-    res_kind = reg.resources.get(args.kind)
+    res_kind = _resolve_resource_kind(reg, args.kind)
     if res_kind is None:
         return teaching_error(
             "UNKNOWN_RESOURCE_KIND",
@@ -243,7 +290,7 @@ async def propose_resource_change_tool(
     except ValidationError as exc:
         return teaching_error(
             "INVALID_OP_PARAMS",
-            f"{res_kind.kind}.{op_spec.name} 参数校验失败：{exc.errors()[0].get('msg', 'invalid')}",
+            f"{res_kind.kind}.{op_spec.name} 参数校验失败：{format_validation_error_summary(exc)}",
             expected_schema=describe_type_schema(op_spec.args_model),
             suggestions=[f"检查 {op_spec.args_model.__name__} 必填字段与格式约束"],
             extra={
