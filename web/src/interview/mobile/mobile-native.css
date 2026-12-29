@@ -1840,7 +1840,7 @@
 
   .interview-app.interview-app .cp-model-picker-wrap {
     min-width: 0;
-    max-width: 136px;
+    max-width: 180px;
     flex: 0 1 auto;
   }
 
@@ -1849,7 +1849,7 @@
   }
 
   .interview-app.interview-app .ia-chat button.cp-model-picker-btn {
-    max-width: min(136px, 100%);
+    max-width: min(180px, 100%);
     min-width: 44px;
     width: auto;
     min-height: var(--cp-touch, 44px);
@@ -1996,7 +1996,7 @@
     box-shadow: none;
   }
 
-  @media (min-width: 360px) {
+  @media (min-width: 390px) {
     .interview-app.interview-app .ia-chat .ia-chat-workspace:not([data-split-exam="true"]) .ia-chat-composer-box[data-idle-mobile] button.ia-composer-thinking-pill {
       width: auto;
       min-width: 44px;
@@ -2075,7 +2075,7 @@
   .interview-app.interview-app .ia-chat .ia-chat-workspace .ia-chat-composer:not([data-voice-recording="true"]) .ia-chat-composer-box:has(.ia-chat-voice-companion-cta) .ia-composer-minimal-right {
     flex: 1 1 0;
     min-width: 0;
-    gap: 4px;
+    gap: 3px;
   }
 
   .interview-app.interview-app .ia-chat .ia-chat-workspace .ia-chat-composer-box:has(.ia-chat-voice-companion-cta) .ia-composer-minimal-right :is(.cp-voice-wrap--bar, .cp-voice-wrap--compact):not(.cp-voice-live-bar) {
@@ -2106,7 +2106,7 @@
     flex: 0 0 auto;
     height: 44px;
     min-height: 44px;
-    padding: 0 10px;
+    padding: 0 8px;
     border: 0 solid transparent;
     border-block-width: var(--cp-composer-trim);
     border-radius: calc(var(--cp-tab-height, 32px) / 2) / calc(var(--cp-touch, 44px) / 2);
@@ -2119,15 +2119,36 @@
   .interview-app.interview-app .ia-chat .ia-chat-workspace .ia-chat-composer-box:has(.ia-chat-voice-companion-cta) .cp-model-picker-wrap {
     flex: 0 1 auto;
     min-width: 0;
-    max-width: 108px;
-    overflow: hidden;
+    max-width: 168px;
   }
 
   .interview-app.interview-app .ia-chat .ia-chat-workspace .ia-chat-composer-box:has(.ia-chat-voice-companion-cta) .cp-model-picker-btn {
-    padding: 0 8px;
+    padding: 0 7px;
+    gap: 3px;
     width: auto;
     max-width: 100%;
     min-width: 36px;
+  }
+
+  @media (max-width: 379px) {
+    .interview-app.interview-app .ia-chat .ia-chat-workspace .ia-chat-composer-box:has(.ia-chat-voice-companion-cta) .ia-chat-voice-companion-cta {
+      --cp-composer-trim: calc((var(--cp-touch, 44px) - var(--cp-tab-height, 32px)) / 2);
+      --cp-composer-inline-trim: calc((34px - var(--cp-tab-height, 32px)) / 2);
+      width: 34px;
+      min-width: 34px;
+      height: 44px;
+      min-height: 44px;
+      padding: 0;
+      gap: 0;
+      border: 0 solid transparent;
+      border-block-width: var(--cp-composer-trim);
+      border-inline-width: var(--cp-composer-inline-trim);
+      border-radius: 17px / 22px;
+    }
+
+    .interview-app.interview-app .ia-chat .ia-chat-workspace .ia-chat-composer-box:has(.ia-chat-voice-companion-cta) .ia-chat-voice-companion-cta > span {
+      display: none;
+    }
   }
 
   /* Full-width recording waveform mode (Q13 A) */
