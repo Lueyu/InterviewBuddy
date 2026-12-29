@@ -29,8 +29,8 @@ from interviewbuddy_cli.local_agent_llm import LocalLlmCaller, build_byok_llm_ca
 from interviewbuddy_cli.local_policy import (
     evaluate_edge_path_access,
     list_managed_repos,
-    source_disclosure_allowed as local_source_disclosure_allowed,
 )
+from interviewbuddy_cli.local_policy import source_disclosure_allowed as local_source_disclosure_allowed
 from interviewbuddy_cli.privacy_guard import check_privacy_blocklist, scrub_outbound_payload
 from interviewbuddy_cli.state_db import ensure_ib_layout, load_config, load_device_policy
 
@@ -150,6 +150,7 @@ def _build_local_author_llm_callable(
         return None
 
     active_fuse = fuse or _LocalAuthorTurnFuse()
+    direct_state = {"latched": False}
 
     async def _call(messages: list[dict[str, Any]], max_tokens: int | None = None) -> AuthorLlmReply:
         remaining = active_fuse.remaining_wall_seconds()
@@ -179,6 +180,7 @@ def _build_local_author_llm_callable(
             plan,
             timeout=remaining,
             max_tokens=max_tokens,
+            disable_thinking=direct_state["latched"],
             stream=True,
             stream_idle_timeout=idle_cap,
             on_heartbeat=_heartbeat if progress_cb is not None else None,
@@ -193,7 +195,8 @@ def _build_local_author_llm_callable(
             and (rep.finish_reason == "length" or rep.reasoning_chars > 0)
         )
         rem_retry = active_fuse.remaining_wall_seconds()
-        if reasoning_exhausted and rem_retry > 15.0:
+        if reasoning_exhausted and not direct_state["latched"] and rem_retry > 15.0:
+            direct_state["latched"] = True
             if progress_cb is not None:
                 await progress_cb(
                     "generating",
@@ -212,6 +215,8 @@ def _build_local_author_llm_callable(
             )
             rep = await retry_caller(messages, [])
             tokens_total += rep.tokens_used
+        if rep.ok and (rep.finish_reason or "").lower() == "length":
+            direct_state["latched"] = True
 
         return AuthorLlmReply(
             ok=rep.ok,

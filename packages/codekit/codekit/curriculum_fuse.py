@@ -7,6 +7,37 @@ import time
 from typing import Any
 
 _JSON_FENCE_RE = re.compile(r"```(?:json)?\s*([\s\S]*?)```", re.IGNORECASE)
+_LEADING_FENCE_RE = re.compile(r"^\s*```(?:json)?[ \t]*(?:\r?\n)?", re.IGNORECASE)
+_TRAILING_FENCE_RE = re.compile(r"(?:\r?\n)?[ \t]*```\s*$")
+
+
+def stitch_truncated_continuation(accumulated: str, continuation: str) -> str:
+    """Seamlessly stitch a continuation chunk onto truncated JSON/text, deduplicating boundary echoes."""
+    if not continuation:
+        return accumulated
+    cont = continuation
+    if _LEADING_FENCE_RE.match(cont):
+        cont = _LEADING_FENCE_RE.sub("", cont, count=1)
+        cont = _TRAILING_FENCE_RE.sub("", cont, count=1)
+    if not accumulated:
+        return cont
+
+    def _find_overlap(tail: str, head: str) -> int:
+        max_ov = min(len(tail), len(head), 240)
+        for k in range(max_ov, 7, -1):
+            if tail.endswith(head[:k]):
+                return k
+        return 0
+
+    overlap = _find_overlap(accumulated, cont)
+    if overlap > 0:
+        return accumulated + cont[overlap:]
+    stripped = cont.lstrip(" \t\r\n")
+    if stripped and stripped != cont:
+        ws_overlap = _find_overlap(accumulated, stripped)
+        if ws_overlap > 0:
+            return accumulated + stripped[ws_overlap:]
+    return accumulated + cont
 
 
 def extract_json_object(raw: str) -> dict[str, Any] | None:
@@ -70,4 +101,4 @@ class OuterFuseGuard:
         return None
 
 
-__all__ = ["OuterFuseGuard", "extract_json_object"]
+__all__ = ["OuterFuseGuard", "extract_json_object", "stitch_truncated_continuation"]
