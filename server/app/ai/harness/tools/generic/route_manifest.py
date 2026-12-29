@@ -27,6 +27,7 @@ LEGACY_REDIRECTS: dict[str, str] = {
 
 ALLOWED_SETTINGS_TABS: tuple[str, ...] = (
     "models",
+    "agent",
     "devices",
     "appearance",
     "account",

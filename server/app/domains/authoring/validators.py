@@ -1,15 +1,15 @@
 """Fail-closed declarative validators & structured self-correction errors for Creation Mode (§18)."""
 from __future__ import annotations
 
-from collections.abc import Mapping
 import json
-from pathlib import Path, PurePosixPath
 import re
 import tempfile
+from collections.abc import Mapping
+from pathlib import Path, PurePosixPath
 from typing import Any
 
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field, ValidationError
 import yaml
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, ValidationError
 
 from app.ai.harness.contracts.specs import SkillIndexEntry
 from app.ai.harness.registry.skills import parse_skill_markdown
@@ -17,12 +17,12 @@ from app.ai.packs.loader import load_pack_dir
 from app.ai.packs.schema import LoadedPack, PackManifest, PackValidationError
 from app.platform.workspace.authored_store import (
     ALLOWED_AUTHORED_EXTENSIONS,
-    AuthoredSecretRejectedError,
-    FORBIDDEN_EXECUTABLE_EXTENSIONS as _STORE_FORBIDDEN_EXTS,
     MAX_AUTHORED_PATH_LEN,
+    AuthoredSecretRejectedError,
     ensure_no_authored_secrets,
     validate_authored_path,
 )
+from app.platform.workspace.authored_store import FORBIDDEN_EXECUTABLE_EXTENSIONS as _STORE_FORBIDDEN_EXTS
 
 ALLOWED_DECLARATIVE_EXTENSIONS: frozenset[str] = ALLOWED_AUTHORED_EXTENSIONS
 FORBIDDEN_EXECUTABLE_EXTENSIONS: frozenset[str] = _STORE_FORBIDDEN_EXTS | frozenset({
@@ -378,6 +378,32 @@ def validate_profile_doc_payload(*, file_path: str, content: str) -> tuple[str, 
     validate_no_secrets(content, label=norm_path)
     if not content.strip():
         raise _fail("INVALID_AUTHORED_CONTENT", f"声明式文档 {norm_path!r} 内容不能为空。", _PROFILE_DOC_EXPECTED_SCHEMA, "写入非空的声明式内容后再提交审批。")
+    if norm_path.lower() == "agent.md":
+        if norm_path != "agent.md":
+            raise _fail(
+                "INVALID_AUTHORED_PATH",
+                f"工作区指令文件名必须为小写 `agent.md`（收到：{norm_path!r}）。",
+                {"file_path": "agent.md"},
+                "将 file_path 规范为小写 `agent.md` 后重试。",
+            )
+        from app.domains.learning.agent_md_sections import (
+            MAX_AGENT_MD_COMBINED_CHARS,
+            validate_raw_agent_md_content,
+        )
+
+        try:
+            checked = validate_raw_agent_md_content(content)
+            content = checked["content"]
+        except ValueError as exc:
+            msg = str(exc)
+            is_len = f"{MAX_AGENT_MD_COMBINED_CHARS}" in msg
+            code = "AGENT_MD_TOO_LONG" if is_len else "AGENT_MD_RUBRIC_DOWNGRADE_FORBIDDEN"
+            suggestion = (
+                f"精简 agent.md 至 {MAX_AGENT_MD_COMBINED_CHARS} 字符以内，或把多步骤流程移入 skills/<name>.md。"
+                if is_len
+                else "保留 `## 对外考场标尺` 的岗位专业深度，仅把表达/讲解偏好写入 `## 对内讲解风格`。"
+            )
+            raise _fail(code, msg, {"file_path": "agent.md", "max_chars": MAX_AGENT_MD_COMBINED_CHARS}, suggestion) from exc
     suffix = PurePosixPath(norm_path).suffix.lower()
     if suffix == ".json":
         try:

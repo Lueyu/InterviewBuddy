@@ -26,6 +26,7 @@ export const LEGACY_REDIRECTS = {
 
 export const ALLOWED_SETTINGS_TABS = [
   "models",
+  "agent",
   "devices",
   "appearance",
   "account",

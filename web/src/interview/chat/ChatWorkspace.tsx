@@ -20,6 +20,7 @@ import {
   devicesListQuery,
   packsListQuery,
   queryKeys,
+  settingsAuthoredSkillsQuery,
   STALE_TIMES,
 } from "../../query/keys";
 import { useOptionalInterviewAppearance } from "../appearance";
@@ -41,6 +42,7 @@ import { useTaskCenter } from "../tasks/TaskCenterContext";
 import { useSentenceTts } from "../voice/useSentenceTts";
 import "../voice/voice.css";
 import {
+  authoredSkillToBuiltinSpec,
   BUILTIN_SKILLS,
   getBuiltinSkill,
   mergeCoreAndPackSkills,
@@ -357,6 +359,16 @@ function Conversation({
     ...chatHeroQuery(),
     enabled: !sessionId,
   });
+  const authoredSkillsQuery = useAppQuery(settingsAuthoredSkillsQuery());
+  const refetchAuthoredSkills = authoredSkillsQuery.refetch;
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const onCtxChange = () => {
+      void refetchAuthoredSkills();
+    };
+    window.addEventListener("interview-context-changed", onCtxChange);
+    return () => window.removeEventListener("interview-context-changed", onCtxChange);
+  }, [refetchAuthoredSkills]);
 
   const packCatalog: PackSummary[] = useMemo(
     () => (Array.isArray(packsQuery.data?.packs) ? packsQuery.data.packs : []),
@@ -379,9 +391,14 @@ function Conversation({
     workspacePackHint.industryKey,
     defaultPackId,
   );
-  const availableSkills = mergeCoreAndPackSkills(
-    BUILTIN_SKILLS,
-    (activePack?.skills ?? []).map((ps) => packSkillToBuiltinSpec({ ...ps, pack_id: activePack?.id })),
+  const availableSkills = useMemo(
+    () =>
+      mergeCoreAndPackSkills(
+        BUILTIN_SKILLS,
+        (activePack?.skills ?? []).map((ps) => packSkillToBuiltinSpec({ ...ps, pack_id: activePack?.id })),
+        (authoredSkillsQuery.data?.items ?? []).map((wsSkill) => authoredSkillToBuiltinSpec(wsSkill)),
+      ),
+    [activePack, authoredSkillsQuery.data?.items],
   );
 
   const lastMessage = messages[messages.length - 1];
