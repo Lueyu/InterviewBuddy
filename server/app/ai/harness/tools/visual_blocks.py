@@ -1,8 +1,73 @@
 """Visual block deduplication, deterministic ordering, and empty-prose recovery helpers."""
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Collection
+import re
 from typing import Any
+
+_VISUAL_ANCHOR_RE = re.compile(
+    r"(?:(\*\*|\*|__|_)\s*\[\[\s*visual\s*:\s*([A-Za-z0-9_-]{1,32})\s*\]\]\s*\1"
+    r"|\[\[\s*visual\s*:\s*([A-Za-z0-9_-]{1,32})\s*\]\])",
+    re.IGNORECASE,
+)
+_CODE_FENCE_RE = re.compile(r"^[ \t]{0,3}(`{3,}|~{3,})")
+
+
+def strip_invalid_visual_anchors(text: str, valid_block_ids: Collection[str]) -> str:
+    """Remove unknown/duplicate `[[visual:id]]` anchors (and wrappers) outside fenced code blocks; canonicalize valid ones."""
+    if not text or "[[" not in text:
+        return text
+    valid = {str(bid).strip() for bid in valid_block_ids if str(bid).strip()}
+    seen_valid: set[str] = set()
+    lines = text.splitlines(keepends=True)
+    out: list[str] = []
+    in_fence = False
+    fence_char = ""
+    fence_len = 0
+    changed = False
+    dropped_standalone = False
+
+    for line in lines:
+        fence_match = _CODE_FENCE_RE.match(line)
+        if fence_match:
+            tok = fence_match.group(1)
+            trailing = line[fence_match.end() :].strip()
+            if not in_fence:
+                in_fence, fence_char, fence_len = True, tok[0], len(tok)
+            elif tok[0] == fence_char and len(tok) >= fence_len and not trailing:
+                in_fence, fence_char, fence_len = False, "", 0
+            out.append(line)
+            dropped_standalone = False
+            continue
+        if in_fence:
+            out.append(line)
+            continue
+        if dropped_standalone and not line.strip():
+            # Avoid leaving triple blank lines where a standalone anchor line was removed.
+            if out and not out[-1].strip():
+                continue
+        dropped_standalone = False
+        if "[[" not in line:
+            out.append(line)
+            continue
+
+        def _repl(m: re.Match[str]) -> str:
+            bid = (m.group(2) or m.group(3) or "").strip()
+            if bid in valid and bid not in seen_valid:
+                seen_valid.add(bid)
+                return f"[[visual:{bid}]]"
+            return ""
+
+        cleaned = _VISUAL_ANCHOR_RE.sub(_repl, line)
+        if cleaned != line:
+            changed = True
+            if not cleaned.strip():
+                dropped_standalone = True
+                continue
+        out.append(cleaned)
+    if not changed:
+        return text
+    return "".join(out).strip()
 
 _VISUAL_PRIORITY: dict[str, int] = {
     "diagram": 0,
@@ -46,8 +111,9 @@ def _dedup_and_order_blocks(
     *,
     max_blocks: int,
 ) -> list[dict]:
-    """Suppress unsolicited fence_blocks when native tool_blocks ran, deduplicate, and order visual-first."""
-    candidate_blocks = list(tool_blocks) if tool_blocks else list(fence_blocks)
+    """Suppress unsolicited fence_blocks when native tool_blocks ran, deduplicate, and preserve native emission order."""
+    from_tools = bool(tool_blocks)
+    candidate_blocks = list(tool_blocks) if from_tools else list(fence_blocks)
     deduped: list[dict] = []
     seen_keys: set[tuple[str, str]] = set()
     for blk in candidate_blocks:
@@ -61,8 +127,23 @@ def _dedup_and_order_blocks(
                 continue
             seen_keys.add(key)
         deduped.append(blk)
+    capped = deduped[:max_blocks]
+    if from_tools:
+        # Preserve native tool emission order and existing IDs so inline visual parts and [[visual:bN]] anchors stay aligned.
+        used_ids: set[str] = set()
+        next_idx = 1
+        for block in capped:
+            raw_id = str(block.get("id") or "").strip()
+            if raw_id and raw_id not in used_ids:
+                used_ids.add(raw_id)
+                continue
+            while f"b{next_idx}" in used_ids:
+                next_idx += 1
+            block["id"] = f"b{next_idx}"
+            used_ids.add(block["id"])
+        return capped
     ordered = sorted(
-        deduped[:max_blocks],
+        capped,
         key=lambda b: _VISUAL_PRIORITY.get(str(b.get("type") or ""), 99),
     )
     for pos, block in enumerate(ordered):
@@ -164,6 +245,8 @@ def assemble_study_blocks_and_prose(
         trace["visual_tools"] = [b.get("tool") or b.get("type") for b in blocks]
     if proposal_blocks:
         trace["proposal_tools"] = [b.get("tool_name") or b.get("type") for b in proposal_blocks]
+    valid_ids = {str(b.get("id") or "").strip() for b in blocks if isinstance(b, dict) and str(b.get("id") or "").strip()}
+    content = strip_invalid_visual_anchors(content, valid_ids)
     if not content.strip() and (blocks or proposal_blocks):
         content = _recover_block_summary_prose(blocks, proposal_blocks)
         if content and trace.get("dsml_stripped"):
@@ -183,4 +266,5 @@ __all__ = [
     "dedup_and_order_blocks",
     "filter_non_visual_tools",
     "recover_block_summary_prose",
+    "strip_invalid_visual_anchors",
 ]

@@ -8,6 +8,7 @@ import time
 from typing import TYPE_CHECKING, Any
 
 from app.ai.harness.loop.turn_fuse import DEFAULT_STREAM_IDLE_TIMEOUT_SECONDS, TurnFuse
+from app.ai.harness.loop.visual_parts import hold_back_partial_visual_anchor, stitch_visual_prose_segments
 from app.ai.llm.adapter import LLMCallResult
 from app.ai.llm.billing import BillingScope, BudgetPolicyError
 from app.ai.llm.stream import DsmlStreamFilter, strip_dsml_markup
@@ -41,7 +42,7 @@ def _visible_stream_text(raw_body: str) -> str:
     tail = text[(last_nl + 1 if last_nl >= 0 else 0) :].lstrip(" \t")
     if tail.startswith("`") and "```study-blocks".startswith(tail):
         text = text[: last_nl if last_nl >= 0 else 0].rstrip()
-    return text
+    return hold_back_partial_visual_anchor(text)
 
 
 def _append_length_continuation_note(result: LLMCallResult, *, artifact: str | None, language: str) -> LLMCallResult:
@@ -119,9 +120,7 @@ async def run_stream_attempt(
     def _merged_visible() -> str:
         vis = "" if artifact else _visible_stream_text("".join(fragments))
         if not artifact and live_prefix:
-            if vis and live_prefix[:80] not in vis:
-                return f"{live_prefix}\n\n{vis}"
-            return vis or live_prefix
+            return stitch_visual_prose_segments([live_prefix], vis) if vis else live_prefix
         return vis
 
     use_delta_stream = timeline is not None and callable(getattr(ports, "publish_live_delta", None))

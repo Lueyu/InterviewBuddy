@@ -309,6 +309,10 @@ async def publish(message_id, attempt, **values):
                 live_payload["parts"] = raw_coach["parts"]
             elif stage in {"queued", "escalating", "repairing"}:
                 live_payload["parts"] = []
+            if "blocks" in raw_coach:
+                live_payload["blocks"] = list(raw_coach.get("blocks") or [])
+            elif terminal or stage in {"queued", "escalating", "repairing"}:
+                live_payload["blocks"] = []
             if raw_coach.get("parts_meta"):
                 live_payload["parts_meta"] = raw_coach["parts_meta"]
             if raw_coach.get("process_timeline"):
@@ -317,6 +321,7 @@ async def publish(message_id, attempt, **values):
                 live_payload["process_meta"] = raw_coach["process_meta"]
         elif stage in {"queued", "escalating", "repairing"}:
             live_payload["parts"] = []
+            live_payload["blocks"] = []
         _publish_live(message_id, live_payload)
     return saved
 

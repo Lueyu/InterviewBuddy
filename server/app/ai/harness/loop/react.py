@@ -11,6 +11,7 @@ from app.ai.harness.context import masking as _masking
 from app.ai.harness.loop import budget_guard as _bg
 from app.ai.harness.loop import react_batch as _rb
 from app.ai.harness.loop import react_helpers as _rh
+from app.ai.harness.loop import visual_parts as _vp
 from app.ai.harness.loop.checkpointer import (
     check_resume_budget_preconditions,
     emit_react_checkpoint,
@@ -50,6 +51,7 @@ async def run_bounded_react_loop(
     cancel_check: CancelCheck | None = None,
     on_step: Callable[[ReActStepRecord], None] | None = None,
     on_tool_start: Callable[[int, str, str, Any], None] | None = None,
+    on_visual_block: Callable[[int, dict[str, Any], str], None] | None = None,
     trajectory_capture: TrajectoryCapture | None = None,
     step_index_offset: int = 0,
     tool_executor: Callable[..., Awaitable[tuple[dict[str, Any], ReActStepRecord, dict[str, Any] | None]]] | None = None,
@@ -121,7 +123,7 @@ async def run_bounded_react_loop(
             step_index=current_step_index, round_no=current_step_index + 1, messages=working_messages,
             tools=tools, tool_choice="auto" if tools else None, result=current_result,
         )
-    visual_followup_retries, project_import_payload, readonly_violation_seen = 0, None, False
+    visual_followup_retries, visual_followup_exhausted, project_import_payload, readonly_violation_seen = 0, False, None, False
     steps, visual_warnings, memory_events, config_cards, client_effects = [], [], [], [], []
     visual_schema_errors_by_tool, visual_round_prose_parts, recent_reads, failed_tool_signatures, retried_transient_sigs = {}, [], set(), {}, set()
     stop_reason = resume_stop or ("completed" if current_result.ok else "llm_error")
@@ -132,6 +134,7 @@ async def run_bounded_react_loop(
             stop_reason = pre_round_stop
             break
         rounds_used += 1
+        vis_count_before_round = len(visual_blocks)
         clean_assistant_content, _ = strip_dsml_markup(current_result.content or "")
         assistant_wire: dict[str, Any] = {
             "role": "assistant",
@@ -192,6 +195,9 @@ async def run_bounded_react_loop(
             round_plan_changed = round_plan_changed or p_plan_changed
             if p_imp is not None:
                 project_import_payload = p_imp
+            if on_visual_block is not None:
+                for blk in visual_blocks[vis_count_before_round:]:
+                    on_visual_block(rounds_used, blk, "")
             iter_calls = ()
         else:
             iter_calls = current_result.tool_calls
@@ -237,12 +243,13 @@ async def run_bounded_react_loop(
                         payload={"status": "rejected", "error_code": "visual_schema_retry_exhausted", "tool": tc.name, "recovery_hint": hint},
                     )
                     continue
-                if allow_visual_tools and (tc.name == "render_visual" or visual_validator is not None) and len(visual_blocks) < max_visual_blocks:
+                if allow_visual_tools and not visual_followup_exhausted and (tc.name == "render_visual" or visual_validator is not None) and len(visual_blocks) < max_visual_blocks:
                     tool_calls_executed += 1
                     block, warn = _rh.execute_visual_render_call(
                         tc.name, tc.arguments, sources=list(sources), position=len(visual_blocks), fallback_validator=visual_validator,
                     )
                     if block is not None:
+                        block = _vp.assign_unique_visual_block_id(block, visual_blocks)
                         round_new_info_count += 1
                         seen_visual_keys.add(v_key)
                         seen_tool_signatures.add(tc_sig)
@@ -254,8 +261,10 @@ async def run_bounded_react_loop(
                             tool_wire_msgs=tool_wire_msgs, steps=steps, step_observations=step_observations,
                             round_no=rounds_used, tc_id=tc.id, tc_name=tc.name, side_effect_level="UI_RENDER",
                             step_status="rendered", obs_status="rendered", elapsed_ms=0.1, on_step=on_step, tool_target=v_target,
-                            payload={"status": "rendered", "card_id": block["id"], "type": block["type"]},
+                            payload=_vp.build_visual_tool_payload(block),
                         )
+                        if on_visual_block is not None:
+                            on_visual_block(rounds_used, block, tc.id)
                     else:
                         from app.ai.harness.tools.generic.visual_tool import build_visual_rejection
 
@@ -377,7 +386,11 @@ async def run_bounded_react_loop(
             if step_rec.error_code in ("SESSION_READONLY", "SESSION_READONLY_LOCKED"):
                 readonly_violation_seen = True
             if step_rec.visual_blocks:
-                visual_blocks.extend(step_rec.visual_blocks)
+                for blk in step_rec.visual_blocks:
+                    unique_blk = _vp.assign_unique_visual_block_id(blk, visual_blocks)
+                    visual_blocks.append(unique_blk)
+                    if on_visual_block is not None:
+                        on_visual_block(rounds_used, unique_blk, step_rec.tool_call_id)
             if step_rec.evidence_sources:
                 evidence_sources.extend(step_rec.evidence_sources)
 
@@ -429,15 +442,16 @@ async def run_bounded_react_loop(
             stop_reason, hard_budget_stop = "tool_budget_exhausted", True
         elif budget_tokens >= budget.max_total_tokens:
             stop_reason, hard_budget_stop = "token_budget_exhausted", True
-        elif not plan_ok and not round_recoverable_visual_retry:
-            if round_repeat_cap_hit:
-                stop_reason = "tool_repeat_cap_reached"
-            elif round_visual_exhausted:
-                stop_reason = "visual_schema_retry_exhausted"
-            elif plan_loop_hit:
-                stop_reason = "plan_only_loop_detected"
-            else:
-                stop_reason = "duplicate_or_rejected_round"
+        force_final_visual_prose = (
+            only_visual_calls and visual_followup_exhausted
+            and not round_repeat_cap_hit and not round_visual_exhausted and not plan_loop_hit
+        )
+        if not hard_budget_stop and not plan_ok and not round_recoverable_visual_retry and not force_final_visual_prose:
+            stop_reason = (
+                "tool_repeat_cap_reached" if round_repeat_cap_hit else
+                "visual_schema_retry_exhausted" if round_visual_exhausted else
+                "plan_only_loop_detected" if plan_loop_hit else "duplicate_or_rejected_round"
+            )
             hard_budget_stop = True
 
         if not hard_budget_stop and _bg.should_enter_synthesis_reserve(wall_deadline, initial_wall_budget):
@@ -446,13 +460,14 @@ async def run_bounded_react_loop(
         if hard_budget_stop:
             working_messages.append({"role": "user", "content": build_budget_exhausted_guidance(_rh._BUDGET_EXHAUSTED_GUIDANCE, plan_tracker.active_plan)})
         elif only_visual_calls and not round_recoverable_visual_retry:
-            working_messages.append({"role": "user", "content": _rh._VISUAL_FOLLOWUP_GUIDANCE})
+            working_messages.append({"role": "user", "content": _vp.resolve_visual_followup_guidance(visual_count=len(visual_blocks), max_visual_blocks=max_visual_blocks, visual_followup_retries=visual_followup_retries, max_visual_followup_retries=budget.max_visual_followup_retries)})
 
-        if (only_visual_calls or round_recoverable_visual_retry) and clean_assistant_content.strip():
+        round_had_visual = len(visual_blocks) > vis_count_before_round
+        if (only_visual_calls or round_had_visual or round_recoverable_visual_retry) and clean_assistant_content.strip():
             visual_round_prose_parts.append(clean_assistant_content.strip())
 
         masked_for_llm, _ = _masking.apply_epoch_observation_masking(working_messages, masker=masker, keep_indices=plan_tracker.keep_indices(recent_reads), sig_by_msg_index=sig_by_msg_index, seen_tool_signatures=seen_tool_signatures, reread_counts=masked_reread_counts)
-        next_tool_choice: str | None = "none" if (tools and hard_budget_stop) else ("auto" if tools else None)
+        next_tool_choice: str | None = "none" if (tools and (hard_budget_stop or visual_followup_exhausted)) else ("auto" if tools else None)
         next_result = await llm_caller(masked_for_llm, tools, next_tool_choice, rounds_used)
         current_step_index += 1
         if trajectory_capture is not None:
@@ -471,41 +486,39 @@ async def run_bounded_react_loop(
         if not current_result.ok:
             stop_reason = _bg.resolve_llm_error_stop_reason(stop_reason, current_result, wall_deadline)
             break
-        if hard_budget_stop:
+        if hard_budget_stop or force_final_visual_prose:
             break
         if only_visual_calls:
             if not current_result.tool_calls:
                 break
             if round_recoverable_visual_retry:
                 continue
-            has_new_non_visual = any(
+            if any(
                 not tc.name.startswith("render_")
                 and _rh._canonical_tool_signature(tc.name, tc.arguments) not in seen_tool_signatures
                 for tc in current_result.tool_calls
-            )
-            if has_new_non_visual:
+            ):
                 continue
             has_new_visual = any(
                 tc.name.startswith("render_")
                 and _rh._extract_visual_dedup_key(tc.name, tc.arguments) not in seen_visual_keys
                 for tc in current_result.tool_calls
             )
-            if not has_new_visual or visual_followup_retries >= budget.max_visual_followup_retries:
+            next_clean, next_dsml = strip_dsml_markup(current_result.content or "")
+            action = _vp.resolve_visual_followup_action(
+                has_new_visual=has_new_visual, visual_count=len(visual_blocks), max_visual_blocks=max_visual_blocks,
+                visual_followup_retries=visual_followup_retries, max_visual_followup_retries=budget.max_visual_followup_retries,
+                has_content=bool(next_clean.strip()) or next_dsml,
+            )
+            if action == "continue_visual":
+                visual_followup_retries += 1
+            elif action == "exhaust_prose_only":
+                visual_followup_exhausted = True
+            else:
                 break
-            visual_followup_retries += 1
 
-    tail_text, _ = strip_dsml_markup(current_result.content or "")
-    tail_text = tail_text.strip()
-    if visual_round_prose_parts:
-        prior_prose = "\n\n".join(visual_round_prose_parts)
-        if not current_result.ok or not tail_text:
-            final_text = prior_prose
-        elif visual_round_prose_parts[-1][:80] not in tail_text:
-            final_text = f"{prior_prose}\n\n{tail_text}"
-        else:
-            final_text = tail_text
-    else:
-        final_text = tail_text
+    tail_text = strip_dsml_markup(current_result.content or "")[0].strip()
+    final_text = _vp.stitch_visual_prose_segments(visual_round_prose_parts, tail_text if current_result.ok else "") if visual_round_prose_parts else tail_text
 
     if trajectory_capture is not None:
         trajectory_capture.stop_reason, trajectory_capture.final_text, trajectory_capture.total_tokens = stop_reason, final_text, total_tokens

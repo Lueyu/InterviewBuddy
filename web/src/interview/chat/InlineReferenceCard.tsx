@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { BookOpen, ChevronDown } from "lucide-react";
 import { useLocale } from "../../i18n";
-import { UnifiedProse } from "../kit/UnifiedProse";
+import { stripDsmlMarkup, UnifiedProse } from "../kit/UnifiedProse";
 import { CitationSourceItem } from "./CitationSourceItem";
+import { stripInlineVisualAnchors } from "./inlineVisualPlan";
 import type { ChatSource, Message } from "./model";
 
 export interface InlineReferenceCardProps {
@@ -12,7 +13,8 @@ export interface InlineReferenceCardProps {
 }
 
 function cleanMessageProse(content: string): string {
-  return content.split(/(?:^|\n)```study-blocks\s*(?:\n|$)/, 1)[0].trim();
+  const beforeFence = content.split(/(?:^|\n)```study-blocks\s*(?:\n|$)/, 1)[0];
+  return stripInlineVisualAnchors(stripDsmlMarkup(beforeFence)).trim();
 }
 
 const QUESTION_REF_SOURCE_KINDS = new Set([

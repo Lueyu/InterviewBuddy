@@ -17,6 +17,7 @@ from app.ai.harness.context.untrusted_envelope import source_json
 from app.ai.harness.loop.evidence_sync import extract_tool_evidence_sources
 from app.ai.harness.loop.part_stream import build_observation_preview, summarize_tool_args, summarize_tool_result
 from app.ai.harness.loop.trajectory import build_tool_observation_entry
+from app.ai.harness.loop.visual_parts import VISUAL_FOLLOWUP_GUIDANCE as _VISUAL_FOLLOWUP_GUIDANCE  # noqa: F401
 from app.ai.harness.loop.turn_fuse import (
     DEFAULT_MAX_CONCURRENT_SUBAGENTS,
     DEFAULT_OUTER_MAX_ROUNDS,
@@ -41,7 +42,7 @@ class BoundedReActBudget:
     max_total_tokens: int = DEFAULT_OUTER_MAX_TOTAL_TOKENS
     per_tool_timeout_seconds: float | None = None
     min_remaining_wall_seconds: float = 0.5
-    max_visual_followup_retries: int = 0
+    max_visual_followup_retries: int = 1
     max_web_search_calls_per_turn: int | None = None
     max_visual_schema_retries: int = 2
     max_visual_blocks_per_turn: int = 3
@@ -106,10 +107,6 @@ LLMCaller = Callable[
     Awaitable[LLMCallResult],
 ]
 
-_VISUAL_FOLLOWUP_GUIDANCE = (
-    "已生成视觉卡片，本轮禁止再调用任何 `render_*` 工具；"
-    "请直接输出简明导读与核心结论，不要在正文中重复复述卡片已展示的表格或代码。"
-)
 _BUDGET_EXHAUSTED_GUIDANCE = (
     "Tool or round budget reached. Synthesize the final prose answer directly now "
     "without calling any further tools."

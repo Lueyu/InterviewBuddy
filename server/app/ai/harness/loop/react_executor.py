@@ -19,6 +19,7 @@ from app.ai.harness.loop.stream_runner import (
     run_stream_attempt,
 )
 from app.ai.harness.loop.turn_fuse import DEFAULT_STREAM_IDLE_TIMEOUT_SECONDS, TurnFuse
+from app.ai.harness.loop.visual_parts import stitch_visual_prose_segments
 from app.ai.harness.tools import AgentToolContext
 from app.ai.llm.adapter import LLMCallResult, is_context_length_result
 from app.ai.llm.stream import strip_dsml_markup
@@ -122,9 +123,10 @@ async def execute_react_turn(
     )
 
     live_tool_steps: list[dict[str, Any]] = []
+    live_visual_blocks: list[dict[str, Any]] = []
     live_timeline = timeline if timeline is not None else ProcessTimelineCollector()
     live_content_state = [_visible_stream_text(strip_dsml_markup(result.content or "")[0])]
-    has_visual_initial = bool(result.tool_calls) and all(
+    has_visual_initial = bool(result.tool_calls) and any(
         tc.name == "render_visual" or tc.name.startswith("render_") for tc in result.tool_calls
     )
     if not has_visual_initial and live_content_state[0].strip():
@@ -203,11 +205,11 @@ async def execute_react_turn(
         clean_fu_content, _ = strip_dsml_markup(fu_result.content or "")
         vis_fu_content = _visible_stream_text(clean_fu_content)
         if vis_fu_content:
-            if prior_visual_stream and prior_visual_stream[-1][:80] not in vis_fu_content:
-                live_content_state[0] = "\n\n".join([*prior_visual_stream, vis_fu_content])
+            if prior_visual_stream:
+                live_content_state[0] = stitch_visual_prose_segments(prior_visual_stream, vis_fu_content)
             else:
                 live_content_state[0] = vis_fu_content
-            if fu_result.tool_calls and all(tc.name == "render_visual" or tc.name.startswith("render_") for tc in fu_result.tool_calls):
+            if fu_result.tool_calls and any(tc.name == "render_visual" or tc.name.startswith("render_") for tc in fu_result.tool_calls):
                 if vis_fu_content.strip():
                     prior_visual_stream.append(vis_fu_content.strip())
             elif fu_result.tool_calls and vis_fu_content.strip():
@@ -269,9 +271,27 @@ async def execute_react_turn(
             "parts": live_timeline.parts_snapshot(),
             "parts_meta": live_timeline.summary_meta(),
         }
+        if live_visual_blocks:
+            snap_payload["blocks"] = list(live_visual_blocks)
         if live_client_effects:
             snap_payload["client_effects"] = list(live_client_effects)
         ports.publish_live_snapshot(message_id, snap_payload)
+
+    def _publish_visual_block(round_no: int, block: dict[str, Any], tc_id: str | None) -> None:
+        if not isinstance(block, dict):
+            return
+        bid = str(block.get("id") or "").strip()
+        if bid:
+            for idx, existing in enumerate(live_visual_blocks):
+                if str(existing.get("id") or "").strip() == bid:
+                    live_visual_blocks[idx] = dict(block)
+                    break
+            else:
+                live_visual_blocks.append(dict(block))
+        else:
+            live_visual_blocks.append(dict(block))
+        live_timeline.record_visual_block(round_no, block, tool_call_id=tc_id)
+        _push_timeline_snapshot()
 
     active_round = [1]
 
@@ -387,6 +407,7 @@ async def execute_react_turn(
             allow_visual_tools=not text_only_request, budget=effective_react_budget,
             wall_deadline=active_fuse.wall_deadline, cancel_check=active_fuse.cancel_check,
             on_step=_publish_tool_step, on_tool_start=_publish_tool_start,
+            on_visual_block=_publish_visual_block,
             trajectory_capture=trajectory_capture, on_checkpoint=on_checkpoint_cb,
         )
     if latest_ckpt_id[0]:
