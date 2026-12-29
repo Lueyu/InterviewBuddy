@@ -5,11 +5,30 @@ import type {
   MessageTextPart,
   MessageThoughtPart,
   MessageToolPart,
+  MessageVisualPart,
   PlanStepItem,
   ProcessMeta,
   ProcessTimelineItem,
 } from "../../api/client";
+import type { TeachingBlock } from "../teaching/teachingTypes";
+import {
+  buildMessageRenderPlan,
+  holdBackPartialVisualAnchor,
+  resolveTextPartContent,
+  stripInlineVisualAnchors,
+  type MessageRenderPlan,
+  type MessageRenderSegment,
+} from "./inlineVisualPlan";
 import type { Message } from "./model";
+
+export {
+  buildMessageRenderPlan,
+  holdBackPartialVisualAnchor,
+  resolveTextPartContent,
+  stripInlineVisualAnchors,
+  type MessageRenderPlan,
+  type MessageRenderSegment,
+};
 
 export interface StreamWireAccumulator {
   id: number;
@@ -23,6 +42,7 @@ export interface StreamWireAccumulator {
   reasoning: string | null;
   parts: MessagePart[];
   parts_meta: ProcessMeta | null;
+  blocks?: TeachingBlock[];
   tool_steps?: MessageStreamEvent["tool_steps"];
   memory_events?: MessageStreamEvent["memory_events"];
   seq: number;
@@ -53,6 +73,29 @@ function deriveReasoningFromParts(parts: MessagePart[], fallback: string | null)
   return thoughts.length > 0 ? thoughts.join("\n\n") : fallback;
 }
 
+function deriveBlocksFromParts(
+  parts: MessagePart[],
+  fallbackBlocks?: TeachingBlock[],
+): TeachingBlock[] | undefined {
+  const byId = new Map<string, TeachingBlock>();
+  const ordered: TeachingBlock[] = [];
+  const add = (blk: TeachingBlock | undefined | null) => {
+    if (!blk || typeof blk !== "object" || !blk.id) return;
+    if (byId.has(blk.id)) return;
+    byId.set(blk.id, blk);
+    ordered.push(blk);
+  };
+  if (Array.isArray(fallbackBlocks)) {
+    for (const blk of fallbackBlocks) add(blk);
+  }
+  for (const part of parts) {
+    if (part.kind === "visual" && (part as MessageVisualPart).block) {
+      add((part as MessageVisualPart).block);
+    }
+  }
+  return ordered.length > 0 ? ordered : fallbackBlocks;
+}
+
 export function createStreamAccumulator(
   init: Partial<StreamWireAccumulator>,
 ): StreamWireAccumulator {
@@ -68,6 +111,7 @@ export function createStreamAccumulator(
     reasoning: init.reasoning ?? null,
     parts: Array.isArray(init.parts) ? [...init.parts] : [],
     parts_meta: init.parts_meta ?? null,
+    blocks: Array.isArray(init.blocks) ? [...init.blocks] : undefined,
     tool_steps: init.tool_steps,
     memory_events: init.memory_events,
     seq: typeof init.seq === "number" ? init.seq : 0,
@@ -127,6 +171,7 @@ export function reduceStreamWireFrame(
       status: "generating",
       stage: "generating",
       parts,
+      blocks: deriveBlocksFromParts(parts, base.blocks),
       content,
       reasoning: deriveReasoningFromParts(parts, base.reasoning),
     };
@@ -174,6 +219,7 @@ export function reduceStreamWireFrame(
       status: "generating",
       stage: "generating",
       parts,
+      blocks: deriveBlocksFromParts(parts, base.blocks),
       content,
       reasoning: deriveReasoningFromParts(parts, base.reasoning),
     };
@@ -207,6 +253,7 @@ export function reduceStreamWireFrame(
       ...base,
       seq,
       parts,
+      blocks: deriveBlocksFromParts(parts, base.blocks),
       content,
       reasoning: deriveReasoningFromParts(parts, null),
     };
@@ -226,6 +273,9 @@ export function reduceStreamWireFrame(
         ? (raw.process_timeline as MessagePart[])
         : base.parts;
     const rawContent = typeof raw.content === "string" ? raw.content : base.content;
+    const rawBlocks = Array.isArray(raw.blocks)
+      ? (raw.blocks as TeachingBlock[])
+      : base.blocks;
     const resolvedParts = resolveTextPointerParts(rawParts, rawContent);
     const status = typeof raw.status === "string" ? raw.status : base.status;
     next = {
@@ -242,6 +292,7 @@ export function reduceStreamWireFrame(
           ? (raw.reasoning as string | null)
           : deriveReasoningFromParts(resolvedParts, status === "generating" ? base.reasoning : null),
       parts: resolvedParts,
+      blocks: deriveBlocksFromParts(resolvedParts, rawBlocks),
       parts_meta:
         (raw.parts_meta as ProcessMeta | null | undefined) ??
         (raw.process_meta as ProcessMeta | null | undefined) ??
@@ -278,6 +329,7 @@ export function reduceStreamWireFrame(
     reasoning: next.reasoning,
     parts: next.parts,
     parts_meta: next.parts_meta,
+    ...(next.blocks?.length ? { blocks: next.blocks } : {}),
     process_timeline: activityParts.length ? activityParts : undefined,
     process_meta: next.parts_meta,
     tool_steps: next.tool_steps,
@@ -290,7 +342,7 @@ export function reduceStreamWireFrame(
 function resolveTextPointerParts(parts: MessagePart[], content: string): MessagePart[] {
   return parts.map((p) => {
     if (p.kind === "text" && p.ref === "content") {
-      return { ...p, text: content };
+      return { ...p, text: resolveTextPartContent(p, content) };
     }
     return p;
   });

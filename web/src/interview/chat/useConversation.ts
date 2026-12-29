@@ -9,6 +9,7 @@ import {
   type ProcessTimelineItem,
   type StructuredError,
 } from "../../api/client";
+import type { TeachingBlock } from "../teaching/teachingTypes";
 import { getActiveQueryClient, useOptionalQueryClient } from "../../query/client";
 import { chatSessionQuery, queryKeys } from "../../query/keys";
 import {
@@ -107,6 +108,7 @@ interface StreamTelemetry {
   }>;
   parts: MessagePart[];
   partsMeta: ProcessMeta | null;
+  blocks: TeachingBlock[];
   processTimeline: ProcessTimelineItem[];
   processMeta: ProcessMeta | null;
   lastSeq: number;
@@ -118,6 +120,7 @@ interface CachedMessageTrace {
   trace: MessageTrace;
   parts?: MessagePart[];
   partsMeta?: ProcessMeta | null;
+  blocks?: TeachingBlock[];
   processTimeline?: ProcessTimelineItem[];
   processMeta?: ProcessMeta | null;
 }
@@ -396,6 +399,10 @@ export function useConversation(sessionId?: number) {
         Array.isArray(event.parts) && (event.parts.length > 0 || isAuthoritativeSnapshot)
           ? event.parts
           : prev?.parts ?? [];
+      const nextBlocks =
+        Array.isArray(event.blocks) && (event.blocks.length > 0 || isAuthoritativeSnapshot)
+          ? event.blocks
+          : prev?.blocks ?? [];
       const nextPartsMeta = event.parts_meta ?? event.process_meta ?? (isAuthoritativeSnapshot && nextParts.length === 0 ? null : prev?.partsMeta ?? null);
       const nextProcessTimeline = Array.isArray(event.process_timeline)
         ? event.process_timeline
@@ -422,6 +429,7 @@ export function useConversation(sessionId?: number) {
         toolSteps: nextToolSteps,
         parts: nextParts,
         partsMeta: nextPartsMeta,
+        blocks: nextBlocks,
         processTimeline: nextProcessTimeline,
         processMeta: nextProcessMeta,
         lastSeq: nextSeq,
@@ -460,6 +468,7 @@ export function useConversation(sessionId?: number) {
           model: nextModel,
           parts: nextParts.length ? nextParts : undefined,
           partsMeta: nextPartsMeta,
+          blocks: nextBlocks.length ? nextBlocks : undefined,
           processTimeline: nextProcessTimeline.length ? nextProcessTimeline : undefined,
           processMeta: nextProcessMeta,
           trace: {
@@ -520,6 +529,7 @@ export function useConversation(sessionId?: number) {
               reasoning: prevTracker.reasoning,
               parts: prevTracker.parts,
               parts_meta: prevTracker.partsMeta,
+              blocks: prevTracker.blocks,
               seq: prevTracker.lastSeq,
             },
           }
@@ -575,6 +585,7 @@ export function useConversation(sessionId?: number) {
           error: stream.error,
           error_detail: stream.errorDetail ?? message.error_detail,
           model: stream.model ?? message.model,
+          blocks: stream.blocks.length ? stream.blocks : message.blocks,
           parts: mergedParts ?? null,
           parts_meta: mergedMeta,
           process_timeline: mergedTimeline ?? null,
@@ -593,6 +604,9 @@ export function useConversation(sessionId?: number) {
         const persistedParts = message.parts?.length
           ? message.parts
           : cached.parts ?? null;
+        const persistedBlocks = message.blocks?.length
+          ? message.blocks
+          : cached.blocks;
         const persistedTimeline = message.process_timeline?.length
           ? message.process_timeline
           : cached.processTimeline ?? null;
@@ -601,6 +615,7 @@ export function useConversation(sessionId?: number) {
         return {
           ...message,
           model: message.model ?? cached.model,
+          blocks: persistedBlocks,
           parts: persistedParts,
           parts_meta: persistedMeta,
           process_timeline: persistedTimeline,

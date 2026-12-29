@@ -748,7 +748,7 @@ async def test_visual_restraint_default_no_round3_chain_and_runtime_block_cap(db
     from app.domains.study.teaching_tools import MAX_VISUAL_BLOCKS, TEACHING_VISUAL_TOOLS
 
     default_budget = BoundedReActBudget()
-    assert default_budget.max_visual_followup_retries == 0
+    assert default_budget.max_visual_followup_retries == 1
     assert default_budget.max_visual_blocks_per_turn == 3
     assert MAX_VISUAL_BLOCKS == 11
 

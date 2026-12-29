@@ -7,23 +7,18 @@ from __future__ import annotations
 
 import json
 import time
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Any
 
 from app.ai.harness.loop import part_stream as _ps
 from app.ai.harness.loop.part_stream import (
-    MAX_PARTS_STORAGE_BYTES,
-    MAX_THOUGHT_ITEM_CHARS,
-    MAX_TIMELINE_BYTES,
-    MAX_TIMELINE_ITEMS,
-    TOOL_DISPLAY_META,
-    summarize_tool_args,
-    summarize_tool_result,
-    tool_display_titles,
+    MAX_PARTS_STORAGE_BYTES, MAX_THOUGHT_ITEM_CHARS, MAX_TIMELINE_BYTES, MAX_TIMELINE_ITEMS, TOOL_DISPLAY_META,
+    summarize_tool_args, summarize_tool_result, tool_display_titles,
 )
 from app.ai.harness.loop.stream_scrubber import IncrementalTextScrubber
+from app.ai.harness.loop.visual_parts import build_visual_part_entry, reconcile_visual_part_items
 
 _ACTIVE_TIMELINE_PROGRESS_HOOK: ContextVar[Callable[[Mapping[str, Any]], None] | None] = ContextVar(
     "cp_active_timeline_progress_hook", default=None,
@@ -336,6 +331,20 @@ class ProcessTimelineCollector:
         self._emit({"type": "part_start", "part": dict(entry)})
         return entry
 
+    def _upsert_part(self, entry: dict[str, Any], *, replace_all: bool = False) -> dict[str, Any]:
+        item_id = entry["id"]
+        if item_id in self._by_id:
+            if replace_all:
+                self._by_id[item_id].clear()
+            self._by_id[item_id].update(entry)
+            self._emit({"type": "part_update", "part_id": item_id, "patch": dict(entry)})
+            return self._by_id[item_id]
+        if len(self._items) < _ps.MAX_TIMELINE_ITEMS:
+            self._by_id[item_id] = entry
+            self._items.append(entry)
+            self._emit({"type": "part_start", "part": dict(entry)})
+        return entry
+
     def start_tool(
         self, round_no: int, tc_id: str, tool_name: str, raw_args: Any,
         *, parent_id: str | None = None, batch_id: str | None = None,
@@ -354,15 +363,7 @@ class ProcessTimelineCollector:
         eff_batch = batch_id or _ACTIVE_TIMELINE_BATCH_ID.get()
         if eff_batch and not parent_id:
             entry["batch_id"] = eff_batch
-        if item_id in self._by_id:
-            self._by_id[item_id].update(entry)
-            self._emit({"type": "part_update", "part_id": item_id, "patch": dict(entry)})
-            return self._by_id[item_id]
-        if len(self._items) < _ps.MAX_TIMELINE_ITEMS:
-            self._by_id[item_id] = entry
-            self._items.append(entry)
-            self._emit({"type": "part_start", "part": dict(entry)})
-        return entry
+        return self._upsert_part(entry)
 
     def finish_tool(
         self,
@@ -415,19 +416,17 @@ class ProcessTimelineCollector:
     def upsert_plan(self, round_no: int, plan: Mapping[str, Any]) -> dict[str, Any] | None:
         """Create or update the single live `plan:active` checklist part via `part_start`/`part_update`."""
         entry = _ps.build_plan_part(round_no, plan)
-        if not entry["steps"]:
-            return None
-        item_id = entry["id"]
-        if item_id in self._by_id:
-            self._by_id[item_id].clear()
-            self._by_id[item_id].update(entry)
-            self._emit({"type": "part_update", "part_id": item_id, "patch": dict(entry)})
-            return self._by_id[item_id]
-        if len(self._items) < _ps.MAX_TIMELINE_ITEMS:
-            self._by_id[item_id] = entry
-            self._items.append(entry)
-            self._emit({"type": "part_start", "part": dict(entry)})
-        return entry
+        return self._upsert_part(entry, replace_all=True) if entry["steps"] else None
+
+    def record_visual_block(
+        self, round_no: int, block: Mapping[str, Any], *, tool_call_id: str | None = None,
+    ) -> dict[str, Any] | None:
+        """Append an inline Plan C `visual` part and emit live `part_start` carrying the block."""
+        entry = build_visual_part_entry(round_no, block, tool_call_id=tool_call_id)
+        return self._upsert_part(entry) if entry is not None else None
+
+    def reconcile_visual_blocks(self, final_blocks: Sequence[Mapping[str, Any]]) -> None:
+        self._items = reconcile_visual_part_items(self._items, self._by_id, final_blocks)
 
     def accumulated_reasoning(self) -> str | None:
         parts = [
@@ -466,7 +465,7 @@ class ProcessTimelineCollector:
         """Return scrubbed, byte-bounded activity items (`thought` + `tool`) for legacy & live views."""
         items: list[dict[str, Any]] = []
         for it in self._items:
-            if it.get("kind") in ("text", "plan"):
+            if it.get("kind") in ("text", "plan", "visual"):
                 continue
             copied = dict(it)
             if copied.get("kind") == "thought":
@@ -520,7 +519,7 @@ class ProcessTimelineCollector:
             return out
         if len(json.dumps(out, ensure_ascii=False, separators=(",", ":")).encode("utf-8")) <= max_bytes:
             return out
-        return _ps.build_storage_parts(out, max_bytes=max_bytes, thought_caps=(32_000, 16_000, 4_000, 1_400))
+        return _ps.build_storage_parts(out, max_bytes=max_bytes, thought_caps=(32_000, 16_000, 4_000, 1_400), dedup_visual_blocks=False)
 
     def parts_for_storage(self, *, final_content: str | None = None) -> list[dict[str, Any]]:
         """Return canonical v2 `coach['parts']` with single trailing text deduplicated to `ref: 'content'`."""

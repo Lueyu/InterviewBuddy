@@ -407,6 +407,7 @@ async def run_turn(
                     validate_retake_card_fn=hooks.validate_retake_card_fn,
                     sanitize_block_provenance_fn=hooks.sanitize_block_provenance_fn,
                 )
+                timeline.reconcile_visual_blocks(blocks)
                 can_retry = index == 0 and max_calls == 2 and per_call_cap >= 256 and fuse.remaining_wall_seconds() >= 5
                 react_failed = (
                     react_outcome is not None and react_outcome.tool_calls_executed > 0

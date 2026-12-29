@@ -8,6 +8,7 @@ from typing import Any
 
 from app.ai.harness.loop.plan_state import build_plan_part
 from app.ai.harness.loop.stream_scrubber import safe_stream_prefix, sanitize_user_text
+from app.ai.harness.loop.visual_parts import map_text_part_spans
 
 MAX_PARTS_STORAGE_BYTES = 32_768
 MAX_LIVE_PARTS_SNAPSHOT_BYTES = 262_144
@@ -392,9 +393,11 @@ def build_storage_parts(
     final_content: str | None = None,
     max_bytes: int = MAX_PARTS_STORAGE_BYTES,
     thought_caps: tuple[int, ...] = (1400, 600, 260),
+    dedup_visual_blocks: bool = True,
 ) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     text_indices: list[int] = []
+    has_visual = False
     for raw in items:
         copied = dict(raw)
         kind = copied.get("kind")
@@ -410,9 +413,25 @@ def build_storage_parts(
                 continue
             copied["text"] = cleaned
             text_indices.append(len(out))
+        elif kind == "visual":
+            if not str(copied.get("block_id") or "").strip():
+                continue
+            if dedup_visual_blocks:
+                copied.pop("block", None)
+            has_visual = True
         out.append(copied)
     if len(text_indices) == 1 and text_indices[0] == len(out) - 1 and final_content:
         out[-1] = {"id": out[-1].get("id") or "text:final", "kind": "text", "round": out[-1].get("round", 0), "status": "done", "ref": "content"}
+    elif text_indices and final_content:
+        spans = map_text_part_spans(out, text_indices, final_content)
+        if spans is not None:
+            for out_idx, start, end in spans:
+                orig = out[out_idx]
+                out[out_idx] = {"id": orig.get("id") or f"text:r{orig.get('round', 0)}", "kind": "text", "round": orig.get("round", 0), "status": "done", "ref": "content", "start": start, "end": end}
+        elif not has_visual:
+            out = [it for it in out if it.get("kind") != "text"]
+            last_round = max((int(it.get("round") or 0) for it in out), default=0)
+            out.append({"id": "text:final", "kind": "text", "round": last_round, "status": "done", "ref": "content"})
     elif not text_indices and final_content and final_content.strip():
         last_round = max((int(it.get("round") or 0) for it in out), default=0)
         out.append({"id": "text:final", "kind": "text", "round": last_round, "status": "done", "ref": "content"})
@@ -433,7 +452,7 @@ def build_storage_parts(
         if encoded(out) <= max_bytes:
             return out
     while len(out) > 6 and encoded(out) > max_bytes:
-        evict_idx = next((i for i, x in enumerate(out) if x.get("kind") not in ("text", "plan")), None)
+        evict_idx = next((i for i, x in enumerate(out) if x.get("kind") not in ("text", "visual", "plan")), None)
         if evict_idx is None:
             break
         out.pop(evict_idx)

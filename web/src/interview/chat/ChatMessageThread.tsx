@@ -40,6 +40,8 @@ import { InlinePressureCard } from "./InlinePressureCard";
 import { InlineReferenceCard, isQuestionLinkedReply } from "./InlineReferenceCard";
 import { MemoryWritePill } from "./MemoryWritePill";
 import { MessageFeedbackBar } from "./MessageFeedbackBar";
+import { formatReplySegment } from "./replyPresentation";
+import { buildMessageRenderPlan } from "./streamPartsReducer";
 import {
   parsePrompt,
   replyProgress,
@@ -391,11 +393,15 @@ export function ChatMessageThread({
           : ((role && t("interview.role." + role.id)) ?? t("interview.assistant"));
         const inventory = message.library_inventory;
         const { citations, text } = presentMessage(message, index);
-        const allBlocks = message.blocks ?? [];
-        const primaryVisualBlocks = allBlocks.filter(
-          (blk) => !POST_PROSE_BLOCK_TYPES.has(blk.type),
+        const renderPlan = buildMessageRenderPlan(
+          message,
+          (segment) => formatReplySegment(segment, message, citations, english),
+          POST_PROSE_BLOCK_TYPES,
         );
-        const postProseBlocks = allBlocks.filter((blk) => POST_PROSE_BLOCK_TYPES.has(blk.type));
+        const primaryVisualBlocks = renderPlan.preProseBlocks;
+        const postProseBlocks = renderPlan.postProseBlocks;
+        const hasRenderedBody =
+          renderPlan.segments.length > 0 || primaryVisualBlocks.length > 0 || Boolean(text);
         const modelName = message.model || message.trace?.model || "";
         const durationLabel = formatTrustDuration(
           message.trace?.duration_ms ?? message.trace?.totalMs,
@@ -534,15 +540,35 @@ export function ChatMessageThread({
               />
             ) : null}
 
-            {text && (
-              <div className="ia-chat-prose">
-                <ReplyProse
-                  text={text}
-                  streaming={message.status === "generating"}
-                  allowLinks={false}
-                />
-              </div>
-            )}
+            {renderPlan.segments.map((seg, segIdx) => {
+              if (seg.kind === "visual") {
+                return (
+                  <TeachingLayoutComposer
+                    key={seg.key}
+                    messageId={message.id}
+                    blocks={seg.blocks}
+                    sources={message.sources ?? []}
+                    isDeveloper={isDeveloper}
+                    onRetest={(topic) => open("exam", topic)}
+                    sessionId={sessionId}
+                    onStartMock={(dur) => handleStartBattlegroundMock(dur)}
+                    preserveOrder
+                  />
+                );
+              }
+              const isLastProseSegment =
+                message.status === "generating" &&
+                segIdx === renderPlan.segments.length - 1;
+              return (
+                <div className="ia-chat-prose" key={seg.key}>
+                  <ReplyProse
+                    text={seg.text}
+                    streaming={isLastProseSegment}
+                    allowLinks={false}
+                  />
+                </div>
+              );
+            })}
 
             {showInlinePressure && (
               <InlinePressureCard
@@ -613,7 +639,7 @@ export function ChatMessageThread({
             )}
 
             {message.status === "completed" &&
-              !text &&
+              !hasRenderedBody &&
               !message.tool_proposals?.length &&
               !message.config_cards?.length && (
                 <p>{message.blocks?.[0]?.summary || t("interview.message.empty")}</p>

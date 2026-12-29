@@ -416,6 +416,8 @@ def stream_snapshot(row):
         snap["memory_events"] = coach["memory_events"]
     if coach.get("parts"):
         snap["parts"] = coach["parts"]
+    if coach.get("blocks"):
+        snap["blocks"] = coach["blocks"]
     if coach.get("parts_meta"):
         snap["parts_meta"] = coach["parts_meta"]
     if coach.get("process_timeline"):

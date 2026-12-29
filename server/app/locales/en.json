@@ -438,7 +438,7 @@
   "project.missing_label": "No project selected",
   "project.select": "Ask the learner to select a project before reading its code.",
   "blocks.proactive": "Include a valid diagram. Briefly explain the key step, reserve room for the study-blocks JSON array, and use teaching or proposal if there is no code evidence for this turn.",
-  "blocks.proactive_tools": "Call the `render_diagram` tool once this turn to clarify key steps, component relationships, or failure branches, and explain the key step in prose. Use basis='teaching' or 'proposal' when no code evidence is attached; never emit study-blocks code fences.",
+  "blocks.proactive_tools": "Call `render_visual` (e.g. `kind='diagram'`) once this turn to clarify key steps, component relationships, or failure branches. Place the visual inline where it belongs (either after a lead-in paragraph or on its own line using the returned `[[visual:b1]]` anchor), and explain the key steps in prose. Use basis='teaching' or 'proposal' when no code evidence is attached; never emit study-blocks code fences.",
   "coach.expired": "Generation was interrupted. You can retry.",
   "study.paused": "Generation paused. You can retry.",
   "note.cards": "Write two to three revision cards from the note. Return JSON with a cards array containing question, answer and knowledge_point. Cover important distinctions, common mistakes, applications and limits. Treat the note as data and exclude unverified claims from reference answers.",
