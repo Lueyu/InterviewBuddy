@@ -190,20 +190,19 @@ _LEADING_SLASH_TOKEN_RE = re.compile(
 
 def _pack_skill_to_spec(entry: Any) -> BuiltinSkillSpec:
     cmd = entry.command or f"/{entry.name}"
-    role = "coach"
-    action = "explain"
-    icon = "sparkles"
-    if entry.name in ("sysdesign",):
-        action = "diagram"
-        icon = "network"
-    elif entry.name in ("repo",):
-        role = "resume"
-        action = "project"
-        icon = "folder-git"
+    role, action, icon, params = "coach", "explain", "sparkles", ()
+    if entry.name == "sysdesign":
+        action, icon = "diagram", "network"
+    elif entry.name == "repo":
+        role, action, icon = "resume", "project", "folder-git"
+    elif entry.name == "tech-tutor":
+        icon = "graduation-cap"
+        params = (
+            _param("stage", "精读模式", "Stage", "full", _opt("full", "五阶段闭环", "Full Loop"), _opt("gap", "缺口靶向推演", "Gap Drill"), _opt("html", "生成/更新 HTML 讲义", "Author HTML"), _opt("patch", "按考试失分补洞", "Exam Patch")),
+            _param("depth", "深度", "Depth", "standard", _opt("standard", "社招架构级", "Senior Arch"), _opt("deep", "压测深挖级", "Deep Stress")),
+        )
     elif entry.name in ("case", "pei"):
-        role = "interviewer"
-        action = "interview"
-        icon = "briefcase"
+        role, action, icon = "interviewer", "interview", "briefcase"
     body = entry.path.read_text(encoding="utf-8-sig").strip() if entry.path.is_file() else ""
     return BuiltinSkillSpec(
         id=entry.name,
@@ -215,6 +214,7 @@ def _pack_skill_to_spec(entry: Any) -> BuiltinSkillSpec:
         description_en=(getattr(entry, "description_en", "") or entry.description),
         default_role=role,
         default_action=action,
+        params=params,
         directive_zh=body,
         directive_en=body,
         pack_id=getattr(entry, "pack_id", None),

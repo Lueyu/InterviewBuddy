@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "bundle_count": 24,
-  "manifest_sha256": "199b6ce2a2a2d5b4378fae9605d0443ae402d33ce4b3d39aff2897341144d8b3",
+  "manifest_sha256": "391892d949dc2fdb9a210be92a3b9c423c3bc3403a02a496c6637f0caa3028a2",
   "bundles": [
     {
       "bundle_id": "answer.reference_gen",
@@ -322,10 +322,10 @@
       "eval_gates": [
         "auto_quality"
       ],
-      "bundle_sha256": "4f7439169482d8e22b4073ed55fb2a8adf5c7f57374e1e1a96dca8f4ede2f9a6",
+      "bundle_sha256": "47c74cf6809226a942de7c242a48df2dd28b7cb54e0ee709c76197c6f8d700d7",
       "prompt_hashes": {
-        "en": "c871a36226ed3e9be1c31d10d4e89b4c89dfdac4f1b3efcdbc92d0c3e8ef4629",
-        "zh-CN": "e47099f8a0681c6a09060773e96055e9d3e9d354d7db11bc00ddcdcdd72e5a08"
+        "en": "afb8c72bf51f417410e332f9ddd5714989b4497163ab77b5594aacb0d907c997",
+        "zh-CN": "b1a2f9a375c65d719d4c8836db7dae8b7bb2c25d355415fa5543f0f41c4e5b34"
       },
       "tool_schema_sha256": "57c894374f74f743b45aad468fb74fcc13d1e967d8344f264d710f3e87af93d6"
     },

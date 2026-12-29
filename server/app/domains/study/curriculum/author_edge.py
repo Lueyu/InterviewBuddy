@@ -106,6 +106,7 @@ async def dispatch_edge_author_task(
     personalization: dict[str, Any],
     existing_lesson: dict[str, Any] | None,
     is_owner: bool,
+    commit: bool = True,
 ) -> dict[str, Any]:
     """Dispatch `curriculum_author_start` over Edge WSS with forwarded BYOK (only for builtin, never .env)."""
     hub = get_edge_ws_hub()
@@ -147,7 +148,7 @@ async def dispatch_edge_author_task(
         task.error_code = str(rpc_res.get("error_code") or "EDGE_DISPATCH_FAILED")
         task.error_message = str(rpc_res.get("message") or "无法向本机设备派发精讲任务")[:1000]
         task.finished_at = _utcnow()
-        await db.commit()
+        await (db.commit() if commit else db.flush())
         publish_author_task_event(task.id, "failed", serialize_author_task(task))
         return {
             "ok": False,
@@ -165,7 +166,7 @@ async def dispatch_edge_author_task(
         "progress_pct": 10,
         "logs": [],
     }
-    await db.commit()
+    await (db.commit() if commit else db.flush())
     publish_author_task_event(task.id, "progress", serialize_author_task(task))
     return {"ok": True, "dispatched": True, "transport": "edge_wss", "edge_ack": rpc_res}
 

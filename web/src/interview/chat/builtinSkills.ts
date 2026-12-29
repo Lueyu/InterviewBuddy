@@ -319,6 +319,7 @@ const LEGACY_SKILL_ALIASES: Readonly<Record<string, LegacySkillAliasEntry>> =
 function inferPackSkillIcon(name: string): BuiltinSkillIconKey {
   if (name === "repo") return "folder-git";
   if (name === "sysdesign") return "network";
+  if (name === "tech-tutor") return "graduation-cap";
   if (name === "case" || name === "pei") return "briefcase";
   return "sparkles";
 }
@@ -326,9 +327,52 @@ function inferPackSkillIcon(name: string): BuiltinSkillIconKey {
 function inferPackSkillDefaults(name: string): Pick<BuiltinSkillSpec, "defaultRole" | "defaultAction"> {
   if (name === "repo") return { defaultRole: "resume", defaultAction: "project" };
   if (name === "sysdesign") return { defaultRole: "coach", defaultAction: "diagram" };
+  if (name === "tech-tutor") return { defaultRole: "coach", defaultAction: "explain" };
   if (name === "case" || name === "pei") return { defaultRole: "interviewer", defaultAction: "interview" };
   return { defaultRole: "coach", defaultAction: "explain" };
 }
+
+const PACK_SKILL_PRESETS: Readonly<
+  Record<
+    string,
+    {
+      defaultPromptZh: string;
+      defaultPromptEn: string;
+      params: readonly SkillParamSpec[];
+    }
+  >
+> = {
+  "tech-tutor": {
+    defaultPromptZh:
+      "请启用 /tech-tutor v3 带我按原子切片做架构精读：先核对当前讲义或测验缺口，再用物理直觉与单选型钩子逐个击穿；如判断需要新建、更新或按考试失分补洞可交互 HTML 讲义，直接发起审批提案由我确认。",
+    defaultPromptEn:
+      "Start a /tech-tutor v3 architecture mastery session: ground in my current lesson/exam gaps, drill first-principles trade-offs one hook at a time, and propose an interactive HTML lesson create/update/patch card for my approval whenever helpful.",
+    params: [
+      {
+        key: "stage",
+        labelZh: "精读模式",
+        labelEn: "Stage",
+        defaultValue: "full",
+        options: [
+          { value: "full", labelZh: "五阶段闭环", labelEn: "Full Loop" },
+          { value: "gap", labelZh: "缺口靶向推演", labelEn: "Gap Drill" },
+          { value: "html", labelZh: "生成/更新 HTML 讲义", labelEn: "Author HTML" },
+          { value: "patch", labelZh: "按考试失分补洞", labelEn: "Exam Patch" },
+        ],
+      },
+      {
+        key: "depth",
+        labelZh: "深度",
+        labelEn: "Depth",
+        defaultValue: "standard",
+        options: [
+          { value: "standard", labelZh: "社招架构级", labelEn: "Senior Arch" },
+          { value: "deep", labelZh: "压测深挖级", labelEn: "Deep Stress" },
+        ],
+      },
+    ],
+  },
+};
 
 export function packSkillToBuiltinSpec(packSkill: {
   name: string;
@@ -339,6 +383,7 @@ export function packSkillToBuiltinSpec(packSkill: {
 }): BuiltinSkillSpec {
   const cleanName = packSkill.name.trim().toLowerCase().replace(/^\/+/, "");
   const coreMatch = BUILTIN_SKILLS_BY_ID[cleanName];
+  const preset = PACK_SKILL_PRESETS[cleanName];
   const cmdRaw = (packSkill.command || `/${cleanName}`).trim();
   const command = (cmdRaw.startsWith("/") ? cmdRaw : `/${cmdRaw}`) as `/${string}`;
   const inferred = inferPackSkillDefaults(cleanName);
@@ -354,9 +399,11 @@ export function packSkillToBuiltinSpec(packSkill: {
     defaultAction: coreMatch?.defaultAction ?? inferred.defaultAction,
     panelIntent: coreMatch?.panelIntent ?? null,
     featuredEmptyState: coreMatch?.featuredEmptyState ?? false,
-    defaultPromptZh: coreMatch?.defaultPromptZh ?? `请启用 ${command} 技能开展专项练习。`,
-    defaultPromptEn: coreMatch?.defaultPromptEn ?? `Start focused coaching using ${command}.`,
-    params: coreMatch?.params ?? [],
+    defaultPromptZh:
+      coreMatch?.defaultPromptZh ?? preset?.defaultPromptZh ?? `请启用 ${command} 技能开展专项练习。`,
+    defaultPromptEn:
+      coreMatch?.defaultPromptEn ?? preset?.defaultPromptEn ?? `Start focused coaching using ${command}.`,
+    params: coreMatch?.params ?? preset?.params ?? [],
     packId: packSkill.pack_id ?? null,
   };
 }
