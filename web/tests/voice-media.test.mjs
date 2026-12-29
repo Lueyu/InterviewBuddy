@@ -35,7 +35,9 @@ function microphone(t) {
       captures.push(this);
     }
     state = "inactive";
-    start() {
+    timeslice = null;
+    start(ms) {
+      this.timeslice = ms;
       this.state = "recording";
     }
     emit(size = 512) {
@@ -69,6 +71,7 @@ test("tap twice, stop twice, retain exactly one Safari clip including final chun
   assert.equal(await start(), false);
   assert.equal(await pending, true);
   assert.equal(getUserMedia.mock.callCount(), 1);
+  assert.equal(captures[0].timeslice, 250);
   captures[0].emit(1234);
   recorder.stop();
   recorder.stop();
@@ -279,6 +282,7 @@ test("transcription preserves the source file for retry, distinguishes unavailab
     return error.status === 503;
   });
   assert.match(voiceErrorMessage({ code: "ASR_UNCONFIGURED", status: 503 }), /配置/);
+  assert.match(voiceErrorMessage({ code: "ASR_INSUFFICIENT_BALANCE", status: 402 }), /余额不足/);
   assert.match(voiceErrorMessage({ code: "SPEND_FUSE_TRIPPED", status: 429 }), /额度/);
   const result = await transcribeClip(file);
   assert.equal(result.text, "corrected");

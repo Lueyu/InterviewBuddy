@@ -397,4 +397,30 @@ test("Review regressions: VadDecisionEngine dynamic maxUtteranceMs, ASCII comma 
     bedsideCss.includes("--vd-bg-seal-tint: #261513;"),
     "blackout must override bright light tint tokens",
   );
+
+  // 4. Default VAD silence hangover commits promptly at 850ms and SiliconFlow ASR preset defaults to Qwen3-ASR-1.7B
+  const defaultVad = new VadDecisionEngine();
+  let tMs = 0;
+  for (let i = 0; i < 8; i += 1) {
+    tMs += 40;
+    defaultVad.feedFrame(0.06, tMs, false);
+  }
+  assert.equal(defaultVad.isConfirmedSpeech(), true);
+  let silenceAccum = 0;
+  let defaultCommitted = false;
+  for (let i = 0; i < 23; i += 1) {
+    tMs += 40;
+    silenceAccum += 40;
+    const res = defaultVad.feedFrame(0.004, tMs, false);
+    if (res.action.type === "commit_utterance") {
+      defaultCommitted = true;
+      break;
+    }
+  }
+  assert.equal(defaultCommitted, true, "Default VAD hangover should commit within 920ms");
+  assert.ok(silenceAccum >= 840 && silenceAccum <= 920, `Expected ~850ms hangover, got ${silenceAccum}ms`);
+
+  const { ASR_PROVIDER_PRESETS } = await import("../src/interview/settings/modelPresets.ts");
+  assert.equal(ASR_PROVIDER_PRESETS[0].id, "siliconflow");
+  assert.equal(ASR_PROVIDER_PRESETS[0].model, "Qwen/Qwen3-ASR-1.7B");
 });
