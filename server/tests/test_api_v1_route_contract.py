@@ -737,6 +737,13 @@ EXPECTED_OPENAPI_ROUTES: dict[str, list[str]] = {
     "/api/v1/settings/account": [
         "PATCH"
     ],
+    "/api/v1/settings/agent-md": [
+        "GET",
+        "PUT"
+    ],
+    "/api/v1/settings/agent-md/undo": [
+        "POST"
+    ],
     "/api/v1/settings/asr": [
         "DELETE",
         "GET",
@@ -744,6 +751,13 @@ EXPECTED_OPENAPI_ROUTES: dict[str, list[str]] = {
     ],
     "/api/v1/settings/asr/test": [
         "POST"
+    ],
+    "/api/v1/settings/authored-skills": [
+        "GET"
+    ],
+    "/api/v1/settings/authored-skills/{skill_name}": [
+        "DELETE",
+        "PUT"
     ],
     "/api/v1/settings/cloud-byok-cleanup": [
         "DELETE"

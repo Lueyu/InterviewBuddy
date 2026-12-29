@@ -200,12 +200,12 @@ async def test_model_registry_encrypted_persistence_routing_and_api(
 
 
 def test_five_core_builtin_skills_aliases_and_grill_directive():
-    expected_ids = ["exam", "grill", "mianjing", "review", "plan"]
+    expected_ids = ["exam", "grill", "mianjing", "review", "plan", "learn", "writing-skills"]
     assert [s.id for s in SKILL_SPECS] == expected_ids
 
     catalog_zh = serialize_skill_catalog("zh-CN")
     catalog_en = serialize_skill_catalog("en")
-    assert len(catalog_zh) == 5 and len(catalog_en) == 5
+    assert len(catalog_zh) == 7 and len(catalog_en) == 7
     assert get_skill_spec("/grill") is not None
     assert get_skill_spec("exam").params[0].key == "count"
 

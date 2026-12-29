@@ -22,6 +22,7 @@ import AccountSecuritySection, {
   DeveloperTokensCard,
   OnboardingReplayCard,
 } from "./settings/AccountSecuritySection";
+import { AgentInstructionsPanel } from "./settings/AgentInstructionsPanel";
 import { CareerTrackCard } from "./settings/CareerTrackCard";
 import { DevicesPanel } from "./settings/DevicesPanel";
 import ModelsRegistryPanel from "./settings/ModelsRegistryPanel";
@@ -561,6 +562,7 @@ export default function InterviewSettings() {
     enMobile: string;
   }> = [
     { id: "models", icon: "model", zh: "模型与多模态", en: "Models & Multimodal", zhMobile: "模型", enMobile: "Models" },
+    { id: "agent", icon: "file", zh: "指令与技能 (agent.md)", en: "Instructions & Skills", zhMobile: "指令", enMobile: "Agent" },
     ...(caps.canRepoScan
       ? [{ id: "devices" as const, icon: "terminal" as const, zh: "本地设备与配对", en: "Local Devices & Pairing", zhMobile: "设备", enMobile: "Devices" }]
       : []),
@@ -687,6 +689,8 @@ export default function InterviewSettings() {
               focusSection={focusSection}
             />
           )}
+
+          {activeTab === "agent" && <AgentInstructionsPanel />}
 
           {activeTab === "devices" && caps.hydrated && caps.canRepoScan && (
             <div className="ia-settings-panel-stack" data-testid="settings-devices-panel-stack">

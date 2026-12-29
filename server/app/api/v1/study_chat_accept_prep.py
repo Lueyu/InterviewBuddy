@@ -187,6 +187,7 @@ async def _build_reply_coach_and_update_context(
 
     from app.ai.harness.registry import ensure_plugins_bootstrapped
     from app.ai.packs import resolve_pack_id_for_workspace
+    from app.domains.authoring.plugin import _hydrate_workspace_overlays
     from app.domains.study.builtin_skills import (
         match_pressure_control_intent,
         normalize_compatible_skills,
@@ -194,6 +195,7 @@ async def _build_reply_coach_and_update_context(
     )
 
     ensure_plugins_bootstrapped()
+    await _hydrate_workspace_overlays(session, ws.id)
     sess_pinned_pack = (row.context or {}).get("pinned_pack_id") if isinstance(row.context, dict) else None
     accept_pack_id = (
         str(sess_pinned_pack).strip()
@@ -204,9 +206,10 @@ async def _build_reply_coach_and_update_context(
         [
             *(body.active_skills or []),
             *([body.active_skill] if body.active_skill else []),
-            *parse_inline_slash_skills(body.content, pack_id=accept_pack_id)[0],
+            *parse_inline_slash_skills(body.content, pack_id=accept_pack_id, workspace_id=ws.id)[0],
         ],
         pack_id=accept_pack_id,
+        workspace_id=ws.id,
     )
     if dropped_skills:
         coach["trace"]["dropped_incompatible_skills"] = dropped_skills

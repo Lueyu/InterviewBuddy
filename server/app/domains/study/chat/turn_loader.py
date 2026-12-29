@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+from typing import Any
 
 from sqlalchemy import func, select
 
@@ -18,10 +19,8 @@ from app.domains.study.chat.nl_context_resolver import (
     match_project_by_repo_name,
     resolve_turn_skills,
 )
-from app.domains.study.chat.turn_memory import (
-    _readonly_gather_session as _readonly_gather_session,
-    _resolve_turn_hybrid_routing as _resolve_turn_hybrid_routing,
-)
+from app.domains.study.chat.turn_memory import _readonly_gather_session as _readonly_gather_session
+from app.domains.study.chat.turn_memory import _resolve_turn_hybrid_routing as _resolve_turn_hybrid_routing
 from app.domains.study.chat.turn_sources import _gather_sources as _gather_sources
 from app.models.study_chat import StudyMessage, StudySession
 from app.models.workspace import Workspace
@@ -50,7 +49,8 @@ async def _load_turn(session, message_id, attempt, coach, trace):
 
     sess_ctx = live_session_context(row)
     from app.ai.harness.registry import ensure_plugins_bootstrapped, get_harness_registry
-    from app.ai.packs import resolve_pack_contract as _resolve_pack_contract, resolve_pack_id_for_workspace
+    from app.ai.packs import resolve_pack_contract as _resolve_pack_contract
+    from app.ai.packs import resolve_pack_id_for_workspace
     from app.domains.authoring.plugin import _hydrate_workspace_overlays, resolve_workspace_authored_pack_contract
 
     ensure_plugins_bootstrapped()
@@ -65,7 +65,9 @@ async def _load_turn(session, message_id, attempt, coach, trace):
     )
     history = await branch_history(session, reply)
     question = history[0].content
-    active_skill_ids, fast_skill_decision = resolve_turn_skills(coach, question, pack_id=pack_id)
+    active_skill_ids, fast_skill_decision = resolve_turn_skills(
+        coach, question, pack_id=pack_id, workspace_id=row.workspace_id,
+    )
     existing_grill = sess_ctx.get("grill_state")
     active_skill_ids, explicit_grill_invoked = apply_persisted_grill_skill(active_skill_ids, coach, existing_grill, question)
     existing_tech_tutor = sess_ctx.get("tech_tutor_state")
@@ -341,6 +343,35 @@ async def _load_turn(session, message_id, attempt, coach, trace):
         session, row, sess_ctx, pack_id=pack_id, response_language=coach.get("response_language"),
         trace=trace, question=question, trusted_user_expand=bool(coach.get("trusted_user_expand") is True),
     )
+    recent_authored_updates: dict[str, Any] | None = None
+    try:
+        from app.domains.authoring.plugin import list_workspace_authored_skill_entries_sync
+        from app.platform.workspace.authored_store import get_authored_store
+
+        live_doc = await get_authored_store(session).get(row.workspace_id, "agent.md")
+        live_md = (live_doc.content or "").strip() if live_doc is not None else ""
+        pinned_md = str(twin_pins.get("authored_agent_md") or "").strip()
+        agent_md_changed = bool(twin_pins.get("authored_agent_md_to_pin") is None and live_md != pinned_md)
+        pinned_idx_map = sess_ctx.get("pinned_skill_index")
+        pinned_idx_blob = (
+            "\n".join(str(v) for v in pinned_idx_map.values())
+            if isinstance(pinned_idx_map, dict)
+            else ""
+        )
+        new_ws_skills: list[dict[str, str]] = []
+        if pinned_idx_blob:
+            for sk in list_workspace_authored_skill_entries_sync(row.workspace_id, pack_id=pack_id):
+                cmd_tok = sk.command or f"/{sk.name}"
+                if f"- {cmd_tok}:" not in pinned_idx_blob and f" {cmd_tok}:" not in pinned_idx_blob:
+                    new_ws_skills.append({"name": sk.name, "command": cmd_tok, "description": sk.description[:140]})
+        if agent_md_changed or new_ws_skills:
+            recent_authored_updates = {
+                "agent_md_updated": agent_md_changed,
+                **({"agent_md": live_md} if agent_md_changed else {}),
+                **({"new_skills": new_ws_skills[:8]} if new_ws_skills else {}),
+            }
+    except Exception:
+        recent_authored_updates = None
     rt_settings = get_settings()
     web_search_enabled = bool(
         getattr(rt_settings, "tavily_api_key", "")
@@ -366,7 +397,9 @@ async def _load_turn(session, message_id, attempt, coach, trace):
     curriculum_summary: dict | None = None
     try:
         from sqlalchemy import func as _sa_func
-        from app.models.study_notes import StudyCard as _StudyCard, StudyNote as _StudyNote
+
+        from app.models.study_notes import StudyCard as _StudyCard
+        from app.models.study_notes import StudyNote as _StudyNote
 
         c_rows = (
             await session.execute(
@@ -473,6 +506,7 @@ async def _load_turn(session, message_id, attempt, coach, trace):
             "hybrid_decision": hybrid_decision, "effective_agent_role": effective_role,
             "pack_id": pack_id, "pack_contract": pack_contract, "pinned_pack_id_to_save": pinned_pack_id_to_save,
             **twin_pins,
+            "recent_authored_updates": recent_authored_updates,
             "web_search_enabled": web_search_enabled, "has_ephemeral_code_upload": has_ephemeral_code_upload,
             "ephemeral_image_parts": peek_ephemeral_image_parts(message_id, attempt),
             "session_write_mode": session_write_mode, "settings_values": settings_values, "is_demo": is_demo_ws, **dev_ctx}

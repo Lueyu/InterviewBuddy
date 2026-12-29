@@ -62,8 +62,10 @@ async def test_accept_prep_preserves_pack_skill_tech_tutor_for_ai_engineering() 
         context_attachments=None,
     )
     scrub = SimpleNamespace(redacted=False, detected_kinds=(), suggested_card_kind=None)
+    fake_session = AsyncMock()
+    fake_session.scalars = AsyncMock(return_value=SimpleNamespace(all=lambda: []))
     coach = await _build_reply_coach_and_update_context(
-        AsyncMock(),
+        fake_session,
         ws,
         row,
         user_id=2929,
@@ -87,7 +89,7 @@ async def test_accept_prep_preserves_pack_skill_tech_tutor_for_ai_engineering() 
     ws_mc = SimpleNamespace(id=2, slug="mc", pack_id="management-consulting", industry_key=None)
     row_mc = SimpleNamespace(id=478, workspace_id=2, context={"pinned_pack_id": "management-consulting"}, title="")
     coach_mc = await _build_reply_coach_and_update_context(
-        AsyncMock(),
+        fake_session,
         ws_mc,
         row_mc,
         user_id=2930,

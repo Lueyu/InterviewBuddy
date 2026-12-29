@@ -9,6 +9,8 @@ export type BuiltinSkillId =
   | "mianjing"
   | "review"
   | "plan"
+  | "learn"
+  | "writing-skills"
   | (string & {});
 
 export type BuiltinSkillIconKey =
@@ -67,6 +69,7 @@ export interface BuiltinSkillSpec {
   defaultPromptEn: string;
   params: readonly SkillParamSpec[];
   packId?: string | null;
+  category?: "core" | "authoring" | "workspace";
 }
 
 export interface PressureIntentMatch {
@@ -296,6 +299,46 @@ export const BUILTIN_SKILLS: readonly BuiltinSkillSpec[] = [
       },
     ],
   },
+  {
+    id: "learn",
+    command: "/learn",
+    icon: "sparkles",
+    titleZh: "沉淀经验与规则",
+    titleEn: "Distill Lessons & Rules",
+    descriptionZh: "复盘本轮纠偏，提炼进 agent.md、自定义技能或记忆",
+    descriptionEn:
+      "Distill session corrections into agent.md, skills/*.md, or memory via Diff approval.",
+    defaultRole: "coach",
+    defaultAction: "explain",
+    panelIntent: null,
+    featuredEmptyState: false,
+    category: "authoring",
+    defaultPromptZh:
+      "请回顾本会话中的纠偏、讲解偏好或可复用流程，先盘点现有 agent.md、技能与记忆去重，再按三层落点发起 Diff 审批提案。",
+    defaultPromptEn:
+      "Review corrections and reusable patterns from this session, check existing agent.md/skills/memory to deduplicate, and propose Diff changes for my approval.",
+    params: [],
+  },
+  {
+    id: "writing-skills",
+    command: "/writing-skills",
+    icon: "book-open",
+    titleZh: "编写高质量技能",
+    titleEn: "Author & Refactor Skills",
+    descriptionZh: "按 TDD 基线与触发描述规范设计或优化 skills/*.md",
+    descriptionEn:
+      "Design or refactor declarative skills/*.md with TDD baseline checks and trigger-only descriptions.",
+    defaultRole: "coach",
+    defaultAction: "explain",
+    panelIntent: null,
+    featuredEmptyState: false,
+    category: "authoring",
+    defaultPromptZh:
+      "请启用 /writing-skills 协议，先确认基线失败场景与触发条件，再为我起草一份符合规范的 skills/*.md 并提交 Diff 审批。",
+    defaultPromptEn:
+      "Use /writing-skills to define baseline failure cases and trigger-only description, then draft a compliant skills/*.md Diff proposal.",
+    params: [],
+  },
 ];
 
 const BUILTIN_SKILLS_BY_ID: Readonly<Record<string, BuiltinSkillSpec>> = Object.fromEntries(
@@ -408,17 +451,64 @@ export function packSkillToBuiltinSpec(packSkill: {
   };
 }
 
+export function authoredSkillToBuiltinSpec(skill: {
+  name: string;
+  title?: string;
+  description?: string;
+  command?: string | null;
+}): BuiltinSkillSpec {
+  const cleanName = skill.name.trim().replace(/^\/+/, "").toLowerCase();
+  const cmdRaw = (skill.command || `/${cleanName}`).trim();
+  const command = (cmdRaw.startsWith("/") ? cmdRaw : `/${cmdRaw}`) as `/${string}`;
+  const title = (skill.title || cleanName).trim();
+  const desc = (skill.description || title).trim();
+  return {
+    id: cleanName,
+    command,
+    icon: "sparkles",
+    titleZh: title,
+    titleEn: title,
+    descriptionZh: desc,
+    descriptionEn: desc,
+    defaultRole: "coach",
+    defaultAction: "explain",
+    panelIntent: null,
+    featuredEmptyState: false,
+    category: "workspace",
+    defaultPromptZh: `请启用工作区自定义技能 ${command} 开展本次对话。`,
+    defaultPromptEn: `Run my workspace custom skill ${command} for this turn.`,
+    params: [],
+    packId: null,
+  };
+}
+
 export function mergeCoreAndPackSkills(
   coreSkills: readonly BuiltinSkillSpec[] = BUILTIN_SKILLS,
   packSkills?: readonly BuiltinSkillSpec[],
+  workspaceSkills?: readonly BuiltinSkillSpec[],
 ): BuiltinSkillSpec[] {
   const ordered = new Map<string, BuiltinSkillSpec>();
   for (const sk of coreSkills) {
-    ordered.set(sk.id, sk);
+    if (sk.category !== "authoring" && sk.category !== "workspace") {
+      ordered.set(sk.id, sk);
+    }
   }
   if (packSkills) {
     for (const psk of packSkills) {
+      ordered.delete(psk.id);
       ordered.set(psk.id, psk);
+    }
+  }
+  for (const sk of coreSkills) {
+    if (sk.category === "authoring") {
+      ordered.delete(sk.id);
+      ordered.set(sk.id, sk);
+    }
+  }
+  if (workspaceSkills) {
+    for (const wsk of workspaceSkills) {
+      ordered.delete(wsk.id);
+      ordered.set(wsk.id, wsk);
     }
   }
   return Array.from(ordered.values());

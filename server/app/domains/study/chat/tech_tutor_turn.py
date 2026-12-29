@@ -15,7 +15,9 @@ _EXIT_TUTOR_RE = re.compile(
     re.IGNORECASE,
 )
 
-_OVERRIDE_SKILLS = frozenset({"grill", "mock", "exam", "mianjing", "plan", "sysdesign", "repo", "review", "case", "pei"})
+_OVERRIDE_SKILLS = frozenset({
+    "grill", "mock", "exam", "mianjing", "plan", "sysdesign", "repo", "review", "case", "pei", "learn", "writing-skills",
+})
 _VALID_STAGES = frozenset({"full", "gap", "html", "patch"})
 _VALID_DEPTHS = frozenset({"standard", "deep"})
 
