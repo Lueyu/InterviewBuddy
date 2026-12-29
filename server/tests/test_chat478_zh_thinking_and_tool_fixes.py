@@ -126,7 +126,7 @@ async def test_propose_settings_patch_accepts_json_stringified_cadence_object(db
             ),
         )
 
-    # JSON-stringified raw secret must still be rejected.
+    # JSON-stringified raw secret (including \uXXXX unicode escape + invalid field) must be rejected before validation echo.
     secret_res = await propose_settings_patch_tool(
         db_session,
         ctx,
@@ -136,6 +136,29 @@ async def test_propose_settings_patch_accepts_json_stringified_cadence_object(db
         ),
     )
     assert secret_res["ok"] is False and secret_res["error_code"] == "RAW_SECRET_REJECTED"
+
+    escaped_secret_res = await propose_settings_patch_tool(
+        db_session,
+        ctx,
+        ProposeSettingsPatchArgs(
+            path="benchmark.study_plan_cadence",
+            value='{"daily_minutes": "bad", "deadline": "\\u0073k-proj-secret1234567890abcdef"}',
+        ),
+    )
+    assert escaped_secret_res["ok"] is False and escaped_secret_res["error_code"] == "RAW_SECRET_REJECTED"
+    assert "sk-proj-secret" not in json.dumps(escaped_secret_res, ensure_ascii=False)
+
+    # JSON-looking string on a `str | None` setting (e.g. benchmark.target_jd) must stay str, not decode to dict.
+    jd_res = await propose_settings_patch_tool(
+        db_session,
+        ctx,
+        ProposeSettingsPatchArgs(
+            path="benchmark.target_jd",
+            value='{"role": "AI Agent Engineer", "level": "P6"}',
+        ),
+    )
+    assert jd_res["ok"] is True or jd_res.get("status") == "pending_approval", jd_res
+    assert jd_res.get("error_code") != "INVALID_SETTING_VALUE"
 
 
 @pytest.mark.asyncio
@@ -189,6 +212,15 @@ async def test_curriculum_author_aliases_field_errors_and_runner_hint(db_session
     assert parsed.topic == "05B · TurnFuse 精讲"
     assert parsed.user_instructions == "覆盖墙钟与流静默熔断"
     assert parsed.source_repo == "agent-interview"
+
+    parsed_list_outline = AuthorCreateArgs.model_validate({
+        "title": "05C · 列表大纲",
+        "outline": ["1. 墙钟熔断", "2. 静默看门狗"],
+    })
+    assert parsed_list_outline.user_instructions == "1. 墙钟熔断\n2. 静默看门狗"
+
+    with pytest.raises(Exception):
+        AuthorCreateArgs.model_validate({"topic": "非法大纲类型", "outline": 12345})
 
     upd = AuthorUpdateArgs.model_validate({"note_id": 7, "title": "更新标题", "instructions": "补充例题"})
     assert upd.topic == "更新标题" and upd.user_instructions == "补充例题"
@@ -286,6 +318,66 @@ async def test_failed_tool_call_dedup_honesty_and_transient_retry():
     assert tr_calls == 2
     assert [s.status for s in out_tr.steps] == ["error", "ok"]
     assert "recovered" in out_tr.final_text
+
+    # 3) Parallel READ_ONLY batch path (`react_batch.py`): transient EDGE_RPC_TIMEOUT allows 1 retry,
+    #    while deterministic failure blocks identical repeat with duplicate_failed_call.
+    par_calls: dict[str, int] = {"a": 0, "b": 0}
+
+    async def _exec_par(_sf, _ctx, *, tc_id, tc_name, tc_arguments, round_no, **_kw):
+        args_obj = json.loads(tc_arguments)
+        key = args_obj["query"]
+        par_calls[key] = par_calls.get(key, 0) + 1
+        if key == "a" and par_calls[key] == 1:
+            return (
+                {"role": "tool", "tool_call_id": tc_id, "name": tc_name, "content": '{"ok": false, "error_code": "EDGE_RPC_TIMEOUT"}'},
+                ReActStepRecord(round_no=round_no, tool_call_id=tc_id, tool_name=tc_name, side_effect_level="READ_ONLY", status="error", error_code="EDGE_RPC_TIMEOUT", elapsed_ms=15000.0),
+                None,
+            )
+        if key == "b":
+            return (
+                {"role": "tool", "tool_call_id": tc_id, "name": tc_name, "content": '{"ok": false, "error_code": "INVALID_PARAMS"}'},
+                ReActStepRecord(round_no=round_no, tool_call_id=tc_id, tool_name=tc_name, side_effect_level="READ_ONLY", status="error", error_code="INVALID_PARAMS", elapsed_ms=2.0),
+                None,
+            )
+        return (
+            {"role": "tool", "tool_call_id": tc_id, "name": tc_name, "content": '{"ok": true, "matches": []}'},
+            ReActStepRecord(round_no=round_no, tool_call_id=tc_id, tool_name=tc_name, side_effect_level="READ_ONLY", status="ok", elapsed_ms=50.0),
+            None,
+        )
+
+    async def _llm_par(_msgs, _tools, tool_choice, round_no):
+        if round_no == 1:
+            return LLMCallResult(
+                ok=True,
+                content="",
+                tool_calls=[
+                    ToolCallItem(id="p2_a", name="code_search_text", arguments='{"query":"a"}'),
+                    ToolCallItem(id="p2_b", name="code_search_text", arguments='{"query":"b"}'),
+                ],
+                usage={"total_tokens": 50},
+            )
+        return LLMCallResult(ok=True, content="parallel done", finish_reason="stop", usage={"total_tokens": 50})
+
+    out_par = await run_bounded_react_loop(
+        initial_result=LLMCallResult(
+            ok=True,
+            content="",
+            tool_calls=[
+                ToolCallItem(id="p1_a", name="code_search_text", arguments='{"query":"a"}'),
+                ToolCallItem(id="p1_b", name="code_search_text", arguments='{"query":"b"}'),
+            ],
+            usage={"total_tokens": 50},
+        ),
+        base_messages=[{"role": "system", "content": "sys"}, {"role": "user", "content": "u"}],
+        tools=[CODE_SEARCH_TEXT_SPEC.to_openai_schema()],
+        llm_caller=_llm_par,
+        session_factory=lambda: _DummyCtxMgr(),
+        ctx=AgentToolContext(workspace_id=1),
+        budget=BoundedReActBudget(max_rounds=4, max_tool_calls=8, max_total_tokens=16_000),
+        tool_executor=_exec_par,
+    )
+    assert par_calls == {"a": 2, "b": 1}
+    assert any(s.error_code == "duplicate_failed_call" for s in out_par.steps)
 
 
 @pytest.mark.asyncio

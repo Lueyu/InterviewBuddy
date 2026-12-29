@@ -364,7 +364,11 @@ def record_signature_outcome(
     """Allow one clean retry for transient tool errors; record deterministic failures so retries never masquerade as ok."""
     if step_rec.status == "error" or step_rec.error_code:
         err_code = str(step_rec.error_code or "tool_error")
-        if err_code in TRANSIENT_RETRYABLE_ERROR_CODES and tc_sig not in retried_transient_sigs:
+        if (
+            step_rec.side_effect_level == "READ_ONLY"
+            and err_code in TRANSIENT_RETRYABLE_ERROR_CODES
+            and tc_sig not in retried_transient_sigs
+        ):
             retried_transient_sigs.add(tc_sig)
             seen_tool_signatures.discard(tc_sig)
             failed_tool_signatures.pop(tc_sig, None)

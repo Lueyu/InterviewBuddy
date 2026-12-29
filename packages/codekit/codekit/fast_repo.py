@@ -209,6 +209,27 @@ def build_zero_index_repo_map(
     }
 
 
+def _verify_line_without_redaction_oracle(raw_line: str, redacted_line: str) -> str:
+    """Mask newly injected `[REDACTED]` markers during match verification so queries cannot oracle redacted secrets."""
+    if redacted_line == raw_line:
+        return redacted_line
+    return redacted_line.replace('"[REDACTED]"', "\x00").replace("[REDACTED]", "\x00")
+
+
+def _load_file_lines_for_verify(res: Path) -> tuple[list[str], list[str]] | None:
+    try:
+        if res.stat().st_size > MAX_FILE_READ_BYTES:
+            return None
+        raw = res.read_bytes()
+    except OSError:
+        return None
+    if b"\x00" in raw:
+        return None
+    source = raw.decode("utf-8", errors="replace")
+    redacted = redact_source(source)
+    return source.splitlines(), redacted.splitlines()
+
+
 def _parse_grep_lines(
     raw_bytes: bytes,
     resolved_root: Path,
@@ -221,6 +242,7 @@ def _parse_grep_lines(
 ) -> list[dict[str, Any]]:
     matches: list[dict[str, Any]] = []
     seen: set[tuple[str, int]] = set()
+    file_cache: dict[str, tuple[list[str], list[str]] | None] = {}
     for line in raw_bytes.decode("utf-8", errors="replace").splitlines():
         # Format: relative/path.py:123:matched text
         m = re.match(r"^([^:\r\n]+):(\d+):(.*)$", line)
@@ -237,10 +259,20 @@ def _parse_grep_lines(
         ln = int(m.group(2))
         if (rel, ln) in seen:
             continue
-        redacted_line = redact_source(m.group(3))
-        if literal_cf is not None and literal_cf not in redacted_line.casefold():
+        if rel not in file_cache:
+            file_cache[rel] = _load_file_lines_for_verify(res)
+        cached = file_cache[rel]
+        if cached is None:
             continue
-        if regex_pat is not None and not regex_pat.search(redacted_line):
+        raw_lines, redacted_lines = cached
+        if ln < 1 or ln > len(redacted_lines) or ln > len(raw_lines):
+            continue
+        raw_line = raw_lines[ln - 1]
+        redacted_line = redacted_lines[ln - 1]
+        verify_line = _verify_line_without_redaction_oracle(raw_line, redacted_line)
+        if literal_cf is not None and literal_cf not in verify_line.casefold():
+            continue
+        if regex_pat is not None and not regex_pat.search(verify_line):
             continue
         seen.add((rel, ln))
         snippet = redacted_line.strip()[:240]
@@ -347,13 +379,14 @@ def fast_grep_repo(
         if b"\x00" in raw:
             continue
         text = raw.decode("utf-8", errors="ignore")
-        for ln, line in enumerate(text.splitlines(), start=1):
-            hit = bool(compiled.search(line)) if compiled is not None else (needle_cf in line.casefold())
+        redacted_text = redact_source(text)
+        raw_lines = text.splitlines()
+        redacted_lines = redacted_text.splitlines()
+        for ln, redacted_line in enumerate(redacted_lines, start=1):
+            raw_line = raw_lines[ln - 1] if ln <= len(raw_lines) else redacted_line
+            verify_line = _verify_line_without_redaction_oracle(raw_line, redacted_line)
+            hit = bool(compiled.search(verify_line)) if compiled is not None else (needle_cf in verify_line.casefold())
             if hit:
-                redacted_line = redact_source(line)
-                post_hit = bool(compiled.search(redacted_line)) if compiled is not None else (needle_cf in redacted_line.casefold())
-                if not post_hit:
-                    continue
                 matches_py.append({"path": rel, "line": ln, "snippet": redacted_line.strip()[:240]})
                 if len(matches_py) >= cap:
                     break

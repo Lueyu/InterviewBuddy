@@ -116,7 +116,7 @@ _REDACT_ASSIGN_RE = re.compile(
     r"""(?im)((?:["'][\w-]{0,64}|(?<![\w-])[\w-]{0,64})(?:api[_-]?key|access[_-]?key|client[_-]?secret|secret[_-]?key|password|passwd|token|authorization)[\w-]{0,64}["']?[ \t]*(?::[^=\n]{0,30})?[ \t]*=\s*)([^\n]+)"""
 )
 _REDACT_YAML_MULTILINE_COLON_RE = re.compile(
-    r"""(?im)(^[ \t]*["']?[\w-]{0,64}(?:api[_-]?key|access[_-]?key|client[_-]?secret|secret[_-]?key|password|passwd|token|authorization)[\w-]{0,64}["']?[ \t]*:[ \t]*\n[ \t]+)([^\n]+)"""
+    r"""(?im)(^[ \t]*["']?[\w-]{0,64}(?:api[_-]?key|access[_-]?key|client[_-]?secret|secret[_-]?key|password|passwd|token|authorization)[\w-]{0,64}["']?[ \t]*:[ \t]*\r?\n[ \t]+)([^\r\n]+)"""
 )
 _REDACT_INLINE_COLON_RE = re.compile(
     r"""(?im)((?:["'][\w-]{0,64}|(?<![\w.-])[\w-]{0,64})(?:api[_-]?key|access[_-]?key|client[_-]?secret|secret[_-]?key|password|passwd|token|authorization)[\w-]{0,64}["']?[ \t]*:[ \t]*)([^\s\n][^\n]*)"""

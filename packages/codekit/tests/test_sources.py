@@ -257,6 +257,52 @@ def test_local_repo_source_provider_primitives_and_symlink_safety(tmp_path: Path
     assert raw_secret_hits["ok"] is True
     assert raw_secret_hits["matches"] == []
 
+    # Multi-line PEM private key, multi-line YAML secret, and [REDACTED] oracle resistance (both git & non-git).
+    from codekit.fast_repo import fast_grep_repo
+
+    (repo / "src" / "creds_sample.yaml").write_text(
+        "service: demo\napi_key:\n  yaml_multiline_secret_xyz\npassword = \"red_secret_value\"\n",
+        encoding="utf-8",
+    )
+    (repo / "src" / "pem_sample.py").write_text(
+        "CERT = '''\n-----BEGIN RSA PRIVATE KEY-----\nMIIEpAIBAAKCAQEAsecretbodyline12345\n-----END RSA PRIVATE KEY-----\n'''\n"
+        "NOTE = 'documentation mentions [REDACTED] marker'\n",
+        encoding="utf-8",
+    )
+    assert provider.search_text(query="MIIEpAIBAAKCAQEA")["matches"] == []
+    assert provider.search_text(query="yaml_multiline_secret_xyz")["matches"] == []
+    assert provider.search_text(query="red_secret_value")["matches"] == []
+    # Literal substring of "[REDACTED]" must not oracle a secret containing "red" on a redacted line.
+    red_hits = [m for m in provider.search_text(query="red")["matches"] if m["path"] == "src/creds_sample.yaml"]
+    assert red_hits == []
+    # Regex alternation against REDACTED must not oracle sk-1234567890.
+    rx_hits = fast_grep_repo(repo, r"REDACTED|sk-1234567890", is_regex=True)["matches"]
+    assert all(m["path"] != "src/main.py" for m in rx_hits)
+    # Non-secret line literally mentioning [REDACTED] still matches normally.
+    assert any(m["path"] == "src/pem_sample.py" and "documentation mentions" in m["snippet"] for m in rx_hits)
+
+    # Also verify Engine 1 (git grep) against multi-line PEM/YAML secrets and [REDACTED] oracle.
+    import subprocess
+
+    git_repo = tmp_path / "git_sec_repo"
+    git_repo.mkdir()
+    subprocess.run(["git", "init", "-q", str(git_repo)], check=True)
+    (git_repo / "cfg.yaml").write_text(
+        "service: demo\napi_key:\n  yaml_git_secret_999\npassword = \"red_git_secret\"\n",
+        encoding="utf-8",
+    )
+    (git_repo / "key.py").write_text(
+        "PEM = '''\n-----BEGIN PRIVATE KEY-----\nMIIEGitSecretBody99999\n-----END PRIVATE KEY-----\n'''\n"
+        "API_KEY = 'sk-9876543210abcdef9876'\n",
+        encoding="utf-8",
+    )
+    git_provider = LocalRepoSourceProvider(git_repo)
+    assert git_provider.search_text(query="MIIEGitSecretBody99999")["matches"] == []
+    assert git_provider.search_text(query="yaml_git_secret_999")["matches"] == []
+    assert git_provider.search_text(query="red")["matches"] == []
+    assert fast_grep_repo(git_repo, r"REDACTED|sk-9876543210", is_regex=True)["matches"] == []
+    assert any(m["path"] == "key.py" and "[REDACTED]" in m["excerpt"] for m in git_provider.search_text(query="API_KEY")["matches"])
+
     # Temporary pytest-of-* directories must be skipped.
     assert is_safe_source_path("server/pytest-of-97956/pytest-0/app/db.py") is False
 
