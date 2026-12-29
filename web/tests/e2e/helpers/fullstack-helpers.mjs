@@ -166,7 +166,7 @@ export async function loginViaUi(page, baseUrl, { username, password, developerT
     throw new Error(`loginViaUi failed for ${username} (alert=${JSON.stringify(alertText.trim())}): ${err instanceof Error ? err.message : String(err)}`);
   }
   // Wait for authenticated workspace chrome or chat composer
-  await page.locator('[data-testid="hub-nav-chat"], [data-testid="mobile-tab-bar"], textarea.ia-composer-input').first().waitFor({
+  await page.locator('[data-testid="hub-nav-chat"], [data-testid="mobile-tab-bar"], textarea.ia-composer-input').filter({ visible: true }).first().waitFor({
     state: "visible",
     timeout: 15_000,
   });
