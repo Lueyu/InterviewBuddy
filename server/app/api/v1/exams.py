@@ -29,6 +29,7 @@ from app.api.v1.exams_lifecycle import (
     get_exam,
     rescore_exam,
     save_answer,
+    start_exam,
     submit_exam,
 )
 from app.api.v1.exams_lifecycle import router as _lifecycle_router
@@ -94,7 +95,10 @@ async def list_exams(
     recent_ids = select(Exam.id).where(Exam.workspace_id == ws.id).order_by(Exam.id.desc()).correlate(None)
     recent_exams = recent_ids.where(Exam.kind != "practice").limit(EXAM_HISTORY_PAGE_SIZE)
     recent_practice = recent_ids.where(_bank_practice_filter()).limit(EXAM_HISTORY_PAGE_SIZE)
-    active_diagnosis = recent_ids.where(Exam.kind == Exam.KIND_DIAGNOSIS, Exam.status == Exam.STATUS_ACTIVE).limit(1)
+    active_diagnosis = recent_ids.where(
+        Exam.kind == Exam.KIND_DIAGNOSIS,
+        Exam.status.in_((Exam.STATUS_CREATED, Exam.STATUS_ACTIVE)),
+    ).limit(1)
     history = (await session.scalars(select(Exam).where(
         Exam.id.in_(recent_exams) | Exam.id.in_(recent_practice) | Exam.id.in_(active_diagnosis)
     ).order_by(Exam.id.desc()))).all()
@@ -192,6 +196,7 @@ __all__ = [
     "save_answer",
     "select_interview_paper",
     "select_questions_for_exam",
+    "start_exam",
     "start_trace",
     "submit_exam",
 ]

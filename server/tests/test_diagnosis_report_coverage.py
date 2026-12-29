@@ -25,6 +25,7 @@ async def completed_exam(session, workspace, outbox):
         workspace, session,
     )
     exam_id = detail["id"]
+    await exams.start_exam(exam_id, workspace, session)
     ack = await exams.submit_exam(
         exam_id, workspace, session,
         exams.SubmitExamReq(answers=[

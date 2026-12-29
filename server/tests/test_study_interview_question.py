@@ -650,7 +650,9 @@ async def test_failed_generation_retries_and_result_stays_private_reference(chat
                               json={"target_short_code": saved["short_code"]})).status_code == 409
     exam = await client.post("/exams", headers=owner, json={"kind": "diagnosis"})
     assert exam.status_code == 200, exam.text
-    assert [question["short_code"] for question in exam.json()["questions"]] == [normal.short_code]
+    started_exam = await client.post(f"/exams/{exam.json()['id']}/start", headers=owner)
+    assert started_exam.status_code == 200, started_exam.text
+    assert [question["short_code"] for question in started_exam.json()["questions"]] == [normal.short_code]
 
 
 @pytest.mark.asyncio

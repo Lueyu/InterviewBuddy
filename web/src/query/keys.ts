@@ -94,8 +94,10 @@ export interface ChatHeroData {
 
 export interface ExamAttemptSummary {
   id: number;
+  created_at?: string | null;
   started_at?: string | null;
   deadline_at?: string | null;
+  duration_minutes?: number | null;
   title: string;
   kind: string;
   status: string;

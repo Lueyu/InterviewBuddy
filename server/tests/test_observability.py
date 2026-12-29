@@ -530,6 +530,8 @@ async def test_e2e_three_point_correlation_default_mode_and_durable_workers(
         )
         assert exam_resp.status_code in (200, 201), exam_resp.text
         exam_id = exam_resp.json()["id"]
+        start_resp = await client.post(f"/api/v1/exams/{exam_id}/start")
+        assert start_resp.status_code == 200, start_resp.text
 
         ans_resp = await client.post(
             f"/api/v1/exams/{exam_id}/answers",

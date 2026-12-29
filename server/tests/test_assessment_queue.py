@@ -19,6 +19,7 @@ async def make_exam(session, ws, count=1):
         session.add(q);questions.append(q)
     await session.commit()
     detail=await exams.create_exam(exams.CreateExamReq(kind='bank_exam',question_ids=[q.id for q in questions]),ws,session)
+    detail=await exams.start_exam(detail['id'],ws,session)
     return detail,questions
 
 
@@ -76,6 +77,7 @@ async def test_unmodified_starter_is_not_a_candidate_solution(db_session, test_w
     detail = await exams.create_exam(
         exams.CreateExamReq(kind="bank_exam", question_ids=[q.id]), test_workspace, db_session,
     )
+    detail = await exams.start_exam(detail["id"], test_workspace, db_session)
     assert detail["questions"][0]["starter_code"] == starter
     for index, text in enumerate((starter, starter.replace("pass", "return len(items)"), starter + "\r\n")):
         await exams.save_answer(

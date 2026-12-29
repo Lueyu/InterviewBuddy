@@ -65,12 +65,16 @@ async def test_scored_report_keeps_origin_reference_and_evidence_boundary(db_ses
         assert created["origin_session_id"] == study.id
         assert created["interview_agent"] is True
         assert created["kind"] == ("practice" if mode == "practice" else "bank_exam")
-        assert datetime.fromisoformat(created["deadline_at"]) - datetime.fromisoformat(created["started_at"]) == timedelta(minutes=7)
+        assert created["status"] == "CREATED"
+        assert created["started_at"] is None and created["deadline_at"] is None
         assert "reference_answer" not in created["questions"][0]
         assert "frozen_rubric_summary" not in created["questions"][0]
         assert (await http.get(f"exams/{exam_id}/report")).status_code == 409
+        started = (await http.post(f"exams/{exam_id}/start")).raise_for_status().json()
+        assert started["status"] == "ACTIVE"
+        assert datetime.fromisoformat(started["deadline_at"]) - datetime.fromisoformat(started["started_at"]) == timedelta(minutes=7)
         replay = (await http.post("exams", json=body)).raise_for_status().json()
-        assert replay["id"] == exam_id and replay["deadline_at"] == created["deadline_at"]
+        assert replay["id"] == exam_id and replay["deadline_at"] == started["deadline_at"]
         assert (await http.post("exams", json={**body, "duration_minutes": 8})).status_code == 409
 
         question.answer_html = "<p>Later reference</p>"
@@ -148,6 +152,7 @@ async def test_configuration_and_exact_expiry(db_session, test_workspace, factor
         assert code["origin_session_id"] is None
         assert code["questions"][0]["qtype"] == "open" and code["questions"][0]["answer_format"] == "code"
         exam_id = code["id"]
+        (await http.post(f"exams/{exam_id}/start")).raise_for_status()
         await http.post(f"exams/{exam_id}/answers", json={"order_no": 1, "text_answer": "  code()\n", "expected_revision": 0})
         queued = (await http.post(f"exams/{exam_id}/submit", json={"answers": []})).raise_for_status().json()
         claim = await jobs.claim_step(db_session, "synthetic-code")
@@ -175,6 +180,7 @@ async def test_configuration_and_exact_expiry(db_session, test_workspace, factor
 
         prose = (await http.post("exams", json=request_body(None, source="library", types=("open",), difficulty=3))).raise_for_status().json()
         exam_id = prose["id"]
+        (await http.post(f"exams/{exam_id}/start")).raise_for_status()
         await db_session.execute(update(Exam).where(Exam.id == exam_id).values(
             started_at=datetime.now(timezone.utc) - timedelta(minutes=7, milliseconds=5)))
         await db_session.commit()
@@ -236,10 +242,12 @@ async def test_focused_retest_draws_two_fresh_curated_items_only_from_the_reques
     async with client(test_workspace) as http:
         first = request_body(None, mode="test", types=["open"], topic="Previous paper", difficulty=None)
         previous = (await http.post("exams", json=first)).raise_for_status().json()
-        assert previous["questions"][0]["title"] == "Previous paper"
+        previous_started = (await http.post(f"exams/{previous['id']}/start")).raise_for_status().json()
+        assert previous_started["questions"][0]["title"] == "Previous paper"
         body = dict(kind="focused", question_count=2, duration_minutes=10, skill_key=skill.key, idempotency_key=uuid4().hex)
         result = (await http.post("exams", json=body)).raise_for_status().json()
-        assert {q["title"] for q in result["questions"]} == {"Held-out one", "Held-out two"}
+        result_started = (await http.post(f"exams/{result['id']}/start")).raise_for_status().json()
+        assert {q["title"] for q in result_started["questions"]} == {"Held-out one", "Held-out two"}
         assert result["duration_minutes"] == 10
         assert result["interview_agent"] and result["source"] == "bank"
         repeated = (await http.post("exams", json=body)).raise_for_status().json()

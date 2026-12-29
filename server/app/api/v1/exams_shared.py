@@ -163,6 +163,7 @@ def _exam_list_data(history: Sequence[Exam], counts: dict[str, int]) -> dict:
             "kind": e.kind,
             "experienced_bank_practice": is_exp_fn(e),
             "status": status,
+            "duration_minutes": e.duration_minutes,
             "deadline_at": deadline.isoformat() if deadline else None,
             "question_count": len(e.questions),
             "score": e.score,

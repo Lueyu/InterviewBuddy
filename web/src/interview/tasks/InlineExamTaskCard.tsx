@@ -174,8 +174,8 @@ export function InlineExamTaskCard({
               </p>
               <p>
                 {label(
-                  `组卷用时 ${formatClock(elapsedMs)}，试卷生成时已开始计时。`,
-                  `Prepared in ${formatClock(elapsedMs)}. The timer started when the paper was ready.`,
+                  `组卷用时 ${formatClock(elapsedMs)}，试卷已就绪，点击开始考试后再计时。`,
+                  `Prepared in ${formatClock(elapsedMs)}. The timer starts only when you begin the exam.`,
                 )}
               </p>
             </div>
@@ -382,7 +382,10 @@ export function InlineExamTaskCard({
             />
           </button>
           <span className="cp-exam-thinking-hint">
-            {label("组卷在后台继续，试卷生成后立即计时。", "The timer starts as soon as the paper is ready.")}
+            {label(
+              "组卷在后台继续，生成后不会自动计时，等你开考再计时。",
+              "Generating in the background. Timing begins only when you start the exam.",
+            )}
           </span>
         </div>
 

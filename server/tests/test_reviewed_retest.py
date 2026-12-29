@@ -73,10 +73,12 @@ async def create_retest(session, workspace, task):
 
 
 async def publish_scored_answer(session, workspace, exam, task, monkeypatch):
+    from app.api.v1.exams import start_exam
     async def fixture_config(*args, **kwargs):
         return {'provider': 'fixture', 'model': 'reviewed-retest-fixture'}, {}, {}
 
     monkeypatch.setattr(assessment_jobs, 'runtime_config', fixture_config)
+    await start_exam(exam.id, workspace, session)
     await submit_exam(exam.id, workspace, session, SubmitExamReq(
         answers=[SaveAnswerReq(order_no=1, text_answer='Fresh fixture answer')]))
     claim = await assessment_jobs.claim_step(session, 'reviewed-retest-fixture')

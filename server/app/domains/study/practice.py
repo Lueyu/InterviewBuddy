@@ -233,7 +233,7 @@ async def mark_chat_help(session, workspace_id, session_id, *, question_text='')
         ExamQuestion.creation_snapshot['short_code'].as_string(), ExamQuestion.creation_snapshot['title'].as_string())
         .join(ExamQuestion, ExamQuestion.exam_id == Exam.id)
         .join(StudyPractice, StudyPractice.retest_exam_id == Exam.id).join(Skill, Skill.id == StudyPractice.skill_id)
-        .where(Exam.workspace_id == workspace_id, Exam.status == 'ACTIVE'))).all()
+        .where(Exam.workspace_id == workspace_id, Exam.status.in_((Exam.STATUS_CREATED, Exam.STATUS_ACTIVE))))).all()
     for exam_id, origin_session_id, skill, short_code, title in opened:
         if (origin_session_id == session_id or tutoring_may_help(chat.context, skill, question_text) or
                 short_code.casefold() in question_text.casefold() or title.casefold() in question_text.casefold()):
@@ -271,7 +271,7 @@ async def assert_retest_ready(session, row, skill):
 async def mark_active_retest_help(session, ws, exam_id):
     from app.ai.telemetry.tracing import emit_event
     active = await session.scalar(select(Exam.id).where(
-        Exam.id == exam_id, Exam.workspace_id == ws.id, Exam.status == 'ACTIVE'))
+        Exam.id == exam_id, Exam.workspace_id == ws.id, Exam.status.in_((Exam.STATUS_CREATED, Exam.STATUS_ACTIVE))))
     if active and not await retest_help_event(session, ws.id, exam_id):
         await emit_event(session, ws.id, 'study.retest_help_requested', {'exam_id': exam_id},
                          'exam', exam_id)

@@ -173,6 +173,7 @@ def run_rag_exam_memory_workflow_executor(
             eid = ex.get("id") or (ex.get("exam") or {}).get("id")
             if not eid:
                 continue
+            request_with_retry(client, "POST", f"{cfg.base_url}/api/v1/exams/{eid}/start", headers=headers, json_body={})
             request_with_retry(
                 client,
                 "PATCH",
@@ -217,6 +218,7 @@ def run_rag_exam_memory_workflow_executor(
         if r_cr.status_code in {200, 201}:
             eid = (r_cr.json() or {}).get("id")
             if eid:
+                request_with_retry(client, "POST", f"{cfg.base_url}/api/v1/exams/{eid}/start", headers=headers, json_body={})
                 r_s1 = request_with_retry(client, "POST", f"{cfg.base_url}/api/v1/exams/{eid}/submit", headers=headers, json_body={})
                 r_s2 = request_with_retry(client, "POST", f"{cfg.base_url}/api/v1/exams/{eid}/submit", headers=headers, json_body={})
                 checks.append({"name": "exam_first_submit_ok", "passed": r_s1.status_code in {200, 202}, "detail": f"status={r_s1.status_code}"})

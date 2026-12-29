@@ -288,7 +288,12 @@ async def finalize_or_fail_live_exam_run(
             nonlocal finalized_snap, stages
             persist_ms = int((time.monotonic() - t_persist) * 1000)
             stages = _mark_stage(stages, "persisting", "done", detail="", duration_ms=persist_ms)
-            append_log("done", "Paper ready. The timer has started." if english else "试卷已就绪，已开始计时。")
+            append_log(
+                "done",
+                "Paper ready. Timing begins only when you start the exam."
+                if english
+                else "试卷已就绪，点击开始考试后才开始计时。",
+            )
             now_ts = _utc_now()
             task_row.status = BackgroundTask.STATUS_COMPLETED
             task_row.stage = "completed"

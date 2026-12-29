@@ -279,6 +279,7 @@ def _effective_exam_status(exam: Exam, *, now: dt.datetime) -> str:
 
 
 _IN_PROGRESS_STATUSES: frozenset[str] = frozenset({
+    Exam.STATUS_CREATED,
     Exam.STATUS_ACTIVE,
     Exam.STATUS_SUBMITTED,
     Exam.STATUS_TRANSCRIPT_CONFIRMED,

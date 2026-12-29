@@ -265,7 +265,10 @@ async def test_ai_live_formal_exam_full_lifecycle_scores_and_updates_competency(
         ]
         assert created["questions"][0]["ai_live"] is True
         assert created["questions"][2]["blanks_count"] == 2
-        assert "dispatch_payment" in (created["questions"][3]["code_snippet"] or "")
+        assert created["questions"][3]["code_snippet"] is None
+
+        started = (await http.post(f"exams/{exam_id}/start")).raise_for_status().json()
+        assert "dispatch_payment" in (started["questions"][3]["code_snippet"] or "")
 
         # Out-of-range multi_choice rejected cleanly
         bad_save = await http.post(
@@ -379,10 +382,11 @@ async def test_w3_security_and_scoring_review_regressions(db_session, test_works
             )
         ).raise_for_status().json()
         exam_id = created["id"]
+        started_xss = (await http.post(f"exams/{exam_id}/start")).raise_for_status().json()
 
         # Verify persisted Question.answer_html is HTML-escaped
         q_row = await db_session.scalar(
-            select(Question).where(Question.short_code == created["questions"][0]["short_code"])
+            select(Question).where(Question.short_code == started_xss["questions"][0]["short_code"])
         )
         assert q_row is not None
         assert "<script>" not in (q_row.answer_html or "")
@@ -454,6 +458,7 @@ async def test_w3_security_and_scoring_review_regressions(db_session, test_works
             )
         ).raise_for_status().json()
         sem_exam_id = sem_exam["id"]
+        (await http.post(f"exams/{sem_exam_id}/start")).raise_for_status()
         (await http.post(
             f"exams/{sem_exam_id}/answers",
             json={"order_no": 1, "structured_answer": {"blanks": ["indeterminate state"]}, "expected_revision": 0},
