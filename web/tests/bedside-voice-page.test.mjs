@@ -454,3 +454,56 @@ test("BedsideVoicePage clears rejected ?session=ID when bootstrap fails so turns
   assert.equal(finishBtn.props.disabled, true, "Finish note button must remain disabled after rejected session bootstrap");
   await act(async () => view.unmount());
 });
+
+test("mobile /voice topbar CSS expands icon and segmented tap targets to 44px without border-inline bleed", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { resolve } = await import("node:path");
+
+  const css = readFileSync(resolve("src/interview/voice/bedsideVoice.css"), "utf8");
+  const mobileIdx = css.indexOf("@media (max-width: 640px)");
+  assert.ok(mobileIdx !== -1, "bedsideVoice.css must define @media (max-width: 640px)");
+  const mobileCss = css.slice(mobileIdx);
+
+  const ruleBody = (pattern) => {
+    const re = pattern instanceof RegExp ? pattern : new RegExp(`${pattern.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*\\{([^}]*)\\}`);
+    const m = mobileCss.match(re);
+    assert.ok(m, `Missing mobile rule for ${pattern}`);
+    return m[1];
+  };
+
+  const topBtn = ruleBody(".bv-top-btn");
+  assert.match(topBtn, /box-sizing:\s*border-box;/);
+  assert.match(topBtn, /width:\s*44px;/);
+  assert.match(topBtn, /height:\s*44px;/);
+  assert.match(topBtn, /min-width:\s*44px;/);
+  assert.match(topBtn, /min-height:\s*44px;/);
+  assert.match(topBtn, /border:\s*4px solid transparent;/);
+  assert.match(topBtn, /background-clip:\s*padding-box;/);
+  assert.match(topBtn, /box-shadow:\s*inset 0 0 0 1px var\(--vd-border-control\);/);
+
+  const topBtnActive = ruleBody(/\.bv-top-btn:hover:not\(:disabled\),\s*\.bv-top-btn\.is-active\s*\{([^}]*)\}/);
+  assert.match(topBtnActive, /border-color:\s*transparent;/);
+  assert.match(topBtnActive, /background-clip:\s*padding-box;/);
+  assert.match(topBtnActive, /box-shadow:\s*inset 0 0 0 1px var\(--vd-text-primary\);/);
+
+  const segTrack = ruleBody(".bv-mode-segment");
+  assert.match(segTrack, /border:\s*0;/);
+  assert.match(segTrack, /background:\s*transparent;/);
+
+  const segTrackPaint = ruleBody(".bv-mode-segment::before");
+  assert.match(segTrackPaint, /pointer-events:\s*none;/);
+  assert.match(segTrackPaint, /box-shadow:\s*inset 0 0 0 1px var\(--vd-border-hairline\);/);
+
+  const segBtn = ruleBody(".bv-mode-seg-btn");
+  assert.match(segBtn, /box-sizing:\s*border-box;/);
+  assert.match(segBtn, /height:\s*44px;/);
+  assert.match(segBtn, /min-height:\s*44px;/);
+  assert.match(segBtn, /border:\s*0 solid transparent;/);
+  assert.match(segBtn, /border-block-width:\s*var\(--bv-seg-trim\);/);
+  assert.match(segBtn, /background-clip:\s*padding-box;/);
+
+  const segBtnActive = ruleBody(".bv-mode-seg-btn.is-active");
+  assert.match(segBtnActive, /border-color:\s*transparent;/);
+  assert.match(segBtnActive, /background-clip:\s*padding-box;/);
+  assert.match(segBtnActive, /box-shadow:\s*inset 0 0 0 1px var\(--vd-border-hairline\);/);
+});
