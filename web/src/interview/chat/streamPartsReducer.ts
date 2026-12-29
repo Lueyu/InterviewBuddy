@@ -273,11 +273,15 @@ export function reduceStreamWireFrame(
         ? (raw.process_timeline as MessagePart[])
         : base.parts;
     const rawContent = typeof raw.content === "string" ? raw.content : base.content;
+    const status = typeof raw.status === "string" ? raw.status : base.status;
+    const isTerminalOrReset =
+      status !== "generating" || (Array.isArray(raw.parts) && raw.parts.length === 0);
     const rawBlocks = Array.isArray(raw.blocks)
       ? (raw.blocks as TeachingBlock[])
-      : base.blocks;
+      : isTerminalOrReset
+        ? []
+        : base.blocks;
     const resolvedParts = resolveTextPointerParts(rawParts, rawContent);
-    const status = typeof raw.status === "string" ? raw.status : base.status;
     next = {
       ...base,
       seq,
@@ -315,6 +319,7 @@ export function reduceStreamWireFrame(
   const activityParts = next.parts.filter(
     (p): p is ProcessTimelineItem => p.kind === "thought" || p.kind === "tool",
   );
+  const isAuthoritative = frameType === "snapshot" || frameType === "done";
   const event: MessageStreamEvent = {
     type: frameType as MessageStreamEvent["type"],
     seq: next.seq,
@@ -329,7 +334,9 @@ export function reduceStreamWireFrame(
     reasoning: next.reasoning,
     parts: next.parts,
     parts_meta: next.parts_meta,
-    ...(next.blocks?.length ? { blocks: next.blocks } : {}),
+    ...(next.blocks !== undefined && (next.blocks.length > 0 || isAuthoritative)
+      ? { blocks: next.blocks }
+      : {}),
     process_timeline: activityParts.length ? activityParts : undefined,
     process_meta: next.parts_meta,
     tool_steps: next.tool_steps,

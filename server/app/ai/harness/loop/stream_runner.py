@@ -8,7 +8,7 @@ import time
 from typing import TYPE_CHECKING, Any
 
 from app.ai.harness.loop.turn_fuse import DEFAULT_STREAM_IDLE_TIMEOUT_SECONDS, TurnFuse
-from app.ai.harness.loop.visual_parts import hold_back_partial_visual_anchor
+from app.ai.harness.loop.visual_parts import hold_back_partial_visual_anchor, stitch_visual_prose_segments
 from app.ai.llm.adapter import LLMCallResult
 from app.ai.llm.billing import BillingScope, BudgetPolicyError
 from app.ai.llm.stream import DsmlStreamFilter, strip_dsml_markup
@@ -120,9 +120,7 @@ async def run_stream_attempt(
     def _merged_visible() -> str:
         vis = "" if artifact else _visible_stream_text("".join(fragments))
         if not artifact and live_prefix:
-            if vis and live_prefix[:80] not in vis:
-                return f"{live_prefix}\n\n{vis}"
-            return vis or live_prefix
+            return stitch_visual_prose_segments([live_prefix], vis) if vis else live_prefix
         return vis
 
     use_delta_stream = timeline is not None and callable(getattr(ports, "publish_live_delta", None))

@@ -5,12 +5,16 @@ from collections.abc import Callable, Collection
 import re
 from typing import Any
 
-_VISUAL_ANCHOR_RE = re.compile(r"\[\[\s*visual\s*:\s*([A-Za-z0-9_-]+)\s*\]\]", re.IGNORECASE)
+_VISUAL_ANCHOR_RE = re.compile(
+    r"(?:(\*\*|\*|__|_)\s*\[\[\s*visual\s*:\s*([A-Za-z0-9_-]{1,32})\s*\]\]\s*\1"
+    r"|\[\[\s*visual\s*:\s*([A-Za-z0-9_-]{1,32})\s*\]\])",
+    re.IGNORECASE,
+)
 _CODE_FENCE_RE = re.compile(r"^[ \t]{0,3}(`{3,}|~{3,})")
 
 
 def strip_invalid_visual_anchors(text: str, valid_block_ids: Collection[str]) -> str:
-    """Remove unknown or duplicate `[[visual:id]]` anchors outside fenced code blocks."""
+    """Remove unknown/duplicate `[[visual:id]]` anchors (and wrappers) outside fenced code blocks; canonicalize valid ones."""
     if not text or "[[" not in text:
         return text
     valid = {str(bid).strip() for bid in valid_block_ids if str(bid).strip()}
@@ -20,34 +24,50 @@ def strip_invalid_visual_anchors(text: str, valid_block_ids: Collection[str]) ->
     in_fence = False
     fence_char = ""
     fence_len = 0
+    changed = False
+    dropped_standalone = False
 
     for line in lines:
         fence_match = _CODE_FENCE_RE.match(line)
         if fence_match:
             tok = fence_match.group(1)
+            trailing = line[fence_match.end() :].strip()
             if not in_fence:
                 in_fence, fence_char, fence_len = True, tok[0], len(tok)
-            elif tok[0] == fence_char and len(tok) >= fence_len:
+            elif tok[0] == fence_char and len(tok) >= fence_len and not trailing:
                 in_fence, fence_char, fence_len = False, "", 0
             out.append(line)
+            dropped_standalone = False
             continue
-        if in_fence or "[[" not in line:
+        if in_fence:
+            out.append(line)
+            continue
+        if dropped_standalone and not line.strip():
+            # Avoid leaving triple blank lines where a standalone anchor line was removed.
+            if out and not out[-1].strip():
+                continue
+        dropped_standalone = False
+        if "[[" not in line:
             out.append(line)
             continue
 
         def _repl(m: re.Match[str]) -> str:
-            bid = m.group(1).strip()
+            bid = (m.group(2) or m.group(3) or "").strip()
             if bid in valid and bid not in seen_valid:
                 seen_valid.add(bid)
-                return m.group(0)
+                return f"[[visual:{bid}]]"
             return ""
 
         cleaned = _VISUAL_ANCHOR_RE.sub(_repl, line)
-        if cleaned != line and re.fullmatch(r"[ \t]*(?:\*{1,2}|_{1,2})?[ \t]*\r?\n?", cleaned):
-            continue
+        if cleaned != line:
+            changed = True
+            if not cleaned.strip():
+                dropped_standalone = True
+                continue
         out.append(cleaned)
-    result = "".join(out)
-    return re.sub(r"\n{3,}", "\n\n", result).strip() if result != text else text
+    if not changed:
+        return text
+    return "".join(out).strip()
 
 _VISUAL_PRIORITY: dict[str, int] = {
     "diagram": 0,

@@ -126,7 +126,7 @@ async def execute_react_turn(
     live_visual_blocks: list[dict[str, Any]] = []
     live_timeline = timeline if timeline is not None else ProcessTimelineCollector()
     live_content_state = [_visible_stream_text(strip_dsml_markup(result.content or "")[0])]
-    has_visual_initial = bool(result.tool_calls) and all(
+    has_visual_initial = bool(result.tool_calls) and any(
         tc.name == "render_visual" or tc.name.startswith("render_") for tc in result.tool_calls
     )
     if not has_visual_initial and live_content_state[0].strip():
@@ -209,7 +209,7 @@ async def execute_react_turn(
                 live_content_state[0] = stitch_visual_prose_segments(prior_visual_stream, vis_fu_content)
             else:
                 live_content_state[0] = vis_fu_content
-            if fu_result.tool_calls and all(tc.name == "render_visual" or tc.name.startswith("render_") for tc in fu_result.tool_calls):
+            if fu_result.tool_calls and any(tc.name == "render_visual" or tc.name.startswith("render_") for tc in fu_result.tool_calls):
                 if vis_fu_content.strip():
                     prior_visual_stream.append(vis_fu_content.strip())
             elif fu_result.tool_calls and vis_fu_content.strip():

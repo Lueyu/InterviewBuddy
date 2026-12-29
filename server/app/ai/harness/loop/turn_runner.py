@@ -472,11 +472,7 @@ async def run_turn(
                         react_outcome=react_outcome,
                     )
                     eff_result = react_outcome.final_result if react_outcome is not None else result
-                    eff_meta = (
-                        eff_result.meta
-                        if isinstance(getattr(eff_result, "meta", None), dict) and eff_result.meta
-                        else meta
-                    )
+                    eff_meta = eff_result.meta if isinstance(getattr(eff_result, "meta", None), dict) and eff_result.meta else meta
                     stop_reason = classify_attempt_outcome(
                         result=eff_result, has_proposals=bool(proposal_blocks),
                         react_stop_reason=getattr(react_outcome, "stop_reason", None), react_failed=False, meta=eff_meta,

@@ -4,6 +4,7 @@ import { createElement as h } from "react";
 import { act, create } from "react-test-renderer";
 import { ChatMessageThread } from "../src/interview/chat/ChatMessageThread.tsx";
 import { POST_PROSE_BLOCK_TYPES } from "../src/interview/chat/chatWorkspaceHelpers.ts";
+import { InlineReferenceCard } from "../src/interview/chat/InlineReferenceCard.tsx";
 import { formatReplySegment } from "../src/interview/chat/replyPresentation.ts";
 import {
   buildMessageRenderPlan,
@@ -398,4 +399,123 @@ test("buildMessageRenderPlan handles duplicate/dangling anchors, fenced code pre
   assert.deepEqual(legacyPlan.preProseBlocks.map((b) => b.id), ["b1"]);
   assert.deepEqual(legacyPlan.postProseBlocks.map((b) => b.id), ["b-check"]);
   assert.deepEqual(legacyPlan.segments, [{ kind: "prose", key: "prose:full", text: "历史旧消息正文。" }]);
+});
+
+test("Review P0/P1 regressions: UTF-16 emoji slices, bold/case anchors, suppressed block clear on done/repairing, and InlineReferenceCard scrubbing", async () => {
+  setLocale("zh-CN");
+  // 1. P0 UTF-16 offsets with non-BMP emojis slice cleanly without truncation
+  const seg1 = "🎯💡📌 第2题分层图如下：";
+  const seg2 = "🚀 结论收尾。";
+  const emojiFull = `${seg1}\n\n${seg2}`;
+  const emojiDone = reduceStreamWireFrame(createStreamAccumulator({ id: 701, attempt: 1 }), {
+    type: "done",
+    seq: 2,
+    id: 701,
+    attempt: 1,
+    status: "completed",
+    content: emojiFull,
+    blocks: [LAYERED_BLOCK],
+    parts: [
+      { id: "text:r1", kind: "text", round: 1, status: "done", ref: "content", start: 0, end: seg1.length },
+      { id: "visual:b1", kind: "visual", round: 1, status: "done", block_id: "b1", block_type: "diagram" },
+      { id: "text:r2", kind: "text", round: 2, status: "done", ref: "content", start: seg1.length + 2, end: emojiFull.length },
+    ],
+  });
+  const resolvedTexts = (emojiDone.event.parts ?? []).filter((p) => p.kind === "text");
+  assert.equal(resolvedTexts[0].text, seg1);
+  assert.equal(resolvedTexts[1].text, seg2);
+
+  // 2. P1 bold/italic-wrapped & mixed-case/whitespace anchors + P2 `[[` holdback + empty textPart fallback
+  assert.equal(holdBackPartialVisualAnchor("最后汇入收口：\n\n[["), "最后汇入收口：\n\n");
+  assert.equal(holdBackPartialVisualAnchor("最后汇入收口：\n\n**[[Visual: b1"), "最后汇入收口：\n\n");
+  assert.equal(stripInlineVisualAnchors("前言\n\n**[[Visual: b1]]**\n\n__[[visual:b99]]__\n\n后文"), "前言\n\n后文");
+
+  const styledPlan = buildMessageRenderPlan(
+    {
+      status: "completed",
+      content: "前言：\n\n**[[Visual: b1]]**\n\n后文展开。",
+      blocks: [LAYERED_BLOCK],
+      parts: [
+        { id: "text:empty", kind: "text", round: 1, status: "done", text: "   " },
+        { id: "visual:b1", kind: "visual", round: 1, status: "done", block_id: "b1", block_type: "diagram" },
+      ],
+    },
+    (s) => s,
+    POST_PROSE_BLOCK_TYPES,
+  );
+  assert.equal(styledPlan.inlineAnchored, true);
+  assert.deepEqual(
+    styledPlan.segments.map((s) => (s.kind === "prose" ? `prose:${s.text}` : `visual:${s.blocks[0].id}`)),
+    ["prose:前言：", "visual:b1", "prose:后文展开。"],
+  );
+
+  // 3. P1 suppressed/reset visual blocks clear cleanly on `repairing` and `done` frames
+  let acc = createStreamAccumulator({ id: 702, attempt: 1, status: "generating" });
+  ({ next: acc } = reduceStreamWireFrame(acc, {
+    type: "part_start",
+    seq: 1,
+    id: 702,
+    attempt: 1,
+    part: { id: "visual:b1", kind: "visual", round: 1, status: "done", block_id: "b1", block_type: "diagram", block: LAYERED_BLOCK },
+  }));
+  assert.equal(acc.blocks?.length, 1);
+
+  const repaired = reduceStreamWireFrame(acc, {
+    type: "snapshot",
+    seq: 2,
+    id: 702,
+    attempt: 1,
+    status: "generating",
+    stage: "repairing",
+    content: "",
+    parts: [],
+  });
+  assert.deepEqual(repaired.event.blocks, []);
+
+  ({ next: acc } = reduceStreamWireFrame(repaired.next, {
+    type: "part_start",
+    seq: 3,
+    id: 702,
+    attempt: 1,
+    part: { id: "visual:b1", kind: "visual", round: 1, status: "done", block_id: "b1", block_type: "diagram", block: LAYERED_BLOCK },
+  }));
+  const doneCleared = reduceStreamWireFrame(acc, {
+    type: "done",
+    seq: 4,
+    id: 702,
+    attempt: 1,
+    status: "completed",
+    content: "最终纯文本回答",
+    parts: [{ id: "text:final", kind: "text", round: 1, status: "done", ref: "content" }],
+    blocks: [],
+  });
+  assert.deepEqual(doneCleared.event.blocks, []);
+
+  // 4. P1 InlineReferenceCard must strip [[visual:b1]] before rendering prose
+  let refView;
+  try {
+    await act(async () => {
+      refView = create(
+        h(InlineReferenceCard, {
+          defaultOpen: true,
+          message: {
+            id: 703,
+            role: "assistant",
+            agent_role: "coach",
+            request_id: "req-703",
+            status: "completed",
+            content: "核心解析如下：\n\n**[[Visual: b1]]**\n\n结论收尾。",
+            sources: [{ id: "s1", kind: "rubric", label: "评分细则", text: "要点一" }],
+          },
+        }),
+      );
+    });
+    const refText = collectText(refView.toJSON());
+    assert.ok(refText.includes("核心解析如下：") && refText.includes("结论收尾。"));
+    assert.equal(refText.includes("[[Visual"), false);
+    assert.equal(refText.includes("[[visual"), false);
+    assert.equal(refText.includes("****"), false);
+  } finally {
+    if (refView) await act(async () => refView.unmount());
+  }
 });

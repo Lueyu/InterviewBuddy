@@ -249,6 +249,7 @@ async def run_bounded_react_loop(
                         tc.name, tc.arguments, sources=list(sources), position=len(visual_blocks), fallback_validator=visual_validator,
                     )
                     if block is not None:
+                        block = _vp.assign_unique_visual_block_id(block, visual_blocks)
                         round_new_info_count += 1
                         seen_visual_keys.add(v_key)
                         seen_tool_signatures.add(tc_sig)
@@ -386,9 +387,10 @@ async def run_bounded_react_loop(
                 readonly_violation_seen = True
             if step_rec.visual_blocks:
                 for blk in step_rec.visual_blocks:
-                    visual_blocks.append(blk)
+                    unique_blk = _vp.assign_unique_visual_block_id(blk, visual_blocks)
+                    visual_blocks.append(unique_blk)
                     if on_visual_block is not None:
-                        on_visual_block(rounds_used, blk, step_rec.tool_call_id)
+                        on_visual_block(rounds_used, unique_blk, step_rec.tool_call_id)
             if step_rec.evidence_sources:
                 evidence_sources.extend(step_rec.evidence_sources)
 
@@ -440,7 +442,11 @@ async def run_bounded_react_loop(
             stop_reason, hard_budget_stop = "tool_budget_exhausted", True
         elif budget_tokens >= budget.max_total_tokens:
             stop_reason, hard_budget_stop = "token_budget_exhausted", True
-        elif not plan_ok and not round_recoverable_visual_retry:
+        force_final_visual_prose = (
+            only_visual_calls and visual_followup_exhausted
+            and not round_repeat_cap_hit and not round_visual_exhausted and not plan_loop_hit
+        )
+        if not hard_budget_stop and not plan_ok and not round_recoverable_visual_retry and not force_final_visual_prose:
             stop_reason = (
                 "tool_repeat_cap_reached" if round_repeat_cap_hit else
                 "visual_schema_retry_exhausted" if round_visual_exhausted else
@@ -480,7 +486,7 @@ async def run_bounded_react_loop(
         if not current_result.ok:
             stop_reason = _bg.resolve_llm_error_stop_reason(stop_reason, current_result, wall_deadline)
             break
-        if hard_budget_stop:
+        if hard_budget_stop or force_final_visual_prose:
             break
         if only_visual_calls:
             if not current_result.tool_calls:
@@ -501,7 +507,7 @@ async def run_bounded_react_loop(
             action = _vp.resolve_visual_followup_action(
                 has_new_visual=has_new_visual, visual_count=len(visual_blocks), max_visual_blocks=max_visual_blocks,
                 visual_followup_retries=visual_followup_retries, max_visual_followup_retries=budget.max_visual_followup_retries,
-                has_content=bool((current_result.content or "").strip()),
+                has_content=bool(strip_dsml_markup(current_result.content or "")[0].strip()),
             )
             if action == "continue_visual":
                 visual_followup_retries += 1

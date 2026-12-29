@@ -399,9 +399,10 @@ export function useConversation(sessionId?: number) {
         Array.isArray(event.parts) && (event.parts.length > 0 || isAuthoritativeSnapshot)
           ? event.parts
           : prev?.parts ?? [];
-      const nextBlocks =
-        Array.isArray(event.blocks) && (event.blocks.length > 0 || isAuthoritativeSnapshot)
-          ? event.blocks
+      const nextBlocks = Array.isArray(event.blocks)
+        ? event.blocks
+        : isAuthoritativeSnapshot
+          ? []
           : prev?.blocks ?? [];
       const nextPartsMeta = event.parts_meta ?? event.process_meta ?? (isAuthoritativeSnapshot && nextParts.length === 0 ? null : prev?.partsMeta ?? null);
       const nextProcessTimeline = Array.isArray(event.process_timeline)
@@ -468,7 +469,7 @@ export function useConversation(sessionId?: number) {
           model: nextModel,
           parts: nextParts.length ? nextParts : undefined,
           partsMeta: nextPartsMeta,
-          blocks: nextBlocks.length ? nextBlocks : undefined,
+          blocks: nextBlocks,
           processTimeline: nextProcessTimeline.length ? nextProcessTimeline : undefined,
           processMeta: nextProcessMeta,
           trace: {
@@ -585,7 +586,7 @@ export function useConversation(sessionId?: number) {
           error: stream.error,
           error_detail: stream.errorDetail ?? message.error_detail,
           model: stream.model ?? message.model,
-          blocks: stream.blocks.length ? stream.blocks : message.blocks,
+          blocks: stream.blocks,
           parts: mergedParts ?? null,
           parts_meta: mergedMeta,
           process_timeline: mergedTimeline ?? null,
@@ -604,7 +605,7 @@ export function useConversation(sessionId?: number) {
         const persistedParts = message.parts?.length
           ? message.parts
           : cached.parts ?? null;
-        const persistedBlocks = message.blocks?.length
+        const persistedBlocks = Array.isArray(message.blocks)
           ? message.blocks
           : cached.blocks;
         const persistedTimeline = message.process_timeline?.length

@@ -397,7 +397,7 @@ def build_storage_parts(
 ) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     text_indices: list[int] = []
-    has_visual = False
+    visual_ids: list[str] = []
     for raw in items:
         copied = dict(raw)
         kind = copied.get("kind")
@@ -414,21 +414,24 @@ def build_storage_parts(
             copied["text"] = cleaned
             text_indices.append(len(out))
         elif kind == "visual":
-            if not str(copied.get("block_id") or "").strip():
+            bid = str(copied.get("block_id") or "").strip()
+            if not bid:
                 continue
             if dedup_visual_blocks:
                 copied.pop("block", None)
-            has_visual = True
+            visual_ids.append(bid)
         out.append(copied)
-    if len(text_indices) == 1 and text_indices[0] == len(out) - 1 and final_content:
-        out[-1] = {"id": out[-1].get("id") or "text:final", "kind": "text", "round": out[-1].get("round", 0), "status": "done", "ref": "content"}
+    if len(text_indices) == 1 and final_content:
+        t_idx = text_indices[0]
+        orig = out[t_idx]
+        out[t_idx] = {"id": orig.get("id") or "text:final", "kind": "text", "round": orig.get("round", 0), "status": "done", "ref": "content"}
     elif text_indices and final_content:
-        spans = map_text_part_spans(out, text_indices, final_content)
+        spans = map_text_part_spans(out, text_indices, final_content, valid_visual_ids=visual_ids)
         if spans is not None:
             for out_idx, start, end in spans:
                 orig = out[out_idx]
                 out[out_idx] = {"id": orig.get("id") or f"text:r{orig.get('round', 0)}", "kind": "text", "round": orig.get("round", 0), "status": "done", "ref": "content", "start": start, "end": end}
-        elif not has_visual:
+        else:
             out = [it for it in out if it.get("kind") != "text"]
             last_round = max((int(it.get("round") or 0) for it in out), default=0)
             out.append({"id": "text:final", "kind": "text", "round": last_round, "status": "done", "ref": "content"})

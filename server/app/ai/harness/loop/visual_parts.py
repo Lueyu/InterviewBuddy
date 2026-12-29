@@ -2,10 +2,11 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from typing import Any
 
 from app.ai.harness.tools.visual_blocks import strip_invalid_visual_anchors
+from app.ai.llm.stream import strip_dsml_markup
 
 VISUAL_FOLLOWUP_GUIDANCE = (
     "视觉卡片已生成且已达本轮上限，本轮禁止再调用任何 `render_*` 工具；"
@@ -68,21 +69,46 @@ def stitch_visual_prose_segments(prior_parts: Sequence[str], tail_text: str) -> 
     return "\n\n".join([*kept, tail]) if kept else tail
 
 
+def _utf16_offset_table(text: str) -> list[int] | None:
+    """Map Python code-point indices to JS UTF-16 code-unit indices (returns None when ASCII/BMP-only 1:1)."""
+    if text.isascii():
+        return None
+    has_non_bmp = any(ord(ch) > 0xFFFF for ch in text)
+    if not has_non_bmp:
+        return None
+    offsets = [0] * (len(text) + 1)
+    u = 0
+    for idx, ch in enumerate(text):
+        u += 2 if ord(ch) > 0xFFFF else 1
+        offsets[idx + 1] = u
+    return offsets
+
+
 def map_text_part_spans(
     out: list[dict[str, Any]],
     text_indices: list[int],
     final_content: str,
+    *,
+    valid_visual_ids: Collection[str] | None = None,
 ) -> list[tuple[int, int, int]] | None:
-    """Resolve monotonic `(out_idx, start, end)` slices of `final_content` for multi-segment text parts."""
+    """Resolve monotonic `(out_idx, utf16_start, utf16_end)` slices of `final_content` for multi-segment text parts."""
     cursor = 0
     spans: list[tuple[int, int, int]] = []
+    valid_ids = {str(b).strip() for b in (valid_visual_ids or ()) if str(b).strip()}
     for out_idx in text_indices:
-        chunk = str(out[out_idx].get("text") or "").strip()
-        if not chunk:
+        raw_chunk = str(out[out_idx].get("text") or "").strip()
+        if not raw_chunk:
             return None
+        chunk = raw_chunk
         pos = final_content.find(chunk, cursor)
         if pos < 0:
-            return None
+            cleaned_chunk = strip_invalid_visual_anchors(strip_dsml_markup(raw_chunk)[0], valid_ids).strip()
+            if not cleaned_chunk:
+                return None
+            pos = final_content.find(cleaned_chunk, cursor)
+            if pos < 0:
+                return None
+            chunk = cleaned_chunk
         end = pos + len(chunk)
         spans.append((out_idx, pos, end))
         cursor = end
@@ -102,7 +128,28 @@ def map_text_part_spans(
     last_idx, last_start, last_end = spans[-1]
     if last_end < len(final_content) and final_content[last_end:].strip():
         spans[-1] = (last_idx, last_start, len(final_content))
-    return spans
+    utf16_map = _utf16_offset_table(final_content)
+    if utf16_map is None:
+        return spans
+    return [(idx, utf16_map[s], utf16_map[e]) for idx, s, e in spans]
+
+
+def assign_unique_visual_block_id(
+    block: Mapping[str, Any],
+    existing_blocks: Sequence[Mapping[str, Any]],
+) -> dict[str, Any]:
+    """Ensure a visual block has a non-empty ID that never collides with already recorded blocks."""
+    used = {str(b.get("id") or "").strip() for b in existing_blocks if isinstance(b, Mapping)}
+    used.discard("")
+    raw_id = str(block.get("id") or "").strip()
+    if raw_id and raw_id not in used:
+        return dict(block)
+    next_idx = 1
+    while f"b{next_idx}" in used:
+        next_idx += 1
+    updated = dict(block)
+    updated["id"] = f"b{next_idx}"
+    return updated
 
 
 def build_visual_part_entry(
@@ -190,6 +237,7 @@ def resolve_visual_followup_action(
 __all__ = [
     "VISUAL_CONTINUE_GUIDANCE",
     "VISUAL_FOLLOWUP_GUIDANCE",
+    "assign_unique_visual_block_id",
     "build_visual_part_entry",
     "build_visual_tool_payload",
     "hold_back_partial_visual_anchor",

@@ -13,6 +13,7 @@ from app.ai.harness.loop.react_helpers import BoundedReActBudget
 from app.ai.harness.loop.visual_parts import (
     VISUAL_CONTINUE_GUIDANCE as _VISUAL_CONTINUE_GUIDANCE,
     VISUAL_FOLLOWUP_GUIDANCE as _VISUAL_FOLLOWUP_GUIDANCE,
+    assign_unique_visual_block_id,
     build_visual_tool_payload,
     hold_back_partial_visual_anchor,
     stitch_visual_prose_segments,
@@ -245,6 +246,7 @@ async def test_react_sequential_two_visual_sections_and_empty_tail_recovery():
 
     assert [b["type"] for b in outcome.visual_blocks] == ["diagram", "table"]
     assert [b["id"] for b in outcome.visual_blocks] == ["b1", "b2"]
+    assert outcome.stop_reason == "completed"
     assert seen_visual_events == [(1, "b1", "tc_vis_1"), (2, "b2", "tc_vis_2")]
     assert any(p.get("placement") == "inline" and p.get("card_id") == "b1" and p.get("inline_anchor") == "[[visual:b1]]" for p in seen_tool_payloads)
     assert _VISUAL_CONTINUE_GUIDANCE in seen_guidances[0]
@@ -322,3 +324,77 @@ def test_stream_snapshot_carries_blocks_and_prompts_include_inline_anchor():
         vprompt = visual_tools_prompt(lang)  # type: ignore[arg-type]
         assert "layered_architecture" in vprompt
         assert "[[visual:b1]]" in vprompt
+
+
+def test_p0_utf16_text_part_spans_with_non_bmp_emojis_and_restarted_prose_collapse():
+    # P0 regression: non-BMP emojis (UTF-16 length 2 each) must produce exact UTF-16 code-unit offsets for JS `.slice()`
+    col = ProcessTimelineCollector()
+    seg1 = "🎯💡📌 第2题分层图如下："
+    seg2 = "🚀 结论收尾。"
+    col.append_text_delta(1, seg1)
+    col.finish_text(1)
+    col.record_visual_block(1, {"id": "b1", "type": "diagram", "title": "分层图"})
+    col.append_text_delta(2, seg2)
+    col.finish_text(2)
+
+    final_content = f"{seg1}\n\n{seg2}"
+    stored = col.parts_for_storage(final_content=final_content)
+    tparts = [p for p in stored if p["kind"] == "text"]
+    assert len(tparts) == 2
+
+    def js_slice(s: str, start: int, end: int) -> str:
+        raw_u16 = s.encode("utf-16-le")
+        return raw_u16[start * 2 : end * 2].decode("utf-16-le")
+
+    assert js_slice(final_content, tparts[0]["start"], tparts[0]["end"]) == seg1
+    assert js_slice(final_content, tparts[1]["start"], tparts[1]["end"]) == seg2
+
+    # P1 regression: restarted prose after visual must NOT store duplicate raw text in coach['parts']
+    col_restart = ProcessTimelineCollector()
+    first_draft = "第一题完整解析：" + ("原理说明" * 20)
+    restarted = first_draft + "\n\n重新整合后的完整回答。\n\n---\n> *已达上限*"
+    col_restart.append_text_delta(1, first_draft)
+    col_restart.finish_text(1)
+    col_restart.record_visual_block(1, {"id": "b1", "type": "diagram", "title": "图1"})
+    col_restart.append_text_delta(2, restarted)
+    col_restart.finish_text(2)
+    stored_restart = col_restart.parts_for_storage(final_content=restarted)
+    restart_texts = [p for p in stored_restart if p["kind"] == "text"]
+    assert len(restart_texts) == 1
+    assert restart_texts[0]["ref"] == "content" and "text" not in restart_texts[0]
+
+
+def test_p1_bold_case_anchors_fence_closing_and_unique_block_ids():
+    # Bold/italic wrappers & mixed case/spaces canonicalize cleanly without leaving `****` (<hr>)
+    raw = (
+        "前言。\n\n"
+        "**[[Visual: b1]]**\n\n"
+        "__[[visual:b99]]__\n\n"
+        "````markdown\n"
+        "```python\n"
+        "[[visual:b99]]\n"
+        "\n\n\n"
+        "```\n"
+        "````\n\n"
+        "后文。"
+    )
+    cleaned = strip_invalid_visual_anchors(raw, valid_block_ids={"b1"})
+    outside, _, fenced = cleaned.partition("````markdown")
+    assert "[[visual:b1]]" in outside
+    assert "****" not in outside and "____" not in outside and "**" not in outside
+    assert "[[visual:b99]]" not in outside
+    # Nested triple backtick inside 4-backtick fence must NOT close fence prematurely; blank lines inside fence survive
+    assert "[[visual:b99]]\n\n\n\n```" in fenced
+    assert "后文。" in cleaned
+
+    # Empty blocks on completed message snapshot must emit explicit empty list to clear stale live blocks
+    row_empty = SimpleNamespace(
+        id=100, status="completed", content="ok", model="qwen4-max", attempt=1, error=None,
+        coach={"trace": {"stage": "completed"}, "blocks": []},
+    )
+    assert stream_snapshot(row_empty)["blocks"] == []
+
+    # Unique visual block ID helper avoids collisions
+    b_dup = assign_unique_visual_block_id({"id": "b1", "type": "table"}, [{"id": "b1", "type": "diagram"}])
+    assert b_dup["id"] == "b2"
+
