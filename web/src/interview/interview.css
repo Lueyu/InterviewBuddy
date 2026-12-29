@@ -72,6 +72,7 @@
   overflow-x: hidden;
   overscroll-behavior: contain;
   scrollbar-width: thin;
+  scrollbar-color: var(--cp-border-strong) transparent;
   padding: 14px 12px 10px;
   flex-direction: column;
   gap: clamp(6px, 5dvh - 30px, 12px);
@@ -537,6 +538,33 @@
   min-height: 76px;
   overflow-y: auto;
   scrollbar-width: thin;
+  scrollbar-color: var(--cp-border-strong) transparent;
+}
+
+.ia-rail::-webkit-scrollbar,
+.ia-rail-activity::-webkit-scrollbar {
+  width: 6px;
+}
+
+.ia-rail::-webkit-scrollbar-track,
+.ia-rail-activity::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.ia-rail::-webkit-scrollbar-thumb,
+.ia-rail-activity::-webkit-scrollbar-thumb {
+  background: var(--cp-border-strong);
+  border-radius: var(--cp-radius-full);
+}
+
+.ia-rail::-webkit-scrollbar-thumb:hover,
+.ia-rail-activity::-webkit-scrollbar-thumb:hover {
+  background: var(--cp-border-control);
+}
+
+.ia-rail::-webkit-scrollbar-button,
+.ia-rail-activity::-webkit-scrollbar-button {
+  display: none;
 }
 
 .ia-rail-activity .ia-recent {

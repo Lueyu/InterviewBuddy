@@ -529,11 +529,11 @@
   }
 
   :root {
-    --ia-mobile-nav-height: clamp(54px, 8dvh, 68px);
+    --ia-mobile-nav-height: clamp(48px, 6.6dvh, 52px);
   }
 
   .interview-app .ia-shell {
-    --ia-mobile-nav-height: clamp(54px, 8dvh, 68px);
+    --ia-mobile-nav-height: clamp(48px, 6.6dvh, 52px);
     --tabbar-h: var(--ia-mobile-nav-height);
     position: relative;
     top: var(--cp-visual-top, 0px);
@@ -586,9 +586,9 @@
   }
 
   .interview-app {
-    --cp-reading-size: clamp(.90625rem, .85rem + .3vw, .96875rem);
+    --cp-reading-size: clamp(.84375rem, .8125rem + .2vw, .90625rem);
     font-size: var(--cp-reading-size);
-    line-height: 1.66;
+    line-height: 1.62;
     -webkit-text-size-adjust: 100%;
     text-size-adjust: 100%;
     -webkit-tap-highlight-color: transparent;
@@ -622,9 +622,9 @@
 
   /* --- B. Minimal Contextual Topbar & 4-Tab Bar (Q3 A, Q7 A) --- */
   .interview-app .ia-topbar {
-    min-height: clamp(48px, 6.2dvh, 52px);
-    padding: max(1px, env(safe-area-inset-top, 0px)) max(6px, env(safe-area-inset-right, 0px)) 1px max(4px, env(safe-area-inset-left, 0px));
-    gap: 6px;
+    min-height: 44px;
+    padding: max(0px, env(safe-area-inset-top, 0px)) max(4px, env(safe-area-inset-right, 0px)) 0 max(2px, env(safe-area-inset-left, 0px));
+    gap: 4px;
     border-bottom: 1px solid var(--cp-border-default);
     background-color: var(--cp-bg-canvas);
     color: var(--text-primary, var(--cp-text-primary));
@@ -654,10 +654,10 @@
   }
 
   .interview-app .ia-location strong {
-    font-size: .9375rem;
+    font-size: .875rem;
     font-weight: 500;
     letter-spacing: 0;
-    max-width: clamp(88px, 32vw, 152px);
+    max-width: clamp(104px, 36vw, 168px);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -671,7 +671,7 @@
     min-height: 44px;
     padding: 0;
     border: 0 solid transparent;
-    border-block-width: 6px;
+    border-block-width: 8px;
     background: transparent;
     background-clip: padding-box;
     box-shadow: none;
@@ -683,13 +683,13 @@
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    height: 32px;
-    padding: 0 9px;
+    height: 28px;
+    padding: 0 8px;
     border-radius: 999px;
     border: 1px solid var(--cp-border-default);
     background: var(--cp-bg-surface);
     color: var(--cp-text-primary);
-    font-size: 12px;
+    font-size: 11.5px;
     font-weight: 500;
     white-space: nowrap;
     line-height: 1;
@@ -841,11 +841,11 @@
 
   /* Four primary destinations share the bottom dock. */
   .interview-app .ia-mobile-nav {
-    min-height: calc(var(--ia-mobile-nav-height, 54px) + env(safe-area-inset-bottom, 0px));
+    min-height: calc(var(--ia-mobile-nav-height, 50px) + env(safe-area-inset-bottom, 0px));
     align-items: center;
     grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 4px;
-    padding: 3px var(--cp-page-right) calc(3px + env(safe-area-inset-bottom, 0px)) var(--cp-page-left);
+    padding: 2px var(--cp-page-right) calc(2px + env(safe-area-inset-bottom, 0px)) var(--cp-page-left);
     background-color: var(--bg-canvas, var(--cp-bg-surface));
     border-top: 1px solid var(--cp-border-subtle);
     transition: transform 180ms var(--cp-ease-out), opacity 160ms ease;
@@ -853,16 +853,16 @@
 
   .interview-app .ia-mobile-nav a {
     align-self: center;
-    min-height: 46px;
+    min-height: 44px;
     min-width: 0;
     max-width: 100%;
     box-sizing: border-box;
     gap: 2px;
-    padding: 3px 6px;
-    line-height: 1.25;
-    font-size: 11.5px;
+    padding: 2px 4px;
+    line-height: 1.2;
+    font-size: 10.5px;
     font-weight: 400;
-    border-radius: 12px;
+    border-radius: 10px;
     border: 1px solid transparent;
     color: var(--cp-text-muted);
     white-space: nowrap;
@@ -1057,77 +1057,77 @@
   }
 
   .interview-app .ia-chat {
-    --cp-reading-size: clamp(.90625rem, .86rem + .25vw, .96875rem);
+    --cp-reading-size: clamp(.84375rem, .8125rem + .2vw, .90625rem);
     font-size: var(--cp-reading-size);
   }
 
   .interview-app .ia-chat-content {
     width: min(100%, 48rem);
-    padding: 14px var(--cp-page-right) 18px var(--cp-page-left);
-    gap: 16px;
+    padding: 10px var(--cp-page-right) 14px var(--cp-page-left);
+    gap: 12px;
   }
 
   .interview-app .ia-chat-assistant {
-    --reply-gap: 8px;
-    scroll-margin-top: 12px;
+    --reply-gap: 6px;
+    scroll-margin-top: 10px;
     gap: var(--reply-gap);
     grid-template-columns: minmax(0, 1fr);
   }
 
+  .interview-app .ia-chat-user {
+    gap: 0;
+  }
+
   .interview-app .ia-chat-user p {
-    padding: 10px 14px;
+    padding: 8px 12px;
     font-size: var(--cp-reading-size);
-    line-height: 1.68;
+    line-height: 1.58;
     background: var(--bg-canvas);
     border-color: var(--border-hairline);
-    border-radius: 12px;
+    border-radius: 14px;
   }
 
   .interview-app .ia-chat-user > span {
-    background: var(--bg-subtle);
-    border: 0;
-    color: var(--text-secondary);
-    font-weight: 500;
+    display: none;
   }
 
   .interview-app .cp-user-bubble-body {
-    max-width: min(86%, 100%);
+    max-width: min(92%, 100%);
+    gap: 4px;
+  }
+
+  .interview-app .cp-user-skill-capsule {
+    padding: 3px 8px;
+    font-size: 11px;
   }
 
   .interview-app .cp-user-study-quote {
-    padding: 7px 10px 7px 17px;
+    padding: 6px 9px 6px 15px;
     background: var(--bg-surface);
     border-color: var(--border-hairline);
   }
 
-  /* Keep a reply on its own sheet. Inline forms and approvals remain independent. */
+  /* Full-bleed borderless mobile prose (mature mobile AI mental model: ~23 CJK chars/line). */
   .interview-app .ia-chat-assistant > .ia-chat-prose,
   .interview-app .ia-chat-assistant > header:has(+ .ia-chat-prose) {
-    border: 1px solid var(--border-hairline);
-    border-radius: 12px;
-    padding: 13px clamp(13px, 3.6vw, 18px);
-    background: var(--bg-surface);
+    border: 0;
+    border-radius: 0;
+    padding: 0;
+    background: transparent;
   }
 
   .interview-app .ia-chat-assistant > header:has(+ .ia-chat-prose) {
-    border-bottom: 0;
-    border-end-start-radius: 0;
-    border-end-end-radius: 0;
-    padding-bottom: 0;
-    margin-bottom: calc(-1 * var(--reply-gap));
+    margin-bottom: 0;
   }
 
   .interview-app .ia-chat-assistant > header + .ia-chat-prose {
-    border-top: 0;
-    border-start-start-radius: 0;
-    border-start-end-radius: 0;
-    padding-top: 10px;
+    padding-top: 0;
   }
 
   .interview-app .ia-chat-assistant > header {
     gap: 6px;
     color: var(--text-accent);
-    font-size: .78125rem;
+    font-size: .75rem;
   }
 
   .interview-app .ia-chat-assistant > header strong {
@@ -1135,9 +1135,9 @@
   }
 
   .interview-app .ia-chat-assistant > header .ia-chat-card-icon {
-    width: 24px;
-    height: 24px;
-    flex-basis: 24px;
+    width: 20px;
+    height: 20px;
+    flex-basis: 20px;
     border-radius: 5px;
   }
 
@@ -1452,8 +1452,17 @@
     line-height: 1.3;
   }
 
-  .interview-app button.cp-user-context-capsule.is-clickable {
+  .interview-app .ia-chat button.cp-user-context-capsule.is-clickable {
     min-height: 44px;
+    height: 44px;
+    padding: 0 9px;
+    border: 0 solid transparent;
+    border-block-width: 7px;
+    border-radius: 8px / 15px;
+    background: var(--cp-bg-surface) padding-box;
+    box-shadow: inset 0 0 0 1px var(--cp-border-subtle);
+    font-size: 11.5px;
+    margin-block: -5px;
   }
 
   html[data-cp-mobile-keyboard="open"] .interview-app .ia-chat:has(.ia-composer-input:focus) :is(.ia-split-mobile-tabs, .cp-study-mobile-tabs, .ia-tutor-mode-bar) {
@@ -1465,7 +1474,7 @@
     width: 100%;
     max-width: 100%;
     box-sizing: border-box;
-    padding: 4px max(10px, env(safe-area-inset-right, 0px)) clamp(5px, 1.2dvh, 9px) max(10px, env(safe-area-inset-left, 0px));
+    padding: 3px max(8px, env(safe-area-inset-right, 0px)) clamp(4px, 0.8dvh, 6px) max(8px, env(safe-area-inset-left, 0px));
   }
 
   .interview-app.interview-app .ia-chat-composer-box {
@@ -1480,10 +1489,10 @@
     -webkit-backdrop-filter: none;
     background: var(--bg-surface, var(--cp-bg-elevated));
     border: 1px solid var(--cp-border-default);
-    border-radius: 20px;
-    padding: 10px 8px 4px 10px;
-    gap: 2px;
-    box-shadow: 0 2px 12px rgba(24, 24, 27, 0.045);
+    border-radius: 16px;
+    padding: 6px 8px 2px 10px;
+    gap: 0;
+    box-shadow: 0 2px 10px rgba(24, 24, 27, 0.045);
   }
 
   .interview-app[data-interview-theme="dark"] .ia-chat-composer-box {
@@ -1501,9 +1510,9 @@
     max-width: 100%;
     box-sizing: border-box;
     font-size: max(16px, 1rem);
-    line-height: 1.4;
-    min-height: 44px;
-    padding: 0 4px 6px;
+    line-height: 1.38;
+    min-height: 30px;
+    padding: 2px 4px 2px;
     max-height: min(112px, calc(var(--cp-visual-height, 100dvh) * 0.26));
   }
 
@@ -1521,7 +1530,7 @@
   /* Keep top buffer on the non-scrolling card so scrolled drafts clip cleanly inside the rounded border. */
   @media (pointer: coarse) {
     .interview-app .ia-chat-workspace:not([data-split-exam="true"]) .ia-chat-composer-box:not(:has(> :not(input, textarea, .ia-composer-minimal-bar))) {
-      padding-block: 10px 4px;
+      padding-block: 6px 2px;
       row-gap: 0;
     }
 
@@ -1530,8 +1539,8 @@
     }
 
     .interview-app.interview-app .ia-chat .ia-chat-composer .ia-chat-composer-box textarea.ia-composer-input {
-      min-height: 44px;
-      padding-block: 0 8px;
+      min-height: 30px;
+      padding-block: 2px 2px;
     }
   }
 
@@ -1570,11 +1579,16 @@
     border-radius: var(--cp-radius-sm);
   }
 
-  .interview-app .ia-chat select.cp-skill-param-select {
+  .interview-app .ia-chat .cp-skill-param-pill select.cp-skill-param-select {
+    width: 100%;
     min-width: 0;
     flex: 1;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    padding: 0 2px;
     font-size: 16px;
-    min-height: 40px;
+    min-height: 42px;
   }
 
   html[data-cp-mobile-keyboard="open"] .interview-app .cp-composer-skill-strip,
@@ -1638,6 +1652,16 @@
     min-width: 44px;
     min-height: 44px;
     font-size: 16px;
+  }
+
+  @media (max-height: 600px) {
+    .interview-app .ia-chat-main[data-minimal-empty="true"][data-has-top-bar="true"]:has(.cp-composer-skill-strip):has(.cp-composer-context-chips) .ia-chat-scroll.is-minimal-empty .ia-chat-content {
+      padding-block: 6px 8px;
+    }
+
+    .interview-app .ia-chat-main[data-minimal-empty="true"][data-has-top-bar="true"]:has(.cp-composer-skill-strip):has(.cp-composer-context-chips) .ib-v32-airy-empty-hero :is(.ib-v32-spot-doodle, .ib-v33-mob-empty-sub) {
+      display: none;
+    }
   }
 
   @media (max-height: 450px) {

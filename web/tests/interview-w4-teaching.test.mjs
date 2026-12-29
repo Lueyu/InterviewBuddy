@@ -280,7 +280,7 @@ test("a narrow teaching card stacks full-height states and exposes unabridged tr
     const boxes = nodes.map(node => node.findByType("rect").props);
     assert.equal(boxes.length, 4);
     assert.equal(new Set(boxes.map(b => b.x)).size, 1);
-    assert.ok(boxes.every((b,i) => b.height === 44 && (!i || b.y - boxes[i-1].y === 80)));
+    assert.ok(boxes.every((b,i) => b.height === 36 && (!i || b.y - boxes[i-1].y === 58)));
     assert.equal(svg.findAll(n => n.props.markerEnd).length, 5);
     assert.equal(nodes[2].props["aria-label"], "CONFIRMED");
     act(() => nodes[2].props.onKeyDown({ key: "Enter", preventDefault() {} }));

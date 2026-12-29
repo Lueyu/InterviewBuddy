@@ -107,3 +107,63 @@ test("diagram unlabeled edges: sequence layout renders step index without traili
   assert.equal(layout.edges[0].label, "1");
   assert.equal(layout.edges[1].label, "2. RPC");
 });
+
+test("narrow mobile stack keeps skip-edge pill labels clear of nodes and non-overlapping", () => {
+  const fanInBlock = {
+    id: "diag-fanin-mobile",
+    type: "diagram",
+    tool: "render_diagram",
+    layout: "wide",
+    kind: "flow",
+    basis: "teaching",
+    title: "五道物理闸 → 统一收口出口",
+    summary: "窄屏多入边图解零重叠验证",
+    nodes: ["墙钟死线", "静默看门狗", "Token 账本", "零进展指纹", "派发预留", "统一收口出口"],
+    edges: [
+      [0, 5, "① 墙钟耗尽"],
+      [1, 5, "② 标结果未知"],
+      [2, 5, "③ 轮后结算"],
+      [3, 5, "④ 判兜圈"],
+      [4, 5, "⑤ 拒派记录"],
+    ],
+    sources: [],
+  };
+
+  for (const avail of [280, 340]) {
+    const layout = computeDiagramLayout(fanInBlock, avail);
+    assert.equal(layout.direction, "TB");
+    assert.ok(layout.height <= 380, `expected compact height <= 380 for 6 nodes, got ${layout.height}`);
+
+    const pillRects = layout.edges
+      .filter((e) => e.pillWidth > 0)
+      .map((e) => ({
+        label: e.label,
+        left: e.labelX - e.pillWidth / 2,
+        right: e.labelX + e.pillWidth / 2,
+        top: e.labelY - 10,
+        bottom: e.labelY + 10,
+      }));
+    const nodeRects = layout.nodes.map((n) => ({
+      left: n.x - n.width / 2,
+      right: n.x + n.width / 2,
+      top: n.y - n.height / 2,
+      bottom: n.y + n.height / 2,
+    }));
+
+    for (const p of pillRects) {
+      assert.ok(p.right <= layout.width + 0.5, `pill "${p.label}" overflows SVG width (${p.right} > ${layout.width})`);
+      for (const n of nodeRects) {
+        const overlaps = p.left < n.right - 0.5 && p.right > n.left + 0.5 && p.top < n.bottom - 0.5 && p.bottom > n.top + 0.5;
+        assert.equal(overlaps, false, `pill "${p.label}" overlaps a node box at avail=${avail}`);
+      }
+    }
+    for (let i = 0; i < pillRects.length; i++) {
+      for (let j = i + 1; j < pillRects.length; j++) {
+        const a = pillRects[i];
+        const b = pillRects[j];
+        const overlaps = a.left < b.right - 0.5 && a.right > b.left + 0.5 && a.top < b.bottom - 0.5 && a.bottom > b.top + 0.5;
+        assert.equal(overlaps, false, `pills "${a.label}" and "${b.label}" overlap at avail=${avail}`);
+      }
+    }
+  }
+});

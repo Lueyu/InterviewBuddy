@@ -254,12 +254,34 @@ function layoutSequence(block: DiagramBlock, available: number): DiagramLayoutRe
 }
 
 function layoutNarrowStack(block: DiagramBlock, available: number): DiagramLayoutResult {
-  const width = Math.max(220, Math.min(available, 320));
-  const nodeH = 44;
-  const pitch = 80;
-  const nodeW = Math.max(120, Math.min(168, width - 92));
-  const cx = Math.round(nodeW / 2 + 16);
-  const topY = 38;
+  const baseWidth = Math.max(240, Math.min(available, 360));
+  const nodeH = 36;
+  const pitch = 58;
+  const topY = 24;
+
+  const pairCounts = new Map<string, number>();
+  for (const [u, v] of block.edges) {
+    const key = `${Math.min(u, v)}:${Math.max(u, v)}`;
+    pairCounts.set(key, (pairCounts.get(key) ?? 0) + 1);
+  }
+
+  // Reserve a clean right lane whenever skip/multi/self edges carry labels so pills never overlap nodes.
+  let maxRightPillW = 0;
+  for (const [from, to, rawLabel] of block.edges) {
+    const clean = String(rawLabel || "").trim();
+    if (!clean) continue;
+    const key = `${Math.min(from, to)}:${Math.max(from, to)}`;
+    const isRightLane = from === to || Math.abs(to - from) !== 1 || (pairCounts.get(key) ?? 1) > 1;
+    if (isRightLane) {
+      maxRightPillW = Math.max(maxRightPillW, estimatePillWidth(clean));
+    }
+  }
+
+  const rightLaneReserve = maxRightPillW > 0 ? Math.min(126, maxRightPillW + 24) : 44;
+  const padLeft = 10;
+  const nodeW = Math.max(114, Math.min(168, baseWidth - rightLaneReserve - padLeft - 10));
+  const cx = Math.round(padLeft + nodeW / 2);
+  const rightEdge = cx + nodeW / 2;
 
   const nodes: LayoutNode[] = block.nodes.map((label, i) => {
     const det = block.node_details?.[i];
@@ -269,44 +291,43 @@ function layoutNarrowStack(block: DiagramBlock, available: number): DiagramLayou
       y: topY + i * pitch,
       width: nodeW,
       height: nodeH,
-      titleLines: wrapLabel(label, nodeW - 30, 12, 1),
+      titleLines: wrapLabel(label, nodeW - 22, 11.5, 1),
       subtitle: det?.subtitle,
       metric: det?.metric,
     };
   });
 
-  const pairCounts = new Map<string, number>();
   const pairSeen = new Map<string, number>();
-  for (const [u, v] of block.edges) {
-    const key = `${Math.min(u, v)}:${Math.max(u, v)}`;
-    pairCounts.set(key, (pairCounts.get(key) ?? 0) + 1);
-  }
-
   const edges: LayoutEdge[] = [];
+  const rightLaneEdgeIndices: number[] = [];
+  let skipCounter = 0;
+
   block.edges.forEach(([from, to, rawLabel], i) => {
     const a = nodes[from];
     const b = nodes[to];
     if (!a || !b) return;
     const cleanLabel = String(rawLabel || "").trim();
+    const pillWidth = cleanLabel ? estimatePillWidth(cleanLabel) : 0;
     const key = `${Math.min(from, to)}:${Math.max(from, to)}`;
     const total = pairCounts.get(key) ?? 1;
     const slot = pairSeen.get(key) ?? 0;
     pairSeen.set(key, slot + 1);
 
     if (from === to) {
-      const rx = a.x + a.width / 2;
-      const loopW = 34 + slot * 16;
-      const path = `M ${rx} ${a.y - 10} C ${rx + loopW} ${a.y - 24}, ${rx + loopW} ${a.y + 24}, ${rx} ${a.y + 10}`;
+      const loopW = 28 + slot * 14;
+      const path = `M ${rightEdge} ${a.y - 8} C ${rightEdge + loopW} ${a.y - 20}, ${rightEdge + loopW} ${a.y + 20}, ${rightEdge} ${a.y + 8}`;
+      const edgeIdx = edges.length;
       edges.push({
         index: i,
         from,
         to,
         label: cleanLabel,
         path,
-        labelX: Math.min(width - 26, rx + loopW + 10),
+        labelX: rightEdge + 12 + pillWidth / 2,
         labelY: a.y,
-        pillWidth: cleanLabel ? estimatePillWidth(cleanLabel) : 0,
+        pillWidth,
       });
+      if (cleanLabel) rightLaneEdgeIndices.push(edgeIdx);
       return;
     }
 
@@ -324,32 +345,66 @@ function layoutNarrowStack(block: DiagramBlock, available: number): DiagramLayou
         path: `M ${a.x} ${y1} L ${b.x} ${y2}`,
         labelX: a.x,
         labelY: midY,
-        pillWidth: cleanLabel ? estimatePillWidth(cleanLabel) : 0,
+        pillWidth,
       });
       return;
     }
 
-    // Distinct curved lanes on the right side for parallel / reverse / skip edges
-    const rightEdge = a.x + a.width / 2;
-    const laneOffset = 22 + slot * 24 + (isAdjacent ? 0 : 14);
-    const ctrlX = Math.min(width - 10, rightEdge + laneOffset);
-    const y1 = a.y + (slot - (total - 1) / 2) * 8;
-    const y2 = b.y + (slot - (total - 1) / 2) * 8;
-    const midY = (y1 + y2) / 2 + (slot - (total - 1) / 2) * 14;
-    const path = `M ${rightEdge} ${y1.toFixed(1)} Q ${ctrlX.toFixed(1)} ${midY.toFixed(1)}, ${rightEdge} ${y2.toFixed(1)}`;
+    // Dedicated right-side curve lane + pill strictly to the right of `rightEdge + 10` (0 node overlap)
+    const laneIdx = isAdjacent ? slot : skipCounter++;
+    const curveReach = 20 + Math.min(laneIdx, 4) * 9;
+    const ctrlX = rightEdge + curveReach;
+    const y1 = a.y + (slot - (total - 1) / 2) * 6;
+    const y2 = b.y + (slot - (total - 1) / 2) * 6;
+    const idealLabelY = (y1 + y2) / 2;
+    const path = `M ${rightEdge} ${y1.toFixed(1)} Q ${ctrlX.toFixed(1)} ${idealLabelY.toFixed(1)}, ${rightEdge} ${y2.toFixed(1)}`;
+    const edgeIdx = edges.length;
     edges.push({
       index: i,
       from,
       to,
       label: cleanLabel,
       path,
-      labelX: Math.min(width - 24, ctrlX - 4),
-      labelY: midY,
-      pillWidth: cleanLabel ? estimatePillWidth(cleanLabel) : 0,
+      labelX: rightEdge + 10 + pillWidth / 2,
+      labelY: idealLabelY,
+      pillWidth,
     });
+    if (cleanLabel) rightLaneEdgeIndices.push(edgeIdx);
   });
 
-  const height = Math.max(160, topY + (nodes.length - 1) * pitch + nodeH / 2 + 28);
+  // Deterministic vertical de-collision for right-lane edge pills (pill height=20 + 4px gap)
+  let height = Math.max(150, topY + (nodes.length - 1) * pitch + nodeH / 2 + 22);
+  if (rightLaneEdgeIndices.length > 1) {
+    const sorted = [...rightLaneEdgeIndices].sort((a, b) => edges[a].labelY - edges[b].labelY);
+    const minGap = 24;
+    let cursorY = 14;
+    for (const idx of sorted) {
+      const y = Math.max(cursorY, edges[idx].labelY);
+      edges[idx].labelY = y;
+      cursorY = y + minGap;
+    }
+    const lastIdx = sorted[sorted.length - 1];
+    const maxBottom = edges[lastIdx].labelY + 14;
+    if (maxBottom > height) {
+      // Shift upward if there is spare room at the top before expanding height
+      const overflow = maxBottom - height;
+      const topRoom = Math.max(0, edges[sorted[0]].labelY - 14);
+      const shift = Math.min(overflow, topRoom);
+      if (shift > 0) {
+        for (const idx of sorted) edges[idx].labelY -= shift;
+      }
+      height = Math.max(height, Math.ceil(edges[lastIdx].labelY + 14));
+    }
+  }
+
+  let maxRightX = baseWidth;
+  for (const e of edges) {
+    if (e.pillWidth > 0) {
+      maxRightX = Math.max(maxRightX, Math.ceil(e.labelX + e.pillWidth / 2 + 8));
+    }
+  }
+  const width = Math.max(baseWidth, maxRightX);
+
   return {
     width,
     height,
@@ -367,7 +422,7 @@ export function computeDiagramLayout(block: DiagramBlock, available: number): Di
   if (block.kind === "sequence") {
     return layoutSequence(block, available);
   }
-  if (available <= 320 && !block.direction && !(block.clusters && block.clusters.length > 0)) {
+  if (available <= 360 && !block.direction && !(block.clusters && block.clusters.length > 0)) {
     return layoutNarrowStack(block, available);
   }
 
