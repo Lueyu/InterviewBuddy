@@ -4,7 +4,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from app.domains.config_control.llm_runtime import get_llm_runtime_config
+from app.domains.config_control.llm_runtime import MAX_RUNTIME_OUTPUT_TOKENS, get_llm_runtime_config
 from app.platform.errors import build_error_object, classify_llm_error
 
 _RANGE_CAP_RE = re.compile(r"\[\s*\d+\s*,\s*(\d+)\s*\]")
@@ -12,18 +12,31 @@ _UPPER_CAP_RE = re.compile(
     r"(?:<=|less\s+than\s+or\s+equal\s+to|maximum(?:\s+value)?(?:\s+is|\s+of)?|at\s+most|not\s+exceed|max(?:imum)?\s+(?:allowed|supported|is)?|超过|上限|最大(?:值|为)?)\s*[:=]?\s*(\d+)",
     re.IGNORECASE,
 )
+_UNSUPPORTED_PARAM_MARKERS = (
+    "not supported",
+    "unsupported",
+    "unknown parameter",
+    "cannot both",
+    "must be an integer",
+)
+
+
+def is_positive_int(val: Any) -> bool:
+    return isinstance(val, int) and not isinstance(val, bool) and val > 0
 
 
 def resolve_cloud_author_cfg(cfg: dict[str, Any], *, ws: Any, settings: Any) -> dict[str, Any]:
-    """Ensure cloud curriculum authoring honors workspace/server output ceiling instead of legacy 12k fallback."""
+    """Ensure cloud curriculum authoring honors bounded workspace/server output ceiling (<= 32000)."""
     out = dict(cfg)
     raw_limit = out.get("output_limit")
-    if isinstance(raw_limit, int) and not isinstance(raw_limit, bool) and raw_limit > 0:
+    if is_positive_int(raw_limit):
+        out["output_limit"] = min(int(raw_limit), MAX_RUNTIME_OUTPUT_TOKENS)
         return out
     rt = get_llm_runtime_config(ws, server_budget=getattr(settings, "study_output_budget", None))
     explicit = rt.get("max_output_tokens")
-    hard_cap = int(rt.get("server_hard_cap") or getattr(settings, "private_llm_max_output_tokens", 12000) or 12000)
-    out["output_limit"] = int(explicit) if (isinstance(explicit, int) and not isinstance(explicit, bool) and explicit > 0) else hard_cap
+    raw_cap = int(rt.get("server_hard_cap") or getattr(settings, "private_llm_max_output_tokens", 12000) or 12000)
+    hard_cap = min(max(1, raw_cap), MAX_RUNTIME_OUTPUT_TOKENS)
+    out["output_limit"] = min(int(explicit), hard_cap) if is_positive_int(explicit) else hard_cap
     return out
 
 
@@ -41,6 +54,8 @@ def parse_upstream_max_tokens_cap(res: Any, current_limit: int | None) -> int | 
                     parts.append(v.strip())
     msg = " ".join(parts)
     low = msg.lower()
+    if any(tok in low for tok in _UNSUPPORTED_PARAM_MARKERS):
+        return None
     if not any(tok in low for tok in ("max_tokens", "max_output_tokens", "max_completion_tokens")):
         return None
     if not any(
@@ -51,7 +66,7 @@ def parse_upstream_max_tokens_cap(res: Any, current_limit: int | None) -> int | 
         )
     ):
         return None
-    cur = int(current_limit) if (isinstance(current_limit, int) and current_limit > 0) else 32000
+    cur = int(current_limit) if is_positive_int(current_limit) else MAX_RUNTIME_OUTPUT_TOKENS
     for pattern in (_RANGE_CAP_RE, _UPPER_CAP_RE):
         for match in pattern.finditer(msg):
             try:

@@ -441,14 +441,23 @@ def test_resolve_cloud_author_cfg_uses_runtime_ceiling_instead_of_legacy_12k() -
     resolved_explicit = resolve_cloud_author_cfg(base_cfg, ws=ws_explicit, settings=settings)
     assert resolved_explicit["output_limit"] == 24576
 
-    # Explicit per-model output_limit is preserved
+    # Explicit per-model output_limit is preserved (and clamped to <= 32000 for billing ledger safety)
     resolved_model = resolve_cloud_author_cfg({**base_cfg, "output_limit": 16384}, ws=ws_default, settings=settings)
     assert resolved_model["output_limit"] == 16384
+    resolved_over_32k = resolve_cloud_author_cfg({**base_cfg, "output_limit": 65536}, ws=ws_default, settings=settings)
+    assert resolved_over_32k["output_limit"] == 32000
+
+    # Lower server study_output_budget clamps explicit legacy workspace max_output_tokens; bool is ignored
+    low_settings = SimpleNamespace(study_output_budget=16000, private_llm_max_output_tokens=12000)
+    resolved_clamped = resolve_cloud_author_cfg(base_cfg, ws=ws_explicit, settings=low_settings)
+    assert resolved_clamped["output_limit"] == 16000
+    resolved_bool = resolve_cloud_author_cfg({**base_cfg, "output_limit": True}, ws=ws_default, settings=settings)
+    assert resolved_bool["output_limit"] == 32000
 
 
 @pytest.mark.asyncio
 async def test_cloud_author_caller_steps_down_max_tokens_400_enables_length_finish_and_latches_direct() -> None:
-    """Caller enables `allow_length_finish`, steps down on HTTP 400 max_tokens range errors, and latches direct mode."""
+    """Caller scopes `allow_length_finish`, steps down on HTTP 400 max_tokens range errors, and latches direct mode."""
     seen_cfgs: list[dict] = []
 
     class _StepDownAndTruncateAdapter:
@@ -460,7 +469,7 @@ async def test_cloud_author_caller_steps_down_max_tokens_400_enables_length_fini
                 return LLMCallResult(
                     ok=False,
                     content=None,
-                    error={"kind": "http", "status": 400, "upstream_message": "Range of max_tokens should be [1, 16384]"},
+                    error={"kind": "http", "status": 400, "max_tokens_rejected": True},
                     upstream_error={"message": "Range of max_tokens should be [1, 16384]"},
                     meta={"model": "qwen4-max"},
                 )
@@ -494,6 +503,7 @@ async def test_cloud_author_caller_steps_down_max_tokens_400_enables_length_fini
         workspace_id=1,
         task_id=12,
         fuse=fuse,
+        allow_length_finish=True,
     )
     rep1 = await caller([{"role": "user", "content": "draft html"}], None)
     assert rep1.ok is True
@@ -507,6 +517,104 @@ async def test_cloud_author_caller_steps_down_max_tokens_400_enables_length_fini
     assert rep2.ok is True
     assert seen_cfgs[2]["output_limit"] == 16384
     assert seen_cfgs[2]["thinking_mode"] == "disabled"
+
+    # Markdown mode (default allow_length_finish=False) must NOT inject allow_length_finish
+    md_seen: list[dict] = []
+
+    class _MdAdapter:
+        async def complete(self, messages, **kwargs):
+            md_seen.append(dict(kwargs["cfg"]))
+            return LLMCallResult(ok=True, content="ok", finish_reason="stop", meta={"model": "qwen4-max"})
+
+    md_caller = _make_adapter_llm_caller(_MdAdapter(), cfg, workspace_id=1, task_id=13, fuse=fuse)  # type: ignore[arg-type]
+    await md_caller([{"role": "user", "content": "md"}], None)
+    assert md_seen[0].get("allow_length_finish") is None
+
+
+@pytest.mark.asyncio
+async def test_cloud_author_concurrent_400_stepdown_does_not_cascade_below_upstream_cap() -> None:
+    """4 concurrent calls hitting HTTP 400 `[1, 16384]` must all converge to 16384 without cascading to 8192/4096."""
+    import asyncio as _asyncio
+
+    barrier_count = 0
+    all_hit_first = _asyncio.Event()
+    attempted_limits: list[int] = []
+
+    class _ConcurrentCapAdapter:
+        async def complete(self, messages, **kwargs):
+            nonlocal barrier_count
+            lim = int(kwargs["cfg"]["output_limit"])
+            attempted_limits.append(lim)
+            if lim > 16384:
+                barrier_count += 1
+                if barrier_count >= 4:
+                    all_hit_first.set()
+                await all_hit_first.wait()
+                return LLMCallResult(
+                    ok=False,
+                    content=None,
+                    error={"kind": "http", "status": 400, "max_tokens_rejected": True},
+                    upstream_error={"message": "Range of max_tokens should be [1, 16384]"},
+                    meta={"model": "qwen4-max"},
+                )
+            return LLMCallResult(ok=True, content="done", finish_reason="stop", meta={"model": "qwen4-max"})
+
+    fuse = TurnFuse.from_timeout(120.0)
+    cfg = {"provider": "custom", "api_key": "sk-test", "base_url": "https://mock.example/v1", "model": "qwen4-max", "output_limit": 32000}
+    caller = _make_adapter_llm_caller(_ConcurrentCapAdapter(), cfg, workspace_id=1, task_id=14, fuse=fuse)  # type: ignore[arg-type]
+    results = await _asyncio.gather(*(caller([{"role": "user", "content": f"p{i}"}], None) for i in range(4)))
+    assert all(r.ok for r in results)
+    assert all(lim in (32000, 16384) for lim in attempted_limits), attempted_limits
+
+
+@pytest.mark.asyncio
+async def test_real_adapter_max_tokens_400_marks_rejected_before_execution_for_clean_settlement(monkeypatch) -> None:
+    """HTTP 400 `max_tokens` range rejection must settle as `rejected_before_execution=True` (never UNKNOWN)."""
+    settle_calls: list[dict] = []
+
+    async def _fake_reserve(*args, **kwargs):
+        return "call-max-tok-400"
+
+    async def _fake_settle(call_id, usage, *, has_output=False, rejected_before_execution=False):
+        settle_calls.append(
+            {"call_id": call_id, "usage": usage, "has_output": has_output, "rejected_before_execution": rejected_before_execution}
+        )
+        return SimpleNamespace(actual_nano_cny=0, state="SETTLED", billing_mode="token_only", cache_savings_nano_cny=0)
+
+    async def _handler(_req: httpx.Request) -> httpx.Response:
+        return httpx.Response(400, json={"error": {"message": "Range of max_tokens should be [1, 16384]", "type": "invalid_request_error"}})
+
+    transport = httpx.MockTransport(_handler)
+
+    def _fake_model_client(_base_url: str, *, timeout: float = 60.0, event_hooks=None) -> httpx.AsyncClient:
+        return httpx.AsyncClient(transport=transport, timeout=timeout, event_hooks=event_hooks)
+
+    pkg = adapter_client_mod._pkg()
+    monkeypatch.setattr(pkg, "reserve", _fake_reserve)
+    monkeypatch.setattr(pkg, "settle", _fake_settle)
+    monkeypatch.setattr(pkg, "model_client", _fake_model_client)
+    monkeypatch.setattr(adapter_transport_mod._pkg(), "model_client", _fake_model_client)
+
+    res = await AgentAdapter().complete(
+        [{"role": "user", "content": "hi"}],
+        cfg={"provider": "custom", "api_key": "sk-test", "base_url": "https://mock.example/v1", "model": "qwen4-max", "output_limit": 32000},
+        stream=True,
+    )
+    assert res.ok is False
+    assert res.error is not None and res.error.get("max_tokens_rejected") is True
+    assert len(settle_calls) == 1
+    assert settle_calls[0]["rejected_before_execution"] is True
+    assert res.meta.get("billing_state") == "SETTLED"
+
+    # Unsupported parameter errors (e.g. o1/gpt-5 max_tokens unsupported) must NOT trigger cap step-down
+    from app.domains.study.curriculum.author_cloud_helpers import parse_upstream_max_tokens_cap
+
+    unsupported = LLMCallResult(
+        ok=False,
+        error={"kind": "http", "status": 400},
+        upstream_error={"message": "Unsupported parameter: 'max_tokens' is not supported with this model."},
+    )
+    assert parse_upstream_max_tokens_cap(unsupported, 32000) is None
 
 
 @pytest.mark.asyncio
@@ -633,12 +741,18 @@ async def test_html_author_seamlessly_continues_truncated_json_under_turn_fuse()
     assert "TurnFuse" in res["lesson"]["body_html"]
     assert len(res["lesson"]["cards"]) == 3
 
-    # Zero-progress continuation must halt cleanly with honest LLM_OUTPUT_TRUNCATED
-    async def _stalled_llm(messages: list[dict], max_tokens: int | None) -> AuthorLlmReply:
-        return AuthorLlmReply(ok=True, content='{"title":"incomplete', finish_reason="length", tokens_used=1000, model="qwen4-max")
+    # Zero-progress continuation (including whitespace-only or repeated tiny chunks) must halt cleanly
+    ws_count = 0
+
+    async def _whitespace_stalled_llm(messages: list[dict], max_tokens: int | None) -> AuthorLlmReply:
+        nonlocal ws_count
+        ws_count += 1
+        if ws_count == 1:
+            return AuthorLlmReply(ok=True, content='{"title":"incomplete', finish_reason="length", tokens_used=1000, model="qwen4-max")
+        return AuthorLlmReply(ok=True, content="   \n  ", finish_reason="length", tokens_used=50, model="qwen4-max")
 
     stalled_res = await author_html_explorable_lesson(
-        llm_caller=_stalled_llm,
+        llm_caller=_whitespace_stalled_llm,
         mode="concept_cloud",
         topic="05B · Stalled",
         external_key="05b_stalled",
@@ -647,5 +761,10 @@ async def test_html_author_seamlessly_continues_truncated_json_under_turn_fuse()
     assert stalled_res["ok"] is False
     assert stalled_res["telemetry"]["fuse_stopped"] == "zero_progress"
     assert "自动续写后仍未闭合" in (stalled_res["error"] or "")
+
+    # Whitespace-prefixed boundary echo deduplication
+    from codekit.curriculum_fuse import stitch_truncated_continuation
+
+    assert stitch_truncated_continuation('{"title":"05B TurnFuse', '\n  "title":"05B TurnFuse","ok":true}') == '{"title":"05B TurnFuse","ok":true}'
 
 

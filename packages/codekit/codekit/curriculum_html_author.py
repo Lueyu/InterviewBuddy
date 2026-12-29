@@ -338,6 +338,10 @@ async def author_html_explorable_lesson(
             telemetry.model = rep.model
         return rep
 
+    def _has_complete_lesson_spec(raw_text: str) -> bool:
+        spec = _extract_json_obj(raw_text)
+        return isinstance(spec, dict) and isinstance(spec.get("sections"), list) and bool(spec["sections"])
+
     async def _invoke_complete_json(msgs: list[dict[str, Any]]) -> AuthorLlmReply:
         """Invoke LLM and seamlessly continue truncated `finish_reason='length'` JSON under the same outer TurnFuse."""
         rep = await _invoke(msgs)
@@ -348,10 +352,12 @@ async def author_html_explorable_lesson(
         last_finish = str(rep.finish_reason or "").strip().lower()
         model_name = rep.model
         cont_round = 0
-        while last_finish == "length" and _extract_json_obj(accumulated) is None:
+        prev_delta: str | None = None
+        while last_finish == "length" and not _has_complete_lesson_spec(accumulated):
             if await _check_outer_fuse() is not None:
                 break
             if guard.remaining_wall_seconds() < 10.0:
+                telemetry.fuse_stopped = "wall_timeout"
                 break
             cont_round += 1
             await _emit(
@@ -386,12 +392,14 @@ async def author_html_explorable_lesson(
                     model=model_name,
                 )
             stitched = _stitch_continuation(accumulated, str(next_rep.content or ""))
-            if len(stitched) <= len(accumulated):
+            delta = stitched[len(accumulated):]
+            if not delta.strip() or (prev_delta is not None and delta == prev_delta):
                 telemetry.fuse_stopped = "zero_progress"
                 break
+            prev_delta = delta
             accumulated = stitched
             last_finish = str(next_rep.finish_reason or "").strip().lower()
-        if last_finish == "length" and _extract_json_obj(accumulated) is None:
+        if last_finish == "length" and not _has_complete_lesson_spec(accumulated):
             return AuthorLlmReply(
                 ok=False,
                 content=accumulated,

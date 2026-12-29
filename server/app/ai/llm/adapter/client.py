@@ -352,7 +352,7 @@ class AgentAdapter:
             )
             rejected_before_exec = bool(
                 error_info
-                and (error_info.get("schema_rejected") or error_info.get("tools_rejected"))
+                and (error_info.get("schema_rejected") or error_info.get("tools_rejected") or error_info.get("max_tokens_rejected"))
                 and not has_output
                 and billing_usage is None
             )

@@ -25,11 +25,12 @@ from app.ai.rag.pipeline import retrieve_library_hybrid
 from app.config import MAX_STUDY_TIMEOUT_SECONDS, get_settings
 from app.domains.study.curriculum.author_cloud_helpers import format_author_llm_error as _format_author_llm_error
 from app.domains.study.curriculum.author_cloud_helpers import (
-    is_reasoning_or_output_truncation as _is_reasoning_or_output_truncation,
-)
-from app.domains.study.curriculum.author_cloud_helpers import (
+    is_positive_int,
     parse_upstream_max_tokens_cap,
     resolve_cloud_author_cfg,
+)
+from app.domains.study.curriculum.author_cloud_helpers import (
+    is_reasoning_or_output_truncation as _is_reasoning_or_output_truncation,
 )
 from app.domains.study.curriculum.author_events import publish_author_task_event, serialize_author_task
 from app.models import Workspace
@@ -71,21 +72,24 @@ def _make_adapter_llm_caller(
     task_id: int,
     fuse: TurnFuse,
     progress_cb: Any | None = None,
+    allow_length_finish: bool = False,
 ) -> Any:
     cache_key = f"ib_cur_author_ws{workspace_id}_t{task_id}"
     init_disabled = (
         str(cfg.get("thinking_mode") or "").strip().lower() == "disabled"
         or str(cfg.get("thinking") or "").strip().lower() == "disabled"
     )
+    raw_init_limit = cfg.get("output_limit")
     caller_state: dict[str, Any] = {
         "direct_latched": init_disabled,
-        "output_limit": cfg.get("output_limit"),
+        "output_limit": int(raw_init_limit) if is_positive_int(raw_init_limit) else None,
     }
 
     async def _run_once(
         messages: list[dict[str, Any]],
         max_tokens: int | None,
         call_cfg: dict[str, Any],
+        effective_limit: int | None,
     ) -> Any:
         now = time.monotonic()
         wall_rem = fuse.remaining_wall_seconds(now=now)
@@ -93,9 +97,16 @@ def _make_adapter_llm_caller(
             return None
         total_cap = min(wall_rem, float(MAX_STUDY_TIMEOUT_SECONDS))
         idle_cap = max(1.0, min(fuse.effective_stream_idle_timeout(now=now), total_cap))
-        stream_cfg = {**call_cfg, "stream_idle_timeout": idle_cap, "allow_length_finish": True}
-        if isinstance(caller_state["output_limit"], int) and caller_state["output_limit"] > 0:
-            stream_cfg["output_limit"] = caller_state["output_limit"]
+        stream_cfg = {**call_cfg, "stream_idle_timeout": idle_cap}
+        if allow_length_finish:
+            stream_cfg["allow_length_finish"] = True
+        if is_positive_int(effective_limit):
+            stream_cfg["output_limit"] = int(effective_limit)
+        eff_max_tokens = (
+            min(int(max_tokens), int(effective_limit))
+            if (is_positive_int(max_tokens) and is_positive_int(effective_limit))
+            else max_tokens
+        )
         counters = {"content": 0, "reasoning": 0, "last_hb": now}
 
         async def _maybe_heartbeat() -> None:
@@ -130,7 +141,7 @@ def _make_adapter_llm_caller(
             timeout=total_cap,
             total_timeout=total_cap,
             first_content_timeout=idle_cap,
-            max_tokens=max_tokens,
+            max_tokens=eff_max_tokens,
             on_content=_on_content,
             on_reasoning=_on_reasoning,
             cache_prefix=True,
@@ -151,17 +162,23 @@ def _make_adapter_llm_caller(
         call_cfg: dict[str, Any],
     ) -> tuple[Any, int]:
         toks = 0
-        res = await _run_once(messages, max_tokens, call_cfg)
+        attempted_limit = caller_state["output_limit"]
+        res = await _run_once(messages, max_tokens, call_cfg, attempted_limit)
         if res is None:
             return None, 0
         toks += _extract_tokens(res)
         while not res.ok and not await fuse.is_cancelled() and fuse.remaining_wall_seconds() >= 10.0:
-            lower_cap = parse_upstream_max_tokens_cap(res, caller_state["output_limit"])
+            lower_cap = parse_upstream_max_tokens_cap(res, attempted_limit)
             if lower_cap is None:
                 break
-            caller_state["output_limit"] = lower_cap
-            stepped_cfg = {**call_cfg, "output_limit": lower_cap}
-            next_res = await _run_once(messages, max_tokens, stepped_cfg)
+            shared = caller_state["output_limit"]
+            if is_positive_int(shared) and is_positive_int(attempted_limit) and shared < attempted_limit:
+                next_limit = min(int(shared), lower_cap)
+            else:
+                next_limit = min(int(shared), lower_cap) if is_positive_int(shared) else lower_cap
+            caller_state["output_limit"] = next_limit
+            attempted_limit = next_limit
+            next_res = await _run_once(messages, max_tokens, call_cfg, attempted_limit)
             if next_res is None:
                 break
             toks += _extract_tokens(next_res)
@@ -381,6 +398,7 @@ async def execute_cloud_concept_task(
             task_id=task_id,
             fuse=outer_fuse,
             progress_cb=_on_progress,
+            allow_length_finish=(task_snapshot["content_format"] == "html_explorable"),
         )
 
     try:
