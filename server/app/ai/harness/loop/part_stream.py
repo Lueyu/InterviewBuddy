@@ -6,10 +6,10 @@ import re
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from app.platform.security.chat_secret_guard import scrub_chat_secrets
+from app.ai.harness.loop.stream_scrubber import safe_stream_prefix, sanitize_user_text
 
 MAX_PARTS_STORAGE_BYTES = 32_768
-MAX_LIVE_PARTS_SNAPSHOT_BYTES = 131_072
+MAX_LIVE_PARTS_SNAPSHOT_BYTES = 262_144
 MAX_TIMELINE_BYTES = 24_576
 MAX_TIMELINE_ITEMS = 48
 MAX_THOUGHT_ITEM_CHARS = 65_536
@@ -56,15 +56,8 @@ _WORKFLOW_ZH: dict[str, str] = {
     "edge_code": "本机源码查证", "project_deep_dive": "项目深度拆解", "grill": "面试拷打",
     "mock": "模拟面试", "voice_mock": "语音模拟面", "exam": "测评组卷", "import": "面经整理", "ingest": "资料解析",
 }
-_INTERNAL_ID_RE = re.compile(r"\b(?:card|mem|doc|chunk|src)_[0-9a-f]{8,}\b", re.I)
 _WHITESPACE_RE = re.compile(r"\s+")
 _MD_PREFIX_RE = re.compile(r"^[#>*\-\d.\s`]+")
-_PARTIAL_SECRET_TAIL_RE = re.compile(
-    r"(?:-----BEGIN\s+[A-Z0-9 ]*PRIVATE KEY-----[\s\S]*$|"
-    r"(?:Bearer\s+|sk-|pk-|gh[pousr]_|github_pat_|AIza|AKIA|xox[baprs]-|"
-    r"cp_dev_live_|ib_dev_|ibd_|ib_mcp_|(?:card|mem|doc|chunk|src)_)[A-Za-z0-9._\-]{0,256}$)",
-    re.I,
-)
 
 
 def tool_display_titles(tool_name: str) -> tuple[str, str]:
@@ -72,16 +65,6 @@ def tool_display_titles(tool_name: str) -> tuple[str, str]:
     if name in TOOL_DISPLAY_META:
         return TOOL_DISPLAY_META[name]
     return ("生成教学视觉卡", "Render teaching visual") if name.startswith("render_") else ("调用辅助工具", "Invoke tool")
-
-
-def sanitize_user_text(text: Any) -> str:
-    return _INTERNAL_ID_RE.sub("", scrub_chat_secrets(str(text or "")).scrubbed_text)
-
-
-def safe_stream_prefix(raw_text: str) -> str:
-    """Scrub `raw_text` and hold back an unfinished trailing secret/ID token so split secrets never leak."""
-    m = _PARTIAL_SECRET_TAIL_RE.search(raw_text)
-    return sanitize_user_text(raw_text[: m.start()] if m else raw_text)
 
 
 def clean_line(text: Any, max_chars: int) -> str:
@@ -100,7 +83,8 @@ _INTERNAL_EN_THOUGHT_RE = (
 
 
 def extract_thought_title(text: str, *, max_chars: int = MAX_THOUGHT_TITLE_CHARS) -> str:
-    cleaned = sanitize_user_text(text).strip()
+    # Slice leading prefix so streaming thoughts never re-scan 64KB on every delta.
+    cleaned = sanitize_user_text(str(text or "")[:512]).strip()
     if not cleaned:
         return ""
     first_line = next(
@@ -405,6 +389,7 @@ def build_storage_parts(
     *,
     final_content: str | None = None,
     max_bytes: int = MAX_PARTS_STORAGE_BYTES,
+    thought_caps: tuple[int, ...] = (1400, 600, 260),
 ) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     text_indices: list[int] = []
@@ -437,7 +422,7 @@ def build_storage_parts(
 
     if encoded(out) <= max_bytes:
         return out
-    for cap in (1400, 600, 260):
+    for cap in thought_caps:
         for it in out:
             if it.get("kind") == "thought" and isinstance(it.get("text"), str) and len(it["text"]) > cap:
                 it["text"] = it["text"][:cap].rstrip() + "…"
@@ -455,15 +440,15 @@ def attach_delta_sink(timeline: Any, *, ports: Any, message_id: int, attempt: in
     if not callable(publish_delta):
         return False
 
+    def _build_latest_state() -> dict[str, Any]:
+        return {
+            "id": message_id, "status": "generating", "content": timeline.accumulated_text(),
+            "model": model, "attempt": attempt, "error": None, "stage": getattr(timeline, "live_stage", "generating"),
+            "parts": timeline.parts_snapshot(), "parts_meta": timeline.summary_meta(),
+        }
+
     def _sink(event: dict[str, Any]) -> None:
-        publish_delta(
-            message_id, attempt, event,
-            latest_state={
-                "id": message_id, "status": "generating", "content": timeline.accumulated_text(),
-                "model": model, "attempt": attempt, "error": None, "stage": "generating",
-                "parts": timeline.parts_snapshot(), "parts_meta": timeline.summary_meta(),
-            },
-        )
+        publish_delta(message_id, attempt, event, latest_state=_build_latest_state)
 
     timeline.set_event_sink(_sink)
     return True

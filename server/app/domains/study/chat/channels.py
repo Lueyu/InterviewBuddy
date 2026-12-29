@@ -6,6 +6,7 @@ import json
 import logging
 import re
 import time
+from collections.abc import Callable
 from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
@@ -71,10 +72,45 @@ STREAM_MAX_EVENT_BUFFER = 512
 class _StreamChannel:
     listeners: set[asyncio.Event] = field(default_factory=set)
     worker_attempt: int | None = None
-    latest: dict | None = None
+    _latest: dict | None = field(default=None, init=False, repr=False)
+    _latest_meta: tuple[int, int, str, int] | None = field(default=None, init=False, repr=False)
+    _latest_factory: Callable[[], dict] | None = field(default=None, init=False, repr=False)
     seq: int = 0
     events: list[dict] = field(default_factory=list)
     events_attempt: int | None = None
+
+    @property
+    def latest_attempt(self) -> int | None:
+        return self._latest_meta[1] if self._latest_meta is not None else None
+
+    @property
+    def latest(self) -> dict | None:
+        if self._latest is None and self._latest_factory is not None and self._latest_meta is not None:
+            msg_id, att, _st, seq = self._latest_meta
+            built = self._latest_factory()
+            if isinstance(built, dict):
+                self._latest = {**built, "id": msg_id, "attempt": att, "seq": seq}
+                self._latest_meta = (msg_id, att, str(built.get("status") or "generating"), seq)
+        return self._latest
+
+    @latest.setter
+    def latest(self, value: dict | None) -> None:
+        self._latest = value
+        self._latest_factory = None
+        if isinstance(value, dict):
+            self._latest_meta = (
+                int(value.get("id") or 0),
+                int(value.get("attempt") or 0),
+                str(value.get("status") or "generating"),
+                int(value.get("seq") or 0),
+            )
+        else:
+            self._latest_meta = None
+
+    def set_lazy_latest(self, msg_id: int, attempt: int, seq: int, factory: Callable[[], dict]) -> None:
+        self._latest = None
+        self._latest_factory = factory
+        self._latest_meta = (msg_id, attempt, "generating", seq)
 
 
 async def shutdown_active_generations(grace_seconds: float = 5.0) -> None:
@@ -117,10 +153,10 @@ def _publish_live(message_id, snapshot):
     channel = _pkg()._STREAMS.get(message_id)
     if not channel:
         return
-    previous = channel.latest
+    prev_meta = channel._latest_meta
     attempt = snapshot["attempt"]
-    if previous and (attempt < previous["attempt"] or (
-        attempt == previous["attempt"] and previous["status"] != "generating"
+    if prev_meta and (attempt < prev_meta[1] or (
+        attempt == prev_meta[1] and prev_meta[2] != "generating"
     )):
         return
     if channel.worker_attempt is not None and attempt < channel.worker_attempt:
@@ -136,15 +172,17 @@ def _publish_delta(message_id, attempt, event, *, latest_state=None):
     channel = _pkg()._STREAMS.get(message_id)
     if not channel:
         return
-    previous = channel.latest
-    if previous and (attempt < previous["attempt"] or (
-        attempt == previous["attempt"] and previous["status"] != "generating"
+    prev_meta = channel._latest_meta
+    if prev_meta and (attempt < prev_meta[1] or (
+        attempt == prev_meta[1] and prev_meta[2] != "generating"
     )):
         return
     if channel.worker_attempt is not None and attempt < channel.worker_attempt:
         return
     stamped = _append_channel_event(channel, attempt, {**event, "id": message_id, "attempt": attempt})
-    if isinstance(latest_state, dict):
+    if callable(latest_state):
+        channel.set_lazy_latest(message_id, attempt, stamped["seq"], latest_state)
+    elif isinstance(latest_state, dict):
         channel.latest = {**latest_state, "id": message_id, "attempt": attempt, "seq": stamped["seq"]}
     for listener in channel.listeners:
         listener.set()
