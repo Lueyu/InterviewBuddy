@@ -337,15 +337,22 @@ function layoutNarrowStack(block: DiagramBlock, available: number): DiagramLayou
       const y1 = forward ? a.y + a.height / 2 : a.y - a.height / 2;
       const y2 = forward ? b.y - b.height / 2 : b.y + b.height / 2;
       const midY = (y1 + y2) / 2;
+      // Keep single adjacent-edge pill within node column so it never clips < 0 or enters the right lane.
+      const maxAdjPillW = Math.max(44, nodeW + 4);
+      const adjLabel = cleanLabel
+        ? wrapLabel(cleanLabel, maxAdjPillW - 16, 10.5, 1)[0]
+        : "";
+      const adjPillW = adjLabel ? Math.min(maxAdjPillW, estimatePillWidth(adjLabel)) : 0;
+      const adjLabelX = adjPillW > 0 ? Math.max(adjPillW / 2 + 4, Math.min(rightEdge + 4 - adjPillW / 2, a.x)) : a.x;
       edges.push({
         index: i,
         from,
         to,
-        label: cleanLabel,
+        label: adjLabel,
         path: `M ${a.x} ${y1} L ${b.x} ${y2}`,
-        labelX: a.x,
+        labelX: adjLabelX,
         labelY: midY,
-        pillWidth,
+        pillWidth: adjPillW,
       });
       return;
     }

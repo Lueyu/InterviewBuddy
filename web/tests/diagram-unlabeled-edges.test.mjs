@@ -167,3 +167,38 @@ test("narrow mobile stack keeps skip-edge pill labels clear of nodes and non-ove
     }
   }
 });
+
+test("narrow mobile stack handles empty nodes, zero edges, self-loops, parallel edges, and long adjacent labels safely", () => {
+  const emptyLayout = computeDiagramLayout(
+    { id: "e0", type: "diagram", tool: "render_diagram", layout: "wide", kind: "flow", basis: "teaching", title: "Empty", summary: "", nodes: [], edges: [], sources: [] },
+    280,
+  );
+  assert.ok(Number.isFinite(emptyLayout.width) && Number.isFinite(emptyLayout.height));
+
+  const complexBlock = {
+    id: "e1",
+    type: "diagram",
+    tool: "render_diagram",
+    layout: "wide",
+    kind: "flow",
+    basis: "teaching",
+    title: "边界验证",
+    summary: "",
+    nodes: ["A", "B", "C"],
+    edges: [
+      [0, 1, "这是一段很长很长很长的相邻边标签用于验证左边界不裁切也不撞右泳道"],
+      [1, 1, "自环重试"],
+      [1, 2, "正向"],
+      [2, 1, "反向回退"],
+    ],
+    sources: [],
+  };
+  const layout = computeDiagramLayout(complexBlock, 260);
+  for (const e of layout.edges) {
+    assert.ok(Number.isFinite(e.labelX) && Number.isFinite(e.labelY));
+    if (e.pillWidth > 0) {
+      assert.ok(e.labelX - e.pillWidth / 2 >= 0, `edge "${e.label}" clipped left`);
+      assert.ok(e.labelX + e.pillWidth / 2 <= layout.width + 0.5, `edge "${e.label}" clipped right`);
+    }
+  }
+});

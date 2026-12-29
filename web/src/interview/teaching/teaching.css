@@ -2503,7 +2503,7 @@
     font-size: max(16px, 1rem);
   }
   /* Compact 30px painted buttons with 44px atomic vertical touch box (zero horizontal border bleed). */
-  .interview-app .cp-tb-dagre-btn {
+  .interview-app .cp-tb-dagre-shell button.cp-tb-dagre-btn {
     min-height: 44px;
     height: 44px;
     min-width: 44px;
@@ -2519,17 +2519,29 @@
     align-items: center;
     justify-content: center;
   }
-  .interview-app .cp-tb-dagre-btn.is-primary {
+  .interview-app .cp-tb-dagre-shell button.cp-tb-dagre-btn:not(:disabled):hover {
+    border-color: transparent;
+    background: var(--cp-bg-subtle) padding-box;
+    box-shadow: inset 0 0 0 1px var(--cp-accent-border);
+  }
+  .interview-app .cp-tb-dagre-shell button.cp-tb-dagre-btn.is-primary,
+  .interview-app .cp-tb-dagre-shell button.cp-tb-dagre-btn.is-primary:not(:disabled):hover {
     border-color: transparent;
     background: var(--cp-accent-solid) padding-box;
     box-shadow: none;
     color: var(--cp-text-on-accent);
   }
-  .interview-app .cp-vp-expand-btn {
+  .interview-app .cp-tb-dagre-shell button.cp-vp-expand-btn {
     border-color: transparent;
     background: var(--cp-accent-tint) padding-box;
     box-shadow: inset 0 0 0 1px var(--cp-accent-border);
     color: var(--cp-accent-text);
+  }
+  .interview-app .cp-tb-dagre-shell button.cp-vp-expand-btn:not(:disabled):hover {
+    border-color: transparent;
+    background: var(--cp-accent-solid) padding-box;
+    box-shadow: none;
+    color: var(--cp-text-on-accent);
   }
   .interview-app .cp-tb-node-title {
     font-size: 11.5px;
