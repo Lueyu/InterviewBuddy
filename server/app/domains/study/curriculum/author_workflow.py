@@ -184,6 +184,8 @@ async def _wf_create(db: AsyncSession, ctx: Any, params: Any) -> dict[str, Any]:
         )
     except HTTPException as exc:
         return _translate_http_err(exc)
+    if not res.get("ok"):
+        return res
     return {**res, "client_effects": _refresh_curriculum_effect(res, action="create", phase="queued")}
 
 
@@ -213,6 +215,8 @@ async def _wf_update(db: AsyncSession, ctx: Any, params: Any) -> dict[str, Any]:
         )
     except HTTPException as exc:
         return _translate_http_err(exc)
+    if not res.get("ok"):
+        return res
     return {**res, "client_effects": _refresh_curriculum_effect(res, action="update", phase="queued")}
 
 
@@ -255,6 +259,8 @@ async def _wf_patch_from_exam(db: AsyncSession, ctx: Any, params: Any) -> dict[s
         "ok": bool(task_res and task_res.get("ok", True)),
         "patch_plan": out.get("patch_plan"),
     }
+    if not merged["ok"]:
+        return merged
     return {**merged, "client_effects": _refresh_curriculum_effect(merged, action="patch_from_exam", phase="queued")}
 
 
