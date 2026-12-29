@@ -9,9 +9,16 @@ from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import select
 from sqlalchemy.orm import lazyload
 
+from app.domains.bank.experienced_pack import (
+    Text,
+    has_only_curation_meta,
+    is_owned_question,
+    load_catalog,
+    original_identities,
+    render_answer_html,
+)
 from app.models import Question
 from app.models.question import SOURCE_PUBLIC
-from app.domains.bank.experienced_pack import Text, is_owned_question, load_catalog, original_identities, render_answer_html
 
 
 class Comparison(BaseModel):
@@ -78,7 +85,8 @@ def _authored_titles() -> dict[str, tuple[str, str]]:
 
 def _public_original(question: Question) -> bool:
     return (question.workspace_id is None and not question.is_demo and question.canonical_question_id is None
-            and question.source_type == SOURCE_PUBLIC and question.qtype == "open" and not question.generation_meta
+            and question.source_type == SOURCE_PUBLIC and question.qtype == "open"
+            and has_only_curation_meta(question.generation_meta)
             and original_identities().get(question.short_code) == (question.title, question.topic))
 
 

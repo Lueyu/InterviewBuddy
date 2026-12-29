@@ -10,7 +10,7 @@ import {
 import { queryKeys } from "../../query/keys";
 import { ErrorNotice, type ErrorLike } from "../kit/ErrorNotice";
 import { SkeletonRows } from "../kit/MotionFeedback";
-import { UnifiedProse } from "../kit/UnifiedProse";
+import { looksLikeHtml, UnifiedProse } from "../kit/UnifiedProse";
 import { Icon as AppIcon } from "../kit/Icon";
 import arrow from "./assets/arrow.svg";
 import bookmark from "./assets/bookmark.svg";
@@ -100,7 +100,7 @@ export function Row({
 }: {
   icon: IconName;
   title: ReactNode;
-  subtitle?: string;
+  subtitle?: ReactNode;
   status?: ReactNode;
   href?: string;
   hrefActionLabel?: string;
@@ -229,13 +229,6 @@ export function QueryState({
       </div>
     );
   return empty ? <p className="ial-state">{empty}</p> : null;
-}
-
-const HTML_BLOCK_OR_FORMAT_RE =
-  /<(?:p|div|h[1-6]|ul|ol|li|pre|table|thead|tbody|tr|td|th|blockquote|section|article|br|hr|strong|em|dl|dt|dd)\b[^>]*>/i;
-
-function looksLikeHtml(value: string): boolean {
-  return HTML_BLOCK_OR_FORMAT_RE.test(value);
 }
 
 export function Reference({

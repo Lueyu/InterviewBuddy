@@ -26,6 +26,9 @@ from sqlalchemy import select, text
 from sqlalchemy.dialects.postgresql import insert
 
 from app.db import SessionLocal, engine
+from app.domains.bank.experienced_pack import has_only_curation_meta, install_pack
+from app.domains.bank.tag_facets import LEGACY_BANK_TOPICS, PILLAR_SET, TOPIC_SKILL
+from app.domains.study.answer_guides import update_published_references
 from app.models import (
     Base,
     JobStandard,
@@ -33,8 +36,6 @@ from app.models import (
     Question,
     Skill,
 )
-from app.domains.study.answer_guides import update_published_references
-from app.domains.bank.experienced_pack import install_pack
 from app.platform.workspace.seed_paths import BANK_PATH
 from app.platform.workspace.setup import ensure_personal_workspace
 
@@ -49,18 +50,6 @@ SKILLS = [
     ("reliability", "可靠性与安全", "失败处理 / 重试 / 幻觉与注入防护 / 权限边界", 12, 4.0),
     ("deploy", "部署与可观测性", "部署 / 监控 / 日志 / 成本观测", 6, 3.5),
 ]
-
-# 旧题库 topic → 新能力域 key
-TOPIC_SKILL = {
-    "rag": "rag",
-    "harness": "agent",
-    "ctx": "rag",
-    "infer": "backend",
-    "eval": "eval",
-    "sys": "reliability",
-    "algo": "backend",
-    "biz": "tools",
-}
 
 async def seed(*, include_demo: bool = False) -> None:
     del include_demo
@@ -110,13 +99,36 @@ async def seed(*, include_demo: bool = False) -> None:
         if BANK_PATH.exists():
             bank = json.loads(BANK_PATH.read_text(encoding="utf-8"))
             codes = [q["id"] for q in bank["questions"]]
-            existing_codes = set(await session.scalars(select(Question.short_code).where(Question.short_code.in_(codes))))
+            existing_rows = {
+                row.short_code: row
+                for row in (await session.scalars(select(Question).where(Question.short_code.in_(codes)))).all()
+            }
             missing = []
+            upgraded_public = 0
             for q in bank["questions"]:
-                if q["id"] in existing_codes:
-                    continue
                 skill_key = TOPIC_SKILL.get(q["topic"], "agent")
                 tags = q.get("tags") or []
+                existing = existing_rows.get(q["id"])
+                if existing is not None:
+                    # Idempotently upgrade unmodified legacy 8-code public rows to the 9-pillar tech-tutor taxonomy.
+                    if (
+                        existing.workspace_id is None
+                        and existing.source_type == "PUBLIC_LICENSED"
+                        and not existing.is_demo
+                        and existing.canonical_question_id is None
+                        and existing.qtype == "open"
+                        and has_only_curation_meta(existing.generation_meta)
+                        and existing.title == q["title"]
+                        and existing.topic in LEGACY_BANK_TOPICS
+                        and q["topic"] in PILLAR_SET
+                    ):
+                        existing.topic = q["topic"]
+                        existing.tags = tags
+                        existing.skill_id = skills[skill_key].id
+                        if q.get("html"):
+                            existing.answer_html = q["html"]
+                        upgraded_public += 1
+                    continue
                 kw_tokens = (q.get("kw") or "").split()
                 points = [
                     {"title": f"要点: {tag}", "keywords": [tag] + kw_tokens[:2]}
@@ -143,6 +155,8 @@ async def seed(*, include_demo: bool = False) -> None:
                 )
             if missing:
                 await session.execute(insert(Question).values(missing).on_conflict_do_nothing(index_elements=[Question.short_code]))
+            if upgraded_public:
+                print(f"[seed] public bank taxonomy upgraded: {upgraded_public} rows")
 
         created, existing, collisions = await install_pack(session, skills)
         await update_published_references(session)

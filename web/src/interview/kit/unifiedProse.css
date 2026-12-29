@@ -834,3 +834,82 @@
     margin: 12px 0;
   }
 }
+
+/* Mermaid Editorial Diagram Stage (Xuan-Paper Day & Pine-Soot Night) */
+.cp-mermaid-figure .cp-figure-stage {
+  padding: 16px 14px;
+  background: var(--bg-canvas, #FAF8F3);
+}
+
+.interview-app[data-interview-theme="dark"] .cp-mermaid-figure .cp-figure-stage {
+  background: var(--bg-surface, #201E1A);
+}
+
+.cp-mermaid-stage {
+  width: 100%;
+  display: flex;
+  justify-content: center;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+}
+
+.cp-mermaid-stage svg {
+  max-width: 100%;
+  height: auto;
+  display: block;
+}
+
+.cp-figure-lightbox-stage .cp-mermaid-stage svg {
+  min-width: min(860px, 84vw);
+  max-width: 100%;
+}
+
+.cp-mermaid-loading {
+  padding: 28px 16px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--cp-text-secondary, #57524A);
+}
+
+/* Refined Editorial Heading & Callout Craft inside Question Reference */
+.cp-question-ref .cp-prose h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--border-hairline, #DDD7C8);
+  color: var(--text-primary, #1C1A17);
+}
+
+.cp-question-ref .cp-prose h3::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 2px;
+  background: var(--text-accent, #2A5568);
+  flex: none;
+}
+
+.interview-app[data-interview-theme="dark"] .cp-question-ref .cp-prose h3 {
+  border-bottom-color: var(--border-hairline, #35312A);
+  color: var(--text-primary, #F2EFE9);
+}
+
+.interview-app[data-interview-theme="dark"] .cp-question-ref .cp-prose h3::before {
+  background: var(--text-accent, #7AB0C7);
+}
+
+.cp-question-ref .cp-prose .cp-prose-table thead th {
+  background: var(--bg-sidebar, #EFECE3);
+  color: var(--text-primary, #1C1A17);
+  font-weight: 600;
+}
+
+.interview-app[data-interview-theme="dark"] .cp-question-ref .cp-prose .cp-prose-table thead th {
+  background: var(--bg-subtle, #292620);
+  color: var(--text-primary, #F2EFE9);
+}
+
+.cp-question-ref .cp-prose .cp-prose-table tbody tr:hover td {
+  background: color-mix(in srgb, var(--text-accent-bg, #E6EFF2) 38%, transparent);
+}

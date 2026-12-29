@@ -17,6 +17,7 @@ import remarkMath from "remark-math";
 import "katex/dist/katex.min.css";
 import { useLocale } from "../../i18n";
 import { Icon, type IconName } from "./Icon";
+import { MermaidFigure } from "./MermaidFigure";
 import { useDialogFocusTrap } from "./useDialogFocusTrap";
 import "./unifiedProse.css";
 
@@ -56,6 +57,13 @@ const CALLOUT_META: Record<
 };
 
 const CALLOUT_PREFIX_RE = /^\s*\[!(TIP|IMPORTANT|WARNING|NOTE)\](?:[ \t]*\r?\n|[ \t]+|$)([\s\S]*)$/i;
+
+const HTML_BLOCK_OR_FORMAT_RE =
+  /<(?:p|div|h[1-6]|ul|ol|li|pre|table|thead|tbody|tr|td|th|blockquote|section|article|br|hr|strong|em|dl|dt|dd)\b[^>]*>/i;
+
+export function looksLikeHtml(value: string): boolean {
+  return HTML_BLOCK_OR_FORMAT_RE.test(value);
+}
 
 const DSML_PAIRED_RE = /<[｜|]+DSML[｜|]+[^>]*>[\s\S]*?<\/[｜|]+DSML[｜|]+[^>]*>/g;
 const DSML_TRAILING_UNCLOSED_RE = /<[｜|]+DSML(?:[｜|]+[\s\S]*)?$/g;
@@ -475,7 +483,7 @@ export function FigureCanvas({
   );
 }
 
-function CodeBlock({ children }: { children?: ReactNode }) {
+function CodeBlock({ children, streaming }: { children?: ReactNode; streaming?: boolean }) {
   const english = useLocale() === "en";
   const preRef = useRef<HTMLPreElement>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -485,12 +493,17 @@ function CodeBlock({ children }: { children?: ReactNode }) {
     () => extractLanguageFromCodeChild(children),
     [children],
   );
+  const plainCode = useMemo(() => extractPlainText(children), [children]);
 
   useEffect(() => {
     return () => {
       if (timerRef.current != null) clearTimeout(timerRef.current);
     };
   }, []);
+
+  if (langRaw === "mermaid" && !streaming && plainCode.trim()) {
+    return <MermaidFigure code={plainCode} />;
+  }
 
   async function handleCopy() {
     const codeText = preRef.current?.textContent ?? extractPlainText(children);
@@ -567,7 +580,7 @@ export function UnifiedProse({
 
   const components = useMemo<Components>(
     () => ({
-      pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
+      pre: ({ children }) => <CodeBlock streaming={streaming}>{children}</CodeBlock>,
       table: ({ children }) => (
         <div className="cp-prose-table-wrap">
           <table className="cp-prose-table">{children}</table>
@@ -645,7 +658,7 @@ export function UnifiedProse({
         );
       },
     }),
-    [allowLinks, english],
+    [allowLinks, english, streaming],
   );
 
   return (

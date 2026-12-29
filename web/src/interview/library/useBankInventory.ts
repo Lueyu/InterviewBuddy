@@ -2,7 +2,10 @@ import { useCallback, useEffect, useState } from "react";
 import { api, type BankData } from "../../api/client";
 
 type Inventory = Pick<BankData, "total" | "items"> & {
-  facets?: { topics?: { name: string; count: number }[] };
+  facets?: {
+    topics?: { name: string; count: number }[];
+    tags?: { name: string; count: number; kind?: "pillar" | "sub" }[];
+  };
 };
 type ReadState =
   | { kind: "loading"; path: string }

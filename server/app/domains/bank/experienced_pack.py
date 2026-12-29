@@ -11,6 +11,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import load_only, raiseload
 
+from app.domains.bank.tag_facets import PILLAR_SET
 from app.models import Question, Skill
 from app.models.question import SOURCE_PUBLIC
 
@@ -19,6 +20,20 @@ LEGACY_DOMAINS_PATH = CATALOG_PATH.parent / "legacy_domains.json"
 PACK = "experienced_bank"
 ORIGIN = "AUTHORED_ORIGINAL"
 PRACTICE_ONLY = "PRACTICE_ONLY"
+CURATION_META_KEYS: frozenset[str] = frozenset({
+    "curation_version",
+    "answer_format",
+    "lesson_code",
+    "legacy_topic",
+    "legacy_tags",
+})
+
+
+def has_only_curation_meta(meta: dict | None) -> bool:
+    """True when generation_meta is empty or only carries non-pack curation provenance keys."""
+    if not meta:
+        return True
+    return isinstance(meta, dict) and set(meta.keys()) <= CURATION_META_KEYS
 
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 ShortCode = Annotated[Text, Field(max_length=32)]
@@ -158,11 +173,22 @@ async def install_pack(session: AsyncSession, skills: dict[str, Skill]) -> tuple
     if not remaining:
         return len(created), 0, []
 
-    installed = (await session.execute(
-        select(Question.short_code, Question.generation_meta["domain_key"].as_string())
-        .where(Question.short_code.in_(remaining), owned_question_clause())
-    )).all()
-    owned = {code for code, domain_key in installed if domains_by_code[code] == domain_key}
+    installed_rows = (
+        await session.scalars(
+            select(Question).where(Question.short_code.in_(remaining), owned_question_clause())
+        )
+    ).all()
+    tags_by_code = {q.code: q.tags for d in domains for q in d.questions}
+    owned: set[str] = set()
+    for row in installed_rows:
+        domain_key = (row.generation_meta or {}).get("domain_key")
+        if domains_by_code.get(row.short_code) != domain_key:
+            continue
+        owned.add(row.short_code)
+        catalog_tags = tags_by_code.get(row.short_code) or []
+        existing_tags = row.tags if isinstance(row.tags, list) else []
+        if any(t in PILLAR_SET for t in catalog_tags) and not any(t in PILLAR_SET for t in existing_tags):
+            row.tags = catalog_tags
     return len(created), len(owned), sorted(remaining - owned)
 
 
@@ -220,7 +246,8 @@ def catalog_questions(
                 row = by_code.get(code)
                 original = originals.get(code)
                 if (row is None or original is None or row.id in seen or row.qtype != "open"
-                        or row.generation_meta or (row.title, row.topic) != original):
+                        or not has_only_curation_meta(row.generation_meta)
+                        or (row.title, row.topic) != original):
                     continue
                 questions_by_domain[domain.key].append(_catalog_entry(row, level, "legacy"))
                 seen.add(row.id)
