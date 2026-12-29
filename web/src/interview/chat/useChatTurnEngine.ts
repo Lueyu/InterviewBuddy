@@ -32,12 +32,13 @@ import { detectDirectUploadIntent, type LiveTurn } from "./clientEffects";
 import {
   chatUrl,
   errorText,
+  makeExamAttachment,
+  makeExamQuestionAttachment,
   parsePrompt,
   positiveId,
   requestedWorkflow,
   workflowCommand,
   workflows,
-  type ActiveExamFocus,
   type AuthorizedFolderMeta,
   type AuthorizedFolderPayload,
   type ContextAttachment,
@@ -113,11 +114,13 @@ interface UseChatTurnEngineOptions {
   activeReportId: number | undefined;
   report: number | undefined;
   externalTopic: string | undefined;
-  activeExamFocus: ActiveExamFocus | null;
-  setActiveExamFocus: Dispatch<SetStateAction<ActiveExamFocus | null>>;
+  setPaneHighlightOrder: Dispatch<SetStateAction<number | null>>;
+  setOpenedReportId: Dispatch<SetStateAction<number | undefined>>;
   reviewMode: ExamReviewMode;
   setSplitDismissed: Dispatch<SetStateAction<boolean>>;
   setMobileSplitTab: Dispatch<SetStateAction<"report" | "chat">>;
+  onAddContext: (item: ContextAttachment) => void;
+  composerTextareaRef: MutableRefObject<HTMLTextAreaElement | null>;
   setPalette: Dispatch<SetStateAction<boolean>>;
   setMockIntroOpen: Dispatch<SetStateAction<boolean>>;
   setReplaceWorkflow: Dispatch<SetStateAction<Workflow | undefined>>;
@@ -208,11 +211,13 @@ export function useChatTurnEngine(opts: UseChatTurnEngineOptions) {
     activeReportId,
     report,
     externalTopic,
-    activeExamFocus,
-    setActiveExamFocus,
+    setPaneHighlightOrder,
+    setOpenedReportId,
     reviewMode,
     setSplitDismissed,
     setMobileSplitTab,
+    onAddContext,
+    composerTextareaRef,
     setPalette,
     setMockIntroOpen,
     setReplaceWorkflow,
@@ -416,7 +421,6 @@ export function useChatTurnEngine(opts: UseChatTurnEngineOptions) {
       source_type: "free",
       topic: topic.slice(0, 8000),
       title: titleForPrompt(topic),
-      ...(activeReportId ? { active_exam_id: activeReportId } : {}),
       ...(urlProjectId ? { project_id: urlProjectId } : {}),
       ...(urlImportId ? { import_id: urlImportId } : {}),
     });
@@ -437,7 +441,7 @@ export function useChatTurnEngine(opts: UseChatTurnEngineOptions) {
     return created.id;
   }
 
-  async function moveTo(id: number, openTutor = false) {
+  async function moveTo(id: number, fromExamSend = false) {
     notifyHistory();
     if (!activeRef.current) return;
     if (id === sessionId) {
@@ -446,7 +450,10 @@ export function useChatTurnEngine(opts: UseChatTurnEngineOptions) {
       if (!sessionId) {
         rebindUnscopedTasks(id);
       }
-      const base = chatUrl(id, openTutor ? undefined : report);
+      const base = chatUrl(id, report ?? activeReportId);
+      const navOpts = fromExamSend
+        ? { replace: true, state: { fromExamSend: true } }
+        : { replace: true };
       if (wantsStudySplit) {
         const nextUrl = new URL(base, window.location.origin);
         const sn = params.get("study_note");
@@ -457,9 +464,9 @@ export function useChatTurnEngine(opts: UseChatTurnEngineOptions) {
         if (sec) nextUrl.searchParams.set("section", sec);
         if (tb) nextUrl.searchParams.set("tab", tb);
         if (sf) nextUrl.searchParams.set("srs_filter", sf);
-        navigate(nextUrl.pathname + nextUrl.search, { replace: true });
+        navigate(nextUrl.pathname + nextUrl.search, navOpts);
       } else {
-        navigate(base, { replace: true });
+        navigate(base, navOpts);
       }
     }
   }
@@ -505,6 +512,8 @@ export function useChatTurnEngine(opts: UseChatTurnEngineOptions) {
       ...(details.contextAttachments?.length
         ? { context_attachments: details.contextAttachments }
         : {}),
+      ...(details.viewportExamId ? { viewport_exam_id: details.viewportExamId } : {}),
+      ...(details.reviewMode ? { review_mode: details.reviewMode } : {}),
       ...(details.examReview
         ? {
             exam_id: details.examReview.examId,
@@ -572,46 +581,37 @@ export function useChatTurnEngine(opts: UseChatTurnEngineOptions) {
         }
       }
       stickToEndRef.current = true;
-      // Once accepted, hydrate the binding from the new session and open the answer.
-      await moveTo(id, Boolean(options.examReview));
+      const sentWithExamContext = Boolean(
+        options.viewportExamId ||
+          options.examReview ||
+          options.contextAttachments?.some(
+            (c) => c.kind === "exam" || c.kind === "exam_question",
+          ),
+      );
+      await moveTo(id, sentWithExamContext);
     });
   }
 
-  function clearExamFocus(closePane = false) {
-    const keepExam = !closePane && activeExamFocus?.orderNo != null;
+  function closeExamPane() {
     return perform(async () => {
       const id = sessionId ?? createdSessionRef.current;
-      if (id) {
+      // Clear legacy active_exam_id on older sessions so closing the pane stays closed on reload.
+      if (id && session?.context?.active_exam_id) {
         await api.patch(sessionPath(id), {
-          active_exam_id: keepExam ? activeReportId : null,
+          active_exam_id: null,
           active_question_order: null,
         });
       }
-      if (keepExam && activeExamFocus) {
-        setActiveExamFocus({
-          examId: activeExamFocus.examId,
-          examTitle: activeExamFocus.examTitle,
-          orderNo: null,
-        });
-        removeQuery("focus", "rubric", "prompt");
-      } else {
-        setSplitDismissed(true);
-        setActiveExamFocus(null);
-        syncedExamBindRef.current = "";
-        removeQuery("report", "focus", "rubric", "prompt");
-      }
+      setSplitDismissed(true);
+      setOpenedReportId(undefined);
+      setPaneHighlightOrder(null);
+      syncedExamBindRef.current = "";
+      removeQuery("report", "focus", "rubric", "prompt");
     });
   }
 
   function handleAskFromExamPane(payload: ExamReviewAskPayload) {
-    setActiveExamFocus({
-      examId: payload.examId,
-      examTitle: payload.examTitle,
-      orderNo: payload.orderNo,
-      questionTitle: payload.questionTitle,
-      verdict: payload.verdict,
-      rubricCriterion: payload.rubricCriterion ?? null,
-    });
+    setPaneHighlightOrder(payload.orderNo ?? null);
     setMobileSplitTab("chat");
     trackReportQuestionAsk({
       examId: payload.examId,
@@ -620,15 +620,47 @@ export function useChatTurnEngine(opts: UseChatTurnEngineOptions) {
       reviewMode,
       viaRubric: Boolean(payload.rubricCriterion),
     });
+    const oneShot =
+      payload.orderNo != null
+        ? makeExamQuestionAttachment(payload.examId, payload.orderNo, {
+            questionTitle: payload.questionTitle,
+            examTitle: payload.examTitle,
+            rubricCriterion: payload.rubricCriterion ?? null,
+            english,
+          })
+        : makeExamAttachment(payload.examId, payload.examTitle, null, english);
     void sendMessage(payload.prompt, "coach", {
       modelId: selectedModel?.id,
-      examReview: {
-        examId: payload.examId,
-        examOrderNo: payload.orderNo,
-        reviewMode,
-        rubricCriterion: payload.rubricCriterion ?? null,
-      },
+      viewportExamId: payload.examId,
+      reviewMode,
+      contextAttachments: [
+        {
+          id: oneShot.id,
+          kind: oneShot.kind,
+          ref_id: oneShot.ref_id ?? oneShot.id,
+          label: oneShot.label,
+          ...(oneShot.subtitle ? { subtitle: oneShot.subtitle } : {}),
+          ...(oneShot.meta ? { meta: oneShot.meta as Record<string, unknown> } : {}),
+          pinned: false,
+        },
+      ],
     });
+  }
+
+  function handleQuoteFromExamPane(payload: ExamReviewAskPayload) {
+    setPaneHighlightOrder(payload.orderNo ?? null);
+    const chip =
+      payload.orderNo != null
+        ? makeExamQuestionAttachment(payload.examId, payload.orderNo, {
+            questionTitle: payload.questionTitle,
+            examTitle: payload.examTitle,
+            rubricCriterion: payload.rubricCriterion ?? null,
+            english,
+          })
+        : makeExamAttachment(payload.examId, payload.examTitle, null, english);
+    onAddContext(chip);
+    setMobileSplitTab("chat");
+    composerTextareaRef.current?.focus?.();
   }
 
   async function updateWorkflow(operation: WorkflowOperation) {
@@ -864,8 +896,10 @@ export function useChatTurnEngine(opts: UseChatTurnEngineOptions) {
         kind: c.kind,
         ref_id: c.ref_id ?? c.id,
         label: c.label,
+        ...(c.subtitle ? { subtitle: c.subtitle } : {}),
         ...(c.url ? { url: c.url } : {}),
         ...(c.content_preview ? { content_preview: c.content_preview } : {}),
+        ...(c.meta ? { meta: c.meta as Record<string, unknown> } : {}),
         pinned: Boolean(c.pinned),
       })),
       ...unpinnedHistory.map((u) => ({
@@ -876,6 +910,9 @@ export function useChatTurnEngine(opts: UseChatTurnEngineOptions) {
         unpin: true,
       })),
     ];
+    const hasMountedExam = contextAttachments.some(
+      (c) => c.kind === "exam" || c.kind === "exam_question",
+    );
 
     const inlineParsed = extractSlashSkillsFromText(raw, availableSkills);
     const { kept: mergedSkills } = normalizeCompatibleSkills([
@@ -907,14 +944,8 @@ export function useChatTurnEngine(opts: UseChatTurnEngineOptions) {
           skillParamsMap: mergedParamsMap,
           authorizedFolder: pendingFolderPayload ?? undefined,
           contextAttachments: outgoingContexts.length > 0 ? outgoingContexts : undefined,
-          examReview: activeReportId
-            ? {
-                examId: activeReportId,
-                examOrderNo: activeExamFocus?.orderNo ?? null,
-                reviewMode,
-                rubricCriterion: activeExamFocus?.rubricCriterion ?? null,
-              }
-            : undefined,
+          viewportExamId: activeReportId,
+          reviewMode: activeReportId || hasMountedExam ? reviewMode : undefined,
         })
       ) {
         setPalette(false);
@@ -1020,14 +1051,8 @@ export function useChatTurnEngine(opts: UseChatTurnEngineOptions) {
         modelId: selectedModel?.id,
         authorizedFolder: pendingFolderPayload ?? undefined,
         contextAttachments: outgoingContexts.length > 0 ? outgoingContexts : undefined,
-        examReview: activeReportId
-          ? {
-              examId: activeReportId,
-              examOrderNo: activeExamFocus?.orderNo ?? null,
-              reviewMode,
-              rubricCriterion: activeExamFocus?.rubricCriterion ?? null,
-            }
-          : undefined,
+        viewportExamId: activeReportId,
+        reviewMode: activeReportId || hasMountedExam ? reviewMode : undefined,
         studyContext: outgoingStudyContext,
       })
     ) {
@@ -1106,8 +1131,9 @@ export function useChatTurnEngine(opts: UseChatTurnEngineOptions) {
     moveTo,
     sendTo,
     sendMessage,
-    clearExamFocus,
+    closeExamPane,
     handleAskFromExamPane,
+    handleQuoteFromExamPane,
     updateWorkflow,
     start,
     send,

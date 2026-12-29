@@ -147,34 +147,33 @@ def _apply_staging_and_exam_directives(
                 )
             )
     exam_review = turn.get("exam_review") if isinstance(turn.get("exam_review"), dict) else None
+    ambient_exam = turn.get("ambient_exam_ref") if isinstance(turn.get("ambient_exam_ref"), dict) else None
     if exam_review and exam_review.get("exam_id") and not coach.get("workflow"):
         rmode, q_order, rubric_focus = str(exam_review.get("review_mode") or "direct"), exam_review.get("order_no"), exam_review.get("rubric_criterion")
-        focus_note = (
-            f"Review question {q_order} of the linked exam" + (f" (rubric criterion: {rubric_focus})" if rubric_focus else "")
-            if q_order else "Review the linked exam report as a whole"
-        )
-        mode_guidance = "Use Socratic review mode: ask a targeted guiding question before revealing the full fix. " if rmode.lower() == "socratic" else ""
+        focus_note = (f"Review question {q_order} of the linked exam" + (f" (rubric criterion: {rubric_focus})" if rubric_focus else "")) if q_order else "Review the linked exam report as a whole"
+        mode_guidance = "Use Socratic review mode: ask a targeted guiding question before revealing the full fix. " if rmode.lower() == "socratic" else ("Use Interviewer follow-up mode: probe edge cases and production trade-offs like a senior interviewer. " if rmode.lower() == "interviewer" else "")
         eid = exam_review["exam_id"]
         turn_directives["exam_review_directive"] = (
             f"{focus_note} (review_mode={rmode}). {mode_guidance}Frozen exam evidence is attached in sources; "
             f"the overview omits full per-question answers by design—fetch any question's full user answer, reference answer, and rubric scores on demand (in parallel for multiple questions) via `get_resource(kind='exam', id='{eid}:<order_no>')` before stating an answer is missing; "
             "never fabricate unrecorded answers and respect `NOT_EXECUTED` boundaries; use `render_visual` when helpful."
         )
+    elif ambient_exam and ambient_exam.get("exam_id") and not coach.get("workflow"):
+        eid, rmode = ambient_exam["exam_id"], str(turn.get("review_mode") or "").lower()
+        style_hint = " Prefer Socratic guiding questions if discussing this exam." if rmode == "socratic" else (" Prefer senior-interviewer follow-up probing if discussing this exam." if rmode == "interviewer" else "")
+        request_data["ambient_exam_ref"] = ambient_exam
+        turn_directives["ambient_exam_directive"] = (
+            f"Lightweight exam pointer only (exam_id={eid}, source={ambient_exam.get('source')}): NOT eagerly attached to this turn. "
+            f"Ignore completely if the user's message is on another topic; ONLY if the user refers to this exam or a question from it, fetch on demand via `get_resource(kind='exam', id='{eid}')` or `get_resource(kind='exam', id='{eid}:<order_no>')`.{style_hint}"
+        )
     study_ctx = turn.get("study_context") if isinstance(turn.get("study_context"), dict) else None
     turn_sid = turn.get("session_id")
     chat_base = f"/chat/{turn_sid}" if isinstance(turn_sid, int) and turn_sid > 0 else "/chat"
     if study_ctx and study_ctx.get("note_id"):
-        nid = study_ctx.get("note_id")
-        ntitle = str(study_ctx.get("note_title") or "")[:160]
-        active_sec = str(study_ctx.get("active_section_id") or "")
-        action_kind = str(study_ctx.get("action") or "")
+        nid, ntitle = study_ctx.get("note_id"), str(study_ctx.get("note_title") or "")[:160]
+        active_sec, action_kind = str(study_ctx.get("active_section_id") or ""), str(study_ctx.get("action") or "")
         code_ref = study_ctx.get("code_ref") if isinstance(study_ctx.get("code_ref"), dict) else None
-        payload: dict[str, Any] = {
-            "note_id": nid,
-            "title": ntitle,
-            "active_section_id": active_sec or None,
-            "toc": list(study_ctx.get("toc_outline") or [])[:24],
-        }
+        payload: dict[str, Any] = {"note_id": nid, "title": ntitle, "active_section_id": active_sec or None, "toc": list(study_ctx.get("toc_outline") or [])[:24]}
         if study_ctx.get("selected_excerpt"):
             payload["selected_excerpt"] = str(study_ctx["selected_excerpt"])[:1200]
         if code_ref:

@@ -342,6 +342,24 @@ export function useChatComposerState({
     if (item.pinned) setUnpinnedHistory((prev) => prev.filter((u) => u.id !== item.id));
   }
 
+  const updateContextLabel = useCallback(
+    (id: string, next: Pick<ContextAttachment, "label" | "subtitle" | "meta">) => {
+      setContextAttachments((prev) =>
+        prev.map((item) =>
+          item.id === id
+            ? {
+                ...item,
+                label: next.label,
+                subtitle: next.subtitle ?? item.subtitle,
+                meta: next.meta ? { ...(item.meta ?? {}), ...next.meta } : item.meta,
+              }
+            : item,
+        ),
+      );
+    },
+    [],
+  );
+
   function rememberUnpin(item: ContextAttachment) {
     setUnpinnedHistory((hist) => [
       ...hist.filter((entry) => entry.id !== item.id),
@@ -405,6 +423,7 @@ export function useChatComposerState({
     contextAttachments,
     unpinnedHistory,
     handleAddContext,
+    updateContextLabel,
     handleRemoveContext,
     handleTogglePinContext,
     clearPendingFolderPayload,

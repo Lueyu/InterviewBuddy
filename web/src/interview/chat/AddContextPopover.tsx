@@ -2,11 +2,15 @@ import { useEffect, useMemo, useState, type RefObject } from "react";
 import { Link } from "react-router-dom";
 import {
   Check,
+  ChevronDown,
+  ChevronUp,
+  ClipboardCheck,
   FileArchive,
   FolderOpen,
   Image as ImageIcon,
   Laptop,
   Search,
+  Target,
   X,
 } from "lucide-react";
 import {
@@ -28,7 +32,12 @@ import {
 import { useLocale } from "../../i18n";
 import { SkeletonRows } from "../kit/MotionFeedback";
 import { useIsMobile } from "../mobile/useMobileViewport";
-import type { ContextAttachment, ModelOption } from "./model";
+import {
+  makeExamAttachment,
+  makeExamQuestionAttachment,
+  type ContextAttachment,
+  type ModelOption,
+} from "./model";
 import { usePopoverPlacement } from "./usePopoverPlacement";
 import "./composerPopovers.css";
 
@@ -42,6 +51,8 @@ export interface AddContextPopoverProps {
   caseExhibitEnabled?: boolean;
   liveDevices?: readonly PairedDeviceItem[];
   attachedContextIds?: ReadonlySet<string>;
+  activeReportId?: number;
+  boundExamTitle?: string;
   onPickDocFiles: () => void;
   onPickFolder: () => void;
   onPickImageFiles: () => void;
@@ -60,6 +71,36 @@ function folderBasename(rawPath: string): string {
   return parts[parts.length - 1] || cleaned;
 }
 
+interface ExamListItem {
+  id: number;
+  title: string;
+  kind: string;
+  status: string;
+  question_count?: number;
+  score?: number | null;
+  completed_at?: string | null;
+  created_at?: string | null;
+}
+
+interface ExamReportQuestionLite {
+  order_no: number;
+  title: string;
+  verdict?: string | null;
+  points?: number | null;
+  max_points?: number | null;
+  answer?: { verdict?: string | null; points?: number | null; max_points?: number | null } | null;
+}
+
+function formatShortDate(iso?: string | null): string {
+  if (!iso) return "";
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso);
+  return m ? `${m[2]}-${m[3]}` : "";
+}
+
+function cleanQuestionTitle(raw: string): string {
+  return raw.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+}
+
 export function AddContextPopover({
   open,
   selectedModel,
@@ -70,6 +111,8 @@ export function AddContextPopover({
   caseExhibitEnabled,
   liveDevices = [],
   attachedContextIds,
+  activeReportId,
+  boundExamTitle,
   onPickDocFiles,
   onPickFolder,
   onPickImageFiles,
@@ -89,6 +132,14 @@ export function AddContextPopover({
   const [projects, setProjects] = useState<Array<{ id: number; name: string }>>([]);
   const [projectQuery, setProjectQuery] = useState("");
   const [projectStatus, setProjectStatus] = useState<"loading" | "ready" | "error">("loading");
+  const [exams, setExams] = useState<ExamListItem[]>([]);
+  const [examQuery, setExamQuery] = useState("");
+  const [examStatus, setExamStatus] = useState<"loading" | "ready" | "error">("loading");
+  const [examReloadNonce, setExamReloadNonce] = useState(0);
+  const [expandedExamId, setExpandedExamId] = useState<number | null>(null);
+  const [examQuestionsCache, setExamQuestionsCache] = useState<
+    Record<number, { status: "loading" | "ready" | "error"; items: ExamReportQuestionLite[] }>
+  >({});
   const [kbTotalReady, setKbTotalReady] = useState<number | null>(null);
   const [customPathOpen, setCustomPathOpen] = useState(false);
   const [customPathDraft, setCustomPathDraft] = useState("");
@@ -115,6 +166,62 @@ export function AddContextPopover({
       });
     return () => controller.abort();
   }, [open, canAttach]);
+
+  useEffect(() => {
+    if (!open || !canAttach) return;
+    const controller = new AbortController();
+    setExamQuery("");
+    setExpandedExamId(null);
+    setExamStatus("loading");
+    void api
+      .get<{ history?: ExamListItem[] }>("/exams", controller.signal)
+      .then((result) => {
+        if (controller.signal.aborted) return;
+        const rows = (result.history ?? []).filter(
+          (item) =>
+            item.kind !== "practice" &&
+            ["COMPLETED", "SCORING", "PARTIAL"].includes(String(item.status || "").toUpperCase()),
+        );
+        setExams(rows);
+        setExamStatus("ready");
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setExamStatus("error");
+      });
+    return () => controller.abort();
+  }, [open, canAttach, examReloadNonce]);
+
+  function toggleExpandExam(examId: number) {
+    if (expandedExamId === examId) {
+      setExpandedExamId(null);
+      return;
+    }
+    setExpandedExamId(examId);
+    if (examQuestionsCache[examId]?.status === "ready") return;
+    setExamQuestionsCache((prev) => ({ ...prev, [examId]: { status: "loading", items: [] } }));
+    void api
+      .get<{ questions?: ExamReportQuestionLite[] }>(`/exams/${examId}/report`)
+      .then((res) => {
+        const list = (res.questions ?? []).map((q) => {
+          const verdict = q.verdict ?? q.answer?.verdict ?? null;
+          const points = q.points ?? q.answer?.points ?? null;
+          const max_points = q.max_points ?? q.answer?.max_points ?? 5;
+          return { ...q, verdict, points, max_points };
+        });
+        // Surface missed / partial questions first while preserving exam order within tiers
+        const rank = (v?: string | null) => {
+          const upper = String(v || "").toUpperCase();
+          if (upper === "WRONG" || upper === "FAIL" || upper === "UNANSWERED") return 0;
+          if (upper === "PARTIAL") return 1;
+          return 2;
+        };
+        list.sort((a, b) => rank(a.verdict) - rank(b.verdict) || a.order_no - b.order_no);
+        setExamQuestionsCache((prev) => ({ ...prev, [examId]: { status: "ready", items: list } }));
+      })
+      .catch(() => {
+        setExamQuestionsCache((prev) => ({ ...prev, [examId]: { status: "error", items: [] } }));
+      });
+  }
 
   useEffect(() => {
     if (!open) return;
@@ -199,6 +306,19 @@ export function AddContextPopover({
     }
     return out;
   }, [liveDevices]);
+
+  const orderedExams = useMemo(() => {
+    const q = examQuery.trim().toLocaleLowerCase();
+    const list = exams.filter((ex) => {
+      if (!q) return true;
+      return (
+        ex.title.toLocaleLowerCase().includes(q) ||
+        ex.kind.toLocaleLowerCase().includes(q)
+      );
+    });
+    if (!activeReportId) return list.slice(0, 12);
+    return [...list].sort((a, b) => (a.id === activeReportId ? -1 : b.id === activeReportId ? 1 : 0)).slice(0, 12);
+  }, [exams, examQuery, activeReportId]);
 
   if (!open) return null;
 
@@ -521,6 +641,236 @@ export function AddContextPopover({
                       {label("连接电脑 →", "Connect →")}
                     </button>
                   </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Section 2.5: Exam & Diagnostic Reports (Turn-Scoped by Default + Inline Question Picker) */}
+          {canAttach && (
+            <div className="cp-pop-section" data-testid="ctx-exam-reports">
+              <div className="cp-pop-sec-head">
+                <span className="cp-pop-sec-label">
+                  <ClipboardCheck size={13} aria-hidden="true" />
+                  <span>{label("考试与诊断报告", "Exams & Reports")}</span>
+                </span>
+                <span className="cp-pop-sec-hint">
+                  {examStatus === "ready" && exams.length > 0
+                    ? label(`${exams.length} 场 · 单轮挂载`, `${exams.length} · Turn-scoped`)
+                    : label("单轮挂载 · 可固定", "Turn-scoped · Pinnable")}
+                </span>
+              </div>
+
+              {exams.length > 2 && (
+                <label className="cp-pop-search-wrap">
+                  <Search size={13} aria-hidden="true" />
+                  <input
+                    type="search"
+                    className="cp-pop-search-input"
+                    data-testid="ctx-exam-search"
+                    aria-label={label("搜索考试与诊断报告", "Search exams and reports")}
+                    placeholder={label("搜索考试标题…", "Search exam title…")}
+                    value={examQuery}
+                    onChange={(event) => setExamQuery(event.target.value)}
+                  />
+                </label>
+              )}
+
+              {examStatus === "loading" && (
+                <SkeletonRows
+                  rows={2}
+                  compact
+                  label={label("正在加载考试报告…", "Loading exam reports…")}
+                />
+              )}
+
+              {examStatus === "error" && (
+                <div className="cp-pop-exam-degraded" role="alert" data-testid="ctx-exam-error">
+                  <p className="cp-pop-empty-note">
+                    {label("考试列表暂时无法加载。", "Could not load recent exams.")}
+                  </p>
+                  <div className="cp-pop-exam-degraded-actions">
+                    <button
+                      type="button"
+                      className="cp-pop-inline-link"
+                      onClick={() => setExamReloadNonce((n) => n + 1)}
+                    >
+                      {label("重新加载考试列表", "Reload exams")}
+                    </button>
+                    {activeReportId ? (
+                      <button
+                        type="button"
+                        className="cp-pop-inline-link"
+                        onClick={() =>
+                          toggleContextItem(
+                            makeExamAttachment(activeReportId, boundExamTitle, null, english),
+                          )
+                        }
+                      >
+                        {label("挂载当前分栏报告", "Attach open report")}
+                      </button>
+                    ) : null}
+                  </div>
+                </div>
+              )}
+
+              {examStatus === "ready" && exams.length === 0 && (
+                <p className="cp-pop-empty-note" data-testid="ctx-exam-empty">
+                  {label("还没有已完成的考试或语音面报告。", "No completed exam or voice reports yet.")}{" "}
+                  <Link to="/exam" onClick={onClose}>
+                    {label("去严肃测评 →", "Open Exams →")}
+                  </Link>
+                </p>
+              )}
+
+              {examStatus === "ready" && exams.length > 0 && (
+                <div className="cp-pop-item-list is-scrollable">
+                  {orderedExams.map((exam) => {
+                    const ctxId = `exam:${exam.id}`;
+                    const attached = Boolean(attachedContextIds?.has(ctxId));
+                    const expanded = expandedExamId === exam.id;
+                    const qCache = examQuestionsCache[exam.id];
+                    const isVoice = exam.kind === "voice_mock";
+                    const scoreStr =
+                      typeof exam.score === "number" && Number.isFinite(exam.score)
+                        ? `${exam.score.toFixed(1)}%`
+                        : label("已交卷", "Submitted");
+                    const dateStr = formatShortDate(exam.completed_at || exam.created_at);
+                    const metaParts = [
+                      scoreStr,
+                      isVoice
+                        ? label("语音战报", "Voice report")
+                        : exam.question_count
+                          ? label(`${exam.question_count} 题`, `${exam.question_count} Qs`)
+                          : "",
+                      dateStr,
+                      activeReportId === exam.id ? label("当前分栏", "Open pane") : "",
+                    ].filter(Boolean);
+
+                    return (
+                      <div
+                        key={exam.id}
+                        className={`cp-pop-exam-card${attached ? " is-selected" : ""}${expanded ? " is-expanded" : ""}`}
+                        data-testid={`ctx-exam-row-${exam.id}`}
+                      >
+                        <div className="cp-pop-exam-main">
+                          <button
+                            type="button"
+                            className="cp-pop-exam-pick"
+                            data-testid={`ctx-exam-pick-${exam.id}`}
+                            disabled={disabled}
+                            onClick={() =>
+                              toggleContextItem(
+                                makeExamAttachment(exam.id, exam.title, exam.score, english),
+                              )
+                            }
+                          >
+                            <span className="cp-pop-row-icon" aria-hidden="true">
+                              <ClipboardCheck size={14} />
+                            </span>
+                            <span className="cp-pop-row-copy">
+                              <strong>{exam.title}</strong>
+                              <small>{metaParts.join(" · ")}</small>
+                            </span>
+                            {attached ? (
+                              <span className="cp-pop-check" aria-hidden="true">
+                                <Check size={14} strokeWidth={2.3} />
+                              </span>
+                            ) : null}
+                          </button>
+                          {!isVoice && (
+                            <button
+                              type="button"
+                              className="cp-pop-exam-expand"
+                              data-testid={`ctx-exam-expand-${exam.id}`}
+                              aria-expanded={expanded}
+                              disabled={disabled}
+                              onClick={() => toggleExpandExam(exam.id)}
+                            >
+                              <span>
+                                {expanded
+                                  ? label("收起", "Hide")
+                                  : label("选题目", "Questions")}
+                              </span>
+                              {expanded ? (
+                                <ChevronUp size={12} aria-hidden="true" />
+                              ) : (
+                                <ChevronDown size={12} aria-hidden="true" />
+                              )}
+                            </button>
+                          )}
+                        </div>
+
+                        {expanded && (
+                          <div className="cp-pop-exam-sublist" data-testid={`ctx-exam-questions-${exam.id}`}>
+                            {qCache?.status === "loading" && (
+                              <SkeletonRows rows={2} compact label={label("加载题目…", "Loading questions…")} />
+                            )}
+                            {qCache?.status === "error" && (
+                              <p className="cp-pop-empty-note">
+                                {label("题目加载失败，可直接点击上方挂载整场报告。", "Could not load questions; you can still attach the full report above.")}
+                              </p>
+                            )}
+                            {qCache?.status === "ready" && qCache.items.length === 0 && (
+                              <p className="cp-pop-empty-note">
+                                {label("该场报告暂无可单独挂载的题目。", "No individual questions available in this report.")}
+                              </p>
+                            )}
+                            {qCache?.status === "ready" &&
+                              qCache.items.map((q) => {
+                                const qCtxId = `exam-q:${exam.id}:${q.order_no}`;
+                                const qAttached = Boolean(attachedContextIds?.has(qCtxId));
+                                const cleanTitle = cleanQuestionTitle(q.title || "");
+                                const pts =
+                                  typeof q.points === "number" && typeof q.max_points === "number"
+                                    ? `${Number(q.points.toFixed(2))}/${q.max_points}`
+                                    : "";
+                                const isMissed = ["WRONG", "FAIL", "UNANSWERED"].includes(
+                                  String(q.verdict || "").toUpperCase(),
+                                );
+                                return (
+                                  <button
+                                    key={q.order_no}
+                                    type="button"
+                                    className={`cp-pop-exam-subrow${qAttached ? " is-selected" : ""}`}
+                                    data-testid={`ctx-exam-${exam.id}-q-${q.order_no}`}
+                                    disabled={disabled}
+                                    onClick={() =>
+                                      toggleContextItem(
+                                        makeExamQuestionAttachment(exam.id, q.order_no, {
+                                          questionTitle: cleanTitle,
+                                          examTitle: exam.title,
+                                          english,
+                                        }),
+                                      )
+                                    }
+                                  >
+                                    <Target size={12} aria-hidden="true" />
+                                    <span className="cp-pop-exam-subcopy">
+                                      {label(`第 ${q.order_no} 题`, `Q${q.order_no}`)}
+                                      {cleanTitle ? ` · ${cleanTitle}` : ""}
+                                    </span>
+                                    {pts ? (
+                                      <small className={`cp-pop-exam-subscore${isMissed ? " is-missed" : ""}`}>
+                                        {pts}
+                                      </small>
+                                    ) : null}
+                                    {qAttached ? (
+                                      <Check size={13} strokeWidth={2.3} aria-hidden="true" />
+                                    ) : null}
+                                  </button>
+                                );
+                              })}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                  {orderedExams.length === 0 && (
+                    <p className="cp-pop-empty-note">
+                      {label("没有匹配的考试报告。", "No matching exam reports.")}
+                    </p>
+                  )}
                 </div>
               )}
             </div>

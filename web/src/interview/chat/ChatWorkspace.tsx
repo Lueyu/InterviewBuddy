@@ -89,10 +89,11 @@ import { mockInterviewProgress } from "./mockInterview";
 import MockInterviewGuide from "./MockInterviewGuide";
 import {
   errorText,
+  makeExamAttachment,
   positiveId,
   requestedWorkflow,
   workflows,
-  type ActiveExamFocus,
+  type ContextAttachment,
   type ExamReviewMode,
   type ImportStagingState,
   type Message,
@@ -143,7 +144,7 @@ function Conversation({
   const isMobileViewport = useIsMobile();
   const label = (zh: string, en: string) => (english ? en : zh);
   const navigate = useNavigate();
-  const { key: locationKey } = useLocation();
+  const { key: locationKey, state: locationState } = useLocation();
   const navigationType = useNavigationType();
   const [params, setParams] = useSearchParams();
   const {
@@ -242,11 +243,21 @@ function Conversation({
   const [commitCardOpen, setCommitCardOpen] = useState(false);
   const [uploadingImport, setUploadingImport] = useState(false);
   const [reviewMode, setReviewMode] = useState<ExamReviewMode>("direct");
-  const [activeExamFocus, setActiveExamFocus] = useState<ActiveExamFocus | null>(null);
+  const [openedReportId, setOpenedReportId] = useState<number | undefined>(undefined);
+  const [paneHighlightOrder, setPaneHighlightOrder] = useState<number | null>(null);
   const [boundExamTitle, setBoundExamTitle] = useState<string>("");
   const [splitDismissed, setSplitDismissed] = useState<boolean>(false);
+
+  useEffect(() => {
+    setOpenedReportId(undefined);
+    setPaneHighlightOrder(null);
+    setSplitDismissed(false);
+  }, [sessionId]);
+  const fromExamSend = Boolean(
+    (locationState as { fromExamSend?: boolean } | null)?.fromExamSend,
+  );
   const [mobileSplitTab, setMobileSplitTab] = useState<"report" | "chat">(
-    params.has("report") && !params.has("prompt") ? "report" : "chat",
+    params.has("report") && !params.has("prompt") && !fromExamSend ? "report" : "chat",
   );
   const [voiceCallOpen, setVoiceCallOpen] = useState<boolean>(false);
   const [voiceMockDuration, setVoiceMockDuration] = useState<number>(30);
@@ -292,6 +303,7 @@ function Conversation({
     contextAttachments,
     unpinnedHistory,
     handleAddContext,
+    updateContextLabel,
     handleRemoveContext,
     handleTogglePinContext,
     clearPendingFolderPayload,
@@ -451,10 +463,14 @@ function Conversation({
   const report = positiveId(params.get("report"));
   const activeReportId =
     report ??
+    openedReportId ??
     (!splitDismissed && session?.context.active_exam_id
       ? positiveId(String(session.context.active_exam_id))
       : undefined);
   const isSplitExamOpen = Boolean(activeReportId);
+  const hasMountedExamContext = contextAttachments.some(
+    (c) => c.kind === "exam" || c.kind === "exam_question",
+  );
   const reports = [
     ...new Set([...(report ? [report] : []), ...(session?.exam_reports ?? [])]),
   ].filter((id) => !hiddenReports.includes(id) && id !== activeReportId);
@@ -594,8 +610,9 @@ function Conversation({
     moveTo,
     sendTo,
     sendMessage,
-    clearExamFocus,
+    closeExamPane,
     handleAskFromExamPane,
+    handleQuoteFromExamPane,
     updateWorkflow,
     start,
     send,
@@ -661,11 +678,13 @@ function Conversation({
     activeReportId,
     report,
     externalTopic,
-    activeExamFocus,
-    setActiveExamFocus,
+    setPaneHighlightOrder,
+    setOpenedReportId,
     reviewMode,
     setSplitDismissed,
     setMobileSplitTab,
+    onAddContext: handleAddContext,
+    composerTextareaRef,
     setPalette,
     setMockIntroOpen,
     setReplaceWorkflow,
@@ -875,10 +894,12 @@ function Conversation({
     externalFocusOrder,
     externalRubricCriterion,
     externalPrompt,
+    fromExamSend,
     promptNeedsModel,
     unavailable,
     generating,
     busy,
+    english,
     selectedModelId: selectedModel?.id,
     reviewMode,
     isMockAnswerActive,
@@ -891,9 +912,9 @@ function Conversation({
     sentTurnSinceReportRef,
     consumedPromptRef,
     setSplitDismissed,
-    setActiveExamFocus,
+    setPaneHighlightOrder,
     setMobileSplitTab,
-    setError,
+    onAddContext: handleAddContext,
     removeQuery,
     sendMessage,
     put,
@@ -1185,8 +1206,30 @@ function Conversation({
     openVoicePractice();
   }
 
+  function handleOpenContextAttachment(att: ContextAttachment) {
+    if (att.kind !== "exam" && att.kind !== "exam_question") return;
+    let examId = typeof att.meta?.exam_id === "number" ? att.meta.exam_id : undefined;
+    let orderNo = typeof att.meta?.order_no === "number" ? att.meta.order_no : null;
+    const rawRef = String(att.ref_id ?? "").trim();
+    if (!examId && rawRef) {
+      if (rawRef.includes(":")) {
+        const [eStr, oStr] = rawRef.split(":", 2);
+        examId = positiveId(eStr);
+        orderNo = orderNo ?? positiveId(oStr) ?? null;
+      } else {
+        examId = positiveId(rawRef);
+      }
+    }
+    if (!examId) return;
+    setSplitDismissed(false);
+    setOpenedReportId(examId);
+    setPaneHighlightOrder(orderNo);
+    setMobileSplitTab("report");
+  }
+
   const showTopBar = Boolean(
     (isSplitExamOpen && activeReportId) ||
+      hasMountedExamContext ||
       (!isMinimalEmpty && (!isMobileViewport || isStudySplitOpen)) ||
       (isMobileViewport &&
         !isStudySplitOpen &&
@@ -1232,12 +1275,21 @@ function Conversation({
             <ExamReviewPane
               examId={activeReportId}
               compact
-              activeOrderNo={activeExamFocus?.orderNo ?? null}
+              activeOrderNo={paneHighlightOrder}
               revealActive={mobileSplitTab === "report"}
               originSessionId={sessionId}
               onAskQuestion={handleAskFromExamPane}
-              onReportLoaded={(loaded) => setBoundExamTitle(loaded.title)}
-              onClose={() => clearExamFocus(true)}
+              onQuoteQuestion={handleQuoteFromExamPane}
+              onReportLoaded={(loaded) => {
+                setBoundExamTitle(loaded.title);
+                const formatted = makeExamAttachment(loaded.id, loaded.title, loaded.score, english);
+                updateContextLabel(formatted.id, {
+                  label: formatted.label,
+                  subtitle: formatted.subtitle,
+                  meta: formatted.meta,
+                });
+              }}
+              onClose={() => closeExamPane()}
             />
           </aside>
         )}
@@ -1250,8 +1302,7 @@ function Conversation({
           {showTopBar && (
             <ChatWorkspaceTopSlot
               isSplitExamOpen={isSplitExamOpen}
-              activeReportId={activeReportId}
-              boundExamTitle={boundExamTitle}
+              hasMountedExamContext={hasMountedExamContext}
               reviewMode={reviewMode}
               setReviewMode={setReviewMode}
               isMinimalEmpty={isMinimalEmpty}
@@ -1512,6 +1563,7 @@ function Conversation({
                 dispatchChatClientEffects={dispatchChatClientEffects}
                 openInspector={openInspector}
                 onOpenStudyQuote={handleOpenStudyQuote}
+                onOpenContextAttachment={handleOpenContextAttachment}
                 navigate={navigate}
                 refresh={refresh}
               />
@@ -1753,22 +1805,15 @@ function Conversation({
                       "组卷正在后台流式生成，你随时可以继续发消息聊其他问题…",
                       "Exam is streaming in the background — feel free to keep asking questions…",
                     )
-                  : activeExamFocus
+                  : isSplitExamOpen
                     ? label(
-                        activeExamFocus.orderNo
-                          ? `针对第 ${activeExamFocus.orderNo} 题继续追问，或使用语音…`
-                          : `直接问整场考试的复盘问题，或点选任意题目精讲…`,
-                        activeExamFocus.orderNo
-                          ? `Ask follow-ups on question ${activeExamFocus.orderNo}, or use voice…`
-                          : `Ask about this exam, or choose any question…`,
+                        "继续追问，或从左侧引用题目 / 点下方「挂载资料」附加报告…",
+                        "Ask a follow-up, quote a question on the left, or attach a report below…",
                       )
                     : undefined
               }
-              activeExamFocus={activeExamFocus}
-              onReturnToExamReport={
-                isSplitExamOpen && activeReportId ? () => setMobileSplitTab("report") : undefined
-              }
-              onClearExamFocus={activeExamFocus ? () => clearExamFocus() : undefined}
+              activeReportId={activeReportId}
+              boundExamTitle={boundExamTitle}
               mockMode={
                 isMockAnswerActive && run
                   ? {

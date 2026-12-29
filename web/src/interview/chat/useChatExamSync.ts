@@ -1,10 +1,24 @@
-import { useEffect, type Dispatch, type MutableRefObject, type SetStateAction } from "react";
-import { api, normalizeError } from "../../api/client";
-import type { ErrorLike } from "../kit/ErrorNotice";
+import { useEffect, type MutableRefObject } from "react";
 import { trackReportChatBounce } from "../uxTelemetry";
-import type { ActiveExamFocus, ExamReviewMode, Message, Role, Session } from "./model";
-import { sessionPath } from "./useConversation";
+import {
+  makeExamAttachment,
+  makeExamQuestionAttachment,
+  type ContextAttachment,
+  type ExamReviewMode,
+  type Message,
+  type Role,
+  type Session,
+} from "./model";
+import type { SendMessageOptions } from "./chatWorkspaceHelpers";
 
+/**
+ * Decoupled exam viewport & deep-link turn-scoped attachment coordinator:
+ * - Never persists sticky `active_exam_id` onto session context when opening `?report=`.
+ * - If `?report=` arrives WITH `?prompt=`, dispatches that one-shot prompt carrying a turn-scoped
+ *   `exam` / `exam_question` context attachment (leaving the composer clean immediately after send).
+ * - If `?report=` arrives WITHOUT `?prompt=`, pre-mounts ONE unpinned (`pinned: false`) chip into
+ *   the composer once so the user's first message includes the report and auto-clears on send.
+ */
 export function useChatExamSync({
   sessionId,
   session,
@@ -14,10 +28,12 @@ export function useChatExamSync({
   externalFocusOrder,
   externalRubricCriterion,
   externalPrompt,
+  fromExamSend = false,
   promptNeedsModel,
   unavailable,
   generating,
   busy,
+  english,
   selectedModelId,
   reviewMode,
   isMockAnswerActive,
@@ -30,9 +46,9 @@ export function useChatExamSync({
   sentTurnSinceReportRef,
   consumedPromptRef,
   setSplitDismissed,
-  setActiveExamFocus,
+  setPaneHighlightOrder,
   setMobileSplitTab,
-  setError,
+  onAddContext,
   removeQuery,
   sendMessage,
   put,
@@ -45,10 +61,12 @@ export function useChatExamSync({
   externalFocusOrder?: number;
   externalRubricCriterion: string | null;
   externalPrompt?: string;
+  fromExamSend?: boolean;
   promptNeedsModel: boolean;
   unavailable: boolean;
   generating: Message | undefined;
   busy: boolean;
+  english: boolean;
   selectedModelId?: string;
   reviewMode: ExamReviewMode;
   isMockAnswerActive: boolean;
@@ -61,87 +79,59 @@ export function useChatExamSync({
   sentTurnSinceReportRef: MutableRefObject<boolean>;
   consumedPromptRef: MutableRefObject<string>;
   setSplitDismissed: (dismissed: boolean) => void;
-  setActiveExamFocus: Dispatch<SetStateAction<ActiveExamFocus | null>>;
+  setPaneHighlightOrder: (orderNo: number | null) => void;
   setMobileSplitTab: (tab: "report" | "chat") => void;
-  setError: (err: ErrorLike) => void;
+  onAddContext: (item: ContextAttachment) => void;
   removeQuery: (...keys: string[]) => void;
   sendMessage: (
     content: string,
     role: Role,
-    options?: {
-      modelId?: string;
-      examReview?: {
-        examId: number;
-        examOrderNo: number | null;
-        reviewMode: ExamReviewMode;
-        rubricCriterion: string | null;
-      };
-    },
+    options?: SendMessageOptions,
   ) => Promise<boolean>;
   put: (value: string) => void;
 }) {
-  // Sync active exam focus & persist active_exam_id binding on session when ?report= arrives
+  // Keep split pane viewport visible when ?report= arrives and highlight requested question order
   useEffect(() => {
     if (!activeReportId) {
-      setActiveExamFocus(null);
+      setPaneHighlightOrder(null);
       return;
     }
-    // A URL may arrive before its session. Don't latch an empty focus while it loads.
     if (sessionId && !session) return;
     setSplitDismissed(false);
-    setActiveExamFocus((prev) => {
-      if (prev && prev.examId === activeReportId) {
-        return boundExamTitle && prev.examTitle !== boundExamTitle
-          ? { ...prev, examTitle: boundExamTitle }
-          : prev;
-      }
-      return {
-        examId: activeReportId,
-        examTitle: boundExamTitle || undefined,
-        orderNo:
-          externalFocusOrder ??
-          (session?.context.active_exam_id === activeReportId
-            ? (session.context.active_question_order ?? null)
-            : null),
-        rubricCriterion: externalRubricCriterion,
-      };
-    });
-  }, [
-    activeReportId,
-    boundExamTitle,
-    externalFocusOrder,
-    externalRubricCriterion,
-    sessionId,
-    session,
-    setActiveExamFocus,
-    setSplitDismissed,
-  ]);
+    if (externalFocusOrder) {
+      setPaneHighlightOrder(externalFocusOrder);
+    }
+  }, [activeReportId, externalFocusOrder, sessionId, session, setSplitDismissed, setPaneHighlightOrder]);
 
+  // When landing via ?report= WITHOUT an auto-send ?prompt=, pre-mount a single unpinned chip once
+  // so the user's first question includes the exam context and auto-clears immediately after sending.
   useEffect(() => {
-    if (!sessionId || !report || unavailable) return;
-    const key = `${sessionId}:${report}`;
+    if (!report || externalPrompt || fromExamSend || unavailable) return;
+    if (sessionId && !session) return;
+    const key = `premount:${sessionId ?? "new"}:${report}:${externalFocusOrder ?? "all"}:${externalRubricCriterion ?? ""}`;
     if (syncedExamBindRef.current === key) return;
     syncedExamBindRef.current = key;
-    // A submitted tutoring turn already binds the exam and order atomically.
-    if (externalPrompt || session?.context.active_exam_id === report) return;
-    void api
-      .patch(sessionPath(sessionId), {
-        active_exam_id: report,
-        active_question_order: externalFocusOrder ?? null,
-      })
-      .catch((err) => {
-        if (activeRef.current) setError(normalizeError(err));
-      });
+    const chip = externalFocusOrder
+      ? makeExamQuestionAttachment(report, externalFocusOrder, {
+          examTitle: boundExamTitle || undefined,
+          rubricCriterion: externalRubricCriterion,
+          english,
+        })
+      : makeExamAttachment(report, boundExamTitle || undefined, null, english);
+    onAddContext(chip);
   }, [
-    sessionId,
     report,
-    externalFocusOrder,
     externalPrompt,
-    session?.context.active_exam_id,
+    fromExamSend,
+    externalFocusOrder,
+    externalRubricCriterion,
     unavailable,
+    sessionId,
+    session,
+    boundExamTitle,
+    english,
     syncedExamBindRef,
-    activeRef,
-    setError,
+    onAddContext,
   ]);
 
   // UX-RSI telemetry: detect fast bounce out of ?report= chat without engaging
@@ -160,8 +150,7 @@ export function useChatExamSync({
     };
   }, [report, reportArrivedAtRef, sentTurnSinceReportRef]);
 
-  // A report may arrive before its model, session or draft. Check readiness after
-  // each render and consume the signature before dispatch so re-renders cannot resend it.
+  // Auto-send one-shot ?prompt= carrying a turn-scoped exam/question context attachment (never sticky!)
   useEffect(() => {
     if (!externalPrompt || promptNeedsModel || unavailable || generating || busy) return;
     const sig = JSON.stringify([
@@ -176,23 +165,35 @@ export function useChatExamSync({
     removeQuery("prompt", "focus", "rubric");
     setMobileSplitTab("chat");
     const targetExamId = report ?? activeReportId;
-    if (targetExamId) {
-      setActiveExamFocus({
-        examId: targetExamId,
-        examTitle: boundExamTitle || undefined,
-        orderNo: externalFocusOrder ?? null,
-        rubricCriterion: externalRubricCriterion,
-      });
+    if (targetExamId && externalFocusOrder) {
+      setPaneHighlightOrder(externalFocusOrder);
     }
+    const oneShotAttachment = targetExamId
+      ? externalFocusOrder
+        ? makeExamQuestionAttachment(targetExamId, externalFocusOrder, {
+            examTitle: boundExamTitle || undefined,
+            rubricCriterion: externalRubricCriterion,
+            english,
+          })
+        : makeExamAttachment(targetExamId, boundExamTitle || undefined, null, english)
+      : null;
+
     void sendMessage(externalPrompt, "coach", {
       modelId: selectedModelId,
-      examReview: targetExamId
-        ? {
-            examId: targetExamId,
-            examOrderNo: externalFocusOrder ?? null,
-            reviewMode,
-            rubricCriterion: externalRubricCriterion,
-          }
+      viewportExamId: targetExamId,
+      reviewMode: targetExamId ? reviewMode : undefined,
+      contextAttachments: oneShotAttachment
+        ? [
+            {
+              id: oneShotAttachment.id,
+              kind: oneShotAttachment.kind,
+              ref_id: oneShotAttachment.ref_id ?? oneShotAttachment.id,
+              label: oneShotAttachment.label,
+              ...(oneShotAttachment.subtitle ? { subtitle: oneShotAttachment.subtitle } : {}),
+              ...(oneShotAttachment.meta ? { meta: oneShotAttachment.meta as Record<string, unknown> } : {}),
+              pinned: false,
+            },
+          ]
         : undefined,
     }).then((accepted) => {
       if (
@@ -204,6 +205,7 @@ export function useChatExamSync({
         !currentInputRef.current
       ) {
         put(externalPrompt);
+        if (oneShotAttachment) onAddContext(oneShotAttachment);
       }
     });
   }, [
@@ -222,12 +224,14 @@ export function useChatExamSync({
     selectedModelId,
     reviewMode,
     boundExamTitle,
+    english,
     isMockAnswerActive,
     activeDraftKey,
     put,
     consumedPromptRef,
     setMobileSplitTab,
-    setActiveExamFocus,
+    setPaneHighlightOrder,
+    onAddContext,
     activeRef,
     activeDraftKeyRef,
     currentInputRef,
