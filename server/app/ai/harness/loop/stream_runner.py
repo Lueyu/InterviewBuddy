@@ -215,6 +215,8 @@ async def run_stream_attempt(
             timeline.finish_thought(timeline_round)
             thought_closed = True
         live_stage[0] = "generating"
+        if timeline is not None:
+            timeline.live_stage = "generating"
         _emit_round_text_delta()
         if "first_visible_body_ms" not in call and visible.strip():
             call["first_visible_body_ms"] = round((now - started) * 1000, 2)
@@ -256,15 +258,17 @@ async def run_stream_attempt(
             return
         announced_tool_prep = stage_val
         live_stage[0] = stage_val
+        if timeline is not None:
+            timeline.live_stage = stage_val
         if use_delta_stream and timeline is not None:
             meta_snap = timeline.summary_meta()
             ports.publish_live_delta(
                 message_id, attempt,
                 {"type": "meta", "stage": stage_val, "model": model, "parts_meta": meta_snap},
-                latest_state={
+                latest_state=lambda: {
                     "id": message_id, "status": "generating", "content": timeline.accumulated_text(),
-                    "model": model, "attempt": attempt, "error": None, "stage": stage_val,
-                    "parts": timeline.parts_snapshot(), "parts_meta": meta_snap,
+                    "model": model, "attempt": attempt, "error": None, "stage": timeline.live_stage,
+                    "parts": timeline.parts_snapshot(), "parts_meta": timeline.summary_meta(),
                 },
             )
         else:
