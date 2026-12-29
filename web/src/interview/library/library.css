@@ -4,29 +4,28 @@
   --ial-amber: var(--ia-sand, #fff0d8);
   width: min(100% - 44px, 984px);
   margin-inline: auto;
-  padding: clamp(14px, 1.4vw, 22px) 0 36px;
+  padding: clamp(16px, 1.6vw, 24px) 0 40px;
   color: var(--ia-ink, #242638);
-  font-size: 14px;
+  font-size: 14.5px;
+  line-height: 1.66;
   min-width: 0;
 }
 
-.ial-page h1,
-.ial-page h2,
-.ial-page h3,
-.ial-page p {
+.ial-page :where(h1, h2, h3, p) {
   margin: 0;
 }
-.ial-page h1 {
-  font-size: var(--cp-page-title-size, 1.375rem);
-  line-height: 1.34;
-  letter-spacing: -0.015em;
+.ial-page :where(h1) {
+  font-size: var(--cp-page-title-size, 1.4375rem);
+  line-height: 1.38;
+  letter-spacing: -0.012em;
 }
-.ial-page h2 {
-  font-size: 16px;
-  line-height: 1.42;
+.ial-page :where(h2) {
+  font-size: 16.5px;
+  line-height: 1.45;
 }
-.ial-page h3 {
-  font-size: 15px;
+.ial-page :where(h3) {
+  font-size: 15.5px;
+  line-height: 1.48;
 }
 .ial-page small,
 .ial-muted,
@@ -34,10 +33,12 @@
   color: var(--ia-muted, #606378);
 }
 .ial-page small {
-  font-size: 12px;
+  font-size: 13px;
+  line-height: 1.58;
 }
 .ial-page .ial-muted {
-  font-size: 12px;
+  font-size: 13px;
+  line-height: 1.58;
 }
 
 .ial-page .ial-head {
@@ -145,7 +146,8 @@
 }
 .ial-page .ial-destination p {
   color: var(--ia-muted, #606378);
-  font-size: 13px;
+  font-size: 13.5px;
+  line-height: 1.62;
 }
 .ial-page .ial-count {
   display: flex;
@@ -453,10 +455,10 @@
 }
 .ial-page .ial-prose {
   overflow: auto;
-  line-height: 1.6;
+  line-height: var(--cp-prose-line-height, 1.84);
 }
-.ial-page .ial-prose p + p {
-  margin-top: 0.6em;
+.ial-page .ial-prose:not(.cp-prose) p + p {
+  margin-top: 0.85em;
 }
 .ial-page .ial-prewrap {
   white-space: pre-wrap;

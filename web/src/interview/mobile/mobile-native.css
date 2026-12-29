@@ -586,9 +586,9 @@
   }
 
   .interview-app {
-    --cp-reading-size: clamp(.8125rem, .625rem + .9vw, .90625rem);
+    --cp-reading-size: clamp(.90625rem, .85rem + .3vw, .96875rem);
     font-size: var(--cp-reading-size);
-    line-height: 1.55;
+    line-height: 1.66;
     -webkit-text-size-adjust: 100%;
     text-size-adjust: 100%;
     -webkit-tap-highlight-color: transparent;
@@ -1057,26 +1057,27 @@
   }
 
   .interview-app .ia-chat {
-    --cp-reading-size: clamp(.8125rem, .65rem + .7vw, .9375rem);
+    --cp-reading-size: clamp(.90625rem, .86rem + .25vw, .96875rem);
     font-size: var(--cp-reading-size);
   }
 
   .interview-app .ia-chat-content {
     width: min(100%, 48rem);
-    padding: 10px var(--cp-page-right) 12px var(--cp-page-left);
-    gap: 12px;
+    padding: 14px var(--cp-page-right) 18px var(--cp-page-left);
+    gap: 16px;
   }
 
   .interview-app .ia-chat-assistant {
-    --reply-gap: 7px;
+    --reply-gap: 8px;
     scroll-margin-top: 12px;
     gap: var(--reply-gap);
     grid-template-columns: minmax(0, 1fr);
   }
 
   .interview-app .ia-chat-user p {
-    padding: 8px 12px;
-    line-height: 1.55;
+    padding: 10px 14px;
+    font-size: var(--cp-reading-size);
+    line-height: 1.68;
     background: var(--bg-canvas);
     border-color: var(--border-hairline);
     border-radius: 12px;
@@ -1104,7 +1105,7 @@
   .interview-app .ia-chat-assistant > header:has(+ .ia-chat-prose) {
     border: 1px solid var(--border-hairline);
     border-radius: 12px;
-    padding: 10px clamp(10px, 3vw, 16px);
+    padding: 13px clamp(13px, 3.6vw, 18px);
     background: var(--bg-surface);
   }
 
@@ -1120,7 +1121,7 @@
     border-top: 0;
     border-start-start-radius: 0;
     border-start-end-radius: 0;
-    padding-top: 7px;
+    padding-top: 10px;
   }
 
   .interview-app .ia-chat-assistant > header {
@@ -1159,7 +1160,8 @@
   .interview-app .ia-chat .cp-prose-table :is(th, td) {
     min-width: 5.3em;
     max-width: 52vw;
-    padding: 4px 3px;
+    padding: 7px 8px;
+    line-height: 1.58;
     white-space: normal;
     overflow-wrap: break-word;
   }

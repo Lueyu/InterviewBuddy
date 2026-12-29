@@ -49,8 +49,8 @@
 
 .lms-hero-copy p {
   margin: 0;
-  font-size: 13.5px;
-  line-height: 1.6;
+  font-size: 14.5px;
+  line-height: 1.72;
   color: var(--cp-text-secondary);
 }
 
@@ -64,11 +64,12 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 13px 16px;
+  padding: 14px 18px;
   border-radius: var(--cp-radius-md);
   border: 1px solid var(--cp-border-default);
   background: var(--cp-bg-surface);
-  font-size: 13.5px;
+  font-size: 14px;
+  line-height: 1.62;
 }
 
 .lms-status-strip.is-ready {
@@ -149,8 +150,8 @@
 .lms-focal-card {
   display: flex;
   flex-direction: column;
-  gap: 18px;
-  padding: 24px;
+  gap: 22px;
+  padding: 26px;
   border-radius: var(--cp-radius-lg);
   background: var(--cp-bg-elevated);
   border: 1px solid var(--cp-border-default);
@@ -165,13 +166,14 @@
 }
 
 .lms-step-title {
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 500;
   color: var(--cp-text-primary);
 }
 
 .lms-step-note {
-  font-size: 12px;
+  font-size: 13px;
+  line-height: 1.55;
   color: var(--cp-text-muted);
 }
 
@@ -179,7 +181,7 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 500;
   color: var(--cp-accent-text);
   text-decoration: none;
@@ -266,38 +268,39 @@
   display: flex;
   flex-wrap: wrap;
   gap: 8px 18px;
-  padding: 10px 14px;
+  padding: 12px 16px;
   border-radius: 10px;
   background: var(--cp-bg-surface);
-  font-size: 12px;
+  font-size: 13px;
+  line-height: 1.62;
   color: var(--cp-text-secondary);
 }
 
 .lms-overseas-tip {
-  padding: 10px 14px;
+  padding: 12px 16px;
   border-radius: 10px;
   background: var(--cp-status-partial-bg);
   border: 1px solid var(--cp-status-partial-border);
-  font-size: 12.5px;
-  line-height: 1.55;
+  font-size: 13.5px;
+  line-height: 1.65;
   color: var(--cp-text-primary);
 }
 
 .lms-inputs-grid {
   display: grid;
   grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr);
-  gap: 14px;
+  gap: 16px;
 }
 
 .lms-field {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 7px;
   min-width: 0;
 }
 
 .lms-field label {
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 500;
   color: var(--cp-text-secondary);
 }
@@ -361,7 +364,8 @@
 }
 
 .lms-action-hint {
-  font-size: 12px;
+  font-size: 13px;
+  line-height: 1.58;
   color: var(--cp-text-muted);
 }
 

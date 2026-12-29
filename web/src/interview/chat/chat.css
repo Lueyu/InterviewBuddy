@@ -22,7 +22,8 @@
   min-height: 0;
   color: var(--chat-ink);
   font-family: inherit;
-  font-size: 14px;
+  font-size: 14.5px;
+  line-height: var(--cp-ui-line-height, 1.64);
 }
 
 .ia-chat *,
@@ -31,26 +32,21 @@
   box-sizing: border-box;
 }
 
-.ia-chat h1,
-.ia-chat h2,
-.ia-chat h3,
-.ia-chat h4,
-.ia-chat p {
+.ia-chat :where(h1, h2, h3, h4, p) {
   margin: 0;
 }
 
-.ia-chat h3,
-.ia-chat h4 {
+.ia-chat :where(h3, h4) {
   font-weight: 700;
 }
 
-.ia-chat p {
-  line-height: 1.62;
+.ia-chat :where(p) {
+  line-height: 1.72;
 }
 
 .ia-chat small {
   color: var(--chat-muted);
-  font-size: 12px;
+  font-size: 12.5px;
 }
 
 .ia-chat a {
@@ -195,15 +191,15 @@
 
 .ia-chat-content,
 .ia-chat-composer {
-  width: min(calc(100% - 40px), 820px);
+  width: min(calc(100% - 48px), 760px);
   margin-inline: auto;
 }
 
 .ia-chat-content {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 14px;
-  padding: 20px 0 28px;
+  gap: 24px;
+  padding: 26px 0 36px;
   overflow-wrap: anywhere;
 }
 
@@ -313,7 +309,10 @@
   background: var(--cp-accent-tint);
   border: 1px solid var(--cp-accent-border);
   border-radius: var(--cp-radius-lg);
-  padding: 9px 14px;
+  padding: 11px 16px;
+  font-size: 15px;
+  line-height: 1.72;
+  letter-spacing: var(--cp-prose-tracking, 0.012em);
   width: fit-content;
   max-width: 100%;
 }
@@ -334,7 +333,7 @@
 .ia-chat-assistant {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 10px;
+  gap: 14px;
   width: 100%;
   min-width: 0;
   scroll-margin-top: 96px;
@@ -362,13 +361,13 @@
   background: var(--cp-bg-surface);
 }
 
-.ia-chat-assistant p + p {
-  margin-top: 6px;
+.ia-chat-assistant > p + p {
+  margin-top: 10px;
 }
 
 .ia-chat-prose {
   color: var(--chat-ink);
-  line-height: 1.65;
+  line-height: var(--cp-prose-line-height, 1.84);
   width: 100%;
   min-width: 0;
   overflow-wrap: anywhere;
@@ -376,7 +375,7 @@
 }
 
 .ia-chat-prose > * + * {
-  margin-top: 9px;
+  margin-top: 14px;
 }
 
 /* Preserve short, line-oriented answers. Markdown already emits a newline
@@ -385,17 +384,18 @@
   white-space: pre-line;
 }
 
-.ia-chat-prose :is(h1, h2, h3, h4) {
-  line-height: 1.35;
-  font-size: 1.05rem;
+.ia-chat-prose > :is(h1, h2, h3, h4) {
+  line-height: 1.42;
+  font-size: 1.08rem;
+  margin-top: 18px;
 }
 
-.ia-chat-prose :is(ul, ol) {
-  padding-inline-start: 1.5em;
+.ia-chat-prose > :is(ul, ol) {
+  padding-inline-start: 1.55em;
 }
 
-.ia-chat-prose li + li {
-  margin-top: 0.25em;
+.ia-chat-prose > :is(ul, ol) > li + li {
+  margin-top: 0.45em;
 }
 
 .ia-chat-prose > pre,
@@ -608,12 +608,12 @@
   min-width: 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 10px;
+  gap: 12px;
   border: 1px solid var(--chat-line);
   background: var(--chat-surface);
   box-shadow: var(--cp-shadow-ceramic);
   color: var(--chat-ink);
-  padding: 16px 18px;
+  padding: 18px 20px;
   border-radius: var(--cp-radius-lg);
 }
 
@@ -3080,7 +3080,7 @@
        (min-width: 1121px) {
   .ia-chat-workspace[data-split-study="true"] .ia-chat-content,
   .ia-chat-workspace[data-split-study="true"] .ia-chat-composer {
-    width: min(calc(100% - 24px), 820px);
+    width: min(calc(100% - 24px), 760px);
   }
 
   .ia-chat-workspace[data-split-study="true"] .ia-chat-content {

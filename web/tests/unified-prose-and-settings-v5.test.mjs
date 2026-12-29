@@ -522,3 +522,36 @@ test("Static hygiene invariants: tokens-v4 prose vars, OAuth & Memory removal, z
     assert.equal(/from\s+["']\.\.?\/kit["']/.test(src), false, `${name} must not barrel-import kit`);
   }
 });
+
+test("Typography breathing guardrails: parent container resets must not clobber .cp-prose margins, headings, or monospace/math tracking", async () => {
+  const [baseCss, tokensCss, proseCss, chatCss, examCss, libraryCss, publicCss] = await Promise.all([
+    readFile(new URL("../src/styles/base.css", import.meta.url), "utf8"),
+    readFile(new URL("../src/interview/styles/tokens-v4.css", import.meta.url), "utf8"),
+    readFile(new URL("../src/interview/kit/unifiedProse.css", import.meta.url), "utf8"),
+    readFile(new URL("../src/interview/chat/chat.css", import.meta.url), "utf8"),
+    readFile(new URL("../src/interview/exam/exam.css", import.meta.url), "utf8"),
+    readFile(new URL("../src/interview/library/library.css", import.meta.url), "utf8"),
+    readFile(new URL("../src/public/public.css", import.meta.url), "utf8"),
+  ]);
+
+  // Numeric typography bounds for CJK prose readability
+  const lh = Number(tokensCss.match(/--cp-prose-line-height:\s*([\d.]+);/)?.[1]);
+  assert.ok(Number.isFinite(lh) && lh >= 1.75, `Expected --cp-prose-line-height >= 1.75, got ${lh}`);
+  const tracking = Number(tokensCss.match(/--cp-prose-tracking:\s*([\d.]+)em;/)?.[1]);
+  assert.ok(Number.isFinite(tracking) && tracking > 0 && tracking <= 0.03, `Expected subtle positive CJK tracking, got ${tracking}em`);
+  const prosePMargin = Number(proseCss.match(/\.cp-prose\s+p\s*\{[^}]*margin(?:-block)?:\s*(\d+)px/s)?.[1]);
+  assert.ok(Number.isFinite(prosePMargin) && prosePMargin >= 12, `Expected .cp-prose p vertical margin >= 12px, got ${prosePMargin}px`);
+
+  // Parent container resets must stay lower specificity (:where) so .cp-prose rules win
+  assert.doesNotMatch(chatCss, /(^|\n)\s*\.ia-chat\s+(h[1-4]|p)\s*[,{]/, "chat.css must wrap bare heading/paragraph resets in :where(...)");
+  assert.doesNotMatch(chatCss, /\.ia-chat-prose\s+:is\(h1,\s*h2,\s*h3,\s*h4\)\s*\{/, "chat.css must not flatten .cp-prose heading sizes");
+  assert.doesNotMatch(examCss, /\.ia-exam\s+:where\([^)]*\):not\(/, "exam.css must wrap :not(...) inside :where(...) to avoid (0,3,0) specificity escalation");
+  assert.match(examCss, /:where\(\.interview-app\s+\.ia-exam\)\s+:where\([^)]*\):where\(:not\(\.cp-prose \*,\s*\.study-prose \*\)\)/);
+  assert.doesNotMatch(libraryCss, /(^|\n)\s*\.ial-page\s+(h[1-4]|p)\s*[,{]/, "library.css must wrap bare heading/paragraph defaults in :where(...)");
+
+  // Monospace, CodeMirror, tabular metrics, and KaTeX must reset inherited positive letter-spacing
+  assert.match(baseCss, /\.katex[^{]*\{[^}]*letter-spacing:\s*0;/s);
+  assert.match(baseCss, /\.cm-editor[^{]*\{[^}]*letter-spacing:\s*0;/s);
+  assert.match(tokensCss, /\.cp-tabular\s*\{[^}]*letter-spacing:\s*0;/s);
+  assert.match(publicCss, /\.ib-ed-mono\s*\{[^}]*letter-spacing:\s*0;/s);
+});
