@@ -420,9 +420,9 @@ export async function runExamTakeAndSubmit(page, ctx) {
     await mustClick(page, checks, diffPill, 'exam_select_difficulty_pill');
   }
 
-  // 2. Click start exam -> real POST /api/v1/exams -> navigates to /exam/:attemptId
-  const startBtn = page.locator('button[type="submit"]:has-text("开考"), button[type="submit"]:has-text("Start")').first();
-  const { ok: started } = await clickAndWaitApi(page, checks, startBtn, 'exam_start_create_api_2xx', '/exams', {
+  // 2. Click generate paper -> real POST /api/v1/exams -> navigates to /exam/:attemptId Ready Gate -> click Start Exam
+  const generateBtn = page.locator('button.ib-v32-exam-submit-btn, button[type="submit"]:has-text("生成试卷"), button[type="submit"]:has-text("Generate Paper")').first();
+  const { ok: started } = await clickAndWaitApi(page, checks, generateBtn, 'exam_start_create_api_2xx', '/exams', {
     method: 'POST',
     timeoutMs: 25000,
   });
@@ -434,6 +434,14 @@ export async function runExamTakeAndSubmit(page, ctx) {
   } catch {
     record(checks, 'exam_navigated_to_timed_attempt', false, `Still at ${page.url()}`);
     return checks;
+  }
+
+  const readyStartBtn = page.locator('[data-testid="start-exam-btn"]').first();
+  if (await waitVisible(readyStartBtn, 6000)) {
+    await clickAndWaitApi(page, checks, readyStartBtn, 'exam_explicit_start_timer_api_2xx', '/start', {
+      method: 'POST',
+      timeoutMs: 15000,
+    });
   }
 
   await page.waitForTimeout(1000);

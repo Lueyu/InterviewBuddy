@@ -10,16 +10,17 @@ import { ExamTuningForkDoodle } from '../kit/ConsoleArtwork';
 import { useIsMobile } from '../mobile/useMobileViewport';
 import { VoiceCallPod } from '../voice/VoiceCallPod';
 import { ExamConfiguration } from './ExamConfiguration';
+import { ExamReadyGate } from './ExamReadyGate';
 import { ExamReport } from './ExamReport';
 import { TimedExam } from './TimedExam';
 import { isStarterCode } from '../../lib/coreLoop';
-import { chatHref, errorMessage, examHref, pendingStatuses, positiveId, reportStatuses, useCopy, type Attempt } from './examState';
+import { attemptRouteStatuses, chatHref, errorMessage, examHref, pendingStatuses, positiveId, reportStatuses, useCopy, type Attempt } from './examState';
 import './exam.css';
 
 export { ExamConfiguration } from './ExamConfiguration';
 
 function paperTime(attempt: ExamAttemptSummary, english: boolean) {
-  const when = Date.parse(attempt.started_at ?? "");
+  const when = Date.parse(attempt.started_at ?? attempt.created_at ?? "");
   if (!Number.isFinite(when)) return "";
   return new Date(when).toLocaleString(english ? "en" : "zh-CN", {
     month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false,
@@ -67,11 +68,12 @@ function ConfigurationPage({
   });
   const [voicePodOpen, setVoicePodOpen] = useState(() => searchParams.get('voice') === '1');
 
-  const { attempts, activeAttempt, activeVoiceAttempt } = useMemo(() => {
+  const { attempts, activeAttempt, readyAttempt, activeVoiceAttempt } = useMemo(() => {
     if (!examsQuery.data) {
       return {
         attempts: undefined as ExamAttemptSummary[] | undefined,
         activeAttempt: null as ExamAttemptSummary | null,
+        readyAttempt: null as ExamAttemptSummary | null,
         activeVoiceAttempt: null as ExamAttemptSummary | null,
       };
     }
@@ -80,6 +82,13 @@ function ConfigurationPage({
       history.find(
         attempt =>
           attempt.status === 'ACTIVE' &&
+          attempt.kind !== 'voice_mock' &&
+          (!sessionId || attempt.origin_session_id === sessionId),
+      ) ?? null;
+    const readyWritten =
+      history.find(
+        attempt =>
+          attempt.status === 'CREATED' &&
           attempt.kind !== 'voice_mock' &&
           (!sessionId || attempt.origin_session_id === sessionId),
       ) ?? null;
@@ -94,19 +103,21 @@ function ConfigurationPage({
       .filter(
         attempt =>
           ((attempt.kind === 'voice_mock' && attempt.status === 'COMPLETED') ||
-            (attempt.kind !== 'voice_mock' && (attempt.interview_agent || attempt.status === 'ACTIVE'))) &&
+            (attempt.kind !== 'voice_mock' && (attempt.interview_agent || attemptRouteStatuses.has(attempt.status)))) &&
           (!sessionId || attempt.origin_session_id === sessionId || attempt.kind === 'voice_mock'),
       )
       .slice(0, 10);
     return {
       attempts: filtered,
       activeAttempt: activeWritten,
+      readyAttempt: readyWritten,
       activeVoiceAttempt: activeVoice,
     };
   }, [examsQuery.data, sessionId]);
 
   const actionLabel = (status: string) => {
     if (status === "EXPIRED") return copy("已到期", "Expired");
+    if (status === "CREATED") return copy("开始考试 →", "Start →");
     if (status === "ACTIVE") return copy("继续作答 →", "Resume →");
     if (pendingStatuses.has(status)) return copy("评分中 →", "Scoring →");
     return copy("查看战报 →", "Report →");
@@ -228,6 +239,45 @@ function ConfigurationPage({
         </div>
       </section>
     ) : null}
+    {readyAttempt ? (
+      <section
+        className="cp-active-frozen-exam-card is-ready-paused"
+        data-testid="ready-created-exam-card"
+        aria-label={copy('待开始的试卷', 'Paper Ready to Start')}
+      >
+        <div className="ib-v5-page-title-block">
+          <span className="ib-v5-prov-badge is-code">
+            {copy('待开始的试卷', 'Ready to Start')}
+          </span>
+          <h2 className="ib-v5-section-title">
+            {paperTitle(readyAttempt, english)}
+          </h2>
+          <p className="ib-v5-section-sub">
+            {copy(
+              [
+                readyAttempt.question_count ? `共 ${readyAttempt.question_count} 题` : '',
+                readyAttempt.duration_minutes ? `限时 ${readyAttempt.duration_minutes} 分钟` : '',
+                '尚未开始计时，准备就绪后再进入考场。',
+              ].filter(Boolean).join(' · '),
+              [
+                readyAttempt.question_count ? `${readyAttempt.question_count} questions` : '',
+                readyAttempt.duration_minutes ? `${readyAttempt.duration_minutes} min` : '',
+                'Timer starts only after you begin.',
+              ].filter(Boolean).join(' · '),
+            )}
+          </p>
+        </div>
+        <div className="ib-v5-hub-toolbar">
+          <Link
+            className="ib-v5-btn ib-v5-btn--primary"
+            data-testid="start-ready-exam-btn"
+            to={examHref(readyAttempt.id, false)}
+          >
+            {copy("开始考试 →", "Start exam →")}
+          </Link>
+        </div>
+      </section>
+    ) : null}
     <ExamConfiguration
       sessionId={sessionId}
       topic={topic}
@@ -249,7 +299,7 @@ function ConfigurationPage({
           <ul className="cp-m-hairline-list">
             {attempts.slice(0, 6).map((attempt) => (
               <li key={attempt.id} className="cp-m-hairline-row">
-                <Link className="cp-m-hairline-link" to={examHref(attempt.id, attempt.status !== 'ACTIVE')}>
+                <Link className="cp-m-hairline-link" to={examHref(attempt.id, !attemptRouteStatuses.has(attempt.status))}>
                   <span className="cp-m-hairline-title">
                     {attempt.title}
                     <small>
@@ -276,7 +326,7 @@ function ConfigurationPage({
         {loadingHistory}
         {error && <ErrorNotice error={error} compact onRetry={triggerRetry} />}
         <ul>{attempts?.map(attempt => <li key={attempt.id}>
-          <Link className="ia-exam-recent-link" to={examHref(attempt.id, attempt.status !== 'ACTIVE')}>
+          <Link className="ia-exam-recent-link" to={examHref(attempt.id, !attemptRouteStatuses.has(attempt.status))}>
             <span className="ia-exam-recent-title">
               {paperTitle(attempt, english)}
               {typeof attempt.score === 'number' ? ` · ${attempt.score}%` : ''}
@@ -337,6 +387,24 @@ function AttemptPage({ id, reportRoute, session }: { id: number; reportRoute: bo
 
   const { attempt, receivedAt } = load;
   const routeSession = attempt.interview_agent ? undefined : session;
+  if (attempt.status === 'CREATED') {
+    if (reportRoute && !refreshError) {
+      return <Navigate replace to={examHref(id, false, routeSession)} />;
+    }
+    return <>
+      {refreshError && <ErrorNotice error={refreshError} compact onRetry={() => void refresh()} />}
+      <ExamReadyGate
+        attempt={attempt}
+        routeSession={routeSession}
+        onRefresh={refresh}
+        onStarted={(started) => {
+          request.current += 1;
+          setLoad({ kind: 'ready', attempt: started, receivedAt: performance.now() });
+          setRefreshError(null);
+        }}
+      />
+    </>;
+  }
   if (attempt.status === 'ACTIVE') {
     if (reportRoute && !refreshError) {
       // A direct visit to the report route for an active paper resumes the attempt.

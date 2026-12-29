@@ -20,6 +20,7 @@ async def test_numeric_bank_practice_preserves_identity_without_reference_exposu
         test_workspace, db_session,
     )
     assert len(created['questions']) == 1
-    assert created['questions'][0]['short_code'] == question.short_code
+    started = await exams.start_exam(created['id'], test_workspace, db_session)
+    assert started['questions'][0]['short_code'] == question.short_code
     read_reference.assert_not_awaited()
     assert not await exposed_families(db_session, test_workspace.id)

@@ -355,9 +355,11 @@ async def test_catalog_listing_exposure_and_practice_scoring(isolated_seed, monk
 
         automatic_retest = await client.post("/exams", json={"kind": "focused", "retest_task_id": retest.id})
         assert automatic_retest.status_code == 200, automatic_retest.text
-        assert [q["short_code"] for q in automatic_retest.json()["questions"]] == ["LEGACY-Q1"]
+        started_retest = (await client.post(f"/exams/{automatic_retest.json()['id']}/start")).raise_for_status().json()
+        assert [q["short_code"] for q in started_retest["questions"]] == ["LEGACY-Q1"]
         diagnosis = await client.post("/exams", json={"kind": "diagnosis", "question_count": 20})
-        assert [q["short_code"] for q in diagnosis.json()["questions"]] == ["LEGACY-Q1"]
+        started_diagnosis = (await client.post(f"/exams/{diagnosis.json()['id']}/start")).raise_for_status().json()
+        assert [q["short_code"] for q in started_diagnosis["questions"]] == ["LEGACY-Q1"]
         assert (await client.post("/exams", json={"kind": "focused", "question_ids": [first.id]})).status_code == 422
         mixed = await client.post("/exams", json={"kind": "bank_exam", "question_ids": [first.id, legacy.id]})
         assert mixed.status_code == 422
@@ -388,19 +390,22 @@ async def test_catalog_listing_exposure_and_practice_scoring(isolated_seed, monk
         practice = response.json()
         assert practice["kind"] == "practice" and practice["experienced_bank_practice"] is True
         assert practice["title"] == "题库练习"
-        assert [row["short_code"] for row in practice["questions"]] == ["EXP-Z", "EXP-M", "LEGACY-Q1"]
+        assert all(row["title"] == "" and row["short_code"] is None for row in practice["questions"])
         assert "原始参考" not in response.text and all(c not in response.text for c in CRITERIA)
         url = f"/exams/{practice['id']}"
         assert (await client.get(url, headers={"X-Workspace": "foreign"})).status_code == 404
         for history_path in ("/exams", "/exams/history"):
             history = (await client.get(history_path)).raise_for_status().json()["history"]
             resume = next(row for row in history if row["id"] == practice["id"])
-            assert resume["status"] == "ACTIVE" and resume["experienced_bank_practice"] is True
+            assert resume["status"] == "CREATED" and resume["experienced_bank_practice"] is True
             assert old_practice.id not in {row["id"] for row in history}
             other = await client.get(history_path, headers={"X-Workspace": "foreign"})
             assert other.raise_for_status().json()["history"] == []
         assert (await client.get(url)).json()["experienced_bank_practice"] is True
         assert (await client.get(f"/exams/{old_practice.id}")).json()["experienced_bank_practice"] is False
+        started_practice = (await client.post(url + "/start")).raise_for_status().json()
+        assert started_practice["status"] == "ACTIVE"
+        assert [row["short_code"] for row in started_practice["questions"]] == ["EXP-Z", "EXP-M", "LEGACY-Q1"]
 
         config = {"provider": "fixture", "model": "judge-fixture",
                   "base_url": "https://fixture.invalid", "api_key": "fixture"}

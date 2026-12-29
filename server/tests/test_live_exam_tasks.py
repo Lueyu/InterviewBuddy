@@ -379,7 +379,7 @@ async def test_repair_an_empty_ide_without_replacing_an_accepted_question(
         assert len(calls) == 2 and calls[1]["question_mix"] == {"code": 1}
         assert calls[1]["avoid_duplicate_titles"] == [valid["title"]]
         assert "starter_code" in " ".join(calls[1]["previous_validation_issues_to_fix"])
-        exam = (await http.get(f"exams/{detail['result_exam_id']}")).raise_for_status().json()
+        exam = (await http.post(f"exams/{detail['result_exam_id']}/start")).raise_for_status().json()
         by_title = {q["title"]: q for q in exam["questions"]}
         assert set(by_title) == {valid["title"], code["title"]}
         assert by_title[code["title"]]["starter_code"] == code["starter_code"]
@@ -481,7 +481,7 @@ async def test_partial_success_auto_recovery_retains_valid_and_regenerates_missi
         assert detail["result_exam_id"] is not None
         assert len(calls) == 2
 
-        exam_res = (await http.get(f"exams/{detail['result_exam_id']}")).raise_for_status().json()
+        exam_res = (await http.post(f"exams/{detail['result_exam_id']}/start")).raise_for_status().json()
         assert len(exam_res["questions"]) == 6
         titles = {q["title"] for q in exam_res["questions"]}
         assert len(titles) == 6

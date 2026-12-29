@@ -527,6 +527,145 @@
   gap: 12px 18px;
 }
 
+.interview-app .cp-active-frozen-exam-card.is-ready-paused {
+  border-color: var(--cp-accent-border, var(--border-hairline, #cfc7b4));
+}
+
+/* Pre-exam Ready Gate (CREATED -> ACTIVE explicit timer start) */
+.interview-app .cp-exam-ready-page {
+  width: min(100% - 32px, 740px);
+}
+
+.interview-app .cp-exam-ready-nav {
+  margin-bottom: 12px;
+}
+
+.interview-app .cp-exam-ready-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--cp-text-secondary);
+  text-decoration: none;
+  min-height: 36px;
+}
+
+.interview-app .cp-exam-ready-back:hover {
+  color: var(--cp-text-primary);
+}
+
+.interview-app .cp-exam-ready-card {
+  padding: clamp(20px, 3vw, 30px);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.interview-app .cp-exam-ready-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.interview-app .cp-exam-ready-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  background: var(--cp-accent-tint);
+  border: 1px solid var(--cp-accent-border);
+  color: var(--cp-accent-text);
+}
+
+.interview-app .cp-exam-ready-title {
+  font-size: clamp(20px, 2.6vw, 25px);
+  line-height: 1.32;
+  letter-spacing: -0.015em;
+  color: var(--cp-text-primary);
+  overflow-wrap: anywhere;
+}
+
+.interview-app .cp-exam-ready-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin: 0;
+}
+
+.interview-app .cp-exam-ready-metric {
+  padding: 12px 14px;
+  border-radius: var(--cp-radius-md, 10px);
+  border: 1px solid var(--cp-border-subtle);
+  background: var(--cp-bg-elevated, var(--cp-bg-canvas));
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.interview-app .cp-exam-ready-metric dt {
+  font-size: 12px;
+  color: var(--cp-text-muted);
+}
+
+.interview-app .cp-exam-ready-metric dd {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--cp-text-primary);
+}
+
+.interview-app .cp-exam-ready-formats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.interview-app .cp-exam-ready-format-chip {
+  padding: 4px 10px;
+  border-radius: var(--cp-radius-sm, 6px);
+  border: 1px solid var(--cp-border-subtle);
+  background: var(--cp-bg-canvas);
+  color: var(--cp-text-secondary);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.interview-app .cp-exam-ready-reason {
+  font-size: 13.5px;
+  color: var(--cp-text-secondary);
+  line-height: 1.65;
+}
+
+.interview-app .cp-exam-ready-notice {
+  padding: 12px 14px;
+  border-radius: var(--cp-radius-sm, 8px);
+  border: 1px solid var(--cp-border-subtle);
+  background: var(--cp-bg-canvas);
+  color: var(--cp-text-secondary);
+  font-size: 13.5px;
+  line-height: 1.65;
+}
+
+.interview-app .cp-exam-ready-actions {
+  margin-top: 2px;
+}
+
+.interview-app .cp-exam-ready-abort {
+  margin-inline-start: auto;
+  font-size: 13px;
+  color: var(--cp-text-muted);
+}
+
+.interview-app .cp-exam-ready-abort:hover {
+  color: var(--cp-status-gap-fg);
+}
+
 .interview-app .cp-exam-cockpit {
   min-height: 100dvh;
   background-color: var(--bg-paper, #f6f3ec);
@@ -3271,6 +3410,36 @@
 
   .interview-app .cp-report-item-foot .cp-report-item-skill:empty {
     display: none;
+  }
+
+  .interview-app .ia-exam-page.cp-exam-ready-page {
+    width: min(100% - 20px, 740px);
+    padding-block: 14px 24px;
+  }
+}
+
+@media (max-width: 600px) {
+  .interview-app .cp-exam-ready-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .interview-app .cp-exam-ready-metric:last-child {
+    grid-column: 1 / -1;
+  }
+
+  .interview-app .cp-exam-ready-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .interview-app .cp-exam-ready-actions > a,
+  .interview-app .cp-exam-ready-actions > button {
+    width: 100%;
+    min-height: 44px;
+  }
+
+  .interview-app .cp-exam-ready-abort {
+    margin-inline-start: 0;
   }
 }
 

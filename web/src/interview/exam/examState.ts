@@ -165,6 +165,7 @@ export function errorMessage(error: unknown) {
   return error instanceof Error ? error.message : String(error);
 }
 
+export const attemptRouteStatuses = new Set(["CREATED", "ACTIVE"]);
 export const pendingStatuses = new Set([
   "SUBMITTED",
   "TRANSCRIPT_CONFIRMED",

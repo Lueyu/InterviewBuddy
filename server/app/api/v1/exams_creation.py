@@ -368,9 +368,9 @@ async def issue_exam(
         title=("题库练习" if bank_practice
                else interview_set["title"] if interview_set else meta["title"]),
         kind="practice" if bank_practice else req.kind,
-        status=Exam.STATUS_ACTIVE,
+        status=Exam.STATUS_CREATED,
         duration_minutes=effective_duration or meta["default_minutes"],
-        started_at=_dt.datetime.now(_dt.timezone.utc),
+        started_at=None,
         retest_task_id=req.retest_task_id,
         source_note_id=config.source_note_id if config else None,
         exam_phase=config.exam_phase if config else None,
@@ -500,8 +500,6 @@ async def issue_exam(
         session.add(ExamQuestion(exam_id=exam.id, question_id=q.id, order_no=i,
             creation_snapshot=snapshot))
     await emit_event_fn(session, ws.id, "exam.created", {"exam_id": exam.id, "kind": exam.kind}, "exam", exam.id)
-    if config:
-        exam.started_at = _dt.datetime.now(_dt.timezone.utc)
     finalize_cb = session.info.get("_atomic_live_task_finalize")
     if callable(finalize_cb):
         finalize_cb(int(exam.id))

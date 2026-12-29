@@ -93,7 +93,10 @@ async def _create_exam(http, question_ids, duration_minutes=15):
         },
     )
     resp.raise_for_status()
-    return resp.json()
+    created = resp.json()
+    started = await http.post(f"/exams/{created['id']}/start")
+    started.raise_for_status()
+    return started.json()
 
 
 @pytest.mark.asyncio

@@ -160,8 +160,9 @@ async def test_study_practice_and_fresh_exam_share_grading_without_double_credit
     detail = await api.detail(pid, ws, db)
     assert [s['feedback']['criterion_scores'][0]['score'] for s in detail['submissions']] == [0, 4]
     retest = await api.retest(pid, ws, db)
-    assert retest['questions'][0]['short_code'] == fresh.short_code
     assert (await api.retest(pid, ws, db))['id'] == retest['id']
+    started_retest = await exams.start_exam(retest['id'], ws, db)
+    assert started_retest['questions'][0]['short_code'] == fresh.short_code
     with pytest.raises(HTTPException) as empty:
         await exams.submit_exam(retest['id'], ws, db, exams.SubmitExamReq(answers=[]))
     assert empty.value.status_code == 422
@@ -331,7 +332,8 @@ async def test_card_retest_uses_frozen_precision_recall_prompt(db_session, test_
     await db.commit()
     await api.answer(exercise['id'], api.Answer(text_answer='先分别计算两个分母。', request_key='submit-rag'), ws, db)
     issued = await api.retest(exercise['id'], ws, db)
-    assert issued['questions'][0]['short_code'] == fresh.short_code
+    started_issued = await exams.start_exam(issued['id'], ws, db)
+    assert started_issued['questions'][0]['short_code'] == fresh.short_code
     assert (await api.detail(exercise['id'], ws, db))['skill_key'] == 'rag'
 
 
@@ -361,13 +363,16 @@ async def test_closed_retest_is_replaced_without_losing_or_reissuing_the_old_pap
     if closed == 'ABORTED':
         await exams.abort_exam(issued['id'], ws, db)
     else:
+        await exams.start_exam(issued['id'], ws, db)
         exam = await db.get(Exam, issued['id'])
         exam.started_at = datetime.now(timezone.utc) - timedelta(days=1)
         await db.commit()
     assert (await api.retest_status(pid, ws, db))['status'] == closed
     replacement = await api.retest(pid, ws, db)
     assert replacement['id'] != issued['id']
-    assert issued['questions'][0]['short_code'] == fresh.short_code
-    assert replacement['questions'][0]['short_code'] == alternate.short_code
+    issued_detail = await exams._exam_detail(db, ws, issued['id'])
+    replacement_started = await exams.start_exam(replacement['id'], ws, db)
+    assert issued_detail['questions'][0]['short_code'] == fresh.short_code
+    assert replacement_started['questions'][0]['short_code'] == alternate.short_code
     assert (await api.retest(pid, ws, db))['id'] == replacement['id']
     assert (await api.retest_status(pid, ws, db))['closed_retests'] == [{'exam_id': issued['id'], 'status': closed}]

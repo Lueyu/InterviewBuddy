@@ -291,6 +291,11 @@ async def run_exam_question_code(
     ).scalar_one_or_none()
     if exam is None:
         raise HTTPException(status_code=404, detail="exam not found")
+    if exam.status == Exam.STATUS_CREATED:
+        raise HTTPException(
+            status_code=409,
+            detail="考试尚未开始，请先点击开始考试后再运行代码。",
+        )
 
     eq = next((q for q in exam.questions if q.order_no == order_no), None)
     if eq is None:

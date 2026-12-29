@@ -233,6 +233,7 @@ async def test_issue_question_review_and_actual_answer_are_the_only_personal_evi
     assert question.generation_meta['input_snapshot']['source_analysis_id'] == run.id
     assert await db_session.scalar(select(func.count(Evidence.id)).where(Evidence.workspace_id == test_workspace.id)) == 0
     exam = await exams.create_exam(exams.CreateExamReq(kind='bank_exam', question_ids=[question.id], question_count=1, idempotency_key='project-assessment'), ws=test_workspace, session=db_session)
+    await exams.start_exam(exam['id'], ws=test_workspace, session=db_session)
     # An explicitly blank answer uses the existing deterministic blank-answer path.
     await exams.save_answer(exam['id'], exams.SaveAnswerReq(order_no=1, text_answer=''), ws=test_workspace, session=db_session)
     ack = await exams.submit_exam(exam['id'], ws=test_workspace, session=db_session)

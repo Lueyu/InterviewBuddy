@@ -29,7 +29,8 @@ import {
   type CreateLiveExamTaskPayload,
   type StructuredError,
 } from "../../api/client";
-import { examHref } from "../exam/examState";
+import { invalidateExamState } from "../../query/client";
+import { attemptRouteStatuses, examHref } from "../exam/examState";
 import { createErrorTelemetrySync } from "./errorTelemetrySync";
 
 export type TaskCenterTab = "all" | "active" | "errors";
@@ -503,6 +504,9 @@ export function TaskCenterProvider({ children }: { children: ReactNode }) {
                   ...prev,
                   active: Math.max(0, prev.active - 1),
                 }));
+                if (snapshot.status === "completed") {
+                  invalidateExamState();
+                }
               }
               void refresh();
             }
@@ -756,8 +760,9 @@ export function TaskCenterProvider({ children }: { children: ReactNode }) {
             topic,
           },
         });
+        invalidateExamState();
         closeDrawer();
-        navigate(examHref(attempt.id, attempt.status !== "ACTIVE"));
+        navigate(examHref(attempt.id, !attemptRouteStatuses.has(attempt.status)));
         return attempt.id;
       } catch (err) {
         reportError(normalizeError(err));

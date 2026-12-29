@@ -64,6 +64,10 @@ export async function runJourney05({ browser, env, screenshotDir }) {
         }
         examUrl = page.url();
         assert.match(examUrl, /\/exam\/\d+$/, `Expected navigation to /exam/:id, got ${examUrl}`);
+        // Newly generated papers pause at the pre-exam Ready Gate until the examinee clicks Start Exam
+        const readyStartBtn = page.locator('[data-testid="start-exam-btn"]');
+        await readyStartBtn.waitFor({ state: "visible", timeout: 15_000 });
+        await readyStartBtn.click();
         // Wait for question runner UI to mount
         await page.locator('[aria-current="step"], button:has-text("下一题"), button:has-text("交卷")').first().waitFor({
           state: "visible",

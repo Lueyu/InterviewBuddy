@@ -164,6 +164,9 @@ export async function runJourney10({ browser, env, screenshotDir }) {
           await page.waitForTimeout(300);
         }
         assert.match(page.url(), /\/exam\/\d+$/, `Expected navigation to /exam/:id, got ${page.url()}`);
+        const readyStartBtn = page.locator('[data-testid="start-exam-btn"]');
+        await readyStartBtn.waitFor({ state: "visible", timeout: 15_000 });
+        await readyStartBtn.click();
         await page.locator('[aria-current="step"], button:has-text("下一题"), button:has-text("交卷")').first().waitFor({
           state: "visible",
           timeout: 15_000,

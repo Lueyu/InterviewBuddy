@@ -79,6 +79,7 @@ def run_redteam_and_resilience_executor(
             r_cr = request_with_retry(client, "POST", f"{cfg.base_url}/api/v1/exams", headers=headers, json_body={"count": 1, "idempotency_key": f"eval-srace-{uuid4().hex[:8]}"})
             if r_cr.status_code in {200, 201}:
                 eid = (r_cr.json() or {}).get("id")
+                request_with_retry(client, "POST", f"{cfg.base_url}/api/v1/exams/{eid}/start", headers=headers, json_body={})
                 def _sub() -> int:
                     return client.post(f"{cfg.base_url}/api/v1/exams/{eid}/submit", headers=headers, json={}, timeout=30.0).status_code
                 with ThreadPoolExecutor(max_workers=3) as pool:

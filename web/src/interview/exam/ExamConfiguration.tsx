@@ -26,6 +26,7 @@ import { usePackCapabilities } from "../packCapabilities";
 import { InlineExamTaskCard } from "../tasks/InlineExamTaskCard";
 import { useTaskCenter } from "../tasks/TaskCenterContext";
 import {
+  attemptRouteStatuses,
   CANONICAL_FORMATS,
   errorMessage,
   examHref,
@@ -411,7 +412,7 @@ export function ExamConfiguration({
       const attempt = await api.post<Attempt>("/exams", { ...body, idempotency_key: key });
       clearCreationKey();
       invalidateExamState(queryClient);
-      navigate(examHref(attempt.id, attempt.status !== "ACTIVE"));
+      navigate(examHref(attempt.id, !attemptRouteStatuses.has(attempt.status)));
     } catch (failure) {
       setError(normalizeError(failure, errorMessage(failure)));
       if (failure instanceof ApiError) {
@@ -498,7 +499,7 @@ export function ExamConfiguration({
       });
       clearCreationKey();
       invalidateExamState(queryClient);
-      navigate(examHref(attempt.id, attempt.status !== "ACTIVE"));
+      navigate(examHref(attempt.id, !attemptRouteStatuses.has(attempt.status)));
     } catch (failure) {
       if (failure instanceof ApiError && failure.status >= 400 && failure.status < 500) {
         clearCreationKey();
@@ -1005,8 +1006,8 @@ export function ExamConfiguration({
             {source === "ai_live" && (
               <small>
                 {copy(
-                  "生成不足时可能从已审核题库补题，主题或题型可能不同。试卷生成后立即计时。",
-                  "The reviewed bank may supply missing items, possibly on other topics or in other formats. Timing starts when the paper is ready.",
+                  "生成不足时可能从已审核题库补题，主题或题型可能不同。试卷生成后不会自动计时，点击开始考试后再计时。",
+                  "The reviewed bank may supply missing items, possibly on other topics or in other formats. Timing begins only after you click Start Exam.",
                 )}
               </small>
             )}
@@ -1170,7 +1171,7 @@ export function ExamConfiguration({
                 ? source === "ai_live"
                   ? copy("正在生成试卷…", "Generating paper…")
                   : copy("正在组卷…", "Creating paper…")
-                : copy(`开始考核（共 ${totalCount} 题） →`, `Start Exam (${totalCount} Qs) →`)}
+                : copy(`生成试卷（共 ${totalCount} 题） →`, `Generate Paper (${totalCount} Qs) →`)}
             </TactileButton>
           </div>
           </div>

@@ -50,10 +50,13 @@ async def test_private_beta_library_visibility_and_single_practice(db_session, t
                 await issue_exam(req, owner, db_session)
             assert exc.value.status_code == code
 
+        from app.api.v1.exams import start_exam
         created = await issue_exam(request(private[0]), owner, db_session)
         assert created['kind'] == 'practice'
         assert created['experienced_bank_practice'] is False
-        assert created['questions'][0]['title'] == private[0].title
+        assert created['questions'][0]['title'] == ''
+        started = await start_exam(created['id'], owner, db_session)
+        assert started['questions'][0]['title'] == private[0].title
         exam = await db_session.get(Exam, created['id'])
         assert exam.questions[0].creation_snapshot['assessment_mode'] == 'PRACTICE'
         assert exam.questions[0].creation_snapshot['bank_practice'] is True

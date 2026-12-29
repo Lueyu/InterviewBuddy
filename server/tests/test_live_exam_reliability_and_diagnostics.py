@@ -340,7 +340,7 @@ async def test_three_tier_bank_backfill_discloses_real_origin_and_keeps_diagnost
                 assert forbidden not in joined_user_text
 
             # Exam contains 3 questions and EXCLUDED the exposed family in test mode
-            exam_res = (await http.get(f"exams/{detail['result_exam_id']}")).raise_for_status().json()
+            exam_res = (await http.post(f"exams/{detail['result_exam_id']}/start")).raise_for_status().json()
             q_titles = {q["title"] for q in exam_res["questions"]}
             assert len(q_titles) == 3
             assert exposed_q.title not in q_titles
