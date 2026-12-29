@@ -3434,6 +3434,8 @@
   font-size: 11.5px;
   font-weight: 550;
   line-height: 1.45;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .cp-q-sub-tag {
@@ -3446,6 +3448,8 @@
   color: var(--text-secondary, #57524A);
   font-size: 11.5px;
   line-height: 1.45;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .cp-q-meta-plain {
@@ -3526,5 +3530,17 @@
   .cp-lesson-bridge {
     flex-direction: column;
     align-items: flex-start;
+  }
+
+  .interview-app .ial-questions .ial-row-trigger {
+    flex-wrap: wrap;
+    row-gap: 6px;
+    column-gap: 8px;
+  }
+
+  .interview-app .ial-questions .ial-row-text small:has(.cp-q-meta-row) {
+    flex: 1 1 calc(100% - 3rem);
+    min-width: 0;
+    margin-top: 2px;
   }
 }

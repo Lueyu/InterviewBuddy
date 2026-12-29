@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import test from "node:test";
 import React from "react";
 import { act, create } from "react-test-renderer";
@@ -146,4 +148,14 @@ test("ExamReviewPane renders pure-Markdown/Mermaid reference_answer via UnifiedP
   assert.doesNotMatch(legacyHtmlBox.props.dangerouslySetInnerHTML.__html, /<script/i);
 
   await act(async () => view.unmount());
+});
+
+test("library.css prevents mobile 390px/360px question tag pill mid-word squeezing", () => {
+  const css = fs.readFileSync(
+    path.resolve(import.meta.dirname, "../src/interview/library/library.css"),
+    "utf8",
+  );
+  assert.match(css, /\.cp-q-pillar-tag\s*\{[^}]*white-space:\s*nowrap/s);
+  assert.match(css, /\.cp-q-sub-tag\s*\{[^}]*white-space:\s*nowrap/s);
+  assert.match(css, /\.ial-questions\s+\.ial-row-trigger\s*\{[^}]*flex-wrap:\s*wrap/s);
 });
