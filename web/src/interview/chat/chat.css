@@ -7432,6 +7432,7 @@ button.cp-user-context-capsule.is-clickable:hover {
 
     .cp-model-picker-wrap {
       min-width: 0;
+      max-width: 100%;
       flex: 0 1 auto;
     }
 
@@ -7441,8 +7442,12 @@ button.cp-user-context-capsule.is-clickable:hover {
       font-size: 12px;
     }
 
+    .cp-model-picker-btn .cp-model-picker-badges {
+      display: none;
+    }
+
     .ia-chat button.cp-model-picker-btn {
-      max-width: 148px;
+      max-width: min(200px, 100%);
       padding: 0 8px;
       gap: 4px;
     }
@@ -7454,7 +7459,7 @@ button.cp-user-context-capsule.is-clickable:hover {
     }
 
     .ia-chat button.cp-model-picker-btn {
-      max-width: 126px;
+      max-width: min(180px, 100%);
       padding: 0 7px;
     }
   }
@@ -7485,7 +7490,7 @@ button.cp-user-context-capsule.is-clickable:hover {
     }
 
     .ia-chat button.cp-model-picker-btn {
-      max-width: 118px;
+      max-width: min(176px, 100%);
       padding: 0 7px;
     }
   }
