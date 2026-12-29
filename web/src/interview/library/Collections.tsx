@@ -1055,7 +1055,9 @@ export function History() {
             const rowActionLabel = isReportable
               ? "查看报告"
               : isResumable
-                ? "继续考试"
+                ? row.status === "CREATED"
+                  ? "开始考试"
+                  : "继续考试"
                 : undefined;
             return (
               <Row

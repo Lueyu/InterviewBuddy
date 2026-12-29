@@ -26,6 +26,7 @@ from app.api.v1.exams_shared import (
 )
 from app.db import get_session
 from app.domains.assessment.competency import clamp_question_difficulty, recompute_skill_states
+from app.domains.assessment.exams import localized
 from app.domains.assessment.report_scores import feedback_object
 from app.domains.learning.loop import complete_retest_for_exam
 from app.domains.learning.planner import plan_tasks_for_exam
@@ -44,6 +45,41 @@ async def get_exam(
     return await _parent_attr("_exam_detail", _exam_detail)(session, ws, exam_id)
 
 
+@router.post("/exams/{exam_id}/start")
+async def start_exam(
+    exam_id: int,
+    ws: Workspace = Depends(get_workspace),
+    session: AsyncSession = Depends(get_session),
+):
+    """开始考试: CREATED → ACTIVE 并正式启动计时（已 ACTIVE 时幂等返回，绝不重置计时）。"""
+    get_own_exam = _parent_attr("_get_own_exam", _get_own_exam)
+    exam_detail_fn = _parent_attr("_exam_detail", _exam_detail)
+    emit_event_fn = _parent_attr("emit_event", emit_event)
+    _dt = _parent_attr("dt", dt)
+
+    exam = await get_own_exam(session, ws, exam_id, lock=True)
+    if exam.kind == Exam.KIND_VOICE_MOCK:
+        raise HTTPException(
+            409,
+            localized("语音模拟面请通过口述面试入口开始。", "Voice mocks must be started from the voice interview panel."),
+        )
+    if exam.status == Exam.STATUS_CREATED:
+        exam.status = Exam.STATUS_ACTIVE
+        exam.started_at = _dt.datetime.now(_dt.timezone.utc)
+        await emit_event_fn(session, ws.id, "exam.started", {"exam_id": exam.id, "kind": exam.kind}, "exam", exam.id)
+        await session.commit()
+        return await exam_detail_fn(session, ws, exam.id)
+    if exam.status == Exam.STATUS_ACTIVE:
+        if exam.started_at is None:
+            exam.started_at = _dt.datetime.now(_dt.timezone.utc)
+            await session.commit()
+        return await exam_detail_fn(session, ws, exam.id)
+    raise HTTPException(
+        409,
+        localized("当前答卷状态不支持开始考试。", "This paper cannot be started in its current status."),
+    )
+
+
 @router.post("/exams/{exam_id}/answers")
 async def save_answer(
     exam_id: int,
@@ -57,6 +93,11 @@ async def save_answer(
     _dt = _parent_attr("dt", dt)
 
     exam = await get_own_exam(session, ws, exam_id, lock=True)
+    if exam.status == Exam.STATUS_CREATED:
+        raise HTTPException(
+            status_code=409,
+            detail=localized("考试尚未开始，请先点击开始考试。", "Start the exam before saving answers."),
+        )
     if exam.status != Exam.STATUS_ACTIVE:
         raise HTTPException(status_code=409, detail=f"exam status is {exam.status}, cannot save answers")
     eq = next((q for q in exam.questions if q.order_no == req.order_no), None)
@@ -127,6 +168,11 @@ async def submit_exam(
             raise HTTPException(409, localized_message("errors.the_exam_time_limit_was_reached_saved_answers_have"))
         schedule_ephemeral_local_grading(run.id, run.meta)
         return jobs.ack(run)
+    if exam.status == Exam.STATUS_CREATED:
+        raise HTTPException(
+            409,
+            localized("考试尚未开始，无法交卷。", "Start the exam before submitting."),
+        )
     if req and req.auto_timeout and not req.answers:
         from app.domains.assessment.expiration import can_auto_submit_expired
 
@@ -231,6 +277,7 @@ async def _exam_detail(session: AsyncSession, ws: Workspace, exam_id: int) -> di
             from app.domains.assessment.local_runner import schedule_ephemeral_local_grading
 
             schedule_ephemeral_local_grading(run.id, run.meta)
+    is_unstarted = exam.status == Exam.STATUS_CREATED
     return {
         "id": exam.id,
         "title": exam.title,
@@ -252,29 +299,33 @@ async def _exam_detail(session: AsyncSession, ws: Workspace, exam_id: int) -> di
         "questions": [
             {
                 "order_no": eq.order_no,
-                "short_code": q.short_code,
-                "title": q.title,
+                "short_code": None if is_unstarted else q.short_code,
+                "title": "" if is_unstarted else q.title,
                 "qtype": q.qtype,
                 "answer_format": q.answer_format,
-                "options": q.options,
-                "code_snippet": q.code_snippet,
+                "options": None if is_unstarted else q.options,
+                "code_snippet": None if is_unstarted else q.code_snippet,
                 "code_language": q.code_language,
-                "starter_code": q.starter_code,
+                "starter_code": None if is_unstarted else q.starter_code,
                 "blanks_count": q.blanks_count,
                 "ai_live": q.ai_live,
                 "difficulty": q.difficulty,
                 "skill": q.skill.name if q.skill else None,
                 "rubric_visible": False,  # 答题中不暴露 rubric
                 "answer": (
-                    {
-                        "choice_index": eq.answer.choice_index,
-                        "text_answer": eq.answer.text_answer,
-                        "structured_answer": eq.answer.structured_answer,
-                        "transcript": eq.answer.transcript,
-                        "revision": eq.answer.revision,
-                    }
-                    if eq.answer
-                    else None
+                    None
+                    if is_unstarted
+                    else (
+                        {
+                            "choice_index": eq.answer.choice_index,
+                            "text_answer": eq.answer.text_answer,
+                            "structured_answer": eq.answer.structured_answer,
+                            "transcript": eq.answer.transcript,
+                            "revision": eq.answer.revision,
+                        }
+                        if eq.answer
+                        else None
+                    )
                 ),
             }
             for eq in exam.questions

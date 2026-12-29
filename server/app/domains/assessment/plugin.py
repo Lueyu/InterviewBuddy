@@ -1,7 +1,6 @@
 """Declarative Tier-A CapabilityPlugin registration for the Assessment domain (`ASSESSMENT_PLUGIN`)."""
 from __future__ import annotations
 
-import datetime as dt
 import time
 from typing import Any, Literal
 
@@ -104,6 +103,19 @@ async def get_exam_res(session: AsyncSession, ctx: Any, resource_id: Any) -> dic
         voice_res = await load_voice_mock_resource_dict(session, _ws_id(ctx), exam)
         if voice_res is not None:
             return voice_res
+    if exam.status in (Exam.STATUS_CREATED, Exam.STATUS_ACTIVE):
+        return {
+            "exam_id": exam.id,
+            "title": exam.title,
+            "kind": exam.kind,
+            "status": exam.status,
+            "duration_minutes": exam.duration_minutes,
+            "question_count": len(exam.questions),
+            "started_at": exam.started_at.isoformat() if exam.started_at else None,
+            "restricted_reason": (
+                "该试卷尚未交卷，出于闭卷防透题保护，当前不向对话暴露题干、选项与参考答案。"
+            ),
+        }
     overview = build_exam_overview_dict(exam, skill_names)
     overview["user_answer_provenance"] = "user_statement"
     if order_no is not None:
@@ -136,9 +148,9 @@ async def create_exam_wf(session: AsyncSession, ctx: Any, params: Any) -> dict[s
         workspace_id=ws.id,
         title=title,
         kind=args.kind,
-        status=Exam.STATUS_ACTIVE,
+        status=Exam.STATUS_CREATED,
         duration_minutes=args.duration_minutes,
-        started_at=dt.datetime.now(dt.timezone.utc),
+        started_at=None,
     )
     session.add(exam)
     await session.flush()

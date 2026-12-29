@@ -273,6 +273,7 @@ async def test_submit_updates_observation_same_transaction_and_duplicate_is_idem
     skill, _ = await db_questions(db_session, test_workspace)
     monkeypatch.setattr(exams, "llm_adapter", NS(active=False, _effective=AsyncMock(return_value={})))
     detail = await exams.create_exam(exams.CreateExamReq(question_count=1, skill_key=skill.key), test_workspace, db_session)
+    await exams.start_exam(detail["id"], test_workspace, db_session)
     await exams.save_answer(detail["id"], exams.SaveAnswerReq(order_no=1, choice_index=1), test_workspace, db_session)
     ack = await exams.submit_exam(detail["id"], test_workspace, db_session)
     assert ack["status"] == "SCORING" and ack["exam_id"] == detail["id"]
@@ -473,6 +474,7 @@ async def test_concurrent_create_and_submit_share_single_assessment(db_session, 
                                                                idempotency_key="concurrent-fixture"), ws, session)
     one, two = await asyncio.gather(create(), create())
     assert one["id"] == two["id"]
+    await exams.start_exam(one["id"], test_workspace, db_session)
     await exams.save_answer(one["id"], exams.SaveAnswerReq(order_no=1, choice_index=1), test_workspace, db_session)
     async def submit():
         async with factory() as session:
@@ -536,6 +538,7 @@ async def test_detail_expiry_waits_for_scoring_and_cannot_overwrite_completed(db
     monkeypatch.setattr(exams, "llm_adapter", NS(active=False, _effective=AsyncMock(return_value={})))
     detail = await exams.create_exam(exams.CreateExamReq(question_count=1, skill_key=skill.key,
                                                         duration_minutes=1), test_workspace, db_session)
+    await exams.start_exam(detail["id"], test_workspace, db_session)
     await exams.save_answer(detail["id"], exams.SaveAnswerReq(order_no=1, choice_index=0), test_workspace, db_session)
     original = (await db_session.execute(select(Exam).where(Exam.id == detail["id"]))).scalar_one()
     started = original.started_at

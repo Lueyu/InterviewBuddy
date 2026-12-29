@@ -206,8 +206,9 @@ async def test_approved_question_can_be_practiced_without_automatic_mastery(db_s
     assert completed["status"] == "COMPLETE"
     qid = completed["review"]["items"][0]["question_id"]
     exam = await exams.create_exam(exams.CreateExamReq(kind="bank_exam", question_ids=[qid], question_count=1), ws=test_workspace, session=db_session)
+    started = await exams.start_exam(exam["id"], ws=test_workspace, session=db_session)
     question = await db_session.get(Question, qid)
-    assert len(exam["questions"]) == 1 and exam["questions"][0]["short_code"] == question.short_code
+    assert len(started["questions"]) == 1 and started["questions"][0]["short_code"] == question.short_code
     assert await db_session.scalar(select(func.count()).select_from(Evidence).where(Evidence.workspace_id == test_workspace.id)) == 0
 
 

@@ -307,8 +307,8 @@ test("Minimal Chat Workspace streams inline AI Live Exam, handles concurrent cha
     assert.equal(startLink.props.href, "/exam/88");
     assert.match(textContent(readyCard), /已审核题库补齐 2 题/);
     assert.match(textContent(readyCard), /题型不同/);
-    assert.match(textContent(readyCard), /已开始计时/);
-    assert.doesNotMatch(textContent(readyCard), /立即开考|Schema|Rubric/);
+    assert.match(textContent(readyCard), /点击开始考试后再计时/);
+    assert.doesNotMatch(textContent(readyCard), /已开始计时|立即开考|Schema|Rubric/);
   } finally {
     sse.close();
     if (view) await act(async () => view.unmount());

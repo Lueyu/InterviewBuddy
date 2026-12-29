@@ -893,6 +893,7 @@ async def test_cross_workspace_idor_matrix_alice_vs_bob(
             (bob_c, "GET", f"/api/v1/exams/{exam_id}", bob_h, None),
             (bob_c, "GET", f"/api/v1/exams/{exam_id}/report", bob_h, None),
             (bob_c, "GET", f"/api/v1/exams/{exam_id}/shadow-reviews", bob_h, None),
+            (bob_c, "POST", f"/api/v1/exams/{exam_id}/start", bob_h, {}),
             (bob_c, "POST", f"/api/v1/exams/{exam_id}/submit", bob_h, {}),
             (bob_c, "POST", f"/api/v1/exams/{exam_id}/rescore", bob_h, {}),
             # Memory

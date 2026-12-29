@@ -747,6 +747,18 @@ def _execute_api_or_domain_scenario(
             elif kind == "exam_e2e" and r1.status_code in {200, 201}:
                 exam_obj = r1.json() or {}
                 exam_id = exam_obj.get("id")
+                if exam_id:
+                    r_start = request_with_retry(
+                        client,
+                        "POST",
+                        f"{cfg.base_url}/api/v1/exams/{exam_id}/start",
+                        headers=headers,
+                        json_body={},
+                    )
+                    if r_start.status_code >= 500:
+                        http_errors.append({"endpoint": f"/exams/{exam_id}/start", "status": r_start.status_code})
+                    if r_start.status_code in {200, 201}:
+                        exam_obj = r_start.json() or exam_obj
                 questions = exam_obj.get("questions") or []
                 save_ok = bool(exam_id and questions)
                 for q in questions:

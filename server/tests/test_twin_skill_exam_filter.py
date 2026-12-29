@@ -291,7 +291,8 @@ async def test_bank_exam_honors_skill_key_even_with_localized_topic(
         assert res.status_code == 200, res.text
         created = res.json()
         assert len(created["questions"]) == 1
-        assert created["questions"][0]["title"] == rag_q.title
+        started = (await http.post(f"exams/{created['id']}/start")).raise_for_status().json()
+        assert started["questions"][0]["title"] == rag_q.title
 
 
 @pytest.mark.asyncio

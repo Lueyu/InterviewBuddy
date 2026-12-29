@@ -90,8 +90,10 @@ async def test_active_consulting_pack_allows_new_exam_creation(db_session, enrol
             headers=headers,
             json={"kind": "bank_exam", "question_count": 1, "question_ids": [q.id]},
         )
-    assert response.status_code in (200, 201), response.text
-    assert response.json()["questions"][0]["short_code"] == q.short_code
+        assert response.status_code in (200, 201), response.text
+        started = await client.post(f"/api/v1/exams/{response.json()['id']}/start", headers=headers)
+    assert started.status_code == 200, started.text
+    assert started.json()["questions"][0]["short_code"] == q.short_code
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("entry", ["settings", "onboarding"])
@@ -115,4 +117,6 @@ async def test_explicit_ai_selection_syncs_industry_and_allows_new_exam(db_sessi
         created = await client.post("/api/v1/exams", headers=headers,
             json={"kind": "bank_exam", "question_count": 1, "question_ids": [q.id]})
         assert created.status_code in (200, 201), created.text
-        assert created.json()["questions"][0]["short_code"] == q.short_code
+        started = await client.post(f"/api/v1/exams/{created.json()['id']}/start", headers=headers)
+        assert started.status_code == 200, started.text
+        assert started.json()["questions"][0]["short_code"] == q.short_code

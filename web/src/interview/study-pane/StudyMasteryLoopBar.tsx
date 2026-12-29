@@ -1,6 +1,6 @@
 import { Link } from "react-router-dom";
 import { cleanCurriculumLessonTitle, type CurriculumNoteDetail } from "../../api/curriculum";
-import { examHref, noteExamHref } from "../exam/examState";
+import { attemptRouteStatuses, examHref, noteExamHref } from "../exam/examState";
 
 interface StudyMasteryLoopBarProps {
   note: CurriculumNoteDetail;
@@ -130,13 +130,15 @@ export function StudyMasteryLoopBar({
       <div className="cp-study-mastery-actions">
         {activeExam ? (
           <Link
-            to={examHref(activeExam.exam_id, activeExam.status !== "ACTIVE")}
+            to={examHref(activeExam.exam_id, !attemptRouteStatuses.has(activeExam.status))}
             className="cp-study-mastery-btn is-primary"
             data-testid="study-mastery-resume-btn"
           >
-            {activeExam.status === "ACTIVE"
-              ? copy("继续作答", "Resume exam")
-              : copy("查看评分进度", "View scoring")}
+            {activeExam.status === "CREATED"
+              ? copy("开始考试", "Start exam")
+              : activeExam.status === "ACTIVE"
+                ? copy("继续作答", "Resume exam")
+                : copy("查看评分进度", "View scoring")}
           </Link>
         ) : !preExam && !postExam ? (
           <Link

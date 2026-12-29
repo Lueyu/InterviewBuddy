@@ -29,7 +29,8 @@ async def test_bank_list_is_not_exposure_but_reference_detail_excludes_family(db
     db_session.add(task); await db_session.commit()
     created = await exams.create_exam(exams.CreateExamReq(kind='focused', question_count=1,
         retest_task_id=task.id), test_workspace, db_session)
-    assert created['questions'][0]['short_code'] == second.short_code
+    started = await exams.start_exam(created['id'], test_workspace, db_session)
+    assert started['questions'][0]['short_code'] == second.short_code
 
 
 @pytest.mark.asyncio
@@ -40,6 +41,7 @@ async def test_reference_opened_during_exam_freezes_assistance_and_cannot_be_ind
     first.answer_html='<p>Source reference</p>'
     await db_session.commit()
     created = await exams.create_exam(exams.CreateExamReq(kind='bank_exam', question_ids=[first.id]), test_workspace, db_session)
+    await exams.start_exam(created['id'], test_workspace, db_session)
     await bank.bank_detail(first.short_code, test_workspace, db_session)
     async def cfg(*args,**kwargs): return {},{},{}
     monkeypatch.setattr(jobs,'runtime_config',cfg)

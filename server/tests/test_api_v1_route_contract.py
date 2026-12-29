@@ -276,6 +276,9 @@ EXPECTED_OPENAPI_ROUTES: dict[str, list[str]] = {
     "/api/v1/exams/{exam_id}/shadow-reviews": [
         "GET"
     ],
+    "/api/v1/exams/{exam_id}/start": [
+        "POST"
+    ],
     "/api/v1/exams/{exam_id}/submit": [
         "POST"
     ],
