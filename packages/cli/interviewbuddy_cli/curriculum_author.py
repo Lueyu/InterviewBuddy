@@ -88,7 +88,8 @@ def _build_local_author_llm_callable(
     llm_caller_override: LocalLlmCaller | None = None,
 ) -> Any | None:
     if llm_caller_override is not None:
-        async def _wrapped_override(messages: list[dict[str, Any]], max_tokens: int) -> AuthorLlmReply:
+        async def _wrapped_override(messages: list[dict[str, Any]], max_tokens: int | None = None) -> AuthorLlmReply:
+            del max_tokens
             rep = await llm_caller_override(messages, [])
             return AuthorLlmReply(
                 ok=rep.ok, content=rep.content, tokens_used=rep.tokens_used, model=rep.model, error=rep.error
@@ -115,7 +116,7 @@ def _build_local_author_llm_callable(
     if plan is None or not plan.direct_vendor_call:
         return None
 
-    async def _call(messages: list[dict[str, Any]], max_tokens: int) -> AuthorLlmReply:
+    async def _call(messages: list[dict[str, Any]], max_tokens: int | None = None) -> AuthorLlmReply:
         caller = build_byok_llm_caller(plan, timeout=180.0, max_tokens=max_tokens)
         rep = await caller(messages, [])
         return AuthorLlmReply(

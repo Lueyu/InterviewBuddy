@@ -94,7 +94,12 @@ async def test_openai_payload_does_not_force_disable_reasoning():
     assert resp.ok is True
     assert len(captured) == 1
     assert "thinking" not in captured[0]
-    assert captured[0]["max_tokens"] == 8192
+    assert "max_tokens" not in captured[0]
+
+    bounded_caller = build_byok_llm_caller(plan, http_client=_FakeClient(), max_tokens=4096)
+    resp2 = await bounded_caller([{"role": "user", "content": "hi"}], [])
+    assert resp2.ok is True
+    assert captured[1]["max_tokens"] == 4096
 
 
 @pytest.mark.asyncio

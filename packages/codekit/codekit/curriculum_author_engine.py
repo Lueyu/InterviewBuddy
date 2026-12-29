@@ -35,6 +35,7 @@ from codekit.curriculum_author_prompts import (
     build_shared_context_message,
 )
 from codekit.curriculum_blocks import parse_markdown_blocks
+from codekit.curriculum_fuse import OuterFuseGuard, extract_json_object as _extract_json
 from codekit.curriculum_tools import collect_repo_benchmarks, read_numbered_slice
 from codekit.curriculum_validator import (
     auto_reanchor_code_walkthroughs,
@@ -45,7 +46,6 @@ from codekit.curriculum_validator import (
 )
 from codekit.fast_repo import build_zero_index_repo_map, fast_grep_repo
 
-_JSON_FENCE_RE = re.compile(r"```(?:json)?\s*([\s\S]*?)```", re.IGNORECASE)
 _OUTER_MD_FENCE_RE = re.compile(r"^\s*```(?:markdown|md)?\s*\n([\s\S]*?)\n```\s*$", re.IGNORECASE)
 _TOKEN_KEYWORDS_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]{2,}|[\u4e00-\u9fff]{2,}")
 
@@ -57,9 +57,12 @@ class AuthorLlmReply:
     tokens_used: int = 0
     model: str = ""
     error: str | None = None
+    error_code: str | None = None
+    finish_reason: str | None = None
+    reasoning_chars: int = 0
 
 
-AuthorLlmCallable = Callable[[list[dict[str, Any]], int], Awaitable[AuthorLlmReply]]
+AuthorLlmCallable = Callable[[list[dict[str, Any]], int | None], Awaitable[AuthorLlmReply]]
 AuthorProgressCallback = Callable[[str, str, int, dict[str, Any]], Awaitable[None]]
 
 
@@ -74,33 +77,6 @@ class AuthorEngineTelemetry:
     elapsed_s: float = 0.0
     stage_timings: dict[str, float] = field(default_factory=dict)
     fuse_stopped: str | None = None
-
-
-def _extract_json(raw: str) -> dict[str, Any] | None:
-    text = (raw or "").strip()
-    if not text:
-        return None
-    candidates = [text]
-    for m in _JSON_FENCE_RE.finditer(text):
-        inner = m.group(1).strip()
-        if inner:
-            candidates.insert(0, inner)
-    for cand in candidates:
-        try:
-            obj = json.loads(cand)
-            if isinstance(obj, dict):
-                return obj
-        except ValueError:
-            pass
-        lo, hi = cand.find("{"), cand.rfind("}")
-        if lo != -1 and hi > lo:
-            try:
-                obj = json.loads(cand[lo : hi + 1])
-                if isinstance(obj, dict):
-                    return obj
-            except ValueError:
-                pass
-    return None
 
 
 def _unwrap_markdown(raw: str) -> str:
@@ -163,12 +139,13 @@ async def author_curriculum_lesson(
     base_sha: str | None = None,
     source_disclosure_allowed: bool = True,
     progress_cb: AuthorProgressCallback | None = None,
+    fuse: Any | None = None,
     wall_fuse_seconds: float = 600.0,
     token_fuse: int = 900_000,
-    max_repair_rounds: int = 2,
+    max_repair_rounds: int | None = None,
     max_parallel_passes: int = 4,
 ) -> dict[str, Any]:
-    """Run the full 5-stage curriculum authoring pipeline and return verified lesson + audit receipt."""
+    """Run the full 5-stage curriculum authoring pipeline governed by a single outer TurnFuse."""
     t0 = time.monotonic()
     telemetry = AuthorEngineTelemetry()
     pers = personalization_packet or {}
@@ -192,29 +169,31 @@ async def author_curriculum_lesson(
         "concept_lesson" if (mode == "concept_cloud" or resolved_root is None) else "repo_lesson"
     )
 
-    def check_fuse() -> str | None:
-        if time.monotonic() - t0 >= wall_fuse_seconds:
-            telemetry.fuse_stopped = "wall_timeout"
-            return "wall_timeout"
-        if token_fuse > 0 and telemetry.tokens_used >= token_fuse:
-            telemetry.fuse_stopped = "token_budget"
-            return "token_budget"
+    guard = OuterFuseGuard(fuse=fuse, started_at=t0, fallback_wall_seconds=wall_fuse_seconds, fallback_token_fuse=token_fuse)
+
+    async def check_fuse() -> str | None:
+        if reason := await guard.check(telemetry.tokens_used):
+            telemetry.fuse_stopped = reason
+            return reason
         return None
 
     sem = asyncio.Semaphore(max(1, min(int(max_parallel_passes), 4)))
 
-    async def call_llm(messages: list[dict[str, Any]], max_tokens: int) -> AuthorLlmReply:
-        if reason := check_fuse():
-            return AuthorLlmReply(ok=False, error=f"Outer fuse triggered: {reason}")
+    async def call_llm(messages: list[dict[str, Any]], max_tokens: int | None = None) -> AuthorLlmReply:
+        if reason := await check_fuse():
+            return AuthorLlmReply(ok=False, error=f"Outer fuse triggered: {reason}", error_code=reason)
         async with sem:
-            if reason := check_fuse():
-                return AuthorLlmReply(ok=False, error=f"Outer fuse triggered: {reason}")
-            rem = max(5.0, wall_fuse_seconds - (time.monotonic() - t0))
+            if reason := await check_fuse():
+                return AuthorLlmReply(ok=False, error=f"Outer fuse triggered: {reason}", error_code=reason)
+            rem = guard.remaining_wall_seconds()
+            if rem <= 0.5:
+                telemetry.fuse_stopped = "wall_timeout"
+                return AuthorLlmReply(ok=False, error="Outer wall fuse exhausted", error_code="wall_timeout")
             try:
                 reply = await asyncio.wait_for(llm_caller(messages, max_tokens), timeout=rem)
             except TimeoutError:
                 telemetry.fuse_stopped = "wall_timeout"
-                return AuthorLlmReply(ok=False, error=f"LLM call exceeded remaining outer wall fuse ({rem:.1f}s)")
+                return AuthorLlmReply(ok=False, error=f"LLM call exceeded remaining outer wall fuse ({rem:.1f}s)", error_code="wall_timeout")
         telemetry.llm_calls += 1
         telemetry.tokens_used += max(0, int(reply.tokens_used or 0))
         if reply.model:
@@ -252,7 +231,7 @@ async def author_curriculum_lesson(
                 focus_paths=selected_paths,
                 personalization_summary={"target_role": pers.get("target_role"), "level": pers.get("level")},
             )
-            recon_reply = await call_llm(recon_msgs, 1800)
+            recon_reply = await call_llm(recon_msgs)
             if recon_reply.ok:
                 recon_obj = _extract_json(recon_reply.content) or {}
                 for item in recon_obj.get("selected_files") or []:
@@ -353,12 +332,11 @@ async def author_curriculum_lesson(
                 drift_reasons=reasons,
                 user_instructions=user_instructions,
             )
-            return sid, await call_llm([*shared_prefix, {"role": "user", "content": upd_msg}], 12000)
+            return sid, await call_llm([*shared_prefix, {"role": "user", "content": upd_msg}])
 
         outline_stub = json.dumps({"title": lesson.get("title"), "updated_sections": valid_targets}, ensure_ascii=False)
         cards_coro = call_llm(
             [*shared_prefix, {"role": "user", "content": build_pass_d_cards_instruction(external_key=external_key, outline_json=outline_stub, existing_cards=lesson.get("cards") or [])}],
-            12000,
         )
         gathered = await asyncio.gather(*(_update_one(sid) for sid in valid_targets), cards_coro)
         upd_results = gathered[:-1]
@@ -385,7 +363,7 @@ async def author_curriculum_lesson(
                 stale_memory_proposals = [p for p in cards_obj["stale_memory_proposals"] if isinstance(p, dict)]
     else:
         await _emit(progress_cb, "outline", "规划五段式精讲大纲并预热前缀缓存", 22)
-        outline_reply = await call_llm([*shared_prefix, {"role": "user", "content": build_outline_instruction(mode=mode)}], 4096)
+        outline_reply = await call_llm([*shared_prefix, {"role": "user", "content": build_outline_instruction(mode=mode)}])
         if not outline_reply.ok:
             telemetry.elapsed_s = round(time.monotonic() - t0, 2)
             return {
@@ -406,10 +384,10 @@ async def author_curriculum_lesson(
         # Prefix KV-Cache is now warm from Stage 2 outline -> fan out 4 independent passes in parallel!
         await _emit(progress_cb, "draft_parallel", "四路并行撰写痛点原理、源码走读、踩坑面试与 SRS 闪卡（共享热前缀缓存）", 45)
         rep_a, rep_b, rep_c, rep_d = await asyncio.gather(
-            call_llm([*shared_prefix, {"role": "user", "content": build_pass_a_instruction(outline_json, mode=mode)}], 16384),
-            call_llm([*shared_prefix, {"role": "user", "content": build_pass_b_instruction(outline_json, mode=mode)}], 16384),
-            call_llm([*shared_prefix, {"role": "user", "content": build_pass_c_instruction(outline_json)}], 16384),
-            call_llm([*shared_prefix, {"role": "user", "content": build_pass_d_cards_instruction(external_key=external_key, outline_json=outline_json)}], 12288),
+            call_llm([*shared_prefix, {"role": "user", "content": build_pass_a_instruction(outline_json, mode=mode)}]),
+            call_llm([*shared_prefix, {"role": "user", "content": build_pass_b_instruction(outline_json, mode=mode)}]),
+            call_llm([*shared_prefix, {"role": "user", "content": build_pass_c_instruction(outline_json)}]),
+            call_llm([*shared_prefix, {"role": "user", "content": build_pass_d_cards_instruction(external_key=external_key, outline_json=outline_json)}]),
         )
 
         for label, rep in (("pass_a", rep_a), ("pass_b", rep_b), ("pass_c", rep_c), ("pass_d", rep_d)):
@@ -454,17 +432,27 @@ async def author_curriculum_lesson(
     telemetry.reanchored_blocks += len(adj)
     validation = validate_curriculum_lesson(lesson, resolved_root, mode=val_mode, check_disk=resolved_root is not None)
 
-    for r_idx in range(max(0, max_repair_rounds)):
-        if validation["ok"] or check_fuse() is not None:
+    seen_err_sigs: set[tuple[str, ...]] = set()
+    r_idx = 0
+    while not validation["ok"]:
+        if max_repair_rounds is not None and r_idx >= max(0, int(max_repair_rounds)):
             break
+        if await check_fuse() is not None:
+            break
+        cur_err_sig = tuple(sorted(str(e) for e in (validation.get("errors") or [])))
+        if cur_err_sig in seen_err_sigs:
+            telemetry.fuse_stopped = "zero_progress"
+            break
+        seen_err_sigs.add(cur_err_sig)
         telemetry.repair_rounds += 1
         await _emit(
             progress_cb,
             "repair",
             f"第 {r_idx + 1} 轮定点自愈修复（剩余 {len(validation['errors'])} 项校验错误）",
-            88 + r_idx * 4,
+            min(96, 88 + r_idx * 4),
             {"error_count": len(validation["errors"])},
         )
+        r_idx += 1
         sec_map = _extract_h2_section_map(str(lesson.get("body_markdown") or ""))
         errs_by_sec: dict[str, list[str]] = {}
         global_errs: list[str] = []
@@ -484,7 +472,7 @@ async def author_curriculum_lesson(
 
         async def _repair_one(sid: str, cur_content: str, msgs: list[str]) -> tuple[str, AuthorLlmReply]:
             rep_prompt = build_repair_instruction(section_id=sid, current_content=cur_content, error_messages=msgs)
-            return sid, await call_llm([*shared_prefix, {"role": "user", "content": rep_prompt}], 12288)
+            return sid, await call_llm([*shared_prefix, {"role": "user", "content": rep_prompt}])
 
         cards_json = json.dumps(lesson.get("cards") or [], ensure_ascii=False, indent=2)
         repair_items = [

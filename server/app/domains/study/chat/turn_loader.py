@@ -9,6 +9,10 @@ from app.config import get_settings
 from app.domains.study.chat.channels import branch_history, teaching_action
 from app.domains.study.chat.ephemeral_media import peek_ephemeral_image_parts
 from app.domains.study.chat.grill_turn import apply_persisted_grill_skill, resolve_turn_grill_state
+from app.domains.study.chat.tech_tutor_turn import (
+    advance_tech_tutor_session_state,
+    apply_persisted_tech_tutor_skill,
+)
 from app.domains.study.chat.nl_context_resolver import (
     match_project_by_natural_language,
     match_project_by_repo_name,
@@ -64,6 +68,10 @@ async def _load_turn(session, message_id, attempt, coach, trace):
     active_skill_ids, fast_skill_decision = resolve_turn_skills(coach, question, pack_id=pack_id)
     existing_grill = sess_ctx.get("grill_state")
     active_skill_ids, explicit_grill_invoked = apply_persisted_grill_skill(active_skill_ids, coach, existing_grill, question)
+    existing_tech_tutor = sess_ctx.get("tech_tutor_state")
+    active_skill_ids, explicit_tech_tutor_invoked = apply_persisted_tech_tutor_skill(
+        active_skill_ids, coach, existing_tech_tutor, question, pack_id=pack_id,
+    )
     if fast_skill_decision is not None:
         hybrid_decision = fast_skill_decision
         action = reply.action if reply.action != "explain" else fast_skill_decision.action
@@ -412,13 +420,35 @@ async def _load_turn(session, message_id, attempt, coach, trace):
         **({"voice.daily_mock_limit": voice_policy["effective_limit"]} if voice_policy["effective_limit"] is not None else {}),
     }
     study_context_raw = coach.get("study_context") if isinstance(coach.get("study_context"), dict) else None
+    active_study_note_id = (
+        int(study_context_raw["note_id"])
+        if study_context_raw and study_context_raw.get("note_id")
+        else (int(sess_ctx["bound_study_note_id"]) if isinstance(sess_ctx.get("bound_study_note_id"), int) else None)
+    )
+    tech_tutor_state = advance_tech_tutor_session_state(
+        existing_tech_tutor,
+        explicit_invoked=explicit_tech_tutor_invoked,
+        active_skill_ids=active_skill_ids,
+        coach=coach,
+        user_text=question,
+        study_note_id=active_study_note_id,
+    )
     study_mastery_loop = None
-    if study_context_raw and study_context_raw.get("note_id"):
+    mastery_note_id = (
+        int(study_context_raw["note_id"])
+        if study_context_raw and study_context_raw.get("note_id")
+        else (
+            int(tech_tutor_state["note_id"])
+            if isinstance(tech_tutor_state, dict) and tech_tutor_state.get("active") and tech_tutor_state.get("note_id")
+            else None
+        )
+    )
+    if mastery_note_id:
         try:
             from app.domains.study.mastery_tutor_context import load_study_pane_mastery_context
 
             study_mastery_loop = await load_study_pane_mastery_context(
-                session, row.workspace_id, int(study_context_raw["note_id"]),
+                session, row.workspace_id, mastery_note_id,
             )
         except Exception:
             study_mastery_loop = None
@@ -433,6 +463,7 @@ async def _load_turn(session, message_id, attempt, coach, trace):
             "nl_bound_project_id": nl_bound_project_id, "nl_bound_project_name": nl_bound_project_name,
             "nl_ambiguous_projects": nl_ambiguous_projects, "skip_repo_urls": skip_repo_urls,
             "active_skills": active_skill_ids, "grill_state": grill_state,
+            "tech_tutor_state": tech_tutor_state,
             "exam_review": exam_review, "ambient_exam_ref": ambient_exam_ref,
             "review_mode": coach.get("review_mode"),
             "study_context": study_context_raw,

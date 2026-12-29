@@ -233,6 +233,12 @@ export function reduceStreamWireFrame(
     };
   }
 
+  const frameClientEffects =
+    (frameType === "meta" || frameType === "snapshot" || frameType === "done") &&
+    Array.isArray(raw.client_effects) &&
+    raw.client_effects.length > 0
+      ? (raw.client_effects as Array<Record<string, unknown>>)
+      : undefined;
   const activityParts = next.parts.filter(
     (p): p is ProcessTimelineItem => p.kind === "thought" || p.kind === "tool",
   );
@@ -254,6 +260,7 @@ export function reduceStreamWireFrame(
     process_meta: next.parts_meta,
     tool_steps: next.tool_steps,
     memory_events: next.memory_events,
+    ...(frameClientEffects ? { client_effects: frameClientEffects } : {}),
   };
   return { next, event };
 }

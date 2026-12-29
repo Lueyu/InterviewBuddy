@@ -185,18 +185,28 @@ async def _build_reply_coach_and_update_context(
     if body.disable_nl_project_bind:
         coach["disable_nl_project_bind"] = True
 
+    from app.ai.harness.registry import ensure_plugins_bootstrapped
+    from app.ai.packs import resolve_pack_id_for_workspace
     from app.domains.study.builtin_skills import (
         match_pressure_control_intent,
         normalize_compatible_skills,
         parse_inline_slash_skills,
     )
 
+    ensure_plugins_bootstrapped()
+    sess_pinned_pack = (row.context or {}).get("pinned_pack_id") if isinstance(row.context, dict) else None
+    accept_pack_id = (
+        str(sess_pinned_pack).strip()
+        if isinstance(sess_pinned_pack, str) and sess_pinned_pack.strip()
+        else resolve_pack_id_for_workspace(ws)
+    )
     merged_skills, dropped_skills = normalize_compatible_skills(
         [
             *(body.active_skills or []),
             *([body.active_skill] if body.active_skill else []),
-            *parse_inline_slash_skills(body.content)[0],
-        ]
+            *parse_inline_slash_skills(body.content, pack_id=accept_pack_id)[0],
+        ],
+        pack_id=accept_pack_id,
     )
     if dropped_skills:
         coach["trace"]["dropped_incompatible_skills"] = dropped_skills

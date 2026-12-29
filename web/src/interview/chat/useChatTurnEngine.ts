@@ -914,6 +914,13 @@ export function useChatTurnEngine(opts: UseChatTurnEngineOptions) {
       (c) => c.kind === "exam" || c.kind === "exam_question",
     );
 
+    const outgoingStudyContext = buildOutgoingStudyContext(
+      pendingStudyQuote,
+      wantsStudySplit,
+      loadedStudyNote,
+      studySectionParam,
+    );
+
     const inlineParsed = extractSlashSkillsFromText(raw, availableSkills);
     const { kept: mergedSkills } = normalizeCompatibleSkills([
       ...activeSkills,
@@ -946,22 +953,17 @@ export function useChatTurnEngine(opts: UseChatTurnEngineOptions) {
           contextAttachments: outgoingContexts.length > 0 ? outgoingContexts : undefined,
           viewportExamId: activeReportId,
           reviewMode: activeReportId || hasMountedExam ? reviewMode : undefined,
+          studyContext: outgoingStudyContext,
         })
       ) {
         setPalette(false);
+        setPendingStudyQuote(null);
         clearSkillsAfterSend();
         clearPendingFolderAfterSend();
         clearEphemeralContextsAfterSend();
       }
       return;
     }
-
-    const outgoingStudyContext = buildOutgoingStudyContext(
-      pendingStudyQuote,
-      wantsStudySplit,
-      loadedStudyNote,
-      studySectionParam,
-    );
     const effectiveRaw = resolveEmptyComposerFallbackPrompt(
       raw,
       english,

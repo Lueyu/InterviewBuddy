@@ -23,6 +23,46 @@ export function isSafeInternalRoute(route: string | null | undefined): route is 
   return true;
 }
 
+/**
+ * Return true only for non-destructive effects safe to apply mid-stream without leaving the
+ * active chat session (e.g., opening/scrolling the in-place right-side study split pane or
+ * highlighting a section). Cross-route navigations (/exam, /settings, another session) wait
+ * until turn completion so active SSE streams are never aborted.
+ */
+export function isInPlaceLiveClientEffect(
+  eff: ClientEffect | null | undefined,
+  sessionId?: number,
+): boolean {
+  if (!eff || typeof eff !== "object") return false;
+  if (eff.type === "highlight") return true;
+  if (eff.type !== "navigate") return false;
+  const rawTarget = eff.target ?? eff.route ?? eff.path ?? eff.to ?? (typeof eff.value === "string" ? eff.value : "");
+  const target = String(rawTarget || "").trim();
+  if (!isSafeInternalRoute(target)) return false;
+  const qIdx = target.indexOf("?");
+  if (qIdx < 0) return false;
+  const pathname = target.slice(0, qIdx).replace(/\/+$/, "") || "/";
+  const sp = new URLSearchParams(target.slice(qIdx + 1));
+  if (!sp.has("study_note")) return false;
+  if (pathname === "/chat") return true;
+  const match = /^\/chat\/(\d+)$/.exec(pathname);
+  if (!match) return false;
+  if (typeof sessionId === "number" && sessionId > 0) {
+    return Number(match[1]) === sessionId;
+  }
+  return true;
+}
+
+export function clientEffectDedupKey(
+  messageId: number,
+  attempt: number,
+  eff: ClientEffect,
+): string {
+  const rawTarget = eff.target ?? eff.route ?? eff.path ?? eff.to ?? (typeof eff.value === "string" ? eff.value : "");
+  const hl = eff.highlight ?? eff.section ?? eff.scroll_to ?? "";
+  return `msg:${messageId}:${attempt}:eff:${eff.type}:${String(rawTarget || "").trim()}:${String(hl || "").trim()}`;
+}
+
 // The first send moves /chat to /chat/:id and remounts Conversation. Keep the
 // receipt with its parent, never in history or persistent browser storage.
 export type LiveTurn = { sessionId: number; requestId: string; afterAttempt?: number };

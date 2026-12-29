@@ -5,6 +5,7 @@ import logging
 from collections.abc import Callable, Mapping
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
+from urllib.parse import parse_qs, urlsplit
 
 from app.ai.harness.context import messages_tokens as default_messages_tokens
 from app.ai.harness.context.masking import derive_tool_output_budget
@@ -26,6 +27,36 @@ from app.platform.security.chat_secret_guard import redact_telemetry_text
 
 if TYPE_CHECKING:
     from app.ai.harness.contracts import TurnRuntimePorts
+
+
+def _is_in_place_live_effect(effect: Mapping[str, Any], *, session_id: int | None) -> bool:
+    """Allow immediate mid-stream SSE dispatch ONLY for non-destructive same-session UI effects."""
+    etype = str(effect.get("type") or "").strip().lower()
+    if etype == "highlight":
+        return True
+    if etype != "navigate":
+        return False
+    raw_target = effect.get("target") or effect.get("route") or effect.get("path") or ""
+    raw_str = str(raw_target)
+    if any(ord(ch) < 32 or ord(ch) == 127 for ch in raw_str):
+        return False
+    target = raw_str.strip()
+    if not target.startswith("/") or target.startswith("//") or "\\" in target:
+        return False
+    parsed = urlsplit(target)
+    if parsed.scheme or parsed.netloc:
+        return False
+    qs = parse_qs(parsed.query)
+    if "study_note" not in qs:
+        return False
+    path = parsed.path.rstrip("/") or "/"
+    if path == "/chat":
+        return True
+    if path.startswith("/chat/"):
+        tail = path[len("/chat/") :]
+        if tail.isdigit():
+            return session_id is None or int(tail) == int(session_id)
+    return False
 
 
 def _build_tool_context(turn: dict[str, Any], message_id: int) -> AgentToolContext:
@@ -214,7 +245,7 @@ async def execute_react_turn(
 
     use_delta_stream = callable(getattr(ports, "publish_live_delta", None))
 
-    def _push_timeline_snapshot() -> None:
+    def _push_timeline_snapshot(live_client_effects: list[dict[str, Any]] | None = None) -> None:
         if use_delta_stream:
             return
         prev = None
@@ -229,7 +260,7 @@ async def execute_react_turn(
                 live_content_state[0] = preserved_content
             if not preserved_reasoning:
                 preserved_reasoning = prev.get("reasoning")
-        ports.publish_live_snapshot(message_id, {
+        snap_payload: dict[str, Any] = {
             "id": message_id, "status": "generating", "content": preserved_content,
             "model": model, "attempt": attempt, "error": None, "stage": "generating",
             "reasoning": preserved_reasoning,
@@ -237,7 +268,10 @@ async def execute_react_turn(
             "process_timeline": live_timeline.snapshot(),
             "parts": live_timeline.parts_snapshot(),
             "parts_meta": live_timeline.summary_meta(),
-        })
+        }
+        if live_client_effects:
+            snap_payload["client_effects"] = list(live_client_effects)
+        ports.publish_live_snapshot(message_id, snap_payload)
 
     active_round = [1]
 
@@ -252,7 +286,22 @@ async def execute_react_turn(
             "round": step_rec.round_no, "elapsed_ms": step_rec.elapsed_ms, "duration_ms": step_rec.elapsed_ms,
         })
         live_timeline.finish_tool(step_rec)
-        _push_timeline_snapshot()
+        live_effects = (
+            [
+                dict(eff)
+                for eff in (getattr(step_rec, "client_effects", None) or ())
+                if isinstance(eff, Mapping) and _is_in_place_live_effect(eff, session_id=tool_ctx.session_id)
+            ]
+            if getattr(step_rec, "status", None) == "ok"
+            else []
+        )
+        if live_effects and use_delta_stream:
+            ports.publish_live_delta(
+                message_id,
+                attempt,
+                {"type": "meta", "client_effects": live_effects},
+            )
+        _push_timeline_snapshot(live_client_effects=live_effects or None)
 
     def _handle_sub_progress(event: Mapping[str, Any]) -> None:
         kind = str(event.get("kind") or "")
