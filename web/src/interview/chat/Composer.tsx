@@ -23,6 +23,7 @@ import {
   Link2,
   Pin,
   Sparkles,
+  Target,
   X,
   Zap,
 } from "lucide-react";
@@ -43,7 +44,6 @@ import type { InspectorTab } from "./ContextInspector";
 import { ModelPickerButton } from "./ModelPickerButton";
 import {
   roles,
-  type ActiveExamFocus,
   type AuthorizedFolderMeta,
   type ContextAttachment,
   type Intent,
@@ -98,6 +98,8 @@ function renderContextIcon(kind: ContextAttachment["kind"]) {
       return <FolderOpen size={12} aria-hidden="true" />;
     case "exam":
       return <ClipboardCheck size={12} aria-hidden="true" />;
+    case "exam_question":
+      return <Target size={12} aria-hidden="true" />;
     case "jd":
       return <Briefcase size={12} aria-hidden="true" />;
     case "note":
@@ -126,9 +128,8 @@ export default function Composer({
   onStartMock,
   placeholderOverride,
   mockMode,
-  activeExamFocus,
-  onClearExamFocus,
-  onReturnToExamReport,
+  activeReportId,
+  boundExamTitle,
   textareaRef,
   attachments = [],
   onAddFiles,
@@ -193,9 +194,8 @@ export default function Composer({
   onStartMock?: () => void;
   placeholderOverride?: string;
   mockMode?: MockComposerMode;
-  activeExamFocus?: ActiveExamFocus | null;
-  onClearExamFocus?: () => void;
-  onReturnToExamReport?: () => void;
+  activeReportId?: number;
+  boundExamTitle?: string;
   textareaRef?: MutableRefObject<HTMLTextAreaElement | null>;
   attachments?: File[];
   onAddFiles?: (files: File[]) => void;
@@ -394,7 +394,7 @@ export default function Composer({
 
   const selected = roles.find((item) => item.id === role);
   const idleMobile = mobile && !input && !hasSendableContent && !submitting && !running &&
-    !selected && !activeExamFocus && !onReturnToExamReport && !mockMode?.active && !status && !voiceRecording &&
+    !selected && !mockMode?.active && !status && !voiceRecording &&
     !folderWarning && !placeholderOverride;
 
   const slashRef = useRef(slash);
@@ -774,6 +774,8 @@ export default function Composer({
           pptxRedactionEnabled={effectivePptxRedaction}
           liveDevices={liveDevices}
           attachedContextIds={attachedContextIdSet}
+          activeReportId={activeReportId}
+          boundExamTitle={boundExamTitle}
           onPickDocFiles={() =>
             effectiveRepoScan
               ? triggerFilePicker(".pdf,.docx,.pptx,.md,.txt,.zip")
@@ -849,62 +851,6 @@ export default function Composer({
             void onAuthorizeFolder?.(files).catch((error) => setFolderWarning(normalizeError(error).message));
           }}
         />
-
-        {activeExamFocus && !mockMode?.active && (
-          <div className="ia-composer-exam-pill" data-testid="composer-exam-focus-pill" role="status">
-            <span className="ia-composer-exam-pill-copy">
-              <KitIcon name="target" size={13} />
-              <strong>
-                {activeExamFocus.orderNo
-                  ? label(
-                      `当前聚焦：第 ${activeExamFocus.orderNo} 题`,
-                      `Focused: Question ${activeExamFocus.orderNo}`,
-                    )
-                  : label(
-                      `当前绑定：整场复盘`,
-                      `Bound: Full review`,
-                    )}
-              </strong>
-              {activeExamFocus.questionTitle && (
-                <span className="ia-composer-exam-pill-title">
-                  {activeExamFocus.questionTitle}
-                </span>
-              )}
-              {activeExamFocus.rubricCriterion && (
-                <span className="ia-composer-exam-pill-rubric">
-                  {label("评分项：", "Rubric: ")}
-                  {activeExamFocus.rubricCriterion}
-                </span>
-              )}
-            </span>
-            {onReturnToExamReport && (
-              <button
-                type="button"
-                className="cp-m-exam-focus-back"
-                data-testid="composer-exam-return-report"
-                onClick={onReturnToExamReport}
-              >
-                {activeExamFocus.orderNo
-                  ? label("回原题", "Question")
-                  : label("看报告", "Report")}
-              </button>
-            )}
-            {onClearExamFocus && (
-              <button
-                type="button"
-                className="ia-composer-exam-pill-clear"
-                onClick={onClearExamFocus}
-                aria-label={
-                  activeExamFocus.orderNo
-                    ? label("切回整场考试复盘", "Switch back to whole exam")
-                    : label("解除考试聚焦", "Clear exam focus")
-                }
-              >
-                ×
-              </button>
-            )}
-          </div>
-        )}
 
         {activeSkills.length > 0 && !mockMode?.active && (
           <div className="cp-composer-skill-strip" data-testid="composer-active-skill-strip">
@@ -1068,19 +1014,22 @@ export default function Composer({
 
             {contextAttachments.map((chip) => {
               const isPinned = Boolean(chip.pinned);
+              const isExamChip = chip.kind === "exam" || chip.kind === "exam_question";
               return (
                 <span
                   key={chip.id}
-                  className={`cp-composer-attach-chip cp-context-chip${isPinned ? " is-pinned" : ""}${chip.kind === "local_folder" ? " is-local-folder" : ""}`}
+                  className={`cp-composer-attach-chip cp-context-chip${isPinned ? " is-pinned" : ""}${chip.kind === "local_folder" ? " is-local-folder" : ""}${isExamChip ? " is-exam" : ""}`}
                   data-testid={`composer-context-chip-${chip.id}`}
                 >
                   {renderContextIcon(chip.kind)}
                   <span className="cp-composer-attach-name" title={chip.subtitle || chip.label}>
                     {chip.label}
                   </span>
-                  {isPinned && (
+                  {isPinned ? (
                     <small className="cp-chip-pin-tag">{label("常驻", "Pinned")}</small>
-                  )}
+                  ) : isExamChip ? (
+                    <small className="cp-chip-turn-tag">{label("单轮", "1 turn")}</small>
+                  ) : null}
                   {onTogglePinContext && (
                     <button
                       type="button"

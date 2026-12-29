@@ -52,15 +52,20 @@ export interface SendMessageDetails {
   authorizedFolder?: AuthorizedFolderPayload;
   disableNlProjectBind?: boolean;
   contextAttachments?: Array<{
+    id?: string;
     kind: string;
     ref_id?: string | number;
     label: string;
+    subtitle?: string;
     url?: string;
     content_preview?: string;
+    meta?: Record<string, unknown>;
     pinned?: boolean;
     unpin?: boolean;
   }>;
   mock?: { run: WorkflowRun; purpose: MockPurpose };
+  viewportExamId?: number;
+  reviewMode?: ExamReviewMode;
   examReview?: {
     examId: number;
     examOrderNo?: number | null;

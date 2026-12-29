@@ -145,7 +145,11 @@ export function useChatComposerState({
           id:
             item.kind === "project" && item.ref_id != null
               ? `project-${item.ref_id}`
-              : item.id || `${item.kind}:${item.ref_id ?? item.label ?? idx}`,
+              : item.kind === "exam_question" && item.ref_id != null
+                ? `exam-q:${item.ref_id}`
+                : item.kind === "exam" && item.ref_id != null
+                  ? `exam:${item.ref_id}`
+                  : item.id || `${item.kind}:${item.ref_id ?? item.label ?? idx}`,
           pinned: true,
         })),
       );
@@ -342,6 +346,24 @@ export function useChatComposerState({
     if (item.pinned) setUnpinnedHistory((prev) => prev.filter((u) => u.id !== item.id));
   }
 
+  const updateContextLabel = useCallback(
+    (id: string, next: Pick<ContextAttachment, "label" | "subtitle" | "meta">) => {
+      setContextAttachments((prev) =>
+        prev.map((item) =>
+          item.id === id
+            ? {
+                ...item,
+                label: next.label,
+                subtitle: next.subtitle ?? item.subtitle,
+                meta: next.meta ? { ...(item.meta ?? {}), ...next.meta } : item.meta,
+              }
+            : item,
+        ),
+      );
+    },
+    [],
+  );
+
   function rememberUnpin(item: ContextAttachment) {
     setUnpinnedHistory((hist) => [
       ...hist.filter((entry) => entry.id !== item.id),
@@ -405,6 +427,7 @@ export function useChatComposerState({
     contextAttachments,
     unpinnedHistory,
     handleAddContext,
+    updateContextLabel,
     handleRemoveContext,
     handleTogglePinContext,
     clearPendingFolderPayload,

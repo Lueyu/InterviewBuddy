@@ -3103,31 +3103,14 @@
 .ia-tutor-mode-bar {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   flex-wrap: wrap;
   gap: 8px;
-  padding: 9px 18px;
+  padding: 7px 18px;
   border-bottom: 1px solid var(--cp-border-subtle);
   background: var(--cp-bg-glass);
   backdrop-filter: var(--cp-glass-blur);
   flex: none;
-}
-
-.ia-tutor-bound-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12.5px;
-  font-weight: 600;
-  color: var(--cp-accent-text);
-  min-width: 0;
-}
-
-.ia-tutor-bound-pill span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  max-width: 320px;
 }
 
 .ia-tutor-mode-pills {
@@ -3155,57 +3138,6 @@
   background: var(--cp-accent-tint);
   border-color: var(--cp-accent-border);
   color: var(--cp-accent-text);
-}
-
-.ia-composer-exam-pill {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 6px 10px;
-  border-radius: var(--cp-radius-sm);
-  border: 1px solid var(--cp-accent-border);
-  background: var(--cp-accent-tint);
-  color: var(--cp-accent-text);
-  font-size: 12px;
-}
-
-.ia-composer-exam-pill-copy {
-  display: inline-flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-  min-width: 0;
-}
-
-.ia-composer-exam-pill-title {
-  color: var(--cp-text-primary);
-  max-width: 280px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.ia-composer-exam-pill-rubric {
-  padding: 1px 7px;
-  border-radius: var(--cp-radius-full);
-  background: var(--cp-bg-elevated);
-  border: 1px solid var(--cp-accent-border);
-  font-size: 11px;
-}
-
-.ia-chat button.ia-composer-exam-pill-clear {
-  flex: none;
-  width: 22px;
-  height: 22px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--cp-radius-full);
-  background: transparent;
-  color: var(--cp-accent-text);
-  cursor: pointer;
-  font-size: 15px;
-  line-height: 1;
 }
 
 .ia-composer-minimal-right {
@@ -4008,6 +3940,71 @@
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: 6px;
+}
+
+.cp-user-context-attachments {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+  max-width: 100%;
+}
+
+.cp-user-context-capsule {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 5px 10px;
+  border-radius: var(--cp-radius-sm, 8px);
+  border: 1px solid var(--cp-border-subtle);
+  background: var(--cp-bg-surface);
+  color: var(--cp-text-primary);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.35;
+  text-align: left;
+}
+
+button.cp-user-context-capsule.is-clickable {
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+button.cp-user-context-capsule.is-clickable:hover {
+  border-color: var(--cp-accent-border);
+  background: var(--cp-accent-tint);
+}
+
+.cp-user-context-capsule__icon {
+  display: inline-flex;
+  align-items: center;
+  color: var(--cp-accent-text);
+  flex-shrink: 0;
+}
+
+.cp-user-context-capsule__label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ia-chat small.cp-user-context-capsule__pin,
+.cp-user-context-capsule__pin {
+  padding: 1px 5px;
+  border-radius: 4px;
+  border: 1px solid var(--cp-status-pass-border, rgba(33, 110, 78, 0.34));
+  color: var(--text-online, #216e4e);
+  font-size: 10px;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+.cp-user-context-capsule__jump {
+  color: var(--cp-accent-text);
+  flex-shrink: 0;
+  opacity: 0.85;
 }
 
 /* User message quoted study excerpt card */

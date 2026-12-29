@@ -123,6 +123,7 @@ class NewMessage(Input):
     project_id: PositiveId | None = None
     exam_id: PositiveId | None = None
     exam_order_no: PositiveId | None = None
+    viewport_exam_id: PositiveId | None = None
     review_mode: ReviewMode | None = None
     rubric_criterion: str | None = Field(default=None, max_length=200)
     study_context: StudyContextIn | None = None

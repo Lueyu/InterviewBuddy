@@ -272,8 +272,17 @@ type ContextAttachmentKind =
   | "question"
   | "project"
   | "exam"
+  | "exam_question"
   | "jd"
   | "note";
+
+export interface ContextAttachmentMeta {
+  exam_id?: number;
+  order_no?: number | null;
+  rubric_criterion?: string | null;
+  score?: number | null;
+  exam_title?: string;
+}
 
 export interface ContextAttachment {
   id: string;
@@ -283,10 +292,74 @@ export interface ContextAttachment {
   subtitle?: string;
   url?: string;
   content_preview?: string;
+  meta?: ContextAttachmentMeta;
   pinned?: boolean;
   unpin?: boolean;
   isImage?: boolean;
   sizeBytes?: number;
+}
+
+export function makeExamAttachment(
+  examId: number,
+  title?: string | null,
+  score?: number | null,
+  english = false,
+): ContextAttachment {
+  const cleanTitle = (title || "").trim();
+  const shortTitle = cleanTitle.length > 26 ? `${cleanTitle.slice(0, 26)}…` : cleanTitle;
+  const scorePart = typeof score === "number" && Number.isFinite(score) ? ` (${score.toFixed(1)}%)` : "";
+  const label = shortTitle
+    ? `${shortTitle}${scorePart}`
+    : english
+      ? `Exam Report${scorePart}`
+      : `考试报告${scorePart}`;
+  return {
+    id: `exam:${examId}`,
+    kind: "exam",
+    ref_id: examId,
+    label,
+    subtitle: cleanTitle || undefined,
+    meta: {
+      exam_id: examId,
+      ...(typeof score === "number" && Number.isFinite(score) ? { score } : {}),
+      ...(cleanTitle ? { exam_title: cleanTitle } : {}),
+    },
+    pinned: false,
+  };
+}
+
+export function makeExamQuestionAttachment(
+  examId: number,
+  orderNo: number,
+  options?: {
+    questionTitle?: string | null;
+    examTitle?: string | null;
+    rubricCriterion?: string | null;
+    english?: boolean;
+  },
+): ContextAttachment {
+  const english = Boolean(options?.english);
+  const qTitle = (options?.questionTitle || "").trim();
+  const shortQ = qTitle.length > 22 ? `${qTitle.slice(0, 22)}…` : qTitle;
+  const prefix = english ? `Q${orderNo}` : `第 ${orderNo} 题`;
+  const label = shortQ ? `${prefix} · ${shortQ}` : prefix;
+  const rubric = (options?.rubricCriterion || "").trim() || null;
+  return {
+    id: `exam-q:${examId}:${orderNo}`,
+    kind: "exam_question",
+    ref_id: `${examId}:${orderNo}`,
+    label,
+    subtitle: [options?.examTitle?.trim(), qTitle, rubric ? (english ? `Rubric: ${rubric}` : `评分项：${rubric}`) : ""]
+      .filter(Boolean)
+      .join(" · ") || undefined,
+    meta: {
+      exam_id: examId,
+      order_no: orderNo,
+      ...(rubric ? { rubric_criterion: rubric } : {}),
+      ...(options?.examTitle?.trim() ? { exam_title: options.examTitle.trim() } : {}),
+    },
+    pinned: false,
+  };
 }
 
 interface PressureControlPayload {
@@ -599,15 +672,6 @@ type MessageFeedbackReason =
   | MessageFeedbackPositiveReason;
 
 export type ExamReviewMode = "direct" | "socratic" | "interviewer";
-
-export interface ActiveExamFocus {
-  examId: number;
-  examTitle?: string;
-  orderNo?: number | null;
-  questionTitle?: string | null;
-  verdict?: string | null;
-  rubricCriterion?: string | null;
-}
 
 export interface MessageFeedbackData {
   rating: "up" | "down";

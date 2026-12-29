@@ -114,6 +114,12 @@ async def _build_reply_coach_and_update_context(
         coach["_pending_mock_prep"] = pending_mock_prep
     if exam_review_binding:
         coach["exam_review"] = exam_review_binding
+    req_viewport_exam_id = getattr(body, "viewport_exam_id", None)
+    if req_viewport_exam_id is not None:
+        coach["viewport_exam_id"] = int(req_viewport_exam_id)
+    req_review_mode = getattr(body, "review_mode", None)
+    if req_review_mode in ("direct", "socratic", "interviewer"):
+        coach["review_mode"] = req_review_mode
 
     if body.study_context is not None:
         from app.models.study_notes import StudyNote
@@ -205,29 +211,15 @@ async def _build_reply_coach_and_update_context(
         folder_meta = body.authorized_folder.mount(ws.id, row.id)
         row.context = {**(row.context or {}), "authorized_folder": folder_meta}
 
-    existing_pinned_ctx = [dict(c) for c in (row.context.get("pinned_contexts") or []) if isinstance(c, dict)]
-    incoming_ctx = [dict(c) for c in (body.context_attachments or []) if isinstance(c, dict)]
-    if incoming_ctx:
-        pinned_map = {f"{c.get('kind')}:{c.get('ref_id') or c.get('label')}": c for c in existing_pinned_ctx}
-        for c in incoming_ctx:
-            ck = f"{c.get('kind')}:{c.get('ref_id') or c.get('label')}"
-            if c.get("pinned"):
-                pinned_map[ck] = c
-            elif c.get("unpin"):
-                pinned_map.pop(ck, None)
-        existing_pinned_ctx = list(pinned_map.values())[:12]
-        row.context = {**row.context, "pinned_contexts": existing_pinned_ctx}
-    merged_ctx: list[dict[str, Any]] = []
-    seen_ctx_keys: set[str] = set()
-    for c in [*existing_pinned_ctx, *incoming_ctx]:
-        if c.get("unpin"):
-            continue
-        ck = f"{c.get('kind')}:{c.get('ref_id') or c.get('label')}"
-        if ck not in seen_ctx_keys:
-            seen_ctx_keys.add(ck)
-            merged_ctx.append(c)
+    from app.domains.study.exam_attachments import merge_context_attachments
+
+    next_pinned_ctx, merged_ctx = merge_context_attachments(
+        row.context.get("pinned_contexts"), body.context_attachments
+    )
+    if body.context_attachments:
+        row.context = {**row.context, "pinned_contexts": next_pinned_ctx}
     if merged_ctx:
-        coach["context_attachments"] = merged_ctx[:16]
+        coach["context_attachments"] = merged_ctx
 
     pressure_match = match_pressure_control_intent(body.content)
     if pressure_match is not None:

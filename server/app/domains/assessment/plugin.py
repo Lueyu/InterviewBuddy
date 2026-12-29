@@ -98,6 +98,12 @@ async def get_exam_res(session: AsyncSession, ctx: Any, resource_id: Any) -> dic
     exam, skill_names = await load_exam_with_questions(session, _ws_id(ctx), eid)
     if exam is None:
         return None
+    if exam.kind == Exam.KIND_VOICE_MOCK:
+        from app.domains.study.exam_attachments import load_voice_mock_resource_dict
+
+        voice_res = await load_voice_mock_resource_dict(session, _ws_id(ctx), exam)
+        if voice_res is not None:
+            return voice_res
     overview = build_exam_overview_dict(exam, skill_names)
     overview["user_answer_provenance"] = "user_statement"
     if order_no is not None:

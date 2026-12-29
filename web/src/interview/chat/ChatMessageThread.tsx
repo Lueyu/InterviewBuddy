@@ -1,5 +1,16 @@
 import { memo, type ReactNode } from "react";
-import { Link2 } from "lucide-react";
+import {
+  ArrowUpRight,
+  BookOpen,
+  Briefcase,
+  ClipboardCheck,
+  FileText,
+  FolderGit2,
+  FolderOpen,
+  Link2,
+  Sparkles,
+  Target,
+} from "lucide-react";
 import { Link, type NavigateFunction } from "react-router-dom";
 import { useT } from "../../i18n";
 import { ErrorNotice } from "../kit/ErrorNotice";
@@ -29,6 +40,7 @@ import {
   replyProgress,
   roles,
   type ClientEffect,
+  type ContextAttachment,
   type InterviewerPressure,
   type Message,
   type ModelOption,
@@ -87,6 +99,7 @@ interface ChatMessageThreadProps {
   dispatchChatClientEffects: (effects: ClientEffect[] | null | undefined, dedupKey?: string) => void;
   openInspector: (tab: InspectorTab, messageId?: number) => void;
   onOpenStudyQuote?: (quote: StudyQuoteMeta) => void;
+  onOpenContextAttachment?: (att: ContextAttachment) => void;
   navigate: NavigateFunction;
   refresh: () => Promise<unknown>;
 }
@@ -129,11 +142,41 @@ export function ChatMessageThread({
   dispatchChatClientEffects,
   openInspector,
   onOpenStudyQuote,
+  onOpenContextAttachment,
   navigate,
   refresh,
 }: ChatMessageThreadProps) {
   const t = useT();
   const label = (zh: string, en: string) => (english ? en : zh);
+
+  function renderContextCapsuleIcon(kind: ContextAttachment["kind"]) {
+    switch (kind) {
+      case "exam":
+        return <ClipboardCheck size={12.5} aria-hidden="true" />;
+      case "exam_question":
+        return <Target size={12.5} aria-hidden="true" />;
+      case "project":
+        return <FolderGit2 size={12.5} aria-hidden="true" />;
+      case "local_folder":
+        return <FolderOpen size={12.5} aria-hidden="true" />;
+      case "url":
+        return <Link2 size={12.5} aria-hidden="true" />;
+      case "question":
+        return <Sparkles size={12.5} aria-hidden="true" />;
+      case "jd":
+        return <Briefcase size={12.5} aria-hidden="true" />;
+      case "note":
+        return <BookOpen size={12.5} aria-hidden="true" />;
+      default:
+        return <FileText size={12.5} aria-hidden="true" />;
+    }
+  }
+
+  function contextCapsulePrefix(att: ContextAttachment): string {
+    if (att.kind === "exam") return label("已挂载报告 · ", "Attached report · ");
+    if (att.kind === "exam_question") return label("已挂载题目 · ", "Attached question · ");
+    return "";
+  }
 
   return (
     <>
@@ -152,6 +195,64 @@ export function ChatMessageThread({
                     english={english}
                     onJump={onOpenStudyQuote}
                   />
+                ) : null}
+                {message.context_attachments?.length ? (
+                  <div
+                    className="cp-user-context-attachments"
+                    data-testid="user-message-context-attachments"
+                  >
+                    {message.context_attachments
+                      .filter((att) => att && !att.unpin)
+                      .map((att, attIdx) => {
+                        const isExam = att.kind === "exam" || att.kind === "exam_question";
+                        const canOpen = Boolean(onOpenContextAttachment && isExam);
+                        const body = (
+                          <>
+                            <span className="cp-user-context-capsule__icon" aria-hidden="true">
+                              {renderContextCapsuleIcon(att.kind)}
+                            </span>
+                            <span
+                              className="cp-user-context-capsule__label"
+                              title={att.subtitle || att.label}
+                            >
+                              {contextCapsulePrefix(att)}
+                              {att.label}
+                            </span>
+                            {att.pinned ? (
+                              <small className="cp-user-context-capsule__pin">
+                                {label("常驻", "Pinned")}
+                              </small>
+                            ) : null}
+                            {canOpen ? (
+                              <ArrowUpRight
+                                size={12}
+                                className="cp-user-context-capsule__jump"
+                                aria-hidden="true"
+                              />
+                            ) : null}
+                          </>
+                        );
+                        return canOpen ? (
+                          <button
+                            key={`${att.kind}:${att.ref_id ?? att.id ?? attIdx}`}
+                            type="button"
+                            className="cp-user-context-capsule is-clickable"
+                            data-testid={`user-context-capsule-${att.kind}-${att.ref_id ?? attIdx}`}
+                            onClick={() => onOpenContextAttachment?.(att)}
+                          >
+                            {body}
+                          </button>
+                        ) : (
+                          <span
+                            key={`${att.kind}:${att.ref_id ?? att.id ?? attIdx}`}
+                            className="cp-user-context-capsule"
+                            data-testid={`user-context-capsule-${att.kind}-${att.ref_id ?? attIdx}`}
+                          >
+                            {body}
+                          </span>
+                        );
+                      })}
+                  </div>
                 ) : null}
                 {message.attachments?.length ? (
                   <div className="cp-user-attachments" data-testid="user-message-attachments">

@@ -137,11 +137,15 @@ async def detail(
     safe_cond_wf = sanitize_conditional_state_for_audience(cond_wf, is_developer=is_dev)
     hydrated_import = await hydrate_import_staging(session, ws.id, row)
     fallback_quotes_by_req: dict[str, dict] = {}
+    fallback_ctx_atts_by_req: dict[str, list[dict]] = {}
     for m in messages:
         if m.role == "assistant":
-            legacy_quote = extract_study_quote((m.coach or {}).get("study_context"))
+            mcoach = m.coach or {}
+            legacy_quote = extract_study_quote(mcoach.get("study_context"))
             if legacy_quote is not None:
                 fallback_quotes_by_req[m.request_id] = legacy_quote
+            if isinstance(mcoach.get("context_attachments"), list) and mcoach["context_attachments"]:
+                fallback_ctx_atts_by_req[m.request_id] = mcoach["context_attachments"]
     serialized_messages: list[dict] = []
     for m in messages:
         item = msg_item_fn(m, live_by_inv_id, feedback_by_msg_id, is_developer=is_dev)
@@ -149,6 +153,10 @@ async def detail(
             legacy_quote = fallback_quotes_by_req.get(m.request_id)
             if legacy_quote is not None:
                 item["study_quote"] = legacy_quote
+        if m.role == "user" and not item.get("context_attachments"):
+            legacy_atts = fallback_ctx_atts_by_req.get(m.request_id)
+            if legacy_atts:
+                item["context_attachments"] = legacy_atts
         serialized_messages.append(item)
     payload = {
         **sess_item_fn(row, is_developer=is_dev),

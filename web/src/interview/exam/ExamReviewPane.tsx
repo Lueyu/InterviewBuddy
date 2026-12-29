@@ -60,6 +60,7 @@ export interface ExamReviewPaneProps {
   compact?: boolean;
   originSessionId?: number | null;
   onAskQuestion?: (payload: ExamReviewAskPayload) => void;
+  onQuoteQuestion?: (payload: ExamReviewAskPayload) => void;
   onReportLoaded?: (report: Report) => void;
   onClose?: () => void;
 }
@@ -76,6 +77,7 @@ function ReviewPane({
   compact = false,
   originSessionId,
   onAskQuestion,
+  onQuoteQuestion,
   onReportLoaded,
   onClose,
 }: ExamReviewPaneProps) {
@@ -341,8 +343,9 @@ function ReviewPane({
               <button
                 type="button"
                 className="cp-btn cp-btn--ghost cp-btn--sm"
+                data-testid="close-exam-split-pane"
                 onClick={onClose}
-                aria-label={copy("解除考试聚焦并收起考试面板", "Clear exam focus and close exam pane")}
+                aria-label={copy("收起考试报告分栏", "Close exam report pane")}
               >
                 <Icon name="close" size={14} />
               </button>
@@ -588,6 +591,25 @@ function ReviewPane({
                   <div className="cp-report-item-foot">
                     <span className="cp-report-item-skill">{footMeta}</span>
                     <div className="cp-report-item-actions">
+                      {complete && graded && onQuoteQuestion && (
+                        <button
+                          type="button"
+                          className="cp-btn cp-btn--secondary cp-btn--sm"
+                          data-testid={`quote-question-btn-${item.order_no}`}
+                          onClick={() =>
+                            onQuoteQuestion({
+                              examId,
+                              examTitle: report.title,
+                              orderNo: item.order_no,
+                              questionTitle: questionCaption(item.title),
+                              verdict,
+                              prompt: "",
+                            })
+                          }
+                        >
+                          {copy("引用到输入框", "Quote to input")}
+                        </button>
+                      )}
                       {complete && graded && (
                         <button
                           type="button"
@@ -697,6 +719,26 @@ function ReviewPane({
                 complete &&
                 row.graded && (
                   <div className="cp-m-qdetail-foot">
+                    {onQuoteQuestion && (
+                      <button
+                        type="button"
+                        className="cp-btn cp-btn--secondary cp-btn--md cp-m-qdetail-quote"
+                        data-testid={`mobile-detail-quote-question-${item.order_no}`}
+                        onClick={() => {
+                          setMobileDetailOrder(null);
+                          onQuoteQuestion({
+                            examId,
+                            examTitle: report.title,
+                            orderNo: item.order_no,
+                            questionTitle: questionCaption(item.title),
+                            verdict,
+                            prompt: "",
+                          });
+                        }}
+                      >
+                        {copy("引用到输入框", "Quote to input")}
+                      </button>
+                    )}
                     <button
                       type="button"
                       className="cp-btn cp-btn--primary cp-btn--md cp-m-qdetail-cta"
