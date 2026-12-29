@@ -133,38 +133,25 @@ export function StudySplitPane({
   const [revealedAnswers, setRevealedAnswers] = useState<Record<number, string>>({});
   const [reviewingCardId, setReviewingCardId] = useState<number | null>(null);
 
+  const lessonsReqSeqRef = useRef(0);
   const loadLessons = useCallback(async () => {
+    const seq = ++lessonsReqSeqRef.current;
     setLessonsLoading(true);
     try {
       const res = await curriculumApi.listLessons();
+      if (lessonsReqSeqRef.current !== seq) return [];
       setLessons(res.items);
       return res.items;
     } catch (err) {
-      setError(normalizeError(err));
+      if (lessonsReqSeqRef.current === seq) setError(normalizeError(err));
       return [];
     } finally {
-      setLessonsLoading(false);
+      if (lessonsReqSeqRef.current === seq) setLessonsLoading(false);
     }
   }, []);
 
   useEffect(() => {
     void loadLessons();
-  }, [loadLessons]);
-
-  useEffect(() => {
-    if (typeof window === "undefined" || typeof window.addEventListener !== "function") return;
-    const onCurriculumUpdated = (ev: Event) => {
-      const detail = (ev as CustomEvent<{ noteId?: number | null; note_id?: number | null }>).detail;
-      const targetNoteId = detail?.noteId ?? detail?.note_id ?? null;
-      void loadLessons();
-      if (!targetNoteId || targetNoteId === activeNoteIdRef.current) {
-        setRefreshNonce((n) => n + 1);
-      }
-    };
-    window.addEventListener("cp-curriculum-updated", onCurriculumUpdated);
-    return () => {
-      window.removeEventListener("cp-curriculum-updated", onCurriculumUpdated);
-    };
   }, [loadLessons]);
 
   const effectiveNoteId = useMemo(() => {
@@ -176,6 +163,11 @@ export function StudySplitPane({
 
   const activeNoteIdRef = useRef<number | null>(effectiveNoteId);
   activeNoteIdRef.current = effectiveNoteId;
+  const tabRef = useRef<StudyPaneTab>(tab);
+  tabRef.current = tab;
+  const personalDirtyRef = useRef(false);
+  personalDirtyRef.current = personalDraft !== savedPersonal;
+  const lastLoadedNoteIdRef = useRef<number | null>(null);
 
   useEffect(() => {
     patchPlanReqSeqRef.current += 1;
@@ -188,30 +180,39 @@ export function StudySplitPane({
   useEffect(() => {
     setPendingLessonSwitch(null);
     if (!effectiveNoteId) {
+      lastLoadedNoteIdRef.current = null;
       setNote(null);
       onLoadedNoteMeta?.(null);
       return;
     }
     let cancelled = false;
-    setNote(null);
-    onLoadedNoteMeta?.(null);
-    setNoteLoading(true);
+    const isSameNoteRefresh = lastLoadedNoteIdRef.current === effectiveNoteId;
+    if (!isSameNoteRefresh) {
+      setNote(null);
+      onLoadedNoteMeta?.(null);
+      setNoteLoading(true);
+    }
     setError(null);
     curriculumApi
       .getNoteDetail(effectiveNoteId)
       .then((detail) => {
         if (cancelled) return;
+        lastLoadedNoteIdRef.current = detail.id;
         setNote(detail);
-        setPersonalDraft(detail.personal_notes_md || "");
+        if (!isSameNoteRefresh || !personalDirtyRef.current) {
+          setPersonalDraft(detail.personal_notes_md || "");
+        }
         setSavedPersonal(detail.personal_notes_md || "");
         setPersonalUpdatedAt(detail.personal_notes_updated_at ?? null);
-        setNotesFeedback(null);
+        if (!isSameNoteRefresh) setNotesFeedback(null);
         onLoadedNoteMeta?.(detail);
       })
       .catch((err) => {
         if (!cancelled) {
-          setNote(null);
-          onLoadedNoteMeta?.(null);
+          if (!isSameNoteRefresh) {
+            setNote(null);
+            onLoadedNoteMeta?.(null);
+          }
           setError(normalizeError(err));
         }
       })
@@ -254,6 +255,29 @@ export function StudySplitPane({
       void loadSrsData(effectiveNoteId);
     }
   }, [effectiveNoteId, loadSrsData, masteryGate?.revision, tab]);
+
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.addEventListener !== "function") return;
+    const onCurriculumUpdated = (ev: Event) => {
+      const detail = (
+        ev as CustomEvent<{ noteId?: number | null; note_id?: number | null; phase?: string | null }>
+      ).detail;
+      const targetNoteId = detail?.noteId ?? detail?.note_id ?? null;
+      const phase = (detail?.phase || "").toLowerCase();
+      void loadLessons();
+      if (phase === "queued") return;
+      if (targetNoteId != null && targetNoteId === activeNoteIdRef.current) {
+        setRefreshNonce((n) => n + 1);
+        if (tabRef.current === "srs") {
+          void loadSrsData(targetNoteId);
+        }
+      }
+    };
+    window.addEventListener("cp-curriculum-updated", onCurriculumUpdated);
+    return () => {
+      window.removeEventListener("cp-curriculum-updated", onCurriculumUpdated);
+    };
+  }, [loadLessons, loadSrsData]);
 
   const onProgressChangedRef = useRef(onProgressChanged);
   onProgressChangedRef.current = onProgressChanged;

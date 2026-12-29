@@ -11,6 +11,7 @@ import { studyPreview } from "./studyPreview";
 import { resolveRouteTitle } from "../routes";
 import { isSafeInternalRoute } from "./clientEffects";
 import { CurriculumAuthorTaskStatusBar } from "./CurriculumAuthorTaskStatusBar";
+import type { CurriculumAuthorTaskSummary } from "../../api/curriculum";
 import { IngestProgressCard, type IngestProgressCardPayload } from "./IngestProgressCard";
 import type {
   ClientEffect,
@@ -276,6 +277,14 @@ export function PolicyDecisionCard({
         hitlState.tool_name,
       );
       setHitlState(next);
+      if (next?.status === "PENDING_APPROVAL" && next.result && next.result.ok === false) {
+        const resObj = next.result;
+        const msg =
+          (typeof resObj.message === "string" && resObj.message.trim()) ||
+          (typeof resObj.error === "string" && resObj.error.trim()) ||
+          copy("当前无法执行，请检查设备连接或配置后重试。", "Could not execute now. Check device connection and retry.");
+        setErrorMsg(msg);
+      }
       const nextEffects = next?.client_effects || hitlState.client_effects;
       if (Array.isArray(nextEffects) && nextEffects.length > 0) {
         onClientEffects?.(nextEffects);
@@ -690,7 +699,7 @@ export function PolicyDecisionCard({
               hitlState.result &&
               typeof hitlState.result.task === "object" &&
               hitlState.result.task !== null
-                ? (hitlState.result.task as Record<string, unknown>)
+                ? (hitlState.result.task as Partial<CurriculumAuthorTaskSummary>)
                 : null;
             const authorTaskId =
               rawTask && typeof rawTask.task_id === "number" && rawTask.task_id > 0
@@ -727,8 +736,9 @@ export function PolicyDecisionCard({
                 </div>
                 {authorTaskId ? (
                   <CurriculumAuthorTaskStatusBar
+                    key={authorTaskId}
                     taskId={authorTaskId}
-                    initialTask={rawTask as never}
+                    initialTask={rawTask}
                     initialTaskPackMarkdown={authorPackMd}
                     sessionId={hitlState.session_id}
                     english={english}

@@ -6652,7 +6652,7 @@
 }
 
 @media (pointer: coarse) {
-  .cp-pdc-card :is(.cp-hitl-btn, .cp-cfg-card__ghost),
+  .cp-pdc-card :is(.cp-hitl-btn, .cp-cfg-card__ghost, .cp-pdc-author-bar__cta, .cp-pdc-author-bar__btn),
   .ib-dream-card .cp-btn {
     min-height: 44px;
     min-width: 44px;
@@ -6716,6 +6716,8 @@
   color: var(--cp-text-primary, inherit);
   min-width: 0;
   flex: 1 1 180px;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .cp-pdc-author-bar__pct {
@@ -6766,6 +6768,8 @@
 .cp-pdc-author-bar__err {
   color: var(--cp-status-gap-fg, #b91c1c);
   font-size: 12px;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .interview-app[data-interview-theme="dark"] .cp-pdc-author-bar,
@@ -6789,7 +6793,9 @@
 }
 
 .interview-app[data-interview-theme="dark"] .cp-pdc-author-bar--failed .cp-pdc-author-bar__msg,
-:root[data-theme="dark"] .cp-pdc-author-bar--failed .cp-pdc-author-bar__msg {
+.interview-app[data-interview-theme="dark"] .cp-pdc-author-bar__err,
+:root[data-theme="dark"] .cp-pdc-author-bar--failed .cp-pdc-author-bar__msg,
+:root[data-theme="dark"] .cp-pdc-author-bar__err {
   color: var(--cp-status-gap-fg, #f09595);
 }
 

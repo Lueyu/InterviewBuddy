@@ -133,6 +133,37 @@ test("studyPreview humanizes curriculum_author create/update/patch_from_exam wit
   assert.ok(patchPrev);
   assert.equal(patchPrev.title, "按考试失分给讲义打补丁");
   assert.ok(patchPrev.rows.some((r) => r.value.includes("多租户缓存隔离")));
+
+  // P2-2: mode='concept_cloud' must normalize runner label to Cloud Concept Engine and hide dirty source_repo
+  const conceptFallbackPrev = studyPreview(
+    {
+      invocation_id: 103,
+      tool_name: "run_workflow",
+      side_effect_level: "PROPOSAL_WRITE",
+      idempotency_key: "k-concept",
+      status: "PENDING_APPROVAL",
+      title: "curriculum_author.create",
+      summary: "",
+      risk_tier: "T2",
+      revision: 1,
+      arguments: {
+        workflow: "curriculum_author",
+        action: "create",
+        params: {
+          topic: "05C 观测折叠",
+          mode: "concept_cloud",
+          content_format: "html_explorable",
+          runner_type: "builtin",
+          source_repo: "dirty-repo",
+        },
+      },
+    },
+    false,
+  );
+  assert.ok(conceptFallbackPrev);
+  const conceptJoined = conceptFallbackPrev.rows.map((r) => `${r.label}:${r.value}`).join("|");
+  assert.match(conceptJoined, /云端概念精讲引擎/);
+  assert.doesNotMatch(conceptJoined, /dirty-repo|本机安全读码/);
 });
 
 test("applyClientEffects dispatches cp-curriculum-updated and interview-context-changed on refresh_curriculum", (t) => {
@@ -247,10 +278,94 @@ test("PolicyDecisionCard renders humanized T2 curriculum_author approval card an
   const openLink = renderer.root.find((n) => n.props["data-testid"] === "pdc-open-curriculum-note-link");
   assert.equal(openLink.props.to, "/chat/18?study_note=42&tab=read");
   assert.ok(receivedEffects.some((e) => e.type === "refresh_curriculum" && e.task_id === 901));
-  assert.ok(dispatched.some((e) => e.type === "cp-curriculum-updated" && e.detail?.noteId === 42));
+  // P1-2: Historical/already-COMPLETED task cards must NOT re-emit refresh storms on mount
+  assert.equal(dispatched.filter((e) => e.type === "cp-curriculum-updated").length, 0);
 
   const splitSrc = fs.readFileSync(path.join(WEB_ROOT, "src/interview/study-pane/StudySplitPane.tsx"), "utf8");
   assert.match(splitSrc, /cp-curriculum-updated/);
+  assert.match(splitSrc, /phase === "queued"/);
+  assert.match(splitSrc, /personalDirtyRef/);
+  assert.match(splitSrc, /lessonsReqSeqRef/);
+
+  const barSrc = fs.readFileSync(
+    path.join(WEB_ROOT, "src/interview/chat/CurriculumAuthorTaskStatusBar.tsx"),
+    "utf8",
+  );
+  assert.doesNotMatch(barSrc, /if \(terminal \|\| isPackWait\) return;/);
+  assert.match(barSrc, /pdc-retry-author-sync-btn/);
+
+  await act(async () => {
+    renderer.unmount();
+  });
+});
+
+test("PolicyDecisionCard surfaces DEVICE_OFFLINE retryable rejection message instead of swallowing it silently", async (t) => {
+  setupDomEnv(t);
+  const origPost = api.post;
+  api.post = async () => ({
+    invocation_id: 305,
+    session_id: 18,
+    tool_name: "run_workflow",
+    side_effect_level: "PROPOSAL_WRITE",
+    idempotency_key: "k-305",
+    status: "PENDING_APPROVAL",
+    title: "curriculum_author.create",
+    summary: "",
+    risk_tier: "T2",
+    revision: 2,
+    arguments: {
+      workflow: "curriculum_author",
+      action: "create",
+      params: { topic: "源码精讲", content_format: "html_explorable", runner_type: "builtin" },
+    },
+    result: {
+      ok: false,
+      error_code: "DEVICE_OFFLINE",
+      message: "当前无在线 Edge WSS 设备，请运行 interviewbuddy daemon start。",
+    },
+  });
+  t.after(() => {
+    api.post = origPost;
+  });
+
+  let renderer;
+  await act(async () => {
+    renderer = create(
+      h(
+        MemoryRouter,
+        null,
+        h(PolicyDecisionCard, {
+          proposal: {
+            invocation_id: 305,
+            session_id: 18,
+            tool_name: "run_workflow",
+            side_effect_level: "PROPOSAL_WRITE",
+            idempotency_key: "k-305",
+            status: "PENDING_APPROVAL",
+            title: "curriculum_author.create",
+            summary: "",
+            risk_tier: "T2",
+            revision: 1,
+            arguments: {
+              workflow: "curriculum_author",
+              action: "create",
+              params: { topic: "源码精讲", content_format: "html_explorable", runner_type: "builtin" },
+            },
+          },
+        }),
+      ),
+    );
+  });
+
+  const approveBtn = renderer.root
+    .findAllByType("button")
+    .find((b) => collectText(b.props.children).includes("批准执行"));
+  await act(async () => {
+    await approveBtn.props.onClick();
+  });
+
+  const alertText = collectText(renderer.toJSON());
+  assert.match(alertText, /当前无在线 Edge WSS 设备/);
 
   await act(async () => {
     renderer.unmount();

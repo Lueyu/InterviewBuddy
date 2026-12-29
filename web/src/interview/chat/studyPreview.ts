@@ -54,13 +54,15 @@ function curriculumAuthorPreview(proposal: ToolProposalBlock, english: boolean) 
   if (formatTxt) {
     add("呈现形式", "Format", formatTxt);
   }
+  const isCloudConcept =
+    params.runner_type === "cloud_concept" || params.mode === "concept_cloud";
   const runnerTxt =
-    curriculumRunnerLabel(params.runner_type, english) ||
+    curriculumRunnerLabel(isCloudConcept ? "cloud_concept" : params.runner_type, english) ||
     (action === "patch_from_exam" ? label("按讲义与设备在线态自动匹配", "Auto-selected by lesson & device") : null);
   if (runnerTxt) {
     add("执行引擎", "Engine", runnerTxt);
   }
-  if (typeof params.source_repo === "string" && params.source_repo.trim() && params.runner_type !== "cloud_concept") {
+  if (typeof params.source_repo === "string" && params.source_repo.trim() && !isCloudConcept) {
     add("关联代码仓", "Source Repo", params.source_repo);
   }
   const instructions =

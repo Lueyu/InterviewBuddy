@@ -506,8 +506,9 @@ export function subscribeAuthorTaskEvents(
   const controller = new AbortController();
   let stopped = false;
   let pollTimer: ReturnType<typeof setTimeout> | null = null;
+  let consecutivePollErrors = 0;
 
-  const schedulePoll = () => {
+  const schedulePoll = (delayMs = 2200) => {
     if (stopped || pollTimer) return;
     pollTimer = setTimeout(async () => {
       pollTimer = null;
@@ -515,16 +516,22 @@ export function subscribeAuthorTaskEvents(
       try {
         const latest = await curriculumApi.getAuthorTask(taskId);
         if (stopped) return;
+        consecutivePollErrors = 0;
         handlers.onUpdate(latest);
         if (!isTerminalAuthorStatus(latest.status)) {
-          schedulePoll();
+          schedulePoll(2200);
         }
       } catch (err) {
-        if (!stopped && handlers.onError) {
+        if (stopped) return;
+        consecutivePollErrors += 1;
+        if (consecutivePollErrors < 5) {
+          const backoffMs = Math.min(15000, Math.round(2200 * Math.pow(1.6, consecutivePollErrors)));
+          schedulePoll(backoffMs);
+        } else if (handlers.onError) {
           handlers.onError(err instanceof Error ? err : new Error(String(err)));
         }
       }
-    }, 2200);
+    }, delayMs);
   };
 
   void (async () => {

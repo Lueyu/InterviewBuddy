@@ -9,15 +9,14 @@ from app.ai.harness.contracts import PolicyPrincipal, RuntimeCapabilities
 from app.ai.harness.policy import PolicyEngine
 from app.ai.harness.registry import get_harness_registry
 from app.ai.harness.tools.generic.skill_tool import LoadSkillArgs, load_skill_tool
-from app.ai.harness.tools.generic.workflow_tool import (
-    RunWorkflowArgs,
-    resolve_effective_side_effect_level,
-    run_workflow_tool,
-)
+from app.ai.harness.tools.generic.workflow_tool import resolve_effective_side_effect_level
 from app.ai.harness.tools.registry import AgentToolContext
-from app.domains.study.builtin_skills import resolve_skill_alias
+from app.domains.study.builtin_skills import (
+    build_skill_directive,
+    resolve_skill_alias,
+    serialize_skill_catalog,
+)
 from app.domains.study.curriculum.author_workflow import (
-    CURRICULUM_AUTHOR_WORKFLOW_SPEC,
     _wf_create,
     _wf_patch_from_exam,
     _wf_patch_plan,
@@ -47,6 +46,21 @@ def test_tech_tutor_pack_skill_registered_in_ai_engineering_pack() -> None:
 
     # Alias resolution returns tech-tutor cleanly for ai-engineering
     assert resolve_skill_alias("tech-tutor", pack_id="ai-engineering") == ("tech-tutor", {})
+
+    # P1-3: Backend catalog & directive must expose and honor stage/depth quick params
+    catalog = serialize_skill_catalog(pack_id="ai-engineering")
+    tt_item = next((item for item in catalog if item["id"] == "tech-tutor"), None)
+    assert tt_item is not None
+    assert tt_item["icon"] == "graduation-cap"
+    assert [p["key"] for p in tt_item["params"]] == ["stage", "depth"]
+
+    directive = build_skill_directive(
+        "tech-tutor",
+        {"stage": "patch", "depth": "deep"},
+        pack_id="ai-engineering",
+    )
+    assert "精读模式=按考试失分补洞 (patch)" in directive
+    assert "深度=压测深挖级 (deep)" in directive
 
 
 @pytest.mark.asyncio
@@ -147,7 +161,8 @@ async def test_wf_create_cloud_concept_sanitizes_repo_and_emits_rich_refresh_eff
     assert captured["mode"] == "concept_cloud"
     assert captured["source_repo"] is None
     assert captured["content_format"] == "html_explorable"
-    assert res["client_effects"] == [{"type": "refresh_curriculum", "action": "create", "task_id": 501}]
+    assert captured["commit"] is False
+    assert res["client_effects"] == [{"type": "refresh_curriculum", "action": "create", "phase": "queued", "task_id": 501}]
 
 
 @pytest.mark.asyncio
@@ -190,5 +205,13 @@ async def test_wf_patch_plan_and_patch_from_exam_flatten_task_and_emit_effect(mo
     assert patch_res["task"]["task_id"] == 602
     assert patch_res["patch_plan"]["exam_id"] == 44
     assert patch_res["client_effects"] == [
-        {"type": "refresh_curriculum", "action": "patch_from_exam", "task_id": 602, "note_id": 12}
+        {"type": "refresh_curriculum", "action": "patch_from_exam", "phase": "queued", "task_id": 602, "note_id": 12}
     ]
+
+    # P2-4: Empty/malformed task payload must fail closed (ok=False)
+    async def _broken_patch_task(_db, _ws, _note_id, **_kwargs):
+        return {"task": None, "patch_plan": None}
+
+    monkeypatch.setattr("app.domains.study.curriculum.author_workflow.create_exam_gap_patch_task", _broken_patch_task)
+    bad_res = await _wf_patch_from_exam(None, ctx, {"note_id": 12})  # type: ignore[arg-type]
+    assert bad_res["ok"] is False

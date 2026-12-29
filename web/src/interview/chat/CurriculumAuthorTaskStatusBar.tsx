@@ -8,6 +8,8 @@ import {
 } from "../../api/curriculum";
 import { safeCopyText } from "../kit/clipboard";
 
+const EMITTED_COMPLETED_TASKS = new Set<number>();
+
 export interface CurriculumAuthorTaskStatusBarProps {
   taskId: number;
   initialTask?: Partial<CurriculumAuthorTaskSummary> | null;
@@ -22,8 +24,7 @@ function stageProgressPct(task: Partial<CurriculumAuthorTaskSummary> | null): nu
     return Math.max(0, Math.min(100, Math.round(raw)));
   }
   const st = (task?.status || "").toUpperCase();
-  if (st === "COMPLETED") return 100;
-  if (st === "FAILED" || st === "CANCELLED") return 100;
+  if (st === "COMPLETED" || st === "FAILED" || st === "CANCELLED") return 100;
   return 10;
 }
 
@@ -50,7 +51,23 @@ export function CurriculumAuthorTaskStatusBar({
   const [packMd, setPackMd] = useState<string>(initialTaskPackMarkdown || "");
   const [copiedPack, setCopiedPack] = useState(false);
   const [packError, setPackError] = useState<string | null>(null);
-  const completedEmittedRef = useRef(false);
+  const [streamError, setStreamError] = useState<string | null>(null);
+  const [retryNonce, setRetryNonce] = useState(0);
+
+  const mountedRef = useRef(true);
+  const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const sawNonTerminalRef = useRef(!isTerminalAuthorStatus(initialTask?.status));
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (copiedTimerRef.current !== null) {
+        clearTimeout(copiedTimerRef.current);
+        copiedTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const status = (task.status || "QUEUED").toUpperCase();
   const runnerType = (task.runner_type || "").toLowerCase();
@@ -58,33 +75,50 @@ export function CurriculumAuthorTaskStatusBar({
     runnerType === "task_pack" ||
     (runnerType === "mcp_pull" && (status === "QUEUED" || status === "PENDING"));
   const terminal = isTerminalAuthorStatus(status);
+  const noteId = resolveTaskNoteId(task);
 
   useEffect(() => {
-    if (terminal || isPackWait) return;
+    if (!terminal) {
+      sawNonTerminalRef.current = true;
+    }
+  }, [terminal]);
+
+  // Always keep non-terminal tasks (including mcp_pull & task_pack) synchronized with backend state.
+  useEffect(() => {
+    if (terminal) return;
     let active = true;
+    setStreamError(null);
     const unsub = subscribeAuthorTaskEvents(taskId, {
       onUpdate: (updated) => {
-        if (active) setTask(updated);
+        if (!active) return;
+        setStreamError(null);
+        setTask(updated);
       },
       onError: () => {
-        /* fallback poll inside subscribeAuthorTaskEvents handles transient errors */
+        if (!active) return;
+        setStreamError(
+          copy(
+            "进度同步暂时中断，点击右侧按钮重新检查状态。",
+            "Progress sync paused. Click refresh to check latest status.",
+          ),
+        );
       },
     });
     return () => {
       active = false;
       unsub();
     };
-  }, [isPackWait, taskId, terminal]);
+  }, [retryNonce, taskId, terminal]);
 
-  const noteId = resolveTaskNoteId(task);
-
+  // Emit cp-curriculum-updated ONLY on a live non-terminal -> COMPLETED transition, once per taskId.
   useEffect(() => {
-    if (status !== "COMPLETED" || completedEmittedRef.current) return;
-    completedEmittedRef.current = true;
+    if (status !== "COMPLETED") return;
+    if (!sawNonTerminalRef.current || EMITTED_COMPLETED_TASKS.has(taskId)) return;
+    EMITTED_COMPLETED_TASKS.add(taskId);
     if (typeof window !== "undefined" && typeof window.dispatchEvent === "function") {
       window.dispatchEvent(
         new CustomEvent("cp-curriculum-updated", {
-          detail: { taskId, noteId },
+          detail: { taskId, noteId, phase: "completed" },
         }),
       );
       window.dispatchEvent(new Event("interview-context-changed"));
@@ -97,18 +131,26 @@ export function CurriculumAuthorTaskStatusBar({
     if (!md) {
       try {
         const res = await curriculumApi.getAuthorTaskPack(taskId);
+        if (!mountedRef.current) return;
         md = res.task_pack_markdown || "";
         setPackMd(md);
       } catch {
-        setPackError(copy("获取任务包失败，请前往资料库重试。", "Could not load task pack."));
+        if (mountedRef.current) {
+          setPackError(copy("获取任务包失败，请前往资料库重试。", "Could not load task pack."));
+        }
         return;
       }
     }
     if (!md) return;
     const ok = await safeCopyText(md);
+    if (!mountedRef.current) return;
     if (ok) {
       setCopiedPack(true);
-      window.setTimeout(() => setCopiedPack(false), 2000);
+      if (copiedTimerRef.current !== null) clearTimeout(copiedTimerRef.current);
+      copiedTimerRef.current = setTimeout(() => {
+        copiedTimerRef.current = null;
+        if (mountedRef.current) setCopiedPack(false);
+      }, 2000);
     }
   }
 
@@ -168,6 +210,19 @@ export function CurriculumAuthorTaskStatusBar({
           </button>
         </div>
         {packError ? <span className="cp-pdc-author-bar__err">{packError}</span> : null}
+        {streamError ? (
+          <div className="cp-pdc-author-bar__row">
+            <span className="cp-pdc-author-bar__err">{streamError}</span>
+            <button
+              type="button"
+              className="cp-pdc-author-bar__btn"
+              data-testid="pdc-retry-author-sync-btn"
+              onClick={() => setRetryNonce((n) => n + 1)}
+            >
+              {copy("重新检查", "Retry sync")}
+            </button>
+          </div>
+        ) : null}
       </div>
     );
   }
@@ -185,6 +240,19 @@ export function CurriculumAuthorTaskStatusBar({
       <div className="cp-pdc-author-bar__track" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
         <div className="cp-pdc-author-bar__fill" style={{ width: `${pct}%` }} />
       </div>
+      {streamError ? (
+        <div className="cp-pdc-author-bar__row">
+          <span className="cp-pdc-author-bar__err">{streamError}</span>
+          <button
+            type="button"
+            className="cp-pdc-author-bar__btn"
+            data-testid="pdc-retry-author-sync-btn"
+            onClick={() => setRetryNonce((n) => n + 1)}
+          >
+            {copy("重新检查", "Retry sync")}
+          </button>
+        </div>
+      ) : null}
     </div>
   );
 }

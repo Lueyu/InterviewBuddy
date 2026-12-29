@@ -115,13 +115,17 @@ class AuthorPatchFromExamArgs(BaseModel):
     extra_instructions: str = Field(default="", max_length=1200)
 
 
-def _refresh_curriculum_effect(res: dict[str, Any], *, action: str) -> list[dict[str, Any]]:
+def _refresh_curriculum_effect(res: dict[str, Any], *, action: str, phase: str = "queued") -> list[dict[str, Any]]:
     task_obj = res.get("task") if isinstance(res.get("task"), dict) else {}
-    eff: dict[str, Any] = {"type": "refresh_curriculum", "action": action}
+    eff: dict[str, Any] = {"type": "refresh_curriculum", "action": action, "phase": phase}
     if isinstance(task_obj.get("task_id"), int):
         eff["task_id"] = task_obj["task_id"]
-    if isinstance(task_obj.get("note_id"), int):
-        eff["note_id"] = task_obj["note_id"]
+    note_id = task_obj.get("note_id")
+    if not isinstance(note_id, int):
+        imp = task_obj.get("result", {}).get("import_result", {}) if isinstance(task_obj.get("result"), dict) else {}
+        note_id = imp.get("note_id") if isinstance(imp, dict) else None
+    if isinstance(note_id, int):
+        eff["note_id"] = note_id
     return [eff]
 
 
@@ -176,10 +180,11 @@ async def _wf_create(db: AsyncSession, ctx: Any, params: Any) -> dict[str, Any]:
             runner_type=args.runner_type,
             runner_id=args.runner_id,
             is_owner=_is_owner(ctx),
+            commit=False,
         )
     except HTTPException as exc:
         return _translate_http_err(exc)
-    return {**res, "client_effects": _refresh_curriculum_effect(res, action="create")}
+    return {**res, "client_effects": _refresh_curriculum_effect(res, action="create", phase="queued")}
 
 
 async def _wf_update(db: AsyncSession, ctx: Any, params: Any) -> dict[str, Any]:
@@ -204,10 +209,11 @@ async def _wf_update(db: AsyncSession, ctx: Any, params: Any) -> dict[str, Any]:
             runner_type=args.runner_type,
             runner_id=args.runner_id,
             is_owner=_is_owner(ctx),
+            commit=False,
         )
     except HTTPException as exc:
         return _translate_http_err(exc)
-    return {**res, "client_effects": _refresh_curriculum_effect(res, action="update")}
+    return {**res, "client_effects": _refresh_curriculum_effect(res, action="update", phase="queued")}
 
 
 async def _wf_patch_plan(db: AsyncSession, ctx: Any, params: Any) -> dict[str, Any]:
@@ -239,16 +245,17 @@ async def _wf_patch_from_exam(db: AsyncSession, ctx: Any, params: Any) -> dict[s
             extra_instructions=args.extra_instructions,
             session_id=getattr(ctx, "session_id", None),
             is_owner=_is_owner(ctx),
+            commit=False,
         )
     except HTTPException as exc:
         return _translate_http_err(exc)
     task_res = out.get("task") if isinstance(out.get("task"), dict) else {}
     merged = {
         **task_res,
-        "ok": bool(task_res.get("ok", True)),
+        "ok": bool(task_res and task_res.get("ok", True)),
         "patch_plan": out.get("patch_plan"),
     }
-    return {**merged, "client_effects": _refresh_curriculum_effect(merged, action="patch_from_exam")}
+    return {**merged, "client_effects": _refresh_curriculum_effect(merged, action="patch_from_exam", phase="queued")}
 
 
 async def _wf_status(db: AsyncSession, ctx: Any, params: Any) -> dict[str, Any]:
@@ -289,7 +296,7 @@ async def _wf_submit_artifact(db: AsyncSession, ctx: Any, params: Any) -> dict[s
         )
     except HTTPException as exc:
         return _translate_http_err(exc)
-    return {**res, "client_effects": [{"type": "refresh_curriculum"}]}
+    return {**res, "client_effects": _refresh_curriculum_effect(res, action="submit_artifact", phase="completed")}
 
 
 async def _wf_export_pack(db: AsyncSession, ctx: Any, params: Any) -> dict[str, Any]:

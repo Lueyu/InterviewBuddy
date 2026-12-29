@@ -7,7 +7,7 @@ import re
 from typing import Any, Literal
 
 from fastapi import HTTPException
-from sqlalchemy import desc, select
+from sqlalchemy import desc, event, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.eval.curriculum_validator import (
@@ -132,6 +132,7 @@ async def create_author_task(
     runner_id: str = "builtin",
     is_owner: bool = False,
     auto_dispatch: bool = True,
+    commit: bool = True,
 ) -> dict[str, Any]:
     """Create and dispatch an A2A CurriculumAuthorTask with 4-layer personalization & fail-closed guards."""
     _ensure_writable_workspace(ws)
@@ -231,20 +232,27 @@ async def create_author_task(
         progress_json={"stage": "queued", "message": "任务已创建，等待执行", "progress_pct": 5, "logs": []},
     )
     db.add(task)
-    await db.commit()
-    await db.refresh(task)
+    if commit:
+        await db.commit()
+        await db.refresh(task)
+    else:
+        await db.flush()
 
     dispatch_meta: dict[str, Any] = {"dispatched": False}
     if auto_dispatch:
         if runner_type in {"builtin", "cli_adapter"}:
             edge_res = await dispatch_edge_author_task(
-                db, ws, task, personalization=personalization, existing_lesson=existing_lesson, is_owner=is_owner
+                db, ws, task, personalization=personalization, existing_lesson=existing_lesson, is_owner=is_owner, commit=commit
             )
             if not edge_res.get("ok"):
                 return edge_res
             dispatch_meta = {k: v for k, v in edge_res.items() if k != "ok"}
         elif runner_type == "cloud_concept":
-            schedule_cloud_concept_task(task.id, ws.id, existing_lesson=existing_lesson)
+            if not commit and hasattr(db, "sync_session"):
+                tid, wid, ex_copy = task.id, ws.id, existing_lesson
+                event.listen(db.sync_session, "after_commit", lambda _s: schedule_cloud_concept_task(tid, wid, existing_lesson=ex_copy), once=True)
+            else:
+                schedule_cloud_concept_task(task.id, ws.id, existing_lesson=existing_lesson)
             dispatch_meta = {"dispatched": True, "transport": "cloud_async"}
         elif runner_type == "task_pack":
             pack_ctx = {
