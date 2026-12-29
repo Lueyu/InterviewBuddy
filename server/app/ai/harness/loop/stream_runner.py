@@ -126,6 +126,9 @@ async def run_stream_attempt(
 
     use_delta_stream = timeline is not None and callable(getattr(ports, "publish_live_delta", None))
     round_emitted_text = [""]
+    thought_closed = False
+    announced_tool_prep: str | None = None
+    live_stage = ["generating"]
 
     def _emit_round_text_delta() -> None:
         if timeline is None or artifact:
@@ -143,7 +146,7 @@ async def run_stream_attempt(
     def live_snapshot() -> dict[str, Any]:
         snap: dict[str, Any] = {
             "id": message_id, "status": "generating", "content": _merged_visible(),
-            "model": model, "attempt": attempt, "error": None, "stage": "generating",
+            "model": model, "attempt": attempt, "error": None, "stage": live_stage[0],
             "reasoning": (timeline.accumulated_reasoning() if timeline is not None else None) or ("".join(reasoning_parts) or None),
         }
         if timeline is not None:
@@ -198,7 +201,7 @@ async def run_stream_attempt(
                 logging.getLogger(__name__).warning("study draft flush skipped for message %s", message_id)
 
     async def partial(text: str) -> None:
-        nonlocal last_publish, last_push, last_activity_at
+        nonlocal last_publish, last_push, last_activity_at, thought_closed
         last_activity_at = time.monotonic()
         cleaned_chunk = dsml_filter.feed(text)
         if not cleaned_chunk:
@@ -208,6 +211,10 @@ async def run_stream_attempt(
             return
         now = time.monotonic()
         visible = _merged_visible()
+        if timeline is not None and not thought_closed and _visible_stream_text("".join(fragments)).strip():
+            timeline.finish_thought(timeline_round)
+            thought_closed = True
+        live_stage[0] = "generating"
         _emit_round_text_delta()
         if "first_visible_body_ms" not in call and visible.strip():
             call["first_visible_body_ms"] = round((now - started) * 1000, 2)
@@ -237,6 +244,26 @@ async def run_stream_attempt(
         nonlocal last_activity_at
         last_activity_at = time.monotonic()
 
+    def on_tool_call_delta(_idx: int, tool_name: str, _tool_bytes: int) -> None:
+        nonlocal thought_closed, announced_tool_prep
+        mark_activity()
+        if timeline is not None and not thought_closed:
+            timeline.finish_thought(timeline_round)
+            thought_closed = True
+        clean_name = str(tool_name or "").strip()[:64]
+        stage_val = f"preparing_tool:{clean_name}" if clean_name else "preparing_tool"
+        if stage_val == announced_tool_prep or (announced_tool_prep and not clean_name):
+            return
+        announced_tool_prep = stage_val
+        live_stage[0] = stage_val
+        if use_delta_stream and timeline is not None:
+            ports.publish_live_delta(
+                message_id, attempt,
+                {"type": "meta", "stage": stage_val, "model": model, "parts_meta": timeline.summary_meta()},
+            )
+        else:
+            push_live(time.monotonic())
+
     call["provider_start_ms"] = round((started - turn["submitted_at"]) * 1000, 2)
     trace["latency"].setdefault("provider_start_ms", call["provider_start_ms"])
     row = turn.get("row")
@@ -251,6 +278,7 @@ async def run_stream_attempt(
         "allow_length_finish": not bool(artifact),
         "stream_idle_timeout": idle_timeout,
         "_on_stream_activity": mark_activity,
+        "_on_tool_call_delta": on_tool_call_delta,
     }
     operation = asyncio.create_task(adapter.complete(
         messages, cfg=stream_cfg,
