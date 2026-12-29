@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import json
 import re
-import time
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -455,25 +454,16 @@ def attach_delta_sink(timeline: Any, *, ports: Any, message_id: int, attempt: in
     publish_delta = getattr(ports, "publish_live_delta", None)
     if not callable(publish_delta):
         return False
-    last_snap_at = [0.0]
-    deltas_since_snap = [0]
 
     def _sink(event: dict[str, Any]) -> None:
-        now = time.monotonic()
-        is_delta = event.get("type") == "part_delta"
-        if is_delta:
-            deltas_since_snap[0] += 1
-        need_snap = (not is_delta) or (now - last_snap_at[0]) >= 0.5 or deltas_since_snap[0] >= 128
-        latest_state: dict[str, Any] | None = None
-        if need_snap:
-            last_snap_at[0] = now
-            deltas_since_snap[0] = 0
-            latest_state = {
+        publish_delta(
+            message_id, attempt, event,
+            latest_state={
                 "id": message_id, "status": "generating", "content": timeline.accumulated_text(),
                 "model": model, "attempt": attempt, "error": None, "stage": "generating",
                 "parts": timeline.parts_snapshot(), "parts_meta": timeline.summary_meta(),
-            }
-        publish_delta(message_id, attempt, event, latest_state=latest_state)
+            },
+        )
 
     timeline.set_event_sink(_sink)
     return True

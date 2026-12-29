@@ -257,9 +257,15 @@ async def run_stream_attempt(
         announced_tool_prep = stage_val
         live_stage[0] = stage_val
         if use_delta_stream and timeline is not None:
+            meta_snap = timeline.summary_meta()
             ports.publish_live_delta(
                 message_id, attempt,
-                {"type": "meta", "stage": stage_val, "model": model, "parts_meta": timeline.summary_meta()},
+                {"type": "meta", "stage": stage_val, "model": model, "parts_meta": meta_snap},
+                latest_state={
+                    "id": message_id, "status": "generating", "content": timeline.accumulated_text(),
+                    "model": model, "attempt": attempt, "error": None, "stage": stage_val,
+                    "parts": timeline.parts_snapshot(), "parts_meta": meta_snap,
+                },
             )
         else:
             push_live(time.monotonic())
