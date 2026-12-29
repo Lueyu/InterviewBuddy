@@ -913,4 +913,3 @@
 .cp-question-ref .cp-prose .cp-prose-table tbody tr:hover td {
   background: color-mix(in srgb, var(--text-accent-bg, #E6EFF2) 38%, transparent);
 }
-
