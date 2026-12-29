@@ -216,6 +216,8 @@ def _parse_grep_lines(
     path_prefix: str,
     limit: int,
     allowed: Callable[[Path], bool] | None,
+    literal_cf: str | None = None,
+    regex_pat: re.Pattern[str] | None = None,
 ) -> list[dict[str, Any]]:
     matches: list[dict[str, Any]] = []
     seen: set[tuple[str, int]] = set()
@@ -235,8 +237,13 @@ def _parse_grep_lines(
         ln = int(m.group(2))
         if (rel, ln) in seen:
             continue
+        redacted_line = redact_source(m.group(3))
+        if literal_cf is not None and literal_cf not in redacted_line.casefold():
+            continue
+        if regex_pat is not None and not regex_pat.search(redacted_line):
+            continue
         seen.add((rel, ln))
-        snippet = redact_source(m.group(3).strip())[:240]
+        snippet = redacted_line.strip()[:240]
         matches.append({"path": rel, "line": ln, "snippet": snippet})
         if len(matches) >= limit:
             break
@@ -263,6 +270,14 @@ def fast_grep_repo(
         return {"ok": True, "query": clean_q, "matches": [], "truncated": False, "engine": "rejected_prefix"}
     cap = max(1, min(int(limit), 100))
     deadline = time.monotonic() + max(1.0, float(timeout))
+
+    compiled: re.Pattern[str] | None = None
+    if is_regex:
+        try:
+            compiled = re.compile(clean_q, re.IGNORECASE)
+        except re.error as exc:
+            return {"ok": False, "error_code": "INVALID_REGEX", "message": f"正则表达式无效：{exc}", "matches": []}
+    needle_cf = clean_q.casefold()
 
     # Engine 1: `git grep --untracked` (handles tracked + untracked non-ignored files in ~40ms)
     if _is_git_repo(resolved_root):
@@ -293,6 +308,8 @@ def fast_grep_repo(
                     path_prefix=clean_prefix,
                     limit=cap,
                     allowed=allowed,
+                    literal_cf=None if is_regex else needle_cf,
+                    regex_pat=compiled,
                 )
                 return {
                     "ok": True,
@@ -312,14 +329,6 @@ def fast_grep_repo(
             pass
 
     # Engine 2: bounded streaming Python search over safe files (for non-Git repos)
-    compiled: re.Pattern[str] | None = None
-    if is_regex:
-        try:
-            compiled = re.compile(clean_q, re.IGNORECASE)
-        except re.error as exc:
-            return {"ok": False, "error_code": "INVALID_REGEX", "message": f"正则表达式无效：{exc}", "matches": []}
-    needle_cf = clean_q.casefold()
-
     entries, _ = list_repo_safe_files(resolved_root, path_prefix=clean_prefix, max_files=MAX_REPO_FILES, timeout=min(8.0, timeout))
     matches_py: list[dict[str, Any]] = []
     timed_out = False
@@ -341,7 +350,11 @@ def fast_grep_repo(
         for ln, line in enumerate(text.splitlines(), start=1):
             hit = bool(compiled.search(line)) if compiled is not None else (needle_cf in line.casefold())
             if hit:
-                matches_py.append({"path": rel, "line": ln, "snippet": redact_source(line.strip())[:240]})
+                redacted_line = redact_source(line)
+                post_hit = bool(compiled.search(redacted_line)) if compiled is not None else (needle_cf in redacted_line.casefold())
+                if not post_hit:
+                    continue
+                matches_py.append({"path": rel, "line": ln, "snippet": redacted_line.strip()[:240]})
                 if len(matches_py) >= cap:
                     break
         if len(matches_py) >= cap:

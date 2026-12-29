@@ -120,7 +120,7 @@ async def run_bounded_react_loop(
         )
     visual_followup_retries, project_import_payload, readonly_violation_seen = 0, None, False
     steps, visual_warnings, memory_events, config_cards, client_effects = [], [], [], [], []
-    visual_schema_errors_by_tool, visual_round_prose_parts, recent_reads = {}, [], set()
+    visual_schema_errors_by_tool, visual_round_prose_parts, recent_reads, failed_tool_signatures, retried_transient_sigs = {}, [], set(), {}, set()
     stop_reason = resume_stop or ("completed" if current_result.ok else "llm_error")
 
     while current_result.ok and current_result.tool_calls:
@@ -165,7 +165,7 @@ async def run_bounded_react_loop(
                 tool_calls=current_result.tool_calls, effective_tool_executor=effective_tool_executor,
                 session_factory=session_factory, ctx=ctx, rounds_used=rounds_used, registry=registry,
                 budget=budget, wall_deadline=wall_deadline, cancel_check=cancel_check,
-                seen_tool_signatures=seen_tool_signatures,
+                seen_tool_signatures=seen_tool_signatures, failed_tool_signatures=failed_tool_signatures, retried_transient_sigs=retried_transient_sigs,
                 non_visual_tool_calls_executed=non_visual_tool_calls_executed,
                 tool_name_counts=tool_name_counts, readonly_violation_seen=readonly_violation_seen,
                 denied_sources=denied_sources, total_tokens=budget_tokens,
@@ -287,7 +287,7 @@ async def run_bounded_react_loop(
             gate_hit = _bg.check_non_visual_dispatch_gates(
                 source_denied=scope is not None and scope in denied_sources,
                 ctx=ctx, tc_id=tc.id, tc_name=tc.name, tc_arguments=tc.arguments, tc_sig=tc_sig,
-                seen_tool_signatures=seen_tool_signatures, non_visual_tool_calls_executed=non_visual_tool_calls_executed,
+                seen_tool_signatures=seen_tool_signatures, failed_tool_signatures=failed_tool_signatures, non_visual_tool_calls_executed=non_visual_tool_calls_executed,
                 tool_name_counts=tool_name_counts, readonly_violation_seen=readonly_violation_seen,
                 batch_size=len(current_result.tool_calls), budget=budget, registry=registry,
                 tool_wire_msgs=tool_wire_msgs, steps=steps, step_observations=step_observations,
@@ -341,6 +341,7 @@ async def run_bounded_react_loop(
                     rem_wall=rem_wall,
                     wall_deadline=wall_deadline,
                 )
+            _bg.record_signature_outcome(tc_sig, step_rec, seen_tool_signatures=seen_tool_signatures, failed_tool_signatures=failed_tool_signatures, retried_transient_sigs=retried_transient_sigs)
             if scope is not None and step_rec.error_code == "SOURCE_DISCLOSURE_NOT_AUTHORIZED":
                 denied_sources.add(scope)
             if wall_expired:

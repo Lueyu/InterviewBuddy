@@ -252,6 +252,14 @@ def test_local_repo_source_provider_primitives_and_symlink_safety(tmp_path: Path
     assert secret_hits["ok"] is True
     assert all("sk-1234567890" not in m["excerpt"] for m in secret_hits["matches"])
 
+    # Searching for a raw secret value must never act as a secret oracle.
+    raw_secret_hits = provider.search_text(query="sk-1234567890")
+    assert raw_secret_hits["ok"] is True
+    assert raw_secret_hits["matches"] == []
+
+    # Temporary pytest-of-* directories must be skipped.
+    assert is_safe_source_path("server/pytest-of-97956/pytest-0/app/db.py") is False
+
 
 def test_ephemeral_upload_provider_implements_four_primitives():
     files = {

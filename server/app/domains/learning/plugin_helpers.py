@@ -1,7 +1,7 @@
 """Async handlers & helpers for LEARNING_PLUGIN (benchmark settings, cadence, memory CRUD + undo)."""
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -317,7 +317,12 @@ async def set_study_plan_cadence(session: AsyncSession, ctx: Any, value: Any) ->
         wm = patch["weekend_minutes"]
         state["weekend_minutes"] = int(wm) if wm is not None else None
     if patch.get("deadline"):
-        state["deadline"] = str(patch["deadline"]).strip()
+        raw_deadline = str(patch["deadline"]).strip()
+        try:
+            parsed_deadline = date.fromisoformat(raw_deadline)
+        except ValueError as exc:
+            raise ValueError(f"deadline 须为 YYYY-MM-DD 格式日期：{raw_deadline!r}") from exc
+        state["deadline"] = parsed_deadline.isoformat()
     if patch.get("schedule_profile") == AGENT_INTERVIEW_SPRINT:
         state["schedule_profile"] = AGENT_INTERVIEW_SPRINT
         state.setdefault("sprint_start_date", next_workday(today).isoformat())
@@ -327,7 +332,15 @@ async def set_study_plan_cadence(session: AsyncSession, ctx: Any, value: Any) ->
     ws.preferences = prefs
     await session.flush()
     after = await get_study_plan_cadence(session, ctx)
-    return {"ok": True, "before": prev, "after": after, "value": after, "summary": f"已调整学习计划节奏（每日 {after['daily_minutes']} 分钟）", "client_effects": [{"type": "refresh_context"}]}
+    deadline_part = f"，目标日期 {after['deadline']}" if after.get("deadline") else ""
+    return {
+        "ok": True,
+        "before": prev,
+        "after": after,
+        "value": after,
+        "summary": f"已调整学习计划节奏（每日 {after['daily_minutes']} 分钟{deadline_part}）",
+        "client_effects": [{"type": "refresh_context"}],
+    }
 
 
 def _serialize_mem(m: MemoryItem) -> dict[str, Any]:

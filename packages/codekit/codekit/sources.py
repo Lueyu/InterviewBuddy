@@ -53,7 +53,7 @@ def is_safe_source_path(path: str) -> bool:
     if "\\" in path or any(ord(c) < 32 for c in path) or ":" in path or path.startswith("/"):
         return False
     parts = path.split("/")
-    if any(p in ("", ".", "..") or p.casefold() in _SKIP_PARTS for p in parts):
+    if any(p in ("", ".", "..") or p.casefold() in _SKIP_PARTS or p.casefold().startswith("pytest-of-") for p in parts):
         return False
     name = parts[-1].casefold()
     if name.startswith(".env") or name in _SKIP_NAMES or _SECRET_NAME.search(name):
@@ -438,21 +438,20 @@ class LocalRepoSourceProvider:
             raise ValueError("search_text 需要非空 query。")
         prefix = _normalize_prefix(path_prefix)
         cap = max(1, min(int(limit), 100))
-        q_low = q.lower()
-        matches: list[dict[str, Any]] = []
-        for rel, _ in self._iter_safe_paths(prefix=prefix, max_depth=12):
-            text = self._read_text(rel)
-            if not text:
-                continue
-            for idx, line in enumerate(text.splitlines(), start=1):
-                if q_low in line.lower():
-                    matches.append({
-                        "path": rel,
-                        "line": idx,
-                        "excerpt": line[:240] if self.allow_excerpts else "",
-                    })
-                    if len(matches) >= cap:
-                        return {"ok": True, "matches": matches}
+        from codekit.fast_repo import fast_grep_repo
+
+        res = fast_grep_repo(self.root, q, path_prefix=prefix, is_regex=False, limit=cap, timeout=25.0)
+        if not res.get("ok", True):
+            return {"ok": False, "error_code": res.get("error_code"), "message": res.get("message"), "matches": []}
+        matches = [
+            {
+                "path": str(item.get("path") or ""),
+                "line": int(item.get("line") or 1),
+                "excerpt": str(item.get("snippet") or "")[:240] if self.allow_excerpts else "",
+            }
+            for item in (res.get("matches") or ())
+            if item.get("path")
+        ]
         return {"ok": True, "matches": matches}
 
 

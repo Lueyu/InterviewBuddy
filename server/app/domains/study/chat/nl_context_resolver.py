@@ -76,6 +76,8 @@ class FastSkillRouteDecision:
     needs_clarification: bool = False
     clarification_options: tuple[str, ...] = ()
     matched_rule_id: str | None = None
+    alternatives: tuple[dict[str, str], ...] = ()
+    rationale: str = "Matched explicit skill directive."
 
 
 @dataclass(frozen=True)

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+import json
 from typing import Any, Literal
 
 from pydantic import Field, TypeAdapter, ValidationError
@@ -32,6 +33,7 @@ from app.ai.harness.tools.generic.errors import (
     write_config_audit_log,
 )
 from app.ai.harness.tools.registry import AgentToolContext, AgentToolSpec, StrictToolArgs
+from app.ai.harness.tools.validation import _reject_nonfinite_json_constant
 from app.platform.i18n.core import request_language
 
 
@@ -49,14 +51,37 @@ class GetSettingsArgs(StrictToolArgs):
 
 class ProposeSettingsPatchArgs(StrictToolArgs):
     path: str = Field(min_length=1, max_length=120, description="Target SettingSpec dot path.")
-    value: Any = Field(default=None, description="Typed new value for the setting (never pass raw secrets).")
+    value: Any = Field(
+        default=None,
+        description="Typed new value for the setting (pass JSON object/array/number/bool/string matching the setting schema; never pass raw secrets).",
+    )
     reason: str = Field(default="", max_length=400, description="Brief explanation for the setting change.")
 
 
+def _decode_json_string_setting_value(spec: SettingSpec, raw_value: Any) -> Any:
+    """Decode JSON-stringified object/array/bool values emitted by OpenAI/XML relays for untyped `value: Any`."""
+    if not isinstance(raw_value, str) or spec.value_model is str:
+        return raw_value
+    stripped = raw_value.strip()
+    if not stripped:
+        return raw_value
+    if (stripped.startswith("{") and stripped.endswith("}")) or (
+        stripped.startswith("[") and stripped.endswith("]")
+    ):
+        try:
+            return json.loads(stripped, parse_constant=_reject_nonfinite_json_constant)
+        except (json.JSONDecodeError, ValueError):
+            return raw_value
+    if spec.value_model is bool and stripped.lower() in ("true", "false"):
+        return stripped.lower() == "true"
+    return raw_value
+
+
 def _validate_and_coerce_setting(spec: SettingSpec, raw_value: Any) -> Any:
-    if isinstance(raw_value, bool) and spec.value_model is not bool:
+    candidate = _decode_json_string_setting_value(spec, raw_value)
+    if isinstance(candidate, bool) and spec.value_model is not bool:
         raise ValueError(f"Boolean value cannot coerce to {spec.value_model!r}")
-    return TypeAdapter(spec.value_model).validate_python(raw_value)
+    return TypeAdapter(spec.value_model).validate_python(candidate)
 
 
 async def get_settings_tool(
@@ -217,6 +242,14 @@ async def propose_settings_patch_tool(
             f"设置 {spec.path!r} 的参数值校验失败：{exc}",
             expected_schema=describe_type_schema(spec.value_model),
             suggestions=[f"请先调用 describe_capabilities(scope='settings', query={spec.path!r}) 查看类型约束"],
+        )
+
+    if contains_raw_secret(coerced_val):
+        return teaching_error(
+            "RAW_SECRET_REJECTED",
+            "检测到明文密钥或 Token，严禁在对话或普通设置中存储，请通过安全掩码表单提交并轮换泄露密钥。",
+            ui_navigate=spec.ui_navigate or "/settings",
+            suggestions=[spec.ui_navigate or "/settings"],
         )
 
     live_mode, live_version = await read_live_session_write_state(session, ctx.workspace_id, ctx.session_id)

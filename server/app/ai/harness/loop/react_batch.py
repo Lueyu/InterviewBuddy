@@ -18,6 +18,7 @@ from app.ai.harness.loop.budget_guard import (
     check_before_action,
     check_non_visual_dispatch_gates,
     execute_guarded_tool_call,
+    record_signature_outcome,
     source_read_scope,
 )
 from app.ai.harness.loop.process_timeline import use_timeline_batch_id, use_timeline_parent_tool
@@ -139,6 +140,8 @@ async def execute_parallel_readonly_round(
     wall_deadline: float | None,
     cancel_check: CancelCheck | None,
     seen_tool_signatures: set[tuple[str, str]],
+    failed_tool_signatures: dict[tuple[str, str], str] | None = None,
+    retried_transient_sigs: set[tuple[str, str]] | None = None,
     non_visual_tool_calls_executed: int,
     tool_name_counts: dict[str, int],
     readonly_violation_seen: bool,
@@ -195,6 +198,7 @@ async def execute_parallel_readonly_round(
             source_denied=scope is not None and scope in denied_sources,
             ctx=ctx, tc_id=tc.id, tc_name=tc.name, tc_arguments=tc.arguments, tc_sig=tc_sig,
             seen_tool_signatures=seen_tool_signatures,
+            failed_tool_signatures=failed_tool_signatures,
             non_visual_tool_calls_executed=non_visual_tool_calls_executed + non_visual_delta,
             tool_name_counts=tool_name_counts,
             readonly_violation_seen=readonly_violation_seen,
@@ -284,6 +288,14 @@ async def execute_parallel_readonly_round(
 
         results = await asyncio.gather(*(_exec_one(i, tc, sc) for i, tc, sc in wave))
         for idx, tc, scope, wire_msg, step_rec, prop_blk, wall_expired in results:
+            if failed_tool_signatures is not None and retried_transient_sigs is not None:
+                record_signature_outcome(
+                    _canonical_tool_signature(tc.name, tc.arguments),
+                    step_rec,
+                    seen_tool_signatures=seen_tool_signatures,
+                    failed_tool_signatures=failed_tool_signatures,
+                    retried_transient_sigs=retried_transient_sigs,
+                )
             if scope is not None and step_rec.error_code == "SOURCE_DISCLOSURE_NOT_AUTHORIZED":
                 denied_sources.add(scope)
             if wall_expired:
