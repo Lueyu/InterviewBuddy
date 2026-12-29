@@ -420,8 +420,10 @@ async def _execute_transport_attempt(
                 if finish == "tool_calls" and not tool_calls_out:
                     raise ValueError("finish_reason=tool_calls without tool_calls")
                 msg_rc = message_obj.get("reasoning_content") or message_obj.get("reasoning")
-                if isinstance(msg_rc, str) and msg_rc and (tool_calls_out or finish == "tool_calls"):
-                    call_meta["_transient_reasoning_content"] = msg_rc
+                if isinstance(msg_rc, str) and msg_rc:
+                    call_meta["reasoning_chars"] = len(msg_rc)
+                    if tool_calls_out or finish == "tool_calls":
+                        call_meta["_transient_reasoning_content"] = msg_rc
                 content = message_obj.get("content")
                 if isinstance(content, str):
                     call_meta.update(
@@ -431,11 +433,16 @@ async def _execute_transport_attempt(
                     )
                 if tool_calls_out:
                     content_out = content if isinstance(content, str) else None
+                    ok = True
+                elif not isinstance(content, str) or not content.strip():
+                    has_reasoning = isinstance(msg_rc, str) and bool(msg_rc.strip())
+                    call_meta["stream_error"] = (
+                        "output_truncated" if (finish == "length" or has_reasoning) else "empty_content"
+                    )
+                    error_info = {"kind": "invalid_response"}
                 else:
-                    if not isinstance(content, str) or not content.strip():
-                        raise ValueError("invalid completion content")
                     content_out = content
-                ok = True
+                    ok = True
     except OutboundPolicyError as exc:
         outbound_reason_code = getattr(exc, "reason_code", "MODEL_OUTBOUND_POLICY")
         error_info = {"kind": "outbound_policy", "code": "MODEL_OUTBOUND_POLICY"}

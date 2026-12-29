@@ -14,6 +14,7 @@ from codekit.curriculum_author_engine import (
     AuthorLlmCallable,
     AuthorLlmReply,
 )
+from codekit.curriculum_fuse import OuterFuseGuard, extract_json_object as _extract_json_obj
 from codekit.curriculum_html_shell import (
     assemble_explorable_html_from_spec,
     validate_explorable_lesson,
@@ -27,7 +28,6 @@ from codekit.fast_repo import build_zero_index_repo_map, fast_grep_repo
 
 AuthorProgressCallback = Callable[[str, str, int, dict[str, Any]], Awaitable[None]]
 
-_JSON_FENCE_RE = re.compile(r"```(?:json)?\s*([\s\S]*?)```", re.IGNORECASE)
 _TOKEN_KEYWORDS_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]{2,}|[\u4e00-\u9fff]{2,}")
 _VALID_CARD_KINDS = frozenset({"concept", "tradeoff", "code_mechanism", "failure_mode", "metric"})
 
@@ -89,33 +89,6 @@ HTML_EXPLORABLE_SYSTEM_PROMPT = """你是一位世界顶级的 AI 架构精讲�
 4. 绝不允许装饰性左色条（`border-left`、`border-inline-start`、`box-shadow: inset`）与任何 Emoji 图标或列表符。
 5. 主正文与口述骨架中禁止大段原始源码倾倒、私有变量名与文件行号；至少 3 个 `sections`、至少 2 个真实交互实验、至少 3 张 `cards`。
 6. 若为 `update` 增量补洞模式：务必保留已有未漂移章节和既有 `cards` 的 `external_card_key`，集中补强 `user_instructions` 与 `personalization.weakness_signals.note_exam_gaps` 指出的失分洞与 0 分漏块。"""
-
-
-def _extract_json_obj(raw: str) -> dict[str, Any] | None:
-    text = (raw or "").strip()
-    if not text:
-        return None
-    candidates = [text]
-    for match in _JSON_FENCE_RE.finditer(text):
-        inner = match.group(1).strip()
-        if inner:
-            candidates.insert(0, inner)
-    for cand in candidates:
-        try:
-            obj = json.loads(cand)
-            if isinstance(obj, dict):
-                return obj
-        except ValueError:
-            pass
-        lo, hi = cand.find("{"), cand.rfind("}")
-        if lo != -1 and hi > lo:
-            try:
-                obj = json.loads(cand[lo : hi + 1])
-                if isinstance(obj, dict):
-                    return obj
-            except ValueError:
-                pass
-    return None
 
 
 def _normalize_cards(raw_cards: Any, external_key: str) -> list[dict[str, Any]]:
@@ -272,10 +245,11 @@ async def author_html_explorable_lesson(
     user_instructions: str = "",
     source_disclosure_allowed: bool = True,
     progress_cb: AuthorProgressCallback | None = None,
-    wall_fuse_seconds: float = 360.0,
-    max_repair_rounds: int = 1,
+    fuse: Any | None = None,
+    wall_fuse_seconds: float = 600.0,
+    max_repair_rounds: int | None = None,
 ) -> dict[str, Any]:
-    """Generate a validated `html_explorable` lesson using fixed Editorial CSS shell + single self-repair gate."""
+    """Generate a validated `html_explorable` lesson governed by a single outer TurnFuse."""
     t0 = time.monotonic()
     telemetry = AuthorEngineTelemetry()
     if llm_caller is None:
@@ -335,13 +309,26 @@ async def author_html_explorable_lesson(
         },
     ]
 
-    async def _invoke(msgs: list[dict[str, Any]], max_tok: int) -> AuthorLlmReply:
-        rem = max(10.0, wall_fuse_seconds - (time.monotonic() - t0))
+    guard = OuterFuseGuard(fuse=fuse, started_at=t0, fallback_wall_seconds=wall_fuse_seconds)
+
+    async def _check_outer_fuse() -> str | None:
+        if reason := await guard.check(telemetry.tokens_used):
+            telemetry.fuse_stopped = reason
+            return reason
+        return None
+
+    async def _invoke(msgs: list[dict[str, Any]]) -> AuthorLlmReply:
+        if reason := await _check_outer_fuse():
+            return AuthorLlmReply(ok=False, error=f"Outer fuse triggered: {reason}", error_code=reason)
+        rem = guard.remaining_wall_seconds()
+        if rem <= 0.5:
+            telemetry.fuse_stopped = "wall_timeout"
+            return AuthorLlmReply(ok=False, error="Outer wall fuse exhausted", error_code="wall_timeout")
         try:
-            rep = await asyncio.wait_for(llm_caller(msgs, max_tok), timeout=rem)
+            rep = await asyncio.wait_for(llm_caller(msgs, None), timeout=rem)
         except TimeoutError:
             telemetry.fuse_stopped = "wall_timeout"
-            return AuthorLlmReply(ok=False, error=f"LLM timeout after {rem:.1f}s")
+            return AuthorLlmReply(ok=False, error=f"LLM timeout after {rem:.1f}s", error_code="wall_timeout")
         telemetry.llm_calls += 1
         telemetry.tokens_used += max(0, int(rep.tokens_used or 0))
         if rep.model:
@@ -349,7 +336,7 @@ async def author_html_explorable_lesson(
         return rep
 
     await _emit(progress_cb, "draft", "调用大模型生成结构化章节与轻量交互实验脚本", 42)
-    reply = await _invoke(messages, 12000)
+    reply = await _invoke(messages)
     if not reply.ok:
         telemetry.elapsed_s = round(time.monotonic() - t0, 2)
         return {
@@ -393,14 +380,26 @@ async def author_html_explorable_lesson(
     await _emit(progress_cb, "validate", "执行安全静态门禁、外链与 JS 语法校验", 76)
     lesson_out, val = await _build_and_validate(reply.content)
 
-    # Single self-repair gate when validation fails (reuses Prefix KV-Cache)
-    repair_limit = max(0, min(int(max_repair_rounds), 1))
-    if not val["ok"] and repair_limit >= 1:
+    # Outer-fuse + zero-progress self-repair loop (reuses Prefix KV-Cache; no magic repair cap unless caller bounds it)
+    seen_err_sigs: set[tuple[str, ...]] = set()
+    last_raw = reply.content
+    repair_idx = 0
+    while not val["ok"]:
+        if max_repair_rounds is not None and repair_idx >= max(0, int(max_repair_rounds)):
+            break
+        if await _check_outer_fuse() is not None:
+            break
+        cur_err_sig = tuple(sorted(str(e) for e in (val.get("errors") or [])))
+        if cur_err_sig in seen_err_sigs:
+            telemetry.fuse_stopped = "zero_progress"
+            break
+        seen_err_sigs.add(cur_err_sig)
         telemetry.repair_rounds += 1
-        await _emit(progress_cb, "repair", f"发现 {len(val['errors'])} 项门禁/语法问题，执行单次自动修复", 84)
+        repair_idx += 1
+        await _emit(progress_cb, "repair", f"发现 {len(val['errors'])} 项门禁/语法问题，执行第 {repair_idx} 轮自动修复", min(94, 82 + repair_idx * 4))
         repair_msgs = [
             *messages,
-            {"role": "assistant", "content": reply.content[:14000]},
+            {"role": "assistant", "content": last_raw},
             {
                 "role": "user",
                 "content": (
@@ -409,11 +408,13 @@ async def author_html_explorable_lesson(
                 ),
             },
         ]
-        repair_reply = await _invoke(repair_msgs, 12000)
+        repair_reply = await _invoke(repair_msgs)
         if repair_reply.ok:
+            last_raw = repair_reply.content
             lesson_out, val = await _build_and_validate(repair_reply.content)
         else:
             val = {"ok": False, "errors": [*val["errors"], f"Repair LLM error: {repair_reply.error}"], "warnings": val.get("warnings") or [], "stats": val.get("stats") or {}}
+            break
 
     telemetry.elapsed_s = round(time.monotonic() - t0, 2)
     return {

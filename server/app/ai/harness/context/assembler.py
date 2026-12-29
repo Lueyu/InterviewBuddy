@@ -465,6 +465,13 @@ def compose_context_request(
         if skill_dir:
             turn_directives["active_skill_directive"] = skill_dir
             trace["active_skills"], trace["active_skill"] = active_skills_list, active_skills_list[0]
+        tt_state = turn.get("tech_tutor_state")
+        if isinstance(tt_state, dict) and tt_state.get("active"):
+            request_data["tech_tutor_state"] = tt_state
+            trace["tech_tutor_state"] = tt_state
+            mloop = turn.get("study_mastery_loop")
+            if "study_pane_context" not in turn_directives and isinstance(mloop, dict):
+                turn_directives["tech_tutor_mastery_loop"] = mloop
 
     auth_folder = context.get("authorized_folder")
     if source_allowed and isinstance(auth_folder, dict) and auth_folder.get("file_count"):

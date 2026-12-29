@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 from datetime import datetime, timezone
 import logging
+import time
 from typing import Any
 
 from codekit.curriculum_author_engine import AuthorLlmReply, author_curriculum_lesson
@@ -16,13 +17,16 @@ from fastapi import HTTPException
 from sqlalchemy import event, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai.harness.loop.turn_fuse import DEFAULT_STREAM_IDLE_TIMEOUT_SECONDS, TurnFuse
 from app.ai.llm.adapter import AgentAdapter
 from app.ai.llm.billing import BillingScope
 from app.ai.rag.pipeline import retrieve_library_hybrid
 from app import db as _app_db
+from app.config import MAX_STUDY_TIMEOUT_SECONDS, get_settings
 from app.domains.study.curriculum.author_events import publish_author_task_event, serialize_author_task
 from app.models import Workspace
 from app.models.curriculum_author import CurriculumAuthorTask
+from app.platform.errors import build_error_object, classify_llm_error
 
 logger = logging.getLogger(__name__)
 _RUNNING_CLOUD_TASKS: dict[int, asyncio.Task[Any]] = {}
@@ -52,37 +56,172 @@ def _utcnow() -> datetime:
     return datetime.now(timezone.utc)
 
 
+def _is_reasoning_or_output_truncation(res: Any) -> bool:
+    """Detect when a reasoning model exhausted its output ceiling before emitting visible content."""
+    meta = getattr(res, "meta", None) or {}
+    stream_err = str(meta.get("stream_error") or "").strip().lower()
+    err_code = str(meta.get("error_code") or "").strip().upper()
+    finish = str(getattr(res, "finish_reason", None) or meta.get("finish_reason") or "").strip().lower()
+    reasoning_chars = int(meta.get("reasoning_chars") or 0)
+    if err_code == "LLM_OUTPUT_TRUNCATED" or stream_err == "output_truncated":
+        return True
+    if finish == "length":
+        return True
+    if stream_err == "empty_content" and reasoning_chars > 0:
+        return True
+    return False
+
+
+def _format_author_llm_error(res: Any, cfg: dict[str, Any], *, retried_direct: bool = False) -> tuple[str, str]:
+    """Turn an Adapter failure into a human-readable diagnostic (never raw dict repr)."""
+    meta = getattr(res, "meta", None) or {}
+    err_info = res.error if isinstance(res.error, dict) else None
+    code, ctx, retry_after = classify_llm_error(
+        err_info,
+        cfg=cfg,
+        upstream_error=getattr(res, "upstream_error", None),
+        stream_error=meta.get("stream_error"),
+    )
+    if _is_reasoning_or_output_truncation(res):
+        reasoning_chars = int(meta.get("reasoning_chars") or 0)
+        finish = str(getattr(res, "finish_reason", None) or meta.get("finish_reason") or "")
+        retry_note = "已尝试切换直出模式但仍被截断；" if retried_direct else ""
+        detail = (
+            f"模型思考过程（{reasoning_chars} 字符）耗尽了单次输出上限导致正文为空（finish_reason={finish or 'length'}），"
+            f"{retry_note}请拆小原子切片或在模型设置中调大最大输出上限后重试。"
+            if reasoning_chars > 0
+            else f"模型输出触及单次最大输出上限被截断，导致正文不完整；{retry_note}请拆小原子切片或调大模型输出上限后重试。"
+        )
+        return "LLM_OUTPUT_TRUNCATED", detail
+    err_obj = build_error_object(code, lang="zh-CN", context=ctx, retry_after=retry_after)
+    msg = str(err_obj.get("message") or "").strip() or code
+    return code, msg
+
+
 def _make_adapter_llm_caller(
     adapter: AgentAdapter,
     cfg: dict[str, Any],
     *,
     workspace_id: int,
     task_id: int,
+    fuse: TurnFuse,
+    progress_cb: Any | None = None,
 ) -> Any:
     cache_key = f"ib_cur_author_ws{workspace_id}_t{task_id}"
 
-    async def _call(messages: list[dict[str, Any]], max_tokens: int) -> AuthorLlmReply:
-        res = await adapter.complete(
+    async def _run_once(
+        messages: list[dict[str, Any]],
+        max_tokens: int | None,
+        call_cfg: dict[str, Any],
+    ) -> Any:
+        now = time.monotonic()
+        wall_rem = fuse.remaining_wall_seconds(now=now)
+        if wall_rem <= 0.5:
+            return None
+        total_cap = min(wall_rem, float(MAX_STUDY_TIMEOUT_SECONDS))
+        idle_cap = max(1.0, min(fuse.effective_stream_idle_timeout(now=now), total_cap))
+        stream_cfg = {**call_cfg, "stream_idle_timeout": idle_cap}
+        counters = {"content": 0, "reasoning": 0, "last_hb": now}
+
+        async def _maybe_heartbeat() -> None:
+            if progress_cb is None:
+                return
+            cur = time.monotonic()
+            if cur - counters["last_hb"] < 8.0:
+                return
+            counters["last_hb"] = cur
+            phase_txt = (
+                f"模型持续输出中（正文 {counters['content']} 字）"
+                if counters["content"] > 0
+                else f"模型深度思考中（已推理 {counters['reasoning']} 字）"
+            )
+            try:
+                await progress_cb("draft", phase_txt, min(72, 44 + counters["content"] // 600), {})
+            except Exception:
+                pass
+
+        async def _on_content(chunk: str) -> None:
+            counters["content"] += len(chunk or "")
+            await _maybe_heartbeat()
+
+        async def _on_reasoning(chunk: str) -> None:
+            counters["reasoning"] += len(chunk or "")
+            await _maybe_heartbeat()
+
+        return await adapter.complete(
             messages,
-            cfg=cfg,
-            timeout=180.0,
+            cfg=stream_cfg,
+            stream=True,
+            timeout=total_cap,
+            total_timeout=total_cap,
+            first_content_timeout=idle_cap,
             max_tokens=max_tokens,
+            on_content=_on_content,
+            on_reasoning=_on_reasoning,
             cache_prefix=True,
             prompt_cache_key=cache_key,
-            billing_scope=BillingScope(workspace_id, f"curriculum_author:{task_id}", account_id=cfg.get("account_id")),
+            billing_scope=BillingScope(workspace_id, f"curriculum_author:{task_id}", account_id=call_cfg.get("account_id")),
         )
-        usage = res.usage or {}
+
+    def _extract_tokens(res: Any) -> int:
+        usage = getattr(res, "usage", None) or {}
         toks = int(usage.get("total_tokens") or 0)
         if toks <= 0:
             toks = int(usage.get("prompt_tokens") or 0) + int(usage.get("completion_tokens") or 0)
+        return max(0, toks)
+
+    async def _call(messages: list[dict[str, Any]], max_tokens: int | None = None) -> AuthorLlmReply:
+        stop_reason, _rem = await fuse.check()
+        if stop_reason:
+            return AuthorLlmReply(ok=False, error=f"外层熔断触发：{stop_reason}", error_code=stop_reason)
+        total_toks = 0
+        res = await _run_once(messages, max_tokens, cfg)
+        if res is None:
+            return AuthorLlmReply(ok=False, error="超出外层墙钟熔断时间", error_code="wall_time_exhausted")
+        total_toks += _extract_tokens(res)
+        already_disabled = (
+            str(cfg.get("thinking_mode") or "").strip().lower() == "disabled"
+            or str(cfg.get("thinking") or "").strip().lower() == "disabled"
+        )
+        retried_direct = False
+        if (
+            not res.ok
+            and _is_reasoning_or_output_truncation(res)
+            and not already_disabled
+            and not await fuse.is_cancelled()
+            and fuse.remaining_wall_seconds() >= 15.0
+            and total_toks < fuse.max_total_tokens
+        ):
+            retried_direct = True
+            if progress_cb is not None:
+                try:
+                    await progress_cb("draft", "模型思考耗尽输出上限，自动切换直出模式重试", 46, {})
+                except Exception:
+                    pass
+            direct_cfg = {**cfg, "thinking_mode": "disabled", "thinking": "disabled"}
+            retry_res = await _run_once(messages, max_tokens, direct_cfg)
+            if retry_res is not None:
+                total_toks += _extract_tokens(retry_res)
+                res = retry_res
+        model_name = str((getattr(res, "meta", None) or {}).get("model") or cfg.get("model") or "")
         if not res.ok:
-            err_txt = str((res.error or {}).get("message") or res.error or "LLM call failed")
-            return AuthorLlmReply(ok=False, error=err_txt[:300], tokens_used=toks, model=str(res.meta.get("model") or cfg.get("model") or ""))
+            err_code, err_msg = _format_author_llm_error(res, cfg, retried_direct=retried_direct)
+            meta = getattr(res, "meta", None) or {}
+            return AuthorLlmReply(
+                ok=False,
+                error=err_msg[:400],
+                error_code=err_code,
+                finish_reason=str(getattr(res, "finish_reason", None) or meta.get("finish_reason") or "") or None,
+                reasoning_chars=int(meta.get("reasoning_chars") or 0),
+                tokens_used=total_toks,
+                model=model_name,
+            )
         return AuthorLlmReply(
             ok=True,
             content=str(res.content or ""),
-            tokens_used=toks,
-            model=str(res.meta.get("model") or cfg.get("model") or ""),
+            tokens_used=total_toks,
+            model=model_name,
+            finish_reason=str(getattr(res, "finish_reason", None) or "") or None,
         )
 
     return _call
@@ -175,15 +314,16 @@ async def execute_cloud_concept_task(
             logger.warning("concept_cloud RAG retrieval failed task=%s: %s", task_id, type(exc).__name__)
 
         llm_caller = llm_caller_override
+        adapter = AgentAdapter()
+        resolved_cfg: dict[str, Any] | None = None
         if llm_caller is None:
-            adapter = AgentAdapter()
             cfg = (
                 dict(llm_config_override)
                 if llm_config_override is not None
                 else await adapter._effective_for_workspace(workspace_id, session=db)
             )
             if cfg and cfg.get("provider") and cfg.get("api_key") and cfg.get("base_url"):
-                llm_caller = _make_adapter_llm_caller(adapter, cfg, workspace_id=workspace_id, task_id=task_id)
+                resolved_cfg = cfg
 
         task_snapshot = {
             "mode": "concept_cloud" if existing_lesson is None else "update",
@@ -204,6 +344,44 @@ async def execute_cloud_concept_task(
                 pdb, workspace_id, task_id, stage=stage, message=msg, progress_pct=pct, extra=extra
             )
 
+    async def _is_task_cancelled() -> bool:
+        try:
+            async with _app_db.SessionLocal() as cdb:
+                status = await cdb.scalar(
+                    select(CurriculumAuthorTask.status).where(
+                        CurriculumAuthorTask.id == task_id,
+                        CurriculumAuthorTask.workspace_id == workspace_id,
+                    )
+                )
+                return status == CurriculumAuthorTask.STATUS_CANCELLED
+        except Exception:
+            return False
+
+    settings = get_settings()
+    wall_timeout = min(
+        float(MAX_STUDY_TIMEOUT_SECONDS),
+        max(60.0, float(getattr(settings, "study_generation_timeout_seconds", 600.0) or 600.0)),
+    )
+    idle_timeout = float(
+        getattr(settings, "study_stream_idle_timeout_seconds", DEFAULT_STREAM_IDLE_TIMEOUT_SECONDS)
+        or DEFAULT_STREAM_IDLE_TIMEOUT_SECONDS
+    )
+    outer_fuse = TurnFuse.from_timeout(
+        wall_timeout,
+        stream_idle_timeout=idle_timeout,
+        cancel_check=_is_task_cancelled,
+    )
+
+    if llm_caller is None and resolved_cfg is not None:
+        llm_caller = _make_adapter_llm_caller(
+            adapter,
+            resolved_cfg,
+            workspace_id=workspace_id,
+            task_id=task_id,
+            fuse=outer_fuse,
+            progress_cb=_on_progress,
+        )
+
     try:
         eff_mode = "update" if task_snapshot["mode"] == "update" else "concept_cloud"
         if task_snapshot["content_format"] == "html_explorable":
@@ -223,6 +401,7 @@ async def execute_cloud_concept_task(
                 user_instructions=task_snapshot["user_instructions"],
                 source_disclosure_allowed=True,
                 progress_cb=_on_progress,
+                fuse=outer_fuse,
             )
         else:
             engine_res = await author_curriculum_lesson(
@@ -241,6 +420,7 @@ async def execute_cloud_concept_task(
                 user_instructions=task_snapshot["user_instructions"],
                 source_disclosure_allowed=True,
                 progress_cb=_on_progress,
+                fuse=outer_fuse,
             )
     except Exception as exc:
         logger.exception("concept_cloud authoring failed task=%s", task_id)

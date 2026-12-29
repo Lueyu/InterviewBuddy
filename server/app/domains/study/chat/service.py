@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 import sys
 import time
@@ -266,6 +265,7 @@ async def _execute_reply(message_id: int, attempt: int, *, submitted_at=None, ac
                     _compose_request(turn, trace, language)
                 if (
                     turn.get("grill_state") is not None
+                    or turn.get("tech_tutor_state") is not None
                     or bool(turn.get("retired_habit_notices"))
                 ):
                     try:
@@ -275,9 +275,12 @@ async def _execute_reply(message_id: int, attempt: int, *, submitted_at=None, ac
 
                         async with _pkg().SessionLocal() as proj_session:
                             await proj_session.execute(sql_text("SET LOCAL lock_timeout = '150ms'"))
-                            if turn.get("grill_state") is not None:
+                            if turn.get("grill_state") is not None or turn.get("tech_tutor_state") is not None:
                                 ctx_expr = func.coalesce(StudySession.context, literal({}, type_=JSONB))
-                                ctx_expr = func.jsonb_set(ctx_expr, array(["grill_state"]), literal(turn["grill_state"], type_=JSONB), True)
+                                if turn.get("grill_state") is not None:
+                                    ctx_expr = func.jsonb_set(ctx_expr, array(["grill_state"]), literal(turn["grill_state"], type_=JSONB), True)
+                                if turn.get("tech_tutor_state") is not None:
+                                    ctx_expr = func.jsonb_set(ctx_expr, array(["tech_tutor_state"]), literal(turn["tech_tutor_state"], type_=JSONB), True)
                                 await proj_session.execute(update(StudySession).where(StudySession.id == turn["row"].id).values(context=ctx_expr))
                             if turn.get("retired_habit_notices"):
                                 await ack_retired_habit_notices(
