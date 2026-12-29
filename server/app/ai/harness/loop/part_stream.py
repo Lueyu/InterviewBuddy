@@ -6,6 +6,7 @@ import re
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from app.ai.harness.loop.plan_state import build_plan_part
 from app.ai.harness.loop.stream_scrubber import safe_stream_prefix, sanitize_user_text
 
 MAX_PARTS_STORAGE_BYTES = 32_768
@@ -30,6 +31,7 @@ TOOL_DISPLAY_META: dict[str, tuple[str, str]] = {
     "get_resource": ("读取资料详情", "Read resource"),
     "propose_resource_change": ("准备资料变更", "Prepare resource change"),
     "search_knowledge": ("检索知识库", "Search library"),
+    "update_plan": ("更新执行计划", "Update execution plan"),
     "web_search": ("搜索外部文档", "Search external docs"),
     "load_skill": ("加载专项指导", "Load coaching skill"),
     "code_list_tree": ("查看目录结构", "List repository files"),
@@ -431,7 +433,10 @@ def build_storage_parts(
         if encoded(out) <= max_bytes:
             return out
     while len(out) > 6 and encoded(out) > max_bytes:
-        out.pop(next((i for i, x in enumerate(out) if x.get("kind") != "text"), 0))
+        evict_idx = next((i for i, x in enumerate(out) if x.get("kind") not in ("text", "plan")), None)
+        if evict_idx is None:
+            break
+        out.pop(evict_idx)
     return out
 
 
@@ -504,7 +509,7 @@ __all__ = [
     "MAX_ARGS_SUMMARY_CHARS", "MAX_LIVE_PARTS_SNAPSHOT_BYTES", "MAX_PARTS_STORAGE_BYTES",
     "MAX_RESULT_SUMMARY_CHARS", "MAX_THOUGHT_ITEM_CHARS", "MAX_TIMELINE_BYTES", "MAX_TIMELINE_ITEMS",
     "THOUGHT_OVERFLOW_SUFFIX", "TOOL_DISPLAY_META",
-    "attach_delta_sink", "build_observation_preview", "build_storage_parts", "build_tool_output_detail",
+    "attach_delta_sink", "build_observation_preview", "build_plan_part", "build_storage_parts", "build_tool_output_detail",
     "clean_line", "extract_input_fields", "extract_thought_title", "format_sse_frame", "parse_args_mapping",
     "recovery_kind_for_error", "safe_stream_prefix", "sanitize_parts_for_audience",
     "sanitize_stream_event_for_audience", "sanitize_user_text",

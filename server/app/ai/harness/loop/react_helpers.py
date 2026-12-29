@@ -75,6 +75,7 @@ class ReActStepRecord:
     visual_blocks: list[dict[str, Any]] = field(default_factory=list)
     evidence_sources: list[dict[str, Any]] = field(default_factory=list)
     observation_preview: dict[str, Any] | None = None
+    plan_update: dict[str, Any] | None = None
 
 
 @dataclass
@@ -97,6 +98,7 @@ class BoundedReActOutcome:
     messages_history: list[dict[str, Any]] = field(default_factory=list)
     non_visual_tool_calls_executed: int = 0
     budget_tokens_used: int = 0
+    active_plan: dict[str, Any] | None = None
 
 
 LLMCaller = Callable[
@@ -260,20 +262,13 @@ async def execute_single_agent_tool(
     proposal_block = raw_out.pop("_ui_proposal_block", None) if isinstance(raw_out, dict) else None
     memory_event = raw_out.pop("_ui_memory_event", None) if isinstance(raw_out, dict) else None
     project_import_payload = raw_out.pop("_ui_project_import", None) if isinstance(raw_out, dict) else None
+    plan_update = raw_out.pop("_plan_update", None) if isinstance(raw_out, dict) else None
     raw_cfg_cards = raw_out.pop("_ui_config_card", None) if isinstance(raw_out, dict) else None
-    cfg_cards = (
-        [c for c in raw_cfg_cards if isinstance(c, dict)]
-        if isinstance(raw_cfg_cards, list)
-        else ([raw_cfg_cards] if isinstance(raw_cfg_cards, dict) else [])
-    )
+    cfg_cards = [c for c in raw_cfg_cards if isinstance(c, dict)] if isinstance(raw_cfg_cards, list) else ([raw_cfg_cards] if isinstance(raw_cfg_cards, dict) else [])
     raw_effects = raw_out.pop("_client_effects", None) if isinstance(raw_out, dict) else None
     client_effects = [e for e in raw_effects if isinstance(e, dict)] if isinstance(raw_effects, list) else []
     raw_vis = raw_out.pop("_ui_visual_block", None) if isinstance(raw_out, dict) else None
-    visual_blocks = (
-        [v for v in raw_vis if isinstance(v, dict)]
-        if isinstance(raw_vis, list)
-        else ([raw_vis] if isinstance(raw_vis, dict) else [])
-    )
+    visual_blocks = [v for v in raw_vis if isinstance(v, dict)] if isinstance(raw_vis, list) else ([raw_vis] if isinstance(raw_vis, dict) else [])
     status = "error" if _is_tool_error(raw_out) else str((raw_out.get("status") if isinstance(raw_out, Mapping) else None) or ("ok" if (raw_out.get("ok", True) if isinstance(raw_out, Mapping) else True) else "error"))
     error_code = str(raw_out["error_code"]) if isinstance(raw_out, dict) and raw_out.get("error_code") else None
     raw_pid = raw_out.get("project_id") if isinstance(raw_out, Mapping) else None
@@ -323,6 +318,7 @@ async def execute_single_agent_tool(
             client_effects=client_effects,
             visual_blocks=visual_blocks,
             evidence_sources=extract_tool_evidence_sources(tc_name, raw_out, project_id=call_ctx.project_id),
+            plan_update=plan_update if isinstance(plan_update, dict) else None,
         ),
         proposal_block,
     )

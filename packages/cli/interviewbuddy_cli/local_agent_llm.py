@@ -437,12 +437,16 @@ def _compact_messages_if_needed(
     threshold: int = _CONTEXT_COMPACT_CHAR_THRESHOLD,
     *,
     keep_tail: int = 12,
+    keep_indices: set[int] | None = None,
 ) -> None:
     """Prune bulky historical tool outputs when context approaches threshold while preserving recent turns & subagent briefs."""
     total = sum(len(str(m.get("content") or "")) for m in messages)
     if total <= threshold or len(messages) <= keep_tail + 2:
         return
+    protected = keep_indices or set()
     for idx in range(2, len(messages) - keep_tail):
+        if idx in protected:
+            continue
         msg = messages[idx]
         if msg.get("role") != "tool":
             continue
@@ -476,6 +480,9 @@ def _summarize_tool_call(tc: LocalLlmToolCall) -> str:
         return f"浏览目录({sub})"
     if tc.name == "code_git_history":
         return "查看 Git 演进记录"
+    if tc.name == "update_plan":
+        steps = args.get("steps") if isinstance(args.get("steps"), list) else []
+        return f"更新执行计划({len(steps)} 步)"
     if tc.name == "explore_subagent":
         goal = str(args.get("goal") or "")[:48]
         return f"派发子代理「{goal}」"

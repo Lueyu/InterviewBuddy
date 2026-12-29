@@ -10,6 +10,7 @@ from decimal import Decimal
 from typing import Any
 from uuid import uuid4
 
+from app.ai.harness.loop.plan_state import format_unfinished_plan_recitation
 from app.ai.telemetry.diagnostics import redact_sensitive_text
 
 CHECKPOINT_STATE_SCHEMA_VERSION = 1
@@ -199,6 +200,7 @@ def build_react_checkpoint_state(
     stop_reason: str | None = None,
     final_text: str | None = None,
     workflow_snapshot: Mapping[str, Any] | None = None,
+    active_plan: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Capture minimal deterministic ReAct execution state required to resume without re-running prior rounds."""
     sorted_sigs = sorted([list(sig) for sig in seen_tool_signatures])
@@ -228,6 +230,8 @@ def build_react_checkpoint_state(
         payload["final_text"] = clean_final
     if workflow_snapshot is not None:
         payload["workflow_snapshot"] = dict(workflow_snapshot)
+    if isinstance(active_plan, Mapping):
+        payload["active_plan"] = dict(active_plan)
     return sanitize_checkpoint_state(payload)
 
 
@@ -267,6 +271,8 @@ def init_react_counters_from_resume(resume_state: Mapping[str, Any]) -> dict[str
         title = " ".join(str(blk.get("title") or "").strip().lower().split())
         if btype and title:
             seen_visual_keys.add((btype, title))
+    raw_plan = resume_state.get("active_plan")
+    active_plan = deepcopy(dict(raw_plan)) if isinstance(raw_plan, Mapping) else None
     return {
         "working_messages": working_messages,
         "rounds_used": max(0, int(resume_state.get("rounds_used") or 0)),
@@ -281,6 +287,7 @@ def init_react_counters_from_resume(resume_state: Mapping[str, Any]) -> dict[str
         "visual_blocks": vis_blocks,
         "proposal_blocks": prop_blocks,
         "seen_visual_keys": seen_visual_keys,
+        "active_plan": active_plan,
     }
 
 
@@ -302,16 +309,18 @@ def apply_hitl_resolution_to_state(
         "decision": str(decision).upper(),
         "result": dict(result_payload) if isinstance(result_payload, Mapping) else {},
     }
-    msgs.append(
-        {
-            "role": "user",
-            "content": (
-                f"[HITL_RESOLUTION] Tool invocation #{invocation_id} (`{tool_name}`) was "
-                f"{summary['decision']}. Result: {json.dumps(summary['result'], ensure_ascii=False)}. "
-                "Continue from the checkpointed state without repeating already-completed tool calls."
-            ),
-        }
+    plan_note = format_unfinished_plan_recitation(
+        updated.get("active_plan") if isinstance(updated.get("active_plan"), Mapping) else None,
+        context="hitl_resume",
     )
+    resume_content = (
+        f"[HITL_RESOLUTION] Tool invocation #{invocation_id} (`{tool_name}`) was "
+        f"{summary['decision']}. Result: {json.dumps(summary['result'], ensure_ascii=False)}. "
+        "Continue from the checkpointed state without repeating already-completed tool calls."
+    )
+    if plan_note:
+        resume_content = f"{resume_content}\n{plan_note}"
+    msgs.append({"role": "user", "content": resume_content})
     updated["messages_history"] = msgs
     updated["last_hitl_resolution"] = summary
     return sanitize_checkpoint_state(updated)
@@ -360,6 +369,7 @@ async def emit_react_checkpoint(
     step_no: int,
     stop_reason: str | None = None,
     final_text: str | None = None,
+    active_plan: Mapping[str, Any] | None = None,
 ) -> str | None:
     """Build and emit a redacted checkpoint snapshot to `on_checkpoint` when configured."""
     if on_checkpoint is None:
@@ -379,6 +389,7 @@ async def emit_react_checkpoint(
         visual_blocks=visual_blocks,
         stop_reason=stop_reason,
         final_text=final_text,
+        active_plan=active_plan,
     )
     approvals = extract_pending_approval_ids(proposal_blocks)
     return await on_checkpoint(
