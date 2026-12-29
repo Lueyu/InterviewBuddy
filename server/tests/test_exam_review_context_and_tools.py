@@ -452,3 +452,45 @@ async def test_multi_question_exam_review_exposes_answer_status_and_per_question
     assert f"Exam #{exam.id}" not in directive
     assert f"id='{exam.id}:<order_no>'" not in turn["instruction"]
     assert f"Exam #{exam.id}" not in turn["instruction"]
+
+
+def test_format_user_answer_fill_blank_spot_bug_falsy_choice_and_case_fallbacks():
+    """Verify edge-case parity across fill_blank, spot_bug, falsy choice_index=0, and case_proposal."""
+    from types import SimpleNamespace
+    from app.domains.study.exam_context import _format_user_answer, _summarize_user_answer
+
+    def _eq(qtype, options=None, answer=None, frozen_sub=None):
+        q = SimpleNamespace(qtype=qtype, options=options or [], rubric={}, answer_html=None, skill_id=None)
+        snap = {"qtype": qtype, "options": options or []}
+        if frozen_sub is not None:
+            snap["submitted_answer"] = frozen_sub
+        return SimpleNamespace(id=1, order_no=1, question_id=1, question=q, answer=answer, frozen_snapshot=snap, creation_snapshot=None)
+
+    # Skipped fill_blank submitted by web UI as ["", "   "] must stay unanswered
+    skipped_fb = _eq("fill_blank", frozen_sub={"choice_index": None, "text_answer": None, "structured_answer": {"blanks": ["", "   "]}, "transcript": None})
+    assert _format_user_answer(skipped_fb) == "（本题未作答）"
+    assert _summarize_user_answer(skipped_fb) == (False, "")
+
+    # Partial fill_blank strips whitespace slots cleanly
+    partial_fb = _eq("fill_blank", frozen_sub={"choice_index": None, "text_answer": None, "structured_answer": {"blanks": ["BM25", "   "]}, "transcript": None})
+    assert _format_user_answer(partial_fb) == "填空作答：空1: BM25 | 空2: (空)"
+    assert _summarize_user_answer(partial_fb)[0] is True
+
+    # Falsy choice_index=0 in frozen_snapshot must not fall back to stale answer choice_index=1
+    stale_ans = SimpleNamespace(choice_index=1, text_answer="old", structured_answer=None, transcript=None)
+    falsy_zero = _eq("mcq", options=["零号选项", "一号选项"], answer=stale_ans, frozen_sub={"choice_index": 0, "text_answer": "", "structured_answer": None, "transcript": None})
+    assert _format_user_answer(falsy_zero) == "所选项：A. 零号选项"
+
+    # spot_bug with choice_index=0 and reason mirrored into text_answer must not duplicate reason
+    spot_ans = SimpleNamespace(choice_index=0, text_answer="缺少幂等键", structured_answer={"choice_index": 0, "reason": "缺少幂等键"}, transcript=None)
+    spot_eq = _eq("spot_bug", options=["第 12 行漏了锁", "第 20 行空指针"], answer=spot_ans)
+    spot_out = _format_user_answer(spot_eq)
+    assert "所选项：A. 第 12 行漏了锁" in spot_out
+    assert spot_out.count("缺少幂等键") == 1
+
+    # case_proposal legacy content field + empty sections falling back to transcript
+    legacy_case = _eq("case_proposal", frozen_sub={"choice_index": None, "text_answer": None, "structured_answer": {"sections": [{"title": "方案", "content": "分片隔离"}]}, "transcript": None})
+    assert "【方案】\n分片隔离" == _format_user_answer(legacy_case)
+
+    empty_sec_transcript = _eq("case_proposal", frozen_sub={"choice_index": None, "text_answer": None, "structured_answer": {"sections": [{"title": "方案", "body": ""}]}, "transcript": "口述思路"})
+    assert _format_user_answer(empty_sec_transcript) == "语音转写原答：口述思路"

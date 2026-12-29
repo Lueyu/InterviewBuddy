@@ -73,8 +73,11 @@ def _format_user_answer(eq: ExamQuestion) -> str:
         else:
             parts.append(f"选项索引 {choice_index}")
 
-    if isinstance(structured.get("blanks"), list) and structured["blanks"]:
-        blanks_str = " | ".join(f"空{i + 1}: {v or '(空)'}" for i, v in enumerate(structured["blanks"]))
+    raw_blanks = structured.get("blanks")
+    if isinstance(raw_blanks, list) and any(str(v or "").strip() for v in raw_blanks):
+        blanks_str = " | ".join(
+            f"空{i + 1}: {str(v or '').strip() or '(空)'}" for i, v in enumerate(raw_blanks)
+        )
         parts.append("填空作答：" + blanks_str)
 
     reason_text = structured.get("reason").strip() if isinstance(structured.get("reason"), str) else ""
@@ -83,17 +86,16 @@ def _format_user_answer(eq: ExamQuestion) -> str:
 
     text_val = payload.get("text_answer").strip() if isinstance(payload.get("text_answer"), str) else ""
     transcript_val = payload.get("transcript").strip() if isinstance(payload.get("transcript"), str) else ""
+    sec_lines = [
+        f"【{sec.get('title') or f'第 {idx + 1} 部分'}】\n{str(sec.get('body') or sec.get('content') or '').strip()}"
+        for idx, sec in enumerate(structured.get("sections") or [])
+        if isinstance(sec, dict) and str(sec.get("body") or sec.get("content") or "").strip()
+    ] if isinstance(structured.get("sections"), list) else []
     if text_val:
         if not reason_text or text_val != reason_text:
             parts.append(text_val)
-    elif isinstance(structured.get("sections"), list) and structured["sections"]:
-        sec_lines = [
-            f"【{sec.get('title') or f'第 {idx + 1} 部分'}】\n{str(sec.get('body') or '').strip()}"
-            for idx, sec in enumerate(structured["sections"])
-            if isinstance(sec, dict) and str(sec.get("body") or "").strip()
-        ]
-        if sec_lines:
-            parts.append("\n\n".join(sec_lines))
+    elif sec_lines:
+        parts.append("\n\n".join(sec_lines))
     elif transcript_val:
         parts.append("语音转写原答：" + transcript_val)
 
