@@ -285,7 +285,7 @@ LIVE_EXAM_FORMAT_EXAMPLES: dict[QuestionFormat, dict[str, Any]] = {
                 "keywords": ["RRF", "Cross-Encoder", "结构化分块"],
             }
         ],
-        "reference_answer": "正确选项为 0、1、2：融合检索、重排与结构化分块共同决定召回精度。",
+        "reference_answer": "正确选项为 A、B、C：融合检索、重排与结构化分块共同决定召回精度。",
         "advice": "注意区分召回阶段与精排阶段的延迟预算。",
     },
     "fill_blank": {
@@ -307,7 +307,7 @@ LIVE_EXAM_FORMAT_EXAMPLES: dict[QuestionFormat, dict[str, Any]] = {
                 "keywords": ["TTFT", "max_tokens"],
             }
         ],
-        "reference_answer": "空 0 为 TTFT（首字延迟），空 1 为 max_tokens（输出 token 上限）。",
+        "reference_answer": "第 1 空为 TTFT（首字延迟），第 2 空为 max_tokens（输出 token 上限）。",
         "advice": "注意占位符必须从 {{blank_0}} 连续编号。",
     },
     "spot_bug": {
@@ -433,6 +433,11 @@ def build_live_exam_system_prompt(
                 "Set `code_language` to the requested language. Put a non-empty solution-free skeleton "
                 "(signatures and placeholders only, no Markdown fences) in `starter_code` for the IDE. "
                 "Use `code_snippet` only for a separate exhibit or call example, or set it to null."
+            )
+        if any(f in formats for f in ("single_choice", "multi_choice", "spot_bug")):
+            extra_sections.append(
+                "For choice questions, `answer_index` / `answer_indices` remain 0-based integers, "
+                "but in `reference_answer` prose ALWAYS refer to options by uppercase letters (A, B, C, ...) rather than 0-based numbers."
             )
         examples = {"questions": [LIVE_EXAM_FORMAT_EXAMPLES[fmt] for fmt in formats]}
         extra_sections.append(
