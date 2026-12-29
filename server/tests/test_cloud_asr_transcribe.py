@@ -1,4 +1,4 @@
-"""Tests for Cloud ASR settings (encrypted SiliconFlow SenseVoiceSmall) and /audio/transcribe."""
+"""Tests for Cloud ASR settings (encrypted SiliconFlow Qwen3-ASR) and /audio/transcribe."""
 from __future__ import annotations
 
 import httpx
@@ -118,7 +118,16 @@ async def test_cloud_asr_settings_and_transcription(
             )
             assert r_bad.status_code == 422
 
-            # 5. Successful Cloud ASR transcription
+            # 5. Successful Cloud ASR transcription (+ lazy structured logger captures fields after configure_logging)
+            from app.api.v1 import audio as audio_mod
+
+            logged_events: list[tuple[str, dict]] = []
+
+            class _CaptureLogger:
+                def info(self, event: str, **kw):
+                    logged_events.append((event, kw))
+
+            monkeypatch.setattr(audio_mod, "get_logger", lambda name: _CaptureLogger())
             r_ok = await client.post(
                 "/api/v1/audio/transcribe",
                 files={"file": ("hold.webm", b"\x1a\x45\xdf\xa3mockwebm", "audio/webm")},
@@ -133,6 +142,14 @@ async def test_cloud_asr_settings_and_transcription(
             assert captured["url"] == "https://api.siliconflow.cn/v1/audio/transcriptions"
             assert captured["headers"]["Authorization"] == "Bearer sk-sf-secret-99887766"
             assert captured["data"]["model"] == "Qwen/Qwen3-ASR-1.7B"
+            assert len(logged_events) == 1
+            ev_name, ev_fields = logged_events[0]
+            assert ev_name == "asr.transcribe.completed"
+            assert ev_fields["model"] == "Qwen/Qwen3-ASR-1.7B"
+            assert ev_fields["provider"] == "siliconflow"
+            assert ev_fields["audio_bytes"] == len(b"\x1a\x45\xdf\xa3mockwebm")
+            assert "upstream_ms" in ev_fields and "total_ms" in ev_fields and "read_body_ms" in ev_fields
+            assert "text" not in ev_fields and "api_key" not in ev_fields
 
             # 5b. Upstream HTTP 402 maps to explicit ASR_INSUFFICIENT_BALANCE (no silent fallback)
             monkeypatch.setattr(

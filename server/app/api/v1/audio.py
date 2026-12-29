@@ -31,7 +31,6 @@ from app.platform.asr import (
 from app.platform.tts import TtsError, open_speech_stream, resolve_workspace_tts_config, synthesize_speech
 
 router = APIRouter(prefix="/audio", tags=["语音转写与合成"])
-_logger = get_logger("interviewbuddy.audio")
 
 async def _audio_config(session, workspace_id: int, *, tts: bool = False):
     try:
@@ -206,6 +205,7 @@ async def transcribe_audio(
             {"code": "ASR_UNSUPPORTED_FORMAT", "message": f"不支持的音频格式：{raw_ct or ext}"},
         )
 
+    t_req = time.perf_counter()
     chunks: list[bytes] = []
     total = 0
     while True:
@@ -221,6 +221,7 @@ async def transcribe_audio(
         chunks.append(chunk)
 
     data = b"".join(chunks)
+    read_body_ms = round((time.perf_counter() - t_req) * 1000, 1)
     if not data:
         raise HTTPException(
             422,
@@ -232,7 +233,6 @@ async def transcribe_audio(
             {"code": "ASR_AUDIO_TOO_SHORT", "message": "有效语音过短，已忽略以避免误触。"},
         )
 
-    t_req = time.perf_counter()
     cfg = await _audio_config(session, ws.id)
     t_hw0 = time.perf_counter()
     hotwords = await _collect_workspace_hotwords(session, ws)
@@ -246,12 +246,13 @@ async def transcribe_audio(
             language=language,
             hotwords=hotwords,
         )
-        _logger.info(
+        get_logger("interviewbuddy.audio").info(
             "asr.transcribe.completed",
             provider=result.get("provider"),
             model=result.get("model"),
             audio_bytes=len(data),
-            content_type=raw_ct or "audio/webm",
+            content_type=(raw_ct or "audio/webm")[:64],
+            read_body_ms=read_body_ms,
             upstream_ms=result.get("duration_ms"),
             hotwords_ms=hotwords_ms,
             total_ms=round((time.perf_counter() - t_req) * 1000, 1),

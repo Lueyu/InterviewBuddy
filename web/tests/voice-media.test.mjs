@@ -35,7 +35,9 @@ function microphone(t) {
       captures.push(this);
     }
     state = "inactive";
-    start() {
+    timeslice = null;
+    start(ms) {
+      this.timeslice = ms;
       this.state = "recording";
     }
     emit(size = 512) {
@@ -69,6 +71,7 @@ test("tap twice, stop twice, retain exactly one Safari clip including final chun
   assert.equal(await start(), false);
   assert.equal(await pending, true);
   assert.equal(getUserMedia.mock.callCount(), 1);
+  assert.equal(captures[0].timeslice, 250);
   captures[0].emit(1234);
   recorder.stop();
   recorder.stop();
