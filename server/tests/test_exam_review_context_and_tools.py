@@ -318,7 +318,7 @@ async def test_multi_question_exam_review_exposes_answer_status_and_per_question
         topic="sys",
         skill_id=skill.id,
         difficulty=4,
-        rubric={"max_points": 5.0},
+        rubric={"max_points": 5.0, "points": [{"title": "租户边界与数据隔离"}]},
     )
     q4 = Question(
         short_code=f"UN-{uuid4().hex[:6].upper()}",
@@ -328,7 +328,7 @@ async def test_multi_question_exam_review_exposes_answer_status_and_per_question
         topic="sys",
         skill_id=skill.id,
         difficulty=3,
-        rubric={"max_points": 5.0},
+        rubric={"max_points": 5.0, "points": [{"title": "核心要点"}]},
     )
     for q in (q1, q2, q3, q4):
         q.skill = skill
