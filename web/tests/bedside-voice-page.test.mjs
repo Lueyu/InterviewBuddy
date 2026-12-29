@@ -507,3 +507,15 @@ test("mobile /voice topbar CSS expands icon and segmented tap targets to 44px wi
   assert.match(segBtnActive, /background-clip:\s*padding-box;/);
   assert.match(segBtnActive, /box-shadow:\s*inset 0 0 0 1px var\(--vd-border-hairline\);/);
 });
+
+test("bedsideVoice.css balances degraded empty-state copy and footnote to avoid orphan trailing chars", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const css = await readFile(new URL("../src/interview/voice/bedsideVoice.css", import.meta.url), "utf8");
+  const degradedCopy = css.match(/\.bv-degraded-copy,\s*\.bv-demo-stage p\s*\{([^}]*)\}/);
+  assert.ok(degradedCopy, "Missing .bv-degraded-copy rule");
+  assert.match(degradedCopy[1], /text-wrap:\s*(balance|pretty);/);
+
+  const degradedFootnote = css.match(/\.bv-degraded-footnote\s*\{([^}]*)\}/);
+  assert.ok(degradedFootnote, "Missing .bv-degraded-footnote rule");
+  assert.match(degradedFootnote[1], /text-wrap:\s*(balance|pretty);/);
+});
