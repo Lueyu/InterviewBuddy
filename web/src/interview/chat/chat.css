@@ -3954,7 +3954,9 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
+  min-width: 0;
   max-width: 100%;
+  overflow: hidden;
   padding: 4px 9px;
   border-radius: 999px;
   border: 1px solid var(--cp-accent-border);
@@ -3985,6 +3987,9 @@
 }
 
 .cp-user-skill-capsule__param {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   padding-left: 5px;
   border-left: 1px solid var(--cp-border-subtle);
   color: var(--cp-text-muted);

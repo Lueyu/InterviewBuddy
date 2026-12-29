@@ -219,6 +219,8 @@ def _build_local_author_llm_callable(
             tokens_used=tokens_total,
             model=rep.model,
             error=rep.error,
+            finish_reason=rep.finish_reason,
+            reasoning_chars=rep.reasoning_chars,
         )
 
     return _call

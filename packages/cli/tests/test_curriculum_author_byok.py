@@ -158,3 +158,39 @@ async def test_build_byok_llm_caller_stream_marks_empty_reasoning_exhaustion_as_
     assert res.finish_reason == "length"
     assert res.reasoning_chars > 0
     assert res.error and "深度思考" in res.error
+
+
+@pytest.mark.asyncio
+async def test_build_byok_llm_caller_stream_fails_on_inband_error_and_empty_stream() -> None:
+    """SSE HTTP 200 in-band error frames and empty streams must fail explicitly (never silent ok=True)."""
+    plan = ModelExecutionPlan(
+        plan="A",
+        source="unit_test",
+        direct_vendor_call=True,
+        provider="custom",
+        base_url="https://mock.example/v1",
+        model="qwen4-max",
+        api_key="sk-test",
+    )
+
+    def _err_handler(_request: httpx.Request) -> httpx.Response:
+        return _sse_response([{"error": {"message": "Rate limit exceeded for sk-secret1234567890"}}])
+
+    err_caller = build_byok_llm_caller(
+        plan, http_client=httpx.Client(transport=httpx.MockTransport(_err_handler)), stream=True
+    )
+    err_res = await err_caller([{"role": "user", "content": "hi"}], [])
+    assert err_res.ok is False
+    assert err_res.error and "Rate limit" in err_res.error
+    assert "sk-secret1234567890" not in err_res.error
+
+    def _empty_handler(_request: httpx.Request) -> httpx.Response:
+        return _sse_response([])
+
+    empty_caller = build_byok_llm_caller(
+        plan, http_client=httpx.Client(transport=httpx.MockTransport(_empty_handler)), stream=True
+    )
+    empty_res = await empty_caller([{"role": "user", "content": "hi"}], [])
+    assert empty_res.ok is False
+    assert empty_res.error and "空流" in empty_res.error
+

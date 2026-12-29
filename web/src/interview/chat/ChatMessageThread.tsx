@@ -248,6 +248,7 @@ export function ChatMessageThread({
           const pairedAssistant =
             index + 1 < messages.length &&
             messages[index + 1].role === "assistant" &&
+            Boolean(message.request_id) &&
             messages[index + 1].request_id === message.request_id
               ? messages[index + 1]
               : undefined;
@@ -282,7 +283,10 @@ export function ChatMessageThread({
                           <span className="cp-user-skill-capsule__title">{sk.title}</span>
                         ) : null}
                         {sk.paramLabels.length > 0 ? (
-                          <span className="cp-user-skill-capsule__param">
+                          <span
+                            className="cp-user-skill-capsule__param"
+                            title={sk.paramLabels.join(" · ")}
+                          >
                             {sk.paramLabels.join(" · ")}
                           </span>
                         ) : null}

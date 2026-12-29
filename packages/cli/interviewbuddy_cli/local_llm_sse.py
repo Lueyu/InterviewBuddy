@@ -8,6 +8,8 @@ from typing import Any
 
 import httpx
 
+from interviewbuddy_cli.privacy_guard import scrub_outbound_payload
+
 
 def read_openai_sse_stream(
     resp: httpx.Response,
@@ -50,6 +52,23 @@ def read_openai_sse_stream(
             continue
         if not isinstance(chunk, Mapping):
             continue
+        err_obj = chunk.get("error")
+        if err_obj is not None:
+            raw_err = (
+                str(err_obj.get("message") or err_obj)
+                if isinstance(err_obj, Mapping)
+                else str(err_obj)
+            )
+            return {
+                "ok": False,
+                "content": "".join(content_parts),
+                "tool_calls": (),
+                "tokens_used": max(0, tokens),
+                "model": model_seen,
+                "finish_reason": finish_reason,
+                "reasoning_chars": reasoning_chars,
+                "error": f"上游流式接口返回错误：{scrub_outbound_payload(raw_err[:260])}",
+            }
         if isinstance(chunk.get("model"), str) and chunk["model"]:
             model_seen = chunk["model"]
         usage = chunk.get("usage")
@@ -117,7 +136,8 @@ def read_openai_sse_stream(
             }
         )
     content = "".join(content_parts)
-    if not content.strip() and not parsed_tcs and (finish_reason == "length" or reasoning_chars > 0):
+    if not content.strip() and not parsed_tcs:
+        is_reasoning_exhausted = finish_reason == "length" or reasoning_chars > 0
         return {
             "ok": False,
             "content": "",
@@ -126,7 +146,11 @@ def read_openai_sse_stream(
             "model": model_seen,
             "finish_reason": finish_reason,
             "reasoning_chars": reasoning_chars,
-            "error": "模型深度思考耗尽了单次输出上限，未产出有效正文。",
+            "error": (
+                "模型深度思考耗尽了单次输出上限，未产出有效正文。"
+                if is_reasoning_exhausted
+                else "上游流式接口未返回任何有效正文或工具调用（空流或非 SSE 响应）。"
+            ),
         }
     return {
         "ok": True,

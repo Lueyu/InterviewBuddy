@@ -272,6 +272,9 @@ def build_byok_llm_caller(
     supports_enable_thinking = any(
         tok in low_model or tok in low_url for tok in ("qwen", "dashscope", "aliyuncs", "deepseek", "glm")
     )
+    supports_volc_thinking = any(
+        tok in low_model or tok in low_url for tok in ("volces", "ark", "doubao")
+    )
 
     def _call_sync(messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> LocalLlmResponse:
         own = http_client is None
@@ -290,6 +293,8 @@ def build_byok_llm_caller(
                 req_body["max_tokens"] = max_tokens
             if disable_thinking and supports_enable_thinking:
                 req_body["enable_thinking"] = False
+            elif disable_thinking and supports_volc_thinking:
+                req_body["thinking"] = {"type": "disabled"}
             if tools:
                 req_body["tools"] = tools
                 req_body["tool_choice"] = "auto"
