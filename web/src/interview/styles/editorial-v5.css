@@ -2186,6 +2186,40 @@
     overflow-y: auto;
   }
 
+  /* When an empty chat also renders a top slot (e.g. exam tutor mode bar), keep the top
+     slot docked flush under .ia-topbar while centering the hero + composer below it. */
+  .ia-chat-main[data-minimal-empty="true"][data-has-top-bar="true"] {
+    display: flex;
+    flex-direction: column;
+    align-content: normal;
+  }
+
+  .ia-chat-main[data-minimal-empty="true"][data-has-top-bar="true"] > .ia-chat-top-slot {
+    position: sticky;
+    top: 0;
+    flex: none;
+    width: 100%;
+  }
+
+  .ia-chat-main[data-minimal-empty="true"][data-has-top-bar="true"] > .ia-chat-scroll.is-minimal-empty {
+    margin-block-start: auto;
+    flex: 0 1 auto;
+    min-height: 0;
+    width: 100%;
+  }
+
+  .ia-chat-main[data-minimal-empty="true"][data-has-top-bar="true"] > .ia-chat-scroll.is-minimal-empty .ia-chat-content {
+    padding-block-start: 16px;
+  }
+
+  .ia-chat-main[data-minimal-empty="true"][data-has-top-bar="true"] > .ia-chat-composer {
+    flex: none;
+  }
+
+  .ia-chat-main[data-minimal-empty="true"][data-has-top-bar="true"] > :last-child {
+    margin-block-end: auto;
+  }
+
   .ia-chat-scroll.is-minimal-empty {
     align-items: flex-start;
     isolation: isolate;

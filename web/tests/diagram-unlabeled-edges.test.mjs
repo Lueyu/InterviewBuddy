@@ -107,3 +107,98 @@ test("diagram unlabeled edges: sequence layout renders step index without traili
   assert.equal(layout.edges[0].label, "1");
   assert.equal(layout.edges[1].label, "2. RPC");
 });
+
+test("narrow mobile stack keeps skip-edge pill labels clear of nodes and non-overlapping", () => {
+  const fanInBlock = {
+    id: "diag-fanin-mobile",
+    type: "diagram",
+    tool: "render_diagram",
+    layout: "wide",
+    kind: "flow",
+    basis: "teaching",
+    title: "五道物理闸 → 统一收口出口",
+    summary: "窄屏多入边图解零重叠验证",
+    nodes: ["墙钟死线", "静默看门狗", "Token 账本", "零进展指纹", "派发预留", "统一收口出口"],
+    edges: [
+      [0, 5, "① 墙钟耗尽"],
+      [1, 5, "② 标结果未知"],
+      [2, 5, "③ 轮后结算"],
+      [3, 5, "④ 判兜圈"],
+      [4, 5, "⑤ 拒派记录"],
+    ],
+    sources: [],
+  };
+
+  for (const avail of [280, 340]) {
+    const layout = computeDiagramLayout(fanInBlock, avail);
+    assert.equal(layout.direction, "TB");
+    assert.ok(layout.height <= 380, `expected compact height <= 380 for 6 nodes, got ${layout.height}`);
+
+    const pillRects = layout.edges
+      .filter((e) => e.pillWidth > 0)
+      .map((e) => ({
+        label: e.label,
+        left: e.labelX - e.pillWidth / 2,
+        right: e.labelX + e.pillWidth / 2,
+        top: e.labelY - 10,
+        bottom: e.labelY + 10,
+      }));
+    const nodeRects = layout.nodes.map((n) => ({
+      left: n.x - n.width / 2,
+      right: n.x + n.width / 2,
+      top: n.y - n.height / 2,
+      bottom: n.y + n.height / 2,
+    }));
+
+    for (const p of pillRects) {
+      assert.ok(p.right <= layout.width + 0.5, `pill "${p.label}" overflows SVG width (${p.right} > ${layout.width})`);
+      for (const n of nodeRects) {
+        const overlaps = p.left < n.right - 0.5 && p.right > n.left + 0.5 && p.top < n.bottom - 0.5 && p.bottom > n.top + 0.5;
+        assert.equal(overlaps, false, `pill "${p.label}" overlaps a node box at avail=${avail}`);
+      }
+    }
+    for (let i = 0; i < pillRects.length; i++) {
+      for (let j = i + 1; j < pillRects.length; j++) {
+        const a = pillRects[i];
+        const b = pillRects[j];
+        const overlaps = a.left < b.right - 0.5 && a.right > b.left + 0.5 && a.top < b.bottom - 0.5 && a.bottom > b.top + 0.5;
+        assert.equal(overlaps, false, `pills "${a.label}" and "${b.label}" overlap at avail=${avail}`);
+      }
+    }
+  }
+});
+
+test("narrow mobile stack handles empty nodes, zero edges, self-loops, parallel edges, and long adjacent labels safely", () => {
+  const emptyLayout = computeDiagramLayout(
+    { id: "e0", type: "diagram", tool: "render_diagram", layout: "wide", kind: "flow", basis: "teaching", title: "Empty", summary: "", nodes: [], edges: [], sources: [] },
+    280,
+  );
+  assert.ok(Number.isFinite(emptyLayout.width) && Number.isFinite(emptyLayout.height));
+
+  const complexBlock = {
+    id: "e1",
+    type: "diagram",
+    tool: "render_diagram",
+    layout: "wide",
+    kind: "flow",
+    basis: "teaching",
+    title: "边界验证",
+    summary: "",
+    nodes: ["A", "B", "C"],
+    edges: [
+      [0, 1, "这是一段很长很长很长的相邻边标签用于验证左边界不裁切也不撞右泳道"],
+      [1, 1, "自环重试"],
+      [1, 2, "正向"],
+      [2, 1, "反向回退"],
+    ],
+    sources: [],
+  };
+  const layout = computeDiagramLayout(complexBlock, 260);
+  for (const e of layout.edges) {
+    assert.ok(Number.isFinite(e.labelX) && Number.isFinite(e.labelY));
+    if (e.pillWidth > 0) {
+      assert.ok(e.labelX - e.pillWidth / 2 >= 0, `edge "${e.label}" clipped left`);
+      assert.ok(e.labelX + e.pillWidth / 2 <= layout.width + 0.5, `edge "${e.label}" clipped right`);
+    }
+  }
+});
