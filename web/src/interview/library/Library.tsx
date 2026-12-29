@@ -394,39 +394,38 @@ function LibraryHome() {
                   className="cp-bento-curriculum-strip"
                   data-testid="library-curriculum-resume-strip"
                 >
+                  <span className="cp-bento-icon is-online cp-bento-curriculum-icon">
+                    <BentoIcon name="book" />
+                  </span>
                   <Link
                     to="/library/materials?tab=curriculum"
                     className="cp-bento-curriculum-main"
                     data-testid="library-curriculum-open-tab"
+                    aria-describedby="cp-bento-curriculum-resume-sub"
                     onMouseEnter={() => prefetchRoute("/library/materials")}
                   >
-                    <span className="cp-bento-icon is-online">
-                      <BentoIcon name="book" />
-                    </span>
-                    <div className="cp-bento-curriculum-copy">
-                      <div className="cp-bento-curriculum-title-line">
-                        <strong>{text("系统精讲", "Curriculum")}</strong>
-                        <span
-                          className={`cp-bento-pill ${curriculumMastered > 0 ? "is-pass" : "is-neutral"} cp-tabular`}
-                        >
-                          {english
-                            ? `${curriculumMastered}/${curriculumTotal} lessons`
-                            : `${curriculumMastered}/${curriculumTotal} 讲`}
-                        </span>
-                      </div>
-                      <span className="cp-bento-curriculum-sub">
-                        {curriculumSummary.next_lesson_order_no != null
-                          ? text(
-                              `继续第 ${curriculumSummary.next_lesson_order_no} 讲 · ${cleanCurriculumLessonTitle(curriculumSummary.next_lesson_title)}`,
-                              `Resume L${curriculumSummary.next_lesson_order_no} · ${cleanCurriculumLessonTitle(curriculumSummary.next_lesson_title)}`,
-                            )
-                          : text(
-                              `继续精读 · ${cleanCurriculumLessonTitle(curriculumSummary.next_lesson_title)}`,
-                              `Resume · ${cleanCurriculumLessonTitle(curriculumSummary.next_lesson_title)}`,
-                            )}
+                    <div className="cp-bento-curriculum-title-line">
+                      <strong>{text("系统精讲", "Curriculum")}</strong>
+                      <span
+                        className={`cp-bento-pill ${curriculumMastered > 0 ? "is-pass" : "is-neutral"} cp-tabular`}
+                      >
+                        {english
+                          ? `${curriculumMastered}/${curriculumTotal} lessons`
+                          : `${curriculumMastered}/${curriculumTotal} 讲`}
                       </span>
                     </div>
                   </Link>
+                  <span id="cp-bento-curriculum-resume-sub" className="cp-bento-curriculum-sub">
+                    {curriculumSummary.next_lesson_order_no != null
+                      ? text(
+                          `继续第 ${curriculumSummary.next_lesson_order_no} 讲 · ${cleanCurriculumLessonTitle(curriculumSummary.next_lesson_title)}`,
+                          `Resume L${curriculumSummary.next_lesson_order_no} · ${cleanCurriculumLessonTitle(curriculumSummary.next_lesson_title)}`,
+                        )
+                      : text(
+                          `继续精读 · ${cleanCurriculumLessonTitle(curriculumSummary.next_lesson_title)}`,
+                          `Resume · ${cleanCurriculumLessonTitle(curriculumSummary.next_lesson_title)}`,
+                        )}
+                  </span>
                   <div className="cp-bento-curriculum-actions">
                     {curriculumDueCards > 0 ? (
                       <Link
@@ -477,7 +476,7 @@ function LibraryHome() {
                       <span className="cp-bento-asset-desc">
                         {consulting
                           ? text("PDF · PPTX · 行业报告", "PDF · PPTX · Industry Reports")
-                          : text("PDF · Markdown · 技术讲义", "PDF · Markdown · Slides")}
+                          : text("PDF · Markdown · 讲义", "PDF · Markdown · Slides")}
                       </span>
                     </div>
                   </div>
@@ -754,15 +753,26 @@ function LibraryHome() {
                     <div className="cp-bento-row-title-line">
                       <strong>{text("长期记忆", "Long-Term Memory")}</strong>
                       <span className="cp-bento-pill is-neutral">
-                        {summaryLoading
-                          ? "—"
-                          : coreMemoryCount > 0
-                            ? english
-                              ? `${memoryCount} active · ${coreMemoryCount} pinned`
-                              : `${memoryCount} 条有效 · ${coreMemoryCount} 条核心置顶`
-                            : english
-                              ? `${memoryCount} active`
-                              : `${memoryCount} 条有效`}
+                        {summaryLoading ? (
+                          "—"
+                        ) : coreMemoryCount > 0 ? (
+                          <>
+                            <span className="cp-bento-memory-pill-desktop">
+                              {english
+                                ? `${memoryCount} active · ${coreMemoryCount} pinned`
+                                : `${memoryCount} 条有效 · ${coreMemoryCount} 条核心置顶`}
+                            </span>
+                            <span className="cp-bento-memory-pill-mobile">
+                              {english
+                                ? `${memoryCount} · ${coreMemoryCount} pinned`
+                                : `${memoryCount} 条 · ${coreMemoryCount} 置顶`}
+                            </span>
+                          </>
+                        ) : english ? (
+                          `${memoryCount} active`
+                        ) : (
+                          `${memoryCount} 条有效`
+                        )}
                       </span>
                     </div>
                     <span className="cp-bento-row-sub">

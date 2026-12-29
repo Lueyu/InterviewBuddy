@@ -268,7 +268,8 @@
   flex-shrink: 0;
 }
 
-.interview-app .cp-bento-rag-label-mobile {
+.interview-app .cp-bento-rag-label-mobile,
+.interview-app .cp-bento-memory-pill-mobile {
   display: none;
 }
 
@@ -283,9 +284,9 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 6px;
   min-width: 0;
-  padding: 14px 15px;
+  padding: 14px 12px;
   border-radius: 12px;
   border: 1px solid var(--cp-border-default, #ddd7c8);
   background: var(--cp-bg-surface, #faf8f3);
@@ -314,7 +315,7 @@
 .interview-app .cp-bento-asset-left {
   display: flex;
   align-items: center;
-  gap: 11px;
+  gap: 9px;
   min-width: 0;
 }
 
@@ -567,10 +568,15 @@
 
 /* ---------- 6b. Embedded Curriculum Resume Strip & First-Class Curriculum Tab ---------- */
 .interview-app .cp-bento-curriculum-strip {
-  display: flex;
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas:
+    "icon title actions"
+    "icon sub actions";
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+  column-gap: 10px;
+  row-gap: 2px;
   padding: 10px 12px;
   border-radius: 12px;
   border: 1px solid var(--cp-accent-border, rgba(42, 85, 104, 0.28));
@@ -582,22 +588,34 @@
   background: var(--cp-bg-subtle, #26231e);
 }
 
+.interview-app .cp-bento-curriculum-icon {
+  grid-area: icon;
+}
+
 .interview-app .cp-bento-curriculum-main {
+  grid-area: title;
+  align-self: end;
   display: flex;
   align-items: center;
-  gap: 10px;
   min-width: 0;
-  flex: 1 1 auto;
   text-decoration: none;
   color: inherit;
 }
 
-.interview-app .cp-bento-curriculum-copy {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-  flex: 1 1 auto;
+.interview-app .cp-bento-curriculum-main::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+
+.interview-app .cp-bento-curriculum-main:focus-visible {
+  outline: none;
+}
+
+.interview-app .cp-bento-curriculum-strip:has(.cp-bento-curriculum-main:focus-visible) {
+  outline: 2px solid var(--cp-border-active, #2a5568);
+  outline-offset: 2px;
 }
 
 .interview-app .cp-bento-curriculum-title-line {
@@ -614,6 +632,9 @@
 }
 
 .interview-app .cp-bento-curriculum-sub {
+  grid-area: sub;
+  align-self: start;
+  min-width: 0;
   font-size: 11.5px;
   color: var(--cp-text-secondary, #57524a);
   white-space: nowrap;
@@ -622,6 +643,9 @@
 }
 
 .interview-app .cp-bento-curriculum-actions {
+  grid-area: actions;
+  position: relative;
+  z-index: 1;
   display: flex;
   align-items: center;
   flex-shrink: 0;
@@ -1795,12 +1819,16 @@
     overflow: hidden;
   }
 
-  /* Compact single-row curriculum resume strip inside Materials Bento */
+  /* Compact two-row curriculum resume strip inside Materials Bento (full-width subtitle on 360px) */
   .interview-app .cp-bento-curriculum-strip {
-    flex-direction: row;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "title actions"
+      "sub sub";
     align-items: center;
-    padding: 7px 9px;
-    gap: 6px;
+    column-gap: 8px;
+    row-gap: 0;
+    padding: 2px 10px 8px;
     border-radius: 10px;
     border-color: transparent;
     background: var(--text-accent-bg, #e6eff2);
@@ -1810,8 +1838,17 @@
     background: var(--cp-accent-tint, #1c2b33);
   }
 
-  .interview-app .cp-bento-curriculum-main .cp-bento-icon {
+  .interview-app .cp-bento-curriculum-icon {
     display: none;
+  }
+
+  .interview-app .cp-bento-curriculum-main {
+    align-self: center;
+    min-height: 44px;
+  }
+
+  .interview-app .cp-bento-curriculum-sub {
+    line-height: 1.45;
   }
 
   .interview-app .cp-bento-curriculum-title-line strong {
@@ -1966,6 +2003,19 @@
 
   .interview-app .cp-bento-memory-rows .cp-bento-chevron {
     display: none;
+  }
+
+  .interview-app .cp-bento-memory-pill-desktop {
+    display: none;
+  }
+
+  .interview-app .cp-bento-memory-pill-mobile {
+    display: inline;
+  }
+
+  .interview-app .cp-bento-memory-rows .cp-bento-pill {
+    font-size: 11px;
+    padding: 2px 7px;
   }
 
   .interview-app .cp-bento-podcast-stage {
@@ -2243,7 +2293,12 @@
   }
 
   .interview-app .cp-bento-curriculum-strip {
-    flex-direction: column;
-    align-items: stretch;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "title"
+      "sub"
+      "actions";
+    row-gap: 4px;
+    padding: 8px 10px;
   }
 }

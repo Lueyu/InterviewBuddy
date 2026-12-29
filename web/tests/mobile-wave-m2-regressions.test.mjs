@@ -252,3 +252,46 @@ test("M2 static CSS invariants: topbar <=430px, StudyPane compact header, Mermai
   assert.match(tourTsx, /window\.visualViewport/, "SpotlightTour tracks visualViewport on mobile");
   assert.ok(!onboardingCss.includes("98, 93, 232"), "Legacy purple glow removed from SpotlightTour");
 });
+
+test("A5 mobile StudySplitPane compacts chrome, keeps mastery CTA inline, and raises Mermaid fullscreen target to 44px", async () => {
+  const [studyPane, teaching] = await Promise.all([
+    readFile(SRC("interview/study-pane/studyPane.css"), "utf8"),
+    readFile(SRC("interview/teaching/teaching.css"), "utf8"),
+  ]);
+
+  assert.match(
+    studyPane,
+    /\.cp-study-mobile-tab\s*\{[^}]*height:\s*44px[^}]*border:\s*0 solid transparent[^}]*border-block-width:/s,
+    "mobile study mode tabs use 44px atomic border-block hit boxes without horizontal border bleed",
+  );
+  assert.match(
+    studyPane,
+    /\.cp-study-tabs::before\s*\{[^}]*inset:\s*4px 0/s,
+    "mobile study sub-tabs paint an inset track behind 44px hit-box tabs",
+  );
+  assert.match(
+    studyPane,
+    /\.cp-study-pane-head\s*\{[^}]*padding:\s*0 10px;[^}]*gap:\s*0 6px;/s,
+    "mobile StudySplitPane head drops vertical outer padding and row gap",
+  );
+  assert.match(
+    studyPane,
+    /\.cp-study-mastery-bar\s*\{[^}]*padding:\s*0 10px;[^}]*flex-wrap:\s*nowrap;/s,
+    "mobile mastery bar stays on a single inline row for untested pre-test CTA",
+  );
+  assert.match(
+    studyPane,
+    /\.cp-study-mastery-btn\s*\{[^}]*min-height:\s*var\(--cp-touch,\s*44px\)[^}]*border:\s*0 solid transparent[^}]*border-block-width:/s,
+    "mobile mastery CTA expands hit box to 44px via atomic transparent border-block",
+  );
+  assert.match(
+    teaching,
+    /:is\(\.cp-tb-dagre-shell,\s*\.cp-mmd-shell\)\s+button\.cp-tb-dagre-btn\s*\{[^}]*min-height:\s*44px[^}]*border:\s*0 solid transparent[^}]*border-block-width:/s,
+    "Mermaid .cp-mmd-shell shares mobile 44px atomic touch-target styling with .cp-tb-dagre-shell",
+  );
+  assert.match(
+    teaching,
+    /:is\(\.cp-tb-dagre-shell,\s*\.cp-mmd-shell\)\s+button\.cp-vp-expand-btn\s*\{/,
+    "Mermaid fullscreen button shares mobile painted accent surface with .cp-tb-dagre-shell",
+  );
+});

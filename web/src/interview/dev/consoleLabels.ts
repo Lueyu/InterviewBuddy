@@ -43,6 +43,20 @@ const alertStatuses: Record<string, string> = {
   UNKNOWN: "待观测",
   WARN: "有警告",
   WARNING: "有警告",
+  DEGRADED: "降级",
+  ALERT: "告警",
+  CRITICAL: "严重",
+  ERROR: "异常",
+};
+
+const insightBadges: Record<string, string> = {
+  OK: "运行健康",
+  HEALTHY: "运行健康",
+  NORMAL: "运行健康",
+  UNKNOWN: "待观测",
+  WARN: "预警",
+  WARNING: "预警",
+  DEGRADED: "降级",
   ALERT: "告警",
   CRITICAL: "严重",
   ERROR: "异常",
@@ -131,8 +145,40 @@ export function alertStatusTone(status?: string | null): "is-ok" | "is-err" | "i
   const norm = String(status ?? "").trim().toUpperCase();
   if (norm === "OK" || norm === "HEALTHY" || norm === "NORMAL") return "is-ok";
   if (norm === "ALERT" || norm === "CRITICAL" || norm === "ERROR") return "is-err";
-  if (norm === "WARN" || norm === "WARNING") return "is-warn";
+  if (norm === "WARN" || norm === "WARNING" || norm === "DEGRADED") return "is-warn";
   return "";
+}
+
+export function insightBadgeLabel(badge: string | null | undefined, severity?: string | null) {
+  const raw = String(badge ?? "").trim();
+  if (raw && /[\u4e00-\u9fff]/.test(raw)) return raw;
+  const norm = raw.toUpperCase();
+  if (Object.prototype.hasOwnProperty.call(insightBadges, norm)) return insightBadges[norm];
+  const sevNorm = String(severity ?? "").trim().toUpperCase();
+  if (Object.prototype.hasOwnProperty.call(insightBadges, sevNorm)) return insightBadges[sevNorm];
+  return "待观测";
+}
+
+export function insightEvidenceLabel(tag: string | null | undefined) {
+  const raw = String(tag ?? "").trim();
+  if (!raw) return "";
+  const windowMatch = raw.match(/^window=(\d+)([dhm])$/i);
+  if (windowMatch) {
+    const unit = windowMatch[2].toLowerCase() === "h" ? "小时" : windowMatch[2].toLowerCase() === "m" ? "分钟" : "天";
+    return `近 ${windowMatch[1]} ${unit}`;
+  }
+  const finishMatch = raw.match(/^finish_reason=([a-z_]+)\s*\((\d+)\)$/i);
+  if (finishMatch) {
+    const reason = finishMatch[1].toLowerCase();
+    return reason === "length" || reason === "max_tokens"
+      ? `输出截断 · ${finishMatch[2]} 次`
+      : `结束原因 ${reason} · ${finishMatch[2]} 次`;
+  }
+  const bankMatch = raw.match(/^bank_fallback_pass=(\d+)$/i);
+  if (bankMatch) return `题库补齐 · ${bankMatch[1]} 次`;
+  const overrunMatch = raw.match(/^billing_overrun\s*[×x]\s*(\d+)$/i);
+  if (overrunMatch) return `费用超预留 · ${overrunMatch[1]} 次`;
+  return raw;
 }
 
 export function errorCodeLabel(code: string | null | undefined) {

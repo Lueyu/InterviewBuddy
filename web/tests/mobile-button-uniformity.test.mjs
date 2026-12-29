@@ -5,6 +5,7 @@ import test from "node:test";
 const MOBILE_NATIVE = new URL("../src/interview/mobile/mobile-native.css", import.meta.url);
 const MOBILE_CONTROLS = new URL("../src/interview/mobile/mobile-controls.css", import.meta.url);
 const TERMINAL_CSS = new URL("../src/public/terminal.css", import.meta.url);
+const CHAT_CSS = new URL("../src/interview/chat/chat.css", import.meta.url);
 
 test("mobile topbar online edge capsule matches note pill 28px painted height inside 44px hit box", async () => {
   const css = await readFile(MOBILE_NATIVE, "utf8");
@@ -83,4 +84,59 @@ test("mobile OS terminal tabs and copy button share uniform 30px painted height 
   assert.match(mobileBlock, /background-clip:\s*padding-box/);
   assert.match(mobileBlock, /\.ib-os-tab-btn\.is-active[\s\S]*box-shadow:\s*inset 0 0 0 1px/);
   assert.match(mobileBlock, /\.ib-os-copy-btn[\s\S]*box-shadow:\s*inset 0 0 0 1px/);
+});
+
+test("composer toolbar reserves horizontal budget for model picker labels on 360px, 390px, and desktop split-pane while keeping uniform heights", async () => {
+  const [mobileCss, chatCss] = await Promise.all([
+    readFile(MOBILE_NATIVE, "utf8"),
+    readFile(CHAT_CSS, "utf8"),
+  ]);
+
+  const basePickerWrap = mobileCss.match(
+    /\.interview-app\.interview-app \.cp-model-picker-wrap\s*\{([^}]+)\}/,
+  )?.[1] ?? "";
+  const baseMaxW = Number(basePickerWrap.match(/max-width:\s*(\d+)px/)?.[1] ?? 0);
+  assert.ok(baseMaxW >= 168, `expected mobile .cp-model-picker-wrap max-width >= 168px, got ${baseMaxW}`);
+
+  const emptyPickerWrap = mobileCss.match(
+    /:has\(\.ia-chat-voice-companion-cta\) \.cp-model-picker-wrap\s*\{([^}]+)\}/,
+  )?.[1] ?? "";
+  const emptyMaxW = Number(emptyPickerWrap.match(/max-width:\s*(\d+)px/)?.[1] ?? 0);
+  assert.ok(emptyMaxW >= 160, `expected empty-chat .cp-model-picker-wrap max-width >= 160px, got ${emptyMaxW}`);
+
+  assert.match(
+    mobileCss,
+    /@media \(min-width: 390px\)\s*\{[\s\S]{0,600}button\.ia-composer-thinking-pill/,
+    "thinking pill text label must wait until >=390px so 360px active sessions do not crush the model picker",
+  );
+  assert.doesNotMatch(
+    mobileCss,
+    /@media \(min-width: 360px\)\s*\{[\s\S]{0,600}button\.ia-composer-thinking-pill/,
+    "thinking pill text label must not expand at 360px",
+  );
+
+  const compactVoiceBlocks = [...mobileCss.matchAll(/@media \(max-width: 379px\)\s*\{([\s\S]*?)\n  \}/g)].map((m) => m[1]);
+  assert.ok(
+    compactVoiceBlocks.some((block) =>
+      /:has\(\.ia-chat-voice-companion-cta\) \.ia-chat-voice-companion-cta\s*\{[\s\S]*width:\s*34px[\s\S]*height:\s*44px[\s\S]*border:\s*0 solid transparent[\s\S]*border-block-width:\s*var\(--cp-composer-trim\)/.test(block)
+      && /:has\(\.ia-chat-voice-companion-cta\) \.ia-chat-voice-companion-cta > span\s*\{[\s\S]*display:\s*none/.test(block),
+    ),
+    "expected @media (max-width: 379px) to compact voice companion CTA to 34x44 icon circle with 32px painted height",
+  );
+
+  const split540Block = chatCss.match(
+    /@container composer-bar \(max-width: 540px\)\s*\{([\s\S]*?)\n  \}\s*\n\s*@container composer-bar \(max-width: 485px\)/,
+  )?.[1] ?? "";
+  assert.match(split540Block, /\.cp-model-picker-btn \.cp-model-picker-badges\s*\{[\s\S]*display:\s*none/);
+  assert.match(split540Block, /\.ia-chat button\.cp-model-picker-btn\s*\{[\s\S]*max-width:\s*min\(200px,\s*100%\)/);
+
+  const split485Block = chatCss.match(
+    /@container composer-bar \(max-width: 485px\)\s*\{([\s\S]*?)\n  \}\s*\n\s*@container composer-bar \(max-width: 420px\)/,
+  )?.[1] ?? "";
+  assert.match(split485Block, /\.ia-chat button\.cp-model-picker-btn\s*\{[\s\S]*max-width:\s*min\(180px,\s*100%\)/);
+
+  const split420Block = chatCss.match(
+    /@container composer-bar \(max-width: 420px\)\s*\{([\s\S]*?)\n  \}\s*\n\s*@container composer-bar \(max-width: 380px\)/,
+  )?.[1] ?? "";
+  assert.match(split420Block, /\.ia-chat button\.cp-model-picker-btn\s*\{[\s\S]*max-width:\s*min\(176px,\s*100%\)/);
 });

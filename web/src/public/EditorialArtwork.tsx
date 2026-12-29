@@ -274,8 +274,8 @@ export function HeroCalibrationArtwork({ english = false }: { english?: boolean 
 
         {/* Layer 2: Refracted Crisp Engineered Circuit inside Tilted -4deg Calibration Lens */}
         <g clipPath={`url(#${clipId})`}>
-          <rect x="-80" y="-80" width="700" height="520" fill="var(--lens-bg)" />
-          <rect x="-80" y="-80" width="700" height="520" fill={`url(#${gridId})`} />
+          <rect x="0" y="0" width="540" height="296" fill="var(--lens-bg)" />
+          <rect x="0" y="0" width="540" height="296" fill={`url(#${gridId})`} />
 
           <path
             d="M 36 146 L 166 146 L 208 94 L 352 94 L 396 146 L 512 146"

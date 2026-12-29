@@ -91,6 +91,13 @@ test("Library mobile CSS enforces editorial underline sub-tabs, 1-line upload ba
   assert.match(podcastsCss, /\.podlib-steps\s+li\[aria-current\]/);
   assert.match(podcastsCss, /\.podlib-choice\)\s+\.podlib-icon\s+img/);
   assert.match(podcastsCss, /\.interview-app\s+\.podcasts\s+\.podlib-tint[\s\S]*var\(--cp-accent-tint/);
+
+  // 5. B3 Bento anti-truncation: full-width mobile curriculum subtitle, concise mobile memory pill, tightened asset tile chrome, no <=360px collapse
+  assert.match(bentoCss, /\.cp-bento-curriculum-strip\s*\{[\s\S]*grid-template-areas:[\s\S]*"title actions"[\s\S]*"sub sub"/);
+  assert.match(bentoCss, /\.cp-bento-memory-pill-mobile\s*\{\s*display:\s*none;/);
+  assert.match(bentoCss, /\.cp-bento-memory-pill-desktop\s*\{\s*display:\s*none;/);
+  assert.match(bentoCss, /\.cp-bento-asset-tile\s*\{[\s\S]*padding:\s*14px 12px;[\s\S]*gap:\s*6px;/);
+  assert.doesNotMatch(bentoCss, /@media\s*\(\s*max-width:\s*360px\s*\)/);
 });
 
 test("LongTermMemorySection renders SVG Pin icon instead of raw pushpin emoji and direction-agnostic empty copy", async (t) => {

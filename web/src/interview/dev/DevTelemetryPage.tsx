@@ -3,6 +3,8 @@ import {
   alertStatusLabel,
   alertStatusTone,
   errorCodeLabel,
+  insightBadgeLabel,
+  insightEvidenceLabel,
   judgeSourceLabel,
   sourceLabel,
   statusLabel,
@@ -1187,6 +1189,8 @@ export default function DevTelemetryPage() {
                   ) : (
                     analytics!.auto_insights.map((ins) => {
                       const hintCategory = ins.filter_hint?.category;
+                      const evidenceLabel = insightEvidenceLabel(ins.evidence_tag);
+                      const evidenceHasCjk = /[\u4e00-\u9fff]/.test(evidenceLabel);
                       const openInsight = () => {
                         if (!hintCategory) return;
                         setDiagCategory(hintCategory || "all");
@@ -1212,6 +1216,7 @@ export default function DevTelemetryPage() {
                         >
                           <div className="cp-dev-insight-head">
                             <span
+                              data-insight-badge={ins.badge}
                               className={
                                 ins.severity === "critical"
                                   ? "cp-dev-status-pill is-err"
@@ -1220,14 +1225,19 @@ export default function DevTelemetryPage() {
                                     : "cp-dev-tag-chip"
                               }
                             >
-                              {ins.badge}
+                              {insightBadgeLabel(ins.badge, ins.severity)}
                             </span>
                             <span className="cp-dev-card-sub cp-dev-tabular">{ins.impact}</span>
                           </div>
                           <h4>{ins.headline}</h4>
                           <p>{ins.detail}</p>
                           <div className="cp-dev-pill-row">
-                            <span className="cp-dev-tag-chip cp-dev-mono">{ins.evidence_tag}</span>
+                            <span
+                              data-evidence-tag={ins.evidence_tag}
+                              className={evidenceHasCjk ? "cp-dev-tag-chip cp-dev-tabular" : "cp-dev-tag-chip cp-dev-mono"}
+                            >
+                              {evidenceLabel}
+                            </span>
                             {hintCategory && (
                               <span className="cp-dev-btn is-sm" aria-hidden="true">
                                 查看样本 →
