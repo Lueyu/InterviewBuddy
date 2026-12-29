@@ -38,8 +38,8 @@
 }
 
 .interview-app .cp-bento-subtitle {
-  font-size: 13.5px;
-  line-height: 1.5;
+  font-size: 14.5px;
+  line-height: 1.65;
   color: var(--cp-text-secondary, #57524a);
   margin: 0;
 }
@@ -121,11 +121,11 @@
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 14px;
+  gap: 16px;
   min-width: 0;
   height: 100%;
   box-sizing: border-box;
-  padding: 20px 22px;
+  padding: 22px 24px;
   border-radius: 16px;
   border: 1px solid var(--cp-border-default, #ddd7c8);
   background: var(--cp-surface-card, #fffefa);
@@ -171,8 +171,9 @@
 
 .interview-app .cp-bento-card-count {
   font-family: var(--cp-font-mono, monospace);
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 500;
+  letter-spacing: 0;
   color: var(--cp-text-muted, #666057);
   font-variant-numeric: tabular-nums;
 }
@@ -197,8 +198,8 @@
 }
 
 .interview-app .cp-bento-card-desc {
-  font-size: 12.5px;
-  line-height: 1.55;
+  font-size: 13.5px;
+  line-height: 1.68;
   color: var(--cp-text-secondary, #57524a);
   margin: 0;
 }
@@ -275,7 +276,7 @@
 .interview-app .cp-bento-asset-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
+  gap: 12px;
 }
 
 .interview-app .cp-bento-asset-tile {
@@ -284,7 +285,7 @@
   justify-content: space-between;
   gap: 10px;
   min-width: 0;
-  padding: 12px 13px;
+  padding: 14px 15px;
   border-radius: 12px;
   border: 1px solid var(--cp-border-default, #ddd7c8);
   background: var(--cp-bg-surface, #faf8f3);
@@ -320,7 +321,7 @@
 .interview-app .cp-bento-asset-meta {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 4px;
   min-width: 0;
 }
 
@@ -332,20 +333,22 @@
 }
 
 .interview-app .cp-bento-asset-title-line strong {
-  font-size: 13.5px;
+  font-size: 14.5px;
   font-weight: 600;
   color: var(--cp-text-primary, #1c1a17);
 }
 
 .interview-app .cp-bento-asset-title-line span {
   font-family: var(--cp-font-mono, monospace);
-  font-size: 11.5px;
+  font-size: 12.5px;
+  letter-spacing: 0;
   color: var(--cp-text-muted, #666057);
   font-variant-numeric: tabular-nums;
 }
 
 .interview-app .cp-bento-asset-desc {
-  font-size: 11.5px;
+  font-size: 12px;
+  line-height: 1.5;
   color: var(--cp-text-muted, #666057);
   white-space: nowrap;
   overflow: hidden;
@@ -369,8 +372,8 @@
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 11px 6px;
-  margin-inline: -6px;
+  padding: 13px 8px;
+  margin-inline: -8px;
   border-radius: 9px;
   border-top: 1px solid var(--cp-border-default, #ddd7c8);
   color: inherit;
@@ -391,7 +394,7 @@
 .interview-app .cp-bento-row-main {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 5px;
   min-width: 0;
 }
 
@@ -403,22 +406,23 @@
 }
 
 .interview-app .cp-bento-row-title-line strong {
-  font-size: 13.5px;
+  font-size: 14.5px;
   font-weight: 600;
   color: var(--cp-text-primary, #1c1a17);
 }
 
 .interview-app .cp-bento-row-sub {
-  font-size: 11.5px;
+  font-size: 13px;
+  line-height: 1.58;
   color: var(--cp-text-muted, #666057);
 }
 
 .interview-app .cp-bento-pill {
   display: inline-flex;
   align-items: center;
-  padding: 2px 7px;
+  padding: 2px 8px;
   border-radius: 999px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 500;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
@@ -501,7 +505,8 @@
 }
 
 .interview-app .cp-bento-podcast-title {
-  font-size: 13.5px;
+  font-size: 14.5px;
+  line-height: 1.48;
   font-weight: 600;
   color: var(--cp-text-primary, #1c1a17);
   text-decoration: none;
@@ -519,7 +524,8 @@
   align-items: center;
   gap: 7px;
   flex-wrap: wrap;
-  font-size: 11.5px;
+  font-size: 12.5px;
+  line-height: 1.5;
   color: var(--cp-text-muted, #666057);
 }
 
@@ -552,11 +558,11 @@
   justify-content: space-between;
   gap: 10px;
   margin-top: auto;
-  min-height: 42px;
+  min-height: 44px;
   flex-shrink: 0;
-  padding-top: 11px;
+  padding-top: 13px;
   border-top: 1px solid var(--cp-border-default, #ddd7c8);
-  font-size: 12px;
+  font-size: 13px;
 }
 
 /* ---------- 6b. Embedded Curriculum Resume Strip & First-Class Curriculum Tab ---------- */

@@ -1,25 +1,26 @@
 .study-prose {
   min-width: 0;
   max-width: 100%;
-  line-height: 1.75;
+  line-height: 1.84;
+  letter-spacing: 0.012em;
   overflow-wrap: anywhere;
 }
 
 .study-prose p {
   white-space: normal;
-  margin: 0.65em 0;
+  margin: 0.85em 0;
 }
 
 .study-prose li + li {
-  margin-top: 0.22em;
+  margin-top: 0.45em;
 }
 
 .study-prose h1,
 .study-prose h2,
 .study-prose h3,
 .study-prose h4 {
-  line-height: 1.35;
-  margin: 1.1em 0 0.4em;
+  line-height: 1.42;
+  margin: 1.35em 0 0.55em;
 }
 
 .study-prose blockquote {
@@ -27,6 +28,10 @@
   padding-inline-start: 1em;
   margin-inline: 0;
   color: var(--text-2);
+}
+
+.study-prose .katex {
+  letter-spacing: 0;
 }
 
 .study-prose pre,

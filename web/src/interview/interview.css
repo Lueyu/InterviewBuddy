@@ -21,7 +21,9 @@
     sans-serif
   );
   min-height: 100dvh;
-  font-size: 14px;
+  font-size: 14.5px;
+  line-height: var(--cp-ui-line-height, 1.64);
+  letter-spacing: var(--cp-ui-tracking, 0.008em);
 }
 
 .interview-app[data-interview-theme="dark"] {
@@ -235,7 +237,7 @@
 .ia-nav,
 .ia-recent {
   display: grid;
-  gap: 4px;
+  gap: 5px;
   width: 100%;
 }
 
@@ -244,7 +246,7 @@
 }
 
 .ia-rail .ia-nav {
-  gap: 2px;
+  gap: 3px;
 }
 
 .ia-nav-hover-pill {
