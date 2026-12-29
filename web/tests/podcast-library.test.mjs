@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { createElement as h } from "react";
 import { act, create } from "react-test-renderer";
@@ -288,4 +289,33 @@ test("PodcastLibraryView empty state gives plain guidance and a one-click import
   const cta = emptyBox.findByType("button");
   act(() => cta.props.onClick());
   assert.equal(importClicks, 1);
+});
+
+test("A6 episode rows keep full desktop title width, hairline dividers, and compact 44px mobile regenerate pill", async () => {
+  const css = await readFile(new URL("../src/podcasts/podcasts.css", import.meta.url), "utf8");
+  assert.match(
+    css,
+    /\.podlib-episode\s*\{[^}]*display:\s*grid;[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\);/s,
+    "desktop .podlib-episode must use a grid so regenerate pill never shares the title row",
+  );
+  assert.match(
+    css,
+    /\.podlib-episode\s*\+\s*\.podlib-episode\s*\{[^}]*border-top:\s*1px solid var\(--border\)/s,
+    "adjacent episode rows need a 1px hairline divider",
+  );
+  assert.match(
+    css,
+    /\.podlib-episode\s+\.podlib-regenerate-btn\s*\{[^}]*grid-column:\s*1\s*\/\s*-1;[^}]*grid-row:\s*2;[^}]*justify-self:\s*start;/s,
+    "regenerate pill sits on its own compact sub-row instead of squeezing episode titles",
+  );
+  assert.doesNotMatch(
+    css,
+    /flex:\s*1\s+1\s+calc\(100%\s*-\s*28px\)/,
+    "mobile regenerate pill must not stretch into a full-width slab",
+  );
+  assert.match(
+    css,
+    /\.interview-app\s+\.podcasts\s+\.podlib-episode\s+\.podlib-regenerate-btn\s*\{[^}]*min-height:\s*44px;[^}]*border:\s*0 solid transparent;[^}]*border-block-width:\s*6px;[^}]*box-shadow:\s*inset 0 0 0 1px/s,
+    "mobile regenerate pill must use atomic 44px border-block hit box with inset hairline and zero border-inline bleed",
+  );
 });

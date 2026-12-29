@@ -278,17 +278,25 @@
 }
 .podlib-episode {
   position: relative;
-  display: flex;
-  gap: 7px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-items: center;
   min-width: 0;
 }
+.podlib-episode + .podlib-episode {
+  border-top: 1px solid var(--border);
+}
+.podlib-episode:has(> .podlib-more) {
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 6px;
+}
 .podlib-episode-main {
+  grid-column: 1;
+  grid-row: 1;
   display: grid;
   grid-template-columns: 2ch minmax(0, 1fr) minmax(3.4em, auto) minmax(5ch, auto) auto;
   align-items: center;
-  gap: 12px;
-  flex: 1;
+  gap: 10px;
   min-width: 0;
   min-height: 64px;
   padding: 8px 0;
@@ -325,6 +333,7 @@
   display: block;
   font-weight: 600;
   overflow-wrap: anywhere;
+  text-wrap: pretty;
 }
 .podlib-episode small,
 .podlib-nav-row small,
@@ -340,8 +349,31 @@
 .podlib-familiarity {
   color: var(--text-2);
   font-size: 12px;
+  white-space: nowrap;
+}
+.podlib-episode-duration {
+  white-space: nowrap;
+}
+.podlib-episode .podlib-regenerate-btn {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  justify-self: start;
+  width: fit-content;
+  max-width: calc(100% - 2ch - 10px);
+  min-height: 30px;
+  margin: 0 0 10px calc(2ch + 10px);
+  padding: 4px 11px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--cp-accent-tint, #e6eff2);
+  box-shadow: inset 0 0 0 1px var(--cp-accent-border, rgba(42, 85, 104, 0.28));
+  color: var(--cp-accent-text, #2a5568);
+  font-size: 12px;
+  line-height: 1.35;
 }
 .podlib-more {
+  grid-column: 2;
+  grid-row: 1;
   position: relative;
   flex-shrink: 0;
 }
@@ -781,15 +813,18 @@
     max-width: none;
   }
   .podlib-episode {
-    flex-wrap: wrap;
-    row-gap: 4px;
+    row-gap: 0;
   }
   .podlib-episode .podlib-regenerate-btn {
     order: 3;
-    flex: 1 1 calc(100% - 28px);
-    margin-left: 24px;
-    margin-bottom: 8px;
     min-height: 44px;
+    max-width: calc(100% - 2ch - 8px);
+    margin: 0 0 4px calc(2ch + 8px);
+    padding: 2px 12px;
+    border: 0 solid transparent;
+    border-block-width: 6px;
+    border-radius: 8px / calc(8px + 6px);
+    background-clip: padding-box;
     justify-content: center;
   }
   .podlib-episode-main {
@@ -1068,11 +1103,17 @@
     padding-block: 6px;
   }
   .interview-app .podcasts .podlib-episode .podlib-regenerate-btn {
-    margin-left: 0;
-    border-color: var(--cp-accent-border, rgba(42, 85, 104, 0.28));
-    background: var(--cp-accent-tint, #e6eff2);
+    min-height: 44px;
+    padding: 2px 12px;
+    margin: 0 0 4px calc(2ch + 8px);
+    border: 0 solid transparent;
+    border-block-width: 6px;
+    border-radius: 8px / calc(8px + 6px);
+    background: var(--cp-accent-tint, #e6eff2) padding-box;
+    box-shadow: inset 0 0 0 1px var(--cp-accent-border, rgba(42, 85, 104, 0.28));
     color: var(--cp-accent-text, #2a5568);
     font-size: 12.5px;
+    line-height: 1.35;
   }
   /* Avoid competing duplicate import button when top '+ 从题库导入' is right above on mobile */
   .interview-app .podcasts .podlib-empty-state .podlib-button {
