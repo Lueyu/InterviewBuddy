@@ -164,6 +164,7 @@ export interface BankData {
   facets?: {
     companies?: { name: string; count: number }[];
     topics?: { name: string; count: number }[];
+    tags?: { name: string; count: number; kind?: "pillar" | "sub" }[];
     sources?: { name: string; count: number }[];
     skills?: { key: string; name: string; count: number }[];
   };
@@ -255,9 +256,18 @@ interface TeachingGuide {
   check: { question: string; answer: string };
 }
 
+export interface RelatedInteractiveLesson {
+  lesson_code: string;
+  note_id: number;
+  title: string;
+  study_session_id?: number | null;
+  content_format: string;
+}
+
 export interface QuestionDetail {
   teaching_guide?: TeachingGuide | null;
   beginner_example?: string | null;
+  related_lesson?: RelatedInteractiveLesson | null;
   study_session_id?: number | null;
   id: number; short_code: string; title: string; qtype: string; topic: string;
   skill?: string | null; difficulty: number; options?: string[] | null;

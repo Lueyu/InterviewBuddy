@@ -100,7 +100,7 @@ export function Row({
 }: {
   icon: IconName;
   title: ReactNode;
-  subtitle?: string;
+  subtitle?: ReactNode;
   status?: ReactNode;
   href?: string;
   hrefActionLabel?: string;
