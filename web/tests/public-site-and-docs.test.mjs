@@ -37,4 +37,15 @@ test('public.css, auth.css, and EditorialArtwork.tsx enforce Xuan-Paper/Pine-Soo
   assert.match(artworkTsx, /vectorEffect="non-scaling-stroke"/);
   assert.match(artworkTsx, /preserveAspectRatio="none"/);
   assert.match(artworkTsx, /translate\(\$\{lensPos\.x\.toFixed\(1\)\} \$\{lensPos\.y\.toFixed\(1\)\}\) rotate\(-4 116 96\)/);
+
+  // Code preview card top-aligns body directly beneath header (no vertical void from space-between)
+  const codeBoxRule = publicCss.match(/\.ib-ed-code-box\s*\{([^}]*)\}/);
+  assert.ok(codeBoxRule, 'expected .ib-ed-code-box rule in public.css');
+  assert.doesNotMatch(codeBoxRule[1], /justify-content:\s*space-between/i);
+  assert.match(codeBoxRule[1], /justify-content:\s*flex-start/i);
+
+  // Hero calibration lens backdrops stay inside the 540x296 viewBox (no mobile DOM right-bleed)
+  assert.doesNotMatch(artworkTsx, /width="700"\s+height="520"/);
+  const lensBackdrops = artworkTsx.match(/<rect\s+x="0"\s+y="0"\s+width="540"\s+height="296"/g) ?? [];
+  assert.equal(lensBackdrops.length, 2);
 });
