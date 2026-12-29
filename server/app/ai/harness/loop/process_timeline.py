@@ -12,20 +12,13 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Any
 
+from app.ai.harness.loop import part_stream as _ps
 from app.ai.harness.loop.part_stream import (
     MAX_PARTS_STORAGE_BYTES,
     MAX_THOUGHT_ITEM_CHARS,
     MAX_TIMELINE_BYTES,
     MAX_TIMELINE_ITEMS,
     TOOL_DISPLAY_META,
-    build_observation_preview,
-    build_storage_parts,
-    clean_line,
-    extract_input_fields,
-    extract_thought_title,
-    recovery_kind_for_error,
-    safe_stream_prefix,
-    sanitize_user_text,
     summarize_tool_args,
     summarize_tool_result,
     tool_display_titles,
@@ -107,6 +100,8 @@ class ProcessTimelineCollector:
         self._items: list[dict[str, Any]] = []
         self._by_id: dict[str, dict[str, Any]] = {}
         self._thought_started: dict[str, float] = {}
+        self._thought_capped: set[str] = set()
+        self._thought_hb_at: dict[str, float] = {}
         self._emitted_clean: dict[str, str] = {}
         self._on_event = on_event
 
@@ -123,10 +118,10 @@ class ProcessTimelineCollector:
     def _emit_stream_diff(self, entry: dict[str, Any], raw_text: str, *, include_title: bool) -> None:
         item_id = str(entry["id"])
         prev_emitted = self._emitted_clean.get(item_id, "")
-        safe_clean = safe_stream_prefix(raw_text)
+        safe_clean = _ps.safe_stream_prefix(raw_text)
         if safe_clean == prev_emitted:
             return
-        title = extract_thought_title(safe_clean) if include_title else ""
+        title = _ps.extract_thought_title(safe_clean) if include_title else ""
         if include_title and title:
             entry["title"] = title
         if safe_clean.startswith(prev_emitted):
@@ -157,7 +152,7 @@ class ProcessTimelineCollector:
         now = time.monotonic()
         created = False
         if entry is None:
-            if len(self._items) >= MAX_TIMELINE_ITEMS:
+            if len(self._items) >= _ps.MAX_TIMELINE_ITEMS:
                 return
             entry = {
                 "id": item_id,
@@ -175,13 +170,25 @@ class ProcessTimelineCollector:
             self._emitted_clean[item_id] = ""
             created = True
         cur = str(entry.get("text") or "")
-        if len(cur) < MAX_THOUGHT_ITEM_CHARS:
-            entry["text"] = cur + delta[: MAX_THOUGHT_ITEM_CHARS - len(cur)]
         entry["elapsed_ms"] = max(0, int((now - self._thought_started.get(item_id, now)) * 1000))
+        if len(cur) < _ps.MAX_THOUGHT_ITEM_CHARS:
+            rem = _ps.MAX_THOUGHT_ITEM_CHARS - len(cur)
+            entry["text"] = cur + delta[:rem]
+            if len(delta) > rem and item_id not in self._thought_capped:
+                self._thought_capped.add(item_id)
+                entry["text"] += _ps.THOUGHT_OVERFLOW_SUFFIX
+        elif item_id not in self._thought_capped:
+            self._thought_capped.add(item_id)
+            entry["text"] = cur + _ps.THOUGHT_OVERFLOW_SUFFIX
+        else:
+            if now - self._thought_hb_at.get(item_id, 0.0) >= 1.0:
+                self._thought_hb_at[item_id] = now
+                self._emit({"type": "part_update", "part_id": item_id, "patch": {"elapsed_ms": entry["elapsed_ms"]}})
+            return
         if created:
-            init_clean = safe_stream_prefix(entry["text"])
+            init_clean = _ps.safe_stream_prefix(entry["text"])
             self._emitted_clean[item_id] = init_clean
-            title = extract_thought_title(init_clean)
+            title = _ps.extract_thought_title(init_clean)
             if title:
                 entry["title"] = title
             self._emit({"type": "part_start", "part": {**entry, "text": init_clean}})
@@ -191,13 +198,16 @@ class ProcessTimelineCollector:
     def finish_thought(self, round_no: int, *, parent_id: str | None = None) -> None:
         item_id = f"thought:{parent_id}:r{round_no}" if parent_id else f"thought:r{round_no}"
         entry = self._by_id.get(item_id)
-        if entry is None:
+        if entry is None or entry.get("status") == "done":
             return
         now = time.monotonic()
         if entry.get("status") == "streaming":
             entry["elapsed_ms"] = max(0, int((now - self._thought_started.get(item_id, now)) * 1000))
             entry["status"] = "done"
-        cleaned = sanitize_user_text(str(entry.get("text") or "")).strip()
+        raw_text = str(entry.get("text") or "")
+        if item_id in self._thought_capped and raw_text.endswith(_ps.THOUGHT_OVERFLOW_SUFFIX):
+            raw_text = raw_text[: -len(_ps.THOUGHT_OVERFLOW_SUFFIX)].rstrip() + "…"
+        cleaned = _ps.sanitize_user_text(raw_text).strip()
         if not cleaned:
             self._items = [it for it in self._items if it.get("id") != item_id]
             self._by_id.pop(item_id, None)
@@ -205,17 +215,11 @@ class ProcessTimelineCollector:
             self._emit({"type": "part_update", "part_id": item_id, "patch": {"status": "done", "text": ""}})
             return
         entry["text"] = cleaned
-        entry["title"] = extract_thought_title(cleaned)
+        entry["title"] = _ps.extract_thought_title(cleaned)
         self._emitted_clean[item_id] = cleaned
         self._emit({
-            "type": "part_update",
-            "part_id": item_id,
-            "patch": {
-                "status": "done",
-                "elapsed_ms": entry["elapsed_ms"],
-                "title": entry["title"],
-                "text": cleaned,
-            },
+            "type": "part_update", "part_id": item_id,
+            "patch": {"status": "done", "elapsed_ms": entry["elapsed_ms"], "title": entry["title"], "text": cleaned},
         })
 
     def append_text_delta(self, round_no: int, delta: str) -> None:
@@ -232,7 +236,7 @@ class ProcessTimelineCollector:
             created = True
         entry["text"] = str(entry.get("text") or "") + delta
         if created:
-            init_clean = safe_stream_prefix(entry["text"])
+            init_clean = _ps.safe_stream_prefix(entry["text"])
             self._emitted_clean[item_id] = init_clean
             self._emit({"type": "part_start", "part": {**entry, "text": init_clean}})
         else:
@@ -253,7 +257,7 @@ class ProcessTimelineCollector:
         entry = self._by_id.get(item_id)
         if entry is None:
             return
-        cleaned = sanitize_user_text(str(entry.get("text") or ""))
+        cleaned = _ps.sanitize_user_text(str(entry.get("text") or ""))
         entry["text"] = cleaned
         entry["status"] = "done"
         self._emitted_clean[item_id] = cleaned
@@ -261,7 +265,7 @@ class ProcessTimelineCollector:
 
     def record_narration(self, round_no: int, text: str) -> None:
         """Preserve non-empty pre-tool narration and clear duplicate same-round text part."""
-        cleaned = clean_line(text, 420)
+        cleaned = _ps.clean_line(text, 420)
         if not cleaned:
             return
         dup_text_id = f"text:r{round_no}"
@@ -271,14 +275,14 @@ class ProcessTimelineCollector:
             self._emitted_clean.pop(dup_text_id, None)
             self._emit({"type": "part_update", "part_id": dup_text_id, "patch": {"status": "done", "text": ""}})
         item_id = f"narration:r{round_no}"
-        if item_id in self._by_id or len(self._items) >= MAX_TIMELINE_ITEMS:
+        if item_id in self._by_id or len(self._items) >= _ps.MAX_TIMELINE_ITEMS:
             return
         entry = {
             "id": item_id,
             "kind": "thought",
             "round": int(round_no),
             "status": "done",
-            "title": extract_thought_title(cleaned),
+            "title": _ps.extract_thought_title(cleaned),
             "text": cleaned,
             "elapsed_ms": 0,
         }
@@ -295,7 +299,7 @@ class ProcessTimelineCollector:
         parent_id: str | None = None,
     ) -> dict[str, Any] | None:
         """Append or update a scrubbed subagent/edge progress note with optional parent_id."""
-        cleaned = clean_line(text, 320)
+        cleaned = _ps.clean_line(text, 320)
         if not cleaned:
             return None
         item_id = f"subprog:{key}" if key else f"subprog:{round_no}:{len(self._items)}"
@@ -303,14 +307,14 @@ class ProcessTimelineCollector:
             if self._by_id[item_id].get("text") == cleaned:
                 return None
             self._by_id[item_id]["text"] = cleaned
-            self._by_id[item_id]["title"] = extract_thought_title(cleaned)
+            self._by_id[item_id]["title"] = _ps.extract_thought_title(cleaned)
             self._emit({
                 "type": "part_update",
                 "part_id": item_id,
                 "patch": {"text": cleaned, "title": self._by_id[item_id]["title"]},
             })
             return self._by_id[item_id]
-        if len(self._items) >= MAX_TIMELINE_ITEMS:
+        if len(self._items) >= _ps.MAX_TIMELINE_ITEMS:
             return None
         if self._items and self._items[-1].get("kind") == "thought" and self._items[-1].get("text") == cleaned:
             return None
@@ -319,7 +323,7 @@ class ProcessTimelineCollector:
             "kind": "thought",
             "round": int(round_no),
             "status": "done",
-            "title": extract_thought_title(cleaned),
+            "title": _ps.extract_thought_title(cleaned),
             "text": cleaned,
             "elapsed_ms": 0,
         }
@@ -351,7 +355,7 @@ class ProcessTimelineCollector:
             "title_zh": zh_title,
             "title_en": en_title,
             "args_summary": summarize_tool_args(tool_name, raw_args),
-            "input_fields": extract_input_fields(tool_name, raw_args),
+            "input_fields": _ps.extract_input_fields(tool_name, raw_args),
             "status": "running",
             "elapsed_ms": None,
             "result_summary": "",
@@ -367,7 +371,7 @@ class ProcessTimelineCollector:
             self._by_id[item_id].update(entry)
             self._emit({"type": "part_update", "part_id": item_id, "patch": dict(entry)})
             return self._by_id[item_id]
-        if len(self._items) < MAX_TIMELINE_ITEMS:
+        if len(self._items) < _ps.MAX_TIMELINE_ITEMS:
             self._by_id[item_id] = entry
             self._items.append(entry)
             self._emit({"type": "part_start", "part": dict(entry)})
@@ -392,22 +396,22 @@ class ProcessTimelineCollector:
         elapsed_ms = int(round(float(elapsed_raw))) if isinstance(elapsed_raw, (int, float)) else 0
         error_code = getattr(step_rec, "error_code", None)
         summary = (
-            clean_line(result_summary, 200)
+            _ps.clean_line(result_summary, 200)
             if result_summary
-            else clean_line(getattr(step_rec, "result_preview", ""), 200)
+            else _ps.clean_line(getattr(step_rec, "result_preview", ""), 200)
         )
         if not summary:
             summary = summarize_tool_result(tool_name, None, status=raw_status, error_code=error_code)
 
         obs = observation_preview if isinstance(observation_preview, dict) else getattr(step_rec, "observation_preview", None)
         if not isinstance(obs, dict):
-            obs = build_observation_preview(tool_name, summary, status=raw_status, error_code=error_code)
+            obs = _ps.build_observation_preview(tool_name, summary, status=raw_status, error_code=error_code)
 
         item_id = f"tool:{tc_id}" if tc_id else ""
         entry = self._by_id.get(item_id) if item_id else None
         if entry is None:
             entry = self.start_tool(round_no, tc_id, tool_name, getattr(step_rec, "arguments_preview", ""), parent_id=parent_id)
-        rec_kind = recovery_kind_for_error(error_code)
+        rec_kind = _ps.recovery_kind_for_error(error_code)
         patch: dict[str, Any] = {
             "status": norm_status,
             "elapsed_ms": elapsed_ms,
@@ -424,7 +428,7 @@ class ProcessTimelineCollector:
     def accumulated_reasoning(self) -> str | None:
         parts = [
             cleaned for it in self._items
-            if it.get("kind") == "thought" and (cleaned := sanitize_user_text(it.get("text") or "").strip())
+            if it.get("kind") == "thought" and (cleaned := _ps.sanitize_user_text(it.get("text") or "").strip())
         ]
         return "\n\n".join(parts) if parts else None
 
@@ -433,8 +437,8 @@ class ProcessTimelineCollector:
         if it.get("status") == "streaming":
             if item_id in self._emitted_clean:
                 return self._emitted_clean[item_id]
-            return safe_stream_prefix(str(it.get("text") or ""))
-        return self._emitted_clean.get(item_id) or sanitize_user_text(it.get("text") or "")
+            return _ps.safe_stream_prefix(str(it.get("text") or ""))
+        return self._emitted_clean.get(item_id) or _ps.sanitize_user_text(it.get("text") or "")
 
     def accumulated_text(self) -> str:
         chunks = [self._safe_item_text(it) for it in self._items if it.get("kind") == "text"]
@@ -459,12 +463,12 @@ class ProcessTimelineCollector:
                 continue
             copied = dict(it)
             if copied.get("kind") == "thought":
-                cleaned = sanitize_user_text(str(copied.get("text") or "")).strip()
+                cleaned = _ps.sanitize_user_text(str(copied.get("text") or "")).strip()
                 if not cleaned:
                     continue
                 copied["text"] = cleaned
                 if not copied.get("title"):
-                    copied["title"] = extract_thought_title(cleaned)
+                    copied["title"] = _ps.extract_thought_title(cleaned)
             items.append(copied)
         if not items:
             return []
@@ -484,7 +488,7 @@ class ProcessTimelineCollector:
             items.pop(0)
         return items
 
-    def parts_snapshot(self, *, max_bytes: int = MAX_PARTS_STORAGE_BYTES) -> list[dict[str, Any]]:
+    def parts_snapshot(self, *, max_bytes: int = _ps.MAX_LIVE_PARTS_SNAPSHOT_BYTES) -> list[dict[str, Any]]:
         """Return full live scrubbed parts list (`thought` + `tool` + `text`) without leaking partial secrets."""
         out: list[dict[str, Any]] = []
         est_chars = 0
@@ -496,7 +500,7 @@ class ProcessTimelineCollector:
                 if not cleaned and copied.get("status") != "streaming":
                     continue
                 copied["text"] = cleaned
-                copied["title"] = copied.get("title") or extract_thought_title(cleaned)
+                copied["title"] = copied.get("title") or _ps.extract_thought_title(cleaned)
                 est_chars += len(cleaned)
             elif kind == "text":
                 cleaned = self._safe_item_text(copied)
@@ -509,11 +513,11 @@ class ProcessTimelineCollector:
             return out
         if len(json.dumps(out, ensure_ascii=False, separators=(",", ":")).encode("utf-8")) <= max_bytes:
             return out
-        return build_storage_parts(out, max_bytes=max_bytes)
+        return _ps.build_storage_parts(out, max_bytes=max_bytes)
 
     def parts_for_storage(self, *, final_content: str | None = None) -> list[dict[str, Any]]:
         """Return canonical v2 `coach['parts']` with single trailing text deduplicated to `ref: 'content'`."""
-        return build_storage_parts(self._items, final_content=final_content, max_bytes=MAX_PARTS_STORAGE_BYTES)
+        return _ps.build_storage_parts(self._items, final_content=final_content, max_bytes=MAX_PARTS_STORAGE_BYTES)
 
     def summary_meta(self) -> dict[str, Any]:
         tool_items = [it for it in self._items if it.get("kind") == "tool"]
@@ -533,7 +537,8 @@ class ProcessTimelineCollector:
 
 
 __all__ = [
-    "MAX_PARTS_STORAGE_BYTES", "MAX_TIMELINE_BYTES", "ProcessTimelineCollector", "TOOL_DISPLAY_META",
+    "MAX_PARTS_STORAGE_BYTES", "MAX_THOUGHT_ITEM_CHARS", "MAX_TIMELINE_BYTES", "MAX_TIMELINE_ITEMS",
+    "ProcessTimelineCollector", "TOOL_DISPLAY_META",
     "emit_timeline_progress", "get_active_timeline_batch_id", "get_active_timeline_parent_tool", "get_active_timeline_progress_hook",
     "summarize_tool_args", "summarize_tool_result", "tool_display_titles",
     "use_timeline_batch_id", "use_timeline_parent_tool", "use_timeline_progress_hook",

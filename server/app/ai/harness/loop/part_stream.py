@@ -9,9 +9,11 @@ from typing import Any
 from app.platform.security.chat_secret_guard import scrub_chat_secrets
 
 MAX_PARTS_STORAGE_BYTES = 32_768
+MAX_LIVE_PARTS_SNAPSHOT_BYTES = 131_072
 MAX_TIMELINE_BYTES = 24_576
 MAX_TIMELINE_ITEMS = 48
-MAX_THOUGHT_ITEM_CHARS = 4_000
+MAX_THOUGHT_ITEM_CHARS = 65_536
+THOUGHT_OVERFLOW_SUFFIX = "\n\n…（思考较长，继续推理中）"
 MAX_ARGS_SUMMARY_CHARS = 140
 MAX_RESULT_SUMMARY_CHARS = 200
 MAX_THOUGHT_TITLE_CHARS = 72
@@ -514,8 +516,9 @@ def format_sse_frame(payload: Mapping[str, Any], *, is_developer: bool = False) 
 
 
 __all__ = [
-    "MAX_ARGS_SUMMARY_CHARS", "MAX_PARTS_STORAGE_BYTES", "MAX_RESULT_SUMMARY_CHARS",
-    "MAX_THOUGHT_ITEM_CHARS", "MAX_TIMELINE_BYTES", "MAX_TIMELINE_ITEMS", "TOOL_DISPLAY_META",
+    "MAX_ARGS_SUMMARY_CHARS", "MAX_LIVE_PARTS_SNAPSHOT_BYTES", "MAX_PARTS_STORAGE_BYTES",
+    "MAX_RESULT_SUMMARY_CHARS", "MAX_THOUGHT_ITEM_CHARS", "MAX_TIMELINE_BYTES", "MAX_TIMELINE_ITEMS",
+    "THOUGHT_OVERFLOW_SUFFIX", "TOOL_DISPLAY_META",
     "attach_delta_sink", "build_observation_preview", "build_storage_parts", "build_tool_output_detail",
     "clean_line", "extract_input_fields", "extract_thought_title", "format_sse_frame", "parse_args_mapping",
     "recovery_kind_for_error", "safe_stream_prefix", "sanitize_parts_for_audience",

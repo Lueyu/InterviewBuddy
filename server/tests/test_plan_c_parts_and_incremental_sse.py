@@ -283,3 +283,153 @@ async def test_tool_call_output_endpoint_dual_role_and_idor(monkeypatch, db_sess
     finally:
         await db.execute(delete(Workspace).where(Workspace.id == other.id))
         await db.commit()
+
+
+def test_long_thought_streams_past_4000_chars_and_overflow_emits_heartbeat(monkeypatch):
+    import app.ai.harness.loop.process_timeline as pt_mod
+    from app.ai.harness.loop.part_stream import (
+        MAX_PARTS_STORAGE_BYTES,
+        MAX_THOUGHT_ITEM_CHARS,
+        THOUGHT_OVERFLOW_SUFFIX,
+    )
+
+    emitted: list[dict] = []
+    col = ProcessTimelineCollector(on_event=emitted.append)
+    # Stream 12,000 chars (> old 4,000 cap) and verify zero silent cutoff during live streaming.
+    for i in range(12):
+        col.append_thought_delta(0, f"[chunk-{i}]" + ("a" * 990))
+    live_text = col.parts_snapshot()[0]["text"]
+    assert len(live_text) >= 11_800
+    assert "[chunk-11]" in live_text
+
+    # Storage persistence still strictly honors MAX_PARTS_STORAGE_BYTES.
+    stored = col.parts_for_storage(final_content="最终答案")
+    assert len(json.dumps(stored, ensure_ascii=False, separators=(",", ":")).encode("utf-8")) <= MAX_PARTS_STORAGE_BYTES
+
+    # Verify outer physical fuse (64K) appends explicit continuation suffix & throttled elapsed_ms heartbeat.
+    fake_now = [100.0]
+    monkeypatch.setattr(pt_mod.time, "monotonic", lambda: fake_now[0])
+    overflow_events: list[dict] = []
+    col2 = ProcessTimelineCollector(on_event=overflow_events.append)
+    col2.append_thought_delta(0, "x" * MAX_THOUGHT_ITEM_CHARS)
+    fake_now[0] = 102.0
+    col2.append_thought_delta(0, "more reasoning after ceiling")
+    assert any(
+        THOUGHT_OVERFLOW_SUFFIX.strip() in str(ev.get("delta") or ev.get("patch", {}).get("text") or "")
+        for ev in overflow_events
+    )
+    fake_now[0] = 103.5
+    col2.append_thought_delta(0, "still thinking")
+    hb_events = [
+        ev for ev in overflow_events
+        if ev.get("type") == "part_update" and "elapsed_ms" in (ev.get("patch") or {}) and "status" not in (ev.get("patch") or {})
+    ]
+    assert hb_events and hb_events[-1]["patch"]["elapsed_ms"] == 3500
+
+    # finish_thought trims continuation suffix to ellipsis and is idempotent on repeat calls.
+    before_done = len(overflow_events)
+    col2.finish_thought(0)
+    after_first = len(overflow_events)
+    col2.finish_thought(0)
+    assert after_first == before_done + 1
+    assert len(overflow_events) == after_first
+    assert not col2.parts_snapshot()[0]["text"].endswith(THOUGHT_OVERFLOW_SUFFIX)
+    assert col2.parts_snapshot()[0]["text"].endswith("…")
+
+
+@pytest.mark.asyncio
+async def test_stream_runner_closes_thought_early_and_emits_preparing_tool_meta():
+    import time as _time
+
+    import httpx
+
+    from app.ai.harness.loop.stream_runner import run_stream_attempt
+    from app.ai.llm.adapter.types import LLMCallResult, ToolCallItem
+    from app.ai.llm.stream import ChatCompletionStream
+
+    # 1. ChatCompletionStream invokes on_tool_call_delta with assembled tool name during tool_calls SSE chunks.
+    seen_tool_deltas: list[tuple[int, str, int]] = []
+    reader = ChatCompletionStream(
+        {},
+        _time.perf_counter(),
+        allow_tools=True,
+        on_tool_call_delta=lambda idx, name, nbytes: seen_tool_deltas.append((idx, name, nbytes)),
+    )
+    sse_payload = (
+        'data: {"choices":[{"index":0,"delta":{"reasoning_content":"先规划图解结构"}}]}\n\n'
+        'data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"render_"}}]}}]}\n\n'
+        'data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"name":"visual","arguments":"{\\"kind\\":\\"diagram\\"}"}}]}}]}\n\n'
+        'data: {"choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}\n\n'
+        'data: [DONE]\n\n'
+    ).encode("utf-8")
+    resp = httpx.Response(200, headers={"content-type": "text/event-stream"}, content=sse_payload)
+    out = await reader.read(resp)
+    assert out["tool_calls"][0]["function"]["name"] == "render_visual"
+    assert [name for _, name, _ in seen_tool_deltas] == ["render_", "render_visual"]
+
+    # 2. run_stream_attempt closes thought:r0 on first tool delta and emits meta(preparing_tool:render_visual).
+    published: list[dict] = []
+
+    class _Ports:
+        def publish_live_delta(self, message_id, attempt, event, *, latest_state=None):
+            published.append(dict(event))
+
+        def publish_live_snapshot(self, message_id, snapshot):
+            published.append(dict(snapshot))
+
+        def stream_poll_interval(self):
+            return 0.5
+
+        async def is_turn_lease_active(self, *, message_id, attempt):
+            return True
+
+    class _Adapter:
+        async def complete(self, messages, *, cfg, on_content=None, on_reasoning=None, **kwargs):
+            await on_reasoning("规划 4-Zone 分层架构")
+            cb = cfg.get("_on_tool_call_delta")
+            assert callable(cb)
+            cb(0, "render_visual", 12)
+            # Repeated argument chunks for the same tool must not spam meta frames.
+            cb(0, "render_visual", 128)
+            return LLMCallResult(
+                ok=True,
+                content="",
+                finish_reason="tool_calls",
+                tool_calls=(ToolCallItem(id="call_1", name="render_visual", arguments='{"kind":"diagram"}'),),
+                meta={},
+            )
+
+    from app.ai.harness.loop.part_stream import attach_delta_sink
+
+    tl = ProcessTimelineCollector()
+    ports = _Ports()
+    attach_delta_sink(tl, ports=ports, message_id=99, attempt=1, model="qwen4-max")
+
+    async def _save(*args, **kwargs):
+        return None
+
+    res, _ = await run_stream_attempt(
+        _Adapter(), {"model": "qwen4-max"}, "qwen4-max", [{"role": "user", "content": "hi"}], 4096,
+        {}, 30.0, 15.0,
+        turn={"submitted_at": _time.monotonic(), "coach": {}},
+        artifact=None, message_id=99, attempt=1, trace={"latency": {}}, save=_save,
+        ports=ports, tools=[{"type": "function", "function": {"name": "render_visual"}}],
+        timeline=tl, timeline_round=0,
+    )
+    assert res.ok
+    thought_done_idx = next(
+        i for i, ev in enumerate(published)
+        if ev.get("type") == "part_update" and ev.get("part_id") == "thought:r0" and ev.get("patch", {}).get("status") == "done"
+    )
+    meta_events = [
+        (i, ev) for i, ev in enumerate(published)
+        if ev.get("type") == "meta" and ev.get("stage") == "preparing_tool:render_visual"
+    ]
+    assert len(meta_events) == 1
+    assert thought_done_idx < meta_events[0][0]
+    # Idempotent finish_thought: no duplicate done event from finally.
+    done_updates = [
+        ev for ev in published
+        if ev.get("type") == "part_update" and ev.get("part_id") == "thought:r0" and ev.get("patch", {}).get("status") == "done"
+    ]
+    assert len(done_updates) == 1

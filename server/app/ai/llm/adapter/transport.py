@@ -325,6 +325,7 @@ async def _execute_transport_attempt(
                 allow_length_finish=bool(cfg.get("allow_length_finish", False)),
                 stream_idle_timeout=stream_idle,
                 on_activity=cfg.get("_on_stream_activity"),
+                on_tool_call_delta=cfg.get("_on_tool_call_delta"),
             )
             try:
                 async with asyncio.timeout(timeout if total_timeout is None else total_timeout):
