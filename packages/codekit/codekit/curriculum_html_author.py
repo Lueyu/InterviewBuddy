@@ -14,7 +14,9 @@ from codekit.curriculum_author_engine import (
     AuthorLlmCallable,
     AuthorLlmReply,
 )
-from codekit.curriculum_fuse import OuterFuseGuard, extract_json_object as _extract_json_obj
+from codekit.curriculum_fuse import OuterFuseGuard
+from codekit.curriculum_fuse import extract_json_object as _extract_json_obj
+from codekit.curriculum_fuse import stitch_truncated_continuation as _stitch_continuation
 from codekit.curriculum_html_shell import (
     assemble_explorable_html_from_spec,
     validate_explorable_lesson,
@@ -88,7 +90,8 @@ HTML_EXPLORABLE_SYSTEM_PROMPT = """你是一位世界顶级的 AI 架构精讲�
 3. `interactive_script` 绝不允许调用 `fetch`、`XMLHttpRequest`、`WebSocket`、`document.cookie`、`window.top`、`window.parent`、`postMessage`、`eval`、`new Function`、`location.`、`sessionStorage`、`indexedDB`。
 4. 绝不允许装饰性左色条（`border-left`、`border-inline-start`、`box-shadow: inset`）与任何 Emoji 图标或列表符。
 5. 主正文与口述骨架中禁止大段原始源码倾倒、私有变量名与文件行号；至少 3 个 `sections`、至少 2 个真实交互实验、至少 3 张 `cards`。
-6. 若为 `update` 增量补洞模式：务必保留已有未漂移章节和既有 `cards` 的 `external_card_key`，集中补强 `user_instructions` 与 `personalization.weakness_signals.note_exam_gaps` 指出的失分洞与 0 分漏块。"""
+6. 若为 `update` 增量补洞模式：务必保留已有未漂移章节和既有 `cards` 的 `external_card_key`，集中补强 `user_instructions` 与 `personalization.weakness_signals.note_exam_gaps` 指出的失分洞与 0 分漏块。
+7. 控制输出紧凑度：HTML 片段与交互脚本省略冗余缩进、长注释与重复样板代码，保持高信息密度，确保单份 JSON 完整闭合。"""
 
 
 def _normalize_cards(raw_cards: Any, external_key: str) -> list[dict[str, Any]]:
@@ -335,8 +338,87 @@ async def author_html_explorable_lesson(
             telemetry.model = rep.model
         return rep
 
+    def _has_complete_lesson_spec(raw_text: str) -> bool:
+        spec = _extract_json_obj(raw_text)
+        return isinstance(spec, dict) and isinstance(spec.get("sections"), list) and bool(spec["sections"])
+
+    async def _invoke_complete_json(msgs: list[dict[str, Any]]) -> AuthorLlmReply:
+        """Invoke LLM and seamlessly continue truncated `finish_reason='length'` JSON under the same outer TurnFuse."""
+        rep = await _invoke(msgs)
+        if not rep.ok:
+            return rep
+        accumulated = str(rep.content or "")
+        total_tokens = max(0, int(rep.tokens_used or 0))
+        last_finish = str(rep.finish_reason or "").strip().lower()
+        model_name = rep.model
+        cont_round = 0
+        prev_delta: str | None = None
+        while last_finish == "length" and not _has_complete_lesson_spec(accumulated):
+            if await _check_outer_fuse() is not None:
+                break
+            if guard.remaining_wall_seconds() < 10.0:
+                telemetry.fuse_stopped = "wall_timeout"
+                break
+            cont_round += 1
+            await _emit(
+                progress_cb,
+                "draft",
+                f"单次输出触及长度上限，正在无缝续写剩余讲义（第 {cont_round} 段，已累积 {len(accumulated)} 字）",
+                min(75, 68 + cont_round * 2),
+            )
+            cont_msgs = [
+                *msgs,
+                {"role": "assistant", "content": accumulated},
+                {
+                    "role": "user",
+                    "content": (
+                        "上一段 JSON 输出因单次长度上限在末尾被截断。请严格紧接着上一条助手回复的最后一个字符无缝续写剩余 JSON"
+                        "（不要重复已输出的片段、不要加代码块围栏或任何解释文字），直到完整闭合最外层 JSON 对象 `}`。"
+                    ),
+                },
+            ]
+            next_rep = await _invoke(cont_msgs)
+            total_tokens += max(0, int(next_rep.tokens_used or 0))
+            if next_rep.model:
+                model_name = next_rep.model
+            if not next_rep.ok:
+                return AuthorLlmReply(
+                    ok=False,
+                    content=accumulated,
+                    error=next_rep.error or "模型续写截断 JSON 时失败",
+                    error_code=next_rep.error_code or "LLM_OUTPUT_TRUNCATED",
+                    finish_reason=next_rep.finish_reason or "length",
+                    tokens_used=total_tokens,
+                    model=model_name,
+                )
+            stitched = _stitch_continuation(accumulated, str(next_rep.content or ""))
+            delta = stitched[len(accumulated):]
+            if not delta.strip() or (prev_delta is not None and delta == prev_delta):
+                telemetry.fuse_stopped = "zero_progress"
+                break
+            prev_delta = delta
+            accumulated = stitched
+            last_finish = str(next_rep.finish_reason or "").strip().lower()
+        if last_finish == "length" and not _has_complete_lesson_spec(accumulated):
+            return AuthorLlmReply(
+                ok=False,
+                content=accumulated,
+                error="模型输出触及单次上限，自动续写后仍未闭合完整 JSON（受外层熔断或零进展保护中止），请拆小原子切片后重试。",
+                error_code="LLM_OUTPUT_TRUNCATED",
+                finish_reason="length",
+                tokens_used=total_tokens,
+                model=model_name,
+            )
+        return AuthorLlmReply(
+            ok=True,
+            content=accumulated,
+            tokens_used=total_tokens,
+            model=model_name,
+            finish_reason=last_finish or None,
+        )
+
     await _emit(progress_cb, "draft", "调用大模型生成结构化章节与轻量交互实验脚本", 42)
-    reply = await _invoke(messages)
+    reply = await _invoke_complete_json(messages)
     if not reply.ok:
         telemetry.elapsed_s = round(time.monotonic() - t0, 2)
         return {
@@ -408,7 +490,7 @@ async def author_html_explorable_lesson(
                 ),
             },
         ]
-        repair_reply = await _invoke(repair_msgs)
+        repair_reply = await _invoke_complete_json(repair_msgs)
         if repair_reply.ok:
             last_raw = repair_reply.content
             lesson_out, val = await _build_and_validate(repair_reply.content)

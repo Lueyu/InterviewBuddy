@@ -72,8 +72,7 @@ function curriculumAuthorPreview(proposal: ToolProposalBlock, english: boolean) 
         ? params.extra_instructions.trim()
         : "";
   if (instructions) {
-    const clipped = instructions.length > 260 ? `${instructions.slice(0, 260)}…` : instructions;
-    add(action === "patch_from_exam" ? "补洞要点" : "精修要点", "Instructions", clipped);
+    add(action === "patch_from_exam" ? "补洞要点" : "精修要点", "Instructions", instructions);
   }
 
   const isHtml = params.content_format === "html_explorable";

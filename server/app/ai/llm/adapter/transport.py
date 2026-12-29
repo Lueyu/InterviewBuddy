@@ -471,7 +471,7 @@ async def _execute_transport_attempt(
             if exc.response.status_code == 413 or any(tok in err_body for tok in CONTEXT_LENGTH_MARKERS):
                 error_info["context_too_long"] = True
         if exc.response.status_code in (400, 422) and (
-            isinstance(payload.get("response_format"), Mapping) or payload.get("tools")
+            isinstance(payload.get("response_format"), Mapping) or payload.get("tools") or payload.get("max_tokens")
         ):
             non_feature_400 = bool(error_info.get("context_too_long")) or any(
                 tok in err_body
@@ -509,6 +509,13 @@ async def _execute_transport_attempt(
                 )
                 if not non_feature_400 and any(tok in err_body for tok in tool_markers):
                     error_info["tools_rejected"] = True
+            if payload.get("max_tokens") and not non_feature_400:
+                if (
+                    any(t in err_body for t in ("max_tokens", "max_output_tokens", "max_completion_tokens"))
+                    and any(t in err_body for t in ("range", "exceed", "must be", "less than", "at most", "maximum", "invalid", "too large", "limit", "<=", "超出", "超过", "范围", "上限", "最大"))
+                    and not any(t in err_body for t in ("not supported", "unsupported", "unknown parameter", "cannot both", "must be an integer"))
+                ):
+                    error_info["max_tokens_rejected"] = True
     except httpx.RequestError:
         error_info = {"kind": "network"}
     except StreamFailure as exc:
