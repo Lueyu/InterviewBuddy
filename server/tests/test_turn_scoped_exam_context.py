@@ -9,6 +9,7 @@ import pytest
 from app.ai.harness.context.assembler import ContextDomainHooks, compose_context_request
 from app.domains.study.exam_attachments import (
     build_turn_exam_review_binding,
+    extract_all_exam_ids_from_attachments,
     load_voice_mock_resource_dict,
     merge_context_attachments,
     parse_exam_attachments,
@@ -174,3 +175,45 @@ async def test_load_voice_mock_resource_dict_extracts_battle_report():
     assert res["executive_summary"] == "架构思路清晰，但容错细节偏弱。"
     assert res["question_reviews"][0]["question"] == "RAG 召回排障"
     assert res["user_answer_provenance"] == "user_statement"
+
+
+@pytest.mark.asyncio
+async def test_security_exam_attachment_ownership_extraction_and_unpin_precedence():
+    # 1. pinned=True + unpin=True must unpin and NEVER persist into pinned_list
+    pinned, merged = merge_context_attachments(
+        [{"kind": "exam", "ref_id": 42, "label": "old", "pinned": True}],
+        [
+            {"kind": "exam", "ref_id": 42, "label": "old", "pinned": True, "unpin": True},
+            {"kind": "exam", "ref_id": 999, "label": "foreign", "pinned": True, "unpin": True},
+        ],
+    )
+    assert pinned == []
+    assert merged == []
+
+    # 2. Uncapped extractor catches 5th+ exam IDs AND mismatched meta.exam_id vs ref_id
+    payload = [
+        {"kind": "exam", "ref_id": 1},
+        {"kind": "exam", "ref_id": 2},
+        {"kind": "exam", "ref_id": 3},
+        {"kind": "exam", "ref_id": 4},
+        {"kind": "exam", "ref_id": 505},
+        {"kind": "exam_question", "ref_id": "606:2", "meta": {"exam_id": 1, "order_no": 2}},
+        {"kind": "exam", "ref_id": 707, "unpin": True},
+    ]
+    extracted = extract_all_exam_ids_from_attachments(payload)
+    assert extracted == {1, 2, 3, 4, 505, 606}
+
+    # 3. Malformed voice_session_id does not raise ValueError
+    bad_exam = SimpleNamespace(
+        id=89,
+        title="损坏语音面",
+        kind=Exam.KIND_VOICE_MOCK,
+        status=Exam.STATUS_COMPLETED,
+        score=None,
+        completed_at=None,
+        interview_config={"voice_session_id": "not-a-number"},
+        summary={},
+    )
+    fake_session = SimpleNamespace(get=AsyncMock(return_value=None))
+    assert await load_voice_mock_resource_dict(fake_session, 1, bad_exam) is None
+    fake_session.get.assert_not_called()

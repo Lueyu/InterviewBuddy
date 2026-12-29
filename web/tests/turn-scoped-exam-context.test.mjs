@@ -262,3 +262,93 @@ test('AddContextPopover lists exams and expands inline questions to mount in a n
     restore();
   }
 });
+
+test('pinned exam_question hydrates canonical exam-q id without duplicates and provenance capsule switches split exam even when ?report= is set', async () => {
+  const locale = getLocale();
+  setLocale('zh-CN');
+  const requestedReports = [];
+
+  const restore = installTestBrowserEnv(async (url) => {
+    const path = new URL(url, 'http://localhost').pathname;
+    if (path.endsWith('/study/sessions/31')) {
+      return Response.json({
+        id: 31,
+        title: '复盘切卷验证',
+        status: 'active',
+        context: {
+          pinned_contexts: [
+            {
+              kind: 'exam_question',
+              ref_id: '42:2',
+              label: '第 2 题 · 4-Zone 上下文',
+              meta: { exam_id: 42, order_no: 2 },
+              pinned: true,
+            },
+          ],
+        },
+        messages: [
+          {
+            id: 501,
+            request_id: 'req-501',
+            role: 'user',
+            content: '顺便看下 99 号试卷第 1 题',
+            status: 'completed',
+            context_attachments: [
+              {
+                kind: 'exam_question',
+                ref_id: '99:1',
+                label: '第 1 题 · 另一场考试',
+                meta: { exam_id: 99 },
+                pinned: false,
+              },
+            ],
+          },
+          {
+            id: 502,
+            request_id: 'req-501',
+            role: 'assistant',
+            content: '已查看 99 号试卷第 1 题。',
+            status: 'completed',
+          },
+        ],
+      });
+    }
+    const m = path.match(/\/exams\/(\d+)\/report$/);
+    if (m) {
+      const id = Number(m[1]);
+      requestedReports.push(id);
+      return Response.json({ ...SAMPLE_REPORT, id, title: `试卷 #${id}` });
+    }
+    return Response.json({ items: [], history: [] });
+  });
+
+  const router = createMemoryRouter([{ path: '/chat/:sessionId?', element: h(ChatWorkspace) }], {
+    initialEntries: ['/chat/31?report=42'],
+  });
+  let view;
+  try {
+    await act(async () => {
+      view = create(h(RouterProvider, { router }));
+    });
+    // 1. Pinned exam_question hydrates with canonical exam-q:42:2 id; quoting Q2 does not duplicate it
+    assert.equal(view.root.findAllByProps({ 'data-testid': 'composer-context-chip-exam-q:42:2' }).length, 1);
+    const quoteBtn = view.root.findByProps({ 'data-testid': 'quote-question-btn-2' });
+    await act(async () => {
+      quoteBtn.props.onClick();
+    });
+    assert.equal(view.root.findAllByProps({ 'data-testid': 'composer-context-chip-exam-q:42:2' }).length, 1);
+    assert.equal(view.root.findAllByProps({ 'data-testid': 'composer-context-chip-exam_question:42:2' }).length, 0);
+
+    // 2. Clicking provenance capsule for exam 99 switches split pane away from ?report=42
+    const cap99 = view.root.findByProps({ 'data-testid': 'user-context-capsule-exam_question-99:1' });
+    await act(async () => {
+      cap99.props.onClick();
+    });
+    assert.ok(requestedReports.includes(99));
+  } finally {
+    if (view) await act(async () => view.unmount());
+    router.dispose();
+    setLocale(locale);
+    restore();
+  }
+});

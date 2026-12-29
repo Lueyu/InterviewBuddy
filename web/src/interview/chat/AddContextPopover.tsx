@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type RefObject } from "react";
+import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { Link } from "react-router-dom";
 import {
   Check,
@@ -140,6 +140,7 @@ export function AddContextPopover({
   const [examQuestionsCache, setExamQuestionsCache] = useState<
     Record<number, { status: "loading" | "ready" | "error"; items: ExamReportQuestionLite[] }>
   >({});
+  const expandAbortRef = useRef<AbortController | null>(null);
   const [kbTotalReady, setKbTotalReady] = useState<number | null>(null);
   const [customPathOpen, setCustomPathOpen] = useState(false);
   const [customPathDraft, setCustomPathDraft] = useState("");
@@ -183,25 +184,47 @@ export function AddContextPopover({
             ["COMPLETED", "SCORING", "PARTIAL"].includes(String(item.status || "").toUpperCase()),
         );
         setExams(rows);
+        setExamQuestionsCache((prev) => {
+          const next = { ...prev };
+          for (const row of rows) {
+            if (String(row.status || "").toUpperCase() !== "COMPLETED") {
+              delete next[row.id];
+            }
+          }
+          return next;
+        });
         setExamStatus("ready");
       })
       .catch(() => {
         if (!controller.signal.aborted) setExamStatus("error");
       });
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      expandAbortRef.current?.abort();
+      expandAbortRef.current = null;
+    };
   }, [open, canAttach, examReloadNonce]);
 
   function toggleExpandExam(examId: number) {
     if (expandedExamId === examId) {
+      expandAbortRef.current?.abort();
+      expandAbortRef.current = null;
       setExpandedExamId(null);
       return;
     }
     setExpandedExamId(examId);
-    if (examQuestionsCache[examId]?.status === "ready") return;
+    const examStatusStr = String(
+      exams.find((item) => item.id === examId)?.status || "",
+    ).toUpperCase();
+    if (examStatusStr === "COMPLETED" && examQuestionsCache[examId]?.status === "ready") return;
+    expandAbortRef.current?.abort();
+    const controller = new AbortController();
+    expandAbortRef.current = controller;
     setExamQuestionsCache((prev) => ({ ...prev, [examId]: { status: "loading", items: [] } }));
     void api
-      .get<{ questions?: ExamReportQuestionLite[] }>(`/exams/${examId}/report`)
+      .get<{ questions?: ExamReportQuestionLite[] }>(`/exams/${examId}/report`, controller.signal)
       .then((res) => {
+        if (controller.signal.aborted) return;
         const list = (res.questions ?? []).map((q) => {
           const verdict = q.verdict ?? q.answer?.verdict ?? null;
           const points = q.points ?? q.answer?.points ?? null;
@@ -219,6 +242,7 @@ export function AddContextPopover({
         setExamQuestionsCache((prev) => ({ ...prev, [examId]: { status: "ready", items: list } }));
       })
       .catch(() => {
+        if (controller.signal.aborted) return;
         setExamQuestionsCache((prev) => ({ ...prev, [examId]: { status: "error", items: [] } }));
       });
   }

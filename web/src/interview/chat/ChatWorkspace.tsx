@@ -461,9 +461,16 @@ function Conversation({
       : undefined) ?? latest;
 
   const report = positiveId(params.get("report"));
+  const prevReportParamRef = useRef<number | undefined>(report);
+  useEffect(() => {
+    if (report !== prevReportParamRef.current) {
+      prevReportParamRef.current = report;
+      if (report) setOpenedReportId(undefined);
+    }
+  }, [report]);
   const activeReportId =
-    report ??
     openedReportId ??
+    report ??
     (!splitDismissed && session?.context.active_exam_id
       ? positiveId(String(session.context.active_exam_id))
       : undefined);
@@ -1211,16 +1218,19 @@ function Conversation({
     let examId = typeof att.meta?.exam_id === "number" ? att.meta.exam_id : undefined;
     let orderNo = typeof att.meta?.order_no === "number" ? att.meta.order_no : null;
     const rawRef = String(att.ref_id ?? "").trim();
-    if (!examId && rawRef) {
+    if (rawRef) {
       if (rawRef.includes(":")) {
         const [eStr, oStr] = rawRef.split(":", 2);
-        examId = positiveId(eStr);
+        examId = examId ?? positiveId(eStr);
         orderNo = orderNo ?? positiveId(oStr) ?? null;
-      } else {
+      } else if (!examId) {
         examId = positiveId(rawRef);
       }
     }
     if (!examId) return;
+    if (report && report !== examId) {
+      removeQuery("report", "focus", "rubric");
+    }
     setSplitDismissed(false);
     setOpenedReportId(examId);
     setPaneHighlightOrder(orderNo);

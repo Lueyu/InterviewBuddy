@@ -158,11 +158,11 @@ async def accept_turn_short_tx(
     await check_project_fn(session, ws.id, project_id)
     from app.domains.study.exam_attachments import (
         build_turn_exam_review_binding,
+        extract_all_exam_ids_from_attachments,
         merge_context_attachments,
-        parse_exam_attachments,
     )
 
-    _, preview_merged_ctx = merge_context_attachments(
+    next_pinned_ctx, preview_merged_ctx = merge_context_attachments(
         row.context.get("pinned_contexts"), body.context_attachments
     )
     exam_ids_to_check: set[int] = set()
@@ -170,8 +170,11 @@ async def accept_turn_short_tx(
         exam_ids_to_check.add(int(body.exam_id))
     if body.viewport_exam_id is not None:
         exam_ids_to_check.add(int(body.viewport_exam_id))
-    for item in parse_exam_attachments(preview_merged_ctx):
-        exam_ids_to_check.add(int(item["exam_id"]))
+    exam_ids_to_check.update(
+        extract_all_exam_ids_from_attachments(
+            [*next_pinned_ctx, *preview_merged_ctx, *(body.context_attachments or [])]
+        )
+    )
     for eid in sorted(exam_ids_to_check):
         await check_exam_fn(session, ws.id, eid)
 
@@ -324,9 +327,15 @@ async def accept_turn_short_tx(
     study_quote = extract_study_quote(coach.get("study_context"))
     if study_quote is not None:
         user.coach = {**(user.coach or {}), "study_quote": study_quote}
-    if isinstance(coach.get("context_attachments"), list) and coach["context_attachments"]:
-        user.coach = {**(user.coach or {}), "context_attachments": coach["context_attachments"]}
-    elif exam_review_binding is not None:
+    user_ctx_atts = (
+        list(coach["context_attachments"])
+        if isinstance(coach.get("context_attachments"), list)
+        else []
+    )
+    if exam_review_binding is not None and not any(
+        isinstance(c, dict) and str(c.get("kind") or "") in ("exam", "exam_question")
+        for c in user_ctx_atts
+    ):
         eid = int(exam_review_binding["exam_id"])
         ord_no = exam_review_binding.get("order_no")
         synth_att = (
@@ -352,7 +361,9 @@ async def accept_turn_short_tx(
                 "pinned": False,
             }
         )
-        user.coach = {**(user.coach or {}), "context_attachments": [synth_att]}
+        user_ctx_atts.append(synth_att)
+    if user_ctx_atts:
+        user.coach = {**(user.coach or {}), "context_attachments": user_ctx_atts}
 
     reply = StudyMessage(
         session_id=row.id,

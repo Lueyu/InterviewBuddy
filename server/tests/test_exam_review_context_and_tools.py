@@ -13,7 +13,7 @@ from app.domains.study.chat.ports import _compose_request
 from app.domains.study.chat.turn_loader import _gather_sources, _load_turn
 from app.domains.study.exam_context import load_exam_review_sources
 from app.main import app
-from app.models import Exam, ExamAnswer, ExamQuestion, Question, Skill, Workspace
+from app.models import Exam, ExamAnswer, ExamQuestion, Question, Skill, StudyMessage, Workspace
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import select
 
@@ -247,6 +247,13 @@ async def test_study_chat_binds_exam_and_injects_into_turn_without_polluting_pre
             assert f"Exam #{exam.id}" not in directives["exam_review_directive"]
             # Static system instruction stays free of volatile exam IDs for Prefix KV-Cache
             assert f"Exam #{exam.id}" not in turn["instruction"]
+
+            # Complete Turn 1 assistant message so Turn 2 is not rejected as 409 concurrent turn
+            reply1_row = await db_session.get(StudyMessage, reply_id)
+            assert reply1_row is not None
+            reply1_row.status = "completed"
+            reply1_row.content = "已精讲第 1 题"
+            await db_session.commit()
 
             # Turn 2: plain follow-up WITHOUT context_attachments (even with viewport_exam_id open) ->
             # NO eager exam report injection; lightweight ambient_exam_ref pointer ONLY

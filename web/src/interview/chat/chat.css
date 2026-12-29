@@ -3990,6 +3990,7 @@ button.cp-user-context-capsule.is-clickable:hover {
   white-space: nowrap;
 }
 
+.ia-chat small.cp-user-context-capsule__pin,
 .cp-user-context-capsule__pin {
   padding: 1px 5px;
   border-radius: 4px;

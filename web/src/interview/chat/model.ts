@@ -673,15 +673,6 @@ type MessageFeedbackReason =
 
 export type ExamReviewMode = "direct" | "socratic" | "interviewer";
 
-export interface ActiveExamFocus {
-  examId: number;
-  examTitle?: string;
-  orderNo?: number | null;
-  questionTitle?: string | null;
-  verdict?: string | null;
-  rubricCriterion?: string | null;
-}
-
 export interface MessageFeedbackData {
   rating: "up" | "down";
   reason_tag?: MessageFeedbackReason | null;

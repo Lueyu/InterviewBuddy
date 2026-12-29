@@ -145,7 +145,11 @@ export function useChatComposerState({
           id:
             item.kind === "project" && item.ref_id != null
               ? `project-${item.ref_id}`
-              : item.id || `${item.kind}:${item.ref_id ?? item.label ?? idx}`,
+              : item.kind === "exam_question" && item.ref_id != null
+                ? `exam-q:${item.ref_id}`
+                : item.kind === "exam" && item.ref_id != null
+                  ? `exam:${item.ref_id}`
+                  : item.id || `${item.kind}:${item.ref_id ?? item.label ?? idx}`,
           pinned: true,
         })),
       );

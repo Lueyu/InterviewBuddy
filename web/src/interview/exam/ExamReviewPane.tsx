@@ -722,7 +722,7 @@ function ReviewPane({
                     {onQuoteQuestion && (
                       <button
                         type="button"
-                        className="cp-btn cp-btn--secondary cp-btn--md"
+                        className="cp-btn cp-btn--secondary cp-btn--md cp-m-qdetail-quote"
                         data-testid={`mobile-detail-quote-question-${item.order_no}`}
                         onClick={() => {
                           setMobileDetailOrder(null);

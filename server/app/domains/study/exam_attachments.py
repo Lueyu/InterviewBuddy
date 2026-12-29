@@ -31,10 +31,10 @@ def merge_context_attachments(
         pinned_map = {f"{c.get('kind')}:{c.get('ref_id') or c.get('label')}": c for c in pinned_list}
         for c in incoming_list:
             ck = f"{c.get('kind')}:{c.get('ref_id') or c.get('label')}"
-            if c.get("pinned"):
-                pinned_map[ck] = c
-            elif c.get("unpin"):
+            if c.get("unpin"):
                 pinned_map.pop(ck, None)
+            elif c.get("pinned"):
+                pinned_map[ck] = c
         pinned_list = list(pinned_map.values())[:12]
 
     merged: list[dict[str, Any]] = []
@@ -47,6 +47,30 @@ def merge_context_attachments(
             seen_keys.add(ck)
             merged.append(c)
     return pinned_list, merged[:16]
+
+
+def extract_all_exam_ids_from_attachments(
+    attachments: Sequence[Mapping[str, Any]] | None,
+) -> set[int]:
+    """Return every exam_id referenced by non-unpin exam attachments (uncapped, checks both meta and ref_id)."""
+    ids: set[int] = set()
+    for raw in attachments or []:
+        if not isinstance(raw, Mapping) or raw.get("unpin"):
+            continue
+        kind = str(raw.get("kind") or "").strip().lower()
+        if kind not in ("exam", "exam_question"):
+            continue
+        meta = raw.get("meta") if isinstance(raw.get("meta"), Mapping) else {}
+        meta_eid = _positive_int(meta.get("exam_id"))
+        if meta_eid is not None:
+            ids.add(meta_eid)
+        ref_str = str(raw.get("ref_id") or "").strip()
+        if ref_str:
+            ref_head = ref_str.split(":", 1)[0] if ":" in ref_str else ref_str
+            ref_eid = _positive_int(ref_head)
+            if ref_eid is not None:
+                ids.add(ref_eid)
+    return ids
 
 
 def parse_exam_attachments(
@@ -190,9 +214,9 @@ async def load_voice_mock_resource_dict(
     report = summary.get("voice_battle_report") if isinstance(summary.get("voice_battle_report"), dict) else None
     if report is None:
         cfg = exam.interview_config if isinstance(exam.interview_config, dict) else {}
-        sid = cfg.get("voice_session_id") or summary.get("session_id")
-        if sid:
-            srow = await session.get(StudySession, int(sid))
+        sid_int = _positive_int(cfg.get("voice_session_id") or summary.get("session_id"))
+        if sid_int is not None:
+            srow = await session.get(StudySession, sid_int)
             if srow is not None and srow.workspace_id == workspace_id:
                 vm = (srow.context or {}).get("voice_mock") or {}
                 if isinstance(vm.get("battle_report"), dict):
