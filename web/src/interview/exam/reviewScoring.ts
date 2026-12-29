@@ -2,6 +2,66 @@ import { answered, canonicalFormat, type Report, type useCopy } from "./examStat
 
 export type ReportQuestion = Report["questions"][number];
 
+export type ReviewOptionState =
+  | "hit"
+  | "missed"
+  | "wrong"
+  | "correct-key"
+  | "selected"
+  | "neutral";
+
+export interface ReviewOptionRow {
+  index: number;
+  letter: string;
+  text: string;
+  state: ReviewOptionState;
+  picked: boolean;
+  correct: boolean;
+}
+
+export type ReviewBlankState = "hit" | "wrong" | "missed" | "submitted" | "empty";
+
+export interface ReviewBlankSlot {
+  index: number;
+  label: string;
+  userValue: string;
+  acceptedKeywords: string[];
+  state: ReviewBlankState;
+}
+
+const BOILERPLATE_RE =
+  /^(按冻结的选择题(?:正确选项)?确定性比较[。.]?|deterministic comparison against the frozen[^.\n]*[。.]?|the scoring rule checks the selected option against the saved answer key[。.]?)$/i;
+
+const UNASSIGNED_SKILL_LABELS = new Set([
+  "未归属能力域",
+  "no skill assigned",
+  "unassigned skill",
+]);
+
+export function formatPoints(
+  value: number | null | undefined,
+  max?: number | null,
+): string {
+  if (typeof value !== "number" || !Number.isFinite(value)) return "—";
+  let rounded = Math.round(value * 10) / 10;
+  if (value > 0 && rounded === 0) {
+    rounded = 0.1;
+  } else if (typeof max === "number" && Number.isFinite(max) && value < max && rounded >= max) {
+    rounded = Math.floor(value * 10) / 10;
+    if (rounded >= max) rounded = Math.max(0, Math.round((max - 0.1) * 10) / 10);
+  }
+  return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
+}
+
+export function optionLetter(index: number): string {
+  return index >= 0 && index < 26 ? String.fromCharCode(65 + index) : String(index + 1);
+}
+
+export function isDeterministicBoilerplate(text?: string | null): boolean {
+  if (!text) return false;
+  return BOILERPLATE_RE.test(text.trim());
+}
+
 export function pendingScoreMessage(report: Report, copy: ReturnType<typeof useCopy>) {
   const task = report.scoring_task;
   const steps = task?.questions ?? [];
@@ -67,7 +127,7 @@ export function reviewQuestion(report: Report, item: ReportQuestion) {
   const maximum = graded ? answer?.max_points : (rubric?.max_points ?? answer?.max_points);
   const score =
     maximum != null && Number.isFinite(maximum) && maximum > 0
-      ? `${graded ? answer?.points : "—"}/${maximum}`
+      ? `${graded ? formatPoints(answer?.points, maximum) : "—"}/${formatPoints(maximum)}`
       : null;
   const status = step?.status ?? (failed ? "FAILED" : report.status);
   const objective = ["single_choice", "multi_choice", "spot_bug", "fill_blank"].includes(
@@ -123,6 +183,249 @@ export function verdictTier(verdict: string): "PASS" | "PARTIAL" | "WRONG" | "UN
   return "UNKNOWN";
 }
 
+export function pickedOptionIndices(item: ReportQuestion): number[] {
+  const fmt = canonicalFormat(item.answer_format ?? item.qtype);
+  const ans = item.answer;
+  if (!ans) return [];
+  if (fmt === "single_choice") {
+    return typeof ans.choice_index === "number" && ans.choice_index >= 0 ? [ans.choice_index] : [];
+  }
+  if (fmt === "multi_choice") {
+    const picks = ans.structured_answer?.choice_indices ?? [];
+    return Array.from(new Set(picks.filter((i) => typeof i === "number" && i >= 0))).sort(
+      (a, b) => a - b,
+    );
+  }
+  if (fmt === "spot_bug") {
+    const idx = ans.structured_answer?.choice_index ?? ans.choice_index;
+    return typeof idx === "number" && idx >= 0 ? [idx] : [];
+  }
+  return [];
+}
+
+export function correctOptionIndices(item: ReportQuestion): number[] {
+  const fmt = canonicalFormat(item.answer_format ?? item.qtype);
+  if (fmt === "multi_choice") {
+    const list = item.correct_choice_indices ?? [];
+    return Array.from(new Set(list.filter((i) => typeof i === "number" && i >= 0))).sort(
+      (a, b) => a - b,
+    );
+  }
+  if (
+    (fmt === "single_choice" || fmt === "spot_bug") &&
+    typeof item.correct_choice_index === "number" &&
+    item.correct_choice_index >= 0
+  ) {
+    return [item.correct_choice_index];
+  }
+  return [];
+}
+
+export function hasChoiceOptions(item: ReportQuestion): boolean {
+  const fmt = canonicalFormat(item.answer_format ?? item.qtype);
+  return (
+    (fmt === "single_choice" || fmt === "multi_choice" || fmt === "spot_bug") &&
+    Array.isArray(item.options) &&
+    item.options.length > 0
+  );
+}
+
+export function buildOptionStates(
+  item: ReportQuestion,
+  showReference: boolean,
+): ReviewOptionRow[] {
+  if (!hasChoiceOptions(item)) return [];
+  const options = item.options ?? [];
+  const fmt = canonicalFormat(item.answer_format ?? item.qtype);
+  const pickedSet = new Set(pickedOptionIndices(item));
+  const correctSet = new Set(showReference ? correctOptionIndices(item) : []);
+  const hasAnyPick = pickedSet.size > 0;
+
+  return options.map((text, index) => {
+    const picked = pickedSet.has(index);
+    const correct = showReference && correctSet.has(index);
+    let state: ReviewOptionState = "neutral";
+    if (!showReference) {
+      state = picked ? "selected" : "neutral";
+    } else if (picked && correct) {
+      state = "hit";
+    } else if (picked && !correct) {
+      state = "wrong";
+    } else if (!picked && correct) {
+      state = fmt === "multi_choice" && hasAnyPick ? "missed" : "correct-key";
+    }
+    return {
+      index,
+      letter: optionLetter(index),
+      text,
+      state,
+      picked,
+      correct,
+    };
+  });
+}
+
+export function buildChoiceSummaryLine(
+  item: ReportQuestion,
+  showReference: boolean,
+  copy: ReturnType<typeof useCopy>,
+): string | null {
+  if (!hasChoiceOptions(item)) return null;
+  const sep = copy("、", ", ");
+  const picked = pickedOptionIndices(item);
+  const pickedLetters = picked.map(optionLetter).join(sep);
+
+  if (!showReference) {
+    return picked.length
+      ? copy(`已选 ${pickedLetters}`, `Selected ${pickedLetters}`)
+      : copy("未作答", "Unanswered");
+  }
+
+  const correct = correctOptionIndices(item);
+  if (!correct.length) {
+    return picked.length
+      ? copy(`已选 ${pickedLetters}`, `Selected ${pickedLetters}`)
+      : copy("未作答", "Unanswered");
+  }
+
+  const pickedSet = new Set(picked);
+  const correctSet = new Set(correct);
+  const correctLetters = correct.map(optionLetter).join(sep);
+
+  if (!picked.length) {
+    return copy(`未作答 · 正确 ${correctLetters}`, `Unanswered · Key ${correctLetters}`);
+  }
+
+  const missed = correct.filter((i) => !pickedSet.has(i));
+  const wrong = picked.filter((i) => !correctSet.has(i));
+
+  if (!missed.length && !wrong.length) {
+    return copy(`已选 ${pickedLetters} · 全部正确`, `Picked ${pickedLetters} · Correct`);
+  }
+
+  const fmt = canonicalFormat(item.answer_format ?? item.qtype);
+  if (fmt !== "multi_choice") {
+    return copy(`已选 ${pickedLetters} · 正确 ${correctLetters}`, `Picked ${pickedLetters} · Key ${correctLetters}`);
+  }
+
+  const parts = [copy(`已选 ${pickedLetters}`, `Picked ${pickedLetters}`)];
+  if (missed.length) {
+    parts.push(copy(`漏选 ${missed.map(optionLetter).join(sep)}`, `Missed ${missed.map(optionLetter).join(sep)}`));
+  }
+  if (wrong.length) {
+    parts.push(copy(`错选 ${wrong.map(optionLetter).join(sep)}`, `Wrong ${wrong.map(optionLetter).join(sep)}`));
+  }
+  return parts.join(" · ");
+}
+
+function normalizeBlankToken(raw: string): string {
+  return raw
+    .trim()
+    .toLowerCase()
+    .replace(/[\s`"'.,;:()[\]{}，。；：（）【】]+/g, "");
+}
+
+function isSlotCreditedInFeedback(
+  label: string,
+  acceptedKeywords: string[],
+  feedback?: { hit_points?: (string | { title?: string; keywords?: string[] })[] } | null,
+): boolean {
+  const hits = feedback?.hit_points;
+  if (!Array.isArray(hits) || hits.length === 0) return false;
+  const expectedTitle = `${label} (${acceptedKeywords.slice(0, 2).join(" / ")})`;
+  const normExpected = normalizeBlankToken(expectedTitle);
+  const normLabel = normalizeBlankToken(label);
+  return hits.some((h) => {
+    const title = typeof h === "string" ? h : (h?.title ?? "");
+    const normTitle = normalizeBlankToken(title);
+    if (normTitle && normExpected && normTitle === normExpected) return true;
+    if (normLabel && title.trim().startsWith(`${label} (`)) return true;
+    const hKeywords = typeof h === "string" ? [] : (h?.keywords ?? []);
+    return (
+      acceptedKeywords.length > 0 &&
+      hKeywords.length > 0 &&
+      hKeywords.some((kw) => acceptedKeywords.includes(kw))
+    );
+  });
+}
+
+export function buildFillBlankSlots(
+  item: ReportQuestion,
+  showReference: boolean,
+  verdict: string,
+  copy: ReturnType<typeof useCopy>,
+): ReviewBlankSlot[] {
+  const ans = item.answer;
+  const submitted =
+    ans?.structured_answer?.blanks ??
+    (ans?.text_answer ? ans.text_answer.split("|") : []);
+  const keys = showReference ? (item.correct_blanks ?? []) : [];
+  const count = Math.max(submitted.length, keys.length, item.blanks_count ?? 0);
+  if (count <= 0) return [];
+
+  return Array.from({ length: count }, (_, index) => {
+    const rawUser = String(submitted[index] ?? "").trim();
+    const keySpec = keys[index];
+    const label = keySpec?.label?.trim() || copy(`空位 ${index + 1}`, `Slot ${index + 1}`);
+    const acceptedKeywords = showReference ? (keySpec?.accepted_keywords ?? []) : [];
+
+    if (!showReference) {
+      return {
+        index,
+        label,
+        userValue: rawUser,
+        acceptedKeywords: [],
+        state: rawUser ? "submitted" : "empty",
+      };
+    }
+
+    if (!rawUser) {
+      return { index, label, userValue: "", acceptedKeywords, state: "missed" };
+    }
+
+    const normUser = normalizeBlankToken(rawUser);
+    const exactOrSubHit =
+      acceptedKeywords.length > 0 &&
+      acceptedKeywords.some((kw) => {
+        const normKw = normalizeBlankToken(kw);
+        return Boolean(normKw) && (normKw === normUser || (normKw.length >= 3 && normUser.includes(normKw)));
+      });
+    const semanticHit = isSlotCreditedInFeedback(label, acceptedKeywords, ans?.feedback);
+    const isHit = verdict === "CORRECT" || exactOrSubHit || semanticHit;
+
+    return {
+      index,
+      label,
+      userValue: rawUser,
+      acceptedKeywords,
+      state: isHit ? "hit" : "wrong",
+    };
+  });
+}
+
+export function hasRealSkillBreakdown(breakdown?: Report["skill_breakdown"] | null): boolean {
+  if (!Array.isArray(breakdown) || breakdown.length === 0) return false;
+  return breakdown.some((sk) => Boolean(sk.skill_key?.trim()));
+}
+
+export function displaySkillLabel(
+  item: ReportQuestion,
+  copy: ReturnType<typeof useCopy>,
+): string | null {
+  const raw = (item.skill ?? "").trim();
+  const isUnassigned = !item.skill_key?.trim() && (!raw || UNASSIGNED_SKILL_LABELS.has(raw.toLowerCase()));
+  if (isUnassigned) {
+    return item.provenance?.ai_live ? null : copy("综合考察", "General");
+  }
+  return raw || item.skill_key || copy("综合考察", "General");
+}
+
+export function spotBugReasonText(item: ReportQuestion): string {
+  const ans = item.answer;
+  if (!ans) return "";
+  return (ans.structured_answer?.reason ?? ans.text_answer ?? "").trim();
+}
+
 export function formatSubmittedDisplay(
   question: ReportQuestion,
   copy: ReturnType<typeof useCopy>,
@@ -133,7 +436,7 @@ export function formatSubmittedDisplay(
   if (fmt === "single_choice") {
     const idx = ans.choice_index;
     if (typeof idx === "number" && question.options?.[idx] !== undefined) {
-      return `${String.fromCharCode(65 + idx)}. ${question.options[idx]}`;
+      return `${optionLetter(idx)}. ${question.options[idx]}`;
     }
     return "";
   }
@@ -141,7 +444,7 @@ export function formatSubmittedDisplay(
     const picks = ans.structured_answer?.choice_indices ?? [];
     if (!picks.length) return "";
     return picks
-      .map((i) => `${String.fromCharCode(65 + i)}. ${question.options?.[i] ?? ""}`)
+      .map((i) => `${optionLetter(i)}. ${question.options?.[i] ?? ""}`)
       .join("\n");
   }
   if (fmt === "fill_blank") {
@@ -156,7 +459,7 @@ export function formatSubmittedDisplay(
     const parts: string[] = [];
     const idx = sa?.choice_index ?? ans.choice_index;
     if (typeof idx === "number" && question.options?.[idx]) {
-      parts.push(`${String.fromCharCode(65 + idx)}. ${question.options[idx]}`);
+      parts.push(`${optionLetter(idx)}. ${question.options[idx]}`);
     }
     const reason = (sa?.reason ?? ans.text_answer ?? "").trim();
     if (reason) parts.push(reason);

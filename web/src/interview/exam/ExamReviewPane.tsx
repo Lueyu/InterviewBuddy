@@ -12,15 +12,25 @@ import { Icon } from "../kit/Icon";
 import { SkeletonArticle } from "../kit/MotionFeedback";
 import { TactileButton } from "../kit/TactileControls";
 import { triggerTactile } from "../kit/tactileFeedback";
+import { ReviewQuestionInlineBody } from "./ReviewQuestionInlineBody";
+import { ReviewScoreRibbon } from "./ReviewScoreRibbon";
 import { reviewEvidence } from "./reviewEvidence";
-import { pendingScoreMessage, reviewQuestion, statusLabel, verdictTier, type ReviewQuestion } from "./reviewScoring";
+import {
+  buildChoiceSummaryLine,
+  displaySkillLabel,
+  hasChoiceOptions,
+  pendingScoreMessage,
+  reviewQuestion,
+  statusLabel,
+  verdictTier,
+  type ReviewQuestion,
+} from "./reviewScoring";
 import { MobileBottomSheet } from "../mobile/MobileBottomSheet";
 import { useIsMobile } from "../mobile/useMobileViewport";
 import "./exam.css";
 import {
   canonicalFormat,
   questionCaption,
-  durationLabel,
   errorMessage,
   examHref,
   formatLabel,
@@ -52,13 +62,6 @@ export interface ExamReviewPaneProps {
   onAskQuestion?: (payload: ExamReviewAskPayload) => void;
   onReportLoaded?: (report: Report) => void;
   onClose?: () => void;
-}
-
-function ratioTone(ratio: number | null): "pass" | "partial" | "wrong" | "unknown" {
-  if (ratio == null) return "unknown";
-  if (ratio >= 0.8) return "pass";
-  if (ratio >= 0.6) return "partial";
-  return "wrong";
 }
 
 export function ExamReviewPane(props: ExamReviewPaneProps) {
@@ -166,7 +169,7 @@ function ReviewPane({
 
   const voice = report?.kind === "voice_mock";
   const voiceReport = voice ? report.summary?.voice_battle_report : undefined;
-  const rows = useMemo(() => voice ? [] : report?.questions.map((q) => reviewQuestion(report, q)) ?? [], [report, voice]);
+  const rows = useMemo(() => (voice ? [] : report?.questions.map((q) => reviewQuestion(report, q)) ?? []), [report, voice]);
   const complete = !voice && status === "COMPLETED";
   const showResults = complete && rows.length > 0 && rows.every((q) => q.graded);
   const counts = useMemo(() => {
@@ -215,6 +218,10 @@ function ReviewPane({
   const elapsed =
     (Date.parse(report?.submitted_at ?? "") - Date.parse(report?.started_at ?? "")) / 1000;
   const gapCount = counts.wrong + counts.partial;
+  const isAiLivePaper = useMemo(
+    () => rows.some((r) => Boolean(r.item.provenance?.ai_live ?? r.item.ai_live)),
+    [rows],
+  );
 
   const rescore = async () => {
     if (actionRef.current) return;
@@ -280,6 +287,19 @@ function ReviewPane({
     report?.overall?.priority?.skill_key ??
     report?.skill_breakdown?.find((s) => s.skill_key && (s.ratio ?? 1) < 0.8)?.skill_key ??
     null;
+
+  const compactHeaderMeta = voice
+    ? copy("口述练习", "Voice practice")
+    : rows.length > 0
+      ? [
+          copy(`共 ${rows.length} 题`, `${rows.length} Q`),
+          isAiLivePaper ? copy("AI 实时出卷", "AI Live") : null,
+          practice ? copy("练习回顾", "Practice") : copy("伴学复盘侧栏", "Review pane"),
+        ]
+          .filter(Boolean)
+          .join(" · ")
+      : "—";
+
   return (
     <section
       className={`cp-review-pane${compact ? " is-compact" : ""}`}
@@ -290,21 +310,15 @@ function ReviewPane({
         <header className="cp-review-pane-head">
           <div className="cp-review-pane-title">
             <div className="cp-review-pane-title-copy">
-              <h2>{report?.title || copy("考试报告", "Exam report")}</h2>
-              <small className="cp-tabular">
-                {voice ? copy("口述练习", "Practice") : showResults && Number.isFinite(report?.score) ? `${report?.score}%` : "—"}
-                {showResults && report?.gained_points != null && report?.total_points != null
-                  ? ` · ${report.gained_points}/${report.total_points}`
-                  : ""}
-                {!voice && Number.isFinite(elapsed) && elapsed >= 0 ? ` · ${durationLabel(elapsed)}` : ""}
-              </small>
+              <h2 title={report?.title || undefined}>{report?.title || copy("考试报告", "Exam report")}</h2>
+              <small className="cp-tabular">{compactHeaderMeta}</small>
             </div>
           </div>
           <div className="cp-review-pane-head-actions">
             {showResults && prioritySkillKey && (
               <button
                 type="button"
-                className="cp-btn cp-btn--secondary cp-btn--sm"
+                className="cp-btn cp-btn--secondary cp-btn--sm cp-review-head-retest-btn"
                 disabled={Boolean(retestingKey)}
                 onClick={() => void startMicroRetest(prioritySkillKey)}
               >
@@ -412,129 +426,20 @@ function ReviewPane({
 
         {report && complete && (
           <>
-            <section
-              className={`cp-report-kpis${compact ? " is-compact" : ""}`}
-              aria-label={copy("四态诊断汇总", "Four-state summary")}
-            >
-              <article className="cp-kpi-card is-pass">
-                <span className="cp-kpi-label">{copy("达标", "PASS")}</span>
-                <strong className="cp-kpi-num cp-tabular">
-                  {counts.pass} / {counts.total} {copy("题", "")}
-                </strong>
-                {!compact && <p>{copy("达到本题评分要求", "Meets the scoring threshold")}</p>}
-              </article>
-              <article className="cp-kpi-card is-partial">
-                <span className="cp-kpi-label">{copy("部分覆盖", "PARTIAL")}</span>
-                <strong className="cp-kpi-num cp-tabular">
-                  {counts.partial} / {counts.total} {copy("题", "")}
-                </strong>
-                {!compact && <p>{copy("已覆盖部分评分要求", "Meets some of the scoring criteria")}</p>}
-              </article>
-              <article className="cp-kpi-card is-wrong">
-                <span className="cp-kpi-label">{copy("失分", "WRONG")}</span>
-                <strong className="cp-kpi-num cp-tabular">
-                  {counts.wrong} / {counts.total} {copy("题", "")}
-                </strong>
-                {!compact && <p>{copy("可展开题目核对作答与依据", "Expand a question to review the evidence")}</p>}
-              </article>
-              {counts.unknown > 0 ? (
-                <article className="cp-kpi-card is-unknown" data-testid="kpi-unknown-card">
-                  <span className="cp-kpi-label">{copy("未评分", "UNKNOWN")}</span>
-                  <strong className="cp-kpi-num cp-tabular">
-                    {counts.unknown} / {counts.total} {copy("题", "")}
-                  </strong>
-                  {!compact && <p>{copy("未计入失分题数", "Excluded from the gap count")}</p>}
-                </article>
-              ) : (
-                <article className="cp-kpi-card is-neutral">
-                  <span className="cp-kpi-label">{copy("得分与耗时", "SCORE & TIME")}</span>
-                  <strong className="cp-kpi-num cp-tabular">
-                    {!showResults || !Number.isFinite(report.score) ? "—" : `${report.score}%`}
-                    {Number.isFinite(elapsed) && elapsed >= 0 ? ` · ${durationLabel(elapsed)}` : ""}
-                  </strong>
-                  {!compact && (
-                    <p>
-                      {practice
-                        ? copy("练习回顾模式（不更新画像）", "Practice only (profile unchanged)")
-                        : copy("本次考试成绩", "Score for this exam")}
-                    </p>
-                  )}
-                </article>
-              )}
-            </section>
-
-            {report.skill_breakdown && report.skill_breakdown.length > 0 && (
-              <section
-                className="cp-skill-breakdown"
-                data-testid="exam-skill-breakdown"
-                aria-label={copy("能力域得分拆解", "Skill domain breakdown")}
-              >
-                <div className="cp-skill-breakdown-head">
-                  <h3>{copy("本次分项得分", "Score by skill")}</h3>
-                  {skillFilter && (
-                    <button
-                      type="button"
-                      className="cp-skill-clear-btn"
-                      onClick={() => setSkillFilter(null)}
-                    >
-                      {copy("显示全部能力域", "Show all domains")}
-                    </button>
-                  )}
-                </div>
-                <div className="cp-skill-bars">
-                  {report.skill_breakdown.map((sk) => {
-                    const hasScore = showResults || (sk.order_nos?.length > 0 &&
-                      sk.order_nos.every((n) => rows.some((q) => q.item.order_no === n && q.graded)));
-                    const pct = hasScore && sk.ratio != null
-                      ? sk.percentage ?? Math.round(sk.ratio * 1000) / 10
-                      : null;
-                    const tone = ratioTone(hasScore ? sk.ratio : null);
-                    const filterValue = sk.skill_key || sk.skill_name;
-                    const isSelected = skillFilter === filterValue;
-                    return (
-                      <div
-                        key={sk.skill_key}
-                        className={`cp-skill-bar-row${isSelected ? " is-selected" : ""}`}
-                      >
-                        <button
-                          type="button"
-                          className="cp-skill-bar-trigger"
-                          aria-pressed={isSelected}
-                          onClick={() => {
-                            triggerTactile("tick");
-                            setSkillFilter((cur) => (cur === filterValue ? null : filterValue));
-                          }}
-                        >
-                          <div className="cp-skill-bar-label">
-                            <strong>{sk.skill_name}</strong>
-                            <span className="cp-tabular">
-                              {pct != null ? `${pct}%` : copy("未评分", "N/A")} · {sk.q_count} {copy("题", "Q")}
-                            </span>
-                          </div>
-                          <div className="cp-skill-bar-track">
-                            <div
-                              className={`cp-skill-bar-fill is-${tone}`}
-                              style={{ width: `${pct != null ? Math.max(4, Math.min(100, pct)) : 0}%` }}
-                            />
-                          </div>
-                        </button>
-                        {hasScore && sk.skill_key && (sk.ratio ?? 1) < 0.9 && (
-                          <button
-                            type="button"
-                            className="cp-skill-retest-btn"
-                            disabled={Boolean(retestingKey)}
-                            onClick={() => void startMicroRetest(sk.skill_key)}
-                            title={copy(`围绕「${sk.skill_name}」生成 2 题定向微复测`, `Start 2Q micro-retest on ${sk.skill_name}`)}
-                          >
-                            {copy("微复测", "Retest")}
-                          </button>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              </section>
-            )}
+            <ReviewScoreRibbon
+              report={report}
+              rows={rows}
+              counts={counts}
+              showResults={showResults}
+              elapsed={elapsed}
+              compact={compact}
+              practice={practice}
+              skillFilter={skillFilter}
+              retestingKey={retestingKey}
+              onSelectSkillFilter={setSkillFilter}
+              onStartMicroRetest={(key) => void startMicroRetest(key)}
+              copy={copy}
+            />
 
             {showResults && report.overall?.priority?.advice && (
               <section className="cp-report-priority">
@@ -600,87 +505,91 @@ function ReviewPane({
                 </button>
               ))}
             </div>
-
           </>
         )}
 
         {report && !voice && reportStatuses.has(status) && (
           <ul className="cp-report-cards">
-              {sortedFilteredQuestions.map((row) => {
-                const { item, verdict, graded, feedback: fb } = row;
-                const tier = verdictTier(verdict);
-                const fmt = canonicalFormat(item.answer_format ?? item.qtype);
-                const isExpanded = expandedOrder === item.order_no;
-                const isFocused = activeOrderNo === item.order_no;
-                const missedTitles = (fb?.missed_points ?? [])
-                  .map((p) => (typeof p === "string" ? p : p.title))
-                  .filter(Boolean);
-                const summaryLine = !graded
-                  ? row.rubric
-                    ? copy("本题尚未有效评分，可查看原答和交卷时的评分标准。", "No valid score yet. View your answer and the saved rubric.")
-                    : copy("本题尚未有效评分，可查看原答。", "No valid score yet. View your answer.")
-                  : fb?.judge_reasoning || fb?.advice ||
-                    (missedTitles.length
-                      ? copy(`缺失要点：${missedTitles.join("；")}`, `Missed: ${missedTitles.join("; ")}`)
-                      : copy("展开查看本题作答。", "Expand to review your answer."));
+            {sortedFilteredQuestions.map((row) => {
+              const { item, verdict, graded } = row;
+              const tier = verdictTier(verdict);
+              const fmt = canonicalFormat(item.answer_format ?? item.qtype);
+              const showReference = graded && complete;
+              const isExpanded = expandedOrder === item.order_no;
+              const isFocused = activeOrderNo === item.order_no;
+              const choiceSummary = buildChoiceSummaryLine(item, showReference, copy);
+              const isChoice = hasChoiceOptions(item);
+              const skillLabel = displaySkillLabel(item, copy);
+              const footMeta = [
+                skillLabel,
+                item.provenance?.ai_live ? copy("AI 实时出卷", "AI Live") : null,
+              ]
+                .filter(Boolean)
+                .join(" · ");
 
-                return (
-                  <li
-                    key={item.order_no}
-                    ref={isFocused ? focusedCard : undefined}
-                    data-testid={`review-question-card-${item.order_no}`}
-                    className={`cp-report-item is-${tier.toLowerCase()}${isExpanded ? " is-expanded" : ""}${isFocused ? " is-focused" : ""}`}
+              const openOrToggle = () => {
+                if (isMobile) {
+                  setMobileDetailOrder(item.order_no);
+                } else {
+                  setExpandedOrder((cur) => (cur === item.order_no ? null : item.order_no));
+                }
+              };
+
+              return (
+                <li
+                  key={item.order_no}
+                  ref={isFocused ? focusedCard : undefined}
+                  data-testid={`review-question-card-${item.order_no}`}
+                  className={`cp-report-item is-${tier.toLowerCase()}${isExpanded ? " is-expanded" : ""}${isFocused ? " is-focused" : ""}`}
+                >
+                  <div
+                    className="cp-report-item-head cp-report-item-toggle"
+                    role="button"
+                    tabIndex={0}
+                    aria-expanded={isMobile ? mobileDetailOrder === item.order_no : isExpanded}
+                    onClick={openOrToggle}
+                    onKeyDown={(ev) => {
+                      if (ev.key === "Enter" || ev.key === " ") {
+                        ev.preventDefault();
+                        openOrToggle();
+                      }
+                    }}
                   >
-                    <div
-                      className="cp-report-item-head cp-report-item-toggle"
-                      role="button"
-                      tabIndex={0}
-                      aria-expanded={isMobile ? mobileDetailOrder === item.order_no : isExpanded}
-                      onClick={() => {
-                        if (isMobile) {
-                          setMobileDetailOrder(item.order_no);
-                        } else {
-                          setExpandedOrder((cur) => (cur === item.order_no ? null : item.order_no));
-                        }
-                      }}
-                      onKeyDown={(ev) => {
-                        if (ev.key === "Enter" || ev.key === " ") {
-                          ev.preventDefault();
-                          if (isMobile) {
-                            setMobileDetailOrder(item.order_no);
-                          } else {
-                            setExpandedOrder((cur) => (cur === item.order_no ? null : item.order_no));
-                          }
-                        }
-                      }}
-                    >
-                      <div className="cp-report-item-title">
-                        <strong className="cp-tabular">
-                          {copy(`第 ${item.order_no} 题`, `Q${item.order_no}`)}
-                        </strong>
-                        <span className="cp-report-format-chip">{formatLabel(fmt, copy)}</span>
-                        {isFocused && (
-                          <span className="cp-review-focus-tag">
-                            {copy("当前题目", "Selected")}
-                          </span>
-                        )}
-                        <h3>{questionCaption(item.title)}</h3>
-                      </div>
-                      <span className={`cp-verdict-pill is-${tier.toLowerCase()} cp-tabular`}>
-                        {statusLabel(row, copy)}
-                        {row.score && ` · ${row.score}`}
-                      </span>
+                    <div className="cp-report-item-meta">
+                      <strong className="cp-tabular">
+                        {copy(`第 ${item.order_no} 题`, `Q${item.order_no}`)}
+                      </strong>
+                      <span className="cp-report-format-chip">{formatLabel(fmt, copy)}</span>
+                      {choiceSummary && (
+                        <span className={`cp-choice-summary is-${tier.toLowerCase()} cp-tabular`}>
+                          {choiceSummary}
+                        </span>
+                      )}
+                      {isFocused && (
+                        <span className="cp-review-focus-tag">
+                          {copy("当前题目", "Selected")}
+                        </span>
+                      )}
                     </div>
+                    <span className={`cp-verdict-pill is-${tier.toLowerCase()} cp-tabular`}>
+                      {statusLabel(row, copy)}
+                      {row.score && ` · ${row.score}`}
+                    </span>
+                    <h3 className="cp-report-item-stem">{questionCaption(item.title)}</h3>
+                  </div>
 
-                    <p className="cp-report-item-summary">{summaryLine}</p>
+                  <ReviewQuestionInlineBody
+                    report={report}
+                    row={row}
+                    copy={copy}
+                    fullAnswer={!isMobile && isExpanded}
+                  />
 
-                    <div className="cp-report-item-foot">
-                      <span className="cp-report-item-skill">
-                        {item.skill ? item.skill : copy("综合考察", "General")}
-                        {item.provenance?.ai_live ? ` · ${copy("AI 实时出卷", "AI Live")}` : ""}
-                      </span>
-                      <div className="cp-report-item-actions">
-                        {complete && graded && <button
+                  <div className="cp-report-item-foot">
+                    <span className="cp-report-item-skill">{footMeta}</span>
+                    <div className="cp-report-item-actions">
+                      {complete && graded && (
+                        <button
                           type="button"
                           className={`cp-btn ${tier === "PASS" ? "cp-btn--secondary" : "cp-btn--primary"} cp-btn--sm`}
                           data-testid={`ask-question-btn-${item.order_no}`}
@@ -707,56 +616,56 @@ function ReviewPane({
                           {tier === "PASS"
                             ? copy("深入追问 ›", "Deep dive ›")
                             : copy("进入 AI 精讲 →", "Tutor with AI →")}
-                        </button>}
+                        </button>
+                      )}
 
-                        {complete && graded && item.skill_key && tier !== "PASS" && (
-                          <button
-                            type="button"
-                            className="cp-btn cp-btn--secondary cp-btn--sm"
-                            disabled={Boolean(retestingKey)}
-                            onClick={() => void startMicroRetest(item.skill_key)}
-                          >
-                            {copy("同域微复测", "Micro-retest")}
-                          </button>
-                        )}
-
-                        <TactileButton
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => {
-                            if (isMobile) {
-                              setMobileDetailOrder(item.order_no);
-                            } else {
-                              setExpandedOrder((cur) => (cur === item.order_no ? null : item.order_no));
-                            }
-                          }}
+                      {complete && graded && item.skill_key && tier !== "PASS" && (
+                        <button
+                          type="button"
+                          className="cp-btn cp-btn--secondary cp-btn--sm"
+                          disabled={Boolean(retestingKey)}
+                          onClick={() => void startMicroRetest(item.skill_key)}
                         >
-                          {isMobile
-                            ? copy("查看作答与依据 ›", "Open detail ›")
-                            : isExpanded
-                              ? copy("收起依据 ▴", "Hide evidence ▴")
-                              : copy("展开作答与依据 ▾", "View answer & evidence ▾")}
-                        </TactileButton>
-                      </div>
-                    </div>
+                          {copy("同域微复测", "Micro-retest")}
+                        </button>
+                      )}
 
-                    {!isMobile && isExpanded && (
-                      <div
-                        className="cp-report-accordion-body"
-                        data-testid={`review-question-accordion-${item.order_no}`}
+                      <TactileButton
+                        variant="ghost"
+                        size="sm"
+                        aria-expanded={isMobile ? mobileDetailOrder === item.order_no : isExpanded}
+                        onClick={openOrToggle}
                       >
-                        {reviewEvidence(report, row, copy, dispatchAsk)}
-                      </div>
-                    )}
-                  </li>
-                );
-              })}
+                        {isMobile
+                          ? copy("完整解析 ›", "Full review ›")
+                          : isExpanded
+                            ? isChoice
+                              ? copy("收起解析 ▴", "Hide explanation ▴")
+                              : copy("收起依据 ▴", "Hide evidence ▴")
+                            : isChoice
+                              ? copy("展开解析 ▾", "View explanation ▾")
+                              : copy("解析与评分细则 ▾", "Explanation & rubric ▾")}
+                      </TactileButton>
+                    </div>
+                  </div>
+
+                  {!isMobile && isExpanded && (
+                    <div
+                      className="cp-report-accordion-body"
+                      data-testid={`review-question-accordion-${item.order_no}`}
+                    >
+                      {reviewEvidence(report, row, copy, dispatchAsk)}
+                    </div>
+                  )}
+                </li>
+              );
+            })}
           </ul>
         )}
 
         {showResults && !practice && showShadowJudge && (
-            <ShadowJudgePanel examId={examId} />
-          )}
+          <ShadowJudgePanel examId={examId} />
+        )}
       </div>
 
       {isMobile &&
@@ -768,6 +677,8 @@ function ReviewPane({
           const { item, verdict } = row;
           const tier = verdictTier(verdict);
           const fmt = canonicalFormat(item.answer_format ?? item.qtype);
+          const showReference = row.graded && complete;
+          const choiceSummary = buildChoiceSummaryLine(item, showReference, copy);
           const label = statusLabel(row, copy) + (row.score ? ` · ${row.score}` : "");
 
           return (
@@ -776,59 +687,62 @@ function ReviewPane({
               fullHeight
               onClose={() => setMobileDetailOrder(null)}
               title={copy(
-                `第 ${item.order_no} / ${report.questions.length} 题 · 逐题诊断`,
-                `Q#${item.order_no} / ${report.questions.length} · Detail`,
+                `第 ${item.order_no} / ${report.questions.length} 题 · 解析与批改`,
+                `Q#${item.order_no} / ${report.questions.length} · Review`,
               )}
-              subtitle={[label, formatLabel(fmt, copy), item.skill].filter(Boolean).join(" · ")}
+              subtitle={[label, formatLabel(fmt, copy), choiceSummary].filter(Boolean).join(" · ")}
               testId={`mobile-question-detail-${item.order_no}`}
               closeLabel={copy("返回诊断报告", "Back to report")}
-              footer={complete && row.graded && (
-                <div className="cp-m-qdetail-foot">
-                  <button
-                    type="button"
-                    className="cp-btn cp-btn--primary cp-btn--md cp-m-qdetail-cta"
-                    data-testid={`mobile-detail-ask-question-${item.order_no}`}
-                    onClick={() => {
-                      setMobileDetailOrder(null);
-                      dispatchAsk({
-                        examId,
-                        examTitle: report.title,
-                        orderNo: item.order_no,
-                        questionTitle: questionCaption(item.title),
-                        verdict,
-                        prompt:
-                          tier === "PASS"
-                            ? copy(
-                                `我在这份试卷第 ${item.order_no} 题「${questionCaption(item.title).slice(0, 60)}」已达标，请帮我做 L2 生产级深挖追问，检查有没有隐藏的边界或扩展考点。`,
-                                `I passed Q${item.order_no} ("${questionCaption(item.title).slice(0, 60)}") in this exam. Challenge me with a production-level L2 follow-up.`,
-                              )
-                            : copy(
-                                `请帮我精讲这份试卷第 ${item.order_no} 题「${questionCaption(item.title).slice(0, 60)}」：对照我的原答和评分细则，指出根因缺口并教我改进。`,
-                                `Teach me Q${item.order_no} ("${questionCaption(item.title).slice(0, 60)}") from this exam: compare my answer against the rubric and guide me to fix gaps.`,
-                              ),
-                      });
-                    }}
-                  >
-                    {tier === "PASS"
-                      ? copy("带此题进入 L2 深挖追问 →", "Deep dive with AI →")
-                      : copy("带此题聚焦进入 AI 精讲 →", "Tutor this question with AI →")}
-                  </button>
-                </div>
-              )}
+              footer={
+                complete &&
+                row.graded && (
+                  <div className="cp-m-qdetail-foot">
+                    <button
+                      type="button"
+                      className="cp-btn cp-btn--primary cp-btn--md cp-m-qdetail-cta"
+                      data-testid={`mobile-detail-ask-question-${item.order_no}`}
+                      onClick={() => {
+                        setMobileDetailOrder(null);
+                        dispatchAsk({
+                          examId,
+                          examTitle: report.title,
+                          orderNo: item.order_no,
+                          questionTitle: questionCaption(item.title),
+                          verdict,
+                          prompt:
+                            tier === "PASS"
+                              ? copy(
+                                  `我在这份试卷第 ${item.order_no} 题「${questionCaption(item.title).slice(0, 60)}」已达标，请帮我做 L2 生产级深挖追问，检查有没有隐藏的边界或扩展考点。`,
+                                  `I passed Q${item.order_no} ("${questionCaption(item.title).slice(0, 60)}") in this exam. Challenge me with a production-level L2 follow-up.`,
+                                )
+                              : copy(
+                                  `请帮我精讲这份试卷第 ${item.order_no} 题「${questionCaption(item.title).slice(0, 60)}」：对照我的原答和评分细则，指出根因缺口并教我改进。`,
+                                  `Teach me Q${item.order_no} ("${questionCaption(item.title).slice(0, 60)}") from this exam: compare my answer against the rubric and guide me to fix gaps.`,
+                                ),
+                        });
+                      }}
+                    >
+                      {tier === "PASS"
+                        ? copy("带此题进入 L2 深挖追问 →", "Deep dive with AI →")
+                        : copy("带此题进入 AI 精讲 →", "Tutor this question with AI →")}
+                    </button>
+                  </div>
+                )
+              }
             >
               <div className="cp-m-qdetail-body">
                 <h3 className="cp-m-qdetail-title">{questionCaption(item.title)}</h3>
-
-                {row.graded && (row.feedback?.judge_reasoning || row.feedback?.advice) && (
-                  <details className="cp-accordion-provenance">
-                    <summary>{copy("完整评分说明", "Full grading explanation")}</summary>
-                    <p>{row.feedback.judge_reasoning || row.feedback.advice}</p>
-                  </details>
+                <ReviewQuestionInlineBody report={report} row={row} copy={copy} fullAnswer />
+                {reviewEvidence(
+                  report,
+                  row,
+                  copy,
+                  (payload) => {
+                    setMobileDetailOrder(null);
+                    dispatchAsk(payload);
+                  },
+                  true,
                 )}
-                {reviewEvidence(report, row, copy, (payload) => {
-                  setMobileDetailOrder(null);
-                  dispatchAsk(payload);
-                }, true)}
               </div>
             </MobileBottomSheet>
           );

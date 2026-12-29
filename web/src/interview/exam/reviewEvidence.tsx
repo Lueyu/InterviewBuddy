@@ -2,7 +2,13 @@ import { sanitizeReviewAnswer } from "../../lib/sanitizeReviewAnswer";
 import { CodeDiffView } from "./CodeDiffView";
 import type { ExamReviewAskPayload } from "./ExamReviewPane";
 import { canonicalFormat, type Report, type useCopy } from "./examState";
-import { formatSubmittedDisplay, type ReviewQuestion } from "./reviewScoring";
+import {
+  formatPoints,
+  formatSubmittedDisplay,
+  hasChoiceOptions,
+  isDeterministicBoilerplate,
+  type ReviewQuestion,
+} from "./reviewScoring";
 
 function storedReference(html: string) {
   return sanitizeReviewAnswer(html)
@@ -21,15 +27,11 @@ export function reviewEvidence(
   const examId = report.id;
   const original = formatSubmittedDisplay(item, copy);
   const fmt = canonicalFormat(item.answer_format ?? item.qtype);
+  const choiceQuestion = hasChoiceOptions(item);
   const showReference = graded && report.status === "COMPLETED";
   const observation = showReference
     ? report.observations?.find((o) => o.order_no === item.order_no)
     : undefined;
-  const correctSingle =
-    item.correct_choice_index == null ? undefined : item.options?.[item.correct_choice_index];
-  const correctMulti = item.correct_choice_indices
-    ?.map((i) => `${String.fromCharCode(65 + i)}. ${item.options?.[i] ?? ""}`)
-    .join("；");
   const hitTitles = (fb?.hit_points ?? [])
     .map((p) => (typeof p === "string" ? p : p.title))
     .filter(Boolean);
@@ -37,6 +39,26 @@ export function reviewEvidence(
     .map((p) => (typeof p === "string" ? p : p.title))
     .filter(Boolean);
   const frozenTitles = rubric?.criteria?.map((c) => c.title).filter(Boolean) ?? [];
+  const showRubricBlock = !graded || frozenTitles.length > 0;
+  const foldRubricVersionIntoProvenance =
+    !showRubricBlock && Boolean(rubric?.rubric_version);
+  const reasoningText =
+    graded && fb?.judge_reasoning && !isDeterministicBoilerplate(fb.judge_reasoning)
+      ? fb.judge_reasoning.trim()
+      : "";
+  const adviceText =
+    graded &&
+    fb?.advice &&
+    !isDeterministicBoilerplate(fb.advice) &&
+    fb.advice.trim() !== reasoningText
+      ? fb.advice.trim()
+      : "";
+  // Show judge reasoning & study advice in the expanded review whenever they add context beyond the collapsed summary.
+  const showJudgeSummaryHere =
+    showReference &&
+    (Boolean(adviceText) ||
+      (Boolean(reasoningText) &&
+        (!choiceQuestion && fmt !== "fill_blank" ? missedTitles.length > 0 : false)));
 
   return (
     <>
@@ -48,53 +70,41 @@ export function reviewEvidence(
         />
       ) : (
         <>
-          <div className="cp-accordion-block">
-            <h4>{copy("我的原答", "My original answer")}</h4>
-            <p className="ia-exam-original">
-              {original.trim() ? original : copy("本题未作答。", "This question was unanswered.")}
-            </p>
-          </div>
           {showReference && (
             <div className="cp-accordion-block">
-              <h4>{copy("标准答案对比", "Reference answer")}</h4>
-              {correctSingle && (
-                <p>
-                  {copy("正确选项", "Correct option")} · {correctSingle}
-                </p>
-              )}
-              {correctMulti && (
-                <p>
-                  {copy("正确选项集合", "Correct options")} · {correctMulti}
-                </p>
-              )}
-              {item.correct_blanks && item.correct_blanks.length > 0 && (
-                <ul>
-                  {item.correct_blanks.map((slot, idx) => (
-                    <li key={idx}>
-                      <strong>{slot.label || copy(`空位 ${idx + 1}`, `Slot ${idx + 1}`)}</strong>:{" "}
-                      {slot.accepted_keywords.join(" / ")}
-                    </li>
-                  ))}
-                </ul>
-              )}
+              <h4>{copy("参考答案与解析", "Reference answer & explanation")}</h4>
               {item.reference_answer ? (
                 <div
                   className="ia-exam-answer-html"
                   dangerouslySetInnerHTML={{ __html: storedReference(item.reference_answer) }}
                 />
               ) : (
-                !correctSingle &&
-                !correctMulti &&
+                !choiceQuestion &&
                 !item.correct_blanks?.length && (
-                  <p>{copy("此题暂无已保存的参考答案。", "No saved reference answer.")}</p>
+                  <p className="cp-accordion-muted">
+                    {copy("此题暂无已保存的参考答案。", "No saved reference answer.")}
+                  </p>
                 )
+              )}
+              {choiceQuestion && !item.reference_answer && (
+                <p className="cp-accordion-muted">
+                  {copy("此题暂无文字解析，可直接点击「进入 AI 精讲」拆解选项。", "No written explanation saved. Use AI tutoring to walk through each option.")}
+                </p>
               )}
             </div>
           )}
         </>
       )}
 
-      {(rubric || !graded) && (
+      {showJudgeSummaryHere && (
+        <div className="cp-accordion-block" data-testid={`review-judge-summary-${item.order_no}`}>
+          <h4>{copy("评分说明与改进建议", "Grading notes & advice")}</h4>
+          {reasoningText && <p>{reasoningText}</p>}
+          {adviceText && <p>{adviceText}</p>}
+        </div>
+      )}
+
+      {showRubricBlock && (rubric || !graded) && (
         <div className="cp-accordion-block">
           <h4>{copy("交卷时的评分标准", "Rubric at submission")}</h4>
           {frozenTitles.length > 0 ? (
@@ -105,7 +115,9 @@ export function reviewEvidence(
             </ul>
           ) : (
             !rubric?.rubric_version && (
-              <p>{copy("暂无可核对的评分标准。", "No saved rubric available.")}</p>
+              <p className="cp-accordion-muted">
+                {copy("暂无可核对的评分标准。", "No saved rubric available.")}
+              </p>
             )
           )}
           {rubric?.rubric_version && (
@@ -117,14 +129,18 @@ export function reviewEvidence(
         </div>
       )}
 
-      {graded && !fb?.criterion_scores?.length && report.status === "COMPLETED" && (
-        <p>
-          {copy(
-            "这次评分没有逐项引用原答，只显示已保存的结果。",
-            "No per-criterion quotes were recorded. Only saved results are shown.",
-          )}
-        </p>
-      )}
+      {graded &&
+        !choiceQuestion &&
+        fmt !== "fill_blank" &&
+        !fb?.criterion_scores?.length &&
+        report.status === "COMPLETED" && (
+          <p className="cp-accordion-muted">
+            {copy(
+              "这次评分没有逐项引用原答，只显示已保存的结果。",
+              "No per-criterion quotes were recorded. Only saved results are shown.",
+            )}
+          </p>
+        )}
 
       {!!fb?.strengths?.length && (
         <div className="cp-accordion-block">
@@ -180,7 +196,7 @@ export function reviewEvidence(
                   <div className="cp-rubric-item-head">
                     <strong>{cTitle}</strong>
                     <span className="cp-tabular">
-                      {criterion.score} / {criterion.max_score}
+                      {formatPoints(criterion.score, criterion.max_score)} / {formatPoints(criterion.max_score)}
                     </span>
                     {showReference && (
                       <button
@@ -201,8 +217,8 @@ export function reviewEvidence(
                                   `I received full credit for "${cTitle}" in this exam Q${item.order_no}. Test its limits in a different scenario.`,
                                 )
                               : copy(
-                                  `针对这份试卷第 ${item.order_no} 题的评分项「${cTitle}」（当前得分 ${criterion.score}/${criterion.max_score}），请单独拆解我为什么没拿满分，以及怎么写/答才能拿满？`,
-                                  `For this exam Q${item.order_no}, rubric criterion "${cTitle}" (${criterion.score}/${criterion.max_score}): break down exactly what I missed and how to achieve full marks.`,
+                                  `针对这份试卷第 ${item.order_no} 题的评分项「${cTitle}」（当前得分 ${formatPoints(criterion.score, criterion.max_score)}/${formatPoints(criterion.max_score)}），请单独拆解我为什么没拿满分，以及怎么写/答才能拿满？`,
+                                  `For this exam Q${item.order_no}, rubric criterion "${cTitle}" (${formatPoints(criterion.score, criterion.max_score)}/${formatPoints(criterion.max_score)}): break down exactly what I missed and how to achieve full marks.`,
                                 ),
                           })
                         }
@@ -242,9 +258,10 @@ export function reviewEvidence(
         (observation?.independent != null ||
           observation?.evidence_interpretation ||
           item.answer?.evidence_refs?.length ||
-          item.provenance?.question_version) && (
+          item.provenance?.question_version ||
+          foldRubricVersionIntoProvenance) && (
           <details className="cp-accordion-provenance">
-            <summary>{copy("冻结版本与证据溯源", "Frozen version & provenance")}</summary>
+            <summary>{copy("版本与评分溯源", "Version & grading provenance")}</summary>
             {observation?.independent === false && (
               <p>{copy("此作答未计为独立验证。", "Not counted as independent evidence.")}</p>
             )}
@@ -257,6 +274,11 @@ export function reviewEvidence(
             {item.provenance?.question_version && (
               <p className="cp-tabular">
                 <code>{item.short_code}</code> · <code>{item.provenance.question_version}</code>
+              </p>
+            )}
+            {foldRubricVersionIntoProvenance && rubric?.rubric_version && (
+              <p className="cp-tabular">
+                {copy("评分标准版本", "Rubric version")} · <code>{rubric.rubric_version}</code>
               </p>
             )}
           </details>

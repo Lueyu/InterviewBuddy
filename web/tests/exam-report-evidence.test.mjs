@@ -175,15 +175,38 @@ test("a full historical two-point criterion never gets the four-point partial la
 
 test("an unassigned live question keeps its score without offering an unrelated skill retest", async (t) => {
   const report = {
-    ...pending, status: "COMPLETED", scoring_task: null,
+    ...pending, status: "COMPLETED", scoring_task: null, score: 0, gained_points: 0,
     questions: [{ ...first, skill_key: "", skill: "未归属能力域", answer: { ...answer, verdict: "WRONG", points: 0 } }],
     skill_breakdown: [{ skill_key: "", skill_name: "未归属能力域", q_count: 1, ratio: 0, order_nos: [1] }],
   };
   const view = await render(t, h(ExamReviewPane, { examId: report.id, initialReport: report }));
   const output = text(view.toJSON());
-  assert.match(output, /未归属能力域/);
   assert.match(output, /0%/);
+  assert.match(output, /0\/5/);
   assert.doesNotMatch(output, /微复测/);
+  // Single all-unassigned breakdown bar is redundant with the score ribbon and stays hidden
+  assert.equal(view.root.findAllByProps({ "data-testid": "exam-skill-breakdown" }).length, 0);
+
+  // When real skill domains coexist with unassigned questions, breakdown renders unassigned cleanly without 微复测
+  const mixedDomainReport = {
+    ...report,
+    score: 40,
+    gained_points: 4,
+    total_points: 10,
+    questions: [
+      { ...first, order_no: 1, skill_key: "rag", skill: "RAG", answer: { ...answer, verdict: "CORRECT", points: 4 } },
+      { ...first, order_no: 2, skill_key: "", skill: "未归属能力域", answer: { ...answer, verdict: "WRONG", points: 0 } },
+    ],
+    skill_breakdown: [
+      { skill_key: "", skill_name: "未归属能力域", q_count: 1, ratio: 0, order_nos: [2] },
+      { skill_key: "rag", skill_name: "RAG", q_count: 1, ratio: 0.8, order_nos: [1] },
+    ],
+  };
+  const mixedView = await render(t, h(ExamReviewPane, { examId: mixedDomainReport.id, initialReport: mixedDomainReport }));
+  const mixedOutput = text(mixedView.toJSON());
+  assert.match(mixedOutput, /未归属能力域/);
+  assert.match(mixedOutput, /0%/);
+  assert.equal(mixedView.root.findAllByProps({ className: "cp-skill-retest-btn" }).length, 1);
 });
 
 test("the frozen diagnosis displays its estimate without exposing a legacy status", async (t) => {

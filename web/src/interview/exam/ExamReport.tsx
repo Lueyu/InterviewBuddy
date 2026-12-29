@@ -68,7 +68,11 @@ function VoiceExamReport({ attempt, origin }: { attempt: Attempt; origin?: numbe
     <div className="cp-exam-report-shell" data-testid="voice-exam-report-page">
       <header className="cp-report-topbar">
         <div className="cp-report-top-left">
-          <Link className="cp-btn cp-btn--ghost cp-btn--sm" to="/exam">
+          <Link
+            className="cp-btn cp-btn--ghost cp-btn--sm"
+            to="/exam"
+            aria-label={copy("返回模拟考核", "Back to exams")}
+          >
             <Icon name="arrow-left" size={15} />
             <span>{copy("返回模拟考核", "Back to exams")}</span>
           </Link>
@@ -136,7 +140,11 @@ export function ExamReport({ attempt, routeSession }: { attempt: Attempt; routeS
     <div className="cp-exam-report-shell">
       <header className="cp-report-topbar">
         <div className="cp-report-top-left">
-          <Link className="cp-btn cp-btn--ghost cp-btn--sm" to={chatHref(origin)}>
+          <Link
+            className="cp-btn cp-btn--ghost cp-btn--sm"
+            to={chatHref(origin)}
+            aria-label={copy("返回聊天", "Back to chat")}
+          >
             <Icon name="arrow-left" size={15} />
             <span>{copy("返回聊天", "Back to chat")}</span>
           </Link>
@@ -173,7 +181,7 @@ export function ExamReport({ attempt, routeSession }: { attempt: Attempt; routeS
           ) : null}
         </div>
         {loadedReport?.status === "COMPLETED" && rows.some((q) => q.graded) && (
-          <div className="cp-report-top-actions">
+          <div className={`cp-report-top-actions${gapCount > 0 ? " has-primary" : ""}${sourceNoteId ? " has-lesson-links" : ""}`}>
             {sourceNoteId ? (
               <Link
                 className="cp-btn cp-btn--secondary cp-btn--sm"
@@ -196,7 +204,10 @@ export function ExamReport({ attempt, routeSession }: { attempt: Attempt; routeS
                 {copy("按本次失分给讲义打补丁", "Patch lesson from gaps")}
               </Link>
             ) : null}
-            <Link className="cp-btn cp-btn--secondary cp-btn--sm" to={chatHref(origin, attempt.id)}>
+            <Link
+              className="cp-btn cp-btn--secondary cp-btn--sm cp-report-open-ai-secondary"
+              to={chatHref(origin, attempt.id)}
+            >
               {copy("打开 AI 复盘", "Open AI review")}
             </Link>
             {gapCount > 0 ? (
