@@ -2828,6 +2828,11 @@
     box-shadow: inset 0 0 0 1px var(--border-hairline);
   }
 
+  .interview-app .cp-m-q-scope-pills button.cp-m-preset-pill {
+    padding-inline: 4px;
+    font-size: clamp(.71875rem, .62rem + .6vw, .78125rem);
+  }
+
   .interview-app .cp-review-pane .cp-skill-bar-row {
     flex-wrap: wrap;
     gap: 6px 8px;

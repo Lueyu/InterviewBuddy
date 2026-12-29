@@ -15,7 +15,7 @@ test("mobile reply action rail trims thumbs-up/down, speaking, note, and hover s
 
   const mobileRailStart = css.indexOf(".ia-chat .ia-minimal-reply-footer[data-mobile] :is(button.ia-minimal-action-btn");
   assert.ok(mobileRailStart > 0, "expected mobile reply action rail rule");
-  const mobileBlock = css.slice(mobileRailStart, mobileRailStart + 4600);
+  const mobileBlock = css.slice(mobileRailStart, mobileRailStart + 5200);
   assert.match(mobileBlock, /--cp-action-trim:\s*calc\(\(var\(--cp-touch,\s*44px\) - var\(--cp-tab-height,\s*32px\)\) \/ 2\)/);
   assert.match(mobileBlock, /border:\s*0 solid transparent/);
   assert.match(mobileBlock, /border-block-width:\s*var\(--cp-action-trim\)/);
@@ -28,6 +28,7 @@ test("mobile reply action rail trims thumbs-up/down, speaking, note, and hover s
   assert.match(mobileBlock, /button\.ia-msg-reason-chip\.is-selected[\s\S]*border-color:\s*transparent[\s\S]*background-clip:\s*padding-box/);
   assert.match(mobileBlock, /\.ia-msg-feedback-drawer-foot :is\(button\.ia-msg-fb-cancel, button\.ia-msg-fb-confirm\)[\s\S]*--cp-fb-trim[\s\S]*background-clip:\s*padding-box/);
   assert.match(mobileBlock, /\.ia-msg-feedback-drawer-foot button\.cp-voice-trigger[\s\S]*border:\s*var\(--cp-fb-trim\) solid transparent[\s\S]*background-clip:\s*padding-box/);
+  assert.match(mobileBlock, /\.ia-msg-feedback-drawer-foot button\.cp-voice-trigger\.is-transcribing[\s\S]*width:\s*auto[\s\S]*border-inline-width:\s*0[\s\S]*white-space:\s*nowrap/);
 });
 
 test("mobile questions row toggle buttons preserve trimmed painted height and padding-box clip on pressed/expanded/hover states", async () => {
@@ -54,8 +55,9 @@ test("mobile chat tutor mode pills and exam review filter pills prevent active-s
 
   const filterIdx = css.indexOf(".interview-app .cp-review-pane .cp-report-filters button.cp-filter-pill,");
   assert.ok(filterIdx > 0, "expected mobile report filter pill rule");
-  const filterBlock = css.slice(filterIdx, filterIdx + 1700);
+  const filterBlock = css.slice(filterIdx, filterIdx + 1900);
   assert.match(filterBlock, /white-space:\s*nowrap/);
+  assert.match(filterBlock, /\.cp-m-q-scope-pills button\.cp-m-preset-pill\s*\{[\s\S]*padding-inline:\s*4px[\s\S]*font-size:\s*clamp\(/);
   assert.match(filterBlock, /\.cp-filter-pill\.is-active[\s\S]*border-color:\s*transparent[\s\S]*background-clip:\s*padding-box/);
 });
 
