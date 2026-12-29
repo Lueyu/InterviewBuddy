@@ -2323,13 +2323,16 @@
 }
 
 .ia-chat button.ia-minimal-action-btn.is-speaking,
-.ia-chat button.ia-minimal-action-btn.cp-study-msg-note-btn.is-busy {
+.ia-chat button.ia-minimal-action-btn.is-speaking:not(:disabled):hover,
+.ia-chat button.ia-minimal-action-btn.cp-study-msg-note-btn.is-busy,
+.ia-chat button.ia-minimal-action-btn.cp-study-msg-note-btn.is-busy:not(:disabled):hover {
   background: var(--cp-accent-tint);
   color: var(--cp-accent-text);
   font-weight: 500;
 }
 
 .ia-chat button.ia-minimal-action-btn.cp-study-msg-note-btn.is-done,
+.ia-chat button.ia-minimal-action-btn.cp-study-msg-note-btn.is-done:not(:disabled):hover,
 .ia-chat a.ia-minimal-action-btn.cp-note-saved-pill {
   background: var(--cp-status-pass-bg);
   color: var(--cp-status-pass-fg);
@@ -2493,14 +2496,16 @@
   margin-inline-start: auto;
 }
 
-.ia-chat button.ia-msg-fb-btn.is-up {
-  color: var(--cp-success, #16a34a);
+.ia-chat button.ia-minimal-action-btn.ia-msg-fb-btn.is-up,
+.ia-chat button.ia-minimal-action-btn.ia-msg-fb-btn.is-up:not(:disabled):hover {
+  color: var(--cp-status-pass-fg, var(--cp-success, #16a34a));
   background: color-mix(in srgb, var(--cp-success, #16a34a) 12%, transparent);
   border-color: color-mix(in srgb, var(--cp-success, #16a34a) 45%, transparent);
 }
 
-.ia-chat button.ia-msg-fb-btn.is-down {
-  color: var(--cp-danger, #dc2626);
+.ia-chat button.ia-minimal-action-btn.ia-msg-fb-btn.is-down,
+.ia-chat button.ia-minimal-action-btn.ia-msg-fb-btn.is-down:not(:disabled):hover {
+  color: var(--cp-status-gap-fg, var(--cp-danger, #dc2626));
   background: color-mix(in srgb, var(--cp-danger, #dc2626) 12%, transparent);
   border-color: color-mix(in srgb, var(--cp-danger, #dc2626) 45%, transparent);
 }
@@ -2664,14 +2669,108 @@
 }
 
 .ia-chat .ia-minimal-reply-footer[data-mobile] :is(button.ia-minimal-action-btn, .ia-chat-note > button, .ia-chat-note > a) {
-  min-width: var(--cp-touch);
-  min-height: var(--cp-touch);
+  --cp-action-trim: calc((var(--cp-touch, 44px) - var(--cp-tab-height, 32px)) / 2);
+  box-sizing: border-box;
+  min-width: var(--cp-touch, 44px);
+  min-height: var(--cp-touch, 44px);
+  height: var(--cp-touch, 44px);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 2px;
-  padding-inline: 0;
+  padding: 0;
+  border: 0 solid transparent;
+  border-block-width: var(--cp-action-trim);
+  border-radius: var(--cp-radius-sm) / calc(var(--cp-radius-sm) + var(--cp-action-trim));
+  background-clip: padding-box;
   font-size: var(--cp-control-label);
+}
+
+.ia-chat .ia-minimal-reply-footer[data-mobile] :is(button.ia-minimal-action-btn, .ia-chat-note > button, .ia-chat-note > a):is(:hover, .is-speaking, .is-busy, .is-done, .cp-note-saved-pill) {
+  border-color: transparent;
+  background-clip: padding-box;
+}
+
+.ia-chat .ia-minimal-reply-footer[data-mobile] button.ia-minimal-action-btn:is(.is-speaking, .cp-study-msg-note-btn.is-busy, .cp-study-msg-note-btn.is-done),
+.ia-chat .ia-minimal-reply-footer[data-mobile] a.ia-minimal-action-btn.cp-note-saved-pill {
+  padding-inline: 8px;
+}
+
+.ia-chat .ia-minimal-reply-footer[data-mobile] button.ia-minimal-action-btn.ia-msg-fb-btn.is-up,
+.ia-chat .ia-minimal-reply-footer[data-mobile] button.ia-minimal-action-btn.ia-msg-fb-btn.is-up:not(:disabled):hover {
+  border-color: transparent;
+  background-clip: padding-box;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--cp-success, #16a34a) 45%, transparent);
+}
+
+.ia-chat .ia-minimal-reply-footer[data-mobile] button.ia-minimal-action-btn.ia-msg-fb-btn.is-down,
+.ia-chat .ia-minimal-reply-footer[data-mobile] button.ia-minimal-action-btn.ia-msg-fb-btn.is-down:not(:disabled):hover {
+  border-color: transparent;
+  background-clip: padding-box;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--cp-danger, #dc2626) 45%, transparent);
+}
+
+.ia-chat .ia-minimal-reply-footer[data-mobile] .ia-msg-feedback-reasons {
+  row-gap: 0;
+  column-gap: 6px;
+}
+
+.ia-chat .ia-minimal-reply-footer[data-mobile] button.ia-msg-reason-chip {
+  --cp-chip-trim: calc((var(--cp-touch, 44px) - var(--cp-tab-height, 32px)) / 2);
+  box-sizing: border-box;
+  min-height: var(--cp-touch, 44px);
+  padding: 0 10px;
+  border: 0 solid transparent;
+  border-block-width: var(--cp-chip-trim);
+  border-radius: calc(var(--cp-tab-height, 32px) / 2) / calc(var(--cp-touch, 44px) / 2);
+  background-clip: padding-box;
+  box-shadow: inset 0 0 0 1px var(--cp-border-default);
+}
+
+.ia-chat .ia-minimal-reply-footer[data-mobile] button.ia-msg-reason-chip.is-selected {
+  border-color: transparent;
+  background-clip: padding-box;
+  box-shadow: inset 0 0 0 1px var(--cp-accent-border);
+}
+
+.ia-chat .ia-minimal-reply-footer[data-mobile] .ia-msg-feedback-drawer-foot :is(button.ia-msg-fb-cancel, button.ia-msg-fb-confirm) {
+  --cp-fb-trim: calc((var(--cp-touch, 44px) - var(--cp-field-height, 34px)) / 2);
+  box-sizing: border-box;
+  min-height: var(--cp-touch, 44px);
+  height: var(--cp-touch, 44px);
+  padding: 0 12px;
+  border: 0 solid transparent;
+  border-block-width: var(--cp-fb-trim);
+  border-radius: var(--cp-radius-sm) / calc(var(--cp-radius-sm) + var(--cp-fb-trim));
+  background-clip: padding-box;
+}
+
+.ia-chat .ia-minimal-reply-footer[data-mobile] .ia-msg-feedback-drawer-foot button.ia-msg-fb-cancel {
+  box-shadow: inset 0 0 0 1px var(--cp-border-default);
+}
+
+.ia-chat .ia-minimal-reply-footer[data-mobile] .ia-msg-feedback-drawer-foot button.ia-msg-fb-confirm {
+  box-shadow: none;
+}
+
+.ia-chat .ia-minimal-reply-footer[data-mobile] .ia-msg-feedback-drawer-foot button.cp-voice-trigger {
+  --cp-fb-trim: calc((var(--cp-touch, 44px) - var(--cp-field-height, 34px)) / 2);
+  box-sizing: border-box;
+  width: var(--cp-touch, 44px);
+  height: var(--cp-touch, 44px);
+  min-width: var(--cp-touch, 44px);
+  min-height: var(--cp-touch, 44px);
+  padding: 0;
+  border: var(--cp-fb-trim) solid transparent;
+  border-radius: 9999px;
+  background-clip: padding-box;
+  box-shadow: inset 0 0 0 1px var(--cp-border-default);
+}
+
+.ia-chat .ia-minimal-reply-footer[data-mobile] .ia-msg-feedback-drawer-foot button.cp-voice-trigger:is(:hover, .is-transcribing) {
+  border-color: transparent;
+  background-clip: padding-box;
+  box-shadow: inset 0 0 0 1px var(--cp-accent-border);
 }
 
 .ia-minimal-reply-footer[data-mobile] .ia-chat-note > :is(button, a) {
