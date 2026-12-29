@@ -7,7 +7,7 @@ import pytest
 
 from app.ai.harness.contracts import PolicyPrincipal, RuntimeCapabilities
 from app.ai.harness.policy import PolicyEngine
-from app.ai.harness.registry import get_harness_registry
+from app.ai.harness.registry import ensure_plugins_bootstrapped, get_harness_registry
 from app.ai.harness.tools.generic.skill_tool import LoadSkillArgs, load_skill_tool
 from app.ai.harness.tools.generic.workflow_tool import resolve_effective_side_effect_level
 from app.ai.harness.tools.registry import AgentToolContext
@@ -21,6 +21,13 @@ from app.domains.study.curriculum.author_workflow import (
     _wf_patch_from_exam,
     _wf_patch_plan,
 )
+
+
+@pytest.fixture(autouse=True)
+def _ensure_default_packs() -> None:
+    reg = ensure_plugins_bootstrapped()
+    if not reg.packs.all():
+        reg.packs.load_default_packs()
 
 
 def test_tech_tutor_pack_skill_registered_in_ai_engineering_pack() -> None:

@@ -409,6 +409,7 @@ def test_toolset_composer_pack_intersection_policy_and_skill_override(tmp_path: 
         assert res_star["name"] == "review"
     finally:
         reg.clear()
+        reg_bootstrap.ensure_plugins_bootstrapped(reset=True)
 
 
 @pytest.mark.asyncio
@@ -442,6 +443,7 @@ async def test_packs_api_workspace_pack_id_and_dockerfile(tmp_path: Path, monkey
             assert r_404.status_code == 404
     finally:
         reg.clear()
+        reg_bootstrap.ensure_plugins_bootstrapped(reset=True)
 
     # Check Workspace.pack_id column, migration SQL, and Dockerfile COPY packs
     assert hasattr(Workspace, "pack_id")
@@ -495,6 +497,7 @@ def test_five_core_skills_aliases_and_pack_prompt_composer(tmp_path: Path, monke
         assert "/repo:" in idx_prompt
     finally:
         reg.clear()
+        reg_bootstrap.ensure_plugins_bootstrapped(reset=True)
 
 
 def test_real_builtin_packs_include_twin_coaching_contract_assets_and_consulting_exhibit(
