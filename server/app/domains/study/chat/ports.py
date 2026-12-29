@@ -358,11 +358,15 @@ class StudyTurnRuntimePorts:
         attempt: int,
         event: dict[str, Any],
         *,
-        latest_state: dict[str, Any] | None = None,
+        latest_state: dict[str, Any] | Callable[[], dict[str, Any]] | None = None,
     ) -> None:
         fn = getattr(self._pkg, "_publish_delta", None)
         if callable(fn):
             fn(message_id, attempt, event, latest_state=latest_state)
+        elif callable(latest_state):
+            resolved = latest_state()
+            if isinstance(resolved, dict):
+                self._pkg._publish_live(message_id, resolved)
         elif isinstance(latest_state, dict):
             self._pkg._publish_live(message_id, latest_state)
 

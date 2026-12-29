@@ -103,6 +103,7 @@ function ToolGlyph({ tool }: { tool: string }) {
 
 interface ThoughtRowProps {
   part: MessageThoughtPart;
+  attempt?: number;
   isGenerating: boolean;
   isActiveStreaming: boolean;
   liveNowMs: number;
@@ -114,6 +115,7 @@ interface ThoughtRowProps {
 
 function ThoughtPartRow({
   part,
+  attempt,
   isGenerating,
   isActiveStreaming,
   liveNowMs,
@@ -125,17 +127,26 @@ function ThoughtPartRow({
   const streaming = isGenerating && part.status === "streaming";
   const expanded = openOverride !== undefined ? openOverride : isActiveStreaming;
   const serverMs = typeof part.elapsed_ms === "number" ? part.elapsed_ms : 0;
-  const anchorRef = useRef<{ partId: string; serverMs: number; at: number }>({
-    partId: part.id,
+  const anchorKey = `${attempt ?? 1}:${part.id}`;
+  const anchorRef = useRef<{ key: string; serverMs: number; at: number; maxMs: number }>({
+    key: anchorKey,
     serverMs,
     at: liveNowMs,
+    maxMs: serverMs,
   });
-  if (anchorRef.current.partId !== part.id || serverMs > anchorRef.current.serverMs) {
-    anchorRef.current = { partId: part.id, serverMs, at: liveNowMs };
+  if (anchorRef.current.key !== anchorKey) {
+    anchorRef.current = { key: anchorKey, serverMs, at: liveNowMs, maxMs: serverMs };
+  } else if (serverMs > anchorRef.current.serverMs) {
+    anchorRef.current.serverMs = serverMs;
+    anchorRef.current.at = liveNowMs;
   }
-  const effectiveElapsedMs = streaming
+  const candidateMs = streaming
     ? Math.max(serverMs, anchorRef.current.serverMs + Math.max(0, liveNowMs - anchorRef.current.at))
-    : part.elapsed_ms;
+    : serverMs;
+  if (streaming) {
+    anchorRef.current.maxMs = Math.max(anchorRef.current.maxMs, candidateMs);
+  }
+  const effectiveElapsedMs = streaming ? anchorRef.current.maxMs : part.elapsed_ms;
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const pinnedToBottomRef = useRef<boolean>(true);
   useEffect(() => {
@@ -213,6 +224,7 @@ interface ToolRowProps {
   node: ActivityToolNode;
   sessionId?: number;
   messageId: number;
+  attempt?: number;
   isGenerating: boolean;
   isDeveloper: boolean;
   english: boolean;
@@ -230,6 +242,7 @@ function ToolPartRow({
   node,
   sessionId,
   messageId,
+  attempt,
   isGenerating,
   isDeveloper,
   english,
@@ -532,6 +545,7 @@ function ToolPartRow({
               <ThoughtPartRow
                 key={child.id}
                 part={child}
+                attempt={attempt}
                 isGenerating={isGenerating}
                 isActiveStreaming={child.id === activeStreamingThoughtId}
                 liveNowMs={liveNowMs}
@@ -546,6 +560,7 @@ function ToolPartRow({
                 node={{ part: child, children: [] }}
                 sessionId={sessionId}
                 messageId={messageId}
+                attempt={attempt}
                 isGenerating={isGenerating}
                 isDeveloper={isDeveloper}
                 english={english}
@@ -736,6 +751,7 @@ export function AgentPartsRail({
                 <ThoughtPartRow
                   key={item.part.id}
                   part={item.part}
+                  attempt={message.attempt}
                   isGenerating={isGenerating}
                   isActiveStreaming={item.part.id === activeStreamingThoughtId}
                   liveNowMs={liveNowMs}
@@ -758,6 +774,7 @@ export function AgentPartsRail({
                       node={node}
                       sessionId={sessionId}
                       messageId={message.id}
+                      attempt={message.attempt}
                       isGenerating={isGenerating}
                       isDeveloper={isDeveloper}
                       english={english}
@@ -780,6 +797,7 @@ export function AgentPartsRail({
                 node={item.node}
                 sessionId={sessionId}
                 messageId={message.id}
+                attempt={message.attempt}
                 isGenerating={isGenerating}
                 isDeveloper={isDeveloper}
                 english={english}

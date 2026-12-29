@@ -433,3 +433,54 @@ async def test_stream_runner_closes_thought_early_and_emits_preparing_tool_meta(
         if ev.get("type") == "part_update" and ev.get("part_id") == "thought:r0" and ev.get("patch", {}).get("status") == "done"
     ]
     assert len(done_updates) == 1
+
+
+def test_long_cjk_thought_o1_perf_lazy_snapshot_and_utf8_live_cap():
+    """Regression for P1 review findings: 50k CJK chars stream in O(1)/delta and never collapse to 1401 in live snapshot."""
+    import time as _time
+
+    from app.ai.harness.loop.part_stream import attach_delta_sink
+    from app.domains.study.chat.channels import _StreamChannel
+
+    snap_calls = [0]
+
+    class _CountingTimeline(ProcessTimelineCollector):
+        def parts_snapshot(self, *args, **kwargs):
+            snap_calls[0] += 1
+            return super().parts_snapshot(*args, **kwargs)
+
+    channel = _StreamChannel(worker_attempt=1)
+
+    class _LazyPorts:
+        def publish_live_delta(self, message_id, attempt, event, *, latest_state=None):
+            seq = channel.seq + 1
+            channel.seq = seq
+            if callable(latest_state):
+                channel.set_lazy_latest(message_id, attempt, seq, latest_state)
+            elif isinstance(latest_state, dict):
+                channel.latest = {**latest_state, "id": message_id, "attempt": attempt, "seq": seq}
+
+    tl = _CountingTimeline()
+    attach_delta_sink(tl, ports=_LazyPorts(), message_id=77, attempt=1, model="qwen4-max")
+
+    t0 = _time.perf_counter()
+    # 50,000 Chinese chars = 150,000 UTF-8 bytes in 5-char deltas (10,000 deltas) + embedded split secret
+    for i in range(10_000):
+        if i == 5_000:
+            tl.append_thought_delta(0, "密钥 sk-proj-abc1234567890")
+            tl.append_thought_delta(0, "def1234567890xyz 结束")
+        else:
+            tl.append_thought_delta(0, "深度推理内")
+    elapsed = _time.perf_counter() - t0
+
+    assert elapsed < 3.0, f"O(1) incremental scrubber regressed: 10,000 deltas took {elapsed:.2f}s"
+    assert snap_calls[0] == 0, f"Lazy latest_state must not materialize parts_snapshot during normal deltas (got {snap_calls[0]})"
+
+    # Materializing channel.latest on demand preserves full 50k CJK live thought (never collapsing to 1401) and scrubs secret
+    latest = channel.latest
+    assert snap_calls[0] == 1
+    assert latest is not None
+    live_thought = latest["parts"][0]["text"]
+    assert len(live_thought) >= 49_500
+    assert "sk-proj-abc1234567890def1234567890xyz" not in live_thought
+    assert "[REDACTED_SECRET:openai_api_key]" in live_thought
