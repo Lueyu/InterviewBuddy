@@ -138,7 +138,10 @@ export function AddContextPopover({
   const [examReloadNonce, setExamReloadNonce] = useState(0);
   const [expandedExamId, setExpandedExamId] = useState<number | null>(null);
   const [examQuestionsCache, setExamQuestionsCache] = useState<
-    Record<number, { status: "loading" | "ready" | "error"; items: ExamReportQuestionLite[] }>
+    Record<
+      number,
+      { status: "loading" | "ready" | "error"; items: ExamReportQuestionLite[]; examStatus?: string }
+    >
   >({});
   const expandAbortRef = useRef<AbortController | null>(null);
   const [kbTotalReady, setKbTotalReady] = useState<number | null>(null);
@@ -187,7 +190,8 @@ export function AddContextPopover({
         setExamQuestionsCache((prev) => {
           const next = { ...prev };
           for (const row of rows) {
-            if (String(row.status || "").toUpperCase() !== "COMPLETED") {
+            const curStatus = String(row.status || "").toUpperCase();
+            if (curStatus !== "COMPLETED" || next[row.id]?.examStatus !== curStatus) {
               delete next[row.id];
             }
           }
@@ -216,11 +220,20 @@ export function AddContextPopover({
     const examStatusStr = String(
       exams.find((item) => item.id === examId)?.status || "",
     ).toUpperCase();
-    if (examStatusStr === "COMPLETED" && examQuestionsCache[examId]?.status === "ready") return;
+    if (
+      examStatusStr === "COMPLETED" &&
+      examQuestionsCache[examId]?.status === "ready" &&
+      examQuestionsCache[examId]?.examStatus === "COMPLETED"
+    ) {
+      return;
+    }
     expandAbortRef.current?.abort();
     const controller = new AbortController();
     expandAbortRef.current = controller;
-    setExamQuestionsCache((prev) => ({ ...prev, [examId]: { status: "loading", items: [] } }));
+    setExamQuestionsCache((prev) => ({
+      ...prev,
+      [examId]: { status: "loading", items: [], examStatus: examStatusStr },
+    }));
     void api
       .get<{ questions?: ExamReportQuestionLite[] }>(`/exams/${examId}/report`, controller.signal)
       .then((res) => {
@@ -239,11 +252,17 @@ export function AddContextPopover({
           return 2;
         };
         list.sort((a, b) => rank(a.verdict) - rank(b.verdict) || a.order_no - b.order_no);
-        setExamQuestionsCache((prev) => ({ ...prev, [examId]: { status: "ready", items: list } }));
+        setExamQuestionsCache((prev) => ({
+          ...prev,
+          [examId]: { status: "ready", items: list, examStatus: examStatusStr },
+        }));
       })
       .catch(() => {
         if (controller.signal.aborted) return;
-        setExamQuestionsCache((prev) => ({ ...prev, [examId]: { status: "error", items: [] } }));
+        setExamQuestionsCache((prev) => ({
+          ...prev,
+          [examId]: { status: "error", items: [], examStatus: examStatusStr },
+        }));
       });
   }
 

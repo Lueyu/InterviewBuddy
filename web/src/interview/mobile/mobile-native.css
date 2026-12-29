@@ -429,7 +429,7 @@
   gap: 8px;
 }
 
-.cp-m-qdetail-quote {
+.interview-app .cp-m-qdetail-foot .cp-m-qdetail-quote {
   flex: 0 1 auto;
   height: auto;
   min-height: 48px;
@@ -439,7 +439,7 @@
   font-size: 13px;
 }
 
-.cp-m-qdetail-cta {
+.interview-app .cp-m-qdetail-foot .cp-m-qdetail-cta {
   flex: 1 1 170px;
   width: auto;
   min-width: 0;
