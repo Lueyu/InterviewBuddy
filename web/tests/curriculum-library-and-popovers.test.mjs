@@ -385,6 +385,13 @@ test("LibraryHome renders CurriculumResumeStrip from single /library/summary and
   assert.match(stripTxt, /2\/33 讲/);
   assert.match(stripTxt, /到期抽查 · 419/);
   assert.doesNotMatch(stripTxt, /第 0 讲 · 00 ·/, "Duplicated lesson prefix must be stripped");
+  const openTabLink = libView.root.findByProps({ "data-testid": "library-curriculum-open-tab" });
+  const resumeSub = libView.root.findByProps({ id: "cp-bento-curriculum-resume-sub" });
+  assert.equal(openTabLink.props["aria-describedby"], "cp-bento-curriculum-resume-sub");
+  assert.match(textOf(resumeSub), /继续第 0 讲 · 2027年2月上海 AI Agent 社招总作战计划/);
+  assert.match(textOf(libView.root.findByProps({ "data-testid": "bento-asset-docs" })), /PDF · Markdown · 讲义/);
+  assert.match(textOf(libView.root.findByProps({ className: "cp-bento-memory-pill-desktop" })), /4 条有效 · 2 条核心置顶/);
+  assert.match(textOf(libView.root.findByProps({ className: "cp-bento-memory-pill-mobile" })), /4 条 · 2 置顶/);
   await act(async () => libView.unmount());
 
   // Materials first-class ?tab=curriculum panel
