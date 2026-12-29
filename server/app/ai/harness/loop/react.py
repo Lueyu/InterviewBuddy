@@ -504,10 +504,11 @@ async def run_bounded_react_loop(
                 and _rh._extract_visual_dedup_key(tc.name, tc.arguments) not in seen_visual_keys
                 for tc in current_result.tool_calls
             )
+            next_clean, next_dsml = strip_dsml_markup(current_result.content or "")
             action = _vp.resolve_visual_followup_action(
                 has_new_visual=has_new_visual, visual_count=len(visual_blocks), max_visual_blocks=max_visual_blocks,
                 visual_followup_retries=visual_followup_retries, max_visual_followup_retries=budget.max_visual_followup_retries,
-                has_content=bool(strip_dsml_markup(current_result.content or "")[0].strip()),
+                has_content=bool(next_clean.strip()) or next_dsml,
             )
             if action == "continue_visual":
                 visual_followup_retries += 1
