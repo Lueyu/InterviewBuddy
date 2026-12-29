@@ -35,6 +35,7 @@ CORE_TOOL_ORDER: tuple[str, ...] = (
     "render_visual",
     "ui_navigate",
     "search_knowledge",
+    "update_plan",
 )
 WEB_TOOL_NAME = "web_search"
 CODE_TOOL_ORDER: tuple[str, ...] = (

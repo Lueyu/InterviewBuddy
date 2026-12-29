@@ -41,9 +41,9 @@ def test_toolset_composer_gates_exec_tools_by_paired_docker_and_pack(self_hosted
     paired_names = [t["function"]["name"] for t in composer.compose(rt_paired)]
     assert "run_readonly_command" in paired_names
     assert "sandbox_run" not in paired_names
-    assert len(paired_names) == 16
+    assert len(paired_names) == 17
 
-    # Paired + docker + web_search -> exact 18 tools
+    # Paired + docker + web_search -> exact 19 tools (== MAX_TOOLS_PER_SESSION)
     rt_full = RuntimeCapabilities(
         web_search_enabled=True,
         paired_devices=("mbp-1",),
@@ -51,7 +51,7 @@ def test_toolset_composer_gates_exec_tools_by_paired_docker_and_pack(self_hosted
     )
     full_tools = composer.compose(rt_full)
     full_names = [t["function"]["name"] for t in full_tools]
-    assert len(full_tools) == 18
+    assert len(full_tools) == 19
     assert "run_readonly_command" in full_names
     assert "sandbox_run" in full_names
 

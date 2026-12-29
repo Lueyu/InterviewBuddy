@@ -37,6 +37,199 @@
   flex-shrink: 0;
 }
 
+/* Plan-as-a-Tool Collapsible Editorial Checklist Strip (Zero decorative left color bar) */
+.cp-apr-plan {
+  border: 1px solid var(--cp-border-default);
+  border-radius: 10px;
+  background: var(--cp-bg-surface);
+  overflow: hidden;
+  min-width: 0;
+  max-width: 100%;
+  transition: border-color var(--cp-dur-fast) var(--cp-ease-out);
+}
+
+.cp-apr-plan.is-blocked {
+  border-color: var(--cp-status-gap-border);
+}
+
+.ia-chat button.cp-apr-plan-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 34px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--cp-text-primary);
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+  box-shadow: none;
+  transition: background-color var(--cp-dur-fast) var(--cp-ease-out);
+}
+
+.ia-chat button.cp-apr-plan-head:hover {
+  background: var(--cp-bg-hover);
+}
+
+.cp-apr-plan-head-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+}
+
+.cp-apr-plan-head-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.cp-apr-plan-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--cp-text-secondary);
+  flex-shrink: 0;
+}
+
+.cp-apr-plan-title {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--cp-text-primary);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.cp-apr-plan-preview {
+  font-size: 12px;
+  color: var(--cp-text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.cp-apr-plan-body {
+  border-top: 1px solid var(--cp-border-subtle);
+  padding: 8px 11px 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.cp-apr-plan-explanation {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--cp-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.cp-apr-plan-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.cp-apr-plan-step {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+  font-size: 12.5px;
+  line-height: 1.48;
+  color: var(--cp-text-primary);
+}
+
+.cp-apr-plan-step-glyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 18px;
+  flex-shrink: 0;
+}
+
+.cp-apr-plan-glyph.is-completed {
+  color: var(--cp-status-pass-fg);
+}
+
+.cp-apr-plan-glyph.is-active {
+  color: var(--cp-accent-text);
+}
+
+.cp-apr-plan-glyph.is-pending,
+.cp-apr-plan-glyph.is-skipped {
+  color: var(--cp-text-muted);
+}
+
+.cp-apr-plan-glyph.is-blocked {
+  color: var(--cp-status-gap-fg);
+}
+
+.cp-apr-plan-step-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.cp-apr-plan-step-title {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.cp-apr-plan-step.is-completed .cp-apr-plan-step-title {
+  color: var(--cp-text-secondary);
+}
+
+.cp-apr-plan-step.is-skipped .cp-apr-plan-step-title {
+  color: var(--cp-text-muted);
+  text-decoration: line-through;
+}
+
+.cp-apr-plan-step.is-in_progress .cp-apr-plan-step-title {
+  color: var(--cp-text-primary);
+  font-weight: 500;
+}
+
+.cp-apr-plan-step.is-blocked .cp-apr-plan-step-title {
+  color: var(--cp-status-gap-fg);
+  font-weight: 500;
+}
+
+.cp-apr-plan-step-note {
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--cp-text-muted);
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.cp-apr-plan-step-flag {
+  flex-shrink: 0;
+  align-self: flex-start;
+  margin-top: 1px;
+}
+
 /* Long (>6 steps) settled fold summary bar */
 .ia-chat button.cp-apr-fold-bar {
   display: inline-flex;
@@ -592,7 +785,8 @@
 }
 
 @container cp-apr (max-width: 400px) {
-  .cp-apr-tool-hint {
+  .cp-apr-tool-hint,
+  .cp-apr-plan-preview {
     display: none;
   }
 }
@@ -633,9 +827,15 @@
     box-shadow: none;
   }
 
-  .interview-app .ia-chat button.cp-apr-fold-bar {
+  .interview-app .ia-chat button.cp-apr-fold-bar,
+  .interview-app .ia-chat button.cp-apr-plan-head {
     min-height: 44px;
+    border-inline: 0;
     box-shadow: none;
+  }
+
+  .cp-apr-plan-preview {
+    display: none;
   }
 
   .cp-apr-subagent-tree {

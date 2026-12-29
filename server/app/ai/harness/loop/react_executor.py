@@ -277,6 +277,8 @@ async def execute_react_turn(
 
     def _publish_tool_start(round_no: int, tc_id: str, tool_name: str, raw_args: Any) -> None:
         active_round[0] = max(1, int(round_no or 1))
+        if tool_name == "update_plan":
+            return
         live_timeline.start_tool(round_no, tc_id, tool_name, raw_args)
         _push_timeline_snapshot()
 
@@ -285,6 +287,11 @@ async def execute_react_turn(
             "tool": step_rec.tool_name, "status": step_rec.status,
             "round": step_rec.round_no, "elapsed_ms": step_rec.elapsed_ms, "duration_ms": step_rec.elapsed_ms,
         })
+        if step_rec.tool_name == "update_plan":
+            if getattr(step_rec, "plan_update", None):
+                live_timeline.upsert_plan(step_rec.round_no, step_rec.plan_update)
+                _push_timeline_snapshot()
+            return
         live_timeline.finish_tool(step_rec)
         live_effects = (
             [
@@ -391,6 +398,7 @@ async def execute_react_turn(
         "rounds_used": react_outcome.rounds_used, "tool_calls_executed": react_outcome.tool_calls_executed,
         "non_visual_tool_calls_executed": react_outcome.non_visual_tool_calls_executed,
         "total_tokens_used": react_outcome.total_tokens_used, "stop_reason": react_outcome.stop_reason,
+        **({"active_plan": react_outcome.active_plan} if react_outcome.active_plan else {}),
         "steps": [
             {
                 "round": s.round_no, "tool": s.tool_name, "tool_target": s.tool_target or s.tool_name,

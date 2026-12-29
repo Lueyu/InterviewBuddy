@@ -412,6 +412,23 @@ class ProcessTimelineCollector:
         self._emit({"type": "part_update", "part_id": entry["id"], "patch": patch})
         return entry
 
+    def upsert_plan(self, round_no: int, plan: Mapping[str, Any]) -> dict[str, Any] | None:
+        """Create or update the single live `plan:active` checklist part via `part_start`/`part_update`."""
+        entry = _ps.build_plan_part(round_no, plan)
+        if not entry["steps"]:
+            return None
+        item_id = entry["id"]
+        if item_id in self._by_id:
+            self._by_id[item_id].clear()
+            self._by_id[item_id].update(entry)
+            self._emit({"type": "part_update", "part_id": item_id, "patch": dict(entry)})
+            return self._by_id[item_id]
+        if len(self._items) < _ps.MAX_TIMELINE_ITEMS:
+            self._by_id[item_id] = entry
+            self._items.append(entry)
+            self._emit({"type": "part_start", "part": dict(entry)})
+        return entry
+
     def accumulated_reasoning(self) -> str | None:
         parts = [
             cleaned for it in self._items
@@ -513,16 +530,13 @@ class ProcessTimelineCollector:
         tool_items = [it for it in self._items if it.get("kind") == "tool"]
         thought_items = [it for it in self._items if it.get("kind") == "thought"]
         thinking_ms = int(sum(int(it.get("elapsed_ms") or 0) for it in thought_items))
-        total_ms = max(thinking_ms, int((time.monotonic() - self._started_at) * 1000))
         return {
-            "version": 2,
-            "total_ms": total_ms,
-            "thinking_ms": thinking_ms,
-            "tool_count": len(tool_items),
-            "thought_count": len(thought_items),
+            "version": 2, "total_ms": max(thinking_ms, int((time.monotonic() - self._started_at) * 1000)),
+            "thinking_ms": thinking_ms, "tool_count": len(tool_items), "thought_count": len(thought_items),
             "step_count": len(tool_items) + len(thought_items),
             "error_count": sum(1 for it in tool_items if it.get("status") == "error"),
             "has_thought": bool(thought_items),
+            "has_plan": any(it.get("kind") == "plan" for it in self._items),
         }
 
 

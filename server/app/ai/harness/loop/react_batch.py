@@ -21,6 +21,7 @@ from app.ai.harness.loop.budget_guard import (
     record_signature_outcome,
     source_read_scope,
 )
+from app.ai.harness.loop.plan_state import PLAN_TOOL_NAME, PlanTracker
 from app.ai.harness.loop.process_timeline import use_timeline_batch_id, use_timeline_parent_tool
 from app.ai.harness.loop.react_helpers import (
     BoundedReActBudget,
@@ -224,10 +225,11 @@ async def execute_parallel_readonly_round(
             }
             continue
         tool_calls_delta += 1
-        non_visual_delta += 1
+        if tc.name != PLAN_TOOL_NAME:
+            non_visual_delta += 1
+            round_new_info_count += 1
         tool_name_counts[tc.name] = tool_name_counts.get(tc.name, 0) + 1
         seen_tool_signatures.add(tc_sig)
-        round_new_info_count += 1
         w_scope = _wave_scope(ctx, tc_sig, scope)
         if w_scope is not None and w_scope in seen_scopes_wave1:
             wave2.append((idx, tc, scope, tc_sig))
@@ -313,8 +315,9 @@ async def execute_parallel_readonly_round(
     def _undo_wave2_reservation(tc_name: str, tc_sig: tuple[str, str]) -> None:
         nonlocal tool_calls_delta, non_visual_delta, round_new_info_count
         tool_calls_delta = max(0, tool_calls_delta - 1)
-        non_visual_delta = max(0, non_visual_delta - 1)
-        round_new_info_count = max(0, round_new_info_count - 1)
+        if tc_name != PLAN_TOOL_NAME:
+            non_visual_delta = max(0, non_visual_delta - 1)
+            round_new_info_count = max(0, round_new_info_count - 1)
         cur_cnt = tool_name_counts.get(tc_name, 0)
         if cur_cnt > 1:
             tool_name_counts[tc_name] = cur_cnt - 1
@@ -408,13 +411,15 @@ def fold_parallel_round_results(
     visual_blocks: list[dict[str, Any]],
     on_step: Callable[[ReActStepRecord], None] | None,
     evidence_sources: list[dict[str, Any]] | None = None,
-) -> tuple[AgentToolContext, int, bool, dict[str, Any] | None]:
+    plan_tracker: PlanTracker | None = None,
+) -> tuple[AgentToolContext, int, bool, dict[str, Any] | None, bool]:
     """Fold ordered parallel execution slots back into loop accumulators."""
     from app.ai.harness.loop.budget_guard import append_unexecuted_gate_observation, sync_ctx_after_step
     from app.ai.harness.loop.trajectory import build_tool_observation_entry
 
     readonly_seen = bool(p_res["readonly_violation_seen"])
     imported_payload: dict[str, Any] | None = None
+    round_plan_changed = False
     for idx, tc in enumerate(tool_calls):
         slot = p_res["slots"][idx]
         if slot is None:
@@ -431,13 +436,16 @@ def fold_parallel_round_results(
             continue
         wire_msg, step_rec, prop_blk = slot["wire_msg"], slot["step_rec"], slot["prop_blk"]
         content = wire_msg.get("content")
+        msg_index = len(working_messages) + len(tool_wire_msgs)
+        if plan_tracker is not None and plan_tracker.record_step(step_rec, msg_index=msg_index):
+            round_plan_changed = True
         if (
-            tc.name != "describe_capabilities"
+            tc.name not in ("describe_capabilities", PLAN_TOOL_NAME)
             and step_rec.side_effect_level == "READ_ONLY" and step_rec.status == "ok"
             and not step_rec.error_code and isinstance(content, str)
             and masker.fold_threshold_chars < len(content) <= read_chars_left
         ):
-            recent_reads.add(len(working_messages) + len(tool_wire_msgs))
+            recent_reads.add(msg_index)
             read_chars_left -= len(content)
         tool_wire_msgs.append(wire_msg)
         steps.append(step_rec)
@@ -467,7 +475,7 @@ def fold_parallel_round_results(
             visual_blocks.extend(step_rec.visual_blocks)
         if evidence_sources is not None and step_rec.evidence_sources:
             evidence_sources.extend(step_rec.evidence_sources)
-    return ctx, read_chars_left, readonly_seen, imported_payload
+    return ctx, read_chars_left, readonly_seen, imported_payload, round_plan_changed
 
 
 __all__ = ["can_parallelize_round", "execute_parallel_readonly_round", "fold_parallel_round_results"]

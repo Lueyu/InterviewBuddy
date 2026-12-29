@@ -413,6 +413,35 @@ export interface MessageToolPart {
   has_full_output?: boolean;
 }
 
+export type PlanStepStatus = 'pending' | 'in_progress' | 'completed' | 'skipped' | 'blocked';
+
+export interface PlanStepItem {
+  id: string;
+  title: string;
+  status: PlanStepStatus | string;
+  note?: string | null;
+}
+
+export interface PlanCounts {
+  total: number;
+  completed: number;
+  in_progress: number;
+  pending: number;
+  skipped: number;
+  blocked: number;
+}
+
+/** Plan-as-a-Tool 结构化执行计划部件（单活体更新）。 */
+export interface MessagePlanPart {
+  id: string;
+  kind: 'plan';
+  round: number;
+  status: 'pending' | 'in_progress' | 'completed' | 'blocked' | string;
+  explanation?: string | null;
+  steps: PlanStepItem[];
+  counts?: PlanCounts;
+}
+
 /** Plan C 文本正文部件（单尾段落库时使用 ref:'content' 零冗余指针）。 */
 export interface MessageTextPart {
   id: string;
@@ -423,7 +452,7 @@ export interface MessageTextPart {
   ref?: 'content';
 }
 
-export type MessagePart = MessageThoughtPart | MessageToolPart | MessageTextPart;
+export type MessagePart = MessageThoughtPart | MessageToolPart | MessageTextPart | MessagePlanPart;
 export type ProcessTimelineItem = MessageThoughtPart | MessageToolPart;
 
 export interface ProcessMeta {
@@ -435,6 +464,7 @@ export interface ProcessMeta {
   step_count?: number;
   error_count?: number;
   has_thought?: boolean;
+  has_plan?: boolean;
 }
 
 export interface ToolCallOutputDetail {

@@ -40,12 +40,11 @@ from app.ai.harness.tools.generic.navigate_tool import (
     UiNavigateArgs,
     ui_navigate_tool,
 )
-from app.ai.harness.tools.generic.route_manifest import (
-    ALLOWED_ROUTE_PREFIXES,
-    ALLOWED_SETTINGS_FOCUS,
-    ALLOWED_SETTINGS_TABS,
-    GUARDED_ROUTES,
-    LEGACY_REDIRECTS,
+from app.ai.harness.tools.generic.plan_tool import (
+    UPDATE_PLAN_SPEC,
+    PlanStepInput,
+    UpdatePlanArgs,
+    update_plan_tool,
 )
 from app.ai.harness.tools.generic.resource_tools import (
     GET_RESOURCE_SPEC,
@@ -58,6 +57,13 @@ from app.ai.harness.tools.generic.resource_tools import (
     propose_resource_change_tool,
     query_resources_tool,
 )
+from app.ai.harness.tools.generic.route_manifest import (
+    ALLOWED_ROUTE_PREFIXES,
+    ALLOWED_SETTINGS_FOCUS,
+    ALLOWED_SETTINGS_TABS,
+    GUARDED_ROUTES,
+    LEGACY_REDIRECTS,
+)
 from app.ai.harness.tools.generic.search_tool import (
     SEARCH_KNOWLEDGE_SPEC,
     WEB_SEARCH_SPEC,
@@ -65,9 +71,6 @@ from app.ai.harness.tools.generic.search_tool import (
     WebSearchArgs,
     search_knowledge_tool,
     web_search_tool,
-)
-from app.ai.harness.tools.generic.web_search_guard import (
-    reset_web_search_guard_state,
 )
 from app.ai.harness.tools.generic.settings_tools import (
     GET_SETTINGS_SPEC,
@@ -88,6 +91,9 @@ from app.ai.harness.tools.generic.visual_tool import (
     render_visual_tool,
     validate_render_visual_call,
 )
+from app.ai.harness.tools.generic.web_search_guard import (
+    reset_web_search_guard_state,
+)
 from app.ai.harness.tools.generic.workflow_tool import (
     RUN_WORKFLOW_SPEC,
     RunWorkflowArgs,
@@ -106,6 +112,7 @@ CORE_WITHOUT_WEB_TOOL_SPECS = (
     RENDER_VISUAL_SPEC,
     UI_NAVIGATE_SPEC,
     SEARCH_KNOWLEDGE_SPEC,
+    UPDATE_PLAN_SPEC,
 )
 
 CORE_WITH_WEB_TOOL_SPECS = (
@@ -164,6 +171,7 @@ __all__ = [
     "LoadSkillArgs",
     "PROPOSE_RESOURCE_CHANGE_SPEC",
     "PROPOSE_SETTINGS_PATCH_SPEC",
+    "PlanStepInput",
     "ProposeResourceChangeArgs",
     "ProposeSettingsPatchArgs",
     "QUERY_RESOURCES_SPEC",
@@ -179,7 +187,9 @@ __all__ = [
     "SandboxRunArgs",
     "SearchKnowledgeArgs",
     "UI_NAVIGATE_SPEC",
+    "UPDATE_PLAN_SPEC",
     "UiNavigateArgs",
+    "UpdatePlanArgs",
     "WEB_SEARCH_SPEC",
     "WebSearchArgs",
     "call_local_plugin_tool",
@@ -204,6 +214,7 @@ __all__ = [
     "search_knowledge_tool",
     "teaching_error",
     "ui_navigate_tool",
+    "update_plan_tool",
     "validate_render_visual_call",
     "web_search_tool",
 ]

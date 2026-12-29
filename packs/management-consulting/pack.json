@@ -76,6 +76,7 @@
     "render_visual",
     "ui_navigate",
     "search_knowledge",
+    "update_plan",
     "web_search"
   ],
   "workflows": [

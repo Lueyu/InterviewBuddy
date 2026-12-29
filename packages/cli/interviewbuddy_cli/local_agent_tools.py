@@ -64,11 +64,90 @@ from interviewbuddy_cli.privacy_guard import (
 )
 
 
+_VALID_LOCAL_PLAN_STATUSES = frozenset({"pending", "in_progress", "completed", "skipped", "blocked"})
+
+
+async def _tool_update_plan(_ctx: LocalAgentContext, args: Mapping[str, Any]) -> dict[str, Any]:
+    raw_steps = args.get("steps")
+    if not isinstance(raw_steps, list) or not raw_steps:
+        return {"ok": False, "error_code": "INVALID_PLAN_STEPS", "message": "`steps` must be a non-empty list (1-12 items)."}
+    steps: list[dict[str, Any]] = []
+    counts = {"total": 0, "completed": 0, "in_progress": 0, "pending": 0, "skipped": 0, "blocked": 0}
+    used_ids: set[str] = set()
+    for idx, item in enumerate(raw_steps[:12], start=1):
+        if not isinstance(item, Mapping):
+            continue
+        title = " ".join(scrub_outbound_payload(str(item.get("title") or "")).split()).strip()[:120]
+        if not title:
+            continue
+        st = str(item.get("status") or "pending").strip().lower()
+        if st not in _VALID_LOCAL_PLAN_STATUSES:
+            return {"ok": False, "error_code": "INVALID_PLAN_STATUS", "message": f"Invalid step status {st!r}."}
+        raw_id = str(item.get("id") or "").strip()[:32]
+        sid = raw_id if (raw_id and raw_id not in used_ids) else f"s{idx}"
+        used_ids.add(sid)
+        step_obj: dict[str, Any] = {"id": sid, "title": title, "status": st}
+        note = " ".join(scrub_outbound_payload(str(item.get("note") or "")).split()).strip()[:160]
+        if note:
+            step_obj["note"] = note
+        steps.append(step_obj)
+        counts["total"] += 1
+        counts[st] += 1
+    if not steps:
+        return {"ok": False, "error_code": "INVALID_PLAN_STEPS", "message": "At least one step with a non-empty title is required."}
+    plan_status = "blocked" if counts["blocked"] > 0 else (
+        "completed" if (counts["completed"] + counts["skipped"]) == counts["total"]
+        else ("in_progress" if counts["in_progress"] > 0 else "pending")
+    )
+    plan: dict[str, Any] = {"status": plan_status, "steps": steps, "counts": counts}
+    exp = " ".join(scrub_outbound_payload(str(args.get("explanation") or "")).split()).strip()[:240]
+    if exp:
+        plan["explanation"] = exp
+    remaining = [{"id": s["id"], "title": s["title"], "status": s["status"]} for s in steps if s["status"] in ("in_progress", "pending", "blocked")]
+    return {
+        "ok": True,
+        "summary": f"Plan updated ({counts['completed']}/{counts['total']} completed).",
+        "plan": plan,
+        "remaining_steps": remaining,
+    }
+
+
 # ── Unified Tool Registry & Policy Dispatcher ─────────────────────────────────
 
 
 def build_local_tool_registry() -> dict[str, LocalToolSpec]:
     specs: tuple[LocalToolSpec, ...] = (
+        LocalToolSpec(
+            name="update_plan",
+            tier="T0",
+            group="plan",
+            description="Create or update a concise structured checklist (3-8 steps) ONLY for complex multi-step investigations or staged repairs. Skip for simple 1-2 step probes. Call in parallel with initial read-only tools.",
+            parameters={
+                "type": "object",
+                "properties": {
+                    "steps": {
+                        "type": "array",
+                        "minItems": 1,
+                        "maxItems": 12,
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "id": {"type": "string", "maxLength": 32},
+                                "title": {"type": "string", "minLength": 1, "maxLength": 120},
+                                "status": {"type": "string", "enum": ["pending", "in_progress", "completed", "skipped", "blocked"]},
+                                "note": {"type": "string", "maxLength": 160},
+                            },
+                            "required": ["title", "status"],
+                            "additionalProperties": False,
+                        },
+                    },
+                    "explanation": {"type": "string", "maxLength": 240},
+                },
+                "required": ["steps"],
+                "additionalProperties": False,
+            },
+            handler=_tool_update_plan,
+        ),
         LocalToolSpec(
             name="inspect_daemon_runtime",
             tier="T0",
