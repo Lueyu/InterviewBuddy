@@ -364,6 +364,19 @@ async def accept_turn_short_tx(
         user_ctx_atts.append(synth_att)
     if user_ctx_atts:
         user.coach = {**(user.coach or {}), "context_attachments": user_ctx_atts}
+    user_skill_updates: dict[str, Any] = {}
+    if isinstance(coach.get("active_skill"), str) and coach["active_skill"].strip():
+        user_skill_updates["active_skill"] = coach["active_skill"].strip()
+    if isinstance(coach.get("active_skills"), list) and coach["active_skills"]:
+        user_skill_updates["active_skills"] = [
+            str(s).strip() for s in coach["active_skills"] if isinstance(s, str) and s.strip()
+        ]
+    if isinstance(coach.get("skill_params"), dict) and coach["skill_params"]:
+        user_skill_updates["skill_params"] = dict(coach["skill_params"])
+    if isinstance(coach.get("skill_params_map"), dict) and coach["skill_params_map"]:
+        user_skill_updates["skill_params_map"] = dict(coach["skill_params_map"])
+    if user_skill_updates:
+        user.coach = {**(user.coach or {}), **user_skill_updates}
 
     reply = StudyMessage(
         session_id=row.id,

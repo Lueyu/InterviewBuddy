@@ -16,6 +16,7 @@ import httpx
 
 from interviewbuddy_cli.byok_sync import ModelExecutionPlan, NoModelKeyError, resolve_model_execution_plan
 from interviewbuddy_cli.keychain import KeychainStore
+from interviewbuddy_cli.local_llm_sse import read_openai_sse_stream
 from interviewbuddy_cli.privacy_guard import scrub_outbound_payload
 from interviewbuddy_cli.state_db import ensure_ib_layout
 
@@ -114,6 +115,8 @@ class LocalLlmResponse:
     tokens_used: int = 0
     model: str = ""
     error: str | None = None
+    finish_reason: str | None = None
+    reasoning_chars: int = 0
 
 
 LocalLlmCaller = Callable[
@@ -171,6 +174,8 @@ def _parse_openai_response(body: Mapping[str, Any], default_model: str) -> Local
         return LocalLlmResponse(ok=False, error="Empty choices from LLM response.", model=default_model)
     msg = choices[0].get("message") if isinstance(choices[0].get("message"), Mapping) else {}
     content = str(msg.get("content") or "")
+    reasoning_text = str(msg.get("reasoning_content") or msg.get("reasoning") or "")
+    finish_reason = str(choices[0].get("finish_reason") or "").strip() or None
     raw_tcs = msg.get("tool_calls") if isinstance(msg.get("tool_calls"), list) else []
     parsed_tcs: list[LocalLlmToolCall] = []
     for idx, tc in enumerate(raw_tcs):
@@ -193,12 +198,55 @@ def _parse_openai_response(body: Mapping[str, Any], default_model: str) -> Local
             args_dict = {}
         tc_id = str(tc.get("id") or f"call_{idx}_{int(time.time() * 1000)}")
         parsed_tcs.append(LocalLlmToolCall(id=tc_id, name=name, arguments=args_dict))
+    resolved_model = str(body.get("model") or default_model)
+    if not content.strip() and not parsed_tcs and (finish_reason == "length" or bool(reasoning_text.strip())):
+        return LocalLlmResponse(
+            ok=False,
+            content="",
+            tool_calls=(),
+            tokens_used=max(0, tokens),
+            model=resolved_model,
+            finish_reason=finish_reason,
+            reasoning_chars=len(reasoning_text),
+            error="模型深度思考耗尽了单次输出上限，未产出有效正文。",
+        )
     return LocalLlmResponse(
         ok=True,
         content=content,
         tool_calls=tuple(parsed_tcs),
         tokens_used=max(0, tokens),
-        model=str(body.get("model") or default_model),
+        model=resolved_model,
+        finish_reason=finish_reason,
+        reasoning_chars=len(reasoning_text),
+    )
+
+
+def _read_openai_sse_stream(
+    resp: httpx.Response,
+    default_model: str,
+    *,
+    wall_deadline: float | None = None,
+    on_heartbeat: Callable[[int, int], None] | None = None,
+) -> LocalLlmResponse:
+    parsed = read_openai_sse_stream(
+        resp,
+        default_model,
+        wall_deadline=wall_deadline,
+        on_heartbeat=on_heartbeat,
+    )
+    tcs = tuple(
+        LocalLlmToolCall(id=tc["id"], name=tc["name"], arguments=tc["arguments"])
+        for tc in (parsed.get("tool_calls") or ())
+    )
+    return LocalLlmResponse(
+        ok=bool(parsed.get("ok")),
+        content=str(parsed.get("content") or ""),
+        tool_calls=tcs,
+        tokens_used=int(parsed.get("tokens_used") or 0),
+        model=str(parsed.get("model") or default_model),
+        error=parsed.get("error"),
+        finish_reason=parsed.get("finish_reason"),
+        reasoning_chars=int(parsed.get("reasoning_chars") or 0),
     )
 
 
@@ -209,6 +257,9 @@ def build_byok_llm_caller(
     timeout: float = 150.0,
     max_tokens: int | None = None,
     disable_thinking: bool = False,
+    stream: bool = False,
+    stream_idle_timeout: float = 90.0,
+    on_heartbeat: Callable[[int, int], None] | None = None,
 ) -> LocalLlmCaller:
     """Create a real OpenAI-compatible function-calling async caller backed by local/synced BYOK."""
     if not plan.direct_vendor_call or not plan.api_key or not plan.base_url or not plan.model:
@@ -221,11 +272,15 @@ def build_byok_llm_caller(
     supports_enable_thinking = any(
         tok in low_model or tok in low_url for tok in ("qwen", "dashscope", "aliyuncs", "deepseek", "glm")
     )
+    supports_volc_thinking = any(
+        tok in low_model or tok in low_url for tok in ("volces", "ark", "doubao")
+    )
 
     def _call_sync(messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> LocalLlmResponse:
         own = http_client is None
+        read_timeout = max(10.0, float(stream_idle_timeout)) if stream else max(10.0, float(timeout))
         client = http_client or httpx.Client(
-            timeout=httpx.Timeout(connect=15.0, read=timeout, write=30.0, pool=15.0),
+            timeout=httpx.Timeout(connect=15.0, read=read_timeout, write=30.0, pool=15.0),
             trust_env=not _should_bypass_proxy(url),
         )
         try:
@@ -238,10 +293,30 @@ def build_byok_llm_caller(
                 req_body["max_tokens"] = max_tokens
             if disable_thinking and supports_enable_thinking:
                 req_body["enable_thinking"] = False
+            elif disable_thinking and supports_volc_thinking:
+                req_body["thinking"] = {"type": "disabled"}
             if tools:
                 req_body["tools"] = tools
                 req_body["tool_choice"] = "auto"
             headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
+            if stream:
+                req_body["stream"] = True
+                req_body["stream_options"] = {"include_usage": True}
+                wall_deadline = (time.monotonic() + float(timeout)) if timeout and timeout > 0 else None
+                with client.stream("POST", url, headers=headers, json=req_body) as resp:
+                    if resp.status_code >= 400:
+                        err_text = resp.read().decode("utf-8", errors="replace")[:300]
+                        return LocalLlmResponse(
+                            ok=False,
+                            model=model_name,
+                            error=f"HTTP {resp.status_code}: {scrub_outbound_payload(err_text)}",
+                        )
+                    return _read_openai_sse_stream(
+                        resp,
+                        model_name,
+                        wall_deadline=wall_deadline,
+                        on_heartbeat=on_heartbeat,
+                    )
             resp = client.post(url, headers=headers, json=req_body)
             if resp.status_code >= 400:
                 return LocalLlmResponse(

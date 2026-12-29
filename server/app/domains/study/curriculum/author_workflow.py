@@ -9,7 +9,7 @@ from __future__ import annotations
 from typing import Any, Literal
 
 from fastapi import HTTPException
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.eval.curriculum_validator import (
@@ -36,8 +36,23 @@ class AuthorEmptyArgs(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+def _coerce_title_alias_to_topic(data: Any) -> Any:
+    if isinstance(data, dict) and "title" in data:
+        out = dict(data)
+        raw_title = out.pop("title")
+        if not str(out.get("topic") or "").strip() and isinstance(raw_title, str) and raw_title.strip():
+            out["topic"] = raw_title.strip()
+        return out
+    return data
+
+
 class AuthorCreateArgs(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _accept_title_alias(cls, data: Any) -> Any:
+        return _coerce_title_alias_to_topic(data)
 
     topic: str = Field(min_length=1, max_length=240)
     external_key: str | None = Field(default=None, max_length=120)
@@ -55,6 +70,11 @@ class AuthorCreateArgs(BaseModel):
 
 class AuthorUpdateArgs(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _accept_title_alias(cls, data: Any) -> Any:
+        return _coerce_title_alias_to_topic(data)
 
     note_id: int | None = Field(default=None, ge=1)
     external_key: str | None = Field(default=None, max_length=120)

@@ -7,6 +7,7 @@ CLI runner, then enforces local disk verbatim validation + cloud-policy privacy 
 from __future__ import annotations
 
 import asyncio
+import time
 from collections.abc import Awaitable, Callable, Mapping
 from pathlib import Path
 from typing import Any
@@ -34,6 +35,35 @@ from interviewbuddy_cli.privacy_guard import check_privacy_blocklist, scrub_outb
 from interviewbuddy_cli.state_db import ensure_ib_layout, load_config, load_device_policy
 
 ProgressEmitter = Callable[[str, str, int, dict[str, Any]], Awaitable[None]]
+
+_DEFAULT_LOCAL_AUTHOR_WALL_SECONDS = 900.0
+_DEFAULT_LOCAL_AUTHOR_TOKEN_FUSE = 900_000
+_DEFAULT_LOCAL_STREAM_IDLE_SECONDS = 90.0
+
+
+class _LocalAuthorTurnFuse:
+    """Outer physical wall-clock & token fuse for local Edge curriculum authoring."""
+
+    def __init__(
+        self,
+        *,
+        max_wall_seconds: float = _DEFAULT_LOCAL_AUTHOR_WALL_SECONDS,
+        max_total_tokens: int = _DEFAULT_LOCAL_AUTHOR_TOKEN_FUSE,
+        stream_idle_seconds: float = _DEFAULT_LOCAL_STREAM_IDLE_SECONDS,
+    ) -> None:
+        self.max_wall_seconds = max(60.0, min(1800.0, float(max_wall_seconds)))
+        self.max_total_tokens = max(0, int(max_total_tokens))
+        self.stream_idle_seconds = max(15.0, float(stream_idle_seconds))
+        self._started = time.monotonic()
+
+    def remaining_wall_seconds(self) -> float:
+        return max(0.0, self.max_wall_seconds - (time.monotonic() - self._started))
+
+    async def check(self) -> tuple[str | None, float]:
+        rem = self.remaining_wall_seconds()
+        if rem <= 0.0:
+            return "wall_timeout", 0.0
+        return None, rem
 
 
 def _resolve_target_repo(
@@ -86,6 +116,8 @@ def _build_local_author_llm_callable(
     *,
     byok_override: Mapping[str, Any] | None = None,
     llm_caller_override: LocalLlmCaller | None = None,
+    fuse: _LocalAuthorTurnFuse | None = None,
+    progress_cb: ProgressEmitter | None = None,
 ) -> Any | None:
     if llm_caller_override is not None:
         async def _wrapped_override(messages: list[dict[str, Any]], max_tokens: int | None = None) -> AuthorLlmReply:
@@ -99,12 +131,13 @@ def _build_local_author_llm_callable(
     plan: ModelExecutionPlan | None = None
     if isinstance(byok_override, Mapping) and byok_override.get("api_key") and byok_override.get("base_url") and byok_override.get("model"):
         plan = ModelExecutionPlan(
+            plan="A",
+            source="edge_forwarded_byok",
+            direct_vendor_call=True,
             provider=str(byok_override.get("provider") or "custom"),
             base_url=str(byok_override["base_url"]),
             model=str(byok_override["model"]),
             api_key=str(byok_override["api_key"]),
-            direct_vendor_call=True,
-            source="edge_forwarded_byok",
         )
     else:
         kc = KeychainStore(fallback_path=ib_home / ".credentials")
@@ -116,11 +149,78 @@ def _build_local_author_llm_callable(
     if plan is None or not plan.direct_vendor_call:
         return None
 
+    active_fuse = fuse or _LocalAuthorTurnFuse()
+
     async def _call(messages: list[dict[str, Any]], max_tokens: int | None = None) -> AuthorLlmReply:
-        caller = build_byok_llm_caller(plan, timeout=180.0, max_tokens=max_tokens)
+        remaining = active_fuse.remaining_wall_seconds()
+        if remaining <= 5.0:
+            return AuthorLlmReply(ok=False, model=plan.model or "", error="本地精讲外层墙钟已耗尽，已中止生成。")
+
+        loop = asyncio.get_running_loop()
+
+        def _heartbeat(content_chars: int, reasoning_chars: int) -> None:
+            if progress_cb is None:
+                return
+            hint = (
+                f"本机流式生成中（已输出 {content_chars} 字）"
+                if content_chars > 0
+                else f"本机模型深度思考中（已思考 {reasoning_chars} 字）"
+            )
+            coro = progress_cb(
+                "generating", hint, 55, {"content_chars": content_chars, "reasoning_chars": reasoning_chars}
+            )
+            try:
+                asyncio.run_coroutine_threadsafe(coro, loop)
+            except RuntimeError:
+                coro.close()
+
+        idle_cap = min(active_fuse.stream_idle_seconds, max(15.0, remaining))
+        caller = build_byok_llm_caller(
+            plan,
+            timeout=remaining,
+            max_tokens=max_tokens,
+            stream=True,
+            stream_idle_timeout=idle_cap,
+            on_heartbeat=_heartbeat if progress_cb is not None else None,
+        )
         rep = await caller(messages, [])
+        tokens_total = rep.tokens_used
+
+        # Auto-retry once with thinking disabled if reasoning exhausted output budget without content.
+        reasoning_exhausted = (
+            not rep.ok
+            and not rep.content.strip()
+            and (rep.finish_reason == "length" or rep.reasoning_chars > 0)
+        )
+        rem_retry = active_fuse.remaining_wall_seconds()
+        if reasoning_exhausted and rem_retry > 15.0:
+            if progress_cb is not None:
+                await progress_cb(
+                    "generating",
+                    "深度思考耗尽了单次输出上限，自动切换直出模式重试一次",
+                    52,
+                    {"retry_mode": "disable_thinking"},
+                )
+            retry_caller = build_byok_llm_caller(
+                plan,
+                timeout=rem_retry,
+                max_tokens=max_tokens,
+                disable_thinking=True,
+                stream=True,
+                stream_idle_timeout=min(active_fuse.stream_idle_seconds, max(15.0, rem_retry)),
+                on_heartbeat=_heartbeat if progress_cb is not None else None,
+            )
+            rep = await retry_caller(messages, [])
+            tokens_total += rep.tokens_used
+
         return AuthorLlmReply(
-            ok=rep.ok, content=rep.content, tokens_used=rep.tokens_used, model=rep.model, error=rep.error
+            ok=rep.ok,
+            content=rep.content,
+            tokens_used=tokens_total,
+            model=rep.model,
+            error=rep.error,
+            finish_reason=rep.finish_reason,
+            reasoning_chars=rep.reasoning_chars,
         )
 
     return _call
@@ -258,10 +358,15 @@ async def run_local_curriculum_author(
         })
 
     # Mode A: Built-in Author Engine (HTML explorable or 5-stage Markdown)
+    outer_fuse = _LocalAuthorTurnFuse(
+        max_wall_seconds=float(params.get("wall_fuse_seconds") or _DEFAULT_LOCAL_AUTHOR_WALL_SECONDS),
+    )
     llm_callable = _build_local_author_llm_callable(
         resolved_home,
         byok_override=params.get("byok") if isinstance(params.get("byok"), Mapping) else None,
         llm_caller_override=llm_caller_override,
+        fuse=outer_fuse,
+        progress_cb=progress_cb,
     )
     eff_mode = "update" if mode == "update" else ("concept_cloud" if repo_root is None else "create")
     if content_format == "html_explorable":
@@ -281,6 +386,7 @@ async def run_local_curriculum_author(
             user_instructions=str(params.get("user_instructions") or ""),
             source_disclosure_allowed=effective_disclosure,
             progress_cb=progress_cb,
+            fuse=outer_fuse,
         )
     else:
         engine_res = await author_curriculum_lesson(
@@ -299,6 +405,7 @@ async def run_local_curriculum_author(
             user_instructions=str(params.get("user_instructions") or ""),
             source_disclosure_allowed=effective_disclosure,
             progress_cb=progress_cb,
+            fuse=outer_fuse,
         )
     return _scrub_author_result_preserving_lesson({
         **engine_res,
