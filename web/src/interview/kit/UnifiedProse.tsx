@@ -58,6 +58,13 @@ const CALLOUT_META: Record<
 
 const CALLOUT_PREFIX_RE = /^\s*\[!(TIP|IMPORTANT|WARNING|NOTE)\](?:[ \t]*\r?\n|[ \t]+|$)([\s\S]*)$/i;
 
+const HTML_BLOCK_OR_FORMAT_RE =
+  /<(?:p|div|h[1-6]|ul|ol|li|pre|table|thead|tbody|tr|td|th|blockquote|section|article|br|hr|strong|em|dl|dt|dd)\b[^>]*>/i;
+
+export function looksLikeHtml(value: string): boolean {
+  return HTML_BLOCK_OR_FORMAT_RE.test(value);
+}
+
 const DSML_PAIRED_RE = /<[｜|]+DSML[｜|]+[^>]*>[\s\S]*?<\/[｜|]+DSML[｜|]+[^>]*>/g;
 const DSML_TRAILING_UNCLOSED_RE = /<[｜|]+DSML(?:[｜|]+[\s\S]*)?$/g;
 const DSML_STRAY_TAG_RE = /<\/?[｜|]+DSML[｜|]+[^>]*>/g;

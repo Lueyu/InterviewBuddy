@@ -7,7 +7,18 @@ from typing import Any, Sequence
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import Question, StudyNote, StudyNoteVersion
+from app.models import Question, StudyNote, StudyNoteVersion, StudySession
+
+LEGACY_BANK_TOPICS: frozenset[str] = frozenset({
+    "rag",
+    "harness",
+    "ctx",
+    "infer",
+    "eval",
+    "sys",
+    "algo",
+    "biz",
+})
 
 PILLAR_ORDER: tuple[str, ...] = (
     "一、工程底子",
@@ -22,6 +33,26 @@ PILLAR_ORDER: tuple[str, ...] = (
 )
 PILLAR_SET: frozenset[str] = frozenset(PILLAR_ORDER)
 PILLAR_INDEX: dict[str, int] = {name: idx for idx, name in enumerate(PILLAR_ORDER)}
+
+TOPIC_SKILL: dict[str, str] = {
+    "rag": "rag",
+    "harness": "agent",
+    "ctx": "rag",
+    "infer": "backend",
+    "eval": "eval",
+    "sys": "reliability",
+    "algo": "backend",
+    "biz": "tools",
+    "一、工程底子": "backend",
+    "二、LLM与Agent原理": "agent",
+    "三、Harness与框架选型": "agent",
+    "四、评测": "eval",
+    "五、线上工程化": "reliability",
+    "六、场景与取舍": "tools",
+    "七、RAG与记忆系统": "rag",
+    "八、LLM底层原理与推理": "backend",
+    "九、算法与数据结构": "backend",
+}
 
 SYSTEM_NOISE_TAGS: frozenset[str] = frozenset({
     "ai_live",
@@ -103,8 +134,13 @@ def build_tag_filter_clauses(selected_tags: Sequence[str], *, dialect_name: str)
         if dialect_name == "postgresql":
             tag_match = Question.tags.contains([tag_name])
         else:
-            escaped = tag_name.replace("\\", "\\\\").replace('"', '\\"')
-            tag_match = func.coalesce(Question.tags, "[]").like(f'%"{escaped}"%')
+            escaped = (
+                tag_name.replace("\\", "\\\\")
+                .replace('"', '\\"')
+                .replace("%", "\\%")
+                .replace("_", "\\_")
+            )
+            tag_match = func.coalesce(Question.tags, "[]").like(f'%"{escaped}"%', escape="\\")
         if tag_name in PILLAR_SET:
             clauses.append(or_(Question.topic == tag_name, tag_match))
         else:
@@ -170,10 +206,16 @@ async def lookup_related_lesson(
             select(
                 StudyNote.id,
                 StudyNote.title,
-                StudyNote.last_study_session_id,
+                StudySession.id,
                 StudyNoteVersion.content_format,
             )
             .outerjoin(StudyNoteVersion, StudyNoteVersion.id == StudyNote.current_version_id)
+            .outerjoin(
+                StudySession,
+                (StudySession.id == StudyNote.last_study_session_id)
+                & (StudySession.workspace_id == workspace_id)
+                & StudySession.hidden_at.is_(None),
+            )
             .where(
                 StudyNote.workspace_id == workspace_id,
                 StudyNote.external_key == ext_key,
@@ -194,11 +236,13 @@ async def lookup_related_lesson(
 
 
 __all__ = [
+    "LEGACY_BANK_TOPICS",
     "PILLAR_INDEX",
     "PILLAR_ORDER",
     "PILLAR_SET",
     "SUBTAG_TO_LESSON",
     "SYSTEM_NOISE_TAGS",
+    "TOPIC_SKILL",
     "build_tag_filter_clauses",
     "compute_tag_facets",
     "lookup_related_lesson",

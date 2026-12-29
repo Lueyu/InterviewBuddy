@@ -1,4 +1,5 @@
 import { sanitizeReviewAnswer } from "../../lib/sanitizeReviewAnswer";
+import { looksLikeHtml, UnifiedProse } from "../kit/UnifiedProse";
 import { CodeDiffView } from "./CodeDiffView";
 import type { ExamReviewAskPayload } from "./ExamReviewPane";
 import { canonicalFormat, type Report, type useCopy } from "./examState";
@@ -74,10 +75,16 @@ export function reviewEvidence(
             <div className="cp-accordion-block">
               <h4>{copy("参考答案与解析", "Reference answer & explanation")}</h4>
               {item.reference_answer ? (
-                <div
-                  className="ia-exam-answer-html"
-                  dangerouslySetInnerHTML={{ __html: storedReference(item.reference_answer) }}
-                />
+                looksLikeHtml(item.reference_answer) ? (
+                  <div
+                    className="ia-exam-answer-html"
+                    dangerouslySetInnerHTML={{ __html: storedReference(item.reference_answer) }}
+                  />
+                ) : (
+                  <div className="ia-exam-answer-html">
+                    <UnifiedProse text={item.reference_answer} allowLinks={false} />
+                  </div>
+                )
               ) : (
                 !choiceQuestion &&
                 !item.correct_blanks?.length && (
