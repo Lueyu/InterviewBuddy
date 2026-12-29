@@ -833,11 +833,53 @@
     box-shadow: none;
   }
 
-  .interview-app .ia-chat button.cp-apr-fold-bar,
-  .interview-app .ia-chat button.cp-apr-plan-head {
+  /* Compact 32px visual chrome with full 44px atomic touch target (zero horizontal border bleed). */
+  .interview-app .cp-apr-plan:not(.is-open) {
+    border: 0;
+    background: transparent;
+    overflow: visible;
+    margin-block: -6px;
+  }
+
+  .interview-app .ia-chat .cp-apr-plan:not(.is-open) > button.cp-apr-plan-head {
     min-height: 44px;
+    height: 44px;
+    padding: 0 10px;
+    border: 0 solid transparent;
+    border-block-width: 6px;
+    border-radius: 9px / 15px;
+    background: var(--cp-bg-surface) padding-box;
+    box-shadow: inset 0 0 0 1px var(--cp-border-default);
+    font-size: 12px;
+  }
+
+  .interview-app .ia-chat .cp-apr-plan.is-blocked:not(.is-open) > button.cp-apr-plan-head {
+    box-shadow: inset 0 0 0 1px var(--cp-status-gap-border);
+  }
+
+  .interview-app .ia-chat .cp-apr-plan.is-open > button.cp-apr-plan-head {
+    min-height: 44px;
+    padding: 5px 10px;
     border-inline: 0;
     box-shadow: none;
+    font-size: 12px;
+  }
+
+  .interview-app .ia-chat button.cp-apr-fold-bar {
+    min-height: 44px;
+    height: auto;
+    padding: 3px 10px 3px 7px;
+    border: 0 solid transparent;
+    border-block-width: 6px;
+    border-radius: 8px / 14px;
+    background: var(--cp-bg-surface) padding-box;
+    box-shadow: inset 0 0 0 1px var(--cp-border-default);
+    font-size: 12px;
+    margin-block: -6px;
+  }
+
+  .cp-apr-plan-title {
+    font-size: 12px;
   }
 
   .cp-apr-plan-preview {

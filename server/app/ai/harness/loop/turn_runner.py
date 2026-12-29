@@ -407,6 +407,7 @@ async def run_turn(
                     validate_retake_card_fn=hooks.validate_retake_card_fn,
                     sanitize_block_provenance_fn=hooks.sanitize_block_provenance_fn,
                 )
+                timeline.reconcile_visual_blocks(blocks)
                 can_retry = index == 0 and max_calls == 2 and per_call_cap >= 256 and fuse.remaining_wall_seconds() >= 5
                 react_failed = (
                     react_outcome is not None and react_outcome.tool_calls_executed > 0
@@ -471,11 +472,7 @@ async def run_turn(
                         react_outcome=react_outcome,
                     )
                     eff_result = react_outcome.final_result if react_outcome is not None else result
-                    eff_meta = (
-                        eff_result.meta
-                        if isinstance(getattr(eff_result, "meta", None), dict) and eff_result.meta
-                        else meta
-                    )
+                    eff_meta = eff_result.meta if isinstance(getattr(eff_result, "meta", None), dict) and eff_result.meta else meta
                     stop_reason = classify_attempt_outcome(
                         result=eff_result, has_proposals=bool(proposal_blocks),
                         react_stop_reason=getattr(react_outcome, "stop_reason", None), react_failed=False, meta=eff_meta,

@@ -17,6 +17,7 @@ import {
   switchLocalWorkspace,
 } from './localTransport';
 import type { SendFeedback } from './feedback';
+import type { TeachingBlock } from '../interview/teaching/teachingTypes';
 
 export { requiresLocalLogin };
 
@@ -442,7 +443,7 @@ export interface MessagePlanPart {
   counts?: PlanCounts;
 }
 
-/** Plan C 文本正文部件（单尾段落库时使用 ref:'content' 零冗余指针）。 */
+/** Plan C 文本正文部件（单尾段落库时使用 ref:'content' + 可选切片 [start, end) 零冗余指针）。 */
 export interface MessageTextPart {
   id: string;
   kind: 'text';
@@ -450,9 +451,28 @@ export interface MessageTextPart {
   status: 'streaming' | 'done' | string;
   text?: string;
   ref?: 'content';
+  start?: number;
+  end?: number;
 }
 
-export type MessagePart = MessageThoughtPart | MessageToolPart | MessageTextPart | MessagePlanPart;
+/** Plan C 随文内联视觉教学卡片部件（流式携带完整 block，落库仅存 block_id 引用）。 */
+export interface MessageVisualPart {
+  id: string;
+  kind: 'visual';
+  round: number;
+  status: 'done' | string;
+  block_id: string;
+  block_type?: string;
+  tool_call_id?: string;
+  block?: TeachingBlock;
+}
+
+export type MessagePart =
+  | MessageThoughtPart
+  | MessageToolPart
+  | MessageTextPart
+  | MessagePlanPart
+  | MessageVisualPart;
 export type ProcessTimelineItem = MessageThoughtPart | MessageToolPart;
 
 export interface ProcessMeta {
@@ -509,10 +529,12 @@ export interface MessageStreamEvent {
     args_summary?: string;
     result_summary?: string;
   }>;
-  /** Plan C 规范有序部件流（thought / tool / text）。 */
+  /** Plan C 规范有序部件流（thought / tool / plan / text / visual）。 */
   parts?: MessagePart[];
   /** Plan C 部件汇总元信息。 */
   parts_meta?: ProcessMeta | null;
+  /** 随流或终态产出的视觉教学卡片列表。 */
+  blocks?: TeachingBlock[];
   /** 兼容旧版过程时间线视图。 */
   process_timeline?: ProcessTimelineItem[];
   /** 兼容旧版过程元信息。 */

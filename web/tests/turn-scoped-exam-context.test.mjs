@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { createElement as h } from 'react';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { act, create } from 'react-test-renderer';
@@ -351,4 +354,45 @@ test('pinned exam_question hydrates canonical exam-q id without duplicates and p
     setLocale(locale);
     restore();
   }
+});
+
+test('empty-chat exam topbar docking, borderless skill-param select cascade, and chip alignment CSS invariants', () => {
+  const dir = path.dirname(fileURLToPath(import.meta.url));
+  const editorialCss = fs.readFileSync(
+    path.join(dir, '../src/interview/styles/editorial-v5.css'),
+    'utf8',
+  );
+  const chatCss = fs.readFileSync(
+    path.join(dir, '../src/interview/chat/chat.css'),
+    'utf8',
+  );
+  const mobileCss = fs.readFileSync(
+    path.join(dir, '../src/interview/mobile/mobile-native.css'),
+    'utf8',
+  );
+
+  // 1. Empty chat with a top slot (e.g. exam tutor mode bar) docks top-slot instead of centering it in mid-air
+  assert.match(
+    editorialCss,
+    /\.ia-chat-main\[data-minimal-empty="true"\]\[data-has-top-bar="true"\]\s*>\s*\.ia-chat-top-slot\s*\{[^}]*position:\s*sticky;[^}]*top:\s*0;/s,
+  );
+  // 2. Inline skill param <select> has >= (0,3,1) specificity to beat .ia-chat :is(input:not(...), select, textarea)
+  assert.match(
+    chatCss,
+    /\.ia-chat\s+\.cp-skill-param-pill\s+select\.cp-skill-param-select\s*\{[^}]*width:\s*auto;[^}]*border:\s*0;[^}]*background:\s*transparent;/s,
+  );
+  // 3. Mobile override preserves >= (0,4,1) specificity & >= 44px touch pill without restoring inner select borders
+  assert.match(
+    mobileCss,
+    /\.interview-app\s+\.ia-chat\s+\.cp-skill-param-pill\s+select\.cp-skill-param-select\s*\{[^}]*border:\s*0;[^}]*min-height:\s*42px;/s,
+  );
+  // 4. Composer attachment tray has zero horizontal indent and allows full exam titles before ellipsizing
+  assert.match(
+    chatCss,
+    /\.cp-composer-attachments\s*\{[^}]*padding:\s*2px\s+0;/s,
+  );
+  assert.match(
+    chatCss,
+    /\.cp-composer-attach-chip\s*\{[^}]*max-width:\s*min\(100%,\s*420px\);/s,
+  );
 });

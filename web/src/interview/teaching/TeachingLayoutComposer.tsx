@@ -20,6 +20,8 @@ interface TeachingLayoutComposerProps {
   onRetest?: (topic: string) => void;
   sessionId?: number;
   onStartMock?: (durationMinutes: 15 | 30 | 45, block: JdBattlegroundCardData) => void;
+  /** Preserve caller's emission/anchor order instead of re-sorting by block type priority. */
+  preserveOrder?: boolean;
 }
 
 const BLOCK_VISUAL_PRIORITY: Record<string, number> = {
@@ -219,12 +221,17 @@ export function TeachingLayoutComposer({
   onRetest,
   sessionId,
   onStartMock,
+  preserveOrder = false,
 }: TeachingLayoutComposerProps) {
   const locale = useLocale();
   const copy = (zh: string, en: string) => (locale === "en" ? en : zh);
   const [activeAnchor, setActiveAnchor] = useState<string>("");
 
-  const safeBlocks = Array.isArray(blocks) ? sortBlocksVisualFirst(blocks) : [];
+  const safeBlocks = Array.isArray(blocks)
+    ? preserveOrder
+      ? blocks
+      : sortBlocksVisualFirst(blocks)
+    : [];
   if (safeBlocks.length === 0) return null;
 
   const slots = composeTeachingGrid(safeBlocks);

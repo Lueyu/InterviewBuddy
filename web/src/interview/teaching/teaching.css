@@ -2446,15 +2446,120 @@
 }
 
 @media (max-width: 768px), (pointer: coarse) and (max-width: 1120px) and (max-height: 500px) {
+  .interview-app .cp-tb-card {
+    padding: 10px 11px;
+    gap: 7px;
+    border-radius: 12px;
+  }
+  .interview-app .cp-tb-card-head {
+    gap: 6px;
+  }
+  .interview-app .cp-tb-card-title-wrap {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 5px 7px;
+  }
+  .interview-app .cp-tb-sec-pill,
+  .interview-app .cp-tb-badge {
+    padding: 2px 7px;
+    font-size: 10.5px;
+  }
+  .interview-app .cp-tb-card-title {
+    font-size: 13.5px;
+    line-height: 1.3;
+  }
+  .interview-app .cp-tb-card-body {
+    gap: 7px;
+  }
+  .interview-app .cp-tb-diagram {
+    gap: 6px;
+  }
+  .interview-app .cp-tb-dagre-shell {
+    gap: 0;
+    border-radius: 10px;
+  }
+  .interview-app .cp-tb-dagre-toolbar {
+    padding: 1px 6px;
+    gap: 4px;
+    justify-content: flex-start;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .interview-app .cp-tb-dagre-toolbar::-webkit-scrollbar {
+    display: none;
+  }
+  .interview-app .cp-tb-dagre-meta:not(:has(.cp-tb-dagre-step-pill)),
+  .interview-app .cp-tb-dagre-tag,
+  .interview-app .cp-tb-dagre-zoom {
+    display: none;
+  }
+  .interview-app .cp-tb-dagre-actions {
+    flex-wrap: nowrap;
+    gap: 4px;
+  }
   .interview-app .cp-tb-blank-input {
     font-size: max(16px, 1rem);
   }
-  .interview-app .cp-tb-dagre-btn {
+  /* Compact 30px painted buttons with 44px atomic vertical touch box (zero horizontal border bleed). */
+  .interview-app .cp-tb-dagre-shell button.cp-tb-dagre-btn {
     min-height: 44px;
+    height: 44px;
     min-width: 44px;
+    padding: 0 9px;
+    border: 0 solid transparent;
+    border-block-width: 7px;
+    border-radius: 7px / 14px;
+    background: var(--cp-bg-surface) padding-box;
+    box-shadow: inset 0 0 0 1px var(--cp-border-default);
+    font-size: 11.5px;
+    white-space: nowrap;
     display: inline-flex;
     align-items: center;
     justify-content: center;
+  }
+  .interview-app .cp-tb-dagre-shell button.cp-tb-dagre-btn:not(:disabled):hover {
+    border-color: transparent;
+    background: var(--cp-bg-subtle) padding-box;
+    box-shadow: inset 0 0 0 1px var(--cp-accent-border);
+  }
+  .interview-app .cp-tb-dagre-shell button.cp-tb-dagre-btn.is-primary,
+  .interview-app .cp-tb-dagre-shell button.cp-tb-dagre-btn.is-primary:not(:disabled):hover {
+    border-color: transparent;
+    background: var(--cp-accent-solid) padding-box;
+    box-shadow: none;
+    color: var(--cp-text-on-accent);
+  }
+  .interview-app .cp-tb-dagre-shell button.cp-vp-expand-btn {
+    border-color: transparent;
+    background: var(--cp-accent-tint) padding-box;
+    box-shadow: inset 0 0 0 1px var(--cp-accent-border);
+    color: var(--cp-accent-text);
+  }
+  .interview-app .cp-tb-dagre-shell button.cp-vp-expand-btn:not(:disabled):hover {
+    border-color: transparent;
+    background: var(--cp-accent-solid) padding-box;
+    box-shadow: none;
+    color: var(--cp-text-on-accent);
+  }
+  .interview-app .cp-tb-node-title {
+    font-size: 11.5px;
+  }
+  .interview-app .cp-tb-pill-badge text {
+    font-size: 10px;
+  }
+  .interview-app .cp-tb-inspector {
+    padding: 6px 9px;
+    gap: 5px;
+    font-size: 11.5px;
+  }
+  .interview-app .cp-tb-card-foot {
+    padding-top: 6px;
+  }
+  .interview-app .cp-tb-card-summary {
+    font-size: 11.5px;
+    line-height: 1.45;
   }
   .interview-app .cp-tb-dagre-dialog-head {
     padding: calc(10px + env(safe-area-inset-top, 0px)) 12px 10px;
