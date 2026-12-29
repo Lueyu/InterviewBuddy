@@ -1,12 +1,13 @@
 """Cloud ASR (Speech-to-Text) encrypted settings and OpenAI-compatible transcription client.
 
-Default preset: SiliconFlow (`FunAudioLLM/SenseVoiceSmall`) via
+Default preset: SiliconFlow (`Qwen/Qwen3-ASR-1.7B`) via
 `POST https://api.siliconflow.cn/v1/audio/transcriptions` (multipart/form-data).
 All outbound calls pass through `app.platform.security.outbound` (SSRF & DNS rebinding protection).
 """
 from __future__ import annotations
 
 from collections.abc import Sequence
+from functools import lru_cache
 import os
 import re
 import time
@@ -29,8 +30,8 @@ ASR_PRESETS: tuple[dict[str, Any], ...] = (
         "label_zh": "硅基流动 SiliconFlow（推荐）",
         "label_en": "SiliconFlow (Recommended)",
         "base_url": "https://api.siliconflow.cn/v1/audio/transcriptions",
-        "model": "FunAudioLLM/SenseVoiceSmall",
-        "models": ["FunAudioLLM/SenseVoiceSmall", "TeleAI/TeleSpeechASR"],
+        "model": "Qwen/Qwen3-ASR-1.7B",
+        "models": ["Qwen/Qwen3-ASR-1.7B", "FunAudioLLM/SenseVoiceSmall", "TeleAI/TeleSpeechASR"],
         "key_placeholder": "sk-...",
     },
     {
@@ -47,7 +48,7 @@ ASR_PRESETS: tuple[dict[str, Any], ...] = (
         "label_zh": "自定义 OpenAI 兼容 ASR",
         "label_en": "Custom OpenAI-Compatible ASR",
         "base_url": "",
-        "model": "FunAudioLLM/SenseVoiceSmall",
+        "model": "Qwen/Qwen3-ASR-1.7B",
         "models": [],
         "key_placeholder": "API Key",
     },
@@ -55,7 +56,7 @@ ASR_PRESETS: tuple[dict[str, Any], ...] = (
 
 DEFAULT_ASR_PROVIDER = "siliconflow"
 DEFAULT_ASR_BASE_URL = "https://api.siliconflow.cn/v1/audio/transcriptions"
-DEFAULT_ASR_MODEL = "FunAudioLLM/SenseVoiceSmall"
+DEFAULT_ASR_MODEL = "Qwen/Qwen3-ASR-1.7B"
 
 ALLOWED_AUDIO_CONTENT_TYPES = frozenset({
     "audio/webm",
@@ -90,8 +91,14 @@ _EXPLICIT_PHONETIC_SPECS: tuple[tuple[tuple[str, ...], tuple[str, ...], str], ..
     (("ReAct",), ("里艾克特", "瑞艾克特"), "cjk_homophone"),
     (("BM25",), ("bm二十五",), "cjk_homophone"),
 )
-_EXPLICIT_PHONETIC_ALIASES: tuple[tuple[str, tuple[str, ...], str], ...] = tuple(
-    (alias, targets, reason)
+_EXPLICIT_PHONETIC_PATTERNS: tuple[tuple[re.Pattern[str], tuple[str, ...], str], ...] = tuple(
+    (
+        re.compile(rf"(?<![A-Za-z0-9_]){re.escape(alias)}(?![A-Za-z0-9_])", re.IGNORECASE)
+        if alias.isascii()
+        else re.compile(re.escape(alias), re.IGNORECASE),
+        targets,
+        reason,
+    )
     for targets, aliases, reason in _EXPLICIT_PHONETIC_SPECS
     for alias in aliases
 )
@@ -118,6 +125,7 @@ _ASCII_TOKEN_RE = re.compile(r"[A-Za-z][A-Za-z0-9_-]{4,}")
 _ASCII_SPLIT_RE = re.compile(r"[A-Z]?[a-z0-9]+|[A-Z]+(?=[A-Z][a-z]|$)")
 
 
+@lru_cache(maxsize=512)
 def _ascii_variant_regex(hotword: str) -> re.Pattern[str] | None:
     if not re.search(r"[A-Za-z]", hotword) or re.search(r"[\u4e00-\u9fff]", hotword):
         return None
@@ -178,17 +186,10 @@ def normalize_hotwords(
     candidates: list[tuple[int, int, str, str, str]] = []
 
     # 1. Explicit CJK/mixed phonetic dictionary constrained to active hotwords
-    for alias, targets, reason in _EXPLICIT_PHONETIC_ALIASES:
+    for pat, targets, reason in _EXPLICIT_PHONETIC_PATTERNS:
         canonical = next((hw_by_lower[t.lower()] for t in targets if t.lower() in hw_by_lower), None)
         if canonical is None:
             continue
-        is_ascii = alias.isascii()
-        flags = re.IGNORECASE if is_ascii else 0
-        pat = (
-            re.compile(rf"(?<![A-Za-z0-9_]){re.escape(alias)}(?![A-Za-z0-9_])", flags)
-            if is_ascii
-            else re.compile(re.escape(alias), re.IGNORECASE)
-        )
         for m in pat.finditer(raw_transcript):
             raw_slice = m.group(0)
             if raw_slice != canonical:
@@ -433,7 +434,7 @@ async def transcribe_audio_bytes(
     if not api_key:
         raise AsrError(
             "ASR_UNCONFIGURED",
-            "尚未配置云端语音识别 API Key，请在设置页配置硅基流动 SenseVoiceSmall。",
+            "尚未配置云端语音识别 API Key，请在设置页配置硅基流动 Qwen3-ASR。",
             503,
         )
     api_key = _validate_ascii_api_key(api_key)
@@ -467,6 +468,8 @@ async def transcribe_audio_bytes(
         raise AsrError("ASR_NETWORK_ERROR", f"云端语音服务连接失败：{type(exc).__name__}", 502) from exc
 
     duration_ms = round((time.perf_counter() - started) * 1000, 1)
+    if resp.status_code == 402:
+        raise AsrError("ASR_INSUFFICIENT_BALANCE", "云端语音服务账户余额不足，请充值或在设置页切换免费模型 FunAudioLLM/SenseVoiceSmall。", 402)
     if resp.status_code in (401, 403):
         raise AsrError("ASR_AUTH_FAILED", "云端语音识别 API Key 无效或无权限，请检查设置页配置。", 502)
     if resp.status_code == 429:
@@ -526,6 +529,8 @@ async def test_asr_connection(cfg: dict[str, Any]) -> dict[str, Any]:
         raise AsrError("ASR_NETWORK_ERROR", f"无法连接语音服务：{type(exc).__name__}", 502) from exc
 
     latency_ms = round((time.perf_counter() - started) * 1000, 1)
+    if resp.status_code == 402:
+        raise AsrError("ASR_INSUFFICIENT_BALANCE", "云端语音服务账户余额不足，请充值或在设置页切换免费模型 FunAudioLLM/SenseVoiceSmall。", 402)
     if resp.status_code in (401, 403):
         raise AsrError("ASR_AUTH_FAILED", "API Key 鉴权失败，请检查硅基流动/语音服务商密钥。", 422)
     if resp.status_code >= 500:

@@ -229,9 +229,9 @@ export const TTS_PROVIDER_PRESETS = [
 export const ASR_PROVIDER_PRESETS = [
   {
     id: "siliconflow",
-    name: "硅基流动 SenseVoice",
+    name: "硅基流动 Qwen3-ASR",
     baseUrl: "https://api.siliconflow.cn/v1/audio/transcriptions",
-    model: "FunAudioLLM/SenseVoiceSmall",
+    model: "Qwen/Qwen3-ASR-1.7B",
     docsUrl: "https://cloud.siliconflow.cn/account/ak",
   },
   {
