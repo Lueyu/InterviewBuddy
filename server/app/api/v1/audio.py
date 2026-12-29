@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from pathlib import Path
 import re
+import time
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
@@ -15,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.harness.registry import get_harness_registry
 from app.ai.packs import resolve_pack_id_for_workspace
+from app.ai.telemetry.http_middleware import get_logger
 from app.api.deps import get_workspace
 from app.db import get_session
 from app.models import Project, ProjectCard, Workspace
@@ -29,6 +31,7 @@ from app.platform.asr import (
 from app.platform.tts import TtsError, open_speech_stream, resolve_workspace_tts_config, synthesize_speech
 
 router = APIRouter(prefix="/audio", tags=["语音转写与合成"])
+_logger = get_logger("interviewbuddy.audio")
 
 async def _audio_config(session, workspace_id: int, *, tts: bool = False):
     try:
@@ -128,17 +131,17 @@ async def _collect_workspace_hotwords(session: AsyncSession, ws: Workspace) -> l
         for hw in loaded_pack.asr_hotwords:
             _add(hw)
 
-    cards = (
-        await session.scalars(
-            select(ProjectCard)
+    card_rows = (
+        await session.execute(
+            select(ProjectCard.repo_name, ProjectCard.card_json)
             .where(ProjectCard.workspace_id == ws.id)
             .order_by(ProjectCard.id.desc())
             .limit(20)
         )
     ).all()
-    for card in cards:
-        _add(card.repo_name)
-        cj = card.card_json if isinstance(card.card_json, dict) else {}
+    for repo_name, raw_cj in card_rows:
+        _add(repo_name)
+        cj = raw_cj if isinstance(raw_cj, dict) else {}
         repo = cj.get("repo") if isinstance(cj.get("repo"), dict) else {}
         _add(repo.get("name"))
         for mod in cj.get("modules") or ():
@@ -146,17 +149,17 @@ async def _collect_workspace_hotwords(session: AsyncSession, ws: Workspace) -> l
                 _add(mod.get("key"))
                 _add(mod.get("name"))
 
-    projects = (
-        await session.scalars(
-            select(Project)
+    project_rows = (
+        await session.execute(
+            select(Project.name, Project.repo)
             .where(Project.workspace_id == ws.id, Project.archived_at.is_(None))
             .order_by(Project.id.desc())
             .limit(20)
         )
     ).all()
-    for proj in projects:
-        _add(proj.name)
-        _add(proj.repo)
+    for proj_name, proj_repo in project_rows:
+        _add(proj_name)
+        _add(proj_repo)
 
     return words
 
@@ -229,8 +232,11 @@ async def transcribe_audio(
             {"code": "ASR_AUDIO_TOO_SHORT", "message": "有效语音过短，已忽略以避免误触。"},
         )
 
+    t_req = time.perf_counter()
     cfg = await _audio_config(session, ws.id)
+    t_hw0 = time.perf_counter()
     hotwords = await _collect_workspace_hotwords(session, ws)
+    hotwords_ms = round((time.perf_counter() - t_hw0) * 1000, 1)
     try:
         result = await transcribe_audio_bytes(
             cfg,
@@ -239,6 +245,16 @@ async def transcribe_audio(
             data=data,
             language=language,
             hotwords=hotwords,
+        )
+        _logger.info(
+            "asr.transcribe.completed",
+            provider=result.get("provider"),
+            model=result.get("model"),
+            audio_bytes=len(data),
+            content_type=raw_ct or "audio/webm",
+            upstream_ms=result.get("duration_ms"),
+            hotwords_ms=hotwords_ms,
+            total_ms=round((time.perf_counter() - t_req) * 1000, 1),
         )
         return {**result, "billing_source": "byok", "cost_cny": None}
     except AsrError as exc:

@@ -57,7 +57,7 @@ const DEFAULT_ENGINE_CFG: Required<VadEngineConfig> = {
   bargeInMultiplier: 3.3,
   confirmSpeechMs: 220,
   bargeInConfirmMs: 240,
-  silenceHangoverMs: 1100,
+  silenceHangoverMs: 850,
   discardNoiseTimeoutMs: 420,
   postPlaybackGuardMs: 240,
   maxUtteranceMs: 180_000,

@@ -14,6 +14,7 @@ from app.api.v1.settings_llm import _hint
 from app.config import get_settings
 from app.db import get_session
 from app.models import AppSetting, Workspace
+from app.platform.asr import DEFAULT_ASR_BASE_URL, DEFAULT_ASR_MODEL, DEFAULT_ASR_PROVIDER
 from app.platform.auth.secret_storage import open_setting, seal_setting
 from app.platform.i18n.core import message as localized_message
 from app.platform.repos.github_write import get_github_token, set_github_token_cache
@@ -130,9 +131,9 @@ async def reset_gitcode_read_settings(
 
 
 class AsrUpdate(BaseModel):
-    provider: str = "siliconflow"
-    base_url: str = "https://api.siliconflow.cn/v1/audio/transcriptions"
-    model: str = "FunAudioLLM/SenseVoiceSmall"
+    provider: str = DEFAULT_ASR_PROVIDER
+    base_url: str = DEFAULT_ASR_BASE_URL
+    model: str = DEFAULT_ASR_MODEL
     api_key: str | None = None
 
 

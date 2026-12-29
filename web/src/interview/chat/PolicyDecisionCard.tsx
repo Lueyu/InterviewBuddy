@@ -347,7 +347,7 @@ export function PolicyDecisionCard({
         saveLocalAsr({
           provider: asrProvider,
           base_url: baseUrl.trim() || "https://api.siliconflow.cn/v1/audio/transcriptions",
-          model: model.trim() || "FunAudioLLM/SenseVoiceSmall",
+          model: model.trim() || "Qwen/Qwen3-ASR-1.7B",
           api_key: cleaned,
         });
         setStatusMsg(copy("语音识别密钥已保存到本机浏览器（如云端尚未配置将自动同步）。", "ASR key saved locally (auto-syncs when cloud is unconfigured)."));

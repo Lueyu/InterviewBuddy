@@ -46,6 +46,10 @@ export function voiceErrorMessage(error: unknown, english = false): string {
   if (code === "ASR_AUDIO_TOO_SHORT") return messages.too_short[english ? 1 : 0];
   if (code === "ASR_TIMEOUT" || code === "TTS_TIMEOUT" || status === 504)
     return messages.timeout[english ? 1 : 0];
+  if (code === "ASR_INSUFFICIENT_BALANCE")
+    return english
+      ? "ASR balance is exhausted. Top up or switch to the free SenseVoiceSmall model in Settings."
+      : "语音识别余额不足，请充值或在设置页切换免费模型 FunAudioLLM/SenseVoiceSmall。";
   if (code === "SPEND_FUSE_TRIPPED" || status === 402)
     return english ? "Audio budget exhausted." : "语音服务额度已用完，可继续用文字。";
   if (status === 429)
@@ -238,7 +242,7 @@ export class VoiceRecorder {
       };
       this.active = { stop, cancel };
       const hardCap = Math.min(300, Math.max(180, audioOptions?.hardMaxSeconds ?? 180));
-      recorder.start(1000);
+      recorder.start(250);
       timer = setTimeout(stop, 1000 * Math.min(hardCap, Math.max(1, maxSeconds)));
       return true;
     } catch (error) {

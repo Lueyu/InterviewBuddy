@@ -279,6 +279,7 @@ test("transcription preserves the source file for retry, distinguishes unavailab
     return error.status === 503;
   });
   assert.match(voiceErrorMessage({ code: "ASR_UNCONFIGURED", status: 503 }), /配置/);
+  assert.match(voiceErrorMessage({ code: "ASR_INSUFFICIENT_BALANCE", status: 402 }), /余额不足/);
   assert.match(voiceErrorMessage({ code: "SPEND_FUSE_TRIPPED", status: 429 }), /额度/);
   const result = await transcribeClip(file);
   assert.equal(result.text, "corrected");

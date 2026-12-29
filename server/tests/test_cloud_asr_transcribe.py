@@ -63,13 +63,15 @@ async def test_cloud_asr_settings_and_transcription(
 
     try:
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-            # 1. Default unconfigured state advertises SiliconFlow SenseVoiceSmall preset
+            # 1. Default unconfigured state advertises SiliconFlow Qwen3-ASR preset (and retains SenseVoiceSmall fallback)
             r0 = await client.get("/api/v1/settings/asr", headers=headers)
             assert r0.status_code == 200
             d0 = r0.json()
             assert d0["configured"] is False
-            assert d0["model"] == "FunAudioLLM/SenseVoiceSmall"
-            assert any(p["id"] == "siliconflow" for p in d0["presets"])
+            assert d0["model"] == "Qwen/Qwen3-ASR-1.7B"
+            sf_preset = next(p for p in d0["presets"] if p["id"] == "siliconflow")
+            assert sf_preset["model"] == "Qwen/Qwen3-ASR-1.7B"
+            assert "FunAudioLLM/SenseVoiceSmall" in sf_preset["models"]
 
             # Transcribing without config fails closed with 503 ASR_UNCONFIGURED
             r_unconf = await client.post(
@@ -85,7 +87,7 @@ async def test_cloud_asr_settings_and_transcription(
                 json={
                     "provider": "custom",
                     "base_url": "http://127.0.0.1:9999/v1/audio/transcriptions",
-                    "model": "FunAudioLLM/SenseVoiceSmall",
+                    "model": "Qwen/Qwen3-ASR-1.7B",
                     "api_key": "sk-secret-key-12345678",
                 },
                 headers=headers,
@@ -98,7 +100,7 @@ async def test_cloud_asr_settings_and_transcription(
                 json={
                     "provider": "siliconflow",
                     "base_url": "https://api.siliconflow.cn/v1/audio/transcriptions",
-                    "model": "FunAudioLLM/SenseVoiceSmall",
+                    "model": "Qwen/Qwen3-ASR-1.7B",
                     "api_key": "sk-sf-secret-99887766",
                 },
                 headers=headers,
@@ -126,11 +128,25 @@ async def test_cloud_asr_settings_and_transcription(
             assert r_ok.status_code == 200
             body = r_ok.json()
             assert "asyncio.Lock" in body["text"]
-            assert body["model"] == "FunAudioLLM/SenseVoiceSmall"
+            assert body["model"] == "Qwen/Qwen3-ASR-1.7B"
             assert body["provider"] == "siliconflow"
             assert captured["url"] == "https://api.siliconflow.cn/v1/audio/transcriptions"
             assert captured["headers"]["Authorization"] == "Bearer sk-sf-secret-99887766"
-            assert captured["data"]["model"] == "FunAudioLLM/SenseVoiceSmall"
+            assert captured["data"]["model"] == "Qwen/Qwen3-ASR-1.7B"
+
+            # 5b. Upstream HTTP 402 maps to explicit ASR_INSUFFICIENT_BALANCE (no silent fallback)
+            monkeypatch.setattr(
+                asr_mod,
+                "model_client",
+                lambda url, **kw: _DummyClient(lambda m, u, kw: httpx.Response(402, json={"message": "insufficient balance"})),
+            )
+            r_402 = await client.post(
+                "/api/v1/audio/transcribe",
+                files={"file": ("hold.webm", b"\x1a\x45\xdf\xa3mockwebm", "audio/webm")},
+                headers=headers,
+            )
+            assert r_402.status_code == 402
+            assert r_402.json()["detail"]["code"] == "ASR_INSUFFICIENT_BALANCE"
 
             # 6. Reset deletes workspace ASR config cleanly
             r_del = await client.delete("/api/v1/settings/asr", headers=headers)
