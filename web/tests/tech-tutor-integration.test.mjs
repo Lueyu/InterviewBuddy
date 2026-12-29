@@ -371,3 +371,104 @@ test("PolicyDecisionCard surfaces DEVICE_OFFLINE retryable rejection message ins
     renderer.unmount();
   });
 });
+
+test("studyPreview and PolicyDecisionCard preserve full curriculum_author instructions beyond 260 chars without ellipsis truncation", async (t) => {
+  setupDomEnv(t);
+  const longTail = "所有数字标注为「讲义已核对」，末尾附 30 秒口述骨架与 5 条诚实代价表。";
+  const longInstructions = `${"本讲义只打透 TurnFuse 外层物理保险丝与保缓存收口。".repeat(12)}${longTail}`;
+  assert.ok(longInstructions.length > 260);
+
+  const createPrev = studyPreview(
+    {
+      invocation_id: 306,
+      tool_name: "run_workflow",
+      side_effect_level: "PROPOSAL_WRITE",
+      idempotency_key: "k-long-create",
+      status: "PENDING_APPROVAL",
+      title: "curriculum_author.create",
+      summary: "",
+      risk_tier: "T2",
+      revision: 1,
+      arguments: {
+        workflow: "curriculum_author",
+        action: "create",
+        params: {
+          topic: "05B · TurnFuse 外层物理熔断与保缓存收口",
+          content_format: "html_explorable",
+          runner_type: "cloud_concept",
+          user_instructions: longInstructions,
+        },
+      },
+    },
+    false,
+  );
+  assert.ok(createPrev);
+  const instrRow = createPrev.rows.find((r) => r.label === "精修要点");
+  assert.ok(instrRow, "Expected 精修要点 row");
+  assert.equal(instrRow.value, longInstructions);
+
+  const patchPrev = studyPreview(
+    {
+      invocation_id: 307,
+      tool_name: "run_workflow",
+      side_effect_level: "PROPOSAL_WRITE",
+      idempotency_key: "k-long-patch",
+      status: "PENDING_APPROVAL",
+      title: "curriculum_author.patch_from_exam",
+      summary: "",
+      risk_tier: "T2",
+      revision: 1,
+      arguments: {
+        workflow: "curriculum_author",
+        action: "patch_from_exam",
+        params: { note_id: 7, extra_instructions: longInstructions },
+      },
+    },
+    false,
+  );
+  assert.ok(patchPrev);
+  const patchRow = patchPrev.rows.find((r) => r.label === "补洞要点");
+  assert.ok(patchRow, "Expected 补洞要点 row");
+  assert.equal(patchRow.value, longInstructions);
+
+  let renderer;
+  await act(async () => {
+    renderer = create(
+      h(
+        MemoryRouter,
+        null,
+        h(PolicyDecisionCard, {
+          proposal: {
+            invocation_id: 306,
+            session_id: 18,
+            tool_name: "run_workflow",
+            side_effect_level: "PROPOSAL_WRITE",
+            idempotency_key: "k-long-create",
+            status: "PENDING_APPROVAL",
+            title: "curriculum_author.create",
+            summary: "",
+            risk_tier: "T2",
+            revision: 1,
+            arguments: {
+              workflow: "curriculum_author",
+              action: "create",
+              params: {
+                topic: "05B · TurnFuse 外层物理熔断与保缓存收口",
+                content_format: "html_explorable",
+                runner_type: "cloud_concept",
+                user_instructions: longInstructions,
+              },
+            },
+          },
+        }),
+      ),
+    );
+  });
+
+  const cardText = collectText(renderer.toJSON());
+  assert.ok(cardText.includes(longInstructions), "PolicyDecisionCard should render full 精修要点 without truncation");
+
+  await act(async () => {
+    renderer.unmount();
+  });
+});

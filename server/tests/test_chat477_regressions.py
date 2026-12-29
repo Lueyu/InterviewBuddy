@@ -418,3 +418,234 @@ def test_message_out_exposes_user_mounted_skills_and_skill_params() -> None:
     assert out["skill_params"] == {"stage": "html", "depth": "standard"}
     assert out["skill_params_map"] == {"tech-tutor": {"stage": "html", "depth": "standard"}}
 
+
+def test_resolve_cloud_author_cfg_uses_runtime_ceiling_instead_of_legacy_12k() -> None:
+    """`resolve_cloud_author_cfg` must supply workspace/server cap (32k) when provider cfg omits `output_limit`."""
+    from app.domains.study.curriculum.author_cloud_helpers import resolve_cloud_author_cfg
+
+    settings = SimpleNamespace(study_output_budget=48000, private_llm_max_output_tokens=12000)
+    base_cfg = {"provider": "custom", "model": "qwen4-max", "base_url": "https://mock.example/v1", "api_key": "sk-x"}
+
+    # No workspace runtime prefs -> server hard cap (32000), not legacy 12000
+    ws_default = SimpleNamespace(preferences={})
+    resolved = resolve_cloud_author_cfg(base_cfg, ws=ws_default, settings=settings)
+    assert resolved["output_limit"] == 32000
+
+    # Chat style preset ("concise") without numeric max_output_tokens must not starve background lesson authoring
+    ws_concise = SimpleNamespace(preferences={"llm_runtime": {"output_budget_preset": "concise"}})
+    resolved_concise = resolve_cloud_author_cfg(base_cfg, ws=ws_concise, settings=settings)
+    assert resolved_concise["output_limit"] == 32000
+
+    # Explicit numeric max_output_tokens in Settings is honored
+    ws_explicit = SimpleNamespace(preferences={"llm_runtime": {"max_output_tokens": 24576}})
+    resolved_explicit = resolve_cloud_author_cfg(base_cfg, ws=ws_explicit, settings=settings)
+    assert resolved_explicit["output_limit"] == 24576
+
+    # Explicit per-model output_limit is preserved
+    resolved_model = resolve_cloud_author_cfg({**base_cfg, "output_limit": 16384}, ws=ws_default, settings=settings)
+    assert resolved_model["output_limit"] == 16384
+
+
+@pytest.mark.asyncio
+async def test_cloud_author_caller_steps_down_max_tokens_400_enables_length_finish_and_latches_direct() -> None:
+    """Caller enables `allow_length_finish`, steps down on HTTP 400 max_tokens range errors, and latches direct mode."""
+    seen_cfgs: list[dict] = []
+
+    class _StepDownAndTruncateAdapter:
+        async def complete(self, messages, **kwargs):
+            cfg_seen = dict(kwargs["cfg"])
+            seen_cfgs.append(cfg_seen)
+            n = len(seen_cfgs)
+            if n == 1:
+                return LLMCallResult(
+                    ok=False,
+                    content=None,
+                    error={"kind": "http", "status": 400, "upstream_message": "Range of max_tokens should be [1, 16384]"},
+                    upstream_error={"message": "Range of max_tokens should be [1, 16384]"},
+                    meta={"model": "qwen4-max"},
+                )
+            if n == 2:
+                return LLMCallResult(
+                    ok=True,
+                    content='{"title":"05B","sections":[{"id":"act-1"',
+                    finish_reason="length",
+                    usage={"prompt_tokens": 4000, "completion_tokens": 16384, "total_tokens": 20384},
+                    meta={"model": "qwen4-max", "finish_reason": "length"},
+                )
+            return LLMCallResult(
+                ok=True,
+                content='}]}',
+                finish_reason="stop",
+                usage={"prompt_tokens": 18000, "completion_tokens": 500, "total_tokens": 18500},
+                meta={"model": "qwen4-max", "finish_reason": "stop"},
+            )
+
+    fuse = TurnFuse.from_timeout(300.0, stream_idle_timeout=90.0)
+    cfg = {
+        "provider": "custom",
+        "api_key": "sk-test",
+        "base_url": "https://mock.example/v1",
+        "model": "qwen4-max",
+        "output_limit": 32000,
+    }
+    caller = _make_adapter_llm_caller(
+        _StepDownAndTruncateAdapter(),  # type: ignore[arg-type]
+        cfg,
+        workspace_id=1,
+        task_id=12,
+        fuse=fuse,
+    )
+    rep1 = await caller([{"role": "user", "content": "draft html"}], None)
+    assert rep1.ok is True
+    assert rep1.finish_reason == "length"
+    assert seen_cfgs[0]["allow_length_finish"] is True
+    assert seen_cfgs[0]["output_limit"] == 32000
+    assert seen_cfgs[1]["output_limit"] == 16384
+
+    # Subsequent continuation call keeps reduced output_limit=16384 and latches thinking_mode="disabled"
+    rep2 = await caller([{"role": "user", "content": "continue"}], None)
+    assert rep2.ok is True
+    assert seen_cfgs[2]["output_limit"] == 16384
+    assert seen_cfgs[2]["thinking_mode"] == "disabled"
+
+
+@pytest.mark.asyncio
+async def test_html_author_seamlessly_continues_truncated_json_under_turn_fuse() -> None:
+    """`author_html_explorable_lesson` stitches multi-chunk `finish_reason='length'` JSON into a valid lesson."""
+    import json as _json
+
+    valid_spec = {
+        "title": "05B · TurnFuse 外层物理熔断与保缓存收口",
+        "brand_mark": "05B · TURNFUSE",
+        "kicker": "AGENT HARNESS · 零源码可探索精讲",
+        "lead": "用回合级外层物理保险丝取代拍脑袋内部轮次上限，保住前缀缓存并避免误杀复杂排障。",
+        "hero_metrics": [
+            {"value": "41.67% → 96.00%", "label": "75 题基准通过率 [讲义已核实引用]", "tone": "good"},
+            {"value": "1800s / 90s", "label": "外层墙钟与流静默看门狗", "tone": "accent"},
+        ],
+        "sections": [
+            {
+                "id": "act-1",
+                "nav_label": "01 底层直觉",
+                "kicker": "ACT 01",
+                "title": "为什么裸 while 循环会上线即事故",
+                "body_html": (
+                    "<p>裸循环缺少回合级保险丝，一旦工具挂起或模型陷入重复参数调用，费用与延迟就会失控。</p>"
+                    "<div class='stage'><div class='stage-head'><h3 class='stage-title'>保险丝实验室</h3></div>"
+                    "<div class='range-row'><label for='wallSlider'>墙钟阈值</label><input id='wallSlider' type='range' min='30' max='1800' value='300'><span id='wallVal'>300s</span></div>"
+                    "<div class='kpi-row'><div class='kpi'><div class='k-label'>当前状态</div><div class='k-val good' id='fuseStatus'>安全运行</div></div></div></div>"
+                ),
+            },
+            {
+                "id": "act-2",
+                "nav_label": "02 保缓存收口",
+                "kicker": "ACT 02",
+                "title": "为什么收口只切 tool_choice 而不删工具列表",
+                "body_html": (
+                    "<p>删除工具声明会破坏系统前缀字节一致性，导致前缀 KV-Cache 全量失效；改为设置 tool_choice 为 none 可在禁调用的同时保住约九成前缀缓存命中。</p>"
+                    "<div class='stage'><div class='stage-head'><h3 class='stage-title'>排障步进演练</h3></div>"
+                    "<div class='controls'><button type='button' class='ctrl-btn primary' id='stepBtn'>推进下一步</button></div>"
+                    "<div class='callout' id='stepOut'>步骤 1：并行调用只读探测工具获取现场证据。</div></div>"
+                ),
+            },
+            {
+                "id": "act-3",
+                "nav_label": "03 面试武器库",
+                "kicker": "ACT 03",
+                "title": "30 秒四块口述骨架与诚实代价表",
+                "body_html": (
+                    "<p>结论先止血：用外层物理保险丝取代硬编码内部轮次上限，既防死循环烧钱又不误杀长排障链路。机制分层包括墙钟、流静默看门狗、轮后总账本、规范化签名零进展熔断与子代理预算预留。</p>"
+                    "<table class='kv-table'><thead><tr><th>刻意接受的代价</th><th>当前边界内为何划算</th><th>量化推翻条件</th></tr></thead>"
+                    "<tbody><tr><td>Token 轮后算账非流式硬切</td><td>不破坏结构化收尾与计费一致性</td><td>单次流式生成超 128K 且无上游预算控制</td></tr></tbody></table>"
+                ),
+            },
+        ],
+        "source_anchors": ["TurnFuse 外层保险丝：server/app/ai/harness/loop/turn_fuse.py"],
+        "interactive_script": (
+            "(function(){"
+            "var s=document.getElementById('wallSlider');var v=document.getElementById('wallVal');var st=document.getElementById('fuseStatus');"
+            "if(s&&v&&st){s.addEventListener('input',function(){v.textContent=s.value+'s';st.textContent=Number(s.value)<120?'易误杀长任务':'安全运行';});}"
+            "var b=document.getElementById('stepBtn');var o=document.getElementById('stepOut');var idx=0;"
+            "var steps=['步骤 1：并行调用只读工具','步骤 2：签名去重触发零进展熔断','步骤 3：切 tool_choice=none 保缓存收口'];"
+            "if(b&&o){b.addEventListener('click',function(){idx=(idx+1)%steps.length;o.textContent=steps[idx];});}"
+            "})();"
+        ),
+        "cards": [
+            {
+                "external_card_key": "turnfuse_kv_cache_close",
+                "question": "为什么熔断收口时只切 tool_choice='none' 而不删除 tools 列表？",
+                "answer": "结论：为了保住前缀 KV-Cache。机制：厂商缓存按系统提示加工具 Schema 前缀字节匹配，删工具会让整段前缀失效。边界：仅在收口轮切 tool_choice='none'。观测：对比收口轮 cached_tokens 命中率。",
+                "knowledge_point": "保缓存收口",
+                "card_kind": "tradeoff",
+                "requires_dimensions": ["mechanism", "tradeoffs_or_cost"],
+            },
+            {
+                "external_card_key": "turnfuse_zero_progress",
+                "question": "规范化签名去重与零进展熔断相比硬编码轮次上限有什么优势与边界？",
+                "answer": "结论：复杂深挖不被误杀，重复兜圈立刻止损。机制：按工具名加排序参数生成规范化签名，整轮零新信息直接熔断。边界：防不了近义词换皮兜圈，需外层墙钟与 Token 账本兜底。",
+                "knowledge_point": "零进展熔断",
+                "card_kind": "failure_mode",
+                "requires_dimensions": ["mechanism", "verified_metrics_or_bounds"],
+            },
+            {
+                "external_card_key": "turnfuse_subagent_reserve",
+                "question": "为什么子代理派发预算要与主代理剩余时间的 75% 取小？",
+                "answer": "结论：防止子代理吃光时间导致主代理无法综合收口。机制：取剩余墙钟、单次上限与剩余 75% 三者最小值，不足 0.5 秒直接拒派。观测：记录子代理超时比例与主代理收口成功率。",
+                "knowledge_point": "子代理预算预留",
+                "card_kind": "concept",
+                "requires_dimensions": ["mechanism", "tradeoffs_or_cost"],
+            },
+        ],
+    }
+    full_json = _json.dumps(valid_spec, ensure_ascii=False)
+    cut1 = len(full_json) // 2
+    # Intentionally overlap 16 chars and wrap continuation in a markdown fence to test robust stitching
+    part1 = full_json[:cut1]
+    part2 = f"```json\n{full_json[cut1 - 16:]}\n```"
+
+    calls: list[list[dict]] = []
+
+    async def _chunked_llm(messages: list[dict], max_tokens: int | None) -> AuthorLlmReply:
+        calls.append(messages)
+        assert max_tokens is None
+        if len(calls) == 1:
+            return AuthorLlmReply(ok=True, content=part1, finish_reason="length", tokens_used=16000, model="qwen4-max")
+        return AuthorLlmReply(ok=True, content=part2, finish_reason="stop", tokens_used=4000, model="qwen4-max")
+
+    progress_msgs: list[str] = []
+
+    async def _progress(stage: str, msg: str, pct: int, extra: dict) -> None:
+        progress_msgs.append(msg)
+
+    res = await author_html_explorable_lesson(
+        llm_caller=_chunked_llm,
+        mode="concept_cloud",
+        topic="05B · TurnFuse 外层物理熔断与保缓存收口",
+        external_key="05b_turnfuse",
+        fuse=TurnFuse.from_timeout(180.0),
+        progress_cb=_progress,
+    )
+    assert res["ok"] is True, res.get("validation")
+    assert len(calls) == 2
+    assert res["telemetry"]["llm_calls"] == 2
+    assert res["telemetry"]["tokens_used"] == 20000
+    assert any("无缝续写" in m for m in progress_msgs)
+    assert "TurnFuse" in res["lesson"]["body_html"]
+    assert len(res["lesson"]["cards"]) == 3
+
+    # Zero-progress continuation must halt cleanly with honest LLM_OUTPUT_TRUNCATED
+    async def _stalled_llm(messages: list[dict], max_tokens: int | None) -> AuthorLlmReply:
+        return AuthorLlmReply(ok=True, content='{"title":"incomplete', finish_reason="length", tokens_used=1000, model="qwen4-max")
+
+    stalled_res = await author_html_explorable_lesson(
+        llm_caller=_stalled_llm,
+        mode="concept_cloud",
+        topic="05B · Stalled",
+        external_key="05b_stalled",
+        fuse=TurnFuse.from_timeout(180.0),
+    )
+    assert stalled_res["ok"] is False
+    assert stalled_res["telemetry"]["fuse_stopped"] == "zero_progress"
+    assert "自动续写后仍未闭合" in (stalled_res["error"] or "")
+
+

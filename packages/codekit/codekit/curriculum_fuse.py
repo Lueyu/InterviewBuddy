@@ -7,6 +7,27 @@ import time
 from typing import Any
 
 _JSON_FENCE_RE = re.compile(r"```(?:json)?\s*([\s\S]*?)```", re.IGNORECASE)
+_LEADING_FENCE_RE = re.compile(r"^\s*```(?:json)?\s*\r?\n", re.IGNORECASE)
+_TRAILING_FENCE_RE = re.compile(r"\r?\n```\s*$")
+
+
+def stitch_truncated_continuation(accumulated: str, continuation: str) -> str:
+    """Seamlessly stitch a continuation chunk onto truncated JSON/text, deduplicating boundary echoes."""
+    if not continuation:
+        return accumulated
+    cont = continuation
+    if _LEADING_FENCE_RE.match(cont):
+        cont = _LEADING_FENCE_RE.sub("", cont, count=1)
+        cont = _TRAILING_FENCE_RE.sub("", cont, count=1)
+    if not accumulated:
+        return cont
+    max_ov = min(len(accumulated), len(cont), 240)
+    overlap = 0
+    for k in range(max_ov, 7, -1):
+        if accumulated.endswith(cont[:k]):
+            overlap = k
+            break
+    return accumulated + cont[overlap:]
 
 
 def extract_json_object(raw: str) -> dict[str, Any] | None:
@@ -70,4 +91,4 @@ class OuterFuseGuard:
         return None
 
 
-__all__ = ["OuterFuseGuard", "extract_json_object"]
+__all__ = ["OuterFuseGuard", "extract_json_object", "stitch_truncated_continuation"]

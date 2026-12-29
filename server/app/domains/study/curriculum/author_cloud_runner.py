@@ -6,9 +6,9 @@ and `AgentAdapter` (never fetches remote Git repos on mainland ECS).
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime, timezone
 import logging
 import time
+from datetime import datetime, timezone
 from typing import Any
 
 from codekit.curriculum_author_engine import AuthorLlmReply, author_curriculum_lesson
@@ -17,16 +17,23 @@ from fastapi import HTTPException
 from sqlalchemy import event, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app import db as _app_db
 from app.ai.harness.loop.turn_fuse import DEFAULT_STREAM_IDLE_TIMEOUT_SECONDS, TurnFuse
 from app.ai.llm.adapter import AgentAdapter
 from app.ai.llm.billing import BillingScope
 from app.ai.rag.pipeline import retrieve_library_hybrid
-from app import db as _app_db
 from app.config import MAX_STUDY_TIMEOUT_SECONDS, get_settings
+from app.domains.study.curriculum.author_cloud_helpers import format_author_llm_error as _format_author_llm_error
+from app.domains.study.curriculum.author_cloud_helpers import (
+    is_reasoning_or_output_truncation as _is_reasoning_or_output_truncation,
+)
+from app.domains.study.curriculum.author_cloud_helpers import (
+    parse_upstream_max_tokens_cap,
+    resolve_cloud_author_cfg,
+)
 from app.domains.study.curriculum.author_events import publish_author_task_event, serialize_author_task
 from app.models import Workspace
 from app.models.curriculum_author import CurriculumAuthorTask
-from app.platform.errors import build_error_object, classify_llm_error
 
 logger = logging.getLogger(__name__)
 _RUNNING_CLOUD_TASKS: dict[int, asyncio.Task[Any]] = {}
@@ -56,48 +63,6 @@ def _utcnow() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def _is_reasoning_or_output_truncation(res: Any) -> bool:
-    """Detect when a reasoning model exhausted its output ceiling before emitting visible content."""
-    meta = getattr(res, "meta", None) or {}
-    stream_err = str(meta.get("stream_error") or "").strip().lower()
-    err_code = str(meta.get("error_code") or "").strip().upper()
-    finish = str(getattr(res, "finish_reason", None) or meta.get("finish_reason") or "").strip().lower()
-    reasoning_chars = int(meta.get("reasoning_chars") or 0)
-    if err_code == "LLM_OUTPUT_TRUNCATED" or stream_err == "output_truncated":
-        return True
-    if finish == "length":
-        return True
-    if stream_err == "empty_content" and reasoning_chars > 0:
-        return True
-    return False
-
-
-def _format_author_llm_error(res: Any, cfg: dict[str, Any], *, retried_direct: bool = False) -> tuple[str, str]:
-    """Turn an Adapter failure into a human-readable diagnostic (never raw dict repr)."""
-    meta = getattr(res, "meta", None) or {}
-    err_info = res.error if isinstance(res.error, dict) else None
-    code, ctx, retry_after = classify_llm_error(
-        err_info,
-        cfg=cfg,
-        upstream_error=getattr(res, "upstream_error", None),
-        stream_error=meta.get("stream_error"),
-    )
-    if _is_reasoning_or_output_truncation(res):
-        reasoning_chars = int(meta.get("reasoning_chars") or 0)
-        finish = str(getattr(res, "finish_reason", None) or meta.get("finish_reason") or "")
-        retry_note = "已尝试切换直出模式但仍被截断；" if retried_direct else ""
-        detail = (
-            f"模型思考过程（{reasoning_chars} 字符）耗尽了单次输出上限导致正文为空（finish_reason={finish or 'length'}），"
-            f"{retry_note}请拆小原子切片或在模型设置中调大最大输出上限后重试。"
-            if reasoning_chars > 0
-            else f"模型输出触及单次最大输出上限被截断，导致正文不完整；{retry_note}请拆小原子切片或调大模型输出上限后重试。"
-        )
-        return "LLM_OUTPUT_TRUNCATED", detail
-    err_obj = build_error_object(code, lang="zh-CN", context=ctx, retry_after=retry_after)
-    msg = str(err_obj.get("message") or "").strip() or code
-    return code, msg
-
-
 def _make_adapter_llm_caller(
     adapter: AgentAdapter,
     cfg: dict[str, Any],
@@ -108,6 +73,14 @@ def _make_adapter_llm_caller(
     progress_cb: Any | None = None,
 ) -> Any:
     cache_key = f"ib_cur_author_ws{workspace_id}_t{task_id}"
+    init_disabled = (
+        str(cfg.get("thinking_mode") or "").strip().lower() == "disabled"
+        or str(cfg.get("thinking") or "").strip().lower() == "disabled"
+    )
+    caller_state: dict[str, Any] = {
+        "direct_latched": init_disabled,
+        "output_limit": cfg.get("output_limit"),
+    }
 
     async def _run_once(
         messages: list[dict[str, Any]],
@@ -120,7 +93,9 @@ def _make_adapter_llm_caller(
             return None
         total_cap = min(wall_rem, float(MAX_STUDY_TIMEOUT_SECONDS))
         idle_cap = max(1.0, min(fuse.effective_stream_idle_timeout(now=now), total_cap))
-        stream_cfg = {**call_cfg, "stream_idle_timeout": idle_cap}
+        stream_cfg = {**call_cfg, "stream_idle_timeout": idle_cap, "allow_length_finish": True}
+        if isinstance(caller_state["output_limit"], int) and caller_state["output_limit"] > 0:
+            stream_cfg["output_limit"] = caller_state["output_limit"]
         counters = {"content": 0, "reasoning": 0, "last_hb": now}
 
         async def _maybe_heartbeat() -> None:
@@ -170,40 +145,64 @@ def _make_adapter_llm_caller(
             toks = int(usage.get("prompt_tokens") or 0) + int(usage.get("completion_tokens") or 0)
         return max(0, toks)
 
+    async def _run_with_cap_stepdown(
+        messages: list[dict[str, Any]],
+        max_tokens: int | None,
+        call_cfg: dict[str, Any],
+    ) -> tuple[Any, int]:
+        toks = 0
+        res = await _run_once(messages, max_tokens, call_cfg)
+        if res is None:
+            return None, 0
+        toks += _extract_tokens(res)
+        while not res.ok and not await fuse.is_cancelled() and fuse.remaining_wall_seconds() >= 10.0:
+            lower_cap = parse_upstream_max_tokens_cap(res, caller_state["output_limit"])
+            if lower_cap is None:
+                break
+            caller_state["output_limit"] = lower_cap
+            stepped_cfg = {**call_cfg, "output_limit": lower_cap}
+            next_res = await _run_once(messages, max_tokens, stepped_cfg)
+            if next_res is None:
+                break
+            toks += _extract_tokens(next_res)
+            res = next_res
+        return res, toks
+
     async def _call(messages: list[dict[str, Any]], max_tokens: int | None = None) -> AuthorLlmReply:
         stop_reason, _rem = await fuse.check()
         if stop_reason:
             return AuthorLlmReply(ok=False, error=f"外层熔断触发：{stop_reason}", error_code=stop_reason)
-        total_toks = 0
-        res = await _run_once(messages, max_tokens, cfg)
+        active_cfg = (
+            {**cfg, "thinking_mode": "disabled", "thinking": "disabled"}
+            if caller_state["direct_latched"]
+            else dict(cfg)
+        )
+        res, total_toks = await _run_with_cap_stepdown(messages, max_tokens, active_cfg)
         if res is None:
             return AuthorLlmReply(ok=False, error="超出外层墙钟熔断时间", error_code="wall_time_exhausted")
-        total_toks += _extract_tokens(res)
-        already_disabled = (
-            str(cfg.get("thinking_mode") or "").strip().lower() == "disabled"
-            or str(cfg.get("thinking") or "").strip().lower() == "disabled"
-        )
         retried_direct = False
         if (
             not res.ok
             and _is_reasoning_or_output_truncation(res)
-            and not already_disabled
+            and not caller_state["direct_latched"]
             and not await fuse.is_cancelled()
             and fuse.remaining_wall_seconds() >= 15.0
             and total_toks < fuse.max_total_tokens
         ):
             retried_direct = True
+            caller_state["direct_latched"] = True
             if progress_cb is not None:
                 try:
                     await progress_cb("draft", "模型思考耗尽输出上限，自动切换直出模式重试", 46, {})
                 except Exception:
                     pass
             direct_cfg = {**cfg, "thinking_mode": "disabled", "thinking": "disabled"}
-            retry_res = await _run_once(messages, max_tokens, direct_cfg)
+            retry_res, retry_toks = await _run_with_cap_stepdown(messages, max_tokens, direct_cfg)
             if retry_res is not None:
-                total_toks += _extract_tokens(retry_res)
+                total_toks += retry_toks
                 res = retry_res
         model_name = str((getattr(res, "meta", None) or {}).get("model") or cfg.get("model") or "")
+        finish_val = str(getattr(res, "finish_reason", None) or (getattr(res, "meta", None) or {}).get("finish_reason") or "")
         if not res.ok:
             err_code, err_msg = _format_author_llm_error(res, cfg, retried_direct=retried_direct)
             meta = getattr(res, "meta", None) or {}
@@ -211,17 +210,19 @@ def _make_adapter_llm_caller(
                 ok=False,
                 error=err_msg[:400],
                 error_code=err_code,
-                finish_reason=str(getattr(res, "finish_reason", None) or meta.get("finish_reason") or "") or None,
+                finish_reason=finish_val or None,
                 reasoning_chars=int(meta.get("reasoning_chars") or 0),
                 tokens_used=total_toks,
                 model=model_name,
             )
+        if finish_val.lower() == "length":
+            caller_state["direct_latched"] = True
         return AuthorLlmReply(
             ok=True,
             content=str(res.content or ""),
             tokens_used=total_toks,
             model=model_name,
-            finish_reason=str(getattr(res, "finish_reason", None) or "") or None,
+            finish_reason=finish_val or None,
         )
 
     return _call
@@ -323,7 +324,7 @@ async def execute_cloud_concept_task(
                 else await adapter._effective_for_workspace(workspace_id, session=db)
             )
             if cfg and cfg.get("provider") and cfg.get("api_key") and cfg.get("base_url"):
-                resolved_cfg = cfg
+                resolved_cfg = resolve_cloud_author_cfg(cfg, ws=ws, settings=get_settings())
 
         task_snapshot = {
             "mode": "concept_cloud" if existing_lesson is None else "update",
