@@ -50,6 +50,13 @@ def test_resolve_tool_output_budget_and_anti_fabrication_truncation_notice():
     )
     assert note_b == EVIDENCE_TOOL_OUTPUT_BUDGET
 
+    exam_b = resolve_tool_output_budget(
+        "get_resource",
+        {"kind": "exam", "id": "42:2", "ok": True},
+        default_budget=default_b,
+    )
+    assert exam_b == EVIDENCE_TOOL_OUTPUT_BUDGET
+
     other_b = resolve_tool_output_budget(
         "run_workflow",
         {"workflow": "mock", "action": "advance"},

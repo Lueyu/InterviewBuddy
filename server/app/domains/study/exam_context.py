@@ -13,6 +13,8 @@ from app.models import Exam, ExamQuestion, Skill
 from app.domains.study.context_snapshot import excerpt
 
 _TAG_RE = re.compile(r"<[^>]+>")
+_UNANSWERED_TEXT = "（本题未作答）"
+_ANSWER_PREVIEW_CHARS = 120
 
 
 def _strip_html(raw: str | None) -> str:
@@ -22,45 +24,90 @@ def _strip_html(raw: str | None) -> str:
     return re.sub(r"\s+", " ", html.unescape(cleaned)).strip()
 
 
-def _format_user_answer(eq: ExamQuestion) -> str:
+def _submitted_payload(eq: ExamQuestion) -> dict[str, Any] | None:
     ans = eq.answer
+    frozen_sub = (eq.frozen_snapshot or {}).get("submitted_answer")
+    if isinstance(frozen_sub, dict):
+        return {
+            "choice_index": frozen_sub.get("choice_index") if frozen_sub.get("choice_index") is not None else (ans.choice_index if ans else None),
+            "text_answer": frozen_sub.get("text_answer") if frozen_sub.get("text_answer") is not None else (ans.text_answer if ans else None),
+            "structured_answer": frozen_sub.get("structured_answer") if frozen_sub.get("structured_answer") is not None else (ans.structured_answer if ans else None),
+            "transcript": frozen_sub.get("transcript") if frozen_sub.get("transcript") is not None else (ans.transcript if ans else None),
+        }
+    if ans is None:
+        return None
+    return {
+        "choice_index": ans.choice_index,
+        "text_answer": ans.text_answer,
+        "structured_answer": ans.structured_answer,
+        "transcript": ans.transcript,
+    }
+
+
+def _format_user_answer(eq: ExamQuestion) -> str:
+    payload = _submitted_payload(eq)
     snap = eq.frozen_snapshot or eq.creation_snapshot or {}
     options = snap.get("options") if isinstance(snap.get("options"), list) else (
         eq.question.options if eq.question and isinstance(eq.question.options, list) else []
     )
-    if ans is None:
-        return "（本题未作答）"
+    if payload is None:
+        return _UNANSWERED_TEXT
 
     parts: list[str] = []
-    structured = ans.structured_answer if isinstance(ans.structured_answer, dict) else {}
+    structured = payload.get("structured_answer") if isinstance(payload.get("structured_answer"), dict) else {}
+    choice_index = payload.get("choice_index")
+    if choice_index is None and isinstance(structured.get("choice_index"), int) and not isinstance(structured.get("choice_index"), bool):
+        choice_index = structured["choice_index"]
 
     if isinstance(structured.get("choice_indices"), list) and structured["choice_indices"]:
         labels = []
         for idx in structured["choice_indices"]:
-            if isinstance(idx, int) and 0 <= idx < len(options):
+            if isinstance(idx, int) and not isinstance(idx, bool) and 0 <= idx < len(options):
                 labels.append(f"{chr(65 + idx)}. {options[idx]}")
             else:
                 labels.append(f"选项索引 {idx}")
         parts.append("所选多选项：" + "；".join(labels))
-    elif ans.choice_index is not None:
-        if 0 <= ans.choice_index < len(options):
-            parts.append(f"所选项：{chr(65 + ans.choice_index)}. {options[ans.choice_index]}")
+    elif isinstance(choice_index, int) and not isinstance(choice_index, bool):
+        if 0 <= choice_index < len(options):
+            parts.append(f"所选项：{chr(65 + choice_index)}. {options[choice_index]}")
         else:
-            parts.append(f"选项索引 {ans.choice_index}")
+            parts.append(f"选项索引 {choice_index}")
 
     if isinstance(structured.get("blanks"), list) and structured["blanks"]:
         blanks_str = " | ".join(f"空{i + 1}: {v or '(空)'}" for i, v in enumerate(structured["blanks"]))
         parts.append("填空作答：" + blanks_str)
 
-    if isinstance(structured.get("reason"), str) and structured["reason"].strip():
-        parts.append("排错理由：" + structured["reason"].strip())
+    reason_text = structured.get("reason").strip() if isinstance(structured.get("reason"), str) else ""
+    if reason_text:
+        parts.append("排错理由：" + reason_text)
 
-    if ans.text_answer and ans.text_answer.strip():
-        parts.append(ans.text_answer.strip())
-    elif ans.transcript and ans.transcript.strip():
-        parts.append("语音转写原答：" + ans.transcript.strip())
+    text_val = payload.get("text_answer").strip() if isinstance(payload.get("text_answer"), str) else ""
+    transcript_val = payload.get("transcript").strip() if isinstance(payload.get("transcript"), str) else ""
+    if text_val:
+        if not reason_text or text_val != reason_text:
+            parts.append(text_val)
+    elif isinstance(structured.get("sections"), list) and structured["sections"]:
+        sec_lines = [
+            f"【{sec.get('title') or f'第 {idx + 1} 部分'}】\n{str(sec.get('body') or '').strip()}"
+            for idx, sec in enumerate(structured["sections"])
+            if isinstance(sec, dict) and str(sec.get("body") or "").strip()
+        ]
+        if sec_lines:
+            parts.append("\n\n".join(sec_lines))
+    elif transcript_val:
+        parts.append("语音转写原答：" + transcript_val)
 
-    return "\n".join(parts).strip() or "（本题未作答）"
+    return "\n".join(parts).strip() or _UNANSWERED_TEXT
+
+
+def _summarize_user_answer(eq: ExamQuestion) -> tuple[bool, str]:
+    formatted = _format_user_answer(eq)
+    if not formatted or formatted == _UNANSWERED_TEXT:
+        return False, ""
+    compact = re.sub(r"\s+", " ", formatted).strip()
+    if len(compact) <= _ANSWER_PREVIEW_CHARS:
+        return True, compact
+    return True, compact[:_ANSWER_PREVIEW_CHARS].rstrip() + "…"
 
 
 def _format_reference_answer(eq: ExamQuestion) -> str:
@@ -160,7 +207,8 @@ async def load_exam_with_questions(
 
 
 def build_exam_overview_dict(exam: Exam, skill_names: dict[int, str]) -> dict[str, Any]:
-    questions = [_extract_question_meta(eq, skill_names) for eq in sorted(exam.questions, key=lambda x: x.order_no)]
+    sorted_eqs = sorted(exam.questions, key=lambda x: x.order_no)
+    questions = [(_extract_question_meta(eq, skill_names), *_summarize_user_answer(eq)) for eq in sorted_eqs]
     weak_skills = []
     if isinstance(exam.summary, dict):
         overall = exam.summary.get("overall") if isinstance(exam.summary.get("overall"), dict) else {}
@@ -175,6 +223,10 @@ def build_exam_overview_dict(exam: Exam, skill_names: dict[int, str]) -> dict[st
         "total_points": exam.total_points,
         "weak_domains": weak_skills[:6],
         "completed_at": exam.completed_at.isoformat() if exam.completed_at else None,
+        "detail_fetch_hint": (
+            f"概览仅含每题作答状态与摘要（has_user_answer/user_answer_preview），未展开不代表未作答；"
+            f"查看任意题完整作答原文、评分细则与参考口径，请调用 get_resource(kind='exam', id='{exam.id}:<order_no>')（支持同轮并发查多题）。"
+        ),
         "questions": [
             {
                 "order_no": q["order_no"],
@@ -185,8 +237,11 @@ def build_exam_overview_dict(exam: Exam, skill_names: dict[int, str]) -> dict[st
                 "points": q["points"],
                 "max_points": q["max_points"],
                 "missed_points": q["missed_points"],
+                "has_user_answer": has_ans,
+                "user_answer_preview": preview,
+                "detail_resource_id": f"{exam.id}:{q['order_no']}",
             }
-            for q in questions
+            for q, has_ans, preview in questions
         ],
     }
 
