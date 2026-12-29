@@ -105,3 +105,66 @@ test("useChatTurnEngine passes outgoingStudyContext even when primarySkill is ac
   const primaryBlock = src.slice(primarySkillIdx, src.indexOf("return;", primarySkillIdx));
   assert.match(primaryBlock, /studyContext:\s*outgoingStudyContext/);
 });
+
+test("resolveUserMessageMountedSkills reads mounted skills from user message and falls back to paired assistant", async () => {
+  const { resolveUserMessageMountedSkills } = await import("../src/interview/chat/ChatMessageThread.tsx");
+  const { BUILTIN_SKILLS, mergeCoreAndPackSkills, packSkillToBuiltinSpec } = await import(
+    "../src/interview/chat/builtinSkills.ts"
+  );
+  const catalog = mergeCoreAndPackSkills(BUILTIN_SKILLS, [
+    packSkillToBuiltinSpec({
+      name: "tech-tutor",
+      title: "深度精讲辅导",
+      description: "五阶段交互精讲",
+      pack_id: "ai-engineering",
+    }),
+  ]);
+
+  // 1) Direct user message fields (new sends after accept.py persistence fix)
+  const userMsg = {
+    id: 3001,
+    role: "user",
+    request_id: "req-new",
+    content: "给我生成html教学",
+    status: "completed",
+    attempt: 1,
+    active_skill: "tech-tutor",
+    active_skills: ["tech-tutor"],
+    skill_params: { stage: "html", depth: "deep" },
+  };
+  const chipsDirect = resolveUserMessageMountedSkills(userMsg, undefined, catalog, false);
+  assert.equal(chipsDirect.length, 1);
+  assert.equal(chipsDirect[0].command, "/tech-tutor");
+  assert.equal(chipsDirect[0].title, "深度精讲辅导");
+  assert.ok(chipsDirect[0].paramLabels.some((lbl) => /HTML/i.test(lbl)));
+
+  // 2) Legacy user message (e.g. chat/477 id=2933) falls back to paired assistant (id=2934)
+  const legacyUser = {
+    id: 2933,
+    role: "user",
+    request_id: "req-477-3",
+    content: "给我生成html教学吧，现在的看的太累",
+    status: "completed",
+    attempt: 1,
+  };
+  const pairedAssistant = {
+    id: 2934,
+    role: "assistant",
+    request_id: "req-477-3",
+    content: "生成申请已经提交",
+    status: "completed",
+    attempt: 1,
+    active_skill: "tech-tutor",
+    active_skills: ["tech-tutor"],
+    skill_params: { stage: "html", depth: "standard" },
+  };
+  const chipsFallback = resolveUserMessageMountedSkills(legacyUser, pairedAssistant, catalog, false);
+  assert.equal(chipsFallback.length, 1);
+  assert.equal(chipsFallback[0].id, "tech-tutor");
+  assert.equal(chipsFallback[0].command, "/tech-tutor");
+
+  // 3) Plain message with no skill on either user or paired assistant produces empty list
+  const plainUser = { id: 1, role: "user", request_id: "req-plain", content: "你好", status: "completed", attempt: 1 };
+  assert.deepEqual(resolveUserMessageMountedSkills(plainUser, undefined, catalog, false), []);
+});
+

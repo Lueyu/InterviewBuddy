@@ -1554,6 +1554,7 @@ function Conversation({
 
               <ChatMessageThread
                 messages={messages}
+                availableSkills={availableSkills}
                 sessionId={sessionId}
                 session={session}
                 english={english}
