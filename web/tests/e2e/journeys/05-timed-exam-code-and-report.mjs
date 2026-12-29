@@ -238,6 +238,31 @@ export async function runJourney05({ browser, env, screenshotDir }) {
         await page.goto(`${env.baseUrl}/exam/${env.seeded.wrongExamId}/report`, { waitUntil: "networkidle" });
         const xssCard = page.locator('[data-testid="review-question-card-2"]');
         await xssCard.waitFor({ state: "visible", timeout: 12_000 });
+        const scoreConsistency = await page.evaluate(async (examId) => {
+          const r = await fetch(`/api/v1/exams/${examId}/report`, { credentials: "include" });
+          const data = await r.json();
+          const sumPoints = (data.questions || []).reduce((acc, q) => acc + (q.answer?.points ?? 0), 0);
+          const sumMax = (data.questions || []).reduce((acc, q) => acc + (q.answer?.max_points ?? 0), 0);
+          return {
+            ok: r.ok,
+            score: data.score,
+            gained: data.gained_points,
+            total: data.total_points,
+            sumPoints,
+            sumMax,
+            expectedScore: sumMax > 0 ? Math.round((1000 * sumPoints) / sumMax) / 10 : 0,
+            pctText: document.querySelector(".cp-score-ribbon-pct")?.textContent?.trim() || "",
+            metaText: document.querySelector(".cp-score-ribbon-meta")?.textContent?.trim() || "",
+            breakdownPct: data.skill_breakdown?.length === 1 ? data.skill_breakdown[0].percentage : null,
+          };
+        }, env.seeded.wrongExamId);
+        assert.equal(scoreConsistency.ok, true, "Seeded wrong exam report API must return 200");
+        assert.equal(scoreConsistency.gained, scoreConsistency.sumPoints, "Seeded wrongExamId gained_points must match sum(answer.points)");
+        assert.equal(scoreConsistency.total, scoreConsistency.sumMax, "Seeded wrongExamId total_points must match sum(answer.max_points)");
+        assert.equal(scoreConsistency.score, scoreConsistency.expectedScore, "Seeded wrongExamId score must match gained_points/total_points");
+        assert.equal(scoreConsistency.breakdownPct, scoreConsistency.score, "Seeded wrongExamId breakdown % must match header score %");
+        assert.equal(scoreConsistency.pctText, `${scoreConsistency.expectedScore}%`);
+        assert.ok(scoreConsistency.metaText.includes(`得分 ${scoreConsistency.sumPoints} / ${scoreConsistency.sumMax}`), `Unexpected score meta: ${scoreConsistency.metaText}`);
         await xssCard.locator(".cp-report-item-toggle").first().click();
         const xssAcc = xssCard.locator('[data-testid="review-question-accordion-2"]');
         await xssAcc.waitFor({ state: "visible", timeout: 8_000 });
