@@ -7,7 +7,7 @@ import re
 from typing import Any, Literal
 
 from fastapi import HTTPException
-from sqlalchemy import desc, event, select
+from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.eval.curriculum_validator import (
@@ -20,7 +20,10 @@ from app.ai.eval.curriculum_validator import (
 from app.ai.packs import resolve_pack_id_for_workspace
 from app.domains.config_control.cloud_source_policy import get_cloud_source_transfer_setting
 from app.domains.devices.ws_hub import get_edge_ws_hub
-from app.domains.study.curriculum.author_cloud_runner import schedule_cloud_concept_task
+from app.domains.study.curriculum.author_cloud_runner import (
+    schedule_cloud_concept_task,
+    schedule_cloud_concept_task_after_commit,
+)
 from app.domains.study.curriculum.author_edge import (
     dispatch_edge_author_task,
     handle_edge_author_completed_frame,
@@ -248,9 +251,8 @@ async def create_author_task(
                 return edge_res
             dispatch_meta = {k: v for k, v in edge_res.items() if k != "ok"}
         elif runner_type == "cloud_concept":
-            if not commit and hasattr(db, "sync_session"):
-                tid, wid, ex_copy = task.id, ws.id, existing_lesson
-                event.listen(db.sync_session, "after_commit", lambda _s: schedule_cloud_concept_task(tid, wid, existing_lesson=ex_copy), once=True)
+            if not commit:
+                schedule_cloud_concept_task_after_commit(db, task.id, ws.id, existing_lesson=existing_lesson)
             else:
                 schedule_cloud_concept_task(task.id, ws.id, existing_lesson=existing_lesson)
             dispatch_meta = {"dispatched": True, "transport": "cloud_async"}
