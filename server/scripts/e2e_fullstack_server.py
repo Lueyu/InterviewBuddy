@@ -334,7 +334,7 @@ async def _bootstrap_and_seed(db_url: str, llm_port: int) -> dict[str, Any]:
 
         w_exam = m.Exam(
             workspace_id=pws.id, title="E2E 历史错题溯源测评", kind=m.Exam.KIND_BANK, status=m.Exam.STATUS_COMPLETED,
-            duration_minutes=20, score=40.0, total_points=10.0, gained_points=4.0,
+            duration_minutes=20, score=20.0, total_points=10.0, gained_points=2.0,
             started_at=now - timedelta(hours=2), submitted_at=now - timedelta(hours=1, minutes=45), completed_at=now - timedelta(hours=1, minutes=44),
         )
         s.add(w_exam)
