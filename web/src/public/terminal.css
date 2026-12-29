@@ -87,7 +87,27 @@
 @media (max-width: 768px), (pointer: coarse) {
   .ib-os-tab-btn,
   .ib-os-copy-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
     min-height: 44px;
     min-width: 44px;
+    padding-block: 2px;
+    border: 0 solid transparent;
+    border-block-width: 7px;
+    border-radius: 6px / 13px;
+    background-clip: padding-box;
+    line-height: 1.3;
+  }
+
+  .ib-os-tab-btn.is-active {
+    border-color: transparent;
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.2);
+  }
+
+  .ib-os-copy-btn {
+    border-color: transparent;
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18);
   }
 }

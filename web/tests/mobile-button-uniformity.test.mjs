@@ -1,0 +1,86 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import test from "node:test";
+
+const MOBILE_NATIVE = new URL("../src/interview/mobile/mobile-native.css", import.meta.url);
+const MOBILE_CONTROLS = new URL("../src/interview/mobile/mobile-controls.css", import.meta.url);
+const TERMINAL_CSS = new URL("../src/public/terminal.css", import.meta.url);
+
+test("mobile topbar online edge capsule matches note pill 28px painted height inside 44px hit box", async () => {
+  const css = await readFile(MOBILE_NATIVE, "utf8");
+  const edgeRule = css.match(/\.interview-app \.ia-topbar \.ib-v5-edge-capsule\.is-online\s*\{([^}]+)\}/)?.[1] ?? "";
+  assert.match(edgeRule, /height:\s*44px/);
+  assert.match(edgeRule, /border:\s*0 solid transparent/);
+  assert.match(edgeRule, /border-block-width:\s*8px/);
+  assert.match(edgeRule, /background-clip:\s*padding-box/);
+});
+
+test("mobile composer bottom row unifies painted height to --cp-tab-height across empty, idle, and typing states with 44px vertical hit targets", async () => {
+  const css = await readFile(MOBILE_NATIVE, "utf8");
+  const voiceRule = css.match(
+    /\.interview-app\.interview-app \.ia-composer-minimal-right :is\(\.cp-voice-trigger--bar, \.cp-voice-trigger--compact\)\s*\{([^}]+)\}/,
+  )?.[1] ?? "";
+  assert.match(voiceRule, /--cp-composer-trim:\s*calc\(\(var\(--cp-touch,\s*44px\) - var\(--cp-tab-height,\s*32px\)\) \/ 2\)/);
+  assert.match(voiceRule, /border:\s*var\(--cp-composer-trim\) solid transparent/);
+
+  const sendRule = css.match(
+    /\.interview-app\.interview-app \.ia-chat button\.ia-chat-send:not\(\.ia-chat-send-label\)\s*\{([^}]+)\}/,
+  )?.[1] ?? "";
+  assert.match(sendRule, /--cp-composer-trim:\s*calc\(\(var\(--cp-touch,\s*44px\) - var\(--cp-tab-height,\s*32px\)\) \/ 2\)/);
+  assert.match(sendRule, /border:\s*var\(--cp-composer-trim\) solid transparent/);
+
+  const emptyToolbar = css.match(
+    /:has\(\.ia-chat-voice-companion-cta\) button\.ia-composer-toolbar-pill:not\(\.ia-composer-thinking-pill\)\s*\{([^}]+)\}/,
+  )?.[1] ?? "";
+  assert.match(emptyToolbar, /width:\s*var\(--cp-tab-height,\s*32px\)/);
+  assert.match(emptyToolbar, /height:\s*var\(--cp-touch,\s*44px\)/);
+  assert.match(emptyToolbar, /border-block-width:\s*var\(--cp-composer-trim\)/);
+  assert.match(emptyToolbar, /border-radius:\s*calc\(var\(--cp-tab-height,\s*32px\) \/ 2\) \/ calc\(var\(--cp-touch,\s*44px\) \/ 2\)/);
+
+  const emptyVoiceCta = css.match(
+    /:has\(\.ia-chat-voice-companion-cta\) \.ia-chat-voice-companion-cta\s*\{([^}]+)\}/,
+  )?.[1] ?? "";
+  assert.match(emptyVoiceCta, /height:\s*44px/);
+  assert.match(emptyVoiceCta, /min-height:\s*44px/);
+  assert.match(emptyVoiceCta, /border-block-width:\s*var\(--cp-composer-trim\)/);
+  assert.match(emptyVoiceCta, /border-radius:\s*calc\(var\(--cp-tab-height,\s*32px\) \/ 2\) \/ calc\(var\(--cp-touch,\s*44px\) \/ 2\)/);
+  assert.match(emptyVoiceCta, /background-clip:\s*padding-box/);
+
+  const emptyMic = css.match(
+    /:has\(\.ia-chat-voice-companion-cta\) \.ia-composer-minimal-right :is\(\.cp-voice-trigger--bar, \.cp-voice-trigger--compact\)\s*\{([^}]+)\}/,
+  )?.[1] ?? "";
+  assert.match(emptyMic, /height:\s*44px/);
+  assert.match(emptyMic, /border-block-width:\s*var\(--cp-composer-trim\)/);
+  assert.match(emptyMic, /border-inline-width:\s*var\(--cp-composer-inline-trim\)/);
+});
+
+test("paired primary and secondary mobile action bars unify painted height to --cp-field-height without breaking ghost, danger, podcast, or solo CTAs", async () => {
+  const css = await readFile(MOBILE_CONTROLS, "utf8");
+  const pairedIdx = css.indexOf(".ib-v5-twin-hero-actions .ib-v5-btn,");
+  assert.ok(pairedIdx > 0, "expected paired action-bar rule in mobile-controls.css");
+  const pairedBlock = css.slice(pairedIdx, pairedIdx + 1200);
+  assert.match(pairedBlock, /\.ia-settings \.lms-btn-row :is\(\.lms-primary-btn, \.lms-secondary-btn\)/);
+  assert.match(pairedBlock, /\.ia-settings \.ia-settings-actions :is\(\.cp-btn, \.lms-primary-btn, \.lms-secondary-btn\)/);
+  assert.match(pairedBlock, /\.ial-page :has\(> \.ial-button\.ial-primary:not\(\.cp-pod-play-main\)\):has\(> \.ial-button:not\(\.ial-primary\)\) > \.ial-button:not\(\.cp-pod-play-main\)/);
+  assert.match(pairedBlock, /--trim:\s*calc\(\(var\(--cp-touch\) - var\(--cp-field-height\)\) \/ 2\)/);
+  assert.match(pairedBlock, /height:\s*auto/);
+  assert.match(pairedBlock, /\.cp-btn:not\(\.cp-btn--primary\):not\(\.cp-btn--ghost\):not\(\.cp-btn--danger\)/);
+  assert.match(pairedBlock, /&\.cp-btn--danger[\s\S]*--cp-status-gap-border/);
+
+  assert.match(
+    css,
+    /:has\(> \.ib-v5-btn--primary:not\(\.ib-v5-btn--sm\), > \.ib-v5-btn--cinnabar:not\(\.ib-v5-btn--sm\)\):has\(> \.ib-v5-btn:not\(\.ib-v5-btn--primary\):not\(\.ib-v5-btn--cinnabar\)\) > \.ib-v5-btn/,
+  );
+  // Solo primary CTAs remain governed by --cp-primary-height.
+  assert.match(css, /\.cp-auth-primary-btn[\s\S]*--cp-primary-height/);
+});
+
+test("mobile OS terminal tabs and copy button share uniform 30px painted height inside 44px touch targets", async () => {
+  const css = await readFile(TERMINAL_CSS, "utf8");
+  const mobileBlock = css.slice(css.indexOf("@media (max-width: 768px), (pointer: coarse)"));
+  assert.match(mobileBlock, /border:\s*0 solid transparent/);
+  assert.match(mobileBlock, /border-block-width:\s*7px/);
+  assert.match(mobileBlock, /background-clip:\s*padding-box/);
+  assert.match(mobileBlock, /\.ib-os-tab-btn\.is-active[\s\S]*box-shadow:\s*inset 0 0 0 1px/);
+  assert.match(mobileBlock, /\.ib-os-copy-btn[\s\S]*box-shadow:\s*inset 0 0 0 1px/);
+});
