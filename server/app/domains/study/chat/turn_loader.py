@@ -266,21 +266,41 @@ async def _load_turn(session, message_id, attempt, coach, trace):
         )
     )
     exam_review = coach.get("exam_review") if isinstance(coach.get("exam_review"), dict) else None
+    ambient_exam_ref: dict | None = None
     if not exam_review:
-        ctx_exam_id = (row.context or {}).get("active_exam_id")
-        if isinstance(ctx_exam_id, int) and ctx_exam_id > 0:
-            exam_review = {
-                "exam_id": ctx_exam_id,
-                "order_no": (row.context or {}).get("active_question_order"),
-                "review_mode": "direct",
-                "rubric_criterion": None,
-            }
-    if not exam_review:
-        from app.domains.study.exam_context import resolve_fallback_exam_review_id
+        from app.domains.study.exam_attachments import load_ambient_exam_handle
 
-        linked_exam_id = await resolve_fallback_exam_review_id(session, row.workspace_id, row.id, question)
-        if linked_exam_id is not None:
-            exam_review = {"exam_id": linked_exam_id, "order_no": None, "review_mode": "direct", "rubric_criterion": None}
+        vp_eid = coach.get("viewport_exam_id")
+        last_eid = (row.context or {}).get("last_referenced_exam_id")
+        legacy_eid = (row.context or {}).get("active_exam_id")
+        cand_eid, cand_src = (
+            (vp_eid, "split_pane_open")
+            if isinstance(vp_eid, int) and vp_eid > 0
+            else (last_eid, "recent_session_attachment")
+            if isinstance(last_eid, int) and last_eid > 0
+            else (legacy_eid, "legacy_session_view")
+            if isinstance(legacy_eid, int) and legacy_eid > 0
+            else (None, "")
+        )
+        if cand_eid is None:
+            from app.models import Exam as _Exam
+
+            orig_eid = await session.scalar(
+                select(_Exam.id)
+                .where(
+                    _Exam.workspace_id == row.workspace_id,
+                    _Exam.status == _Exam.STATUS_COMPLETED,
+                    _Exam.interview_config["origin_session_id"].as_integer() == row.id,
+                )
+                .order_by(_Exam.completed_at.desc(), _Exam.id.desc())
+                .limit(1)
+            )
+            if orig_eid is not None:
+                cand_eid, cand_src = int(orig_eid), "session_origin_exam"
+        if cand_eid is not None:
+            ambient_exam_ref = await load_ambient_exam_handle(
+                session, row.workspace_id, int(cand_eid), source=cand_src
+            )
     if exam_review and has_unarchived_projects and not nl_ambiguous_projects:
         project_relevant = True
     from app.domains.study.voice_companion import is_voice_companion_context
@@ -412,7 +432,9 @@ async def _load_turn(session, message_id, attempt, coach, trace):
             "inline_urls": inline_urls_found,
             "nl_bound_project_id": nl_bound_project_id, "nl_bound_project_name": nl_bound_project_name,
             "nl_ambiguous_projects": nl_ambiguous_projects, "skip_repo_urls": skip_repo_urls,
-            "active_skills": active_skill_ids, "grill_state": grill_state, "exam_review": exam_review,
+            "active_skills": active_skill_ids, "grill_state": grill_state,
+            "exam_review": exam_review, "ambient_exam_ref": ambient_exam_ref,
+            "review_mode": coach.get("review_mode"),
             "study_context": study_context_raw,
             "study_mastery_loop": study_mastery_loop,
             "voice_context": voice_context, "is_voice_companion": is_voice_companion,

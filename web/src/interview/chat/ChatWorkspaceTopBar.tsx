@@ -84,8 +84,7 @@ export function ChatMobileSplitTabs({
 
 export function ChatWorkspaceTopSlot({
   isSplitExamOpen,
-  activeReportId,
-  boundExamTitle,
+  hasMountedExamContext = false,
   reviewMode,
   setReviewMode,
   isMinimalEmpty,
@@ -111,8 +110,7 @@ export function ChatWorkspaceTopSlot({
   onDeleteSession,
 }: {
   isSplitExamOpen: boolean;
-  activeReportId?: number;
-  boundExamTitle: string;
+  hasMountedExamContext?: boolean;
   reviewMode: ExamReviewMode;
   setReviewMode: (mode: ExamReviewMode) => void;
   isMinimalEmpty: boolean;
@@ -138,19 +136,11 @@ export function ChatWorkspaceTopSlot({
   onDeleteSession?: () => void;
 }) {
   const label = (zh: string, en: string) => (english ? en : zh);
+  const showTeachingModeBar = isSplitExamOpen || hasMountedExamContext;
   return (
     <div className="ia-chat-top-slot">
-      {isSplitExamOpen && activeReportId && (
+      {showTeachingModeBar && (
         <div className="ia-tutor-mode-bar" data-testid="exam-tutor-mode-bar">
-          <div className="ia-tutor-bound-pill">
-            <KitIcon name="target" size={13} />
-            <span>
-              {label(
-                `已绑定考试${boundExamTitle ? ` · ${boundExamTitle}` : ""}`,
-                `Bound Exam${boundExamTitle ? ` · ${boundExamTitle}` : ""}`,
-              )}
-            </span>
-          </div>
           <div
             className="ia-tutor-mode-pills"
             role="group"

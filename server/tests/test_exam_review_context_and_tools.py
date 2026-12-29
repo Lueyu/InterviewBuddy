@@ -13,7 +13,7 @@ from app.domains.study.chat.ports import _compose_request
 from app.domains.study.chat.turn_loader import _gather_sources, _load_turn
 from app.domains.study.exam_context import load_exam_review_sources
 from app.main import app
-from app.models import Exam, ExamAnswer, ExamQuestion, Question, Skill, Workspace
+from app.models import Exam, ExamAnswer, ExamQuestion, Question, Skill, StudyMessage, Workspace
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import select
 
@@ -194,22 +194,35 @@ async def test_study_chat_binds_exam_and_injects_into_turn_without_polluting_pre
             sid = created.json()["id"]
             assert created.json()["context"]["active_exam_id"] == exam.id
 
+            # Turn 1: explicit turn-scoped exam_question context_attachment -> eager sources + user provenance, NO sticky session binding
             sent = await client.post(
                 f"/api/v1/study/sessions/{sid}/messages",
                 json={
                     "request_id": f"req-{uuid4().hex[:8]}",
                     "content": "帮我复盘第 1 题的代码失分原因",
-                    "exam_id": exam.id,
-                    "exam_order_no": 1,
+                    "context_attachments": [
+                        {
+                            "id": f"exam-q:{exam.id}:1",
+                            "kind": "exam_question",
+                            "ref_id": f"{exam.id}:1",
+                            "label": "第 1 题 · 代码复盘",
+                            "meta": {
+                                "exam_id": exam.id,
+                                "order_no": 1,
+                                "rubric_criterion": "时间窗口裁剪",
+                            },
+                            "pinned": False,
+                        }
+                    ],
+                    "viewport_exam_id": exam.id,
                     "review_mode": "socratic",
-                    "rubric_criterion": "时间窗口裁剪",
                 },
                 headers=headers,
             )
             assert sent.status_code == 202
             reply_id = sent.json()["assistant_message_id"]
 
-            # Load turn & gather sources -> frozen exam evidence and volatile turn_directives injected
+            # Load turn 1 & gather sources -> frozen exam evidence and volatile turn_directives injected
             coach: dict = {}
             trace: dict = {}
             turn = await _load_turn(db_session, reply_id, 1, coach, trace)
@@ -234,6 +247,48 @@ async def test_study_chat_binds_exam_and_injects_into_turn_without_polluting_pre
             assert f"Exam #{exam.id}" not in directives["exam_review_directive"]
             # Static system instruction stays free of volatile exam IDs for Prefix KV-Cache
             assert f"Exam #{exam.id}" not in turn["instruction"]
+
+            # Complete Turn 1 assistant message so Turn 2 is not rejected as 409 concurrent turn
+            reply1_row = await db_session.get(StudyMessage, reply_id)
+            assert reply1_row is not None
+            reply1_row.status = "completed"
+            reply1_row.content = "已精讲第 1 题"
+            await db_session.commit()
+
+            # Turn 2: plain follow-up WITHOUT context_attachments (even with viewport_exam_id open) ->
+            # NO eager exam report injection; lightweight ambient_exam_ref pointer ONLY
+            sent2 = await client.post(
+                f"/api/v1/study/sessions/{sid}/messages",
+                json={
+                    "request_id": f"req-{uuid4().hex[:8]}",
+                    "content": "顺便问一下，Redis 哨兵选举的脑裂怎么防止？",
+                    "viewport_exam_id": exam.id,
+                    "review_mode": "socratic",
+                },
+                headers=headers,
+            )
+            assert sent2.status_code == 202
+            reply2_id = sent2.json()["assistant_message_id"]
+            turn2 = await _load_turn(db_session, reply2_id, 1, {}, {})
+            assert turn2 is not None
+            assert turn2["exam_review"] is None
+            assert turn2["ambient_exam_ref"]["exam_id"] == exam.id
+            assert turn2["ambient_exam_ref"]["source"] == "split_pane_open"
+            await _gather_sources(db_session, turn2, 10.0, _noop_save)
+            assert not any(s["kind"] in ("exam_report", "exam_user_answer") for s in turn2["sources"])
+            _compose_request(turn2, {}, "zh-CN")
+            d2 = turn2["request_data"].get("turn_directives") or {}
+            assert "exam_review_directive" not in d2
+            assert "ambient_exam_directive" in d2
+            assert turn2["instruction"] == turn["instruction"]
+
+            # Session fetch returns user message provenance context_attachments on Turn 1, empty on Turn 2
+            sess_res = await client.get(f"/api/v1/study/sessions/{sid}", headers=headers)
+            assert sess_res.status_code == 200
+            user_msgs = [m for m in sess_res.json()["messages"] if m["role"] == "user"]
+            assert len(user_msgs) == 2
+            assert user_msgs[0]["context_attachments"][0]["kind"] == "exam_question"
+            assert not user_msgs[1].get("context_attachments")
     finally:
         app.dependency_overrides.pop(get_session, None)
 

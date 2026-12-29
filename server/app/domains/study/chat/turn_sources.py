@@ -133,14 +133,27 @@ async def _gather_sources(session, turn, timeout, save):
     async def _fetch_exam():
         from app.domains.study.exam_context import load_exam_review_sources
 
+        items = exam_review.get("items") if isinstance(exam_review.get("items"), list) and exam_review["items"] else [exam_review]
         async with _readonly_gather_session(session, force_independent=use_parallel) as sub:
-            return await load_exam_review_sources(
-                sub,
-                row.workspace_id,
-                int(exam_review["exam_id"]),
-                order_no=exam_review.get("order_no"),
-                rubric_criterion=exam_review.get("rubric_criterion"),
-            )
+            merged_excerpts: list[dict[str, Any]] = []
+            seen_refs: set[tuple[Any, Any]] = set()
+            for item in items[:4]:
+                eid = item.get("exam_id") if isinstance(item, dict) else None
+                if not isinstance(eid, int) or eid <= 0:
+                    continue
+                part = await load_exam_review_sources(
+                    sub,
+                    row.workspace_id,
+                    eid,
+                    order_no=item.get("order_no"),
+                    rubric_criterion=item.get("rubric_criterion"),
+                )
+                for src in part:
+                    ref_key = (src.get("kind"), src.get("id"))
+                    if ref_key not in seen_refs:
+                        seen_refs.add(ref_key)
+                        merged_excerpts.append(src)
+            return merged_excerpts
 
     branch_timings: dict[str, float] = {}
 

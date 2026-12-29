@@ -676,11 +676,187 @@
   font-weight: 600;
 }
 
-/* Composer Attached Local-Folder Context Chip Tint & Folder Warning */
+/* Composer Attached Local-Folder & Exam Context Chip Tints */
 .interview-app .cp-context-chip.is-local-folder {
   background: var(--text-online-bg, #e6f2ec);
   border-color: var(--cp-status-pass-border, rgba(33, 110, 78, 0.34));
   color: var(--text-online, #216e4e);
+}
+
+.interview-app .cp-context-chip > svg {
+  flex: none;
+}
+
+.interview-app .cp-context-chip.is-exam {
+  background: var(--cp-accent-tint, var(--text-accent-bg, #e6eff2));
+  border-color: var(--cp-accent-border, rgba(42, 85, 104, 0.36));
+  color: var(--cp-accent-text, var(--text-accent, #2a5568));
+}
+
+.interview-app .cp-context-chip.is-exam.is-pinned {
+  background: var(--text-online-bg, #e6f2ec);
+  border-color: var(--cp-status-pass-border, rgba(33, 110, 78, 0.4));
+  color: var(--text-online, #216e4e);
+}
+
+.interview-app .cp-chip-turn-tag {
+  font-size: 10px;
+  font-weight: 500;
+  color: var(--cp-text-muted, #666057);
+  opacity: 0.85;
+  flex-shrink: 0;
+}
+
+/* AddContextPopover — Exams & Diagnostic Reports Section (Inline Expand, Zero Nested Modals) */
+.interview-app .cp-pop-sec-hint {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--cp-text-muted, #666057);
+  white-space: nowrap;
+}
+
+.interview-app .cp-pop-exam-degraded {
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: var(--amber-bg, #f6ecd8);
+  border: 1px solid var(--cp-border-default, #ddd7c8);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.interview-app .cp-pop-exam-degraded .cp-pop-empty-note {
+  padding: 0;
+}
+
+.interview-app .cp-pop-exam-degraded-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.interview-app .cp-pop-exam-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border-radius: 9px;
+  border: 1px solid var(--cp-border-subtle, #ddd7c8);
+  background: var(--bg-canvas, #faf8f3);
+  padding: 4px;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.interview-app .cp-pop-exam-card.is-selected,
+.interview-app .cp-pop-exam-card.is-expanded {
+  border-color: var(--cp-accent-border, rgba(42, 85, 104, 0.45));
+  background: var(--cp-accent-tint, var(--text-accent-bg, #e6eff2));
+}
+
+.interview-app .cp-pop-exam-main {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.interview-app button.cp-pop-exam-pick {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--cp-text-primary, #1c1a17);
+  text-align: left;
+  cursor: pointer;
+}
+
+.interview-app button.cp-pop-exam-pick:hover {
+  background: var(--cp-bg-subtle, rgba(0, 0, 0, 0.04));
+}
+
+.interview-app button.cp-pop-exam-expand {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 5px 8px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--cp-accent-text, var(--text-accent, #2a5568));
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.interview-app button.cp-pop-exam-expand:hover {
+  background: var(--bg-surface, #fffefa);
+  border-color: var(--cp-border-subtle, #ddd7c8);
+}
+
+.interview-app .cp-pop-exam-sublist {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 2px 4px 4px;
+}
+
+.interview-app button.cp-pop-exam-subrow {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  min-width: 0;
+  padding: 6px 9px;
+  border-radius: 7px;
+  border: 1px solid var(--cp-border-subtle, #ddd7c8);
+  background: var(--bg-surface, #fffefa);
+  color: var(--cp-text-secondary, #57524a);
+  font-size: 11.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.interview-app button.cp-pop-exam-subrow:hover {
+  border-color: var(--cp-accent-border, rgba(42, 85, 104, 0.45));
+  color: var(--cp-text-primary, #1c1a17);
+}
+
+.interview-app button.cp-pop-exam-subrow.is-selected {
+  border-color: var(--cp-accent-text, var(--text-accent, #2a5568));
+  color: var(--cp-accent-text, var(--text-accent, #2a5568));
+  font-weight: 600;
+}
+
+.interview-app button.cp-pop-exam-subrow > svg {
+  flex: none;
+  color: var(--cp-accent-text, var(--text-accent, #2a5568));
+}
+
+.interview-app .cp-pop-exam-subcopy {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.interview-app .cp-pop-exam-subscore {
+  flex: none;
+  font-family: var(--font-mono, "JetBrains Mono", monospace);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--cp-text-muted, #666057);
+}
+
+.interview-app .cp-pop-exam-subscore.is-missed {
+  color: var(--text-seal, #a8382b);
+  font-weight: 600;
 }
 
 .interview-app .cp-ctx-nl-hint {
@@ -738,6 +914,12 @@
     background: var(--cp-border-strong, #c5bda9);
     margin: 0 auto 2px;
     flex-shrink: 0;
+  }
+
+  .interview-app button.cp-pop-exam-pick,
+  .interview-app button.cp-pop-exam-expand,
+  .interview-app button.cp-pop-exam-subrow {
+    min-height: 44px;
   }
 
   .interview-app .cp-pop-title-group h3 {

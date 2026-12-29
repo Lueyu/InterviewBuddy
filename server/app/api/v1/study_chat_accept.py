@@ -156,28 +156,39 @@ async def accept_turn_short_tx(
         if project_id:
             row.context = {**row.context, "project_id": project_id}
     await check_project_fn(session, ws.id, project_id)
-    if body.exam_id is not None:
-        await check_exam_fn(session, ws.id, body.exam_id)
-    bound_exam_id = body.exam_id if body.exam_id is not None else row.context.get("active_exam_id")
-    if body.exam_id is not None or body.exam_order_no is not None:
-        bound_order_no = body.exam_order_no
-        row.context = {
-            **row.context,
-            "active_exam_id": bound_exam_id,
-            "active_question_order": bound_order_no,
-        }
-    else:
-        bound_order_no = row.context.get("active_question_order")
-    exam_review_binding = (
-        {
-            "exam_id": bound_exam_id,
-            "order_no": bound_order_no,
-            "review_mode": body.review_mode or "direct",
-            "rubric_criterion": body.rubric_criterion,
-        }
-        if bound_exam_id is not None
-        else None
+    from app.domains.study.exam_attachments import (
+        build_turn_exam_review_binding,
+        extract_all_exam_ids_from_attachments,
+        merge_context_attachments,
     )
+
+    next_pinned_ctx, preview_merged_ctx = merge_context_attachments(
+        row.context.get("pinned_contexts"), body.context_attachments
+    )
+    exam_ids_to_check: set[int] = set()
+    if body.exam_id is not None:
+        exam_ids_to_check.add(int(body.exam_id))
+    if body.viewport_exam_id is not None:
+        exam_ids_to_check.add(int(body.viewport_exam_id))
+    exam_ids_to_check.update(
+        extract_all_exam_ids_from_attachments(
+            [*next_pinned_ctx, *preview_merged_ctx, *(body.context_attachments or [])]
+        )
+    )
+    for eid in sorted(exam_ids_to_check):
+        await check_exam_fn(session, ws.id, eid)
+
+    exam_review_binding = build_turn_exam_review_binding(
+        preview_merged_ctx,
+        explicit_exam_id=body.exam_id,
+        explicit_order_no=body.exam_order_no,
+        review_mode=body.review_mode,
+        rubric_criterion=body.rubric_criterion,
+    )
+    if exam_review_binding is not None:
+        row.context = {**row.context, "last_referenced_exam_id": int(exam_review_binding["exam_id"])}
+    elif body.viewport_exam_id is not None:
+        row.context = {**row.context, "last_referenced_exam_id": int(body.viewport_exam_id)}
 
     parent = await session.scalar(
         messages.where(
@@ -316,6 +327,43 @@ async def accept_turn_short_tx(
     study_quote = extract_study_quote(coach.get("study_context"))
     if study_quote is not None:
         user.coach = {**(user.coach or {}), "study_quote": study_quote}
+    user_ctx_atts = (
+        list(coach["context_attachments"])
+        if isinstance(coach.get("context_attachments"), list)
+        else []
+    )
+    if exam_review_binding is not None and not any(
+        isinstance(c, dict) and str(c.get("kind") or "") in ("exam", "exam_question")
+        for c in user_ctx_atts
+    ):
+        eid = int(exam_review_binding["exam_id"])
+        ord_no = exam_review_binding.get("order_no")
+        synth_att = (
+            {
+                "id": f"exam-q:{eid}:{ord_no}",
+                "kind": "exam_question",
+                "ref_id": f"{eid}:{ord_no}",
+                "label": f"第 {ord_no} 题",
+                "meta": {
+                    "exam_id": eid,
+                    "order_no": ord_no,
+                    **({"rubric_criterion": exam_review_binding["rubric_criterion"]} if exam_review_binding.get("rubric_criterion") else {}),
+                },
+                "pinned": False,
+            }
+            if ord_no
+            else {
+                "id": f"exam:{eid}",
+                "kind": "exam",
+                "ref_id": eid,
+                "label": "考试报告",
+                "meta": {"exam_id": eid},
+                "pinned": False,
+            }
+        )
+        user_ctx_atts.append(synth_att)
+    if user_ctx_atts:
+        user.coach = {**(user.coach or {}), "context_attachments": user_ctx_atts}
 
     reply = StudyMessage(
         session_id=row.id,

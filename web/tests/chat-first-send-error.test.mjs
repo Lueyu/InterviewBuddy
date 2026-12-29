@@ -157,13 +157,22 @@ for (const slower of ['models', 'session', 'rejected send']) {
         assert.match(router.state.location.search, /prompt=Explain/);
         await act(async () => { release(); });
       }
-      assert.deepEqual(sent.map(m => [m.model_id, m.content, m.exam_id, m.exam_order_no, m.rubric_criterion]),
-        [['gateway::history', 'Explain', 15, 2, 'rollback']]);
+      assert.deepEqual(
+        sent.map(m => [
+          m.model_id,
+          m.content,
+          m.viewport_exam_id,
+          m.context_attachments?.[0]?.kind,
+          m.context_attachments?.[0]?.ref_id,
+          m.context_attachments?.[0]?.meta?.rubric_criterion,
+        ]),
+        [['gateway::history', 'Explain', 15, 'exam_question', '15:2', 'rollback']],
+      );
       assert.equal(router.state.location.search, '?report=15');
       if (slower === 'rejected send') {
         assert.ok(view.root.findAllByProps({ role: 'alert' }).length);
         assert.equal(view.root.findByProps({ 'aria-label': '聊天输入' }).props.value, 'Explain');
-        assert.equal(view.root.findByProps({ className: 'ia-composer-exam-pill-clear' }).props['aria-label'], '切回整场考试复盘');
+        assert.ok(view.root.findByProps({ 'data-testid': 'composer-context-chip-exam-q:15:2' }));
       }
     } finally {
       if (view) await act(async () => view.unmount());
@@ -174,7 +183,7 @@ for (const slower of ['models', 'session', 'rejected send']) {
   });
 }
 
-test('an accepted deep link keeps mobile tutoring visible, restores the question and clears the stored binding', async () => {
+test('an accepted deep link keeps split pane visible, sends turn-scoped attachment without sticky composer chip, and closes cleanly', async () => {
   const previous = { window: globalThis.window, localStorage: globalThis.localStorage, fetch: globalThis.fetch };
   const locale = getLocale();
   const storage = { getItem: () => null, setItem() {}, removeItem() {} };
@@ -183,22 +192,17 @@ test('an accepted deep link keeps mobile tutoring visible, restores the question
   const context = {};
   const sent = [];
   const patches = [];
-  let rejectClear = true;
   globalThis.fetch = async (url, options) => {
     const path = new URL(url, 'http://localhost').pathname;
     if (path.endsWith('/study/sessions/26/messages')) {
       const turn = JSON.parse(options.body);
       sent.push(turn);
-      Object.assign(context, { active_exam_id: turn.exam_id, active_question_order: turn.exam_order_no });
       return Response.json({ status: 'completed', assistant_message_id: 20 });
     }
     if (path.endsWith('/study/sessions') || path.endsWith('/study/sessions/26')) {
       if (options.method === 'PATCH') {
         const patch = JSON.parse(options.body);
         patches.push(patch);
-        if (rejectClear && patch.active_question_order === null) {
-          return Response.json({ detail: '暂时无法解除聚焦' }, { status: 409 });
-        }
         Object.assign(context, patch);
       }
       return Response.json({ id: 26, title: '复盘', status: 'active', context, messages: [] });
@@ -215,25 +219,24 @@ test('an accepted deep link keeps mobile tutoring visible, restores the question
     setLocale('zh-CN');
     await act(async () => { view = create(h(RouterProvider, { router })); });
     assert.equal(router.state.location.pathname, '/chat/26');
-    assert.deepEqual(sent.map(t => [t.exam_id, t.exam_order_no]), [[15, 2]]);
+    assert.equal(router.state.location.search, '?report=15');
+    assert.deepEqual(
+      sent.map(t => [t.viewport_exam_id, t.context_attachments?.[0]?.kind, t.context_attachments?.[0]?.ref_id]),
+      [[15, 'exam_question', '15:2']],
+    );
     const pane = () => view.root.findByProps({ className: 'ia-chat-workspace' }).props;
     assert.equal(pane()['data-mobile-split-tab'], 'chat');
-    const clear = () => view.root.findByProps({ className: 'ia-composer-exam-pill-clear' }).props;
-    assert.equal(clear()['aria-label'], '切回整场考试复盘');
-    await act(async () => { await clear().onClick(); });
-    assert.equal(clear()['aria-label'], '切回整场考试复盘');
-    assert.ok(view.root.findAllByProps({ role: 'alert' }).length > 0);
-    rejectClear = false;
-    await act(async () => { await clear().onClick(); });
-    assert.equal(clear()['aria-label'], '解除考试聚焦');
-    assert.equal(context.active_question_order, null);
-    assert.equal(context.active_exam_id, 15);
-    await act(async () => { await clear().onClick(); });
-    assert.equal(context.active_exam_id, null);
+    assert.equal(pane()['data-split-exam'], 'true');
+    // No sticky exam pill or lingering composer chip after send
+    assert.equal(view.root.findAllByProps({ 'data-testid': 'composer-exam-focus-pill' }).length, 0);
+    assert.equal(view.root.findAllByProps({ 'data-testid': 'composer-context-chip-exam-q:15:2' }).length, 0);
+    // Closing the split pane dismisses viewport cleanly without sticky active_exam_id PATCH
+    const closeBtn = view.root.findByProps({ 'data-testid': 'close-exam-split-pane' });
+    await act(async () => { await closeBtn.props.onClick(); });
     assert.equal(pane()['data-split-exam'], 'false');
     assert.equal(router.state.location.search, '');
     assert.equal(sent.length, 1);
-    assert.equal(patches.length, 3);
+    assert.equal(patches.length, 0);
   } finally {
     if (view) await act(async () => view.unmount());
     router.dispose();
@@ -281,8 +284,17 @@ test('a missing model keeps the report prompt until a replacement is chosen, eve
       window.dispatchEvent(new Event('interview-context-changed'));
     });
     await act(async () => { window.dispatchEvent(new Event('interview-context-changed')); });
-    assert.deepEqual(sent.map(m => [m.model_id, m.content, m.exam_id, m.exam_order_no, m.rubric_criterion]),
-      [['selected', 'Explain', 15, 2, 'rollback']]);
+    assert.deepEqual(
+      sent.map(m => [
+        m.model_id,
+        m.content,
+        m.viewport_exam_id,
+        m.context_attachments?.[0]?.kind,
+        m.context_attachments?.[0]?.ref_id,
+        m.context_attachments?.[0]?.meta?.rubric_criterion,
+      ]),
+      [['selected', 'Explain', 15, 'exam_question', '15:2', 'rollback']],
+    );
     assert.equal(router.state.location.search, '?report=15');
     assert.match(trigger().props.title, /replacement/);
   } finally {
