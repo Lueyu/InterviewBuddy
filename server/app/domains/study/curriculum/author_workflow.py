@@ -25,6 +25,10 @@ from app.domains.study.curriculum.author_service import (
     list_available_runners,
     submit_author_artifact,
 )
+from app.domains.study.curriculum.patch_service import (
+    build_exam_gap_patch_plan,
+    create_exam_gap_patch_task,
+)
 from app.models import Workspace
 
 
@@ -93,6 +97,34 @@ class AuthorSubmitArgs(BaseModel):
     submitted_by: str = Field(default="mcp_agent", max_length=120)
 
 
+class AuthorPatchPlanArgs(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    note_id: int = Field(ge=1)
+    exam_id: int | None = Field(default=None, ge=1)
+    extra_instructions: str = Field(default="", max_length=1200)
+
+
+class AuthorPatchFromExamArgs(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    note_id: int = Field(ge=1)
+    exam_id: int | None = Field(default=None, ge=1)
+    runner_type: Literal["builtin", "cli_adapter", "mcp_pull", "task_pack", "cloud_concept"] | None = None
+    runner_id: str | None = Field(default=None, max_length=64)
+    extra_instructions: str = Field(default="", max_length=1200)
+
+
+def _refresh_curriculum_effect(res: dict[str, Any], *, action: str) -> list[dict[str, Any]]:
+    task_obj = res.get("task") if isinstance(res.get("task"), dict) else {}
+    eff: dict[str, Any] = {"type": "refresh_curriculum", "action": action}
+    if isinstance(task_obj.get("task_id"), int):
+        eff["task_id"] = task_obj["task_id"]
+    if isinstance(task_obj.get("note_id"), int):
+        eff["note_id"] = task_obj["note_id"]
+    return [eff]
+
+
 async def _load_ws(db: AsyncSession, ctx: Any) -> Workspace:
     ws = await db.get(Workspace, int(ctx.workspace_id))
     if ws is None:
@@ -124,11 +156,13 @@ async def _wf_list_runners(db: AsyncSession, ctx: Any, _params: Any) -> dict[str
 async def _wf_create(db: AsyncSession, ctx: Any, params: Any) -> dict[str, Any]:
     args = params if isinstance(params, AuthorCreateArgs) else AuthorCreateArgs.model_validate(params)
     ws = await _load_ws(db, ctx)
+    eff_mode = "concept_cloud" if args.runner_type == "cloud_concept" else args.mode
+    eff_repo = None if args.runner_type == "cloud_concept" else args.source_repo
     try:
         res = await create_author_task(
             db,
             ws,
-            mode=args.mode,
+            mode=eff_mode,
             content_format=args.content_format,
             topic=args.topic,
             external_key=args.external_key,
@@ -136,7 +170,7 @@ async def _wf_create(db: AsyncSession, ctx: Any, params: Any) -> dict[str, Any]:
             domain_id=args.domain_id,
             topic_id=args.topic_id,
             order_no=args.order_no,
-            source_repo=args.source_repo,
+            source_repo=eff_repo,
             focus_paths=args.focus_paths,
             user_instructions=args.user_instructions,
             runner_type=args.runner_type,
@@ -145,7 +179,7 @@ async def _wf_create(db: AsyncSession, ctx: Any, params: Any) -> dict[str, Any]:
         )
     except HTTPException as exc:
         return _translate_http_err(exc)
-    return {**res, "client_effects": [{"type": "refresh_curriculum"}]}
+    return {**res, "client_effects": _refresh_curriculum_effect(res, action="create")}
 
 
 async def _wf_update(db: AsyncSession, ctx: Any, params: Any) -> dict[str, Any]:
@@ -153,6 +187,7 @@ async def _wf_update(db: AsyncSession, ctx: Any, params: Any) -> dict[str, Any]:
     if args.note_id is None and not args.external_key:
         return {"ok": False, "error_code": "MISSING_TARGET", "message": "更新精讲必须提供 `note_id` 或 `external_key`。"}
     ws = await _load_ws(db, ctx)
+    eff_repo = None if args.runner_type == "cloud_concept" else args.source_repo
     try:
         res = await create_author_task(
             db,
@@ -163,7 +198,7 @@ async def _wf_update(db: AsyncSession, ctx: Any, params: Any) -> dict[str, Any]:
             external_key=args.external_key,
             note_id=args.note_id,
             session_id=getattr(ctx, "session_id", None),
-            source_repo=args.source_repo,
+            source_repo=eff_repo,
             focus_paths=args.focus_paths,
             user_instructions=args.user_instructions,
             runner_type=args.runner_type,
@@ -172,7 +207,48 @@ async def _wf_update(db: AsyncSession, ctx: Any, params: Any) -> dict[str, Any]:
         )
     except HTTPException as exc:
         return _translate_http_err(exc)
-    return {**res, "client_effects": [{"type": "refresh_curriculum"}]}
+    return {**res, "client_effects": _refresh_curriculum_effect(res, action="update")}
+
+
+async def _wf_patch_plan(db: AsyncSession, ctx: Any, params: Any) -> dict[str, Any]:
+    args = params if isinstance(params, AuthorPatchPlanArgs) else AuthorPatchPlanArgs.model_validate(params)
+    try:
+        plan = await build_exam_gap_patch_plan(
+            db,
+            int(ctx.workspace_id),
+            args.note_id,
+            exam_id=args.exam_id,
+            extra_instructions=args.extra_instructions,
+        )
+    except HTTPException as exc:
+        return _translate_http_err(exc)
+    return {"ok": True, "plan": plan}
+
+
+async def _wf_patch_from_exam(db: AsyncSession, ctx: Any, params: Any) -> dict[str, Any]:
+    args = params if isinstance(params, AuthorPatchFromExamArgs) else AuthorPatchFromExamArgs.model_validate(params)
+    ws = await _load_ws(db, ctx)
+    try:
+        out = await create_exam_gap_patch_task(
+            db,
+            ws,
+            args.note_id,
+            exam_id=args.exam_id,
+            runner_type=args.runner_type,
+            runner_id=args.runner_id,
+            extra_instructions=args.extra_instructions,
+            session_id=getattr(ctx, "session_id", None),
+            is_owner=_is_owner(ctx),
+        )
+    except HTTPException as exc:
+        return _translate_http_err(exc)
+    task_res = out.get("task") if isinstance(out.get("task"), dict) else {}
+    merged = {
+        **task_res,
+        "ok": bool(task_res.get("ok", True)),
+        "patch_plan": out.get("patch_plan"),
+    }
+    return {**merged, "client_effects": _refresh_curriculum_effect(merged, action="patch_from_exam")}
 
 
 async def _wf_status(db: AsyncSession, ctx: Any, params: Any) -> dict[str, Any]:
@@ -247,16 +323,34 @@ CURRICULUM_AUTHOR_WORKFLOW_SPEC = WorkflowSpec(
         "create": OpSpec(
             name="create",
             args_model=AuthorCreateArgs,
-            risk="T1",
+            risk="T2",
+            quota_gated=True,
             handler=_wf_create,
-            description="创建并派发新的个性化精讲讲义生成任务（支持源码模式与云端概念模式）。",
+            description="提议生成新的个性化精讲讲义（支持可交互 HTML 与源码/云端概念模式；需用户在网页卡片批准后执行）。",
         ),
         "update": OpSpec(
             name="update",
             args_model=AuthorUpdateArgs,
-            risk="T1",
+            risk="T2",
+            quota_gated=True,
             handler=_wf_update,
-            description="按最新磁盘源码与个人记忆/弱项对已有精讲讲义做最小增量更新（保留全部 SRS 进度与个人批注）。",
+            description="提议对已有精讲讲义做最小增量更新（保留原 SRS 进度与个人批注；需用户在网页卡片批准后执行）。",
+        ),
+        "patch_plan": OpSpec(
+            name="patch_plan",
+            args_model=AuthorPatchPlanArgs,
+            risk="T0",
+            readonly=True,
+            handler=_wf_patch_plan,
+            description="只读零成本预检讲义最近一次正式考试的失分洞、0 分漏块与推荐补洞引擎。",
+        ),
+        "patch_from_exam": OpSpec(
+            name="patch_from_exam",
+            args_model=AuthorPatchFromExamArgs,
+            risk="T2",
+            quota_gated=True,
+            handler=_wf_patch_from_exam,
+            description="提议按最近正式考试暴露的失分项给讲义打增量补丁（需用户在网页卡片批准后执行）。",
         ),
         "status": OpSpec(
             name="status",

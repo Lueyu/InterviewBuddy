@@ -75,7 +75,8 @@
   ],
   "pack_skills": [
     "sysdesign",
-    "repo"
+    "repo",
+    "tech-tutor"
   ],
   "settings_defaults": {
     "llm_runtime.output_budget_preset": "standard",

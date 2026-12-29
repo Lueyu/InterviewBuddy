@@ -10,6 +10,7 @@ import pytest
 from sqlalchemy import select
 
 from app.ai.harness.tools.generic.workflow_tool import RunWorkflowArgs, run_workflow_tool
+from app.ai.harness.tools.hitl import approve_tool_invocation
 from app.ai.harness.tools.registry import AgentToolContext
 from app.domains.config_control.cloud_source_policy import apply_cloud_source_transfer_setting
 from app.domains.devices.ws_hub import get_edge_ws_hub
@@ -312,7 +313,7 @@ async def test_fail_closed_offline_zero_source_redaction_and_chat_workflow(db_se
     assert wf_runners["ok"] is True
     assert any(r["runner_id"] == "mcp_pull" for r in wf_runners["runners"])
 
-    wf_create = await run_workflow_tool(
+    wf_create_proposal = await run_workflow_tool(
         db_session,
         ctx,
         RunWorkflowArgs(
@@ -321,8 +322,23 @@ async def test_fail_closed_offline_zero_source_redaction_and_chat_workflow(db_se
             params={"topic": "MCP 协议精讲", "external_key": "mcp_wf_demo", "runner_type": "mcp_pull", "runner_id": "mcp_pull"},
         ),
     )
-    assert wf_create["ok"] is True
-    wf_tid = wf_create["task"]["task_id"]
+    assert wf_create_proposal["ok"] is True
+    assert wf_create_proposal["status"] == "pending_approval"
+    inv_id = wf_create_proposal["invocation_id"]
+    await db_session.commit()
+
+    approved = await approve_tool_invocation(
+        db_session,
+        workspace.id,
+        inv_id,
+        expected_revision=1,
+        is_owner=True,
+        channel="web",
+        pack_id="ai-engineering",
+    )
+    assert approved["status"] == "EXECUTED"
+    wf_tid = approved["result"]["task"]["task_id"]
+    assert any(e.get("type") == "refresh_curriculum" and e.get("task_id") == wf_tid for e in approved.get("client_effects", []))
 
     wf_pack = await run_workflow_tool(
         db_session, ctx, RunWorkflowArgs(workflow="curriculum_author", action="export_pack", params={"task_id": wf_tid})

@@ -1,10 +1,109 @@
 import { memoryTypeLabel, type ToolProposalBlock, type ToolProposalPreviewField } from "./model";
 
+function curriculumRunnerLabel(raw: unknown, english: boolean): string | null {
+  const key = typeof raw === "string" ? raw.trim().toLowerCase() : "";
+  if (!key) return null;
+  switch (key) {
+    case "cloud_concept":
+      return english ? "Cloud Concept Engine" : "云端概念精讲引擎";
+    case "builtin":
+      return english ? "Local Safe-Read Engine" : "本机安全读码精讲引擎";
+    case "cli_adapter":
+      return english ? "Local CLI Agent" : "本机 CLI 协作引擎";
+    case "mcp_pull":
+      return english ? "External IDE (MCP)" : "外部 IDE 协作";
+    case "task_pack":
+      return english ? "Offline Task Pack" : "导出离线任务包";
+    default:
+      return english ? "Auto-selected Engine" : "系统自动匹配引擎";
+  }
+}
+
+function curriculumFormatLabel(raw: unknown, english: boolean): string | null {
+  const key = typeof raw === "string" ? raw.trim().toLowerCase() : "";
+  if (!key) return null;
+  if (key === "html_explorable") {
+    return english ? "Explorable Interactive HTML (v3)" : "可交互实验讲义（HTML · tech-tutor v3）";
+  }
+  if (key === "markdown") {
+    return english ? "Structured Lesson (Markdown)" : "结构化精讲（Markdown）";
+  }
+  return null;
+}
+
+function curriculumAuthorPreview(proposal: ToolProposalBlock, english: boolean) {
+  const args = proposal.arguments;
+  if (proposal.tool_name !== "run_workflow" || !args || args.workflow !== "curriculum_author") {
+    return null;
+  }
+  const action = typeof args.action === "string" ? args.action.trim() : "";
+  if (action !== "create" && action !== "update" && action !== "patch_from_exam") {
+    return null;
+  }
+  const params = args.params && typeof args.params === "object" ? (args.params as Record<string, unknown>) : {};
+  const label = (zh: string, en: string) => (english ? en : zh);
+  const rows: ToolProposalPreviewField[] = [];
+  const add = (zh: string, en: string, value: unknown) => {
+    if (typeof value === "string" && value.trim()) {
+      rows.push({ label: label(zh, en), value: value.trim() });
+    }
+  };
+
+  add("讲义主题", "Lesson Topic", params.topic);
+  const formatTxt = curriculumFormatLabel(params.content_format, english);
+  if (formatTxt) {
+    add("呈现形式", "Format", formatTxt);
+  }
+  const runnerTxt =
+    curriculumRunnerLabel(params.runner_type, english) ||
+    (action === "patch_from_exam" ? label("按讲义与设备在线态自动匹配", "Auto-selected by lesson & device") : null);
+  if (runnerTxt) {
+    add("执行引擎", "Engine", runnerTxt);
+  }
+  if (typeof params.source_repo === "string" && params.source_repo.trim() && params.runner_type !== "cloud_concept") {
+    add("关联代码仓", "Source Repo", params.source_repo);
+  }
+  const instructions =
+    typeof params.user_instructions === "string" && params.user_instructions.trim()
+      ? params.user_instructions.trim()
+      : typeof params.extra_instructions === "string" && params.extra_instructions.trim()
+        ? params.extra_instructions.trim()
+        : "";
+  if (instructions) {
+    const clipped = instructions.length > 260 ? `${instructions.slice(0, 260)}…` : instructions;
+    add(action === "patch_from_exam" ? "补洞要点" : "精修要点", "Instructions", clipped);
+  }
+
+  const isHtml = params.content_format === "html_explorable";
+  const title =
+    action === "create"
+      ? isHtml
+        ? label("生成可交互 HTML 讲义", "Generate Explorable HTML Lesson")
+        : label("生成课程精讲讲义", "Generate Curriculum Lesson")
+      : action === "patch_from_exam"
+        ? label("按考试失分给讲义打补丁", "Patch Lesson from Exam Gaps")
+        : isHtml
+          ? label("更新可交互 HTML 讲义", "Update Explorable HTML Lesson")
+          : label("增量更新课程讲义", "Update Curriculum Lesson");
+
+  return {
+    title,
+    rows,
+    summary: label(
+      "点击「批准执行」后将启动后台生成任务并按需消耗模型额度；未批准前不会写入或扣费。",
+      "Approving starts the background authoring job; nothing is written or billed until you approve.",
+    ),
+  };
+}
+
 // Creation cards have no previous values. Read only reviewed fields from the
 // persisted request, including older proposals with an incomplete summary.
 export function studyPreview(proposal: ToolProposalBlock | null, english: boolean) {
-  const args = proposal?.arguments;
-  if (proposal?.tool_name !== "propose_resource_change" || !args) return null;
+  if (!proposal) return null;
+  const authorPrev = curriculumAuthorPreview(proposal, english);
+  if (authorPrev) return authorPrev;
+  const args = proposal.arguments;
+  if (proposal.tool_name !== "propose_resource_change" || !args) return null;
   const isNote = args.kind === "note" && args.op === "propose";
   const isPlan = args.kind === "plan_task" && args.op === "create";
   const isMemory = args.kind === "memory" && args.op === "create";

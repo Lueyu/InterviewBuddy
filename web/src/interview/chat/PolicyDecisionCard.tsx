@@ -10,6 +10,7 @@ import { requireProjectReceipt, uploadProjectMaterial } from "../kit/safeMateria
 import { studyPreview } from "./studyPreview";
 import { resolveRouteTitle } from "../routes";
 import { isSafeInternalRoute } from "./clientEffects";
+import { CurriculumAuthorTaskStatusBar } from "./CurriculumAuthorTaskStatusBar";
 import { IngestProgressCard, type IngestProgressCardPayload } from "./IngestProgressCard";
 import type {
   ClientEffect,
@@ -680,27 +681,62 @@ export function PolicyDecisionCard({
             </p>
           )
         ) : hitlState.status === "EXECUTED" || hitlState.status === "APPROVED" ? (
-          <div className="cp-pdc-result">
-            <span data-result-id={resultEntityId ?? undefined}>
-              {hitlState.result?.pending_execution === true
-                ? copy("已排队，等待电脑返回结果", "Queued, awaiting the device result")
-                : hitlState.result?.ok === false
-                  ? copy("未确认执行成功，请检查设备记录", "Execution unconfirmed. Check the device.")
-                  : study && hitlState.result?.ok === true
-                    ? copy("已保存", "Saved")
-                    : copy("已批准执行", "Approved")}
-            </span>
-            {undoAuditId && hitlState.undo_supported !== false && hitlState.result?.undo_supported !== false && hitlState.result?.ok !== false && !hitlState.result?.pending_execution ? (
-              <button
-                type="button"
-                className="cp-cfg-card__ghost"
-                disabled={busy || disabled}
-                onClick={() => void handleAuditUndo(undoAuditId)}
-              >
-                {copy("撤销", "Undo")}
-              </button>
-            ) : null}
-          </div>
+          (() => {
+            const isCurriculumAuthorWorkflow =
+              hitlState.tool_name === "run_workflow" &&
+              hitlState.arguments?.workflow === "curriculum_author";
+            const rawTask =
+              isCurriculumAuthorWorkflow &&
+              hitlState.result &&
+              typeof hitlState.result.task === "object" &&
+              hitlState.result.task !== null
+                ? (hitlState.result.task as Record<string, unknown>)
+                : null;
+            const authorTaskId =
+              rawTask && typeof rawTask.task_id === "number" && rawTask.task_id > 0
+                ? rawTask.task_id
+                : null;
+            const authorPackMd =
+              isCurriculumAuthorWorkflow && typeof hitlState.result?.task_pack_markdown === "string"
+                ? hitlState.result.task_pack_markdown
+                : null;
+            return (
+              <>
+                <div className="cp-pdc-result">
+                  <span data-result-id={resultEntityId ?? undefined}>
+                    {hitlState.result?.pending_execution === true
+                      ? copy("已排队，等待电脑返回结果", "Queued, awaiting the device result")
+                      : hitlState.result?.ok === false
+                        ? copy("未确认执行成功，请检查设备记录", "Execution unconfirmed. Check the device.")
+                        : authorTaskId
+                          ? copy("已批准并启动生成", "Approved & dispatched")
+                          : study && hitlState.result?.ok === true
+                            ? copy("已保存", "Saved")
+                            : copy("已批准执行", "Approved")}
+                  </span>
+                  {undoAuditId && hitlState.undo_supported !== false && hitlState.result?.undo_supported !== false && hitlState.result?.ok !== false && !hitlState.result?.pending_execution ? (
+                    <button
+                      type="button"
+                      className="cp-cfg-card__ghost"
+                      disabled={busy || disabled}
+                      onClick={() => void handleAuditUndo(undoAuditId)}
+                    >
+                      {copy("撤销", "Undo")}
+                    </button>
+                  ) : null}
+                </div>
+                {authorTaskId ? (
+                  <CurriculumAuthorTaskStatusBar
+                    taskId={authorTaskId}
+                    initialTask={rawTask as never}
+                    initialTaskPackMarkdown={authorPackMd}
+                    sessionId={hitlState.session_id}
+                    english={english}
+                  />
+                ) : null}
+              </>
+            );
+          })()
         ) : hitlState.status === "FAILED" ? (
           <div className="cp-pdc-result cp-pdc-result--rejected" role="alert" data-hitl-status="FAILED">
             <span>

@@ -100,6 +100,13 @@ export function applyClientEffects(
         }
         applied += 1;
         break;
+      case "refresh_curriculum":
+        if (typeof window !== "undefined" && typeof window.dispatchEvent === "function") {
+          window.dispatchEvent(new CustomEvent("cp-curriculum-updated", { detail: eff }));
+          window.dispatchEvent(new Event("interview-context-changed"));
+        }
+        applied += 1;
+        break;
       case "refresh_session":
         void handlers.refreshSession?.();
         applied += 1;

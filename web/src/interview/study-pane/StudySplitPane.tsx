@@ -151,6 +151,22 @@ export function StudySplitPane({
     void loadLessons();
   }, [loadLessons]);
 
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.addEventListener !== "function") return;
+    const onCurriculumUpdated = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ noteId?: number | null; note_id?: number | null }>).detail;
+      const targetNoteId = detail?.noteId ?? detail?.note_id ?? null;
+      void loadLessons();
+      if (!targetNoteId || targetNoteId === activeNoteIdRef.current) {
+        setRefreshNonce((n) => n + 1);
+      }
+    };
+    window.addEventListener("cp-curriculum-updated", onCurriculumUpdated);
+    return () => {
+      window.removeEventListener("cp-curriculum-updated", onCurriculumUpdated);
+    };
+  }, [loadLessons]);
+
   const effectiveNoteId = useMemo(() => {
     if (noteId && noteId > 0) return noteId;
     if (lessons.length === 0) return null;
