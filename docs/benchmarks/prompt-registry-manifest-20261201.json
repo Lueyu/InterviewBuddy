@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "bundle_count": 24,
-  "manifest_sha256": "766b50740dea6c35a11fdb4a8e526066c781138e7b200e86d1f8076f02d05b5b",
+  "manifest_sha256": "163761675a77dcbdf31eb3542ec93bfaae2f224407252ef5844e9ee88ed7f713",
   "bundles": [
     {
       "bundle_id": "answer.reference_gen",
@@ -400,7 +400,7 @@
         "A4",
         "auto_quality"
       ],
-      "bundle_sha256": "9dbb8f29d5aa50a3612af892176730b4b6a87373e9113de4c2ad9bbc46209b7f",
+      "bundle_sha256": "dcf4d408d1bb609796b218f27c5d349317b0796d347019cea1de2e1fe0e66c2c",
       "prompt_hashes": {
         "en:blocks.instructions": "61be4702f00e9d49a6187a0a049789215145b5d8f88503bfedd65ac23e9ef471",
         "en:blocks.proactive": "43ca010648b6a7a6ab365a42424ba30f46b14b49a88c0d6607e32736100039cd",
@@ -433,8 +433,8 @@
         "zh-CN:blocks.text_only": "03587af525c14a2f03811da0088721c971fd3fbe28473f8aab8b06742faf243e",
         "zh-CN:study_chat.artifact_repair": "e2c766368ba1213e1747e6781973f89d708bf5f7ed352435135d606db23b4c20",
         "zh-CN:study_chat.context_contract": "376709590230552c2508b8e27e72a39ae06db42a9e8999d2a0140d57b47a26c0",
-        "zh-CN:study_chat.current_turn": "32480c91f2177cd7e072a7440409b269e54d7a0a7023b427d92d367cf10e384b",
-        "zh-CN:study_chat.output_language": "28b3d39f40ab89f3611a1ae7a9e5a886cacbc13736508fe9f27e69ae8fdb0cc6",
+        "zh-CN:study_chat.current_turn": "54f97c82e47b42fb1b090eae338ddea1492ab56f56054ee29b93036f9787d744",
+        "zh-CN:study_chat.output_language": "5dd0ee6ca5f96bcebc8d1d9bace3e6e6faafe9542470484ad1527a9c63d5b7fa",
         "zh-CN:teaching.critique": "178ffa6f47fb19101320ebf909537c3be6cf5c27509363345e195d291abcd82d",
         "zh-CN:teaching.demo": "f4cc9e9e15e3260653708613f355be508b6ccb5889d00fb80dc1cccb5caaa042",
         "zh-CN:teaching.diagram": "a5842d9e038eb459e84b23702feb9b826b2218b57f7ea00403515cab7db7f21d",

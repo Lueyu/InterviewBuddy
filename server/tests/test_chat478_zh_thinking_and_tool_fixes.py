@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from pydantic import ValidationError
 from sqlalchemy import select
 
 from app.ai.harness.loop.budget_guard import BoundedReActBudget
@@ -219,7 +220,7 @@ async def test_curriculum_author_aliases_field_errors_and_runner_hint(db_session
     })
     assert parsed_list_outline.user_instructions == "1. 墙钟熔断\n2. 静默看门狗"
 
-    with pytest.raises(Exception):
+    with pytest.raises(ValidationError):
         AuthorCreateArgs.model_validate({"topic": "非法大纲类型", "outline": 12345})
 
     upd = AuthorUpdateArgs.model_validate({"note_id": 7, "title": "更新标题", "instructions": "补充例题"})
