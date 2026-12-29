@@ -129,9 +129,9 @@ def test_leading_slash_skills_compatibility_and_session_state_tool_flags(self_ho
         RuntimeCapabilities(web_search_enabled=False, bound_project_id=1),
         pack=PackContract(id="management-consulting", capabilities=frozenset(), ui_capabilities={"repo_scan": False}),
     )
-    assert len(unpaired_tools) == 16
-    assert len(bound_tools) == 16
-    assert len(consulting_tools) == 11
+    assert len(unpaired_tools) == 17
+    assert len(bound_tools) == 17
+    assert len(consulting_tools) == 12
     assert "render_visual" in {(t.get("function") or {}).get("name") for t in unpaired_tools}
 
 

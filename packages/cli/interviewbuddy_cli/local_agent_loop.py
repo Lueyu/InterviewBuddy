@@ -108,6 +108,9 @@ async def run_local_react_loop(
     last_model = resolved_model or ""
     seen_call_counts: dict[str, int] = {}
     stall_rounds = 0
+    consecutive_plan_only_rounds = 0
+    active_plan: dict[str, Any] | None = None
+    latest_plan_msg_idx: int | None = None
     step_count = 0
     partial = False
     fuse_reason: str | None = None
@@ -124,7 +127,7 @@ async def run_local_react_loop(
                 break
 
         step_count += 1
-        _compact_messages_if_needed(messages)
+        _compact_messages_if_needed(messages, keep_indices=({latest_plan_msg_idx} if latest_plan_msg_idx is not None else None))
         force_final_turn = (max_steps is not None and step_count >= step_ceiling)
         use_tools = [] if force_final_turn else openai_tools
 
@@ -259,6 +262,8 @@ async def run_local_react_loop(
         ]
 
         made_progress = False
+        round_plan_changed = False
+        round_has_plan = False
         for (tc, _bc), raw_out in zip(call_plans, results):
             tool_out = dict(raw_out) if isinstance(raw_out, Mapping) else {"ok": False, "error_code": "INVALID_TOOL_OUT"}
             spec = LOCAL_TOOL_REGISTRY.get(tc.name)
@@ -269,7 +274,16 @@ async def run_local_react_loop(
                 "ok": bool(tool_out.get("ok")),
                 "error_code": tool_out.get("error_code"),
             }
-            if rec["ok"] and tc.name != "DUPLICATE_CALL_GUARD":
+            if tc.name == "update_plan":
+                round_has_plan = True
+                if rec["ok"] and isinstance(tool_out.get("plan"), Mapping):
+                    new_plan = dict(tool_out["plan"])
+                    if new_plan != active_plan:
+                        round_plan_changed = True
+                    active_plan = new_plan
+                    latest_plan_msg_idx = len(messages)
+                    await _emit("plan", str(tool_out.get("summary") or "计划已更新"), {"plan": active_plan})
+            elif rec["ok"] and tc.name != "DUPLICATE_CALL_GUARD":
                 made_progress = True
             obs_limit = (
                 int(max_observation_chars)
@@ -318,7 +332,15 @@ async def run_local_react_loop(
 
         if made_progress:
             stall_rounds = 0
+            consecutive_plan_only_rounds = 0
+        elif round_has_plan and round_plan_changed and consecutive_plan_only_rounds < 1:
+            consecutive_plan_only_rounds += 1
+        elif round_has_plan:
+            partial = True
+            fuse_reason = "plan_only_loop_detected"
+            break
         else:
+            consecutive_plan_only_rounds = 0
             stall_rounds += 1
             if stall_rounds == 3:
                 messages.append(
@@ -338,7 +360,7 @@ async def run_local_react_loop(
         require_json_final and parsed_json is None and llm_calls > 0
     )
     if needs_graceful_finalize and llm_calls > 0:
-        _compact_messages_if_needed(messages, threshold=60_000, keep_tail=6)
+        _compact_messages_if_needed(messages, threshold=60_000, keep_tail=6, keep_indices=({latest_plan_msg_idx} if latest_plan_msg_idx is not None else None))
         if require_json_final:
             prompt_tail = (
                 "Stop calling tools now and return ONLY a single valid JSON object matching the required schema "
@@ -349,6 +371,14 @@ async def run_local_react_loop(
                 "Stop calling tools now and return your concise final summary grounded strictly in the file paths "
                 "and line ranges already observed in this session."
             )
+        if isinstance(active_plan, Mapping):
+            rem_steps = [
+                f"[{s.get('status')}] {s.get('title')}"
+                for s in (active_plan.get("steps") or ())
+                if isinstance(s, Mapping) and s.get("status") in ("in_progress", "pending", "blocked")
+            ]
+            if rem_steps:
+                prompt_tail += f"\n[ACTIVE_PLAN remaining]: {'; '.join(rem_steps[:6])}. Report honestly what was completed vs not completed."
         messages.append({"role": "user", "content": prompt_tail})
         finalize_timeout = fuse.resolve_finalize_timeout() if fuse is not None else 60.0
         finalize_t0 = time.monotonic()
@@ -418,6 +448,7 @@ async def run_local_react_loop(
         "steps": step_count,
         "actions_taken": actions_taken,
         "trace": trace,
+        "active_plan": active_plan,
         "answer": scrub_outbound_payload(final_answer),
         "parsed_json": scrub_outbound_payload(parsed_json) if parsed_json is not None else None,
         "elapsed_ms": max(0, int(round((time.perf_counter() - t0) * 1000))),

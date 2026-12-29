@@ -340,13 +340,13 @@ def test_toolset_composer_pack_intersection_policy_and_skill_override(tmp_path: 
         composer = ToolsetComposer()
         mc_tools = composer.compose(rt, registry=reg, pack=mc_pack)
         mc_names = [t["function"]["name"] for t in mc_tools]
-        assert len(mc_names) == 12
+        assert len(mc_names) == 13
         assert not any(n.startswith("code_") for n in mc_names)
         assert "run_readonly_command" not in mc_names
         assert "sandbox_run" not in mc_names
 
         ai_tools = composer.compose(rt, registry=reg, pack=ai_pack)
-        assert len(ai_tools) == 18
+        assert len(ai_tools) == 19
 
         # 2. pin_session_toolset pins pack_id and keeps consulting tool schemas 100% byte-constant across turns
         sess_ctx: dict[str, Any] = {}

@@ -645,15 +645,16 @@ def test_m3_tool_registry_categorization_intent_gating_and_prompt_alignment(self
         "render_visual",
         "ui_navigate",
         "search_knowledge",
+        "update_plan",
         "code_list_tree",
         "code_read_skeletons",
         "code_read_slices",
         "code_search_text",
         "run_readonly_command",
     } == set(names)
-    assert len(tools) == 16
+    assert len(tools) == 17
 
-    # Non-code pack (management-consulting) gates off code_* and run_readonly_command -> exact 11 core tools
+    # Non-code pack (management-consulting) gates off code_* and run_readonly_command -> exact 12 core tools
     consulting_pack = PackContract(
         id="management-consulting",
         capabilities=frozenset(),
@@ -665,7 +666,7 @@ def test_m3_tool_registry_categorization_intent_gating_and_prompt_alignment(self
     consulting_names = [t["function"]["name"] for t in consulting_tools]
     assert not any(n.startswith("code_") for n in consulting_names)
     assert "run_readonly_command" not in consulting_names
-    assert len(consulting_tools) == 11
+    assert len(consulting_tools) == 12
 
     tool_tokens = DEFAULT_TOKEN_COUNTER.count_messages(
         [], tools=tools, provider="deepseek", model="deepseek-chat"

@@ -5,6 +5,8 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  Circle,
+  CircleDot,
   Clock,
   Code2,
   Copy,
@@ -12,13 +14,16 @@ import {
   ExternalLink,
   Globe,
   Layers,
+  ListTodo,
   Loader2,
+  Minus,
   Sparkles,
   Terminal,
   Wrench,
 } from "lucide-react";
 import {
   fetchToolCallOutput,
+  type MessagePlanPart,
   type MessageThoughtPart,
   type MessageToolPart,
   type ToolCallOutputDetail,
@@ -45,6 +50,7 @@ const TOOL_LABELS: Record<string, [string, string]> = {
   get_resource: ["读取资料详情", "Read resource"],
   propose_resource_change: ["准备资料变更", "Prepare resource change"],
   search_knowledge: ["检索知识库", "Search library"],
+  update_plan: ["更新执行计划", "Update execution plan"],
   web_search: ["搜索外部文档", "Search external docs"],
   load_skill: ["加载专项指导", "Load coaching skill"],
   code_list_tree: ["查看目录结构", "List repository files"],
@@ -581,6 +587,131 @@ function ToolPartRow({
   );
 }
 
+function PlanStepGlyph({ status, isGenerating }: { status: string; isGenerating: boolean }) {
+  if (status === "completed") {
+    return <Check size={12} className="cp-apr-plan-glyph is-completed" aria-hidden="true" />;
+  }
+  if (status === "in_progress") {
+    return isGenerating ? (
+      <Loader2 size={12} className="cp-apr-spin cp-apr-plan-glyph is-active" aria-hidden="true" />
+    ) : (
+      <CircleDot size={12} className="cp-apr-plan-glyph is-active" aria-hidden="true" />
+    );
+  }
+  if (status === "blocked") {
+    return <AlertCircle size={12} className="cp-apr-plan-glyph is-blocked" aria-hidden="true" />;
+  }
+  if (status === "skipped") {
+    return <Minus size={12} className="cp-apr-plan-glyph is-skipped" aria-hidden="true" />;
+  }
+  return <Circle size={11} className="cp-apr-plan-glyph is-pending" aria-hidden="true" />;
+}
+
+interface PlanChecklistStripProps {
+  plan: MessagePlanPart;
+  isGenerating: boolean;
+  english: boolean;
+  openOverride: boolean | null;
+  onToggle: (next: boolean) => void;
+}
+
+function PlanChecklistStrip({
+  plan,
+  isGenerating,
+  english,
+  openOverride,
+  onToggle,
+}: PlanChecklistStripProps) {
+  const label = (zh: string, en: string) => (english ? en : zh);
+  const total = plan.counts?.total ?? plan.steps.length;
+  const completed = plan.counts?.completed ?? plan.steps.filter((s) => s.status === "completed").length;
+  const blockedCount = plan.counts?.blocked ?? plan.steps.filter((s) => s.status === "blocked").length;
+  const activeStep = plan.steps.find((s) => s.status === "in_progress");
+  const blockedStep = plan.steps.find((s) => s.status === "blocked");
+  const allFinished = total > 0 && plan.steps.every((s) => s.status === "completed" || s.status === "skipped");
+
+  const expanded = openOverride !== null ? openOverride : isGenerating || blockedCount > 0;
+  const previewTitle = blockedStep?.title || activeStep?.title || "";
+  const headingText = allFinished
+    ? label(`执行计划 · 已完成 ${completed}/${total}`, `Plan · ${completed}/${total} done`)
+    : label(`执行计划 · ${completed}/${total}`, `Plan · ${completed}/${total}`);
+
+  return (
+    <div
+      className={`cp-apr-plan${expanded ? " is-open" : ""}${blockedCount > 0 ? " is-blocked" : ""}`}
+      data-testid="process-plan-checklist"
+      data-plan-status={plan.status}
+      data-expanded={expanded ? "true" : "false"}
+    >
+      <button
+        type="button"
+        className="cp-apr-plan-head"
+        data-testid="process-plan-toggle"
+        aria-expanded={expanded}
+        onClick={() => onToggle(!expanded)}
+      >
+        <span className="cp-apr-plan-head-left">
+          <span className="cp-apr-plan-icon" aria-hidden="true">
+            <ListTodo size={13} />
+          </span>
+          <span className="cp-apr-plan-title cp-tabular">{headingText}</span>
+          {previewTitle && !expanded && (
+            <>
+              <span className="cp-apr-dot cp-apr-plan-preview" aria-hidden="true">·</span>
+              <span className="cp-apr-plan-preview" title={previewTitle}>
+                {previewTitle}
+              </span>
+            </>
+          )}
+        </span>
+        <span className="cp-apr-plan-head-right">
+          {blockedCount > 0 && (
+            <span className="cp-apr-badge is-error" data-testid="process-plan-blocked-badge">
+              <AlertCircle size={11} aria-hidden="true" />
+              <span>{label(`${blockedCount} 项受阻`, `${blockedCount} blocked`)}</span>
+            </span>
+          )}
+          <span className="cp-apr-caret" aria-hidden="true">
+            {expanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+          </span>
+        </span>
+      </button>
+
+      {expanded && (
+        <div className="cp-apr-plan-body" data-testid="process-plan-body">
+          {plan.explanation && <p className="cp-apr-plan-explanation">{plan.explanation}</p>}
+          <ol className="cp-apr-plan-steps">
+            {plan.steps.map((step) => {
+              const st = step.status || "pending";
+              return (
+                <li
+                  key={step.id}
+                  className={`cp-apr-plan-step is-${st}`}
+                  data-testid="process-plan-step"
+                  data-step-status={st}
+                >
+                  <span className="cp-apr-plan-step-glyph">
+                    <PlanStepGlyph status={st} isGenerating={isGenerating} />
+                  </span>
+                  <span className="cp-apr-plan-step-copy">
+                    <span className="cp-apr-plan-step-title">{step.title}</span>
+                    {step.note && <span className="cp-apr-plan-step-note">{step.note}</span>}
+                  </span>
+                  {st === "blocked" && (
+                    <span className="cp-apr-badge is-error cp-apr-plan-step-flag">
+                      {label("受阻", "Blocked")}
+                    </span>
+                  )}
+                </li>
+              );
+            })}
+          </ol>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export interface AgentPartsRailProps {
   message: Message;
   sessionId?: number;
@@ -599,12 +730,13 @@ export function AgentPartsRail({
   onNavigateSettings,
 }: AgentPartsRailProps) {
   const isGenerating = message.status === "generating";
-  const { activityParts, meta } = useMemo(() => normalizeMessageParts(message), [message]);
+  const { planPart, activityParts, meta } = useMemo(() => normalizeMessageParts(message), [message]);
   const railItems = useMemo(() => buildActivityTree(activityParts), [activityParts]);
 
   const [thoughtOverrides, setThoughtOverrides] = useState<Record<string, boolean>>({});
   const [toolExpanded, setToolExpanded] = useState<Record<string, boolean>>({});
   const [railExpandedOverride, setRailExpandedOverride] = useState<boolean | null>(null);
+  const [planOpenOverride, setPlanOpenOverride] = useState<boolean | null>(null);
   const [liveElapsedMs, setLiveElapsedMs] = useState<number>(0);
   const [liveNowMs, setLiveNowMs] = useState<number>(() => Date.now());
   const mountTsRef = useRef<number>(Date.now());
@@ -616,6 +748,7 @@ export function AgentPartsRail({
     setThoughtOverrides({});
     setToolExpanded({});
     setRailExpandedOverride(null);
+    setPlanOpenOverride(null);
   }, [message.attempt]);
 
   useEffect(() => {
@@ -625,9 +758,11 @@ export function AgentPartsRail({
       setLiveNowMs(now);
       setLiveElapsedMs(0);
       setRailExpandedOverride(null);
+      setPlanOpenOverride(null);
     } else if (prevGeneratingRef.current && !isGenerating) {
-      // Settled: auto-fold long (>6 step) rails, keep <=6 steps as compact Antigravity rail
+      // Settled: auto-fold long (>6 step) rails and collapse settled non-blocked plans
       setRailExpandedOverride(null);
+      setPlanOpenOverride(null);
     }
     prevGeneratingRef.current = isGenerating;
   }, [isGenerating]);
@@ -655,7 +790,7 @@ export function AgentPartsRail({
     setToolExpanded((prev) => ({ ...prev, [id]: !prev[id] }));
   }, []);
 
-  if (!isGenerating && activityParts.length === 0) {
+  if (!isGenerating && activityParts.length === 0 && !planPart) {
     return null;
   }
 
@@ -709,6 +844,16 @@ export function AgentPartsRail({
       data-state={isGenerating ? "streaming" : "settled"}
       aria-label={label("思考与工具查证过程", "Thinking and tool activity rail")}
     >
+      {planPart && (
+        <PlanChecklistStrip
+          plan={planPart}
+          isGenerating={isGenerating}
+          english={english}
+          openOverride={planOpenOverride}
+          onToggle={setPlanOpenOverride}
+        />
+      )}
+
       {shouldFoldLongSettled && (
         <button
           type="button"
@@ -732,7 +877,7 @@ export function AgentPartsRail({
         </button>
       )}
 
-      {isRailOpen && (
+      {isRailOpen && (isGenerating || activityParts.length > 0) && (
         <div className="cp-apr-rail" data-testid="process-timeline-body">
           {isGenerating && activityParts.length === 0 && (
             <div className="cp-apr-empty-streaming" data-testid="process-timeline-stage">

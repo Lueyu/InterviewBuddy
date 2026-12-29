@@ -82,6 +82,7 @@ def test_management_consulting_pack_bundle_and_tool_exclusions() -> None:
         "render_visual",
         "ui_navigate",
         "search_knowledge",
+        "update_plan",
         "web_search",
     }
     assert set(pack["allowed_tools"]) == expected_tools

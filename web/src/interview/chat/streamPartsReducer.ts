@@ -1,9 +1,11 @@
 import type {
   MessagePart,
+  MessagePlanPart,
   MessageStreamEvent,
   MessageTextPart,
   MessageThoughtPart,
   MessageToolPart,
+  PlanStepItem,
   ProcessMeta,
   ProcessTimelineItem,
 } from "../../api/client";
@@ -110,7 +112,13 @@ export function reduceStreamWireFrame(
     const idx = base.parts.findIndex((p) => p.id === incoming.id);
     const parts =
       idx >= 0
-        ? base.parts.map((p, i) => (i === idx ? ({ ...p, ...incoming } as MessagePart) : p))
+        ? base.parts.map((p, i) =>
+            i === idx
+              ? incoming.kind === "plan"
+                ? ({ ...incoming } as MessagePart)
+                : ({ ...p, ...incoming } as MessagePart)
+              : p,
+          )
         : [...base.parts, incoming];
     const content = deriveContentFromParts(parts, base.content);
     next = {
@@ -172,14 +180,28 @@ export function reduceStreamWireFrame(
   } else if (frameType === "part_update" && typeof raw.part_id === "string" && raw.patch && typeof raw.patch === "object") {
     const partId = raw.part_id;
     const patch = raw.patch as Partial<MessagePart>;
-    const parts = base.parts
-      .map((p) => (p.id === partId ? ({ ...p, ...patch } as MessagePart) : p))
-      .filter((p) => {
-        if (p.id !== partId) return true;
-        if (p.kind === "thought" && p.status === "done" && !p.text?.trim()) return false;
-        if (p.kind === "text" && p.status === "done" && !p.ref && !p.text) return false;
-        return true;
-      });
+    let found = false;
+    const mapped = base.parts.map((p) => {
+      if (p.id !== partId) return p;
+      found = true;
+      if (p.kind === "plan") {
+        const nextPlan = { ...p, ...patch, id: p.id, kind: "plan" } as MessagePlanPart;
+        if (!("explanation" in patch)) {
+          delete nextPlan.explanation;
+        }
+        return nextPlan;
+      }
+      return { ...p, ...patch } as MessagePart;
+    });
+    if (!found && patch.kind === "plan" && Array.isArray((patch as Partial<MessagePlanPart>).steps)) {
+      mapped.push({ ...(patch as MessagePlanPart), id: partId, kind: "plan" });
+    }
+    const parts = mapped.filter((p) => {
+      if (p.id !== partId) return true;
+      if (p.kind === "thought" && p.status === "done" && !p.text?.trim()) return false;
+      if (p.kind === "text" && p.status === "done" && !p.ref && !p.text) return false;
+      return true;
+    });
     const content = deriveContentFromParts(parts, "");
     next = {
       ...base,
@@ -312,11 +334,56 @@ export function extractThoughtTitleClient(text: string): string {
   return "";
 }
 
+function normalizePlanPartCandidate(raw: unknown): MessagePlanPart | null {
+  if (!raw || typeof raw !== "object") return null;
+  const obj = raw as Record<string, unknown>;
+  const rawSteps = Array.isArray(obj.steps) ? obj.steps : [];
+  const steps: PlanStepItem[] = [];
+  const counts = { total: 0, completed: 0, in_progress: 0, pending: 0, skipped: 0, blocked: 0 };
+  for (let i = 0; i < rawSteps.length; i += 1) {
+    const item = rawSteps[i];
+    if (!item || typeof item !== "object") continue;
+    const rec = item as Record<string, unknown>;
+    const title = typeof rec.title === "string" ? rec.title.trim() : "";
+    if (!title) continue;
+    const rawSt = typeof rec.status === "string" ? rec.status.trim().toLowerCase() : "pending";
+    const status =
+      rawSt === "completed" || rawSt === "in_progress" || rawSt === "pending" || rawSt === "skipped" || rawSt === "blocked"
+        ? rawSt
+        : "pending";
+    const id = typeof rec.id === "string" && rec.id.trim() ? rec.id.trim() : `s${i + 1}`;
+    const note = typeof rec.note === "string" && rec.note.trim() ? rec.note.trim() : undefined;
+    steps.push(note ? { id, title, status, note } : { id, title, status });
+    counts.total += 1;
+    counts[status] += 1;
+  }
+  if (steps.length === 0) return null;
+  const status =
+    counts.blocked > 0
+      ? "blocked"
+      : counts.completed + counts.skipped === counts.total
+        ? "completed"
+        : counts.in_progress > 0
+          ? "in_progress"
+          : "pending";
+  const explanation = typeof obj.explanation === "string" && obj.explanation.trim() ? obj.explanation.trim() : undefined;
+  return {
+    id: typeof obj.id === "string" && obj.id.trim() ? obj.id.trim() : "plan:active",
+    kind: "plan",
+    round: typeof obj.round === "number" && Number.isFinite(obj.round) ? obj.round : 1,
+    status,
+    ...(explanation ? { explanation } : {}),
+    steps,
+    counts,
+  };
+}
+
 /**
  * Canonical single entry point normalizing Plan C `message.parts`, legacy `process_timeline`,
  * or fallback `trace.reasoning` + `agent_react.steps` into uniform `MessagePart[]` + `ProcessMeta`.
  */
 export function normalizeMessageParts(message: Message): {
+  planPart: MessagePlanPart | null;
   activityParts: Array<MessageThoughtPart | MessageToolPart>;
   meta: ProcessMeta;
 } {
@@ -334,6 +401,20 @@ export function normalizeMessageParts(message: Message): {
     message.trace?.parts_meta ??
     message.trace?.process_meta ??
     null;
+
+  let planPart: MessagePlanPart | null = null;
+  for (let i = rawList.length - 1; i >= 0; i -= 1) {
+    if (rawList[i]?.kind === "plan") {
+      planPart = normalizePlanPartCandidate(rawList[i]);
+      if (planPart) break;
+    }
+  }
+  if (!planPart) {
+    const tracePlan = (message.trace?.agent_react as { active_plan?: unknown } | undefined)?.active_plan;
+    if (tracePlan) {
+      planPart = normalizePlanPartCandidate(tracePlan);
+    }
+  }
 
   if (rawList.length > 0) {
     const activity = rawList.filter(
@@ -353,8 +434,9 @@ export function normalizeMessageParts(message: Message): {
         rawMeta?.error_count ??
         toolItems.filter((it) => normalizeToolStatus(it.status) === "error").length,
       has_thought: rawMeta?.has_thought ?? thoughtItems.length > 0,
+      has_plan: rawMeta?.has_plan ?? Boolean(planPart),
     };
-    return { activityParts: activity, meta };
+    return { planPart, activityParts: activity, meta };
   }
 
   // Fallback for historical messages persisted before Plan C / ProcessTimeline
@@ -398,6 +480,7 @@ export function normalizeMessageParts(message: Message): {
   const toolItems = activity.filter((it): it is MessageToolPart => it.kind === "tool");
   const thoughtItems = activity.filter((it): it is MessageThoughtPart => it.kind === "thought");
   return {
+    planPart,
     activityParts: activity,
     meta: {
       total_ms: rawMeta?.total_ms ?? message.trace?.totalMs ?? message.trace?.duration_ms ?? undefined,
@@ -407,6 +490,7 @@ export function normalizeMessageParts(message: Message): {
       step_count: activity.length,
       error_count: toolItems.filter((it) => normalizeToolStatus(it.status) === "error").length,
       has_thought: Boolean(reasoning),
+      has_plan: Boolean(planPart),
     },
   };
 }

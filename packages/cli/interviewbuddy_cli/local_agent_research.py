@@ -38,7 +38,8 @@ Strict engineering discipline:
    - If managed git clone has stale lock or broken state: call `repair_local_state(action="clean_git_lock" | "reset_managed_repo")`.
    - Only use `run_local_command` when Tier 0/1 tools cannot resolve the root cause; provide a clear `reason` for human approval.
 3. VERIFY AFTER REPAIR: After performing a repair (unless `restart_daemon` / `self_upgrade_cli` is respawning the current process), re-run a read-only probe to confirm recovery.
-4. HONEST REPORTING: Never claim success if a repair failed or was denied by the user. Respond with concise JSON:
+4. OPTIONAL PLAN (`update_plan`): For multi-step diagnostics + repairs (>=3 steps), you may call `update_plan` in parallel with initial probes to track steps; skip it for simple 1-2 step checks.
+5. HONEST REPORTING: Never claim success if a repair failed or was denied by the user. Respond with concise JSON:
 {"root_cause": "...", "diagnosis_evidence": ["..."], "actions_taken": ["..."], "verified": true|false, "summary": "...", "next_steps": ["..."]}"""
 
 
@@ -63,7 +64,7 @@ async def run_local_troubleshoot_agent(
         allow_shell=allow_shell,
         auto_approve_local_shell=auto_approve_local_shell,
     )
-    tool_names: list[str] = ["inspect_daemon_runtime", "inspect_local_logs", "probe_environment"]
+    tool_names: list[str] = ["update_plan", "inspect_daemon_runtime", "inspect_local_logs", "probe_environment"]
     if eff_ctx.allow_repair:
         tool_names.extend(["self_upgrade_cli", "restart_daemon", "repair_local_state", "register_local_repo"])
         if eff_ctx.allow_shell:
@@ -132,7 +133,7 @@ _DEEP_RESEARCH_SYSTEM_PROMPT = """You are a Principal AI Systems Architect & Tec
 You have zero-index, `.gitignore`-aware local tools (`code_list_tree`, `code_search_text`, `code_read_skeletons`, `code_read_slices`, `code_git_history`) plus optional `explore_subagent(goal, focus_paths)`.
 
 SOTA Autonomous Exploration Discipline (Lead-First, KV-Cache Efficient):
-1. Start from the provided directory map, key config/docs, and recent Git hotspot files (call `code_list_tree` on subtrees as needed).
+1. Start from the provided directory map, key config/docs, and recent Git hotspot files (call `code_list_tree` on subtrees as needed). For complex multi-module repos, optionally call `update_plan` in parallel with your first read-only batch to track 3-8 exploration steps (skip for small repos).
 2. DEFAULT TO DIRECT PARALLEL READS IN THE LEAD AGENT: In most repositories, issuing parallel `code_search_text` / `code_read_skeletons` / `code_read_slices` calls directly from the Lead Agent shares one prefix KV-Cache and yields tighter cross-module understanding with far lower token overhead than spawning many cold-start subagents.
 3. USE `explore_subagent` SPARINGLY FOR GENUINE CONTEXT ISOLATION ONLY: Delegate to `explore_subagent` only when a large, self-contained subsystem genuinely needs heavy isolated file reading that would bloat the Lead context. Do NOT eagerly fan out 5-6 overlapping subagents upfront; prefer 0 subagents for straightforward repos or 1-3 focused, non-overlapping subagents only when clearly justified.
 4. Always ground every decision, tradeoff, and engineering weakness in real line ranges actually read via `code_read_slices` (either by you or by your subagents).
@@ -331,6 +332,7 @@ async def run_local_deep_research_agent(
         system_prompt=_DEEP_RESEARCH_SYSTEM_PROMPT,
         user_prompt=user_prompt,
         tool_names=(
+            "update_plan",
             "code_list_tree",
             "code_read_skeletons",
             "code_read_slices",

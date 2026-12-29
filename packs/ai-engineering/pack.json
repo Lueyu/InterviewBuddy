@@ -49,6 +49,7 @@
     "render_visual",
     "ui_navigate",
     "search_knowledge",
+    "update_plan",
     "web_search",
     "code_list_tree",
     "code_read_skeletons",
