@@ -154,8 +154,10 @@ def _apply_staging_and_exam_directives(
             if q_order else "Review the linked exam report as a whole"
         )
         mode_guidance = "Use Socratic review mode: ask a targeted guiding question before revealing the full fix. " if rmode.lower() == "socratic" else ""
+        eid = exam_review["exam_id"]
         turn_directives["exam_review_directive"] = (
             f"{focus_note} (review_mode={rmode}). {mode_guidance}Frozen exam evidence is attached in sources; "
+            f"the overview omits full per-question answers by design—fetch any question's full user answer, reference answer, and rubric scores on demand (in parallel for multiple questions) via `get_resource(kind='exam', id='{eid}:<order_no>')` before stating an answer is missing; "
             "never fabricate unrecorded answers and respect `NOT_EXECUTED` boundaries; use `render_visual` when helpful."
         )
     study_ctx = turn.get("study_context") if isinstance(turn.get("study_context"), dict) else None

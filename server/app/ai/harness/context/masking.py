@@ -138,7 +138,7 @@ def resolve_tool_output_budget(
             and str(raw_out.get("action") or "").strip() == "query_evidence"
         ):
             return EVIDENCE_TOOL_OUTPUT_BUDGET if EVIDENCE_TOOL_OUTPUT_BUDGET.max_chars >= default_budget.max_chars else default_budget
-        if tool_name == "get_resource" and str(raw_out.get("kind") or "").strip() == "note":
+        if tool_name == "get_resource" and str(raw_out.get("kind") or "").strip() in ("note", "exam"):
             return EVIDENCE_TOOL_OUTPUT_BUDGET if EVIDENCE_TOOL_OUTPUT_BUDGET.max_chars >= default_budget.max_chars else default_budget
     return default_budget
 
