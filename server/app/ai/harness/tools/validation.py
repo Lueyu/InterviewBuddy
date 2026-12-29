@@ -4,7 +4,8 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 import json
 import re
-from typing import TYPE_CHECKING, Any
+import types
+from typing import TYPE_CHECKING, Annotated, Any, Union, get_args, get_origin
 
 from pydantic import BaseModel, ValidationError
 
@@ -173,8 +174,81 @@ def extract_validation_fields(source: Any) -> list[str]:
     return sorted(fields)[:6]
 
 
+def format_validation_error_summary(exc: ValidationError, *, max_items: int = 3) -> str:
+    """Render concise `field: message` validation summary so LLMs know which exact field failed."""
+    parts: list[str] = []
+    for err in exc.errors()[:max_items]:
+        loc = ".".join(str(p) for p in err.get("loc", ()))
+        msg = str(err.get("msg") or "invalid")
+        parts.append(f"{loc}: {msg}" if loc else msg)
+    return "；".join(parts) if parts else "invalid"
+
+
 def _reject_nonfinite_json_constant(const: str) -> None:
     raise ValueError(f"Non-finite JSON constant {const!r} is not allowed")
+
+
+def _expected_container_kind(annotation: Any) -> str | None:
+    """Return 'dict' or 'list' if annotation expects a structured container (and not str/Any)."""
+    if annotation is Any or annotation is str or annotation is None:
+        return None
+    origin = get_origin(annotation)
+    if origin is Annotated:
+        args = get_args(annotation)
+        return _expected_container_kind(args[0]) if args else None
+    if origin in (Union, types.UnionType):
+        kinds: set[str] = set()
+        for member in get_args(annotation):
+            if member is type(None):
+                continue
+            if member is str or member is Any:
+                return None
+            k = _expected_container_kind(member)
+            if k:
+                kinds.add(k)
+        return next(iter(kinds)) if len(kinds) == 1 else None
+    if origin in (dict, Mapping) or annotation is dict:
+        return "dict"
+    if origin in (list, tuple, Sequence) or annotation in (list, tuple):
+        return "list"
+    if isinstance(annotation, type) and issubclass(annotation, BaseModel):
+        return "dict"
+    return None
+
+
+def _unwrap_stringified_containers(args_model: type[BaseModel], payload: dict[str, Any]) -> dict[str, Any]:
+    """Safely decode JSON-stringified dict/list tool arguments emitted by OpenAI-compatible gateways."""
+    fields = getattr(args_model, "model_fields", None) or {}
+    if not fields:
+        return payload
+    out: dict[str, Any] | None = None
+    for name, field_info in fields.items():
+        val = payload.get(name)
+        if not isinstance(val, str):
+            continue
+        kind = _expected_container_kind(field_info.annotation)
+        if kind is None:
+            continue
+        stripped = val.strip()
+        if kind == "dict" and stripped.startswith("{") and stripped.endswith("}"):
+            try:
+                decoded = json.loads(stripped, parse_constant=_reject_nonfinite_json_constant)
+            except (json.JSONDecodeError, ValueError):
+                continue
+            if isinstance(decoded, dict):
+                if out is None:
+                    out = dict(payload)
+                out[name] = decoded
+        elif kind == "list" and stripped.startswith("[") and stripped.endswith("]"):
+            try:
+                decoded = json.loads(stripped, parse_constant=_reject_nonfinite_json_constant)
+            except (json.JSONDecodeError, ValueError):
+                continue
+            if isinstance(decoded, list):
+                if out is None:
+                    out = dict(payload)
+                out[name] = decoded
+    return out if out is not None else payload
 
 
 def validate_tool_arguments(
@@ -216,6 +290,7 @@ def validate_tool_arguments(
             "recovery_hint": f"Pass a JSON object matching {spec.name} parameters.",
         }
 
+    payload = _unwrap_stringified_containers(spec.args_model, payload)
     try:
         parsed = spec.args_model.model_validate(payload)
         return parsed, None

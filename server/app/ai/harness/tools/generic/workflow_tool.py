@@ -26,7 +26,7 @@ from app.ai.harness.tools.generic.errors import (
     write_config_audit_log,
 )
 from app.ai.harness.tools.registry import AgentToolContext, AgentToolSpec, StrictToolArgs
-from app.ai.harness.tools.validation import extract_validation_fields
+from app.ai.harness.tools.validation import extract_validation_fields, format_validation_error_summary
 
 
 class RunWorkflowArgs(StrictToolArgs):
@@ -66,7 +66,7 @@ async def run_workflow_tool(
     except ValidationError as exc:
         return teaching_error(
             "INVALID_WORKFLOW_PARAMS",
-            f"{wf.name}.{op.name} 参数校验失败：{exc.errors()[0].get('msg', 'invalid')}",
+            f"{wf.name}.{op.name} 参数校验失败：{format_validation_error_summary(exc)}",
             expected_schema=describe_type_schema(op.args_model),
             suggestions=[f"检查 {op.args_model.__name__} 参数字段"],
             extra={

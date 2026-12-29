@@ -1,10 +1,13 @@
 """Generic declarative setting tools (`get_settings`, `propose_settings_patch`) gated by PolicyEngine."""
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from dataclasses import replace
-from typing import Any, Literal
+import json
+import types
+from typing import Annotated, Any, Literal, Union, get_args, get_origin
 
-from pydantic import Field, TypeAdapter, ValidationError
+from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.harness.contracts.specs import SettingSpec
@@ -32,7 +35,9 @@ from app.ai.harness.tools.generic.errors import (
     write_config_audit_log,
 )
 from app.ai.harness.tools.registry import AgentToolContext, AgentToolSpec, StrictToolArgs
+from app.ai.harness.tools.validation import _reject_nonfinite_json_constant, format_validation_error_summary
 from app.platform.i18n.core import request_language
+from app.platform.security.chat_secret_guard import redact_telemetry_text
 
 
 class GetSettingsArgs(StrictToolArgs):
@@ -49,14 +54,63 @@ class GetSettingsArgs(StrictToolArgs):
 
 class ProposeSettingsPatchArgs(StrictToolArgs):
     path: str = Field(min_length=1, max_length=120, description="Target SettingSpec dot path.")
-    value: Any = Field(default=None, description="Typed new value for the setting (never pass raw secrets).")
+    value: Any = Field(
+        default=None,
+        description="Typed new value for the setting (pass JSON object/array/number/bool/string matching the setting schema; never pass raw secrets).",
+    )
     reason: str = Field(default="", max_length=400, description="Brief explanation for the setting change.")
 
 
+def _annotation_accepts_kind(annotation: Any, target: str) -> bool:
+    """Return True if `annotation` (recursing through Union/Annotated) explicitly expects `dict`, `list`, or `bool`."""
+    if annotation is Any or annotation is None:
+        return False
+    origin = get_origin(annotation)
+    if origin is Annotated:
+        args = get_args(annotation)
+        return _annotation_accepts_kind(args[0], target) if args else False
+    if origin in (Union, types.UnionType):
+        return any(_annotation_accepts_kind(m, target) for m in get_args(annotation) if m is not type(None))
+    if target == "dict":
+        return origin in (dict, Mapping) or annotation is dict or (isinstance(annotation, type) and issubclass(annotation, BaseModel))
+    if target == "list":
+        return origin in (list, tuple, Sequence) or annotation in (list, tuple)
+    if target == "bool":
+        return annotation is bool
+    return False
+
+
+def _decode_json_string_setting_value(spec: SettingSpec, raw_value: Any) -> Any:
+    """Decode JSON-stringified object/array/bool values emitted by OpenAI/XML relays only when the schema expects that container/bool."""
+    if not isinstance(raw_value, str):
+        return raw_value
+    stripped = raw_value.strip()
+    if not stripped:
+        return raw_value
+    if stripped.startswith("{") and stripped.endswith("}") and _annotation_accepts_kind(spec.value_model, "dict"):
+        try:
+            decoded = json.loads(stripped, parse_constant=_reject_nonfinite_json_constant)
+            if isinstance(decoded, dict):
+                return decoded
+        except (json.JSONDecodeError, ValueError):
+            return raw_value
+    if stripped.startswith("[") and stripped.endswith("]") and _annotation_accepts_kind(spec.value_model, "list"):
+        try:
+            decoded = json.loads(stripped, parse_constant=_reject_nonfinite_json_constant)
+            if isinstance(decoded, list):
+                return decoded
+        except (json.JSONDecodeError, ValueError):
+            return raw_value
+    if _annotation_accepts_kind(spec.value_model, "bool") and stripped.lower() in ("true", "false"):
+        return stripped.lower() == "true"
+    return raw_value
+
+
 def _validate_and_coerce_setting(spec: SettingSpec, raw_value: Any) -> Any:
-    if isinstance(raw_value, bool) and spec.value_model is not bool:
+    candidate = _decode_json_string_setting_value(spec, raw_value)
+    if isinstance(candidate, bool) and not _annotation_accepts_kind(spec.value_model, "bool"):
         raise ValueError(f"Boolean value cannot coerce to {spec.value_model!r}")
-    return TypeAdapter(spec.value_model).validate_python(raw_value)
+    return TypeAdapter(spec.value_model).validate_python(candidate)
 
 
 async def get_settings_tool(
@@ -194,7 +248,8 @@ async def propose_settings_patch_tool(
             return build_deny_response(decision)
         return build_secret_form_response(decision, setting_path=spec.path, default_nav=spec.ui_navigate or "/settings")
 
-    if contains_raw_secret(args.value):
+    decoded_candidate = _decode_json_string_setting_value(spec, args.value)
+    if contains_raw_secret(args.value) or contains_raw_secret(decoded_candidate):
         return teaching_error(
             "RAW_SECRET_REJECTED",
             "检测到明文密钥或 Token，严禁在对话或普通设置中存储，请通过安全掩码表单提交并轮换泄露密钥。",
@@ -207,16 +262,30 @@ async def propose_settings_patch_tool(
         return build_deny_response(decision, expected_schema=describe_type_schema(spec.value_model))
 
     try:
-        coerced_val = _validate_and_coerce_setting(spec, args.value)
+        coerced_val = _validate_and_coerce_setting(spec, decoded_candidate)
     except (ValidationError, ValueError, TypeError) as exc:
         if principal.is_demo:
             decision = engine.decide(principal, runtime, pack, spec, payload={"value": None})
             return build_deny_response(decision)
+        err_detail = (
+            format_validation_error_summary(exc)
+            if isinstance(exc, ValidationError)
+            else redact_telemetry_text(str(exc), max_len=240)
+        )
         return teaching_error(
             "INVALID_SETTING_VALUE",
-            f"设置 {spec.path!r} 的参数值校验失败：{exc}",
+            f"设置 {spec.path!r} 的参数值校验失败：{err_detail}",
             expected_schema=describe_type_schema(spec.value_model),
             suggestions=[f"请先调用 describe_capabilities(scope='settings', query={spec.path!r}) 查看类型约束"],
+        )
+
+    check_val = coerced_val.model_dump(mode="json") if isinstance(coerced_val, BaseModel) else coerced_val
+    if contains_raw_secret(check_val):
+        return teaching_error(
+            "RAW_SECRET_REJECTED",
+            "检测到明文密钥或 Token，严禁在对话或普通设置中存储，请通过安全掩码表单提交并轮换泄露密钥。",
+            ui_navigate=spec.ui_navigate or "/settings",
+            suggestions=[spec.ui_navigate or "/settings"],
         )
 
     live_mode, live_version = await read_live_session_write_state(session, ctx.workspace_id, ctx.session_id)

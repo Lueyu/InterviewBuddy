@@ -343,6 +343,41 @@ def source_read_scope(ctx: AgentToolContext, signature: tuple[str, str]) -> tupl
     return ctx.project_id, (repo or "").strip()
 
 
+TRANSIENT_RETRYABLE_ERROR_CODES = frozenset({
+    "EDGE_RPC_TIMEOUT",
+    "EVIDENCE_FINALIZE_FAILED",
+    "timeout",
+    "network",
+    "unavailable",
+    "rate_limited",
+})
+
+
+def record_signature_outcome(
+    tc_sig: tuple[str, str],
+    step_rec: ReActStepRecord,
+    *,
+    seen_tool_signatures: set[tuple[str, str]],
+    failed_tool_signatures: dict[tuple[str, str], str],
+    retried_transient_sigs: set[tuple[str, str]],
+) -> None:
+    """Allow one clean retry for transient tool errors; record deterministic failures so retries never masquerade as ok."""
+    if step_rec.status == "error" or step_rec.error_code:
+        err_code = str(step_rec.error_code or "tool_error")
+        if (
+            step_rec.side_effect_level == "READ_ONLY"
+            and err_code in TRANSIENT_RETRYABLE_ERROR_CODES
+            and tc_sig not in retried_transient_sigs
+        ):
+            retried_transient_sigs.add(tc_sig)
+            seen_tool_signatures.discard(tc_sig)
+            failed_tool_signatures.pop(tc_sig, None)
+        else:
+            failed_tool_signatures[tc_sig] = err_code
+    else:
+        failed_tool_signatures.pop(tc_sig, None)
+
+
 def check_non_visual_dispatch_gates(
     *,
     ctx: AgentToolContext,
@@ -351,6 +386,7 @@ def check_non_visual_dispatch_gates(
     tc_arguments: Any,
     tc_sig: tuple[str, str],
     seen_tool_signatures: set[tuple[str, str]],
+    failed_tool_signatures: Mapping[tuple[str, str], str] | None = None,
     non_visual_tool_calls_executed: int,
     tool_name_counts: Mapping[str, int],
     source_denied: bool = False,
@@ -384,6 +420,21 @@ def check_non_visual_dispatch_gates(
         return "source_denied"
     if tc_sig in seen_tool_signatures:
         dup_side_effect = registry[tc_name].side_effect_level if tc_name in registry else "READ_ONLY"
+        if failed_tool_signatures and tc_sig in failed_tool_signatures:
+            prior_code = failed_tool_signatures[tc_sig]
+            _append_synthetic_observation(
+                tool_wire_msgs=tool_wire_msgs, steps=steps, step_observations=step_observations,
+                round_no=round_no, tc_id=tc_id, tc_name=tc_name, side_effect_level=dup_side_effect,
+                step_status="error", obs_status="error", error_code="duplicate_failed_call",
+                payload={
+                    "ok": False, "status": "error", "error_code": "duplicate_failed_call",
+                    "prior_error_code": prior_code, "tool": tc_name,
+                    "message": f"与本轮此前失败的 {tc_name} 调用参数完全相同（上次错误：{prior_code}），已阻止重复失败。",
+                    "recovery_hint": "请根据上次报错修正参数后再调用，或如实向用户说明未能完成，勿重复完全相同的失败调用。",
+                },
+                on_step=on_step,
+            )
+            return "duplicate"
         _append_synthetic_observation(
             tool_wire_msgs=tool_wire_msgs, steps=steps, step_observations=step_observations,
             round_no=round_no, tc_id=tc_id, tc_name=tc_name, side_effect_level=dup_side_effect,

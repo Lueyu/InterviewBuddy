@@ -91,6 +91,12 @@ class DaemonSearchRpcMixin:
             )
         except ValueError as exc:
             return {"_rpc_error": True, "error_code": "INVALID_PARAMS", "message": str(exc)}
+        if res.get("ok") is False:
+            return {
+                "_rpc_error": True,
+                "error_code": str(res.get("error_code") or "SEARCH_FAILED"),
+                "message": str(res.get("message") or "search_text failed"),
+            }
 
         matches: list[dict[str, Any]] = []
         for item in res.get("matches") or ():

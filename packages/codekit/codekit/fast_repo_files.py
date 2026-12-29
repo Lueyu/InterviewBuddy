@@ -46,6 +46,11 @@ _EXTRA_SKIP_DIRS = frozenset({
 _ALL_SKIP_DIRS = _SKIP_PARTS | _EXTRA_SKIP_DIRS
 
 
+def _is_skipped_dir(name: str) -> bool:
+    cf = name.casefold()
+    return cf in _ALL_SKIP_DIRS or cf.startswith("pytest-of-")
+
+
 def _subproc_kwargs(*, timeout: float = DEFAULT_TOOL_TIMEOUT_S, repo_root: Path | None = None) -> dict[str, Any]:
     env = os.environ.copy()
     env["GIT_TERMINAL_PROMPT"] = "0"
@@ -80,7 +85,7 @@ def _validate_path_prefix(path_prefix: str) -> str | None:
     if not clean:
         return ""
     parts = clean.split("/")
-    if any(seg in ("", ".", "..") or seg.casefold() in _ALL_SKIP_DIRS for seg in parts):
+    if any(seg in ("", ".", "..") or _is_skipped_dir(seg) for seg in parts):
         return None
     return clean
 
@@ -103,7 +108,7 @@ def _safe_resolved_file(resolved_root: Path, rel_posix: str) -> Path | None:
     parts = rel_posix.split("/")
     if any(seg in ("", ".", "..") for seg in parts):
         return None
-    if any(p.casefold() in _ALL_SKIP_DIRS for p in parts[:-1]):
+    if any(_is_skipped_dir(p) for p in parts[:-1]):
         return None
     if _has_symlink_component(resolved_root, parts):
         return None
@@ -117,7 +122,7 @@ def _safe_resolved_file(resolved_root: Path, rel_posix: str) -> Path | None:
     resolved_rel = res.relative_to(resolved_root).as_posix()
     if not is_safe_source_path(resolved_rel):
         return None
-    if any(p.casefold() in _ALL_SKIP_DIRS for p in resolved_rel.split("/")[:-1]):
+    if any(_is_skipped_dir(p) for p in resolved_rel.split("/")[:-1]):
         return None
     return res
 
@@ -228,7 +233,7 @@ def list_repo_safe_files(
             if not res.is_relative_to(resolved_root):
                 continue
             if res.is_dir():
-                if child.name.casefold() in _ALL_SKIP_DIRS or depth + 1 > depth_cap:
+                if _is_skipped_dir(child.name) or depth + 1 > depth_cap:
                     continue
                 stack.append((res, depth + 1))
             elif res.is_file():

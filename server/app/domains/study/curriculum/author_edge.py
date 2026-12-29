@@ -95,6 +95,19 @@ def list_available_runners(workspace_id: int) -> dict[str, Any]:
         "managed_repos": list(telemetry.get("managed_repos") or ()),
         "authorized_roots": list(telemetry.get("authorized_roots") or ()),
         "runners": runners,
+        "create_params_hint": {
+            "required": ["topic"],
+            "optional": [
+                "mode",
+                "content_format",
+                "source_repo",
+                "focus_paths",
+                "user_instructions",
+                "runner_type",
+                "runner_id",
+            ],
+            "note": "create 必填字段为 topic（非 title），补充大纲/要求写进 user_instructions（非 outline）；纯概念模式传 mode='concept_cloud', runner_type='cloud_concept'。",
+        },
     }
 
 

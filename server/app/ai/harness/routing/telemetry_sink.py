@@ -55,9 +55,9 @@ async def record_routing_decision(
             trace_id=None,
             question=(question or "")[:500],
             chosen=chosen[:300],
-            alternatives=list(decision.alternatives),
+            alternatives=list(getattr(decision, "alternatives", ()) or ()),
             evidence_refs=evidence_refs,
-            rationale=decision.rationale,
+            rationale=str(getattr(decision, "rationale", "") or ""),
         )
         .on_conflict_do_nothing(index_elements=["short_code"])
         .returning(DecisionRecord.id)
