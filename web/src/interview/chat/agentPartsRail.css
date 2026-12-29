@@ -77,6 +77,12 @@
   background: var(--cp-bg-hover);
 }
 
+.ia-chat button.cp-apr-plan-head:focus-visible {
+  outline: 2px solid var(--cp-accent-solid);
+  outline-offset: -2px;
+  border-radius: 9px;
+}
+
 .cp-apr-plan-head-left {
   display: inline-flex;
   align-items: center;
@@ -845,6 +851,14 @@
 
   .cp-apr-thought.is-streaming .cp-apr-thought-body {
     max-height: 220px;
+  }
+}
+
+@media (pointer: coarse) and (max-width: 1120px) and (max-height: 500px) {
+  .interview-app .ia-chat button.cp-apr-plan-head {
+    min-height: 44px;
+    border-inline: 0;
+    box-shadow: none;
   }
 }
 

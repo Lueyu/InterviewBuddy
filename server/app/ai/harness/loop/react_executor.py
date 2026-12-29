@@ -283,15 +283,15 @@ async def execute_react_turn(
         _push_timeline_snapshot()
 
     def _publish_tool_step(step_rec: Any) -> None:
-        live_tool_steps.append({
-            "tool": step_rec.tool_name, "status": step_rec.status,
-            "round": step_rec.round_no, "elapsed_ms": step_rec.elapsed_ms, "duration_ms": step_rec.elapsed_ms,
-        })
         if step_rec.tool_name == "update_plan":
             if getattr(step_rec, "plan_update", None):
                 live_timeline.upsert_plan(step_rec.round_no, step_rec.plan_update)
                 _push_timeline_snapshot()
             return
+        live_tool_steps.append({
+            "tool": step_rec.tool_name, "status": step_rec.status,
+            "round": step_rec.round_no, "elapsed_ms": step_rec.elapsed_ms, "duration_ms": step_rec.elapsed_ms,
+        })
         live_timeline.finish_tool(step_rec)
         live_effects = (
             [

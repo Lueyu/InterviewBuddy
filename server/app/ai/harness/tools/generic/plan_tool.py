@@ -130,6 +130,14 @@ async def update_plan_tool(
         [s.model_dump(mode="json") for s in args.steps],
         explanation=args.explanation,
     )
+    if not plan["steps"]:
+        return {
+            "ok": False,
+            "status": "error",
+            "error_code": "invalid_tool_arguments",
+            "message": "At least one step with a non-empty title is required.",
+            "suggestions": ["Provide 1-12 steps with concise non-empty titles."],
+        }
     remaining = [
         {"id": s["id"], "title": s["title"], "status": s["status"]}
         for s in plan["steps"]

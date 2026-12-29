@@ -77,7 +77,7 @@ def _find_latest_plan_tool_msg_index(working_messages: Sequence[Mapping[str, Any
             tname = str(msg.get("name") or call_name_by_id.get(tc_id) or "")
             if tname == PLAN_TOOL_NAME:
                 content = str(msg.get("content") or "")
-                if not content.startswith("[observation_masked "):
+                if not content.startswith("[observation_masked ") and extract_plan_from_tool_content(content) is not None:
                     latest_idx = idx
     return latest_idx
 
@@ -90,9 +90,9 @@ def extract_plan_from_tool_content(raw_content: Any) -> dict[str, Any] | None:
         parsed = json.loads(raw_content)
     except Exception:
         return None
-    if isinstance(parsed, Mapping) and isinstance(parsed.get("plan"), Mapping):
+    if isinstance(parsed, Mapping) and parsed.get("ok") is not False and isinstance(parsed.get("plan"), Mapping):
         plan = dict(parsed["plan"])
-        if isinstance(plan.get("steps"), list):
+        if isinstance(plan.get("steps"), list) and len(plan["steps"]) > 0:
             return plan
     return None
 
@@ -130,7 +130,7 @@ class PlanTracker:
         if getattr(step_rec, "status", None) != "ok" or getattr(step_rec, "error_code", None):
             return False
         new_plan = getattr(step_rec, "plan_update", None)
-        if not isinstance(new_plan, Mapping):
+        if not isinstance(new_plan, Mapping) or not new_plan.get("steps"):
             return False
         normalized = deepcopy(dict(new_plan))
         changed = normalized != self.active_plan

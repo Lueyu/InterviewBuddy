@@ -349,12 +349,47 @@ def test_process_timeline_emits_single_in_place_plan_part() -> None:
     assert events[-1]["type"] == "part_update"
     assert events[-1]["part_id"] == "plan:active"
 
-    # Only ONE plan item exists in parts_snapshot and parts_for_storage
+    # Only ONE plan item exists in parts_snapshot and parts_for_storage; legacy snapshot() omits plan
     live_plans = [p for p in tl.parts_snapshot() if p.get("kind") == "plan"]
     stored_plans = [p for p in tl.parts_for_storage(final_content="Done.") if p.get("kind") == "plan"]
+    legacy_plans = [p for p in tl.snapshot() if p.get("kind") == "plan"]
     assert len(live_plans) == 1 and live_plans[0]["counts"]["completed"] == 2
     assert len(stored_plans) == 1 and stored_plans[0]["status"] == "completed"
+    assert legacy_plans == []
     assert tl.summary_meta()["has_plan"] is True
+
+
+@pytest.mark.asyncio
+async def test_update_plan_review_regressions_empty_title_and_resume_error_pin() -> None:
+    """P1-2 & P1-3 regressions: empty post-scrub titles fail closed without wiping plan; resume ignores failed plan msgs."""
+    from types import SimpleNamespace
+
+    # P1-2: Empty normalized steps returns ok=False and PlanTracker refuses to overwrite valid active_plan
+    ctx = AgentToolContext(workspace_id=1, session_id=1, channel="web")
+    args_empty = UpdatePlanArgs.model_construct(steps=[SimpleNamespace(model_dump=lambda mode="json": {"title": "   ", "status": "pending"})], explanation=None)
+    err_out = await update_plan_tool(None, ctx, args_empty)  # type: ignore[arg-type]
+    assert err_out["ok"] is False and err_out["status"] == "error"
+
+    tracker = PlanTracker(active_plan={"status": "in_progress", "steps": [{"id": "s1", "title": "Keep me", "status": "in_progress"}]})
+    changed = tracker.record_step(SimpleNamespace(tool_name="update_plan", status="ok", error_code=None, plan_update={"status": "pending", "steps": []}), msg_index=9)
+    assert changed is False
+    assert tracker.active_plan["steps"][0]["title"] == "Keep me"
+
+    # P1-3: Resume skips failed / duplicate_skipped update_plan messages and pins the last valid plan message index
+    valid_plan = {"status": "in_progress", "steps": [{"id": "s1", "title": "Real step", "status": "in_progress"}]}
+    msgs = [
+        {"role": "system", "content": "sys"},
+        {"role": "user", "content": "go"},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "p1", "type": "function", "function": {"name": "update_plan", "arguments": "{}"}}]},
+        {"role": "tool", "tool_call_id": "p1", "content": json.dumps({"ok": True, "plan": valid_plan})},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "p2", "type": "function", "function": {"name": "update_plan", "arguments": "{}"}}]},
+        {"role": "tool", "tool_call_id": "p2", "content": json.dumps({"ok": False, "status": "error", "error_code": "invalid_tool_arguments"})},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "p3", "type": "function", "function": {"name": "update_plan", "arguments": "{}"}}]},
+        {"role": "tool", "tool_call_id": "p3", "content": json.dumps({"ok": True, "status": "duplicate_skipped", "tool": "update_plan"})},
+    ]
+    resumed = PlanTracker.from_resume(None, msgs)
+    assert resumed.latest_plan_msg_index == 3
+    assert resumed.active_plan == valid_plan
 
 
 @pytest.mark.asyncio

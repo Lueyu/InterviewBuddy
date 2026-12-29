@@ -112,7 +112,13 @@ export function reduceStreamWireFrame(
     const idx = base.parts.findIndex((p) => p.id === incoming.id);
     const parts =
       idx >= 0
-        ? base.parts.map((p, i) => (i === idx ? ({ ...p, ...incoming } as MessagePart) : p))
+        ? base.parts.map((p, i) =>
+            i === idx
+              ? incoming.kind === "plan"
+                ? ({ ...incoming } as MessagePart)
+                : ({ ...p, ...incoming } as MessagePart)
+              : p,
+          )
         : [...base.parts, incoming];
     const content = deriveContentFromParts(parts, base.content);
     next = {

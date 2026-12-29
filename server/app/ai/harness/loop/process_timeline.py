@@ -466,7 +466,7 @@ class ProcessTimelineCollector:
         """Return scrubbed, byte-bounded activity items (`thought` + `tool`) for legacy & live views."""
         items: list[dict[str, Any]] = []
         for it in self._items:
-            if it.get("kind") == "text":
+            if it.get("kind") in ("text", "plan"):
                 continue
             copied = dict(it)
             if copied.get("kind") == "thought":

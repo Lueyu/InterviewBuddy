@@ -58,6 +58,22 @@ test('reduceStreamWireFrame updates plan:active in place across part_start and p
   assert.equal(planParts[0].status, 'completed');
   assert.equal(planParts[0].explanation, undefined, 'Stale explanation should clear when omitted from replacement patch');
   assert.equal(f2.event.process_timeline, undefined, 'Plan part stays separated from legacy thought/tool timeline');
+
+  // Replayed part_start without explanation also clears stale explanation (P2-2)
+  const f3 = reduceStreamWireFrame(f1.next, {
+    type: 'part_start',
+    id: 101,
+    attempt: 1,
+    seq: 3,
+    part: {
+      id: 'plan:active',
+      kind: 'plan',
+      round: 2,
+      status: 'completed',
+      steps: [{ id: 's1', title: '检查 ReAct 循环机制', status: 'completed' }],
+    },
+  });
+  assert.equal(f3.next.parts.find((p) => p.kind === 'plan')?.explanation, undefined);
 });
 
 test('AgentPartsRail renders live-expanded, settled-collapsed, blocked-open, and zero-plan simple turns cleanly', async () => {

@@ -335,12 +335,13 @@ async def run_local_react_loop(
             consecutive_plan_only_rounds = 0
         elif round_has_plan and round_plan_changed and consecutive_plan_only_rounds < 1:
             consecutive_plan_only_rounds += 1
+        elif round_has_plan:
+            partial = True
+            fuse_reason = "plan_only_loop_detected"
+            break
         else:
+            consecutive_plan_only_rounds = 0
             stall_rounds += 1
-            if round_has_plan and consecutive_plan_only_rounds >= 1:
-                partial = True
-                fuse_reason = "plan_only_loop_detected"
-                break
             if stall_rounds == 3:
                 messages.append(
                     {
