@@ -320,10 +320,11 @@
   .interview-app :is(
     .ib-v5-twin-hero-actions .ib-v5-btn,
     .ia-settings .lms-btn-row :is(.lms-primary-btn, .lms-secondary-btn),
-    .ia-settings .ia-settings-actions :is(.cp-btn--primary, .cp-btn, .lms-primary-btn, .lms-secondary-btn),
-    .ial-page :has(> .ial-button.ial-primary):has(> .ial-button:not(.ial-primary)) > .ial-button:not(.cp-pod-play-main)
+    .ia-settings .ia-settings-actions :is(.cp-btn, .lms-primary-btn, .lms-secondary-btn),
+    .ial-page :has(> .ial-button.ial-primary:not(.cp-pod-play-main)):has(> .ial-button:not(.ial-primary)) > .ial-button:not(.cp-pod-play-main)
   ) {
     --trim: calc((var(--cp-touch) - var(--cp-field-height)) / 2);
+    height: auto;
     min-height: var(--cp-touch);
     box-sizing: border-box;
     padding-block: 2px;
@@ -331,10 +332,15 @@
     border-block-width: var(--trim);
     border-radius: 7px / calc(7px + var(--trim));
     background-clip: padding-box;
+    font-size: var(--cp-control-hint);
     line-height: 1.4;
 
-    &:is(.ial-button:not(.ial-primary), .cp-btn:not(.cp-btn--primary)) {
+    &:is(.ial-button:not(.ial-primary), .cp-btn:not(.cp-btn--primary):not(.cp-btn--ghost):not(.cp-btn--danger)) {
       box-shadow: inset 0 0 0 1px var(--cp-border-default);
+    }
+
+    &.cp-btn--danger {
+      box-shadow: inset 0 0 0 1px var(--cp-status-gap-border);
     }
 
     &:hover:not(:disabled) {
@@ -458,7 +464,7 @@
     }
   }
 
-  .interview-app :is(.ia-chat-content, .cp-study-pane) :has(> .ib-v5-btn--primary, > .ib-v5-btn--cinnabar):has(> .ib-v5-btn:not(.ib-v5-btn--primary):not(.ib-v5-btn--cinnabar)) > .ib-v5-btn {
+  .interview-app :is(.ia-chat-content, .cp-study-pane) :has(> .ib-v5-btn--primary:not(.ib-v5-btn--sm), > .ib-v5-btn--cinnabar:not(.ib-v5-btn--sm)):has(> .ib-v5-btn:not(.ib-v5-btn--primary):not(.ib-v5-btn--cinnabar)) > .ib-v5-btn {
     --visible: var(--cp-field-height, 34px);
     --trim: calc((var(--cp-touch, 44px) - var(--visible)) / 2);
   }
