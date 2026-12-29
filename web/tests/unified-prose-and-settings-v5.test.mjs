@@ -555,3 +555,41 @@ test("Typography breathing guardrails: parent container resets must not clobber 
   assert.match(tokensCss, /\.cp-tabular\s*\{[^}]*letter-spacing:\s*0;/s);
   assert.match(publicCss, /\.ib-ed-mono\s*\{[^}]*letter-spacing:\s*0;/s);
 });
+
+test("Settings B4 polish: balanced 5+5 desktop provider chip grid and crisp mobile agent.md textarea rhythm", async () => {
+  const [modelsCss, agentCss] = await Promise.all([
+    readFile(new URL("../src/interview/settings/local-model-setup.css", import.meta.url), "utf8"),
+    readFile(new URL("../src/interview/settings/agent-instructions.css", import.meta.url), "utf8"),
+  ]);
+
+  // Models: scope 5-col desktop grid strictly to .lms-chip-group (leaves TTS/ASR rows & mobile wrap intact)
+  assert.match(
+    modelsCss,
+    /@container\s+settings\s+\(min-width:\s*47rem\)\s*\{[^@]*\.ia-settings\s+\.lms-chip-group\s+\.lms-chip-row\s*\{[^}]*display:\s*grid;[^}]*grid-template-columns:\s*repeat\(5,\s*minmax\(0,\s*1fr\)\);/s,
+    "Provider chips must use a balanced 5-column desktop grid inside @container settings (min-width: 47rem)",
+  );
+  assert.match(
+    modelsCss,
+    /\.ia-settings\s+\.lms-chip-group\s+\.lms-chip-row\s+\.lms-chip\s*\{[^}]*justify-content:\s*center;[^}]*white-space:\s*nowrap;/s,
+    "Desktop provider chips must stay centered and single-line inside equal grid tracks",
+  );
+
+  // Agent mobile: preserve iOS Safari 16px focus-zoom safety while tightening line-height/padding for 6 whole 22px lines
+  const mobileBlock = agentCss.slice(agentCss.indexOf("@media (max-width: 768px)"));
+  assert.match(mobileBlock, /textarea\.ia-agent-md-textarea[^{]*\{[^}]*font-size:\s*max\(16px,\s*1rem\);/s);
+  assert.match(
+    mobileBlock,
+    /textarea\.ia-agent-md-textarea\s*\{[^}]*min-height:\s*148px;[^}]*padding:\s*0;[^}]*border:\s*8px\s+solid\s+transparent;[^}]*border-inline-width:\s*10px;[^}]*line-height:\s*1\.375;/s,
+  );
+  assert.match(
+    mobileBlock,
+    /textarea\.ia-agent-md-textarea:focus\s*\{[^}]*border-color:\s*transparent;[^}]*outline:\s*2px\s+solid/s,
+  );
+  assert.match(agentCss, /@media\s*\(pointer:\s*coarse\)\s*\{[^}]*textarea\.ia-agent-md-textarea\s*\{[^}]*resize:\s*none;/s);
+
+  // Reset template ghost button keeps honest disabled state with legible contrast
+  assert.match(
+    agentCss,
+    /\.ia-agent-footer-actions\s+\.cp-btn--ghost:disabled\s*\{[^}]*opacity:\s*0\.72;/s,
+  );
+});

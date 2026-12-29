@@ -110,6 +110,10 @@
   flex-wrap: wrap;
 }
 
+.interview-app .ia-agent-footer-actions .cp-btn--ghost:disabled {
+  opacity: 0.72;
+}
+
 /* Open Swiss hairline list for Workspace Custom Skills */
 .ia-ws-skill-list {
   display: flex;
@@ -263,7 +267,25 @@
 
   .interview-app textarea.ia-agent-md-textarea {
     min-height: 148px;
-    padding: 10px 12px;
+    padding: 0;
+    border: 8px solid transparent;
+    border-inline-width: 10px;
+    background-clip: border-box;
+    outline: 1px solid var(--cp-border-strong, #c5bda9);
+    outline-offset: -1px;
+    line-height: 1.375;
+  }
+
+  .interview-app textarea.ia-agent-md-textarea:focus {
+    border-color: transparent;
+    outline: 2px solid var(--cp-border-active, #2a5568);
+    outline-offset: -2px;
+    box-shadow: 0 0 0 2px var(--cp-accent-tint, #e6eff2);
+  }
+
+  .interview-app textarea.ia-agent-md-textarea[aria-invalid="true"] {
+    border-color: transparent;
+    outline-color: var(--cp-status-gap-fg, #a8382b);
   }
 
   .ia-agent-footer {
@@ -312,5 +334,11 @@
   .ia-ws-skill-cta-link {
     width: 100%;
     min-height: 40px;
+  }
+}
+
+@media (pointer: coarse) {
+  .interview-app textarea.ia-agent-md-textarea {
+    resize: none;
   }
 }

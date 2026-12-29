@@ -712,6 +712,22 @@
   }
 }
 
+@container settings (min-width: 47rem) {
+  /* Keep the 10 provider presets in a balanced 5+5 grid (5 domestic + 4 global & custom)
+     instead of an orphaned 9+1 wrap on desktop; leave TTS/ASR rows and narrow viewports wrapping. */
+  .ia-settings .lms-chip-group .lms-chip-row {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .ia-settings .lms-chip-group .lms-chip-row .lms-chip {
+    justify-content: center;
+    white-space: nowrap;
+    padding-inline: 8px;
+  }
+}
+
 @media (max-width: 900px), (pointer: coarse) {
   .lms-root :is(button, .lms-input, .lms-select, .lms-checkbox-row, .lms-docs-link) {
     min-height: 44px;
