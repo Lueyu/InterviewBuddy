@@ -10,6 +10,7 @@ import { setLocale } from "../src/i18n.ts";
 import { WorkspaceSessionProviderForTest } from "../src/interview/auth/AuthGate.tsx";
 import ChatWorkspace from "../src/interview/chat/ChatWorkspace.tsx";
 import { CoachRetakeCard } from "../src/interview/chat/CoachRetakeCard.tsx";
+import { TwinMemoryTab } from "../src/interview/settings/TwinMemoryTab.tsx";
 import { TwinProfile } from "../src/interview/settings/TwinProfile.tsx";
 import { TeachingBlockBody } from "../src/interview/teaching/TeachingRenderers.tsx";
 
@@ -649,5 +650,87 @@ test("IB-02/B-02: ChatWorkspace honors ?retest_task_id=418 and launches bound ta
   });
   assert.ok(postCalls.some((c) => c.path === "/learning/tasks/418/retest"));
   assert.ok(view.root.findByProps({ "data-testid": "bound-exam-777" }));
+  await act(async () => view.unmount());
+});
+
+test("A7: TwinMemoryTab hides red cleanup CTA when autoNoiseCount is 0 and shows alert CTA when noise exists", async (t) => {
+  setupDom(t, "/twin");
+  let previewResponse = {
+    dry_run: true,
+    matched_count: 0,
+    archived_count: 0,
+    archived_ids: [],
+    preview_items: [],
+    remaining_active_count: 2,
+  };
+  t.mock.method(api, "post", async (path, body) => {
+    if (path === "/memory/cleanup-auto" && body?.dry_run === true) {
+      return previewResponse;
+    }
+    return {};
+  });
+
+  const baseProps = {
+    memoryItems: [
+      { id: 1, mtype: "CareerGoal", content: "上海 AI Agent 社招", status: "ACTIVE", source: "USER", is_auto_generated: false, is_legacy_noise: false },
+    ],
+    pendingCandidates: [],
+    autoNoiseCount: 0,
+    fallbackFacts: [],
+    explainDraft: "",
+    onExplainDraftChange() {},
+    onSaveExplainStyle: async () => {},
+    lastAuditId: null,
+    onUndoAgentMd: async () => {},
+    examRubric: [],
+    isEn: false,
+    isStrictMobile: false,
+    onRefreshAll: async () => {},
+  };
+
+  let view;
+  await act(async () => {
+    view = create(h(TwinMemoryTab, baseProps));
+    await flush();
+  });
+
+  // Clean store (0 noise): preview stays available, red archive CTA is hidden
+  assert.equal(view.root.findAllByProps({ "data-testid": "memory-cleanup-run-btn" }).length, 0);
+  assert.ok(view.root.findByProps({ "data-testid": "memory-cleanup-preview-btn" }));
+  assert.match(collectText(view.toJSON()), /当前记忆库干净整洁/);
+
+  // Preview returning 0 matched keeps the red CTA hidden
+  await act(async () => {
+    await view.root.findByProps({ "data-testid": "memory-cleanup-preview-btn" }).props.onClick();
+    await flush();
+  });
+  assert.equal(view.root.findAllByProps({ "data-testid": "memory-cleanup-run-btn" }).length, 0);
+
+  // Preview discovering stale noise (> 0) reveals the enabled alert CTA
+  previewResponse = {
+    dry_run: true,
+    matched_count: 2,
+    archived_count: 0,
+    archived_ids: [],
+    preview_items: [{ id: 9, mtype: "EpisodicNote", status: "ACTIVE", source: "AI_AUTO", content: "旧碎片", reason: "历史自动写入" }],
+    remaining_active_count: 1,
+  };
+  await act(async () => {
+    await view.root.findByProps({ "data-testid": "memory-cleanup-preview-btn" }).props.onClick();
+    await flush();
+  });
+  const revealedBtn = view.root.findByProps({ "data-testid": "memory-cleanup-run-btn" });
+  assert.match(String(revealedBtn.props.className), /ib-v5-btn--seal-soft/);
+  assert.equal(Boolean(revealedBtn.props.disabled), false);
+
+  // Non-zero autoNoiseCount renders the alert CTA enabled immediately
+  await act(async () => {
+    view.update(h(TwinMemoryTab, { ...baseProps, autoNoiseCount: 3 }));
+    await flush();
+  });
+  const noiseBtn = view.root.findByProps({ "data-testid": "memory-cleanup-run-btn" });
+  assert.match(String(noiseBtn.props.className), /ib-v5-btn--seal-soft/);
+  assert.equal(Boolean(noiseBtn.props.disabled), false);
+
   await act(async () => view.unmount());
 });
