@@ -431,6 +431,18 @@ export function useConversation(sessionId?: number) {
       if (event.memory_events?.length && typeof window !== "undefined" && typeof window.dispatchEvent === "function") {
         window.dispatchEvent(new Event("interview-context-changed"));
       }
+      if (event.client_effects?.length && typeof window !== "undefined" && typeof window.dispatchEvent === "function") {
+        window.dispatchEvent(
+          new CustomEvent("cp-chat-live-client-effects", {
+            detail: {
+              sessionId,
+              messageId,
+              attempt: nextAttempt,
+              effects: event.client_effects,
+            },
+          }),
+        );
+      }
 
       if (event.status === "generating") {
         notifySessionActivity({

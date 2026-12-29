@@ -489,6 +489,8 @@ export interface MessageStreamEvent {
   process_meta?: ProcessMeta | null;
   /** 自主记忆写入事件 */
   memory_events?: Array<Record<string, unknown>>;
+  /** 流式工具完成时可即时生效的原地 UI 效应（如当前会话右侧打开精读讲义/高亮章节）。 */
+  client_effects?: Array<Record<string, unknown>>;
 }
 
 export function fetchToolCallOutput(

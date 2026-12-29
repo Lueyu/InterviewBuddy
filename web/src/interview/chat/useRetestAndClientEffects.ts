@@ -5,7 +5,13 @@ import { setLastActiveTraceId } from "../../api/feedback";
 import { setLocale } from "../../i18n";
 import type { ThemePreference } from "../appearance";
 import { setTactileSoundEnabled } from "../kit/tactileFeedback";
-import { applyClientEffects, completedLiveReply, type LiveTurn } from "./clientEffects";
+import {
+  applyClientEffects,
+  clientEffectDedupKey,
+  completedLiveReply,
+  isInPlaceLiveClientEffect,
+  type LiveTurn,
+} from "./clientEffects";
 import { positiveId, type ClientEffect, type InterviewerPressure, type Message } from "./model";
 
 export interface RetestTaskMeta {
@@ -196,11 +202,48 @@ export function useRetestAndClientEffects({
   );
 
   useEffect(() => {
+    if (typeof window === "undefined" || typeof window.addEventListener !== "function") return;
+    const onLiveEffects = (ev: Event) => {
+      const detail = (
+        ev as CustomEvent<{
+          sessionId?: number;
+          messageId?: number;
+          attempt?: number;
+          effects?: ClientEffect[];
+        }>
+      ).detail;
+      if (!detail || !Array.isArray(detail.effects) || detail.effects.length === 0) return;
+      if (typeof sessionId === "number" && detail.sessionId !== sessionId) return;
+      const msgId = Number(detail.messageId ?? 0);
+      const att = Number(detail.attempt ?? 1);
+      for (const eff of detail.effects) {
+        if (!isInPlaceLiveClientEffect(eff, sessionId)) continue;
+        dispatchChatClientEffects(
+          [eff],
+          msgId > 0 ? clientEffectDedupKey(msgId, att, eff) : undefined,
+        );
+      }
+    };
+    window.addEventListener("cp-chat-live-client-effects", onLiveEffects);
+    return () => window.removeEventListener("cp-chat-live-client-effects", onLiveEffects);
+  }, [dispatchChatClientEffects, sessionId]);
+
+  useEffect(() => {
     const reply = completedLiveReply(liveTurn.current, sessionId, messages);
     if (!reply) return;
     liveTurn.current = undefined;
     if (reply.client_effects?.length) {
-      dispatchChatClientEffects(reply.client_effects, `msg:${reply.id}:${reply.attempt}`);
+      const terminalBatch: ClientEffect[] = [];
+      for (const eff of reply.client_effects) {
+        if (isInPlaceLiveClientEffect(eff, sessionId)) {
+          dispatchChatClientEffects([eff], clientEffectDedupKey(reply.id, reply.attempt, eff));
+        } else {
+          terminalBatch.push(eff);
+        }
+      }
+      if (terminalBatch.length > 0) {
+        dispatchChatClientEffects(terminalBatch, `msg:${reply.id}:${reply.attempt}`);
+      }
     }
   }, [dispatchChatClientEffects, liveTurn, messages, sessionId]);
 

@@ -207,7 +207,7 @@ def build_byok_llm_caller(
     *,
     http_client: httpx.Client | None = None,
     timeout: float = 150.0,
-    max_tokens: int = 8192,
+    max_tokens: int | None = None,
     disable_thinking: bool = False,
 ) -> LocalLlmCaller:
     """Create a real OpenAI-compatible function-calling async caller backed by local/synced BYOK."""
@@ -233,8 +233,9 @@ def build_byok_llm_caller(
                 "model": model_name,
                 "messages": messages,
                 "temperature": 0.2,
-                "max_tokens": max_tokens,
             }
+            if isinstance(max_tokens, int) and max_tokens > 0:
+                req_body["max_tokens"] = max_tokens
             if disable_thinking and supports_enable_thinking:
                 req_body["enable_thinking"] = False
             if tools:

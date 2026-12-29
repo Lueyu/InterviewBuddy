@@ -472,4 +472,40 @@ def test_api_v1_file_size_ratchet() -> None:
     assert not oversized, "API v1 files exceeding line ceiling:\n" + "\n".join(oversized)
 
 
+def test_curriculum_author_uses_turn_fuse_without_magic_caps() -> None:
+    """Enforce Outer-Fuse-Only on curriculum authoring: no hardcoded max_tokens or bespoke timeouts."""
+    cloud_runner = APP_ROOT / "domains" / "study" / "curriculum" / "author_cloud_runner.py"
+    codekit_root = SERVER_ROOT.parent / "packages" / "codekit" / "codekit"
+    html_author = codekit_root / "curriculum_html_author.py"
+    md_author = codekit_root / "curriculum_author_engine.py"
+
+    cloud_src = cloud_runner.read_text(encoding="utf-8-sig")
+    assert "TurnFuse" in cloud_src, "author_cloud_runner.py must govern authoring with outer TurnFuse"
+
+    violations: list[str] = []
+    for path in (cloud_runner, html_author, md_author):
+        tree = ast.parse(path.read_text(encoding="utf-8-sig"))
+        rel = path.relative_to(SERVER_ROOT.parent).as_posix()
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Call):
+                continue
+            fn_name = (
+                node.func.id
+                if isinstance(node.func, ast.Name)
+                else (node.func.attr if isinstance(node.func, ast.Attribute) else "")
+            )
+            for kw in node.keywords:
+                if kw.arg == "max_tokens" and isinstance(kw.value, ast.Constant) and isinstance(kw.value.value, int) and not isinstance(kw.value.value, bool):
+                    violations.append(f"{rel}:{node.lineno} hardcodes max_tokens={kw.value.value}")
+                if path == cloud_runner and fn_name == "complete" and kw.arg in ("timeout", "total_timeout", "first_content_timeout"):
+                    if isinstance(kw.value, ast.Constant) and isinstance(kw.value.value, (int, float)):
+                        violations.append(f"{rel}:{node.lineno} hardcodes {kw.arg}={kw.value.value} outside TurnFuse")
+            if fn_name in ("call_llm", "_invoke", "llm_caller") and len(node.args) >= 2:
+                arg2 = node.args[1]
+                if isinstance(arg2, ast.Constant) and isinstance(arg2.value, int) and not isinstance(arg2.value, bool):
+                    violations.append(f"{rel}:{node.lineno} passes hardcoded max_tokens={arg2.value} to {fn_name}()")
+    assert not violations, "Curriculum authoring magic caps violate Outer-Fuse-Only:\n" + "\n".join(violations)
+
+
+
 
