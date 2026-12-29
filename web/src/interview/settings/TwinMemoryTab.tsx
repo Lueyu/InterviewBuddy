@@ -279,6 +279,9 @@ export function TwinMemoryTab({
     }
   }
 
+  const hasNoiseToClean =
+    autoNoiseCount > 0 || (cleanupPreview?.matched_count ?? 0) > 0;
+
   return (
     <div className="ib-v5-twin-stack" data-testid="twin-memory-tab">
       {/* Calm Focal Card: Legacy Auto-Saved Memory Hygiene */}
@@ -317,21 +320,23 @@ export function TwinMemoryTab({
             >
               {isEn ? "Preview List" : "预览清单"}
             </button>
-            <button
-              type="button"
-              className="ib-v5-btn ib-v5-btn--seal-soft"
-              data-testid="memory-cleanup-run-btn"
-              disabled={cleanupBusy}
-              onClick={() => void handleRunCleanup()}
-            >
-              {cleanupBusy
-                ? isEn
-                  ? "Cleaning…"
-                  : "清理中…"
-                : isEn
-                  ? "Archive & Clean"
-                  : "一键归档清理"}
-            </button>
+            {hasNoiseToClean ? (
+              <button
+                type="button"
+                className="ib-v5-btn ib-v5-btn--seal-soft"
+                data-testid="memory-cleanup-run-btn"
+                disabled={cleanupBusy}
+                onClick={() => void handleRunCleanup()}
+              >
+                {cleanupBusy
+                  ? isEn
+                    ? "Cleaning…"
+                    : "清理中…"
+                  : isEn
+                    ? "Archive & Clean"
+                    : "一键归档清理"}
+              </button>
+            ) : null}
           </div>
         </div>
 
