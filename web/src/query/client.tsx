@@ -65,6 +65,8 @@ function invalidateWorkspaceContext(client: QueryClient | null = activeQueryClie
   if (!client) return;
   invalidateKey(client, queryKeys.resource("/learning/daily-plan"));
   invalidateKey(client, queryKeys.settingsOverview());
+  invalidateKey(client, queryKeys.settingsAgentMd());
+  invalidateKey(client, queryKeys.settingsAuthoredSkills());
   invalidateKey(client, queryKeys.onboardingState());
   invalidateKey(client, queryKeys.packsList());
   invalidateKey(client, queryKeys.settingsModels());

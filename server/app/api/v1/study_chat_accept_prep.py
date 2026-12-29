@@ -185,18 +185,23 @@ async def _build_reply_coach_and_update_context(
     if body.disable_nl_project_bind:
         coach["disable_nl_project_bind"] = True
 
+    from app.domains.authoring.plugin import _hydrate_workspace_overlays
     from app.domains.study.builtin_skills import (
         match_pressure_control_intent,
         normalize_compatible_skills,
         parse_inline_slash_skills,
     )
 
+    await _hydrate_workspace_overlays(session, ws.id)
+    effective_pack_id = str((row.context or {}).get("pinned_pack_id") or getattr(ws, "pack_id", "") or "").strip() or None
     merged_skills, dropped_skills = normalize_compatible_skills(
         [
             *(body.active_skills or []),
             *([body.active_skill] if body.active_skill else []),
-            *parse_inline_slash_skills(body.content)[0],
-        ]
+            *parse_inline_slash_skills(body.content, pack_id=effective_pack_id, workspace_id=ws.id)[0],
+        ],
+        pack_id=effective_pack_id,
+        workspace_id=ws.id,
     )
     if dropped_skills:
         coach["trace"]["dropped_incompatible_skills"] = dropped_skills

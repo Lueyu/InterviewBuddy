@@ -17,6 +17,7 @@ from app.ai.llm.adapter import adapter, get_llm_config, set_llm_config_cache
 from app.ai.llm.billing import BILLING_SETTING_KEY, BillingOverride, BillingScope, money
 from app.ai.llm.endpoint_config import endpoint, resolve_llm_config
 from app.ai.llm.presets import detect_preset_id, normalize_base_url, serialize_presets
+from app.api.v1.settings_agent import router as _agent_router
 from app.api.v1.settings_integrations import (
     AsrUpdate,
     GithubUpdate,
@@ -118,6 +119,7 @@ from app.platform.workspace.setup import ensure_personal_workspace
 router = APIRouter()
 router.include_router(_workspaces_router)
 router.include_router(_overview_router)
+router.include_router(_agent_router)
 router.include_router(_llm_router)
 router.include_router(_workspace_llm_router)
 router.include_router(_integrations_router)

@@ -1,10 +1,10 @@
 """Dual-track agent.md management (对内讲解风格 / 对外考场标尺) with PolicyEngine + ConfigAuditLog."""
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
 from datetime import datetime, timezone
 from difflib import SequenceMatcher
-import re
 from typing import Any
 
 from sqlalchemy import select
@@ -96,6 +96,41 @@ def _assert_no_layman_downgrade(exam_items: Sequence[str]) -> None:
         lowered = str(raw or "").lower()
         if any(marker in lowered for marker in _LAYMAN_DOWNGRADE_MARKERS):
             raise ValueError("对外考场标尺受目标岗位胜任力标准锁定，禁止放水或通俗降级。")
+
+
+_EXAM_RUBRIC_HEADING_RE = re.compile(r"^#{1,6}\s*对外考场标尺\b")
+
+
+def validate_raw_agent_md_content(content: str) -> dict[str, Any]:
+    """Single-source validator for raw `agent.md` Markdown (Settings GUI + `propose_resource_change`)."""
+    if not isinstance(content, str):
+        raise ValueError("agent.md 内容必须为字符串。")
+    normalized = content.replace("\r\n", "\n").strip()
+    if not normalized:
+        raise ValueError("agent.md 内容不能为空。")
+    ensure_no_authored_secrets(normalized)
+    if len(normalized) > MAX_AGENT_MD_COMBINED_CHARS:
+        raise ValueError(
+            f"agent.md 内容超出 {MAX_AGENT_MD_COMBINED_CHARS} 字上限（当前 {len(normalized)} 字），请精简或将多步骤流程移入 skills/*.md。"
+        )
+    parsed = parse_agent_md_sections(normalized)
+    # Enforce anti-downgrade across parsed rubric items, any heading level (`#`..`######`), and whole-doc lines
+    # so deleting or renaming `## 对外考场标尺` can never bypass the exam-rigor guardrail.
+    all_lines = [line.strip() for line in normalized.splitlines() if line.strip()]
+    exam_raw_lines: list[str] = [*parsed["exam_rubric"], *all_lines]
+    _assert_no_layman_downgrade(exam_raw_lines)
+    return {
+        "content": normalized,
+        "sections": parsed,
+        "char_count": len(normalized),
+        "max_chars": MAX_AGENT_MD_COMBINED_CHARS,
+    }
+
+
+async def build_default_agent_md(session: AsyncSession, workspace_id: int) -> str:
+    """Render default dual-track `agent.md` starter template grounded in workspace target role/level."""
+    rubric_line = await _default_benchmark_rubric_line(session, workspace_id)
+    return _render_dual_track_markdown([], [rubric_line])
 
 
 def parse_agent_md_sections(markdown_text: str) -> dict[str, list[str]]:
@@ -256,6 +291,76 @@ async def update_agent_md_dual_track(
     }
 
 
+async def update_agent_md_raw(
+    session: AsyncSession,
+    workspace_id: int,
+    *,
+    content: str,
+    expected_version: int | None = None,
+    principal: PolicyPrincipal,
+    runtime: RuntimeCapabilities,
+    summary: str = "通过设置页编辑 agent.md",
+) -> dict[str, Any]:
+    """Validate and save raw `agent.md` Markdown through PolicyEngine (T1), guardrails, and ConfigAuditLog."""
+    decision = PolicyEngine().decide(
+        principal,
+        runtime,
+        None,
+        PolicyTarget(name="twin.agent_md.update", risk="T1", undo_supported=True, target_kind="resource_op"),
+    )
+    if decision.kind != "allow":
+        raise PermissionError(f"Policy denied agent.md update: {decision.message}")
+
+    checked = validate_raw_agent_md_content(content)
+    normalized = checked["content"]
+
+    store = get_authored_store(session)
+    existing_doc = await store.get(workspace_id, "agent.md")
+    existed = existing_doc is not None
+    prev_content = existing_doc.content if existing_doc is not None else ""
+    saved = await store.put(
+        workspace_id,
+        "agent.md",
+        normalized,
+        expected_version=expected_version if expected_version is not None else (existing_doc.version if existing_doc is not None else None),
+    )
+    before_payload: dict[str, Any] = {
+        "_undo_kind": "resource_op",
+        "_resource_kind": "profile_doc",
+        "_undo_op": "update" if existed else "create",
+        "op": "update_profile_doc" if existed else "create_profile_doc",
+        "file_path": "agent.md",
+        "existed": existed,
+    }
+    if existed:
+        before_payload["content"] = prev_content
+    audit = await record_config_audit(
+        session,
+        workspace_id=workspace_id,
+        domain="twin",
+        action="twin.agent_md.update",
+        summary=summary,
+        risk_tier="T1",
+        target_ref="authored:agent.md",
+        before=before_payload,
+        after={"file_path": "agent.md", "content": normalized, "version": saved.version},
+        undo_supported=True,
+        actor_account_id=principal.account_id,
+    )
+    return {
+        "path": "agent.md",
+        "version": saved.version,
+        "content": normalized,
+        "sections": checked["sections"],
+        "explain_style": checked["sections"]["explain_style"],
+        "exam_rubric": checked["sections"]["exam_rubric"],
+        "audit_id": audit.id,
+        "char_count": checked["char_count"],
+        "max_chars": MAX_AGENT_MD_COMBINED_CHARS,
+        "updated_at": saved.updated_at.isoformat() if saved.updated_at else None,
+    }
+
+
 async def sync_benchmark_exam_rubric(
     session: AsyncSession,
     workspace_id: int,
@@ -349,8 +454,11 @@ __all__ = [
     "EXPLAIN_STYLE_HEADER",
     "MAX_AGENT_MD_COMBINED_CHARS",
     "MAX_ITEMS_PER_SECTION",
+    "build_default_agent_md",
     "parse_agent_md_sections",
     "record_comprehension_friction_signal",
     "sync_benchmark_exam_rubric",
     "update_agent_md_dual_track",
+    "update_agent_md_raw",
+    "validate_raw_agent_md_content",
 ]

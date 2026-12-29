@@ -170,7 +170,11 @@ async def resolve_fast_post_turn_cfg(pkg: Any, turn: dict[str, Any], coach: dict
     return cfg
 
 
-def build_study_context_hooks(*, render_conversation_fn: Callable[..., str] | None = None) -> Any:
+def build_study_context_hooks(
+    *,
+    render_conversation_fn: Callable[..., str] | None = None,
+    workspace_id: int | None = None,
+) -> Any:
     """Build `ContextDomainHooks` wiring Study-domain prompt policies into `ai/harness/context`."""
     from app.ai.harness.context.assembler import ContextDomainHooks
     from app.domains.authoring.plugin import overlay_workspace_skills, resolve_workspace_authored_pack_contract
@@ -199,6 +203,38 @@ def build_study_context_hooks(*, render_conversation_fn: Callable[..., str] | No
     def _append_turn_directives(turn_directives: dict[str, Any], turn: dict[str, Any], context: dict[str, Any]) -> None:
         append_twin_turn_directives(turn_directives, turn, context)
         append_voice_companion_turn_directives(turn_directives, turn, context)
+        upd = turn.get("recent_authored_updates")
+        if isinstance(upd, dict):
+            lines: list[str] = [
+                "[Mid-session Authored Updates (effective immediately without mutating frozen session prefix)]"
+            ]
+            if upd.get("agent_md_updated"):
+                body = str(upd.get("agent_md") or "").strip()
+                lines.append(
+                    f"Updated workspace agent.md (supersedes earlier pinned instructions):\n{body or '(cleared)'}"
+                )
+            new_skills = upd.get("new_skills")
+            if isinstance(new_skills, list) and new_skills:
+                sk_str = "; ".join(f"{s['command']} ({s['description']})" for s in new_skills if isinstance(s, dict))
+                lines.append(f"Newly approved workspace skills (callable via `load_skill`): {sk_str}")
+            turn_directives["recent_authored_updates"] = "\n".join(lines)
+
+    def _build_multi_skill_directive_ws(
+        skill_ids: Any,
+        skill_params_map: Any = None,
+        legacy_params: Any = None,
+        locale: str = "zh-CN",
+        *,
+        pack_id: str | None = None,
+    ) -> str:
+        return build_multi_skill_directive(
+            skill_ids,
+            skill_params_map,
+            legacy_params,
+            locale,
+            pack_id=pack_id,
+            workspace_id=workspace_id,
+        )
 
     return ContextDomainHooks(
         live_session_context_fn=live_session_context,
@@ -216,7 +252,7 @@ def build_study_context_hooks(*, render_conversation_fn: Callable[..., str] | No
         append_twin_prefix_parts_fn=_append_prefix_parts,
         append_twin_turn_directives_fn=_append_turn_directives,
         apply_device_status_context_fn=apply_device_status_context,
-        build_multi_skill_directive_fn=build_multi_skill_directive,
+        build_multi_skill_directive_fn=_build_multi_skill_directive_ws,
         build_grill_turn_directive_fn=build_grill_turn_directive,
         tutoring_intent_fn=tutoring_intent,
         policy_version=POLICY_VERSION,
@@ -247,7 +283,14 @@ def _compose_request(turn: dict[str, Any], trace: dict[str, Any], language: Loca
     from app.ai.harness.context import compose_context_request
 
     render_fn = getattr(_pkg(), "render_conversation", None)
-    compose_context_request(turn, trace, language, hooks=build_study_context_hooks(render_conversation_fn=render_fn))
+    row = turn.get("row")
+    ws_id = getattr(row, "workspace_id", None) if row is not None else turn.get("workspace_id")
+    compose_context_request(
+        turn,
+        trace,
+        language,
+        hooks=build_study_context_hooks(render_conversation_fn=render_fn, workspace_id=ws_id),
+    )
     if turn.get("is_voice_companion") and turn.get("action") != "diagram":
         td = (turn.get("request_data") or {}).get("turn_directives")
         if isinstance(td, dict):

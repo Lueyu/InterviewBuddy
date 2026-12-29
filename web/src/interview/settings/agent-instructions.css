@@ -1,0 +1,316 @@
+/* ==========================================================================
+ * Settings: agent.md Editor & Workspace Custom Skills (skills/*.md)
+ * Warm Xuan-Paper & Pine-Soot Editorial Craft — 1:1 with Figma Page 17.
+ * Zero decorative left color bars, zero nested modals, 360px/390px safe.
+ * ========================================================================== */
+
+.ia-agent-card-head-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--cp-font-mono, "JetBrains Mono", monospace);
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--cp-text-muted, #787166);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.ia-agent-card-head-meta.is-warn {
+  color: var(--cp-status-partial-fg, #8a5a19);
+  font-weight: 500;
+}
+
+.ia-agent-card-head-meta.is-over {
+  color: var(--cp-status-gap-fg, #a8382b);
+  font-weight: 600;
+}
+
+.ia-agent-title-code {
+  font-family: var(--cp-font-mono, "JetBrains Mono", monospace);
+  font-size: 15.5px;
+  font-weight: 550;
+  color: var(--cp-text-primary, #1c1a17);
+}
+
+.ia-agent-editor-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.interview-app textarea.ia-agent-md-textarea {
+  width: 100%;
+  min-height: 176px;
+  padding: 12px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--cp-border-strong, #c5bda9);
+  background: var(--cp-bg-canvas, #f6f3ec);
+  color: var(--cp-text-primary, #1c1a17);
+  font-family: var(--cp-font-mono, "JetBrains Mono", monospace);
+  font-size: 13px;
+  line-height: 1.65;
+  resize: vertical;
+  box-sizing: border-box;
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.interview-app textarea.ia-agent-md-textarea:focus {
+  outline: none;
+  border-color: var(--cp-border-active, #2a5568);
+  box-shadow: 0 0 0 2px var(--cp-accent-tint, #e6eff2);
+}
+
+.interview-app textarea.ia-agent-md-textarea[aria-invalid="true"] {
+  border-color: var(--cp-status-gap-fg, #a8382b);
+}
+
+.interview-app textarea.ia-agent-md-textarea:disabled {
+  opacity: 0.78;
+  cursor: default;
+}
+
+.ia-agent-alert {
+  padding: 9px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--cp-status-gap-fg, #a8382b);
+  background: var(--cp-status-gap-bg, #f7eae7);
+  color: var(--cp-status-gap-fg, #a8382b);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.ia-agent-status {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--cp-status-pass-fg, #216e4e);
+}
+
+.ia-agent-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.ia-agent-guard-note {
+  margin: 0;
+  flex: 1 1 260px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--cp-text-muted, #787166);
+}
+
+.ia-agent-footer-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* Open Swiss hairline list for Workspace Custom Skills */
+.ia-ws-skill-list {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--cp-border-subtle, rgba(28, 26, 23, 0.08));
+}
+
+.ia-ws-skill-item {
+  border-bottom: 1px solid var(--cp-border-subtle, rgba(28, 26, 23, 0.08));
+}
+
+.ia-ws-skill-item:last-child {
+  border-bottom: none;
+}
+
+.interview-app button.ia-ws-skill-row-btn {
+  width: 100%;
+  display: grid;
+  grid-template-columns: minmax(120px, 160px) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 6px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  border-radius: 6px;
+  transition: background-color 140ms ease;
+}
+
+.interview-app button.ia-ws-skill-row-btn:hover {
+  background: var(--cp-bg-well, #efece3);
+}
+
+.interview-app button.ia-ws-skill-row-btn:focus-visible {
+  outline: 2px solid var(--cp-focus-ring, #2a5568);
+  outline-offset: -2px;
+}
+
+.ia-ws-skill-cmd {
+  font-family: var(--cp-font-mono, "JetBrains Mono", monospace);
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--cp-accent-text, #2a5568);
+  overflow-wrap: anywhere;
+}
+
+.ia-ws-skill-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ia-ws-skill-copy strong {
+  font-size: 13.5px;
+  font-weight: 550;
+  line-height: 1.4;
+  color: var(--cp-text-primary, #1c1a17);
+}
+
+.ia-ws-skill-copy span {
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--cp-text-secondary, #57524a);
+}
+
+.ia-ws-skill-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-family: var(--cp-font-mono, "JetBrains Mono", monospace);
+  font-size: 11.5px;
+  color: var(--cp-text-muted, #787166);
+  white-space: nowrap;
+}
+
+.ia-ws-skill-drawer {
+  padding: 4px 6px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.interview-app textarea.ia-ws-skill-textarea {
+  width: 100%;
+  min-height: 190px;
+  padding: 11px 13px;
+  border-radius: 8px;
+  border: 1px solid var(--cp-border-strong, #c5bda9);
+  background: var(--cp-bg-canvas, #f6f3ec);
+  color: var(--cp-text-primary, #1c1a17);
+  font-family: var(--cp-font-mono, "JetBrains Mono", monospace);
+  font-size: 12.5px;
+  line-height: 1.6;
+  resize: vertical;
+  box-sizing: border-box;
+}
+
+.ia-ws-skill-drawer-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ia-ws-skill-empty {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 2px;
+}
+
+.ia-ws-skill-empty p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--cp-text-secondary, #57524a);
+}
+
+.ia-ws-skill-cta-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--cp-border-strong, #c5bda9);
+  background: var(--cp-bg-surface, #faf8f3);
+  color: var(--cp-text-primary, #1c1a17);
+  font-size: 13px;
+  font-weight: 500;
+  text-decoration: none;
+  width: fit-content;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.ia-ws-skill-cta-link:hover {
+  background: var(--cp-bg-well, #efece3);
+  border-color: var(--cp-border-control-hover, #1c1a17);
+}
+
+/* Mobile (covers 360x680 Android & 390x700 iPhone cleanly without <=360px collapse) */
+@media (max-width: 768px) {
+  .interview-app textarea.ia-agent-md-textarea,
+  .interview-app textarea.ia-ws-skill-textarea {
+    font-size: max(16px, 1rem);
+  }
+
+  .interview-app textarea.ia-agent-md-textarea {
+    min-height: 148px;
+    padding: 10px 12px;
+  }
+
+  .ia-agent-footer {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  .ia-agent-guard-note {
+    flex: none;
+  }
+
+  .ia-agent-footer-actions {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    width: 100%;
+  }
+
+  .interview-app button.ia-ws-skill-row-btn {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 6px 10px;
+    padding: 11px 4px;
+  }
+
+  .ia-ws-skill-cmd {
+    grid-column: 1 / -1;
+    font-size: 12px;
+    order: 2;
+  }
+
+  .ia-ws-skill-copy {
+    grid-column: 1;
+    order: 1;
+  }
+
+  .ia-ws-skill-meta {
+    grid-column: 2;
+    order: 1;
+    align-self: start;
+  }
+
+  .ia-ws-skill-meta-path {
+    display: none;
+  }
+
+  .ia-ws-skill-cta-link {
+    width: 100%;
+    min-height: 40px;
+  }
+}

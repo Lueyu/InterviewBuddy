@@ -8,10 +8,10 @@ Automatically detects:
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass
 import html
 import logging
 import re
+from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlparse
 
@@ -92,23 +92,26 @@ def resolve_turn_skills(
     *,
     trace: dict[str, Any] | None = None,
     pack_id: str | None = None,
+    workspace_id: int | None = None,
 ) -> tuple[list[str], FastSkillRouteDecision | None]:
     """Merge explicit `active_skills` / `active_skill` and leading `/skill` commands with alias & compatibility enforcement."""
     raw_ids: list[str] = []
     alias_params_map: dict[str, dict[str, str]] = {}
     for item in [*(coach.get("active_skills") or []), *([coach.get("active_skill")] if isinstance(coach.get("active_skill"), str) else [])]:
         if isinstance(item, str) and item.strip():
-            target_id, default_p = resolve_skill_alias(item, pack_id=pack_id)
+            target_id, default_p = resolve_skill_alias(item, pack_id=pack_id, workspace_id=workspace_id)
             if target_id:
                 raw_ids.append(target_id)
                 if default_p:
                     alias_params_map.setdefault(target_id, {}).update(default_p)
-    inline_ids, inline_params, _cleaned = parse_inline_slash_skills_with_params(question, pack_id=pack_id)
+    inline_ids, inline_params, _cleaned = parse_inline_slash_skills_with_params(
+        question, pack_id=pack_id, workspace_id=workspace_id,
+    )
     raw_ids.extend(inline_ids)
     for sid, p_dict in inline_params.items():
         alias_params_map.setdefault(sid, {}).update(p_dict)
 
-    skill_ids, dropped = normalize_compatible_skills(raw_ids, pack_id=pack_id)
+    skill_ids, dropped = normalize_compatible_skills(raw_ids, pack_id=pack_id, workspace_id=workspace_id)
     if dropped:
         target_trace = trace if isinstance(trace, dict) else (coach.get("trace") if isinstance(coach.get("trace"), dict) else None)
         if target_trace is not None:
@@ -131,7 +134,7 @@ def resolve_turn_skills(
         if primary_sid in alias_params_map:
             cur_single = dict(coach.get("skill_params") or {}) if isinstance(coach.get("skill_params"), dict) else {}
             coach["skill_params"] = {**alias_params_map[primary_sid], **cur_single}
-    role, action, panel_intent = resolve_skills_primary_route(skill_ids, pack_id=pack_id)
+    role, action, panel_intent = resolve_skills_primary_route(skill_ids, pack_id=pack_id, workspace_id=workspace_id)
     decision = FastSkillRouteDecision(
         role=role or "coach",
         action=action or "explain",

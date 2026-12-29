@@ -1,4 +1,5 @@
 import { useEffect, useState, type MutableRefObject, type RefObject } from "react";
+import { Link } from "react-router-dom";
 import {
   BookOpen,
   Briefcase,
@@ -169,6 +170,60 @@ export function SkillLauncherPopover({
           )
       : label("即刻打开右侧精读分屏与抽查卡片", "Open split curriculum reader & SRS cards");
 
+  const primarySkills = skills.filter(
+    (s) => s.category !== "authoring" && s.category !== "workspace",
+  );
+  const authoringSkills = skills.filter((s) => s.category === "authoring");
+  const workspaceSkills = skills.filter((s) => s.category === "workspace");
+
+  const renderSkillRow = (skill: BuiltinSkillSpec) => {
+    const idx = cursor++;
+    const isHighlighted = idx === safeIndex;
+    const isSelected = Boolean(selectedSkillIds?.has(skill.id));
+    const isWorkspace = skill.category === "workspace";
+    return (
+      <button
+        ref={(el) => {
+          if (optionRefs) optionRefs.current[idx] = el;
+        }}
+        key={skill.id}
+        type="button"
+        role="option"
+        aria-selected={isHighlighted}
+        data-selected={isSelected ? "true" : "false"}
+        className={`cp-pop-row${isHighlighted ? " is-active" : ""}${isSelected ? " is-selected" : ""}${isWorkspace ? " is-workspace-skill" : ""}`}
+        data-testid={`composer-tool-${skill.id}`}
+        data-skill-id={skill.id}
+        disabled={disabled}
+        onMouseEnter={() => onActiveIndexChange(idx)}
+        onClick={() => onSelectSkill(skill)}
+      >
+        <span className="cp-pop-row-icon" aria-hidden="true">
+          <SkillIcon icon={skill.icon} size={15} />
+        </span>
+        <span className="cp-pop-row-copy">
+          <strong>{label(skill.titleZh, skill.titleEn)}</strong>
+          <small>
+            {isWorkspace && (
+              <span className="cp-pop-ws-mobile-cmd">{skill.command} · </span>
+            )}
+            {label(skill.descriptionZh, skill.descriptionEn)}
+          </small>
+        </span>
+        {isSelected && (
+          <span className="cp-pop-check" aria-hidden="true">
+            <Check size={14} strokeWidth={2.3} />
+          </span>
+        )}
+        {isWorkspace ? (
+          <span className="cp-pop-ws-tag">{label("自定义", "Custom")}</span>
+        ) : (
+          <code className="cp-pop-cmd">{skill.command}</code>
+        )}
+      </button>
+    );
+  };
+
   return (
     <>
       <div className="cp-pop-backdrop" aria-hidden="true" onClick={onClose} />
@@ -230,43 +285,42 @@ export function SkillLauncherPopover({
           aria-label={label("内置技能列表", "Built-in skill options")}
         >
           <div className="cp-pop-item-list">
-            {skills.map((skill) => {
-              const idx = cursor++;
-              const isHighlighted = idx === safeIndex;
-              const isSelected = Boolean(selectedSkillIds?.has(skill.id));
-              return (
-                <button
-                  ref={(el) => {
-                    if (optionRefs) optionRefs.current[idx] = el;
-                  }}
-                  key={skill.id}
-                  type="button"
-                  role="option"
-                  aria-selected={isHighlighted}
-                  data-selected={isSelected ? "true" : "false"}
-                  className={`cp-pop-row${isHighlighted ? " is-active" : ""}${isSelected ? " is-selected" : ""}`}
-                  data-testid={`composer-tool-${skill.id}`}
-                  data-skill-id={skill.id}
-                  disabled={disabled}
-                  onMouseEnter={() => onActiveIndexChange(idx)}
-                  onClick={() => onSelectSkill(skill)}
-                >
-                  <span className="cp-pop-row-icon" aria-hidden="true">
-                    <SkillIcon icon={skill.icon} size={15} />
+            {primarySkills.map(renderSkillRow)}
+
+            {authoringSkills.length > 0 && (
+              <>
+                {primarySkills.length > 0 && <div className="cp-pop-divider" />}
+                <div className="cp-pop-section-head">
+                  <span>{label("沉淀与定制", "Learn & Author")}</span>
+                </div>
+                {authoringSkills.map(renderSkillRow)}
+              </>
+            )}
+
+            {workspaceSkills.length > 0 && (
+              <>
+                {(primarySkills.length > 0 || authoringSkills.length > 0) && (
+                  <div className="cp-pop-divider" />
+                )}
+                <div className="cp-pop-section-head" data-testid="skill-popover-workspace-head">
+                  <span>
+                    {label(
+                      `工作区自定义技能 · ${workspaceSkills.length}`,
+                      `Workspace Custom Skills · ${workspaceSkills.length}`,
+                    )}
                   </span>
-                  <span className="cp-pop-row-copy">
-                    <strong>{label(skill.titleZh, skill.titleEn)}</strong>
-                    <small>{label(skill.descriptionZh, skill.descriptionEn)}</small>
-                  </span>
-                  {isSelected && (
-                    <span className="cp-pop-check" aria-hidden="true">
-                      <Check size={14} strokeWidth={2.3} />
-                    </span>
-                  )}
-                  <code className="cp-pop-cmd">{skill.command}</code>
-                </button>
-              );
-            })}
+                  <Link
+                    to="/settings?tab=agent"
+                    className="cp-pop-section-link"
+                    data-testid="skill-popover-manage-link"
+                    onClick={onClose}
+                  >
+                    {label("管理 ›", "Manage ›")}
+                  </Link>
+                </div>
+                {workspaceSkills.map(renderSkillRow)}
+              </>
+            )}
 
             {matchingRoles.map((item) => {
               const idx = cursor++;

@@ -361,8 +361,8 @@ test("Composer v5 separates [+ Add Context] and [/ 技能] 11-Skill bar launcher
     const skillPopover = view.root.findByProps({ "data-testid": "composer-trigger-popover" });
     assert.equal(
       skillPopover.findAll((n) => Boolean(n.props?.["data-skill-id"])).length,
-      5,
-      "Skill launcher must display Core 5 built-in skills",
+      7,
+      "Skill launcher must display Core 5 + /learn + /writing-skills built-in skills",
     );
     assert.equal(
       skillPopover.findAllByProps({ "data-testid": "composer-tool-study" }).length,

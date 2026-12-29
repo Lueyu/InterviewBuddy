@@ -598,6 +598,41 @@
   padding: 0 4px;
 }
 
+.interview-app .cp-pop-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 4px 1px;
+  font-size: 11px;
+  font-weight: 550;
+  color: var(--cp-text-muted, #666057);
+}
+
+.interview-app .cp-pop-section-link {
+  color: var(--cp-accent-text, #2a5568);
+  text-decoration: none;
+  font-weight: 550;
+  white-space: nowrap;
+}
+
+.interview-app .cp-pop-section-link:hover {
+  text-decoration: underline;
+}
+
+.interview-app .cp-pop-ws-tag {
+  flex-shrink: 0;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--cp-text-muted, #787166);
+  white-space: nowrap;
+}
+
+.interview-app .cp-pop-ws-mobile-cmd {
+  font-family: var(--cp-font-mono, "JetBrains Mono", monospace);
+  color: var(--cp-accent-text, #2a5568);
+}
+
 .interview-app .cp-pop-study-group {
   display: flex;
   align-items: stretch;

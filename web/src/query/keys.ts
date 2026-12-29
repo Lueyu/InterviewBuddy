@@ -116,6 +116,37 @@ export interface InterviewSetSummary {
   [key: string]: unknown;
 }
 
+export interface SettingsAgentMdPayload {
+  path: string;
+  exists: boolean;
+  content: string;
+  version: number;
+  char_count: number;
+  max_chars: number;
+  explain_style: string[];
+  exam_rubric: string[];
+  default_template: string;
+  readonly: boolean;
+  updated_at?: string | null;
+}
+
+export interface AuthoredSkillRecord {
+  name: string;
+  file_path: string;
+  title: string;
+  description: string;
+  command: string;
+  tags: string[];
+  version: number;
+  content: string;
+  updated_at?: string | null;
+}
+
+export interface SettingsAuthoredSkillsResponse {
+  items: AuthoredSkillRecord[];
+  readonly: boolean;
+}
+
 export const STALE_TIMES = {
   /** Slowly changing workspace metadata (packs, models, overview). */
   meta: 60_000,
@@ -128,6 +159,8 @@ export const STALE_TIMES = {
 export const queryKeys = {
   settingsOverview: () => ["settings", "overview"] as const,
   settingsModels: () => ["settings", "models"] as const,
+  settingsAgentMd: () => ["settings", "agent-md"] as const,
+  settingsAuthoredSkills: () => ["settings", "authored-skills"] as const,
   llmSharing: () => ["auth", "llm-sharing"] as const,
   storageQuota: () => ["runtime", "storage-quota"] as const,
   onboardingState: () => ["onboarding", "state"] as const,
@@ -157,6 +190,21 @@ export const settingsModelsQuery = <T = Record<string, unknown>>() =>
     queryKey: queryKeys.settingsModels(),
     queryFn: ({ signal }) => api.get<T>("/settings/models", signal),
     staleTime: STALE_TIMES.meta,
+  });
+
+export const settingsAgentMdQuery = () =>
+  queryOptions({
+    queryKey: queryKeys.settingsAgentMd(),
+    queryFn: ({ signal }) => api.get<SettingsAgentMdPayload>("/settings/agent-md", signal),
+    staleTime: STALE_TIMES.view,
+  });
+
+export const settingsAuthoredSkillsQuery = () =>
+  queryOptions({
+    queryKey: queryKeys.settingsAuthoredSkills(),
+    queryFn: ({ signal }) =>
+      api.get<SettingsAuthoredSkillsResponse>("/settings/authored-skills", signal),
+    staleTime: STALE_TIMES.view,
   });
 
 export const storageQuotaQuery = () =>
