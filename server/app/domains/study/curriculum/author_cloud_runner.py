@@ -13,7 +13,7 @@ from typing import Any
 from codekit.curriculum_author_engine import AuthorLlmReply, author_curriculum_lesson
 from codekit.curriculum_html_author import author_html_explorable_lesson
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import event, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.llm.adapter import AgentAdapter
@@ -26,6 +26,26 @@ from app.models.curriculum_author import CurriculumAuthorTask
 
 logger = logging.getLogger(__name__)
 _RUNNING_CLOUD_TASKS: dict[int, asyncio.Task[Any]] = {}
+_PENDING_CLOUD_TASKS_KEY = "_ib_pending_cloud_author_tasks"
+_CLOUD_HOOKS_INSTALLED_KEY = "_ib_cloud_author_hooks_installed"
+
+
+def _on_sync_after_commit(sync_sess: Any) -> None:
+    if sync_sess.in_nested_transaction():
+        return
+    pending = sync_sess.info.pop(_PENDING_CLOUD_TASKS_KEY, None)
+    if not pending:
+        return
+    for item in pending:
+        schedule_cloud_concept_task(
+            item["task_id"],
+            item["workspace_id"],
+            existing_lesson=item.get("existing_lesson"),
+        )
+
+
+def _on_sync_after_rollback(sync_sess: Any) -> None:
+    sync_sess.info.pop(_PENDING_CLOUD_TASKS_KEY, None)
 
 
 def _utcnow() -> datetime:
@@ -291,7 +311,36 @@ def schedule_cloud_concept_task(
     _RUNNING_CLOUD_TASKS[task_id] = asyncio.create_task(_runner(), name=f"curriculum-cloud-{task_id}")
 
 
+def schedule_cloud_concept_task_after_commit(
+    db: AsyncSession,
+    task_id: int,
+    workspace_id: int,
+    *,
+    existing_lesson: dict[str, Any] | None = None,
+) -> None:
+    """Defer `cloud_concept` background execution until the outermost DB transaction commits.
+
+    SQLAlchemy 2.0 fires `after_commit` on SAVEPOINT release (`in_nested_transaction() == True`);
+    ignoring nested commits prevents the background worker from querying an uncommitted row.
+    """
+    sync_sess = getattr(db, "sync_session", None)
+    if sync_sess is None or not sync_sess.in_transaction():
+        schedule_cloud_concept_task(task_id, workspace_id, existing_lesson=existing_lesson)
+        return
+    if not sync_sess.info.get(_CLOUD_HOOKS_INSTALLED_KEY):
+        event.listen(sync_sess, "after_commit", _on_sync_after_commit)
+        event.listen(sync_sess, "after_rollback", _on_sync_after_rollback)
+        sync_sess.info[_CLOUD_HOOKS_INSTALLED_KEY] = True
+    pending = sync_sess.info.setdefault(_PENDING_CLOUD_TASKS_KEY, [])
+    pending.append({
+        "task_id": task_id,
+        "workspace_id": workspace_id,
+        "existing_lesson": existing_lesson,
+    })
+
+
 __all__ = [
     "execute_cloud_concept_task",
     "schedule_cloud_concept_task",
+    "schedule_cloud_concept_task_after_commit",
 ]

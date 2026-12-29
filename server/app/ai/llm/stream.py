@@ -65,6 +65,7 @@ class ChatCompletionStream:
         allow_length_finish: bool = False,
         stream_idle_timeout: float | None = None,
         on_activity: Any = None,
+        on_tool_call_delta: Any = None,
     ) -> None:
         self.meta, self.started_at = meta, started_at
         # Activity-based idle guard: any content, reasoning, or tool_call delta resets the clock.
@@ -73,6 +74,7 @@ class ChatCompletionStream:
         self.allow_tools = bool(allow_tools)
         self.allow_length_finish = bool(allow_length_finish)
         self._on_activity = on_activity if callable(on_activity) else None
+        self._on_tool_call_delta = on_tool_call_delta if callable(on_tool_call_delta) else None
         self.limits = DEFAULT_LIMITS
         self.usage: dict[str, int] | None = None
         self.billing_usage: dict[str, Any] | None = None
@@ -121,6 +123,8 @@ class ChatCompletionStream:
             self.fail("unsupported_delta")
         if not isinstance(raw_tool_calls, list) or not raw_tool_calls:
             self.fail("invalid_delta")
+        last_idx = 0
+        last_name = ""
         for item in raw_tool_calls:
             if not isinstance(item, dict):
                 self.fail("invalid_delta")
@@ -173,11 +177,14 @@ class ChatCompletionStream:
                             self.fail("content_limit")
                         self.tool_bytes += encoded_size
                         entry["args_parts"].append(fn_args)
+            last_idx, last_name = idx, entry["name"]
             now_ms = self.elapsed()
             self._last_activity_ms = now_ms
             self.meta.setdefault("first_tool_call_ms", now_ms)
             if self._on_activity is not None:
                 self._on_activity()
+        if self._on_tool_call_delta is not None:
+            self._on_tool_call_delta(last_idx, last_name, self.tool_bytes)
 
     def _finalize_tool_calls(self) -> list[dict[str, Any]]:
         if not self._tool_builders:

@@ -94,7 +94,7 @@ def _install_fixture_grill_packs(tmp_path: Path) -> None:
 
 
 def test_grill_rubric_pack_isolates_packs_and_falls_back_cleanly(tmp_path: Path):
-    reg = get_harness_registry()
+    reg = ensure_plugins_bootstrapped()
     orig_packs = list(reg.packs.all())
     try:
         # Empty registry uses minimal generic fallback (zero hardcoded multi-industry domain walls)
@@ -127,7 +127,7 @@ def test_grill_rubric_pack_isolates_packs_and_falls_back_cleanly(tmp_path: Path)
 
 
 def test_grill_state_persists_detects_stall_visual_teach_and_exits(tmp_path: Path):
-    reg = get_harness_registry()
+    reg = ensure_plugins_bootstrapped()
     orig_packs = list(reg.packs.all())
     try:
         _install_fixture_grill_packs(tmp_path)

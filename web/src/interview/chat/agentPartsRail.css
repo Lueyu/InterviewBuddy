@@ -164,14 +164,18 @@
 
 .cp-apr-thought-body {
   margin: 2px 0 4px 12px;
-  padding: 2px 0 2px 11px;
+  padding: 2px 6px 2px 11px;
   border-left: 2px solid var(--cp-border-default);
   min-width: 0;
   max-width: 100%;
+  max-height: 360px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .cp-apr-thought.is-streaming .cp-apr-thought-body {
   border-left-color: var(--cp-accent-text);
+  max-height: 280px;
 }
 
 .cp-apr-thought-prose {
@@ -637,6 +641,10 @@
   .cp-apr-subagent-tree {
     margin-left: 10px;
     padding-left: 8px;
+  }
+
+  .cp-apr-thought.is-streaming .cp-apr-thought-body {
+    max-height: 220px;
   }
 }
 

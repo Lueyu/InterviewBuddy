@@ -106,8 +106,17 @@ async def get_exam_res(session: AsyncSession, ctx: Any, resource_id: Any) -> dic
             return None
         overview["question"] = build_question_detail_dict(eq, skill_names)
     elif exam.questions:
-        first_eq = min(exam.questions, key=lambda x: x.order_no)
+        sorted_eqs = sorted(exam.questions, key=lambda x: x.order_no)
+        first_eq = sorted_eqs[0]
         overview["question"] = build_question_detail_dict(first_eq, skill_names)
+        if len(sorted_eqs) > 1:
+            remaining = [f"{exam.id}:{x.order_no}" for x in sorted_eqs[1:]]
+            overview["hint"] = (
+                f"当前 `question` 字段仅展开了第 {first_eq.order_no} 题完整详情；"
+                f"其余题未展开不代表未作答（以每题 `has_user_answer` 为准），"
+                f"请并发调用 get_resource(kind='exam', id='<exam_id>:<order_no>') 读取完整作答原文与评分细则"
+                f"（例如：{', '.join(remaining[:8])}）。"
+            )
     return overview
 
 
@@ -225,7 +234,10 @@ ASSESSMENT_PLUGIN = CapabilityPlugin(
     resources=(
         ResourceKind(
             kind="exam",
-            description="独立诊断与考试记录（只读，严禁篡改试卷或评分）。",
+            description=(
+                "独立诊断与考试记录（只读，严禁篡改试卷或评分）。"
+                "get_resource 支持 id='<exam_id>'（整卷概览+首题）或 id='<exam_id>:<order_no>'（指定题号完整作答原文与评分细则）。"
+            ),
             item_model=ExamItemModel,
             list_handler=list_exams_res,
             get_handler=get_exam_res,

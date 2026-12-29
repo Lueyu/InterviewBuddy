@@ -10,6 +10,7 @@ import pytest
 from sqlalchemy import select
 
 from app.ai.harness.tools.generic.workflow_tool import RunWorkflowArgs, run_workflow_tool
+from app.ai.harness.tools.hitl import approve_tool_invocation
 from app.ai.harness.tools.registry import AgentToolContext
 from app.domains.config_control.cloud_source_policy import apply_cloud_source_transfer_setting
 from app.domains.devices.ws_hub import get_edge_ws_hub
@@ -312,7 +313,7 @@ async def test_fail_closed_offline_zero_source_redaction_and_chat_workflow(db_se
     assert wf_runners["ok"] is True
     assert any(r["runner_id"] == "mcp_pull" for r in wf_runners["runners"])
 
-    wf_create = await run_workflow_tool(
+    wf_create_proposal = await run_workflow_tool(
         db_session,
         ctx,
         RunWorkflowArgs(
@@ -321,8 +322,23 @@ async def test_fail_closed_offline_zero_source_redaction_and_chat_workflow(db_se
             params={"topic": "MCP 协议精讲", "external_key": "mcp_wf_demo", "runner_type": "mcp_pull", "runner_id": "mcp_pull"},
         ),
     )
-    assert wf_create["ok"] is True
-    wf_tid = wf_create["task"]["task_id"]
+    assert wf_create_proposal["ok"] is True
+    assert wf_create_proposal["status"] == "pending_approval"
+    inv_id = wf_create_proposal["invocation_id"]
+    await db_session.commit()
+
+    approved = await approve_tool_invocation(
+        db_session,
+        workspace.id,
+        inv_id,
+        expected_revision=1,
+        is_owner=True,
+        channel="web",
+        pack_id="ai-engineering",
+    )
+    assert approved["status"] == "EXECUTED"
+    wf_tid = approved["result"]["task"]["task_id"]
+    assert any(e.get("type") == "refresh_curriculum" and e.get("task_id") == wf_tid for e in approved.get("client_effects", []))
 
     wf_pack = await run_workflow_tool(
         db_session, ctx, RunWorkflowArgs(workflow="curriculum_author", action="export_pack", params={"task_id": wf_tid})
@@ -360,3 +376,99 @@ async def test_demo_workspace_readonly_and_cloud_concept_degraded_honesty(db_ses
     row = await db_session.get(CurriculumAuthorTask, tid)
     assert row is not None and row.status == CurriculumAuthorTask.STATUS_FAILED
     assert row.error_code == "DEGRADED_NO_LLM"
+
+
+@pytest.mark.asyncio
+async def test_hitl_approve_cloud_concept_schedules_only_after_outer_commit(db_session, monkeypatch):
+    """P1 regression: SAVEPOINT commit inside approve_tool_invocation must NOT fire cloud_concept early."""
+    from app import db as app_db
+    from app.domains.study.curriculum import author_cloud_runner as acr
+
+    ws = Workspace(slug="hitl-cloud-commit-test", name="HITL Cloud", is_demo=False)
+    db_session.add(ws)
+    await db_session.commit()
+
+    scheduled: list[dict] = []
+
+    def _capture_schedule(task_id: int, workspace_id: int, *, existing_lesson=None):
+        scheduled.append({
+            "task_id": task_id,
+            "workspace_id": workspace_id,
+            "in_nested_at_fire": db_session.sync_session.in_nested_transaction(),
+        })
+
+    monkeypatch.setattr(acr, "schedule_cloud_concept_task", _capture_schedule)
+
+    ctx = AgentToolContext(
+        workspace_id=ws.id,
+        session_id=None,
+        tool_call_id="tc-hitl-cloud-1",
+        is_owner=True,
+        pack_id="ai-engineering",
+        session_write_mode="auto",
+        settings_values={"session.write_mode": "auto"},
+    )
+    prop = await run_workflow_tool(
+        db_session,
+        ctx,
+        RunWorkflowArgs(
+            workflow="curriculum_author",
+            action="create",
+            params={
+                "topic": "05A Prefix KV-Cache",
+                "external_key": "05a_hitl_cloud",
+                "mode": "concept_cloud",
+                "content_format": "html_explorable",
+                "runner_type": "cloud_concept",
+                "runner_id": "cloud_concept",
+            },
+        ),
+    )
+    assert prop["status"] == "pending_approval"
+    inv_id = prop["invocation_id"]
+    await db_session.commit()
+
+    approved = await approve_tool_invocation(
+        db_session,
+        ws.id,
+        inv_id,
+        expected_revision=1,
+        is_owner=True,
+        channel="web",
+        pack_id="ai-engineering",
+    )
+    assert approved["status"] == "EXECUTED"
+    tid = approved["result"]["task"]["task_id"]
+
+    # Must have fired exactly once AFTER the outermost commit (never during SAVEPOINT release)
+    assert len(scheduled) == 1
+    assert scheduled[0]["task_id"] == tid
+    assert scheduled[0]["workspace_id"] == ws.id
+    assert scheduled[0]["in_nested_at_fire"] is False
+
+    # Independent connection MUST see the committed row immediately (no TASK_NOT_FOUND zombie QUEUED)
+    async with app_db.SessionLocal() as indep_db:
+        visible = await indep_db.get(CurriculumAuthorTask, tid)
+        assert visible is not None
+        assert visible.status == CurriculumAuthorTask.STATUS_QUEUED
+        assert visible.content_format == "html_explorable"
+
+
+@pytest.mark.asyncio
+async def test_hitl_savepoint_rollback_discards_pending_cloud_concept_task(db_session, monkeypatch):
+    """P1 regression: rolling back a nested SAVEPOINT must discard deferred cloud_concept dispatch."""
+    from app.domains.study.curriculum import author_cloud_runner as acr
+
+    ws = Workspace(slug="hitl-cloud-rollback-test", name="HITL Rollback", is_demo=False)
+    db_session.add(ws)
+    await db_session.commit()
+
+    fired: list[int] = []
+    monkeypatch.setattr(acr, "schedule_cloud_concept_task", lambda tid, _wid, **_kw: fired.append(tid))
+
+    sp = await db_session.begin_nested()
+    acr.schedule_cloud_concept_task_after_commit(db_session, 999999, ws.id)
+    await sp.rollback()
+    await db_session.commit()
+
+    assert fired == []

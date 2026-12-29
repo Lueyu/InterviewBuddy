@@ -198,6 +198,7 @@ async def create_exam_gap_patch_task(
     extra_instructions: str = "",
     session_id: int | None = None,
     is_owner: bool = False,
+    commit: bool = True,
 ) -> dict[str, Any]:
     """Explicitly trigger an incremental `update` CurriculumAuthorTask to patch verified exam gaps."""
     if getattr(ws, "is_demo", False) or getattr(ws, "slug", "") == "demo":
@@ -222,6 +223,7 @@ async def create_exam_gap_patch_task(
         runner_type=eff_runner,
         runner_id=eff_runner_id,
         is_owner=is_owner,
+        commit=commit,
     )
     return {
         "task": task,

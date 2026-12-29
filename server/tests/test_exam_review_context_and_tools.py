@@ -273,3 +273,224 @@ def test_code_question_schema_optional_language_and_starter_backward_compat():
     snap = question_snapshot(out_rich.question)
     assert snap["code_language"] == "typescript"
     assert "LRUCache" in snap["starter_code"]
+
+
+@pytest.mark.asyncio
+async def test_multi_question_exam_review_exposes_answer_status_and_per_question_fetch_protocol(
+    db_session, test_workspace
+):
+    """Regression: whole-exam review must never mislead the LLM into claiming Q2..QN answers were not saved."""
+    import json
+
+    skill = await db_session.scalar(select(Skill).limit(1))
+    if skill is None:
+        skill = Skill(key="rag-retrieval", name="RAG 检索与重排")
+        db_session.add(skill)
+        await db_session.flush()
+
+    q1 = Question(
+        short_code=f"MC-{uuid4().hex[:6].upper()}",
+        workspace_id=test_workspace.id,
+        title="多选：混合检索常见召回组件",
+        qtype="multi_choice",
+        topic="rag",
+        skill_id=skill.id,
+        difficulty=3,
+        options=["BM25 词法召回", "稠密向量召回", "RRF 融合排序"],
+        rubric={"max_points": 5.0, "answer_indices": [0, 1, 2]},
+    )
+    q2 = Question(
+        short_code=f"OP-{uuid4().hex[:6].upper()}",
+        workspace_id=test_workspace.id,
+        title="简答：如何防止 Agent 工具调用死循环并保证预算收口",
+        qtype="open",
+        topic="harness",
+        skill_id=skill.id,
+        difficulty=4,
+        answer_html="<p>使用外层墙钟与 token 熔断器，预留收尾预算。</p>",
+        rubric={"max_points": 5.0, "points": [{"title": "外层物理兜底"}]},
+    )
+    q3 = Question(
+        short_code=f"CP-{uuid4().hex[:6].upper()}",
+        workspace_id=test_workspace.id,
+        title="案例：设计多租户隔离方案",
+        qtype="case_proposal",
+        topic="sys",
+        skill_id=skill.id,
+        difficulty=4,
+        rubric={"max_points": 5.0, "points": [{"title": "租户边界与数据隔离"}]},
+    )
+    q4 = Question(
+        short_code=f"UN-{uuid4().hex[:6].upper()}",
+        workspace_id=test_workspace.id,
+        title="简答：未作答对比题",
+        qtype="open",
+        topic="sys",
+        skill_id=skill.id,
+        difficulty=3,
+        rubric={"max_points": 5.0, "points": [{"title": "核心要点"}]},
+    )
+    for q in (q1, q2, q3, q4):
+        q.skill = skill
+        db_session.add(q)
+    await db_session.flush()
+
+    exam = Exam(
+        workspace_id=test_workspace.id,
+        title="五题混合诊断回归卷",
+        kind=Exam.KIND_DIAGNOSIS,
+        status=Exam.STATUS_COMPLETED,
+        score=27.8,
+        total_points=20.0,
+        gained_points=5.56,
+        summary={"overall": {"weak": ["RAG 检索与重排"]}},
+    )
+    db_session.add(exam)
+    await db_session.flush()
+
+    eq1 = ExamQuestion(exam_id=exam.id, question_id=q1.id, order_no=1, frozen_snapshot=question_snapshot(q1))
+    eq2 = ExamQuestion(exam_id=exam.id, question_id=q2.id, order_no=2, frozen_snapshot=question_snapshot(q2))
+    # Q3 only stores structured case_proposal sections inside frozen_snapshot.submitted_answer (no ExamAnswer row)
+    snap3 = question_snapshot(q3)
+    snap3["submitted_answer"] = {
+        "choice_index": None,
+        "text_answer": None,
+        "structured_answer": {
+            "framework": "mece_case",
+            "sections": [{"key": "s1", "title": "租户边界", "body": "按 workspace_id 强校验并用 RLS 隔离"}],
+        },
+        "transcript": None,
+    }
+    eq3 = ExamQuestion(exam_id=exam.id, question_id=q3.id, order_no=3, frozen_snapshot=snap3)
+    eq4 = ExamQuestion(exam_id=exam.id, question_id=q4.id, order_no=4, frozen_snapshot=question_snapshot(q4))
+    db_session.add_all([eq1, eq2, eq3, eq4])
+    await db_session.flush()
+
+    db_session.add_all([
+        ExamAnswer(
+            exam_question_id=eq1.id,
+            structured_answer={"choice_indices": [0, 1]},
+            points=2.5,
+            max_points=5.0,
+            verdict="PARTIAL",
+            feedback={"missed_points": [{"title": "漏选 C: RRF 融合排序"}]},
+        ),
+        ExamAnswer(
+            exam_question_id=eq2.id,
+            text_answer="我在外层设置了墙钟超时和总 token 熔断，并单独保留 20% 收尾预算用于总结证据。",
+            points=3.06,
+            max_points=5.0,
+            verdict="PARTIAL",
+            feedback={
+                "missed_points": [{"title": "缺少幂等键与退避重试"}],
+                "criterion_scores": [
+                    {"criterion_id": "c1", "title": "预算熔断", "score": 3.06, "max_score": 5.0}
+                ],
+            },
+        ),
+    ])
+    await db_session.commit()
+
+    # 1. Whole-exam review sources (order_no=None) expose has_user_answer, preview, detail_resource_id, and fetch hint
+    whole_sources = await load_exam_review_sources(db_session, test_workspace.id, exam.id, order_no=None)
+    assert len(whole_sources) == 1
+    overview = json.loads(whole_sources[0]["text"])
+    assert f"id='{exam.id}:<order_no>'" in overview["detail_fetch_hint"]
+    by_order = {item["order_no"]: item for item in overview["questions"]}
+    assert by_order[1]["has_user_answer"] is True
+    assert "BM25" in by_order[1]["user_answer_preview"]
+    assert by_order[2]["has_user_answer"] is True
+    assert "墙钟超时" in by_order[2]["user_answer_preview"]
+    assert by_order[2]["detail_resource_id"] == f"{exam.id}:2"
+    assert by_order[3]["has_user_answer"] is True
+    assert "workspace_id" in by_order[3]["user_answer_preview"]
+    assert by_order[4]["has_user_answer"] is False
+    assert by_order[4]["user_answer_preview"] == ""
+
+    # 2. Bare get_resource(kind="exam", id="<exam_id>") warns Q1-only expansion & guides parallel <exam_id>:<order_no>
+    registry = get_agent_tool_registry(include_proposal_tools=False)
+    detail_spec = registry["get_resource"]
+    ctx_own = AgentToolContext(workspace_id=test_workspace.id)
+
+    bare = await detail_spec.handler(db_session, ctx_own, detail_spec.args_model(kind="exam", id=str(exam.id)))
+    assert bare["ok"] is True
+    bare_item = bare["item"]
+    assert bare_item["question"]["order_no"] == 1
+    assert "hint" in bare_item
+    assert f"{exam.id}:2" in bare_item["hint"]
+    assert f"{exam.id}:3" in bare_item["hint"]
+    assert "has_user_answer" in bare_item["hint"]
+
+    # 3. Fetching Q2, Q3, Q4 by "<exam_id>:<order_no>" returns full user answers & honest unanswered status
+    q2_res = await detail_spec.handler(db_session, ctx_own, detail_spec.args_model(kind="exam", id=f"{exam.id}:2"))
+    assert q2_res["ok"] is True
+    assert "墙钟超时" in q2_res["item"]["question"]["user_answer"]
+    assert q2_res["item"]["question"]["criterion_scores"][0]["title"] == "预算熔断"
+
+    q3_res = await detail_spec.handler(db_session, ctx_own, detail_spec.args_model(kind="exam", id=f"{exam.id}:3"))
+    assert q3_res["ok"] is True
+    assert "【租户边界】" in q3_res["item"]["question"]["user_answer"]
+    assert "RLS" in q3_res["item"]["question"]["user_answer"]
+
+    q4_res = await detail_spec.handler(db_session, ctx_own, detail_spec.args_model(kind="exam", id=f"{exam.id}:4"))
+    assert q4_res["ok"] is True
+    assert q4_res["item"]["question"]["user_answer"] == "（本题未作答）"
+
+    # 4. Dynamic exam_review_directive instructs model on <exam_id>:<order_no> without leaking into static prefix
+    turn = {
+        "session_id": 1,
+        "action": "explain",
+        "question": "请帮我逐题精讲整份试卷",
+        "sources": whole_sources,
+        "exam_review": {"exam_id": exam.id, "order_no": None, "review_mode": "direct", "rubric_criterion": None},
+        "coach": {},
+        "history": [],
+    }
+    _compose_request(turn, {}, "zh-CN")
+    directive = (turn["request_data"].get("turn_directives") or {}).get("exam_review_directive") or ""
+    assert f"get_resource(kind='exam', id='{exam.id}:<order_no>')" in directive
+    assert f"Exam #{exam.id}" not in directive
+    assert f"id='{exam.id}:<order_no>'" not in turn["instruction"]
+    assert f"Exam #{exam.id}" not in turn["instruction"]
+
+
+def test_format_user_answer_fill_blank_spot_bug_falsy_choice_and_case_fallbacks():
+    """Verify edge-case parity across fill_blank, spot_bug, falsy choice_index=0, and case_proposal."""
+    from types import SimpleNamespace
+    from app.domains.study.exam_context import _format_user_answer, _summarize_user_answer
+
+    def _eq(qtype, options=None, answer=None, frozen_sub=None):
+        q = SimpleNamespace(qtype=qtype, options=options or [], rubric={}, answer_html=None, skill_id=None)
+        snap = {"qtype": qtype, "options": options or []}
+        if frozen_sub is not None:
+            snap["submitted_answer"] = frozen_sub
+        return SimpleNamespace(id=1, order_no=1, question_id=1, question=q, answer=answer, frozen_snapshot=snap, creation_snapshot=None)
+
+    # Skipped fill_blank submitted by web UI as ["", "   "] must stay unanswered
+    skipped_fb = _eq("fill_blank", frozen_sub={"choice_index": None, "text_answer": None, "structured_answer": {"blanks": ["", "   "]}, "transcript": None})
+    assert _format_user_answer(skipped_fb) == "（本题未作答）"
+    assert _summarize_user_answer(skipped_fb) == (False, "")
+
+    # Partial fill_blank strips whitespace slots cleanly
+    partial_fb = _eq("fill_blank", frozen_sub={"choice_index": None, "text_answer": None, "structured_answer": {"blanks": ["BM25", "   "]}, "transcript": None})
+    assert _format_user_answer(partial_fb) == "填空作答：空1: BM25 | 空2: (空)"
+    assert _summarize_user_answer(partial_fb)[0] is True
+
+    # Falsy choice_index=0 in frozen_snapshot must not fall back to stale answer choice_index=1
+    stale_ans = SimpleNamespace(choice_index=1, text_answer="old", structured_answer=None, transcript=None)
+    falsy_zero = _eq("mcq", options=["零号选项", "一号选项"], answer=stale_ans, frozen_sub={"choice_index": 0, "text_answer": "", "structured_answer": None, "transcript": None})
+    assert _format_user_answer(falsy_zero) == "所选项：A. 零号选项"
+
+    # spot_bug with choice_index=0 and reason mirrored into text_answer must not duplicate reason
+    spot_ans = SimpleNamespace(choice_index=0, text_answer="缺少幂等键", structured_answer={"choice_index": 0, "reason": "缺少幂等键"}, transcript=None)
+    spot_eq = _eq("spot_bug", options=["第 12 行漏了锁", "第 20 行空指针"], answer=spot_ans)
+    spot_out = _format_user_answer(spot_eq)
+    assert "所选项：A. 第 12 行漏了锁" in spot_out
+    assert spot_out.count("缺少幂等键") == 1
+
+    # case_proposal legacy content field + empty sections falling back to transcript
+    legacy_case = _eq("case_proposal", frozen_sub={"choice_index": None, "text_answer": None, "structured_answer": {"sections": [{"title": "方案", "content": "分片隔离"}]}, "transcript": None})
+    assert "【方案】\n分片隔离" == _format_user_answer(legacy_case)
+
+    empty_sec_transcript = _eq("case_proposal", frozen_sub={"choice_index": None, "text_answer": None, "structured_answer": {"sections": [{"title": "方案", "body": ""}]}, "transcript": "口述思路"})
+    assert _format_user_answer(empty_sec_transcript) == "语音转写原答：口述思路"

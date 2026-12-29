@@ -105,6 +105,7 @@ interface ThoughtRowProps {
   part: MessageThoughtPart;
   isGenerating: boolean;
   isActiveStreaming: boolean;
+  liveNowMs: number;
   english: boolean;
   isChild?: boolean;
   openOverride?: boolean;
@@ -115,6 +116,7 @@ function ThoughtPartRow({
   part,
   isGenerating,
   isActiveStreaming,
+  liveNowMs,
   english,
   isChild = false,
   openOverride,
@@ -122,7 +124,34 @@ function ThoughtPartRow({
 }: ThoughtRowProps) {
   const streaming = isGenerating && part.status === "streaming";
   const expanded = openOverride !== undefined ? openOverride : isActiveStreaming;
-  const dur = formatDuration(part.elapsed_ms);
+  const serverMs = typeof part.elapsed_ms === "number" ? part.elapsed_ms : 0;
+  const anchorRef = useRef<{ partId: string; serverMs: number; at: number }>({
+    partId: part.id,
+    serverMs,
+    at: liveNowMs,
+  });
+  if (anchorRef.current.partId !== part.id || serverMs > anchorRef.current.serverMs) {
+    anchorRef.current = { partId: part.id, serverMs, at: liveNowMs };
+  }
+  const effectiveElapsedMs = streaming
+    ? Math.max(serverMs, anchorRef.current.serverMs + Math.max(0, liveNowMs - anchorRef.current.at))
+    : part.elapsed_ms;
+  const bodyRef = useRef<HTMLDivElement | null>(null);
+  const pinnedToBottomRef = useRef<boolean>(true);
+  useEffect(() => {
+    pinnedToBottomRef.current = true;
+  }, [part.id, streaming]);
+  useEffect(() => {
+    if (!streaming || !expanded || !pinnedToBottomRef.current) return;
+    const el = bodyRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [part.text, streaming, expanded]);
+  const handleBodyScroll = useCallback(() => {
+    const el = bodyRef.current;
+    if (!el) return;
+    pinnedToBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight <= 36;
+  }, []);
+  const dur = formatDuration(effectiveElapsedMs);
   const title = (part.title || extractThoughtTitleClient(part.text)).trim();
   const durLabel = streaming
     ? english
@@ -165,7 +194,12 @@ function ThoughtPartRow({
       </button>
 
       {expanded && part.text && (
-        <div className="cp-apr-thought-body" data-testid="process-timeline-thought-body">
+        <div
+          ref={bodyRef}
+          className="cp-apr-thought-body"
+          data-testid="process-timeline-thought-body"
+          onScroll={handleBodyScroll}
+        >
           <div className="cp-apr-thought-prose">
             <UnifiedProse text={part.text} streaming={streaming} allowLinks={false} />
           </div>
@@ -189,6 +223,7 @@ interface ToolRowProps {
   toolExpanded: Record<string, boolean>;
   onNavigateSettings?: () => void;
   activeStreamingThoughtId: string | null;
+  liveNowMs: number;
 }
 
 function ToolPartRow({
@@ -205,6 +240,7 @@ function ToolPartRow({
   toolExpanded,
   onNavigateSettings,
   activeStreamingThoughtId,
+  liveNowMs,
 }: ToolRowProps) {
   const { part, children } = node;
   const status = normalizeToolStatus(part.status);
@@ -498,6 +534,7 @@ function ToolPartRow({
                 part={child}
                 isGenerating={isGenerating}
                 isActiveStreaming={child.id === activeStreamingThoughtId}
+                liveNowMs={liveNowMs}
                 english={english}
                 isChild
                 openOverride={thoughtOverrides[child.id]}
@@ -519,6 +556,7 @@ function ToolPartRow({
                 toolExpanded={toolExpanded}
                 onNavigateSettings={onNavigateSettings}
                 activeStreamingThoughtId={activeStreamingThoughtId}
+                liveNowMs={liveNowMs}
               />
             ),
           )}
@@ -553,6 +591,7 @@ export function AgentPartsRail({
   const [toolExpanded, setToolExpanded] = useState<Record<string, boolean>>({});
   const [railExpandedOverride, setRailExpandedOverride] = useState<boolean | null>(null);
   const [liveElapsedMs, setLiveElapsedMs] = useState<number>(0);
+  const [liveNowMs, setLiveNowMs] = useState<number>(() => Date.now());
   const mountTsRef = useRef<number>(Date.now());
   const prevGeneratingRef = useRef<boolean>(isGenerating);
   const baseMsRef = useRef<number>(0);
@@ -566,7 +605,9 @@ export function AgentPartsRail({
 
   useEffect(() => {
     if (!prevGeneratingRef.current && isGenerating) {
-      mountTsRef.current = Date.now();
+      const now = Date.now();
+      mountTsRef.current = now;
+      setLiveNowMs(now);
       setLiveElapsedMs(0);
       setRailExpandedOverride(null);
     } else if (prevGeneratingRef.current && !isGenerating) {
@@ -579,7 +620,9 @@ export function AgentPartsRail({
   useEffect(() => {
     if (!isGenerating) return;
     const tick = () => {
-      setLiveElapsedMs(Math.max(baseMsRef.current, Date.now() - mountTsRef.current));
+      const now = Date.now();
+      setLiveNowMs(now);
+      setLiveElapsedMs(Math.max(baseMsRef.current, now - mountTsRef.current));
     };
     tick();
     const win = typeof window !== "undefined" ? window : null;
@@ -676,8 +719,8 @@ export function AgentPartsRail({
 
       {isRailOpen && (
         <div className="cp-apr-rail" data-testid="process-timeline-body">
-          {isGenerating && (activityParts.length === 0 || hasDistinctStage) && (
-            <div className="cp-apr-empty-streaming">
+          {isGenerating && activityParts.length === 0 && (
+            <div className="cp-apr-empty-streaming" data-testid="process-timeline-stage">
               <Loader2 size={13} className="cp-apr-spin cp-apr-accent-icon" aria-hidden="true" />
               <span>
                 {fallbackStageLabel ||
@@ -695,6 +738,7 @@ export function AgentPartsRail({
                   part={item.part}
                   isGenerating={isGenerating}
                   isActiveStreaming={item.part.id === activeStreamingThoughtId}
+                  liveNowMs={liveNowMs}
                   english={english}
                   openOverride={thoughtOverrides[item.part.id]}
                   onToggle={handleToggleThought}
@@ -724,6 +768,7 @@ export function AgentPartsRail({
                       toolExpanded={toolExpanded}
                       onNavigateSettings={onNavigateSettings}
                       activeStreamingThoughtId={activeStreamingThoughtId}
+                      liveNowMs={liveNowMs}
                     />
                   ))}
                 </div>
@@ -745,9 +790,18 @@ export function AgentPartsRail({
                 toolExpanded={toolExpanded}
                 onNavigateSettings={onNavigateSettings}
                 activeStreamingThoughtId={activeStreamingThoughtId}
+                liveNowMs={liveNowMs}
               />
             );
           })}
+
+          {isGenerating && activityParts.length > 0 && hasDistinctStage && (
+            <div className="cp-apr-empty-streaming" data-testid="process-timeline-stage">
+              <Loader2 size={13} className="cp-apr-spin cp-apr-accent-icon" aria-hidden="true" />
+              <span>{fallbackStageLabel}</span>
+              {formattedTotal && <span className="cp-apr-muted-mono cp-tabular">{formattedTotal}</span>}
+            </div>
+          )}
         </div>
       )}
     </section>

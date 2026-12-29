@@ -4,6 +4,7 @@ import { createElement as h } from 'react';
 import { act, create } from 'react-test-renderer';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { AgentPartsRail, formatDuration } from '../src/interview/chat/AgentPartsRail.tsx';
+import { replyProgress } from '../src/interview/chat/citationPresentation.ts';
 import { buildActivityTree, reduceStreamWireFrame } from '../src/interview/chat/streamPartsReducer.ts';
 import Composer from '../src/interview/chat/Composer.tsx';
 import InterviewShell from '../src/interview/InterviewShell.tsx';
@@ -545,5 +546,91 @@ test('Last-Event-ID reconnect preserves seeded accumulator parts and AgentPartsR
     );
   } finally {
     if (view) await act(async () => view.unmount());
+  }
+});
+
+test('replyProgress formats preparing_tool stages without leaking raw snake_case identifiers', () => {
+  assert.equal(replyProgress('preparing_tool:render_visual', false, '准备中'), '正在准备调用「生成图解卡片」…');
+  assert.equal(replyProgress('preparing_tool:render_visual', true, 'Preparing'), 'Preparing Generate visual block…');
+  assert.equal(replyProgress('preparing_tool:render_', false, '准备中'), '正在准备调用工具…');
+  assert.equal(replyProgress('preparing_tool', true, 'Preparing'), 'Preparing tool call…');
+});
+
+test('AgentPartsRail ticks active streaming thought timer locally and renders preparing_tool stage at tail', async () => {
+  const prevWin = globalThis.window;
+  const prevNow = Date.now;
+  let fakeNow = 1_700_000_000_000;
+  let intervalCb = null;
+  Date.now = () => fakeNow;
+  globalThis.window = Object.assign(new EventTarget(), {
+    setInterval: (fn) => {
+      intervalCb = fn;
+      return 1;
+    },
+    clearInterval: () => {
+      intervalCb = null;
+    },
+  });
+  let view;
+  try {
+    const liveMsg = {
+      id: 303,
+      role: 'assistant',
+      request_id: 'req-live-tick',
+      content: '',
+      status: 'generating',
+      attempt: 1,
+      parts: [
+        {
+          id: 'thought:r0',
+          kind: 'thought',
+          round: 0,
+          status: 'streaming',
+          title: '正在推理 4-Zone 架构',
+          text: '持续深度思考中',
+          elapsed_ms: 5000,
+        },
+      ],
+      parts_meta: { total_ms: 5000, thinking_ms: 5000, tool_count: 0, thought_count: 1, step_count: 1, error_count: 0, has_thought: true },
+    };
+
+    await act(async () => {
+      view = create(h(AgentPartsRail, { message: liveMsg, sessionId: 9, english: false }));
+    });
+    assert.match(collectText(view.toJSON()), /思考中 5\.0s/);
+
+    // Advance clock 6 seconds with zero new server frames -> local timer keeps ticking.
+    fakeNow += 6000;
+    await act(async () => {
+      intervalCb?.();
+    });
+    assert.match(collectText(view.toJSON()), /思考中 11s/);
+
+    // Once thought finishes and stage switches to preparing_tool:render_visual, stage row renders at bottom of rail.
+    const prepMsg = {
+      ...liveMsg,
+      trace: { stage: 'preparing_tool:render_visual' },
+      parts: [{ ...liveMsg.parts[0], status: 'done', elapsed_ms: 11000 }],
+    };
+    await act(async () => {
+      view.update(
+        h(AgentPartsRail, {
+          message: prepMsg,
+          sessionId: 9,
+          english: false,
+          fallbackStageLabel: replyProgress('preparing_tool:render_visual', false, '准备中'),
+        }),
+      );
+    });
+    const stageNode = view.root.findByProps({ 'data-testid': 'process-timeline-stage' });
+    assert.ok(stageNode);
+    assert.match(collectText(view.toJSON()), /正在准备调用「生成图解卡片」/);
+    const bodyChildren = view.root.findByProps({ 'data-testid': 'process-timeline-body' }).children;
+    const lastChild = bodyChildren[bodyChildren.length - 1];
+    assert.equal(lastChild.props['data-testid'], 'process-timeline-stage', 'Distinct stage indicator should render at rail tail');
+  } finally {
+    if (view) await act(async () => view.unmount());
+    Date.now = prevNow;
+    globalThis.window = prevWin;
   }
 });

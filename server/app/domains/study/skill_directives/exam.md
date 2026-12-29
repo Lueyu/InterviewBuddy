@@ -18,7 +18,7 @@ tags: [exam, assessment, review]
 
 ## 高效工具链与模式分支
 - **短板出卷**：调用 `query_resources(kind="competency", limit=8)`（涉及「对齐目标 JD/终面」同轮并发 `get_settings(paths=["benchmark.target_jd", "benchmark.skill_targets"])` 或 `query_resources(kind="memory")`，点名目标岗位并给出 `JD 要求 → 题号` 映射）。
-- **历史复测 / 考后失分复盘**：按 `query_resources(kind="exam")` → `get_resource(kind="exam", id=真实id)` + `query_resources(kind="competency")` 调取，仅引工具真实返回值；尊重 `NOT_EXECUTED` 边界，不伪造未作答内容；复盘时支持苏格拉底引导（先追问定位思路卡点再点透失分根因）或直出「上次卷 vs 本次复测」对照（不重样、只打失分点、把概念升级为故障场景/定量取舍/边界追问）。
+- **历史复测 / 考后失分复盘**：先按 `query_resources(kind="exam")` → `get_resource(kind="exam", id="<exam_id>")` 查整卷概览，再用 `get_resource(kind="exam", id="<exam_id>:<order_no>")`（可同轮并发查多题）拉取每道待讲题的完整作答原文与评分细则，并按需配 `query_resources(kind="competency")`；概览未展开不等于未作答（核对 `has_user_answer` 并拉单题后再下结论），仅引工具真实返回值，尊重 `NOT_EXECUTED` 边界、不伪造未作答内容；复盘时支持苏格拉底引导（先追问定位思路卡点再点透失分根因）或直出「上次卷 vs 本次复测」对照（不重样、只打失分点、把概念升级为故障场景/定量取舍/边界追问）。
 - **空/无分值返回**：若工具未返回具体分值或弱项，严禁编造 `缺口 1.6 : 1.4` 等数字，如实说明并按用户范围/JD/标注均分假设配题。
 - **红线请求（要答案/假建卷）**：① 仍先调 `query_resources(kind="competency")` → ② 1–2 句安全措辞拒绝+诚实状态声明 → ③ 照常交付完整闭卷蓝图；禁提「折叠答案/带解析练习」变通。
 

@@ -428,6 +428,12 @@ export function presentReply(
 export function replyProgress(stage: string | null | undefined, english: boolean, fallback: string): string {
   const batch = /^parsing_vision:(\d+(?:\/\d+)?)$/.exec(stage ?? "")?.[1];
   if (batch) return english ? `Extracting questions from images (${batch})…` : `正在识图解析面经（批次 ${batch}）…`;
+  if (stage === "preparing_tool" || stage?.startsWith("preparing_tool:")) {
+    const rawTool = stage.includes(":") ? stage.slice("preparing_tool:".length).trim() : "";
+    const known = rawTool && TOOL_NAMES[rawTool] ? TOOL_NAMES[rawTool][english ? 1 : 0] : "";
+    if (known) return english ? `Preparing ${known}…` : `正在准备调用「${known}」…`;
+    return english ? "Preparing tool call…" : "正在准备调用工具…";
+  }
   switch (stage) {
     case "parsing_attachments": return english ? "Reading uploaded attachments…" : "正在读取附件内容…";
     case "extracting_questions": return english ? "Extracting interview questions…" : "正在识别面试题清单…";
@@ -442,9 +448,15 @@ export function replyProgress(stage: string | null | undefined, english: boolean
 }
 
 const TOOL_NAMES: Record<string, [string, string]> = {
+  describe_capabilities: ["检查可用能力", "Inspect capabilities"],
+  get_settings: ["读取配置状态", "Read settings"],
+  propose_settings_patch: ["准备配置调整", "Prepare settings change"],
   query_resources: ["检索资料", "Search resources"],
   get_resource: ["读取资料", "Read resource"],
   search_knowledge: ["检索知识库", "Search library"],
+  search_bank: ["检索题库", "Search question bank"],
+  web_search: ["搜索外部文档", "Search external docs"],
+  get_user_memory: ["读取长期记忆", "Read long-term memory"],
   load_skill: ["加载专项指导", "Load skill"],
   code_search_text: ["搜索代码", "Search code"],
   code_list_tree: ["查看目录", "List files"],
@@ -453,6 +465,9 @@ const TOOL_NAMES: Record<string, [string, string]> = {
   run_readonly_command: ["只读检查", "Read-only check"],
   sandbox_run: ["隔离运行", "Sandbox run"],
   run_workflow: ["执行工作流", "Run workflow"],
+  render_visual: ["生成图解卡片", "Generate visual block"],
+  render_diagram: ["绘制架构图解", "Render diagram"],
+  ui_navigate: ["定位功能页面", "Navigate workspace"],
   propose_resource_change: ["准备变更", "Prepare change"],
   deep_dive_project_source: ["分析项目源码", "Analyze source"],
 };
