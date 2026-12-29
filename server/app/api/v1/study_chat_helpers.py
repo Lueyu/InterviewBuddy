@@ -154,6 +154,7 @@ def message_item(
         "blocks", "tool_proposals", "memory_events", "attachments", "revision_of",
         "parent_message_id", "mode", "agent_role", "library_inventory", "workflow",
         "error_detail", "exam_review", "pressure_control", "active_skill", "active_skills",
+        "skill_params", "skill_params_map",
         "model_id", "thinking_mode", "context_attachments", "nl_bound_project", "project_import",
         "config_cards", "client_effects", "secret_redacted", "study_quote",
         "parts", "parts_meta", "process_timeline", "process_meta",

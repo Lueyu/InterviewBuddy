@@ -363,3 +363,58 @@ async def test_html_author_passes_none_max_tokens_and_stops_on_zero_progress_und
     assert seen_max_tokens == [None, None]
     assert res["telemetry"]["fuse_stopped"] == "zero_progress"
     assert res["telemetry"]["repair_rounds"] == 1
+
+
+def test_curriculum_author_args_accept_title_alias_for_topic_while_forbidding_other_extras() -> None:
+    """`curriculum_author.create/update` cleanly coerces LLM `title` alias to `topic` without relaxing extra=forbid."""
+    from pydantic import ValidationError
+
+    from app.domains.study.curriculum.author_workflow import AuthorCreateArgs, AuthorUpdateArgs
+
+    created = AuthorCreateArgs.model_validate(
+        {"title": "05B · TurnFuse 物理熔断", "content_format": "html_explorable"}
+    )
+    assert created.topic == "05B · TurnFuse 物理熔断"
+    assert created.content_format == "html_explorable"
+
+    updated = AuthorUpdateArgs.model_validate({"note_id": 7, "title": "05B 更新"})
+    assert updated.topic == "05B 更新"
+
+    with pytest.raises(ValidationError):
+        AuthorCreateArgs.model_validate({"topic": "ok", "unexpected_field": 123})
+
+
+def test_message_out_exposes_user_mounted_skills_and_skill_params() -> None:
+    """`message_item` must forward mounted skills and skill params on user messages for chat bubble pills."""
+    from datetime import datetime, timezone
+
+    from app.api.v1.study_chat_helpers import message_item
+
+    row = SimpleNamespace(
+        id=2933,
+        request_id="req-477-3",
+        role="user",
+        content="给我生成html教学吧，现在的看的太累",
+        status="completed",
+        action="explain",
+        sources=[],
+        created_at=datetime.now(timezone.utc),
+        attempt=1,
+        error=None,
+        model=None,
+        project_id=None,
+        coach={
+            "mode": "auto",
+            "agent_role": "coach",
+            "active_skill": "tech-tutor",
+            "active_skills": ["tech-tutor"],
+            "skill_params": {"stage": "html", "depth": "standard"},
+            "skill_params_map": {"tech-tutor": {"stage": "html", "depth": "standard"}},
+        },
+    )
+    out = message_item(row)
+    assert out["active_skill"] == "tech-tutor"
+    assert out["active_skills"] == ["tech-tutor"]
+    assert out["skill_params"] == {"stage": "html", "depth": "standard"}
+    assert out["skill_params_map"] == {"tech-tutor": {"stage": "html", "depth": "standard"}}
+

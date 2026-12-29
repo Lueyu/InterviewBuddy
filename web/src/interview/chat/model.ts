@@ -829,6 +829,8 @@ export interface Message {
   model_id?: string | null;
   active_skill?: string | null;
   active_skills?: string[] | null;
+  skill_params?: Record<string, string> | null;
+  skill_params_map?: Record<string, Record<string, string>> | null;
   pressure_control?: PressureControlPayload | null;
   project_import?: ProjectImportPayload | null;
   config_cards?: ConfigCardPayload[] | null;

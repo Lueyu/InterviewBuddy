@@ -19,7 +19,12 @@ import { UnifiedProse } from "../kit/UnifiedProse";
 import { TeachingLayoutComposer } from "../teaching/TeachingLayoutComposer";
 import { HoldToTalkButton } from "../voice/HoldToTalkButton";
 import type { SentenceTtsState } from "../voice/useSentenceTts";
-import { matchPressureIntent } from "./builtinSkills";
+import {
+  BUILTIN_SKILLS,
+  getBuiltinSkill,
+  matchPressureIntent,
+  type BuiltinSkillSpec,
+} from "./builtinSkills";
 import {
   attachmentLabel,
   formatTrustDuration,
@@ -57,8 +62,65 @@ import { UserStudyQuoteCard } from "./UserStudyQuoteCard";
 
 const ReplyProse = memo(UnifiedProse);
 
+export interface UserMountedSkillChip {
+  id: string;
+  command: string;
+  title: string;
+  paramLabels: string[];
+}
+
+export function resolveUserMessageMountedSkills(
+  message: Message,
+  pairedAssistant: Message | undefined,
+  availableSkills: readonly BuiltinSkillSpec[],
+  english: boolean,
+): UserMountedSkillChip[] {
+  const rawIds: string[] = [];
+  const pushIds = (src: Message | undefined) => {
+    if (!src) return;
+    if (Array.isArray(src.active_skills)) {
+      for (const item of src.active_skills) {
+        const clean = typeof item === "string" ? item.trim() : "";
+        if (clean && !rawIds.includes(clean)) rawIds.push(clean);
+      }
+    }
+    const single = typeof src.active_skill === "string" ? src.active_skill.trim() : "";
+    if (single && !rawIds.includes(single)) rawIds.push(single);
+  };
+  pushIds(message);
+  if (rawIds.length === 0) pushIds(pairedAssistant);
+  if (rawIds.length === 0) return [];
+
+  const paramsMap = message.skill_params_map ?? pairedAssistant?.skill_params_map ?? null;
+  const flatParams = message.skill_params ?? pairedAssistant?.skill_params ?? null;
+
+  return rawIds.map((skillId, idx) => {
+    const spec = getBuiltinSkill(skillId, availableSkills);
+    const skillParams =
+      (paramsMap && typeof paramsMap[skillId] === "object" ? paramsMap[skillId] : null) ??
+      (idx === 0 && flatParams && typeof flatParams === "object" ? flatParams : null);
+    const paramLabels: string[] = [];
+    if (spec && skillParams) {
+      for (const pSpec of spec.params) {
+        const val = skillParams[pSpec.key];
+        if (!val) continue;
+        const opt = pSpec.options.find((o) => o.value === val);
+        const text = opt ? (english ? opt.labelEn : opt.labelZh) : String(val);
+        if (text && !paramLabels.includes(text)) paramLabels.push(text);
+      }
+    }
+    return {
+      id: skillId,
+      command: spec?.command ?? `/${skillId}`,
+      title: spec ? (english ? spec.titleEn : spec.titleZh) : skillId,
+      paramLabels,
+    };
+  });
+}
+
 interface ChatMessageThreadProps {
   messages: Message[];
+  availableSkills?: readonly BuiltinSkillSpec[];
   sessionId?: number;
   session: Session | undefined;
   english: boolean;
@@ -106,6 +168,7 @@ interface ChatMessageThreadProps {
 
 export function ChatMessageThread({
   messages,
+  availableSkills = BUILTIN_SKILLS,
   sessionId,
   session,
   english,
@@ -182,6 +245,19 @@ export function ChatMessageThread({
     <>
       {messages.map((message, index) => {
         if (message.role === "user") {
+          const pairedAssistant =
+            index + 1 < messages.length &&
+            messages[index + 1].role === "assistant" &&
+            Boolean(message.request_id) &&
+            messages[index + 1].request_id === message.request_id
+              ? messages[index + 1]
+              : undefined;
+          const mountedSkills = resolveUserMessageMountedSkills(
+            message,
+            pairedAssistant,
+            availableSkills,
+            english,
+          );
           return (
             <article
               className="ia-chat-user"
@@ -189,6 +265,35 @@ export function ChatMessageThread({
               aria-label={t("interview.message.mine")}
             >
               <div className="cp-user-bubble-body">
+                {mountedSkills.length > 0 ? (
+                  <div
+                    className="cp-user-skill-attachments"
+                    data-testid="user-message-mounted-skills"
+                  >
+                    {mountedSkills.map((sk) => (
+                      <span
+                        key={sk.id}
+                        className="cp-user-skill-capsule"
+                        data-testid={`user-mounted-skill-${sk.id}`}
+                        title={sk.title}
+                      >
+                        <Sparkles size={11.5} className="cp-user-skill-capsule__icon" aria-hidden="true" />
+                        <span className="cp-user-skill-capsule__cmd">{sk.command}</span>
+                        {sk.title && sk.title !== sk.id ? (
+                          <span className="cp-user-skill-capsule__title">{sk.title}</span>
+                        ) : null}
+                        {sk.paramLabels.length > 0 ? (
+                          <span
+                            className="cp-user-skill-capsule__param"
+                            title={sk.paramLabels.join(" · ")}
+                          >
+                            {sk.paramLabels.join(" · ")}
+                          </span>
+                        ) : null}
+                      </span>
+                    ))}
+                  </div>
+                ) : null}
                 {message.study_quote?.selected_excerpt ? (
                   <UserStudyQuoteCard
                     quote={message.study_quote}
