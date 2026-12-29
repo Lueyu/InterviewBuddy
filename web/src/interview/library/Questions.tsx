@@ -4,6 +4,7 @@ import { api, workspaceStorageKey, type BankData, type QuestionDetail } from "..
 import { bankSourcePresentation } from "../../lib/bankSource";
 import { canonicalFormat, formatLabel, questionCaption, useCopy } from "../exam/examState";
 import { UnifiedProse } from "../kit/UnifiedProse";
+import { getPillarMeta, splitQuestionTaxonomy } from "./bankTaxonomy";
 import InterviewNotes from "./InterviewNotes";
 import WrongBookPanel from "./WrongBookPanel";
 import { useBankInventory } from "./useBankInventory";
@@ -199,12 +200,48 @@ function formatRubricMarkdown(rubric: unknown): string {
 function QuestionReference({ question }: { question: Question }) {
   const answer = useRead<QuestionDetail>("/bank/" + encodeURIComponent(question.short_code));
   const rubricMarkdown = formatRubricMarkdown(answer.data?.rubric);
+  const tax = splitQuestionTaxonomy(
+    answer.data?.topic ?? question.topic,
+    answer.data?.tags ?? question.tags,
+  );
+  const lesson = answer.data?.related_lesson;
+  const lessonHref = lesson
+    ? lesson.study_session_id
+      ? `/chat/${lesson.study_session_id}?study_note=${lesson.note_id}&tab=read`
+      : `/chat?study_note=${lesson.note_id}&tab=read`
+    : null;
   return (
     <div className="ial-inset cp-question-ref">
       <QueryState {...answer} retry={answer.reload} />
       {answer.data && (
         <>
-          <h3>参考讲解</h3>
+          <div className="cp-qref-head">
+            <h3>参考讲解</h3>
+            {(tax.pillars.length > 0 || tax.subTags.length > 0) && (
+              <div className="cp-q-meta-row" aria-label="题目标签">
+                {tax.pillars.map((pillar) => (
+                  <span key={pillar.key} className="cp-q-pillar-tag" data-tone={pillar.tone}>
+                    <span className="cp-tone-swatch" aria-hidden="true" />
+                    {pillar.shortLabel}
+                  </span>
+                ))}
+                {tax.subTags.map((sub) => (
+                  <span key={sub} className="cp-q-sub-tag">
+                    {sub}
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+          {lesson && lessonHref && (
+            <Link className="cp-lesson-bridge" to={lessonHref} data-testid="question-interactive-lesson-link">
+              <div className="cp-lesson-bridge-copy">
+                <span className="cp-lesson-bridge-kicker">配套可交互实验讲义 · {lesson.lesson_code}</span>
+                <strong>{lesson.title}</strong>
+              </div>
+              <span className="cp-lesson-bridge-cta">打开互动沙盒 →</span>
+            </Link>
+          )}
           {(answer.data.answer_html || answer.data.rubric) && (
             <p role="note">已读取参考或评分要点；该题族不再用于未辅助独立复测。此记录只表示材料已提供，不证明你已阅读。</p>
           )}
@@ -262,6 +299,8 @@ export default function Questions({ initialTab = "bank" }: { initialTab?: Questi
   const [query, setQuery] = useState(urlQuery);
   const lastSyncRef = useRef({ key: location.key, urlQuery });
   const [topic, setTopic] = useState("");
+  const [selectedTags, setSelectedTags] = useState<string[]>([]);
+  const [showAllSubTags, setShowAllSubTags] = useState(false);
   const [difficulty, setDifficulty] = useState("");
   const [sort, setSort] = useState("default");
   const [scope, setScope] = useState("all");
@@ -291,15 +330,44 @@ export default function Questions({ initialTab = "bank" }: { initialTab?: Questi
       lastSyncRef.current = { key: location.key, urlQuery };
     }
   }, [location.key, urlQuery]);
-  const source = useBankInventory(
-    "/bank?" +
-      new URLSearchParams({
-        q: query.trim(),
-        topic,
-        scope: scope === "mine" ? "mine" : "all",
-      }),
-  );
+  const bankPath = useMemo(() => {
+    const params = new URLSearchParams({
+      q: query.trim(),
+      topic,
+      scope: scope === "mine" ? "mine" : "all",
+    });
+    for (const selectedTag of selectedTags) {
+      params.append("tags", selectedTag);
+    }
+    return "/bank?" + params.toString();
+  }, [query, topic, scope, selectedTags]);
+  const source = useBankInventory(bankPath);
   const topicLabels = useMemo(() => generatedTopicLabels(source.data?.items ?? []), [source.data?.items]);
+  const pillarFacets = useMemo(
+    () => (source.data?.facets?.tags ?? []).filter((item) => item.kind === "pillar" || Boolean(getPillarMeta(item.name))),
+    [source.data?.facets?.tags],
+  );
+  const subTagFacets = useMemo(
+    () => (source.data?.facets?.tags ?? []).filter((item) => item.kind !== "pillar" && !getPillarMeta(item.name)),
+    [source.data?.facets?.tags],
+  );
+  const visibleSubTags = useMemo(() => {
+    const selectedSet = new Set(selectedTags);
+    const ordered = [
+      ...subTagFacets.filter((item) => selectedSet.has(item.name)),
+      ...subTagFacets.filter((item) => !selectedSet.has(item.name)),
+    ];
+    return showAllSubTags ? ordered : ordered.slice(0, 10);
+  }, [subTagFacets, selectedTags, showAllSubTags]);
+
+  function toggleFilterTag(name: string) {
+    setSelectedTags((prev) =>
+      prev.includes(name) ? prev.filter((item) => item !== name) : [...prev, name],
+    );
+    setOffset(0);
+    setExpanded(undefined);
+    setSelection(undefined);
+  }
   const rows = (source.data?.items ?? []).filter(
     (question) =>
       (!difficulty || question.difficulty === Number(difficulty)) &&
@@ -524,14 +592,14 @@ export default function Questions({ initialTab = "bank" }: { initialTab?: Questi
                 ))}
                 <button
                   type="button"
-                  className={`cp-m-preset-pill${topic || difficulty || sort !== "default" ? " is-active" : ""}`}
+                  className={`cp-m-preset-pill${topic || selectedTags.length > 0 || difficulty || sort !== "default" ? " is-active" : ""}`}
                   data-testid="mobile-questions-filter-trigger"
                   aria-expanded={mobileFilterOpen}
                   onClick={() => setMobileFilterOpen(true)}
                 >
                   {`筛选${
-                    [topic, difficulty, sort !== "default" ? sort : ""].filter(Boolean).length > 0
-                      ? ` · ${[topic, difficulty, sort !== "default" ? sort : ""].filter(Boolean).length}`
+                    [topic, difficulty, sort !== "default" ? sort : "", ...selectedTags].filter(Boolean).length > 0
+                      ? ` · ${[topic, difficulty, sort !== "default" ? sort : "", ...selectedTags].filter(Boolean).length}`
                       : ""
                   } ▾`}
                 </button>
@@ -606,6 +674,82 @@ export default function Questions({ initialTab = "bank" }: { initialTab?: Questi
             </>
           )}
         </div>
+        {pillarFacets.length > 0 && (
+          <div className="cp-bank-taxonomy-bar" data-testid="bank-taxonomy-bar">
+            <div className="cp-bank-pillar-rail" role="group" aria-label="按一级能力域筛选（可多选组合）">
+              <button
+                type="button"
+                className={`cp-pillar-chip cp-pillar-chip--all${selectedTags.length === 0 ? " is-active" : ""}`}
+                aria-pressed={selectedTags.length === 0}
+                onClick={() => {
+                  setSelectedTags([]);
+                  setOffset(0);
+                  setExpanded(undefined);
+                }}
+              >
+                <span>全部能力域</span>
+              </button>
+              {pillarFacets.map((facet) => {
+                const meta = getPillarMeta(facet.name);
+                const active = selectedTags.includes(facet.name);
+                return (
+                  <button
+                    key={facet.name}
+                    type="button"
+                    className={`cp-pillar-chip${active ? " is-active" : ""}`}
+                    data-tone={meta?.tone ?? "eng"}
+                    aria-pressed={active}
+                    onClick={() => toggleFilterTag(facet.name)}
+                  >
+                    <span className="cp-tone-swatch" aria-hidden="true" />
+                    <span>{meta?.shortLabel ?? facet.name}</span>
+                    <small className="cp-tabular">{facet.count}</small>
+                  </button>
+                );
+              })}
+            </div>
+            {!isMobile && visibleSubTags.length > 0 && (
+              <div className="cp-bank-subtag-rail" role="group" aria-label="按专题子标签筛选">
+                {visibleSubTags.map((facet) => {
+                  const active = selectedTags.includes(facet.name);
+                  return (
+                    <button
+                      key={facet.name}
+                      type="button"
+                      className={`cp-subtag-chip${active ? " is-active" : ""}`}
+                      aria-pressed={active}
+                      onClick={() => toggleFilterTag(facet.name)}
+                    >
+                      <span>{facet.name}</span>
+                      <small className="cp-tabular">{facet.count}</small>
+                    </button>
+                  );
+                })}
+                {subTagFacets.length > 10 && (
+                  <button
+                    type="button"
+                    className="cp-subtag-more"
+                    onClick={() => setShowAllSubTags((prev) => !prev)}
+                  >
+                    {showAllSubTags ? "收起专题" : `全部专题 (${subTagFacets.length})`}
+                  </button>
+                )}
+                {selectedTags.length > 0 && (
+                  <button
+                    type="button"
+                    className="cp-subtag-clear"
+                    onClick={() => {
+                      setSelectedTags([]);
+                      setOffset(0);
+                    }}
+                  >
+                    清空标签筛选
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        )}
         <QueryState
           {...source}
           retry={source.reload}
@@ -654,10 +798,41 @@ export default function Questions({ initialTab = "bank" }: { initialTab?: Questi
                   </>
                 }
                 subtitle={(() => {
+                  const tax = splitQuestionTaxonomy(question.topic, question.tags);
+                  const formatText = question.qtype
+                    ? formatLabel(canonicalFormat(question.qtype), copy)
+                    : "";
+                  const companyText = bankSourcePresentation({
+                    ...question,
+                    company: question.company ?? "",
+                  }).company;
+                  if (tax.pillars.length > 0) {
+                    const shownPillars = isMobile ? tax.pillars.slice(0, 2) : tax.pillars;
+                    const shownSubs = isMobile ? tax.subTags.slice(0, 1) : tax.subTags.slice(0, 3);
+                    return (
+                      <span className="cp-q-meta-row">
+                        {shownPillars.map((pillar) => (
+                          <span key={pillar.key} className="cp-q-pillar-tag" data-tone={pillar.tone}>
+                            <span className="cp-tone-swatch" aria-hidden="true" />
+                            {pillar.shortLabel}
+                          </span>
+                        ))}
+                        {shownSubs.map((sub) => (
+                          <span key={sub} className="cp-q-sub-tag">
+                            {sub}
+                          </span>
+                        ))}
+                        {formatText && <span className="cp-q-meta-plain">{formatText}</span>}
+                        {companyText && !isMobile && (
+                          <span className="cp-q-meta-plain">{companyText}</span>
+                        )}
+                      </span>
+                    );
+                  }
                   const rawParts = [
                     practiceTopic(question),
-                    question.qtype ? formatLabel(canonicalFormat(question.qtype), copy) : "",
-                    bankSourcePresentation({ ...question, company: question.company ?? "" }).company,
+                    formatText,
+                    companyText,
                     ...(question.tags ?? []).filter((tag) => !systemTag(question, tag)),
                   ].filter(Boolean);
                   const seen = new Set<string>();
@@ -728,12 +903,13 @@ export default function Questions({ initialTab = "bank" }: { initialTab?: Questi
             </button>
           )}
           <ButtonLink to="/library/notes?import=1">导入题目</ButtonLink>
-          {(query || topic || difficulty || scope !== "all" || sort !== "default") && (
+          {(query || topic || selectedTags.length > 0 || difficulty || scope !== "all" || sort !== "default") && (
             <button
               className="ial-button"
               onClick={() => {
                 setQuery("");
                 setTopic("");
+                setSelectedTags([]);
                 setDifficulty("");
                 setScope("all");
                 setSort("default");
@@ -816,6 +992,7 @@ export default function Questions({ initialTab = "bank" }: { initialTab?: Questi
                 className="ial-button"
                 onClick={() => {
                   setTopic("");
+                  setSelectedTags([]);
                   setDifficulty("");
                   setSort("default");
                   setOffset(0);
@@ -868,6 +1045,28 @@ export default function Questions({ initialTab = "bank" }: { initialTab?: Questi
               ))}
             </div>
           </div>
+
+          {subTagFacets.length > 0 && (
+            <div className="cp-m-filter-group">
+              <span className="cp-m-filter-group-label">专题子标签（可多选）</span>
+              <div className="cp-m-filter-pills">
+                {subTagFacets.slice(0, 24).map((facet) => {
+                  const active = selectedTags.includes(facet.name);
+                  return (
+                    <button
+                      key={facet.name}
+                      type="button"
+                      aria-pressed={active}
+                      className={`cp-m-preset-pill${active ? " is-active" : ""}`}
+                      onClick={() => toggleFilterTag(facet.name)}
+                    >
+                      {facet.name} · {facet.count}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           <div className="cp-m-filter-group">
             <span className="cp-m-filter-group-label">难度分级</span>

@@ -24,6 +24,12 @@ from app.domains.bank.practice import (
     study_review_question_clause,
     visible_question_workspace_clause,
 )
+from app.domains.bank.tag_facets import (
+    build_tag_filter_clauses,
+    compute_tag_facets,
+    lookup_related_lesson,
+    normalize_selected_tags,
+)
 from app.domains.bank.wrong_book import list_wrong_book
 from app.domains.study.answer_guides import current_reference, example_for
 from app.domains.study.answer_guides import for_question as teaching_guide_for
@@ -60,6 +66,15 @@ TOPIC_SKILL = {
     "sys": "reliability",
     "algo": "backend",
     "biz": "tools",
+    "一、工程底子": "backend",
+    "二、LLM与Agent原理": "agent",
+    "三、Harness与框架选型": "agent",
+    "四、评测": "eval",
+    "五、线上工程化": "reliability",
+    "六、场景与取舍": "tools",
+    "七、RAG与记忆系统": "rag",
+    "八、LLM底层原理与推理": "backend",
+    "九、算法与数据结构": "backend",
 }
 
 
@@ -89,10 +104,12 @@ async def list_bank(
     status: str = "all",
     company: str | None = None,
     topic: str | None = None,
+    tag: str | None = None,
     skill: str | None = None,
     q: str | None = None,
     companies: Annotated[list[str] | None, Query()] = None,
     topics: Annotated[list[str] | None, Query()] = None,
+    tags: Annotated[list[str] | None, Query()] = None,
     sources: Annotated[list[str] | None, Query()] = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 60,
     offset: Annotated[int, Query(ge=0)] = 0,
@@ -132,7 +149,10 @@ async def list_bank(
             base = base.where(Question.skill_id == sk.id)
     if q:
         base = base.where(Question.title.icontains(q.strip(), autoescape=True))
-    filtered = base.where(company_filter, topic_filter, source_filter)
+    selected_tags = normalize_selected_tags(tag, tags)
+    dialect_name = session.bind.dialect.name if session.bind is not None else "postgresql"
+    tag_clauses = build_tag_filter_clauses(selected_tags, dialect_name=dialect_name)
+    filtered = base.where(company_filter, topic_filter, source_filter, *tag_clauses)
     total = (await session.execute(select(func.count()).select_from(filtered.subquery()))).scalar() or 0
     rows = (
         await session.execute(
@@ -147,7 +167,7 @@ async def list_bank(
     companies = (
         await session.execute(
             select(Question.company, func.count(Question.id))
-            .where(base.where(topic_filter, source_filter).whereclause)
+            .where(base.where(topic_filter, source_filter, *tag_clauses).whereclause)
             .group_by(Question.company)
             .order_by(func.count(Question.id).desc(), Question.company)
         )
@@ -160,10 +180,14 @@ async def list_bank(
             .order_by(Question.topic)
         )
     ).all()
+    tag_facets = await compute_tag_facets(
+        session,
+        base.where(company_filter, topic_filter, source_filter).whereclause,
+    )
     source_counts = (
         await session.execute(
             select(source, func.count(Question.id))
-            .where(base.where(company_filter, topic_filter).whereclause)
+            .where(base.where(company_filter, topic_filter, *tag_clauses).whereclause)
             .group_by(source)
             .order_by(source)
         )
@@ -193,6 +217,7 @@ async def list_bank(
         "facets": {
             "companies": [{"name": c, "count": n} for c, n in companies if c],
             "topics": [{"name": t, "count": n} for t, n in topics if t],
+            **({"tags": tag_facets} if tag_facets else {}),
             "sources": [{"name": source, "count": count} for source, count in source_counts],
         },
     }
@@ -261,6 +286,7 @@ async def bank_detail(
 
     teaching_guide = teaching_guide_for(question)
     beginner_example = example_for(question)
+    related_lesson = await lookup_related_lesson(session, ws.id, question)
     if question.answer_html or question.rubric or teaching_guide or beginner_example:
         await record_reference_exposure(session, ws, question, source="bank_detail")
         await session.commit()
@@ -276,6 +302,7 @@ async def bank_detail(
         "answer_html": current_reference(question),
         "beginner_example": beginner_example,
         "teaching_guide": teaching_guide,
+        "related_lesson": related_lesson,
         "rubric": question.rubric,
         "company": question.company,
         "role": question.role,

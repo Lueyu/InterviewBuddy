@@ -60,6 +60,15 @@ TOPIC_SKILL = {
     "sys": "reliability",
     "algo": "backend",
     "biz": "tools",
+    "一、工程底子": "backend",
+    "二、LLM与Agent原理": "agent",
+    "三、Harness与框架选型": "agent",
+    "四、评测": "eval",
+    "五、线上工程化": "reliability",
+    "六、场景与取舍": "tools",
+    "七、RAG与记忆系统": "rag",
+    "八、LLM底层原理与推理": "backend",
+    "九、算法与数据结构": "backend",
 }
 
 async def seed(*, include_demo: bool = False) -> None:
