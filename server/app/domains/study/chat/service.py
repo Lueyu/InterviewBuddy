@@ -337,6 +337,9 @@ async def _execute_reply(message_id: int, attempt: int, *, submitted_at=None, ac
                 await save("interrupted", status="interrupted", error=localized_message("study.error.interrupted", coach.get("response_language", "zh-CN")), expires_at=None)
         raise
     except OutboundPolicyError as exc:
+        from app.platform.runtime.runtime_probes import record_security_event
+
+        record_security_event("outbound_blocked")
         trace.update(error_kind="outbound_policy", policy_code=exc.code)
         if trace["calls"]:
             trace["calls"][-1].update(outcome="denied", error=exc.code)
@@ -348,6 +351,9 @@ async def _execute_reply(message_id: int, attempt: int, *, submitted_at=None, ac
         )
         await fail("outbound_policy", err_obj["message"], error_detail=err_obj)
     except BudgetPolicyError as exc:
+        from app.platform.runtime.runtime_probes import record_security_event
+
+        record_security_event("budget_blocked")
         trace.update(error_kind="budget_policy", policy_code=exc.code, policy_phase=exc.phase, retry_after=exc.retry_after)
         if trace["calls"]:
             trace["calls"][-1].update(outcome="denied" if exc.phase == "admission" else "unknown", error=exc.code)

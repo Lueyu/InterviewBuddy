@@ -8,6 +8,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from app.config import get_settings
 from app.models.study_chat import StudyMessage, StudySession
 from app.platform.i18n.core import request_language
+from app.platform.runtime.runtime_probes import record_concurrency_event, record_study_active_peak
 
 
 async def admit_generation(session, workspace_id, *, is_eval: bool = False, exclude_message_id: int | None = None):
@@ -30,12 +31,14 @@ async def admit_generation(session, workspace_id, *, is_eval: bool = False, excl
     ws_limit = settings.study_generation_eval_workspace_limit if is_eval else settings.study_generation_workspace_limit
     global_limit = settings.study_generation_eval_global_limit if is_eval else settings.study_generation_global_limit
     if workspace >= ws_limit or total >= global_limit:
+        record_concurrency_event("study_capacity_429")
         detail = (
             "学习回复正在生成，请稍后重试。"
             if request_language() == "zh-CN"
             else "Study generation capacity is full. Retry shortly."
         )
         raise HTTPException(429, detail, headers={"Retry-After": "2"})
+    record_study_active_peak(int(total) + 1)
     return {
         "workspace_id": workspace_id,
         "workspace_limit": ws_limit,

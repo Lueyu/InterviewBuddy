@@ -369,6 +369,9 @@ async def ops_trace_detail(
             for s in sorted(t.spans, key=lambda x: x.id or 0)
         ]
     )
+    from app.api.v1.ops_traces import enrich_trace_detail
+
+    extra = await enrich_trace_detail(session, t, trace_hex)
     return {
         "id": t.id,
         "short_code": t.short_code,
@@ -380,4 +383,5 @@ async def ops_trace_detail(
         "started_at": t.started_at.isoformat() if t.started_at else None,
         "finished_at": t.finished_at.isoformat() if t.finished_at else None,
         "spans": nodes,
+        **extra,
     }
