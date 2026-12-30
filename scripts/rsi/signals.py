@@ -416,6 +416,43 @@ def ingest_pull_bundle(bundle: Mapping[str, Any]) -> dict[str, Any]:
             metadata=redact_obj({"source_kind": item.get("source_kind"), "route": item.get("route"), "suggested_track": track}),
         )
 
+    # 5th signal source: Prefix KV-Cache regression / Zone-1 static prefix instability
+    agent_sum = (bundle.get("summary") or {}).get("agent") if isinstance(bundle.get("summary"), Mapping) else None
+    cache_sum = agent_sum.get("cache") if isinstance(agent_sum, Mapping) and isinstance(agent_sum.get("cache"), Mapping) else None
+    if cache_sum is not None:
+        warm_n = safe_int(cache_sum.get("warm_calls"), 0)
+        eff_hit = cache_sum.get("effective_hit_rate")
+        bz = cache_sum.get("prefix_break_zones") if isinstance(cache_sum.get("prefix_break_zones"), Mapping) else {}
+        z1_breaks = safe_int(bz.get("z1_system_or_tools"), 0)
+        low_eff = warm_n >= 20 and isinstance(eff_hit, (int, float)) and float(eff_hit) < 0.35
+        z1_unstable = z1_breaks >= 5
+        if low_eff or z1_unstable:
+            sig_id = f"cache:prefix_regression:{current_sha or 'current'}"
+            envelopes[sig_id] = SignalEnvelope(
+                signal_id=sig_id,
+                source="cache_regression",
+                domain="prompt",
+                verdict_class="CACHE_Z1_INSTABILITY" if z1_unstable else "CACHE_LOW_EFFECTIVE_HIT",
+                severity="high" if z1_unstable else "medium",
+                actionable=True,
+                is_noise=False,
+                priority_score=round(65.0 + min(30.0, z1_breaks * 2.0 + (0.35 - float(eff_hit or 0.0)) * 50.0), 2),
+                summary=redact_text(
+                    f"KV-Cache effective_hit_rate={eff_hit} (warm={warm_n}), z1_breaks={z1_breaks}",
+                    max_len=240,
+                ),
+                occurrence_count=max(1, z1_breaks or warm_n),
+                release_shas=(current_sha,) if current_sha else (),
+                seen_on_current_release=True,
+                last_seen_at=str(bundle.get("pulled_at") or "") or None,
+                metadata=redact_obj({
+                    "warm_calls": warm_n,
+                    "effective_hit_rate": eff_hit,
+                    "write_ratio": cache_sum.get("write_ratio"),
+                    "prefix_break_zones": dict(bz),
+                }),
+            )
+
     items_list = list(envelopes.values())
     return {
         "schema": "interviewbuddy.rsi_signal_ingestion.v1",

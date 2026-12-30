@@ -389,14 +389,24 @@ class AgentAdapter:
             cached_tokens_val = int(cache_info.get("cached_tokens") or 0)
             cache_creation_val = int(cache_info.get("cache_creation_tokens") or 0)
             cache_hit_rate_val = cache_info.get("cache_hit_rate")
+            reasoning_tokens_raw = cache_info.get("reasoning_tokens")
+            reasoning_tokens_val = int(reasoning_tokens_raw) if isinstance(reasoning_tokens_raw, int) and reasoning_tokens_raw >= 0 else None
+            raw_fr_ms = call_meta.get("first_reasoning_ms")
+            first_reasoning_ms_val = int(raw_fr_ms) if isinstance(raw_fr_ms, (int, float)) and raw_fr_ms >= 0 else None
+            fz_ctx = cfg.get("_four_zone_ctx") if isinstance(cfg.get("_four_zone_ctx"), Mapping) else None
+            exp_cacheable_val = int(fz_ctx["expected_cacheable_tokens"]) if (fz_ctx and isinstance(fz_ctx.get("expected_cacheable_tokens"), int)) else None
+            from app.ai.harness.context.zone_fingerprint import refine_prefix_break_zone
+            prefix_break_zone_val = refine_prefix_break_zone(
+                str(fz_ctx.get("prefix_break_zone")) if (fz_ctx and fz_ctx.get("prefix_break_zone")) else None,
+                expected_cacheable_tokens=exp_cacheable_val, cached_tokens=cached_tokens_val,
+                cache_reported=bool(cache_info.get("cache_reported")),
+            )
             call_meta.update(
-                cost_cny=cost_val,
-                cost_basis=cost_basis,
-                billing_state=charge.state,
-                cached_tokens=cached_tokens_val,
-                cache_creation_tokens=cache_creation_val,
-                cache_hit_rate=cache_hit_rate_val,
-                cache_savings_cny=cache_savings_cny,
+                cost_cny=cost_val, cost_basis=cost_basis, billing_state=charge.state,
+                cached_tokens=cached_tokens_val, cache_creation_tokens=cache_creation_val,
+                cache_hit_rate=cache_hit_rate_val, cache_savings_cny=cache_savings_cny,
+                reasoning_tokens=reasoning_tokens_val, prefix_break_zone=prefix_break_zone_val,
+                expected_cacheable_tokens=exp_cacheable_val,
             )
             if validated_usage is not None:
                 call_meta["usage"] = validated_usage
@@ -431,7 +441,9 @@ class AgentAdapter:
                         "transport": metric_transport, "total_tokens": total_tokens,
                         "prompt_tokens": usage_for_metric.get("prompt_tokens"),
                         "completion_tokens": usage_for_metric.get("completion_tokens"),
+                        "reasoning_tokens": reasoning_tokens_val, "first_reasoning_ms": first_reasoning_ms_val,
                         "cached_tokens": cached_tokens_val, "cache_creation_tokens": cache_creation_val,
+                        "expected_cacheable_tokens": exp_cacheable_val, "prefix_break_zone": prefix_break_zone_val,
                         "cache_hit_rate": cache_hit_rate_val, "cache_savings_cny": cache_savings_cny,
                         "retry": retries, "ok": ok, "cost_note": cost_basis, "billing_call_id": call_id,
                         "prompt_bundle_version": prompt_bundle_version, "prompt_sha256": prompt_sha256,
@@ -460,29 +472,18 @@ class AgentAdapter:
                 metric_error = f"{metric_error}:{stream_code}"
             try:
                 await self._record_metric(
-                    kind=span_name or "llm",
-                    provider=cfg.get("provider"),
-                    model=cfg.get("model"),
-                    transport=metric_transport,
-                    duration_ms=duration_ms,
-                    ttft_ms=ttft_ms,
-                    usage=usage_for_metric,
-                    ok=ok,
-                    error_kind=metric_error,
-                    finish_reason=call_meta.get("finish_reason"),
-                    stream=bool(stream),
-                    session=session,
-                    cost_cny=cost_val,
-                    cost_basis=cost_basis,
-                    billing_call_id=call_id,
+                    kind=span_name or "llm", provider=cfg.get("provider"), model=cfg.get("model"),
+                    transport=metric_transport, duration_ms=duration_ms, ttft_ms=ttft_ms,
+                    usage=usage_for_metric, ok=ok, error_kind=metric_error,
+                    finish_reason=call_meta.get("finish_reason"), stream=bool(stream), session=session,
+                    cost_cny=cost_val, cost_basis=cost_basis, billing_call_id=call_id,
                     workspace_id=billing_scope.workspace_id if billing_scope else None,
-                    prompt_bundle_version=prompt_bundle_version,
-                    prompt_sha256=prompt_sha256,
-                    tool_schema_sha256=tool_schema_sha256,
-                    cached_tokens=cached_tokens_val,
-                    cache_creation_tokens=cache_creation_val,
-                    cache_hit_rate=cache_hit_rate_val,
-                    cache_savings_cny=cache_savings_cny,
+                    prompt_bundle_version=prompt_bundle_version, prompt_sha256=prompt_sha256,
+                    tool_schema_sha256=tool_schema_sha256, cached_tokens=cached_tokens_val,
+                    cache_creation_tokens=cache_creation_val, cache_hit_rate=cache_hit_rate_val,
+                    cache_savings_cny=cache_savings_cny, reasoning_tokens=reasoning_tokens_val,
+                    first_reasoning_ms=first_reasoning_ms_val, prefix_break_zone=prefix_break_zone_val,
+                    expected_cacheable_tokens=exp_cacheable_val,
                 )
             except Exception:
                 record_failure(FailureCode.METRIC_WRITE)

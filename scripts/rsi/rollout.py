@@ -32,6 +32,9 @@ DEFAULT_ROLLOUT_GUARDRAILS: dict[str, Any] = {
     "tool_error_min_samples": 15,
     "max_tool_error_rate_delta_pp": 12.0,
     "max_tool_error_rate_abs_pct": 35.0,
+    "cache_min_samples": 20,
+    "max_effective_cache_drop_pp": 20.0,
+    "max_cache_write_ratio_pct": 50.0,
     "full_100_max_abs_error_rate_pct": 5.0,
 }
 
@@ -227,6 +230,25 @@ def evaluate_experiment_rollout(
                 reasons.append(f"tool_error_rate_abs:{tool_abs}%>{max_ta}%")
             else:
                 warnings.append(f"tool_error_rate_abs_held_by_low_ws:{tool_abs}%")
+
+    # 5b. Effective KV-Cache regression & churn guardrails (M5 parity with watchdog.py)
+    warm_calls = safe_int(canary.get("warm_cache_calls"), 0)
+    min_warm = max(1, safe_int(cfg.get("cache_min_samples"), 20))
+    eff_drop = _opt_float(deltas.get("effective_cache_hit_rate_pp"))
+    max_cache_drop = safe_float(cfg.get("max_effective_cache_drop_pp"), 20.0)
+    if warm_calls >= min_warm and eff_drop is not None and eff_drop < -max_cache_drop:
+        if not ws_diversity_blocked:
+            reasons.append(f"effective_cache_hit_drop:{eff_drop}pp<-{max_cache_drop}pp")
+        else:
+            warnings.append(f"effective_cache_hit_drop_held_by_low_ws:{eff_drop}pp")
+    write_ratio = _opt_float(canary.get("cache_write_ratio"))
+    eff_hit = _opt_float(canary.get("effective_cache_hit_rate"))
+    if warm_calls >= min_warm and write_ratio is not None and write_ratio * 100.0 > safe_float(cfg.get("max_cache_write_ratio_pct"), 50.0) and (eff_hit is None or eff_hit < 0.20):
+        warnings.append(f"cache_churn_detected:write={round(write_ratio * 100.0, 1)}%,eff_hit={eff_hit}")
+    bz = canary.get("prefix_break_zones") if isinstance(canary.get("prefix_break_zones"), Mapping) else {}
+    z1_breaks = safe_int(bz.get("z1_system_or_tools"), 0)
+    if warm_calls >= min_warm and z1_breaks >= max(3, int(warm_calls * 0.25)):
+        warnings.append(f"z1_prefix_instability:{z1_breaks}/{warm_calls}")
 
     # 6. FULL_100 safety guard: prevent blind completion when control is empty and canary error rate is elevated
     can_err_rate = _opt_float(canary.get("error_rate_pct"))

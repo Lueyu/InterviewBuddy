@@ -99,6 +99,18 @@ def build_overview_query(filters: tuple[Any, ...]):
     dur = _dur_expr()
     ttft_f = _ttft_filter()
     priced_f = _priced_filter()
+    warm_f = AgentMetric.expected_cacheable_tokens.is_not(None) & (AgentMetric.expected_cacheable_tokens > 0)
+    reason_f = AgentMetric.reasoning_tokens.is_not(None) & (AgentMetric.reasoning_tokens > 0)
+    fr_f = AgentMetric.stream.is_(True) & AgentMetric.first_reasoning_ms.is_not(None) & (AgentMetric.first_reasoning_ms >= 0)
+    think_f = fr_f & AgentMetric.ttft_ms.is_not(None) & (AgentMetric.ttft_ms >= AgentMetric.first_reasoning_ms)
+    tps_f = (
+        AgentMetric.stream.is_(True)
+        & AgentMetric.ok.is_(True)
+        & AgentMetric.completion_tokens.is_not(None)
+        & (AgentMetric.completion_tokens > 0)
+        & AgentMetric.ttft_ms.is_not(None)
+        & ((dur - AgentMetric.ttft_ms) >= 50)
+    )
     return select(
         func.count(AgentMetric.id).label("calls"),
         func.count(AgentMetric.id).filter(AgentMetric.ok.is_(True)).label("ok_count"),
@@ -114,12 +126,37 @@ def build_overview_query(filters: tuple[Any, ...]):
         func.coalesce(func.sum(func.coalesce(AgentMetric.total_tokens, 0)), 0).label("total_tokens"),
         func.coalesce(func.sum(func.coalesce(AgentMetric.cached_tokens, 0)), 0).label("cached_tokens"),
         func.coalesce(func.sum(func.coalesce(AgentMetric.cache_creation_tokens, 0)), 0).label("cache_creation_tokens"),
+        func.count(AgentMetric.id).filter(warm_f).label("warm_calls"),
+        func.coalesce(func.sum(AgentMetric.expected_cacheable_tokens).filter(warm_f), 0).label("expected_cacheable_tokens"),
+        func.coalesce(
+            func.sum(func.least(func.greatest(func.coalesce(AgentMetric.cached_tokens, 0), 0), AgentMetric.expected_cacheable_tokens)).filter(warm_f),
+            0,
+        ).label("warm_cached_tokens"),
+        func.count(AgentMetric.id).filter(reason_f).label("reasoning_calls"),
+        func.coalesce(func.sum(AgentMetric.reasoning_tokens).filter(reason_f), 0).label("reasoning_tokens"),
+        func.percentile_disc(0.95).within_group(AgentMetric.first_reasoning_ms).filter(fr_f).label("p95_first_reasoning_ms"),
+        func.avg(AgentMetric.ttft_ms - AgentMetric.first_reasoning_ms).filter(think_f).label("avg_thinking_duration_ms"),
+        func.avg(
+            cast(AgentMetric.completion_tokens, DOUBLE_PRECISION)
+            / (cast(dur - AgentMetric.ttft_ms, DOUBLE_PRECISION) / 1000.0)
+        ).filter(tps_f).label("avg_output_tps"),
         func.coalesce(func.sum(func.coalesce(AgentMetric.cache_savings_cny, 0.0)), 0.0).label("cache_savings_cny"),
         func.count(AgentMetric.id).filter(priced_f).label("priced_count"),
         func.coalesce(func.sum(AgentMetric.cost_cny).filter(priced_f), 0.0).label("priced_sum"),
         func.count(AgentMetric.id).filter(AgentMetric.cost_basis == "token_only").label("token_only_count"),
         func.count(AgentMetric.id).filter(AgentMetric.stream.is_(True)).label("stream_count"),
     ).where(*filters)
+
+
+def build_prefix_break_zones_query(filters: tuple[Any, ...]):
+    cnt = func.count(AgentMetric.id).label("cnt")
+    return (
+        select(AgentMetric.prefix_break_zone.label("zone"), cnt)
+        .where(*filters, AgentMetric.prefix_break_zone.is_not(None), AgentMetric.prefix_break_zone != "")
+        .group_by(AgentMetric.prefix_break_zone)
+        .order_by(cnt.desc(), AgentMetric.prefix_break_zone.asc())
+        .limit(10)
+    )
 
 
 def build_errors_query(filters: tuple[Any, ...]):
@@ -314,6 +351,7 @@ async def aggregate_agent_metrics_sql(
 
     error_rows = (await session.execute(build_errors_query(filters))).all()
     finish_rows = (await session.execute(build_finish_reasons_query(filters))).all()
+    break_zone_rows = (await session.execute(build_prefix_break_zones_query(filters))).all()
     model_rows = (await session.execute(build_by_model_query(filters))).all()
     transport_rows = (await session.execute(build_by_transport_query(filters))).all()
     prompt_rows = (
@@ -326,8 +364,17 @@ async def aggregate_agent_metrics_sql(
     lat_p50, lat_p95, lat_p99 = _unpack_quantiles(overview.latency_q, 3)
     ttft_p50, ttft_p95 = _unpack_quantiles(overview.ttft_q, 2)
     prompt_tokens = int(overview.prompt_tokens or 0)
+    comp_tokens = int(overview.completion_tokens or 0)
     cached_tokens = int(overview.cached_tokens or 0)
+    cache_create_tokens = int(overview.cache_creation_tokens or 0)
+    exp_cache_tokens = int(overview.expected_cacheable_tokens or 0)
+    warm_cached_tokens = int(overview.warm_cached_tokens or 0)
+    warm_calls = int(overview.warm_calls or 0)
     rate = _cache_rate(cached_tokens, prompt_tokens)
+    eff_hit = round(min(1.0, warm_cached_tokens / exp_cache_tokens), 4) if exp_cache_tokens > 0 else None
+    write_ratio = round(min(1.0, cache_create_tokens / prompt_tokens), 4) if prompt_tokens > 0 else None
+    reason_calls = int(overview.reasoning_calls or 0)
+    reason_tokens = int(overview.reasoning_tokens or 0)
     saved = round(float(overview.cache_savings_cny or 0.0), 9)
     price, unknown, basis = _finalize_cost(
         total,
@@ -354,14 +401,36 @@ async def aggregate_agent_metrics_sql(
         },
         "tokens": {
             "prompt": prompt_tokens,
-            "completion": int(overview.completion_tokens or 0),
+            "completion": comp_tokens,
             "total": int(overview.total_tokens or 0),
+        },
+        "reasoning": {
+            "calls": reason_calls,
+            "total_tokens": reason_tokens,
+            "avg_tokens": round(reason_tokens / reason_calls, 1) if reason_calls else None,
+            "reasoning_ratio": round(min(1.0, reason_tokens / comp_tokens), 4) if comp_tokens > 0 and reason_tokens > 0 else None,
+            "p95_first_reasoning_ms": _opt_int(overview.p95_first_reasoning_ms),
+            "avg_thinking_duration_ms": (
+                int(round(float(overview.avg_thinking_duration_ms)))
+                if overview.avg_thinking_duration_ms is not None
+                else None
+            ),
+            "avg_output_tps": (
+                round(float(overview.avg_output_tps), 2)
+                if overview.avg_output_tps is not None
+                else None
+            ),
         },
         "cache": {
             "cached_tokens": cached_tokens,
-            "cache_creation_tokens": int(overview.cache_creation_tokens or 0),
+            "cache_creation_tokens": cache_create_tokens,
+            "expected_cacheable_tokens": exp_cache_tokens,
+            "warm_calls": warm_calls,
             "hit_rate": rate,
+            "effective_hit_rate": eff_hit,
+            "write_ratio": write_ratio,
             "savings_cny": saved,
+            "prefix_break_zones": {str(z): int(cnt) for z, cnt in break_zone_rows},
         },
         "cache_hit_rate": rate,
         "cache_savings_cny": saved,

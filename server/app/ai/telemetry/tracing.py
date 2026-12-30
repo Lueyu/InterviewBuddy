@@ -102,14 +102,16 @@ def merge_otel_genai_attributes(
     if model := d.get("model"):
         attrs["gen_ai.request.model"] = str(model)
         attrs["gen_ai.response.model"] = str(model)
-    if (prompt_tok := d.get("prompt_tokens")) is not None:
-        attrs["gen_ai.usage.input_tokens"] = int(prompt_tok)
-    if (comp_tok := d.get("completion_tokens")) is not None:
-        attrs["gen_ai.usage.output_tokens"] = int(comp_tok)
-    if (cached_tok := d.get("cached_tokens")) is not None:
-        attrs["gen_ai.usage.cached_tokens"] = int(cached_tok)
-    if (total_tok := d.get("total_tokens")) is not None:
-        attrs["gen_ai.usage.total_tokens"] = int(total_tok)
+    for src_k, attr_k in (
+        ("prompt_tokens", "gen_ai.usage.input_tokens"),
+        ("completion_tokens", "gen_ai.usage.output_tokens"),
+        ("cached_tokens", "gen_ai.usage.cached_tokens"),
+        ("cache_creation_tokens", "gen_ai.usage.cache_creation_tokens"),
+        ("reasoning_tokens", "gen_ai.usage.reasoning_tokens"),
+        ("total_tokens", "gen_ai.usage.total_tokens"),
+    ):
+        if (val := d.get(src_k)) is not None:
+            attrs[attr_k] = int(val)
     if finish_reason := d.get("finish_reason"):
         attrs["gen_ai.response.finish_reasons"] = [str(finish_reason)]
 
@@ -129,12 +131,19 @@ def merge_otel_genai_attributes(
         attrs["error.type"] = str(error_code)
     if io_sum := d.get("io_summary"):
         attrs["interviewbuddy.io_summary"] = str(io_sum)[:500]
-    if pbv := d.get("prompt_bundle_version"):
-        attrs["interviewbuddy.prompt_bundle_version"] = str(pbv)
-    if psha := d.get("prompt_sha256"):
-        attrs["interviewbuddy.prompt_sha256"] = str(psha)
-    if tsha := d.get("tool_schema_sha256"):
-        attrs["interviewbuddy.tool_schema_sha256"] = str(tsha)
+    for src_k, attr_k in (
+        ("prompt_bundle_version", "interviewbuddy.prompt_bundle_version"),
+        ("prompt_sha256", "interviewbuddy.prompt_sha256"),
+        ("tool_schema_sha256", "interviewbuddy.tool_schema_sha256"),
+    ):
+        if val := d.get(src_k):
+            attrs[attr_k] = str(val)
+    fz = d.get("four_zone") if isinstance(d.get("four_zone"), Mapping) else {}
+    if pbz := (d.get("prefix_break_zone") or fz.get("prefix_break_zone")):
+        attrs["interviewbuddy.prefix_break_zone"] = str(pbz)
+    for z_k in ("z1_static_sha", "z2_checkpoint_sha", "z3_history_sha"):
+        if zv := fz.get(z_k):
+            attrs[f"interviewbuddy.{z_k}"] = str(zv)
 
     if not redact_cost:
         if cost_cny is not None:
@@ -211,27 +220,12 @@ def add_span(
     if norm_kind not in SPAN_KINDS:
         norm_kind = "INTERNAL"
     merged_attrs = merge_otel_genai_attributes(
-        name=name,
-        span_kind=norm_kind,
-        status=status,
-        cost_cny=cost_cny,
-        detail=detail,
-        explicit=attributes,
+        name=name, span_kind=norm_kind, status=status, cost_cny=cost_cny, detail=detail, explicit=attributes,
     )
     span = TraceSpan(
-        trace_id=trace.id,
-        otel_trace_id=trace_hex,
-        otel_span_id=span_hex,
-        parent_span_id=parent_hex,
-        span_kind=norm_kind,
-        name=name[:120],
-        duration_ms=dur,
-        cost_cny=cost_cny,
-        started_at=start_dt,
-        ended_at=now_dt,
-        attributes=merged_attrs,
-        detail=detail,
-        status=status,
+        trace_id=trace.id, otel_trace_id=trace_hex, otel_span_id=span_hex, parent_span_id=parent_hex,
+        span_kind=norm_kind, name=name[:120], duration_ms=dur, cost_cny=cost_cny,
+        started_at=start_dt, ended_at=now_dt, attributes=merged_attrs, detail=detail, status=status,
     )
     session.add(span)
     return span

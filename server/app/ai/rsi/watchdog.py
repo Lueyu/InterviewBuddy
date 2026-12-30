@@ -30,6 +30,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.rsi.attribution import compute_experiment_comparison
+from app.ai.rsi.cache_metrics import evaluate_cache_guardrails
 from app.ai.rsi.overrides import invalidate_experiment_prompt_pins, invalidate_override_cache
 from app.models import WorkerHeartbeat
 from app.models.metric import AgentMetric
@@ -56,6 +57,9 @@ DEFAULT_GUARDRAILS: dict[str, Any] = {
     "tool_error_min_samples": 15,
     "max_tool_error_rate_delta_pp": 12.0,
     "max_tool_error_rate_abs_pct": 35.0,
+    "cache_min_samples": 20,
+    "max_effective_cache_drop_pp": 20.0,
+    "max_cache_write_ratio_pct": 50.0,
     "allow_same_family_judge_rollback": False,
 }
 
@@ -345,6 +349,16 @@ def evaluate_guardrails(
                 severity = "fatal" if severity == "fatal" else "degraded"
             else:
                 warnings.append(f"tool_error_rate_abs_held_by_low_ws:{tool_abs}%")
+
+    # 7. Effective KV-Cache regression & cache-churn guardrails
+    c_reasons, c_warnings = evaluate_cache_guardrails(
+        canary, deltas, cfg=cfg, ws_diversity_blocked=ws_diversity_blocked
+    )
+    if c_reasons:
+        reasons.extend(c_reasons)
+        severity = "fatal" if severity == "fatal" else "degraded"
+    if c_warnings:
+        warnings.extend(c_warnings)
 
     return {"breached": bool(reasons), "severity": severity, "reasons": reasons, "warnings": warnings}
 

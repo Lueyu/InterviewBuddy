@@ -197,6 +197,7 @@ def record_llm_call(
     ttft_ms: int | float | None = None,
     prompt_tokens: int | None = None,
     completion_tokens: int | None = None,
+    reasoning_tokens: int | None = None,
     cached_tokens: int = 0,
     cache_savings_cny: float | None = None,
     error_kind: str | None = None,
@@ -247,6 +248,8 @@ def record_llm_call(
             LLM_TOKENS_TOTAL.labels(provider=prov, model=mod, token_type="prompt").inc(int(prompt_tokens))
         if completion_tokens and completion_tokens > 0:
             LLM_TOKENS_TOTAL.labels(provider=prov, model=mod, token_type="completion").inc(int(completion_tokens))
+        if reasoning_tokens and reasoning_tokens > 0:
+            LLM_TOKENS_TOTAL.labels(provider=prov, model=mod, token_type="reasoning").inc(int(reasoning_tokens))
         if cached_tokens and cached_tokens > 0:
             LLM_TOKENS_TOTAL.labels(provider=prov, model=mod, token_type="cached").inc(int(cached_tokens))
         if cache_savings_cny and cache_savings_cny > 0:
