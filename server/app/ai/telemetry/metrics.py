@@ -533,7 +533,15 @@ async def refresh_queue_metrics(session: AsyncSession) -> None:
 
 
 async def render_prometheus_metrics(session: AsyncSession | None = None) -> tuple[bytes, str]:
+    from app.ai.telemetry.prometheus_extra import refresh_extra_prometheus_metrics
+
     if session is not None:
         await refresh_queue_metrics(session)
         await refresh_worker_llm_metrics(session)
+    await refresh_extra_prometheus_metrics(
+        session,
+        registry=PROMETHEUS_REGISTRY,
+        queue_depth_gauge=WORKER_QUEUE_DEPTH,
+        queue_age_gauge=WORKER_QUEUE_OLDEST_AGE_SECONDS,
+    )
     return generate_latest(PROMETHEUS_REGISTRY), CONTENT_TYPE_LATEST

@@ -11,97 +11,17 @@ from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.rsi.context import release_sha_matches
+from app.ai.rsi.tool_error_taxonomy import (
+    CONTRACT_FRICTION_ERROR_CODES,
+    EXPECTED_GUARD_ERROR_CODES,
+    LOOP_BUDGET_ERROR_CODES,
+    RUNTIME_BUG_ERROR_CODES,
+    classify_tool_error_code,
+)
+from app.ai.telemetry.agent_metrics import percentile
 from app.models.trace import Trace, TraceSpan
 from app.models.workspace import Workspace
 from app.platform.security.chat_secret_guard import SECRET_ERROR_CODES, redact_telemetry_text
-
-# Expected policy/security/offline/quota/cancel fail-closed blocks: NEVER treat as tool bugs.
-EXPECTED_GUARD_ERROR_CODES: frozenset[str] = frozenset({
-    "DEVICE_OFFLINE",
-    "DEVICE_REQUIRED",
-    "DEVICE_CAPABILITY_REQUIRED",
-    "SOURCE_DISCLOSURE_NOT_AUTHORIZED",
-    "PATH_NOT_AUTHORIZED",
-    "DIRECTORY_NOT_AUTHORIZED",
-    "UNSAFE_COMMAND_BLOCKED",
-    "UNSAFE_PATH_BLOCKED",
-    "COMMAND_NOT_ALLOWED",
-    "DEMO_READ_ONLY",
-    "READONLY_FIELD",
-    "PACK_FORBIDDEN",
-    "OWNER_ONLY",
-    "QUOTA_EXHAUSTED",
-    "DAILY_MOCK_LIMIT_REACHED",
-    "SESSION_READONLY",
-    "SESSION_READONLY_LOCKED",
-    "SECRET_FORM_REQUIRED",
-    "RAW_SECRET_REJECTED",
-    "READONLY_RELAX_CONFIRMATION_REQUIRED",
-    "MISSING_CONFIRM_PHRASE",
-    "BYOK_KEY_REQUIRED",
-    "POLICY_DENY",
-    "UNAUTHORIZED_NAVIGATE_TARGET",
-    "NO_CODE_SOURCE",
-    "WEB_SEARCH_RATE_LIMITED",
-    "WEB_SEARCH_DAILY_QUOTA_EXCEEDED",
-    "WEB_SEARCH_QUOTA_OR_AUTH_FAILED",
-    "TURN_CANCELLED",
-    "BUDGET_EXHAUSTED",
-    "DAILY_BUDGET_EXHAUSTED",
-    "SOURCE_ANALYSIS_LOCAL_ONLY",
-})
-
-# Schema, parameter, discovery, or validation friction: typically fixed in tool contracts/schemas/hints.
-CONTRACT_FRICTION_ERROR_CODES: frozenset[str] = frozenset({
-    "INVALID_WORKFLOW_PARAMS",
-    "INVALID_OP_PARAMS",
-    "INVALID_TOOL_ARGUMENTS",
-    "MALFORMED_JSON_ARGUMENTS",
-    "INVALID_ARGUMENT_TYPE",
-    "INVALID_SETTING_VALUE",
-    "UNKNOWN_SETTING_PATH",
-    "UNKNOWN_WORKFLOW",
-    "UNKNOWN_WORKFLOW_ACTION",
-    "UNKNOWN_RESOURCE_KIND",
-    "UNKNOWN_RESOURCE_OP",
-    "UNKNOWN_OR_FORBIDDEN_TOOL",
-    "UNKNOWN_SKILL",
-    "INVALID_NAVIGATE_TARGET",
-    "INVALID_VISUAL_SPEC",
-    "INVALID_VISUAL_SCHEMA",
-    "VISUAL_SCHEMA_RETRY_EXHAUSTED",
-    "UNKNOWN_VISUAL_KIND",
-    "VISUAL_VALIDATION_FAILED",
-    "DISALLOWED_READONLY_COMMAND",
-    "INVALID_CAPABILITY_SCOPE",
-    "INVALID_CODE_PATH",
-    "INVALID_SANDBOX_SPEC",
-    "RESOURCE_NOT_FOUND",
-    "SCAN_JOB_ID_REQUIRED",
-})
-
-# Execution crashes, timeouts, or broken bridges: route to Mode C bugfix (Red -> Green).
-RUNTIME_BUG_ERROR_CODES: frozenset[str] = frozenset({
-    "TOOL_EXECUTION_FAILED",
-    "TOOL_TIMEOUT",
-    "WALL_TIME_EXHAUSTED",
-    "CODE_BRIDGE_INVALID_RESPONSE",
-    "CODE_BRIDGE_ERROR",
-    "EDGE_RPC_ERROR",
-    "DEVICE_MAILBOX_UNAVAILABLE",
-    "DEVICE_TASK_ENQUEUE_FAILED",
-    "WEB_SEARCH_PROVIDER_FAILED",
-    "EVIDENCE_FINALIZE_FAILED",
-    "INVALID_DEEP_RESEARCH_JSON",
-    "EDGE_RPC_TIMEOUT",
-})
-
-# ReAct loop / repeat caps: route to ReAct/prompt tuning.
-LOOP_BUDGET_ERROR_CODES: frozenset[str] = frozenset({
-    "TOOL_CALL_BUDGET_EXHAUSTED",
-    "TOOL_REPEAT_CAP_REACHED",
-    "WEB_SEARCH_TURN_CAP_REACHED",
-})
 
 _OK_TOOL_STATUSES = frozenset({"ok", "rendered", "pending_approval", "applied"})
 _NON_ERROR_FALSE_OK_STATUSES = frozenset({"pending_approval", "queued", "deferred", "degraded_no_llm"})
@@ -114,22 +34,6 @@ def _is_span_error(span_status: str | None, det: Mapping[str, Any]) -> bool:
         or t_st in ("error", "failed", "evaluation_failed", "unknown")
         or (det.get("ok") is False and t_st not in _NON_ERROR_FALSE_OK_STATUSES)
     )
-
-
-def classify_tool_error_code(error_code: str | None) -> str:
-    """Classify a tool error code into expected_guard | contract_friction | runtime_bug | loop_budget | unknown."""
-    norm = str(error_code or "").strip().upper()
-    if not norm:
-        return "unknown"
-    if norm in EXPECTED_GUARD_ERROR_CODES:
-        return "expected_guard"
-    if norm in CONTRACT_FRICTION_ERROR_CODES:
-        return "contract_friction"
-    if norm in RUNTIME_BUG_ERROR_CODES:
-        return "runtime_bug"
-    if norm in LOOP_BUDGET_ERROR_CODES:
-        return "loop_budget"
-    return "unknown"
 
 
 def compute_tool_error_fingerprint(
@@ -204,6 +108,8 @@ async def collect_tool_call_clusters(
             "actionable_errors": 0,
             "expected_guard_blocks": 0,
             "self_healed_errors": 0,
+            "duplicate_skipped_calls": 0,
+            "duplicate_call_rate": None,
             "raw_first_pass_rate": None,
             "actionable_first_pass_rate": None,
             "by_error_family": {},
@@ -273,10 +179,11 @@ async def collect_tool_call_clusters(
     actionable_errors = 0
     expected_guard_blocks = 0
     self_healed_errors = 0
+    duplicate_skipped_calls = 0
     family_counter: Counter[str] = Counter()
 
-    target_totals: dict[str, dict[str, int]] = defaultdict(
-        lambda: {"calls": 0, "errors": 0, "actionable_errors": 0, "expected_guard_blocks": 0}
+    target_totals: dict[str, dict[str, Any]] = defaultdict(
+        lambda: {"calls": 0, "errors": 0, "actionable_errors": 0, "expected_guard_blocks": 0, "durs": []}
     )
     target_model_totals: dict[tuple[str, str], dict[str, int]] = defaultdict(
         lambda: {"calls": 0, "errors": 0, "actionable_errors": 0}
@@ -293,6 +200,9 @@ async def collect_tool_call_clusters(
         total_calls += 1
         tt = target_totals[t_target]
         tt["calls"] += 1
+        tt["durs"].append(max(0, int(span.duration_ms or 0)))
+        if str(det.get("tool_status") or "").strip().lower() == "duplicate_skipped":
+            duplicate_skipped_calls += 1
         tm = target_model_totals[(t_target, model)]
         tm["calls"] += 1
 
@@ -337,6 +247,7 @@ async def collect_tool_call_clusters(
                 "occurrence_count": 0,
                 "self_healed_count": 0,
                 "_elapsed_sum": 0,
+                "_elapsed_list": [],
                 "_workspace_ids": set(),
                 "_trace_ids": set(),
                 "_model_errors": Counter(),
@@ -355,7 +266,9 @@ async def collect_tool_call_clusters(
         entry["occurrence_count"] += 1
         if healed:
             entry["self_healed_count"] += 1
-        entry["_elapsed_sum"] += max(0, int(span.duration_ms or 0))
+        dur_val = max(0, int(span.duration_ms or 0))
+        entry["_elapsed_sum"] += dur_val
+        entry["_elapsed_list"].append(dur_val)
         if isinstance(ws_id, int):
             entry["_workspace_ids"].add(ws_id)
         entry["_trace_ids"].add(int(span.trace_id))
@@ -388,6 +301,7 @@ async def collect_tool_call_clusters(
         trace_set = entry.pop("_trace_ids")
         model_errs: Counter[str] = entry.pop("_model_errors")
         elapsed_sum = entry.pop("_elapsed_sum")
+        elapsed_list: list[int] = entry.pop("_elapsed_list")
         entry.pop("_first_dt", None)
         entry.pop("_last_dt", None)
 
@@ -414,6 +328,7 @@ async def collect_tool_call_clusters(
         entry["target_first_pass_rate"] = _rate_pct(tt["calls"] - tt["actionable_errors"], tt["calls"])
         entry["self_heal_rate"] = _rate_pct(entry["self_healed_count"], occ) or 0.0
         entry["avg_elapsed_ms"] = int(round(elapsed_sum / occ)) if occ else 0
+        entry["p95_elapsed_ms"] = percentile(elapsed_list, 0.95) if elapsed_list else 0
         entry["affected_workspace_count"] = len(ws_set)
         entry["affected_trace_count"] = len(trace_set)
         entry["models"] = target_models_list[:10]
@@ -438,6 +353,7 @@ async def collect_tool_call_clusters(
             "actionable_errors": st["actionable_errors"],
             "expected_guard_blocks": st["expected_guard_blocks"],
             "first_pass_rate": _rate_pct(st["calls"] - st["actionable_errors"], st["calls"]),
+            "p95_elapsed_ms": percentile(st["durs"], 0.95) if st["durs"] else 0,
         }
         for tgt, st in target_totals.items()
         if st["actionable_errors"] > 0
@@ -456,6 +372,8 @@ async def collect_tool_call_clusters(
         "actionable_errors": actionable_errors,
         "expected_guard_blocks": expected_guard_blocks,
         "self_healed_errors": self_healed_errors,
+        "duplicate_skipped_calls": duplicate_skipped_calls,
+        "duplicate_call_rate": _rate_pct(duplicate_skipped_calls, total_calls),
         "raw_first_pass_rate": _rate_pct(total_calls - total_errors, total_calls),
         "actionable_first_pass_rate": _rate_pct(total_calls - actionable_errors, total_calls),
         "by_error_family": dict(family_counter),

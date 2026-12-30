@@ -83,7 +83,70 @@ def _build_tool_span_detail(
                 detail["arguments_preview"] = arg_prev
             if res_prev:
                 detail["result_preview"] = res_prev
+    sub_meta = st.get("subagent_meta")
+    if isinstance(sub_meta, Mapping):
+        detail["subagent"] = {k: v for k, v in sub_meta.items() if k != "child_steps"}
     return detail
+
+
+def _has_headroom_tool_prune(trace: Mapping[str, Any]) -> bool:
+    p_dbg = trace.get("prompt_debug")
+    if isinstance(p_dbg, Mapping) and p_dbg.get("headroom_guard_triggered"):
+        return True
+    p_snap = trace.get("prompt_assembly_snapshot")
+    if isinstance(p_snap, Mapping):
+        skipped = p_snap.get("skipped_blocks")
+        if isinstance(skipped, list):
+            return any(isinstance(b, Mapping) and b.get("kind") == "pruned_tools" for b in skipped)
+    return False
+
+
+def _emit_subagent_child_spans(
+    otel_session: Any,
+    otel_trace: Any,
+    *,
+    parent_span_id: str,
+    tool_started_at: datetime,
+    sub_meta: Mapping[str, Any] | None,
+) -> list[Any]:
+    if not isinstance(sub_meta, Mapping):
+        return []
+    raw_steps = sub_meta.get("child_steps")
+    if not isinstance(raw_steps, list) or not raw_steps:
+        return []
+    out: list[Any] = []
+    sub_cursor = max(0, int(round(float(sub_meta.get("queue_wait_ms") or 0))))
+    sub_name = str(sub_meta.get("subagent") or "subagent")
+    for cs in raw_steps[:16]:
+        if not isinstance(cs, Mapping):
+            continue
+        cs_kind = str(cs.get("kind") or "tool")
+        cs_name = str(cs.get("name") or "step")[:64]
+        cs_dur = _ms_int(cs.get("elapsed_ms"), 0)
+        cs_start = tool_started_at + timedelta(milliseconds=sub_cursor)
+        cs_status = _SPAN_ERROR if str(cs.get("status") or "").lower() == "error" else _SPAN_OK
+        span_name = "subagent.llm" if cs_kind == "llm" else f"subagent.tool.{cs_name}"
+        span_kind = "SUBAGENT_LLM" if cs_kind == "llm" else "SUBAGENT_TOOL"
+        detail = {
+            "subagent": sub_name,
+            "step_kind": cs_kind,
+            "step_name": cs_name,
+            "round": cs.get("round"),
+            "status": cs.get("status"),
+            **({"model": cs.get("model")} if cs.get("model") else {}),
+            **({"prompt_tokens": cs.get("prompt_tokens")} if cs.get("prompt_tokens") is not None else {}),
+            **({"completion_tokens": cs.get("completion_tokens")} if cs.get("completion_tokens") is not None else {}),
+            **({"cached_tokens": cs.get("cached_tokens")} if cs.get("cached_tokens") is not None else {}),
+            **({"truncated": cs.get("truncated")} if cs.get("truncated") is not None else {}),
+            **({"error_code": cs.get("error_code")} if cs.get("error_code") else {}),
+        }
+        out.append(add_span(
+            otel_session, otel_trace, span_name, duration_ms=cs_dur, span_kind=span_kind,
+            parent_span_id=parent_span_id, status=cs_status,
+            started_at=cs_start, ended_at=cs_start + timedelta(milliseconds=cs_dur), detail=detail,
+        ))
+        sub_cursor += cs_dur
+    return out
 
 
 def _emit_llm_and_tool_spans(
@@ -183,12 +246,17 @@ def _emit_llm_and_tool_spans(
                 t_dur = _ms_int(st.get("elapsed_ms"), 0)
                 t_start = base_dt + timedelta(milliseconds=cursor_ms)
                 t_name = str(st.get("tool") or "unknown")
-                emitted.append(add_span(
+                t_span = add_span(
                     otel_session, otel_trace, f"tool.{t_name}", duration_ms=t_dur, span_kind="TOOL",
                     parent_span_id=c_span.otel_span_id,
                     status=_SPAN_ERROR if _is_step_error(st) else _SPAN_OK,
                     started_at=t_start, ended_at=t_start + timedelta(milliseconds=t_dur),
                     detail=_build_tool_span_detail(st, model=call_model, healed_info=healed_map.get(id(st), (False, None))),
+                )
+                emitted.append(t_span)
+                emitted.extend(_emit_subagent_child_spans(
+                    otel_session, otel_trace, parent_span_id=t_span.otel_span_id,
+                    tool_started_at=t_start, sub_meta=st.get("subagent_meta"),
                 ))
                 cursor_ms += t_dur
 
@@ -198,18 +266,24 @@ def _emit_llm_and_tool_spans(
             t_name = str(st.get("tool") or "unknown")
             st_round = int(st.get("round") or 1)
             t_parent = round_parent_spans.get(st_round, root_span_id)
-            emitted.append(add_span(
+            t_start = base_dt + timedelta(milliseconds=cursor_ms)
+            t_span = add_span(
                 otel_session, otel_trace, f"tool.{t_name}", duration_ms=t_dur, span_kind="TOOL",
                 parent_span_id=t_parent,
                 status=_SPAN_ERROR if _is_step_error(st) else _SPAN_OK,
-                started_at=base_dt + timedelta(milliseconds=cursor_ms),
-                ended_at=base_dt + timedelta(milliseconds=cursor_ms + t_dur),
+                started_at=t_start, ended_at=t_start + timedelta(milliseconds=t_dur),
                 detail=_build_tool_span_detail(
                     st,
                     model=round_models.get(st_round) or fallback_model,
                     healed_info=healed_map.get(id(st), (False, None)),
                 ),
+            )
+            emitted.append(t_span)
+            emitted.extend(_emit_subagent_child_spans(
+                otel_session, otel_trace, parent_span_id=t_span.otel_span_id,
+                tool_started_at=t_start, sub_meta=st.get("subagent_meta"),
             ))
+            cursor_ms += t_dur
     return emitted
 
 
@@ -278,9 +352,14 @@ async def persist_chat_otel_trace(
                     "mode": (turn.get("coach") or {}).get("mode"),
                     "error_kind": trace.get("error_kind"),
                     "react_stop_reason": react_info.get("stop_reason"),
+                    "turn_stop_reason": trace.get("stop_reason"),
                     "react_rounds_used": react_info.get("rounds_used"),
                     "react_tool_calls": react_info.get("tool_calls_executed"),
                     "react_total_tokens": react_info.get("total_tokens_used"),
+                    "context_shrink_triggered": any(c.get("retry_kind") == "context_shrink" for c in calls) or bool(trace.get("context_shrink_retry")),
+                    "obs_masking_count": int(react_info.get("obs_masking_count") or 0),
+                    "headroom_tool_pruned": _has_headroom_tool_prune(trace),
+                    **({"generation_mode": trace.get("generation_mode")} if trace.get("generation_mode") else {}),
                     **({"four_zone": trace["four_zone"]} if isinstance(trace.get("four_zone"), dict) else {}),
                     **({"prefix_cache": trace["prefix_cache"]} if isinstance(trace.get("prefix_cache"), dict) else {}),
                 },

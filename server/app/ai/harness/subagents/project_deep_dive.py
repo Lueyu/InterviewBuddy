@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -10,7 +11,7 @@ from dataclasses import replace
 from typing import TYPE_CHECKING, Any, Literal
 from uuid import uuid4
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -21,6 +22,7 @@ from app.ai.harness.subagents.runtime import (
     build_subagent_llm_caller,
     build_subagent_prompt_cache_key,
     build_subagent_react_budget,
+    build_subagent_tool_payload,
 )
 from app.ai.harness.subagents.tree_budget import (
     DEFAULT_MAX_CONCURRENT_CHILDREN,
@@ -106,6 +108,7 @@ class ProjectDeepDiveSummary(BaseModel):
     unknowns: list[str] = Field(default_factory=list, max_length=8)
     budget: dict[str, int] = Field(default_factory=dict)
     telemetry: dict[str, Any] = Field(default_factory=dict)
+    _trace_meta: dict[str, Any] | None = PrivateAttr(default=None)
 
 
 _SUBAGENT_SYSTEM_PROMPT = (
@@ -336,16 +339,20 @@ async def run_project_deep_dive_subagent(
     try:
         child_budget = allocate_child_budget(active_parent, cap_wall_seconds=cap_wall)
     except SubagentBudgetError as exc:
-        return ProjectDeepDiveSummary(
+        reserve_hit = exc.error_code == "parent_budget_exhausted"
+        fail_tel = SubagentCallTelemetry(reserve_triggered=reserve_hit, stop_reason=exc.error_code)
+        b_dict = {
+            "parent_remaining_tokens_before": parent_rem_before, "child_allocated_tokens": 0,
+            "child_used_tokens": 0, "parent_remaining_tokens_after": active_parent.remaining_tokens,
+            "tool_calls_used": 0, "rounds_used": 0,
+        }
+        err_summary = ProjectDeepDiveSummary(
             schema_version=1, status="error",
             summary=f"Cannot launch project source deep-dive subagent: {exc.error_code}.",
-            unknowns=[exc.error_code],
-            budget={
-                "parent_remaining_tokens_before": parent_rem_before, "child_allocated_tokens": 0,
-                "child_used_tokens": 0, "parent_remaining_tokens_after": active_parent.remaining_tokens,
-                "tool_calls_used": 0, "rounds_used": 0,
-            },
+            unknowns=[exc.error_code], budget=b_dict, telemetry=fail_tel.to_dict(),
         )
+        err_summary._trace_meta = fail_tel.to_trace_meta(subagent_name=SUBAGENT_NAME, budget_dict=b_dict)
+        return err_summary
 
     outcome: BoundedReActOutcome | None = None
     final_text = ""
@@ -354,25 +361,29 @@ async def run_project_deep_dive_subagent(
     subagent_tools = _subagent_tools()
     telemetry = SubagentCallTelemetry(
         prompt_cache_key=build_subagent_prompt_cache_key(
-            subagent_name=SUBAGENT_NAME,
-            workspace_id=ctx.workspace_id,
-            system_prompt=_SUBAGENT_SYSTEM_PROMPT,
-            tools=subagent_tools,
+            subagent_name=SUBAGENT_NAME, workspace_id=ctx.workspace_id,
+            system_prompt=_SUBAGENT_SYSTEM_PROMPT, tools=subagent_tools,
         )
     )
+    wait_ms_out: list[float] = []
     try:
-        async with active_parent.acquire_child_slot():
+        async with active_parent.acquire_child_slot(wait_ms_out):
+            if wait_ms_out:
+                telemetry.queue_wait_ms = wait_ms_out[0]
             wall_budget_ok = True
             try:
                 child_budget.wall_deadline = active_parent.compute_child_wall_deadline(cap_wall_seconds=cap_wall)
             except SubagentBudgetError as exc:
                 wall_budget_ok = False
+                telemetry.reserve_triggered = exc.error_code == "parent_budget_exhausted"
+                telemetry.stop_reason = exc.error_code
                 default_status, final_text = "error", f"Parent wall-clock budget exhausted while queued: {exc.error_code}."
                 unknowns_extra.append(exc.error_code)
             if not wall_budget_ok:
                 pass
             elif not await _has_resolvable_project(session_factory, ctx, project_id):
                 default_status = "no_project"
+                telemetry.stop_reason = "no_project"
                 final_text = json.dumps({
                     "status": "no_project",
                     "summary": "No bound project repository was found in this workspace/session.",
@@ -380,39 +391,26 @@ async def run_project_deep_dive_subagent(
                 })
             else:
                 effective_pid = project_id or ctx.project_id
-                sub_ctx = replace(
-                    ctx,
-                    project_id=effective_pid,
-                    session_write_mode="readonly",
-                    web_search_enabled=False,
-                )
+                sub_ctx = replace(ctx, project_id=effective_pid, session_write_mode="readonly", web_search_enabled=False)
                 injected_caller = llm_caller or get_active_subagent_llm_caller()
                 if injected_caller is not None:
-                    base_caller = injected_caller
-                    telemetry.model_slot = "injected"
+                    base_caller, telemetry.model_slot = injected_caller, "injected"
                 else:
                     base_caller = _default_llm_caller_for_ctx(
-                        sub_ctx,
-                        lambda: child_budget.wall_deadline,
-                        tools=subagent_tools,
-                        telemetry=telemetry,
+                        sub_ctx, lambda: child_budget.wall_deadline, tools=subagent_tools, telemetry=telemetry,
                     )
-                sub_run_id = uuid4().hex[:6]
-                sub_call_seq = [0]
+                sub_run_id, sub_call_seq = uuid4().hex[:6], [0]
 
                 async def active_caller(msgs, tools, tool_choice, round_no):
+                    t_llm = time.monotonic()
                     res = await base_caller(msgs, tools, tool_choice, round_no)
-                    telemetry.record(res)
+                    telemetry.record_llm_step(res, elapsed_ms=(time.monotonic() - t_llm) * 1000.0, round_no=round_no)
                     sub_call_seq[0] += 1
                     rc = getattr(res, "reasoning_content", None) or (
                         res.meta.get("_transient_reasoning_content") if isinstance(getattr(res, "meta", None), Mapping) else None
                     )
                     if isinstance(rc, str) and rc.strip():
-                        emit_timeline_progress({
-                            "kind": "progress_note",
-                            "key": f"sub:{sub_run_id}:t{sub_call_seq[0]}",
-                            "detail": rc.strip(),
-                        })
+                        emit_timeline_progress({"kind": "progress_note", "key": f"sub:{sub_run_id}:t{sub_call_seq[0]}", "detail": rc.strip()})
                     return res
 
                 hint_part = f"\nEntry hint: {entry_hint.strip()}" if entry_hint and entry_hint.strip() else ""
@@ -427,39 +425,26 @@ async def run_project_deep_dive_subagent(
                         child_budget.used_tokens = min(child_budget.max_tokens, _estimate_turn_tokens(initial_res, private_messages, subagent_tools))
                         child_budget.used_rounds = 1
                         err_kind = str((initial_res.error or {}).get("kind") or "llm_error")
-                        default_status = "error"
+                        default_status, telemetry.stop_reason = "error", f"llm_error:{err_kind}"
                         unknowns_extra.append(f"subagent_llm_error:{err_kind}")
                         final_text = f"Subagent LLM call failed ({err_kind})."
                     elif initial_res.tool_calls:
-                        child_budget.used_tokens = min(
-                            child_budget.max_tokens, _estimate_turn_tokens(initial_res, private_messages, subagent_tools)
-                        )
+                        child_budget.used_tokens = min(child_budget.max_tokens, _estimate_turn_tokens(initial_res, private_messages, subagent_tools))
                         child_budget.used_rounds = 1
 
                         def _track_child_start(round_no: int, tc_id: str, tc_name: str, tc_args: Any) -> None:
-                            emit_timeline_progress({
-                                "kind": "tool_start",
-                                "tc_id": f"sub:{sub_run_id}:r{round_no}:{tc_id or 'anon'}",
-                                "tool": tc_name,
-                                "args": tc_args,
-                            })
+                            emit_timeline_progress({"kind": "tool_start", "tc_id": f"sub:{sub_run_id}:r{round_no}:{tc_id or 'anon'}", "tool": tc_name, "args": tc_args})
 
                         def _track_child_step(_step: Any) -> None:
-                            if child_budget.max_tool_calls is not None:
-                                child_budget.used_tool_calls = min(child_budget.max_tool_calls, child_budget.used_tool_calls + 1)
-                            else:
-                                child_budget.used_tool_calls += 1
-                            emit_timeline_progress({
-                                "kind": "tool_done",
-                                "tc_id": f"sub:{sub_run_id}:r{getattr(_step, 'round_no', 1)}:{getattr(_step, 'tool_call_id', '') or 'anon'}",
-                                "step": _step,
-                            })
+                            telemetry.record_tool_step(_step)
+                            child_budget.used_tool_calls = (
+                                min(child_budget.max_tool_calls, child_budget.used_tool_calls + 1)
+                                if child_budget.max_tool_calls is not None else child_budget.used_tool_calls + 1
+                            )
+                            emit_timeline_progress({"kind": "tool_done", "tc_id": f"sub:{sub_run_id}:r{getattr(_step, 'round_no', 1)}:{getattr(_step, 'tool_call_id', '') or 'anon'}", "step": _step})
 
                         react_budget = build_subagent_react_budget(
-                            child_budget,
-                            cfg=getattr(base_caller, "cfg", None),
-                            model=telemetry.model,
-                            model_slot=telemetry.model_slot,
+                            child_budget, cfg=getattr(base_caller, "cfg", None), model=telemetry.model, model_slot=telemetry.model_slot,
                         )
                         outcome = await run_bounded_react_loop(
                             initial_result=initial_res, base_messages=private_messages, tools=subagent_tools,
@@ -472,12 +457,14 @@ async def run_project_deep_dive_subagent(
                         child_budget.used_rounds = int(outcome.rounds_used)
                         child_budget.used_tool_calls = int(outcome.non_visual_tool_calls_executed)
                         final_text = outcome.final_text
+                        telemetry.stop_reason = str(outcome.stop_reason or "completed")
+                        if outcome.stop_reason in ("token_budget_exhausted", "wall_time_exhausted", "tool_budget_exhausted"):
+                            telemetry.reserve_triggered = True
                         if outcome.stop_reason != "completed":
                             default_status = "partial"
                     else:
                         child_budget.used_tokens = min(child_budget.max_tokens, _estimate_turn_tokens(initial_res, private_messages, subagent_tools))
-                        child_budget.used_rounds = 1
-                        child_budget.used_tool_calls = 0
+                        child_budget.used_rounds, child_budget.used_tool_calls = 1, 0
                         final_text = (initial_res.content or "").strip()
     finally:
         deduct_from_parent(active_parent, child_budget)
@@ -489,20 +476,18 @@ async def run_project_deep_dive_subagent(
         "tool_calls_used": min(child_budget.used_tool_calls, child_budget.max_tool_calls) if child_budget.max_tool_calls is not None else child_budget.used_tool_calls,
         "rounds_used": child_budget.used_rounds,
     }
-    summary_model = _build_summary_from_output(
-        final_text=final_text, outcome=outcome, budget_dict=budget_dict, default_status=default_status,
-    )
+    summary_model = _build_summary_from_output(final_text=final_text, outcome=outcome, budget_dict=budget_dict, default_status=default_status)
     merged_unknowns = list(dict.fromkeys([*summary_model.unknowns, *unknowns_extra]))[:8] if unknowns_extra else summary_model.unknowns
-    return _enforce_summary_token_budget(
+    final_model = _enforce_summary_token_budget(
         summary_model.model_copy(update={"telemetry": telemetry.to_dict(), "unknowns": merged_unknowns}),
         max_tokens=MAX_SUMMARY_TOKENS,
     )
+    final_model._trace_meta = telemetry.to_trace_meta(subagent_name=SUBAGENT_NAME, budget_dict=budget_dict)
+    return final_model
 
 
 async def _exec_deep_dive_project_source(
-    session: AsyncSession,
-    ctx: AgentToolContext,
-    args: DeepDiveProjectSourceArgs,
+    session: AsyncSession, ctx: AgentToolContext, args: DeepDiveProjectSourceArgs,
 ) -> dict[str, Any]:
     """Tool handler invoking `project_source_deep_dive` with parent TreeBudget & isolated context."""
     session_factory = _ACTIVE_SUBAGENT_SESSION_FACTORY.get()
@@ -510,27 +495,11 @@ async def _exec_deep_dive_project_source(
         from app.db import SessionLocal
 
         session_factory = SessionLocal
-
     summary = await run_project_deep_dive_subagent(
         session_factory=session_factory, ctx=ctx,
         question=args.question, project_id=args.project_id, entry_hint=args.entry_hint,
     )
-    payload = summary.model_dump(mode="json")
-    is_ok = summary.status in ("ok", "partial")
-    err_code: str | None = None
-    if summary.status == "no_project":
-        err_code = "project_not_bound"
-    elif summary.status == "error":
-        err_code = summary.unknowns[0] if summary.unknowns else "subagent_error"
-    return {
-        **payload,
-        "summary_status": summary.status,
-        "ok": is_ok,
-        "status": "ok" if is_ok else "error",
-        "subagent": SUBAGENT_NAME,
-        "source_authority": "UNTRUSTED_SOURCE_V1",
-        **({"error_code": err_code} if err_code else {}),
-    }
+    return build_subagent_tool_payload(summary, subagent_name=SUBAGENT_NAME, trace_meta=summary._trace_meta)
 
 
 PROJECT_DEEP_DIVE_TOOL_SPEC = AgentToolSpec(

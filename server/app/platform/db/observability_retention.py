@@ -13,16 +13,40 @@ from datetime import datetime, timedelta, timezone
 import os
 from typing import Any
 
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.metric import AgentMetric
+from app.models.rsi import RsiEvalJob
+from app.models.system_diagnostic import SystemDiagnostic
+from app.models.telemetry import TelemetryEvent
 from app.models.trace import DecisionRecord, Event, Trace, TraceSpan
+from app.models.trajectory import AgentTrajectory
 
 DEFAULT_RETENTION_DAYS = 90
 DEFAULT_RETENTION_BATCH_SIZE = 500
 DEFAULT_RETENTION_MAX_BATCHES = 200
-OBSERVABILITY_TABLES: tuple[str, ...] = ("agent_metrics", "trace_spans", "traces", "events")
+OBSERVABILITY_TABLES: tuple[str, ...] = (
+    "agent_metrics",
+    "trace_spans",
+    "traces",
+    "events",
+    "agent_trajectories",
+    "telemetry_events",
+    "rsi_eval_jobs",
+    "system_diagnostics",
+)
+OBSERVABILITY_STAT_TABLES: tuple[str, ...] = (
+    *OBSERVABILITY_TABLES,
+    "agent_trajectory_steps",
+    "rsi_online_evals",
+)
+_TERMINAL_RSI_JOB_STATUSES: tuple[str, ...] = (
+    RsiEvalJob.STATUS_COMPLETED,
+    RsiEvalJob.STATUS_FAILED,
+    RsiEvalJob.STATUS_SKIPPED_FUSE,
+    RsiEvalJob.STATUS_SKIPPED_NO_KEY,
+)
 
 
 def default_retention_days() -> int:
@@ -348,4 +372,86 @@ async def prune_observability_tables(
             commit_each_batch=commit_each_batch,
         )
 
+    if "agent_trajectories" in selected:
+        result.tables["agent_trajectories"] = await _prune_simple_table(
+            session,
+            table_name="agent_trajectories",
+            model=AgentTrajectory,
+            predicate=AgentTrajectory.created_at < cutoff,
+            batch_size=eff_batch,
+            max_batches=max_batches,
+            dry_run=dry_run,
+            commit_each_batch=commit_each_batch,
+        )
+
+    if "telemetry_events" in selected:
+        result.tables["telemetry_events"] = await _prune_simple_table(
+            session,
+            table_name="telemetry_events",
+            model=TelemetryEvent,
+            predicate=TelemetryEvent.created_at < cutoff,
+            batch_size=eff_batch,
+            max_batches=max_batches,
+            dry_run=dry_run,
+            commit_each_batch=commit_each_batch,
+        )
+
+    if "rsi_eval_jobs" in selected:
+        result.tables["rsi_eval_jobs"] = await _prune_simple_table(
+            session,
+            table_name="rsi_eval_jobs",
+            model=RsiEvalJob,
+            predicate=(RsiEvalJob.created_at < cutoff) & RsiEvalJob.status.in_(_TERMINAL_RSI_JOB_STATUSES),
+            batch_size=eff_batch,
+            max_batches=max_batches,
+            dry_run=dry_run,
+            commit_each_batch=commit_each_batch,
+        )
+
+    if "system_diagnostics" in selected:
+        result.tables["system_diagnostics"] = await _prune_simple_table(
+            session,
+            table_name="system_diagnostics",
+            model=SystemDiagnostic,
+            predicate=SystemDiagnostic.created_at < cutoff,
+            batch_size=eff_batch,
+            max_batches=max_batches,
+            dry_run=dry_run,
+            commit_each_batch=commit_each_batch,
+        )
+
     return result
+
+
+async def collect_observability_table_stats(session: AsyncSession) -> dict[str, Any]:
+    """Read lightweight PostgreSQL table row estimates and on-disk relation size (MB) with zero full scans."""
+    tables_out: dict[str, dict[str, Any]] = {}
+    total_mb = 0.0
+    try:
+        rows = (
+            await session.execute(
+                text(
+                    "SELECT relname, COALESCE(n_live_tup, 0)::bigint, "
+                    "COALESCE(pg_total_relation_size(relid), 0)::bigint "
+                    "FROM pg_stat_user_tables "
+                    "WHERE relname = ANY(:names)"
+                ),
+                {"names": list(OBSERVABILITY_STAT_TABLES)},
+            )
+        ).all()
+        for name, live_tup, total_bytes in rows:
+            mb = round(max(0, int(total_bytes or 0)) / (1024.0 * 1024.0), 3)
+            tables_out[str(name)] = {
+                "rows_est": max(0, int(live_tup or 0)),
+                "total_mb": mb,
+            }
+            total_mb += mb
+    except Exception:
+        tables_out = {}
+    for name in OBSERVABILITY_STAT_TABLES:
+        tables_out.setdefault(name, {"rows_est": 0, "total_mb": 0.0})
+    return {
+        "retention_days": default_retention_days(),
+        "total_mb": round(total_mb, 3),
+        "tables": tables_out,
+    }

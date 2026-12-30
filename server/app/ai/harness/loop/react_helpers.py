@@ -77,6 +77,7 @@ class ReActStepRecord:
     evidence_sources: list[dict[str, Any]] = field(default_factory=list)
     observation_preview: dict[str, Any] | None = None
     plan_update: dict[str, Any] | None = None
+    subagent_meta: dict[str, Any] | None = None
 
 
 @dataclass
@@ -100,6 +101,7 @@ class BoundedReActOutcome:
     non_visual_tool_calls_executed: int = 0
     budget_tokens_used: int = 0
     active_plan: dict[str, Any] | None = None
+    obs_masking_count: int = 0
 
 
 LLMCaller = Callable[
@@ -257,6 +259,7 @@ async def execute_single_agent_tool(
     if eff_side_effect == "READ_ONLY" and isinstance(raw_out, dict) and _is_tool_error(raw_out):
         raw_out = source_read_error(call_ctx, tc_name, raw_out)
     proposal_block = raw_out.pop("_ui_proposal_block", None) if isinstance(raw_out, dict) else None
+    subagent_meta = raw_out.pop("_subagent_trace_meta", None) if isinstance(raw_out, dict) else None
     memory_event = raw_out.pop("_ui_memory_event", None) if isinstance(raw_out, dict) else None
     project_import_payload = raw_out.pop("_ui_project_import", None) if isinstance(raw_out, dict) else None
     plan_update = raw_out.pop("_plan_update", None) if isinstance(raw_out, dict) else None
@@ -316,6 +319,7 @@ async def execute_single_agent_tool(
             visual_blocks=visual_blocks,
             evidence_sources=extract_tool_evidence_sources(tc_name, raw_out, project_id=call_ctx.project_id),
             plan_update=plan_update if isinstance(plan_update, dict) else None,
+            subagent_meta=subagent_meta if isinstance(subagent_meta, dict) else None,
         ),
         proposal_block,
     )

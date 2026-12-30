@@ -6,7 +6,7 @@ import json
 import logging
 import time
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from app.ai.harness.context.masking import (
@@ -26,7 +26,7 @@ _BLOCKED_CFG: dict[str, Any] = {"provider": "", "base_url": "", "model": "", "ap
 
 @dataclass
 class SubagentCallTelemetry:
-    """Real LLM usage, model tier, and Prefix KV-Cache telemetry captured for one subagent run."""
+    """Real LLM usage, model tier, Prefix KV-Cache, backpressure & child-step telemetry for one subagent run."""
 
     model: str = ""
     model_slot: str = "default"
@@ -34,7 +34,12 @@ class SubagentCallTelemetry:
     http_calls: int = 0
     prompt_tokens: int = 0
     completion_tokens: int = 0
+    reasoning_tokens: int = 0
     cached_tokens: int = 0
+    queue_wait_ms: float = 0.0
+    reserve_triggered: bool = False
+    stop_reason: str = "completed"
+    child_steps: list[dict[str, Any]] = field(default_factory=list)
 
     def record(self, res: LLMCallResult) -> None:
         self.http_calls += 1
@@ -46,6 +51,10 @@ class SubagentCallTelemetry:
         usage = res.usage if isinstance(getattr(res, "usage", None), Mapping) else {}
         self.prompt_tokens += max(0, int(usage.get("prompt_tokens") or 0))
         self.completion_tokens += max(0, int(usage.get("completion_tokens") or 0))
+        raw_rt = usage.get("reasoning_tokens")
+        if raw_rt is None and isinstance(usage.get("completion_tokens_details"), Mapping):
+            raw_rt = usage["completion_tokens_details"].get("reasoning_tokens")
+        self.reasoning_tokens += max(0, int(raw_rt or 0))
         cached = int(
             usage.get("cached_tokens")
             or (usage.get("prompt_tokens_details") or {}).get("cached_tokens", 0)
@@ -53,6 +62,47 @@ class SubagentCallTelemetry:
             or 0
         )
         self.cached_tokens += max(0, cached)
+
+    def record_llm_step(self, res: LLMCallResult, *, elapsed_ms: float, round_no: int) -> None:
+        self.record(res)
+        if len(self.child_steps) >= 16:
+            return
+        usage = res.usage if isinstance(getattr(res, "usage", None), Mapping) else {}
+        cached = int(
+            usage.get("cached_tokens")
+            or (usage.get("prompt_tokens_details") or {}).get("cached_tokens", 0)
+            or usage.get("cache_read_input_tokens")
+            or 0
+        )
+        err_kind = str((res.error or {}).get("kind") or "") if isinstance(getattr(res, "error", None), Mapping) else ""
+        self.child_steps.append({
+            "kind": "llm",
+            "name": f"round_{int(round_no) + 1}",
+            "round": int(round_no) + 1,
+            "status": "ok" if res.ok else "error",
+            "elapsed_ms": round(max(0.0, float(elapsed_ms)), 2),
+            "model": self.model or None,
+            "prompt_tokens": max(0, int(usage.get("prompt_tokens") or 0)),
+            "completion_tokens": max(0, int(usage.get("completion_tokens") or 0)),
+            "cached_tokens": max(0, cached),
+            **({"error_code": err_kind} if err_kind else {}),
+        })
+
+    def record_tool_step(self, step: Any) -> None:
+        if len(self.child_steps) >= 16:
+            return
+        t_name = str(getattr(step, "tool_name", None) or "unknown")[:64]
+        status = str(getattr(step, "status", None) or "ok")
+        err_code = getattr(step, "error_code", None)
+        self.child_steps.append({
+            "kind": "tool",
+            "name": t_name,
+            "round": int(getattr(step, "round_no", 1) or 1),
+            "status": status,
+            "elapsed_ms": round(max(0.0, float(getattr(step, "elapsed_ms", 0.0) or 0.0)), 2),
+            "truncated": bool(getattr(step, "truncated", False)),
+            **({"error_code": str(err_code)[:64]} if err_code else {}),
+        })
 
     @property
     def cache_hit_rate(self) -> float:
@@ -68,9 +118,49 @@ class SubagentCallTelemetry:
             "http_calls": self.http_calls,
             "prompt_tokens": self.prompt_tokens,
             "completion_tokens": self.completion_tokens,
+            "reasoning_tokens": self.reasoning_tokens,
             "cached_tokens": self.cached_tokens,
             "cache_hit_rate": self.cache_hit_rate,
+            "queue_wait_ms": round(max(0.0, float(self.queue_wait_ms)), 2),
+            "reserve_triggered": bool(self.reserve_triggered),
+            "stop_reason": self.stop_reason or "completed",
         }
+
+    def to_trace_meta(self, *, subagent_name: str, budget_dict: Mapping[str, Any]) -> dict[str, Any]:
+        return {
+            "subagent": subagent_name,
+            **self.to_dict(),
+            "budget": dict(budget_dict),
+            "child_steps": list(self.child_steps[:16]),
+        }
+
+
+def build_subagent_tool_payload(
+    summary: Any,
+    *,
+    subagent_name: str,
+    trace_meta: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Wrap a subagent summary into a tool response dict, attaching internal OTel trace metadata."""
+    payload = summary.model_dump(mode="json")
+    is_ok = summary.status in ("ok", "partial")
+    err_code: str | None = None
+    if summary.status == "no_project":
+        err_code = "project_not_bound"
+    elif summary.status == "error":
+        err_code = summary.unknowns[0] if summary.unknowns else "subagent_error"
+    out: dict[str, Any] = {
+        **payload,
+        "summary_status": summary.status,
+        "ok": is_ok,
+        "status": "ok" if is_ok else "error",
+        "subagent": subagent_name,
+        "source_authority": "UNTRUSTED_SOURCE_V1",
+        **({"error_code": err_code} if err_code else {}),
+    }
+    if isinstance(trace_meta, dict):
+        out["_subagent_trace_meta"] = trace_meta
+    return out
 
 
 def build_subagent_prompt_cache_key(
@@ -242,6 +332,7 @@ __all__ = [
     "build_subagent_llm_caller",
     "build_subagent_prompt_cache_key",
     "build_subagent_react_budget",
+    "build_subagent_tool_payload",
     "resolve_subagent_context_window",
     "resolve_subagent_llm_config",
 ]

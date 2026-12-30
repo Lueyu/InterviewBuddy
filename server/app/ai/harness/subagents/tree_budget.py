@@ -143,10 +143,13 @@ class TreeBudget:
         return self._child_semaphore
 
     @asynccontextmanager
-    async def acquire_child_slot(self) -> AsyncIterator[None]:
+    async def acquire_child_slot(self, wait_ms_out: list[float] | None = None) -> AsyncIterator[None]:
         """Apply physical concurrency backpressure by queuing excess parallel children cleanly."""
         sem = self._get_child_semaphore()
+        t_wait = time.monotonic()
         async with sem:
+            if wait_ms_out is not None:
+                wait_ms_out.append(round(max(0.0, (time.monotonic() - t_wait) * 1000.0), 2))
             self.active_children += 1
             try:
                 yield

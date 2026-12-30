@@ -1,19 +1,19 @@
 """Ops trajectory efficiency and user feedback reward aggregation blocks."""
 from __future__ import annotations
 
-from collections import Counter, defaultdict
-
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai.rsi.meta_eval import compute_implicit_feedback_rates
 from app.ai.telemetry.agent_metrics import percentile
+from app.ai.telemetry.trajectory_metrics import aggregate_trajectory_spans, summarize_rag_cache_snapshot
 from app.api.v1.ops_metrics import _parent_attr, _window_start
 from app.models import TelemetryEvent, Trace, TraceSpan, Workspace
 from app.platform.runtime.failure_signals import FailureCode, record_failure
 
 
 async def _trajectory_block(session: AsyncSession, days: int = 14) -> dict:
-    """Agent 轨迹效率: 路由分层、RAG 召回质量、ReAct 终止归因、工具错误/截断、自愈重试、上下文压缩与 HITL 转化。"""
+    """Agent 轨迹效率: 路由分层、RAG 召回/缓存、TurnFuse 终止归因、工具效率、子代理、自愈与 HITL 转化。"""
     window_start = _parent_attr("_window_start", _window_start)
     pct_fn = _parent_attr("percentile", percentile)
     record_fail = _parent_attr("record_failure", record_failure)
@@ -23,12 +23,29 @@ async def _trajectory_block(session: AsyncSession, days: int = 14) -> dict:
         "rag": {
             "calls": 0, "empty_rate": None, "abstention_rate": None,
             "rewrite_rate": None, "avg_ms": None, "p95_ms": None,
+            "latest_lineage": None, "cache": summarize_rag_cache_snapshot(),
         },
         "react": {
             "turns": 0, "avg_rounds": None, "avg_tool_calls": None,
-            "budget_hit_rate": None, "stop_reasons": {},
+            "budget_hit_rate": None, "fuse_interruption_rate": None,
+            "stop_reasons": {}, "stop_reason_buckets": {},
         },
         "tools": [],
+        "tool_efficiency": {
+            "total_calls": 0, "duplicate_calls": 0, "duplicate_call_rate": None,
+            "self_healed_tool_errors": 0, "estimated_retry_waste_tokens": 0,
+        },
+        "subagents": {
+            "calls": 0, "child_spans": 0, "avg_queue_wait_ms": None, "p95_queue_wait_ms": None,
+            "reserve_trigger_count": 0, "reserve_trigger_rate": None, "avg_cache_hit_rate": None,
+            "total_prompt_tokens": 0, "total_cached_tokens": 0, "by_stop_reason": {},
+        },
+        "context_self_heal": {
+            "turns": 0, "context_shrink_count": 0, "context_shrink_rate": None,
+            "obs_masking_turns": 0, "obs_masking_trigger_rate": None,
+            "headroom_tool_prune_count": 0, "headroom_tool_prune_rate": None, "compactions": 0,
+        },
+        "degradation": {"degraded_no_llm_count": 0, "degraded_no_llm_rate": None},
         "self_heal_count": 0,
         "self_heal_by_kind": {},
         "compactions": 0,
@@ -46,104 +63,7 @@ async def _trajectory_block(session: AsyncSession, days: int = 14) -> dict:
                     .limit(4000)
                 )
             ).scalars().all()
-
-            router_tiers: Counter[str] = Counter()
-            rag_durations: list[int] = []
-            rag_empty = 0
-            rag_abstained = 0
-            rag_rewrites = 0
-            rag_diag_seen = 0
-            rag_latest_lineage: dict | None = None
-            react_stops: Counter[str] = Counter()
-            react_rounds: list[int] = []
-            react_tool_counts: list[int] = []
-            tool_stats: dict[str, dict] = defaultdict(lambda: {"calls": 0, "errors": 0, "truncated": 0, "dur_sum": 0})
-            self_heal_kinds: Counter[str] = Counter()
-            compactions = 0
-
-            for sp in spans:
-                det = sp.detail if isinstance(sp.detail, dict) else {}
-                if sp.name == "router.hybrid" or sp.span_kind == "ROUTER":
-                    tier = str(det.get("tier") or "unknown")
-                    router_tiers[tier] += 1
-                elif sp.name == "rag.parallel_gather":
-                    rag_durations.append(int(sp.duration_ms or 0))
-                    if int(det.get("source_count") or 0) <= 0:
-                        rag_empty += 1
-                    rdiag = det.get("rag_diagnostics")
-                    if isinstance(rdiag, dict):
-                        rag_diag_seen += 1
-                        if rdiag.get("abstained"):
-                            rag_abstained += 1
-                        if rdiag.get("rewrite_triggered"):
-                            rag_rewrites += 1
-                        if isinstance(rdiag.get("rag_lineage"), dict):
-                            rag_latest_lineage = rdiag["rag_lineage"]
-                elif sp.name == "turn.study_chat":
-                    sr = det.get("react_stop_reason")
-                    if sr:
-                        react_stops[str(sr)] += 1
-                    if det.get("react_rounds_used") is not None:
-                        react_rounds.append(int(det["react_rounds_used"]))
-                    if det.get("react_tool_calls") is not None:
-                        react_tool_counts.append(int(det["react_tool_calls"]))
-                elif sp.span_kind == "TOOL" or sp.name.startswith("tool."):
-                    tname = str(det.get("tool_name") or sp.name.removeprefix("tool.") or "unknown")
-                    tb = tool_stats[tname]
-                    tb["calls"] += 1
-                    if sp.status == TraceSpan.STATUS_ERROR or det.get("tool_status") == "error":
-                        tb["errors"] += 1
-                    if det.get("truncated"):
-                        tb["truncated"] += 1
-                    tb["dur_sum"] += int(sp.duration_ms or 0)
-                elif sp.name == "context.rolling_summary":
-                    compactions += 1
-
-                if sp.status == TraceSpan.STATUS_HEALED or det.get("self_healed"):
-                    rk = str(det.get("retry_kind") or "healed")
-                    self_heal_kinds[rk] += 1
-
-            total_routed = sum(router_tiers.values())
-            out["router_tiers"] = dict(router_tiers)
-            out["clarification_rate"] = (
-                round(100.0 * router_tiers.get("clarification_gate", 0) / total_routed, 1)
-                if total_routed else None
-            )
-
-            rag_calls = len(rag_durations)
-            out["rag"] = {
-                "calls": rag_calls,
-                "empty_rate": round(100.0 * rag_empty / rag_calls, 1) if rag_calls else None,
-                "abstention_rate": round(100.0 * rag_abstained / rag_diag_seen, 1) if rag_diag_seen else None,
-                "rewrite_rate": round(100.0 * rag_rewrites / rag_diag_seen, 1) if rag_diag_seen else None,
-                "avg_ms": int(sum(rag_durations) / rag_calls) if rag_calls else None,
-                "p95_ms": pct_fn(rag_durations, 0.95) if rag_durations else None,
-                "latest_lineage": rag_latest_lineage,
-            }
-
-            react_turns = sum(react_stops.values())
-            budget_hits = sum(cnt for sr, cnt in react_stops.items() if sr != "completed")
-            out["react"] = {
-                "turns": react_turns,
-                "avg_rounds": round(sum(react_rounds) / len(react_rounds), 2) if react_rounds else None,
-                "avg_tool_calls": round(sum(react_tool_counts) / len(react_tool_counts), 2) if react_tool_counts else None,
-                "budget_hit_rate": round(100.0 * budget_hits / react_turns, 1) if react_turns else None,
-                "stop_reasons": dict(react_stops),
-            }
-            out["tools"] = [
-                {
-                    "tool": name,
-                    "calls": tb["calls"],
-                    "errors": tb["errors"],
-                    "error_rate": round(100.0 * tb["errors"] / tb["calls"], 1) if tb["calls"] else 0.0,
-                    "truncated_rate": round(100.0 * tb["truncated"] / tb["calls"], 1) if tb["calls"] else 0.0,
-                    "avg_ms": int(tb["dur_sum"] / tb["calls"]) if tb["calls"] else 0,
-                }
-                for name, tb in sorted(tool_stats.items(), key=lambda kv: -kv[1]["calls"])[:12]
-            ]
-            out["self_heal_count"] = sum(self_heal_kinds.values())
-            out["self_heal_by_kind"] = dict(self_heal_kinds)
-            out["compactions"] = compactions
+            out.update(aggregate_trajectory_spans(spans, pct_fn=pct_fn))
 
             from app.models.tool_invocation import ToolInvocation
 
@@ -170,7 +90,7 @@ async def _trajectory_block(session: AsyncSession, days: int = 14) -> dict:
 
 
 async def _feedback_block(session: AsyncSession, days: int = 14) -> dict:
-    """用户显式赞/踩与隐式负反馈汇总（Reward Signal）。"""
+    """用户显式赞/踩、隐式负反馈比率与正向采纳汇总（Reward Signal）。"""
     window_start = _parent_attr("_window_start", _window_start)
     record_fail = _parent_attr("record_failure", record_failure)
     out: dict = {
@@ -185,6 +105,24 @@ async def _feedback_block(session: AsyncSession, days: int = 14) -> dict:
             "chat.quick_reask": 0,
             "mock.abandon": 0,
         },
+        "denominators": {"completed_assistant_turns": 0, "exams_in_window": 0},
+        "implicit_rates_pct": {
+            "regenerate_rate_pct": None,
+            "early_stop_rate_pct": None,
+            "quick_reask_rate_pct": None,
+            "mock_abandon_rate_pct": None,
+        },
+        "positive_adoption": {
+            "total": 0,
+            "adoption_rate_pct": None,
+            "by_event": {
+                "chat.copy": 0,
+                "chat.citation_click": 0,
+                "chat.apply_suggestion": 0,
+                "chat.export": 0,
+            },
+        },
+        "implicit_by_variant": {},
     }
     cutoff = window_start(days)
     try:
@@ -236,6 +174,12 @@ async def _feedback_block(session: AsyncSession, days: int = 14) -> dict:
             for ev, cnt in imp_rows:
                 if ev in out["implicit_negative"]:
                     out["implicit_negative"][ev] = int(cnt)
+
+            out.update(
+                await compute_implicit_feedback_rates(
+                    session, cutoff=cutoff, implicit_counts=out["implicit_negative"],
+                )
+            )
     except Exception:
         record_fail(FailureCode.RSI_FEEDBACK)
     return out

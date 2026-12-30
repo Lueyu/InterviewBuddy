@@ -474,7 +474,9 @@ async def build_rsi_overview(session: AsyncSession, *, days: int = 14) -> dict[s
         exp_items.append(serialize_experiment(exp, comp))
 
     from app.ai.rsi.flywheel_stages import build_flywheel_stages
+    from app.ai.rsi.meta_eval import compute_judge_meta_eval
 
+    meta_eval = await compute_judge_meta_eval(session, cutoff=cutoff, evals=evals)
     flywheel_stages = await build_flywheel_stages(
         session,
         days=days,
@@ -489,6 +491,7 @@ async def build_rsi_overview(session: AsyncSession, *, days: int = 14) -> dict[s
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "window_days": days,
         "flywheel_stages": flywheel_stages,
+        "meta_eval": meta_eval,
         "online_judge": {
             "total_evaluated": len(evals),
             "avg_overall_score": round(sum(scores) / len(scores), 2) if scores else None,
