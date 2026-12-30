@@ -271,7 +271,7 @@ test("JdBattlegroundCard, ProvenanceBadge, hairline lists, and narrow containers
     chatCss.indexOf("@container (max-width: 400px)") > chatCss.indexOf("@media (max-width: 1120px)"),
     ".ia-mock-rail 400px container rule must follow @media (max-width: 1120px)",
   );
-  assert.match(chatCss, /@container\s*\(max-width:\s*520px\)\s*\{[\s\S]*?\.cp-grill-stepper/);
+  assert.match(chatCss, /@container\s*\(max-width:\s*560px\)\s*\{[\s\S]*?\.cp-grill-stepper/);
   assert.ok(
     chatCss.indexOf("@container (max-width: 300px)") >
       chatCss.indexOf(".cp-grill-exp-meter"),

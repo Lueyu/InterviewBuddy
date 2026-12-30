@@ -167,12 +167,51 @@ test("Generated questions keep the real topic and authored tags but render reada
     0,
     "QuestionReferenceModal must mount outside container-queried section.ial-questions so its stacking context is not trapped behind topbar/mobile-nav",
   );
+  const fullscreenBtn = modal.findAllByType("button").find((b) => collectText(b).trim() === "全屏");
+  assert.ok(fullscreenBtn, "expected desktop fullscreen toggle button in QuestionReferenceModal header");
+  await act(async () => fullscreenBtn.props.onClick());
+  assert.equal(modal.props["data-fullscreen"], "true");
+  const restoreBtn = modal.findAllByType("button").find((b) => collectText(b).trim() === "还原");
+  assert.ok(restoreBtn, "expected restore label after toggling fullscreen");
+  await act(async () => restoreBtn.props.onClick());
+  assert.equal(modal.props["data-fullscreen"], "false");
   const practice = modal.findAllByType("a").find(a => collectText(a).includes("练习这个知识点"));
   assert.equal(new URL(practice.props.href, "http://localhost").searchParams.get("topic"), question.skill);
   await act(async () => modal.findAllByType("button").find(b => collectText(b).trim() === "关闭讲解").props.onClick());
   assert.equal(view.root.findAllByProps({ "data-testid": "question-reference-modal" }).length, 0);
   assert.equal(origin.focus.mock.callCount(), 1);
   assert.equal(origin.scrollIntoView.mock.calls[0].arguments[0].block, "center");
+
+  // Under mobile viewport, QuestionReferenceModal omits the fullscreen toggle so close button stays first focusable
+  const prevMatchMedia = globalThis.window.matchMedia;
+  globalThis.window.matchMedia = (query) => ({
+    matches: /max-width:\s*768px/.test(query),
+    media: query,
+    addEventListener() {},
+    removeEventListener() {},
+    addListener() {},
+    removeListener() {},
+  });
+  try {
+    const mobileView = await mountView(t, h(Questions), { route: "/library/questions" });
+    await act(async () =>
+      mobileView.root
+        .findAllByType("button")
+        .find((b) => collectText(b).trim() === "参考讲解")
+        .props.onClick(),
+    );
+    const mobileModal = mobileView.root.findByProps({ "data-testid": "question-reference-modal" });
+    assert.equal(mobileModal.props["data-fullscreen"], "false");
+    const modalButtons = mobileModal.findAllByType("button");
+    assert.equal(
+      modalButtons.find((b) => collectText(b).trim() === "全屏"),
+      undefined,
+      "fullscreen button must be omitted from mobile DOM so useDialogFocusTrap never traps on a hidden node",
+    );
+    assert.equal(collectText(modalButtons[0]).trim(), "关闭讲解");
+  } finally {
+    globalThis.window.matchMedia = prevMatchMedia;
+  }
 });
 
 test("Questions renders question answers and rubrics via UnifiedProse", async (t) => {

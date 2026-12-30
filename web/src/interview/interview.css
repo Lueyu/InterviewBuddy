@@ -71,8 +71,6 @@
   overflow-y: auto;
   overflow-x: hidden;
   overscroll-behavior: contain;
-  scrollbar-width: thin;
-  scrollbar-color: var(--cp-border-strong) transparent;
   padding: 14px 12px 10px;
   flex-direction: column;
   gap: clamp(6px, 5dvh - 30px, 12px);
@@ -484,7 +482,6 @@
     gap: inherit;
     overflow-y: auto;
     overscroll-behavior: contain;
-    scrollbar-width: thin;
   }
 
   .ia-rail-scroll > * {
@@ -537,8 +534,6 @@
   flex: 1 1 auto;
   min-height: 76px;
   overflow-y: auto;
-  scrollbar-width: thin;
-  scrollbar-color: var(--cp-border-strong) transparent;
 }
 
 .ia-rail::-webkit-scrollbar,

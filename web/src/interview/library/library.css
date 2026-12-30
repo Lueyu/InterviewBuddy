@@ -2922,7 +2922,6 @@
     scroll-snap-type: x mandatory;
     gap: 10px;
     padding-bottom: 6px;
-    scrollbar-width: thin;
   }
   .interview-app .cp-plan-grid > * {
     flex: 0 0 min(265px, 82vw);
@@ -3490,6 +3489,17 @@
   }
 }
 
+/* Wide desktop canvas specifically for the Question Bank hub (strict complement of MOBILE_VIEWPORT_QUERY) */
+@media (min-width: 769px) and (min-height: 501px),
+       (min-width: 769px) and (pointer: fine),
+       (min-width: 1121px) {
+  .ial-page:has(.ial-questions, [data-testid="questions-hub-header"]) {
+    width: calc(100% - 32px);
+    max-width: 1680px;
+    padding-top: 14px;
+  }
+}
+
 .interview-app .cp-qref-backdrop {
   position: fixed;
   inset: 0;
@@ -3497,14 +3507,19 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 20px;
+  padding: 12px;
   background: rgba(16, 14, 18, 0.56);
   backdrop-filter: blur(2px);
 }
 
+.interview-app .cp-qref-backdrop--fullscreen {
+  padding: 0;
+}
+
 .interview-app .cp-qref-dialog {
-  width: min(860px, 100%);
-  max-height: min(88dvh, 880px);
+  width: min(1480px, 100%);
+  height: 100%;
+  max-height: 100%;
   display: flex;
   flex-direction: column;
   border-radius: var(--cp-radius-lg, 16px);
@@ -3515,6 +3530,13 @@
   overflow: hidden;
   isolation: isolate;
   animation: cp-qref-rise var(--cp-dur-base, 220ms) var(--cp-spring, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+.interview-app .cp-qref-backdrop--fullscreen .cp-qref-dialog {
+  width: 100%;
+  max-width: none;
+  border-radius: 0;
+  border: 0;
 }
 
 .interview-app[data-interview-theme="dark"] .cp-qref-dialog {
@@ -3531,7 +3553,7 @@
   align-items: flex-start;
   justify-content: space-between;
   gap: 14px;
-  padding: 18px 24px 14px;
+  padding: 12px 24px 10px;
   border-bottom: 1px solid var(--cp-border-subtle, rgba(28, 26, 23, 0.08));
 }
 
@@ -3581,6 +3603,14 @@
   overflow-wrap: anywhere;
 }
 
+.interview-app .cp-qref-modal-head-actions {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.interview-app .cp-qref-fullscreen-btn,
 .interview-app .cp-qref-close-btn {
   flex: none;
   white-space: nowrap;
@@ -3592,7 +3622,11 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   overflow-wrap: anywhere;
-  padding: 16px 24px 20px;
+  padding: 16px 28px 24px;
+}
+
+.interview-app .cp-qref-modal-body .cp-prose :is(p, li, .cp-prose-quote, .cp-prose-callout) {
+  max-width: none;
 }
 
 .interview-app .cp-qref-tags {
@@ -3616,7 +3650,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 12px 24px;
+  padding: 10px 24px;
   border-top: 1px solid var(--cp-border-subtle, rgba(28, 26, 23, 0.08));
   background: var(--cp-bg-surface, #faf8f3);
 }
@@ -3721,7 +3755,8 @@
 
   .interview-app .cp-qref-dialog {
     width: 100%;
-    max-height: 90dvh;
+    height: 94dvh;
+    max-height: 94dvh;
     border-radius: 16px 16px 0 0;
     border-left: 0;
     border-right: 0;

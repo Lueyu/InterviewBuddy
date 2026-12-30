@@ -42,6 +42,10 @@
   --dot: #C5BDA9;
   --switch-off: #CFC7B5;
   --scroll: #CFC7B5;
+  --sb-track: #F6F3EC;
+  --sb-thumb: rgba(87, 82, 74, 0.24);
+  --sb-thumb-hover: rgba(87, 82, 74, 0.44);
+  --sb-thumb-active: rgba(28, 26, 23, 0.58);
   --badge-strong: #FFFEFA;
   --border: #DDD7C8;
   --border-2: #EAE4D7;
@@ -120,6 +124,10 @@
   --dot: #5C554A;
   --switch-off: #4A443A;
   --scroll: #4A443A;
+  --sb-track: #141311;
+  --sb-thumb: rgba(186, 179, 167, 0.22);
+  --sb-thumb-hover: rgba(186, 179, 167, 0.42);
+  --sb-thumb-active: rgba(242, 239, 233, 0.56);
   --badge-strong: #292620;
   --border: #35312A;
   --border-2: #292620;
@@ -144,6 +152,29 @@
 
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.42), 0 1px 3px rgba(0, 0, 0, 0.34);
   --shadow-lg: 0 14px 36px rgba(0, 0, 0, 0.62);
+}
+
+/* Isolated theme containers (standalone or nested without flipping :root theme) */
+[data-interview-theme="dark"],
+.ib-ed-root[data-ib-theme="night"],
+.cp-auth-root[data-ib-theme="night"],
+.cp-voice-pod[data-ib-theme="night"],
+.cp-dev-shell[data-dev-theme="dark"] {
+  --sb-track: #141311;
+  --sb-thumb: rgba(186, 179, 167, 0.22);
+  --sb-thumb-hover: rgba(186, 179, 167, 0.42);
+  --sb-thumb-active: rgba(242, 239, 233, 0.56);
+}
+
+.interview-app[data-interview-theme="light"],
+.ib-ed-root[data-ib-theme="day"],
+.cp-auth-root[data-ib-theme="day"],
+.cp-voice-pod[data-ib-theme="day"],
+.cp-dev-shell[data-dev-theme="light"] {
+  --sb-track: #F6F3EC;
+  --sb-thumb: rgba(87, 82, 74, 0.24);
+  --sb-thumb-hover: rgba(87, 82, 74, 0.44);
+  --sb-thumb-active: rgba(28, 26, 23, 0.58);
 }
 
 /* Global Editorial Selection Highlight (Warm Dai-Qing Wash instead of default OS blue) */
