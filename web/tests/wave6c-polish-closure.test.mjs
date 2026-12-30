@@ -13,6 +13,10 @@ test("Wave 6C zero-defect closure: dynamic telemetry origin + demo skip, non-ove
   const voicePodTsx = await readFile(new URL("../src/interview/voice/VoiceCallPod.tsx", import.meta.url), "utf8");
   const sentenceTts = await readFile(new URL("../src/interview/voice/useSentenceTts.ts", import.meta.url), "utf8");
   const chatWsTsx = await readFile(new URL("../src/interview/chat/ChatWorkspace.tsx", import.meta.url), "utf8");
+  const chatComposerTsx = await readFile(
+    new URL("../src/interview/chat/ChatWorkspaceComposerSection.tsx", import.meta.url),
+    "utf8",
+  );
   const libraryTsx = await readFile(new URL("../src/interview/library/Library.tsx", import.meta.url), "utf8");
   const mobileCss = await readFile(new URL("../src/interview/mobile/mobile-native.css", import.meta.url), "utf8");
 
@@ -45,8 +49,8 @@ test("Wave 6C zero-defect closure: dynamic telemetry origin + demo skip, non-ove
   assert.match(sentenceTts, /probeServerTtsAvailable/);
 
   // 6. Hub 1 /chat removes bottom quick-pill clutter and DebriefPanel, exposing Voice Companion cleanly
-  assert.doesNotMatch(chatWsTsx, /empty-hero-core-skills|DebriefPanel/);
-  assert.match(chatWsTsx, /onOpenVoiceCompanion=\{isMinimalEmpty \?/);
+  assert.doesNotMatch(chatWsTsx + "\n" + chatComposerTsx, /empty-hero-core-skills|DebriefPanel/);
+  assert.match(chatComposerTsx, /onOpenVoiceCompanion=\{isMinimalEmpty \?/);
 
   // 7. Hub 4 /library renders natural TTS setup CTA (no robotic speechSynthesis fallback) and IB-16 traceable source list in Podcasts workspace
   const commuteSynthTsx = await readFile(

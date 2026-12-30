@@ -84,10 +84,10 @@ test("inferLocalModelCapabilities detects kimi-k3.1-pro vision and upgrades lega
 });
 
 test("ChatWorkspace raises multi-file attachment cap to 20 and avoids blind retry on failed import", () => {
-  const src = fs.readFileSync(
-    path.resolve("src/interview/chat/ChatWorkspace.tsx"),
-    "utf8",
-  );
+  const src = [
+    fs.readFileSync(path.resolve("src/interview/chat/ChatWorkspace.tsx"), "utf8"),
+    fs.readFileSync(path.resolve("src/interview/chat/useChatHeaderAndMedia.ts"), "utf8"),
+  ].join("\n");
   assert.match(src, /MAX_CHAT_UPLOAD_FILES\s*=\s*20/);
   assert.match(src, /单次最多同时上传\s*\$\{MAX_CHAT_UPLOAD_FILES\}\s*个附件|单次最多同时上传 20 个附件/);
   assert.match(src, /import_parse_failed|import_parse_error/);

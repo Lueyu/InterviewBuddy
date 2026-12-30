@@ -39,8 +39,6 @@ export const ALLOWED_SETTINGS_FOCUS = ["llm", "asr", "tts", "voice", "rag", "web
 
 export type SettingsFocusId = (typeof ALLOWED_SETTINGS_FOCUS)[number];
 
-export const ALLOWED_CHAT_SRS_FILTERS = ["lesson", "due", "weak"] as const;
-
 export const GUARDED_ROUTES = [
   "/dev/telemetry",
   "/settings?tab=diagnostics",

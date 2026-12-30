@@ -94,15 +94,6 @@ const errorCodes: Record<string, string> = {
   USER_FEEDBACK_DOWN: "用户点踩反馈",
 };
 
-const judgeSources: Record<string, string> = {
-  server_fallback: "服务端默认配置",
-  dedicated_env: "独立环境变量",
-  env_judge: "独立环境变量",
-  workspace_byok: "工作区配置",
-  env: "环境变量",
-  none: "未配置",
-};
-
 const judgeDimensions: Record<string, string> = {
   accuracy: "准确性",
   clarity: "清晰度",
@@ -191,11 +182,6 @@ export function errorCodeLabel(code: string | null | undefined) {
   if (norm.startsWith("AI_LIVE_")) return "出卷生成异常";
   if (norm.startsWith("LLM_")) return "模型调用异常";
   return "其他异常";
-}
-
-export function judgeSourceLabel(source: string | null | undefined) {
-  const norm = String(source ?? "").trim().toLowerCase();
-  return Object.prototype.hasOwnProperty.call(judgeSources, norm) ? judgeSources[norm] : "服务端配置";
 }
 
 export function judgeDimensionLabel(dim: string) {
