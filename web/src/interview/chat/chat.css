@@ -6269,7 +6269,7 @@ button.cp-user-context-capsule.is-clickable:hover {
   }
 }
 
-@container (max-width: 520px) {
+@container (max-width: 560px) {
   .cp-grill-stepper {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
