@@ -60,10 +60,7 @@ import { TaskCenterProvider } from "./tasks/TaskCenterContext";
 import { TaskCenterDrawer } from "./tasks/TaskCenterDrawer";
 import { useIsMobile, useMediaQuery, useMobileKeyboardOpen } from "./mobile/useMobileViewport";
 import { MoonIcon, SunIcon } from "../public/EditorialArtwork";
-import {
-  SidebarPaperPlaneWatermark,
-  YunlongStationeryBackdrop,
-} from "./kit/ConsoleArtwork";
+import { SidebarPaperPlaneWatermark } from "./kit/ConsoleArtwork";
 import {
   formatDocumentTitle,
   MOBILE_NAV_DESTINATIONS,
@@ -1110,7 +1107,6 @@ function InterviewShellInner() {
           className="ia-stage ib-v32-paper-stage"
           data-page={page?.icon}
         >
-          <YunlongStationeryBackdrop />
           <Suspense
             fallback={
               <div className="cp-workspace-suspense">

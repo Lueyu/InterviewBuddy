@@ -1,46 +1,5 @@
 import type { CanonicalQuestionFormat } from "../exam/examState";
 
-/**
- * Rectilinear manuscript corner brackets & fine margin ticks for the console canvas.
- * Explicitly omits any curved dark fiber scratch lines per user sign-off.
- */
-export function YunlongStationeryBackdrop({ className }: { className?: string }) {
-  return (
-    <div className={className ?? "ib-v32-stationery-backdrop"} aria-hidden="true">
-      <svg
-        width="1216"
-        height="848"
-        viewBox="0 0 1216 848"
-        fill="none"
-        preserveAspectRatio="none"
-        className="ib-v32-stationery-corners"
-      >
-        <g>
-          <path d="M32 76V36H72M26 84V30H80" stroke="var(--text-accent, #2A5568)" strokeOpacity="0.13" />
-          <path d="M1184 76V36H1144M1190 84V30H1136" stroke="var(--text-accent, #2A5568)" strokeOpacity="0.13" />
-          <path d="M32 772V812H72M26 764V818H80" stroke="var(--text-accent, #2A5568)" strokeOpacity="0.13" />
-          <path d="M1184 772V812H1144M1190 764V818H1136" stroke="var(--text-accent, #2A5568)" strokeOpacity="0.13" />
-          <path d="M32 140H112" stroke="var(--text-accent, #2A5568)" strokeOpacity="0.06" />
-          <path d="M32 180H96" stroke="var(--text-accent, #2A5568)" strokeOpacity="0.05" />
-          <path d="M32 220H80" stroke="var(--text-accent, #2A5568)" strokeOpacity="0.04" />
-          <path d="M1104 668H1184" stroke="var(--text-accent, #2A5568)" strokeOpacity="0.05" />
-          <path d="M1120 708H1184" stroke="var(--text-accent, #2A5568)" strokeOpacity="0.06" />
-          <path
-            d="M32 360H42M32 384H38M32 408H42M32 432H38M32 456H42"
-            stroke="var(--text-accent, #2A5568)"
-            strokeOpacity="0.13"
-          />
-          <path
-            d="M1174 360H1184M1178 384H1184M1174 408H1184M1178 432H1184"
-            stroke="var(--text-accent, #2A5568)"
-            strokeOpacity="0.13"
-          />
-        </g>
-      </svg>
-    </div>
-  );
-}
-
 /** Hand-drawn curved cinnabar vertical brush stroke for the active sidebar hub item (5x20). */
 export function SidebarBrushMark() {
   return (
