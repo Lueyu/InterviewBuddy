@@ -171,9 +171,9 @@ test("workspace, auth, and dev topbars unify desktop heights and preserve 44px t
     /@media \(max-width: 768px\), \(pointer: coarse\)\s*\{[\s\S]*?\.cp-auth-root \.cp-auth-util-btn\s*\{[\s\S]*?border:\s*0 solid transparent;[\s\S]*?\.cp-auth-root \.cp-auth-theme-pill::before\s*\{/,
   );
 
-  // Mobile & touch DevTelemetry topbar trims segmented window group & controls to 34px painted / 44px hit
+  // Mobile & touch DevTelemetry topbar preserves 44px touch targets on buttons/tabs and 40px window pills after mobile rules
   assert.match(
     devCss,
-    /@media \(max-width: 740px\), \(pointer: coarse\)\s*\{[\s\S]*?\.cp-dev-topbar \.cp-dev-window-group::before\s*\{[\s\S]*?inset:\s*5px 0;[\s\S]*?\.cp-dev-topbar \.cp-dev-window-btn\s*\{[\s\S]*?height:\s*44px;[\s\S]*?border:\s*0 solid transparent;[\s\S]*?border-block-width:\s*8px;[\s\S]*?\.cp-dev-topbar-right \.cp-dev-select:focus\s*\{[^}]*box-shadow:\s*inset 0 0 0 2px var\(--dev-accent\);[\s\S]*?\.cp-dev-topbar :is\(\.cp-dev-btn, \.cp-dev-back-link\):hover:not\(:disabled\)\s*\{[^}]*background-clip:\s*padding-box;/,
+    /@media \(max-width: 768px\)[\s\S]*@media \(pointer: coarse\)\s*\{[\s\S]*?\.cp-dev-shell :is\([^)]*\.cp-dev-back-btn[^)]*\.cp-dev-mobile-tab[^)]*\)\s*\{[^}]*min-height:\s*44px;[\s\S]*?\.cp-dev-shell \.cp-dev-win-btn\s*\{[^}]*min-height:\s*40px;/,
   );
 });
