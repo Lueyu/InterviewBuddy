@@ -178,14 +178,27 @@ def _apply_staging_and_exam_directives(
         active_sec, action_kind = str(study_ctx.get("active_section_id") or ""), str(study_ctx.get("action") or "")
         code_ref = study_ctx.get("code_ref") if isinstance(study_ctx.get("code_ref"), dict) else None
         payload: dict[str, Any] = {"note_id": nid, "title": ntitle, "active_section_id": active_sec or None, "toc": list(study_ctx.get("toc_outline") or [])[:24]}
+        if study_ctx.get("external_key"):
+            payload["external_key"] = str(study_ctx["external_key"])[:120]
+        if study_ctx.get("content_format"):
+            payload["content_format"] = str(study_ctx["content_format"])[:24]
+        note_source_repo = str(study_ctx.get("source_repo") or "").strip()
+        if note_source_repo:
+            payload["source_repo"] = note_source_repo[:200]
         if study_ctx.get("selected_excerpt"):
             payload["selected_excerpt"] = str(study_ctx["selected_excerpt"])[:1200]
         if code_ref:
             payload["code_ref"] = code_ref
+        repo_runner_note = (
+            f"; this lesson has `source_repo={note_source_repo!r}`, so do NOT use `runner_type='cloud_concept'` for updates (pick `builtin`, `cli_adapter`, `mcp_pull`, or `task_pack`)."
+            if note_source_repo
+            else "."
+        )
         guidance = (
             "The user has the interactive curriculum split pane open on this lesson. "
             f"Do NOT assume unread sections; fetch any needed section on demand via `get_resource(kind='note', id='{nid}#<section_id>')`. "
-            f"To scroll/highlight another section on the right pane, call `ui_navigate(target='{chat_base}?study_note={nid}&section=<section_id>&tab=read', highlight='<section_id>')`."
+            f"To scroll/highlight another section on the right pane, call `ui_navigate(target='{chat_base}?study_note={nid}&section=<section_id>&tab=read', highlight='<section_id>')`. "
+            f"When asked to edit, update, or beautify this open lesson, target `note_id={nid}` (`topic={ntitle!r}`) in `run_workflow(workflow='curriculum_author', action='update', ...)`{repo_runner_note}"
         )
         if action_kind == "explain_with_live_source" and code_ref:
             sym = code_ref.get("symbol")

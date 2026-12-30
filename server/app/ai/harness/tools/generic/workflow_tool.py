@@ -106,21 +106,46 @@ async def run_workflow_tool(
             default_nav=op.ui_navigate or "/settings",
         )
     if decision.kind in ("hitl", "confirm_phrase"):
+        proposal_title = f"{wf.name}.{op.name}"
+        proposal_summary = op.description or f"执行工作流 {wf.name}.{op.name}"
+        proposal_params = dumped_params
         diff_fields = [
             {"label": k, "before": "—", "after": summarize_value(v)}
-            for k, v in list(dumped_params.items())[:6]
+            for k, v in list(proposal_params.items())[:6]
         ]
+        extra_meta: dict[str, Any] = {"workflow": wf.name, "workflow_action": op.name}
+        if op.prepare_proposal is not None:
+            prep = await op.prepare_proposal(session, ctx, parsed_params)
+            if isinstance(prep, Mapping) and prep.get("ok") is False:
+                return teaching_error(
+                    str(prep.get("error_code") or "PROPOSAL_REJECTED"),
+                    str(prep.get("message") or f"{wf.name}.{op.name} 提案校验未通过。"),
+                    expected_schema=describe_type_schema(op.args_model),
+                    suggestions=prep.get("suggestions"),
+                    extra={k: v for k, v in prep.items() if k not in {"ok", "error_code", "message", "suggestions"}},
+                )
+            if isinstance(prep, Mapping):
+                if isinstance(prep.get("params"), Mapping):
+                    proposal_params = op.args_model.model_validate(prep["params"]).model_dump(mode="json")
+                if isinstance(prep.get("title"), str) and prep["title"].strip():
+                    proposal_title = prep["title"].strip()
+                if isinstance(prep.get("summary"), str) and prep["summary"].strip():
+                    proposal_summary = prep["summary"].strip()
+                if isinstance(prep.get("diff_fields"), list) and prep["diff_fields"]:
+                    diff_fields = list(prep["diff_fields"])
+                if isinstance(prep.get("extra_meta"), Mapping):
+                    extra_meta.update(dict(prep["extra_meta"]))
         return await persist_policy_proposal(
             session,
             ctx=ctx,
             tool_name="run_workflow",
             decision=decision,
-            title=f"{wf.name}.{op.name}",
-            summary=op.description or f"执行工作流 {wf.name}.{op.name}",
-            arguments={"workflow": wf.name, "action": op.name, "params": dumped_params},
+            title=proposal_title,
+            summary=proposal_summary,
+            arguments={"workflow": wf.name, "action": op.name, "params": proposal_params},
             diff_fields=diff_fields,
             required_role=op.required_role,
-            extra_meta={"workflow": wf.name, "workflow_action": op.name},
+            extra_meta=extra_meta,
         )
 
     exec_ctx = ctx
