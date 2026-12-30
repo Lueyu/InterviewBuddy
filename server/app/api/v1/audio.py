@@ -1,17 +1,16 @@
 """Workspace-scoped Cloud ASR audio transcription and sentence-level Cloud TTS speech endpoints."""
 from __future__ import annotations
 
-from pathlib import Path
 import re
 import time
-from typing import Annotated
+from pathlib import Path
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
-from app.platform.auth.secret_storage import SecretStorageError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.harness.registry import get_harness_registry
@@ -28,6 +27,7 @@ from app.platform.asr import (
     resolve_asr_config,
     transcribe_audio_bytes,
 )
+from app.platform.auth.secret_storage import SecretStorageError
 from app.platform.tts import TtsError, open_speech_stream, resolve_workspace_tts_config, synthesize_speech
 
 router = APIRouter(prefix="/audio", tags=["语音转写与合成"])
@@ -49,7 +49,7 @@ _TAG_BLOCK_RE = re.compile(
     r"<(untrusted_[a-zA-Z0-9_-]*|system|context|tool_call|dsml[^>\s]*)[^>]*>[\s\S]*?</\1>",
     re.IGNORECASE,
 )
-_ANY_XML_TAG_RE = re.compile(r"<[^>]+>")
+_ANY_XML_TAG_RE = re.compile(r"</?[a-zA-Z][a-zA-Z0-9_-]*(?:\s[^<>]*)?/?>")
 _MARKDOWN_LINK_RE = re.compile(r"\[([^\]]+)\]\((?:https?://|/)[^)]+\)")
 _URL_RE = re.compile(r"https?://[^\s<>()]+")
 _CITATION_RE = re.compile(r"\[\^?\d+(?:\s*,\s*\d+)*\]")
@@ -57,7 +57,17 @@ _TABLE_LINE_RE = re.compile(r"^\s*\|.*\|\s*$")
 _TABLE_SEP_RE = re.compile(r"^\s*\|?\s*:?-{2,}:?\s*(?:\|\s*:?-{2,}:?\s*)+\|?\s*$")
 _INLINE_CODE_RE = re.compile(r"`([^`\n]{1,80})`")
 _MD_HEADING_OR_QUOTE_RE = re.compile(r"^\s*(?:#{1,6}\s+|>\s+|[-*•]\s+)", re.MULTILINE)
+_MD_ORDERED_LIST_CJK_RE = re.compile(r"^\s*(\d{1,2})\.\s+(?=[\u3400-\u9fff])", re.MULTILINE)
 _MD_EMPHASIS_RE = re.compile(r"(?:\*\*|__|~~|\*)")
+_CJK_PUNCT_SPACE_RE = re.compile(r"[ \t]*([，。！？；：、])[ \t]*")
+_ELLIPSIS_RE = re.compile(r"(?:…{1,}|\.{3,}|—{2,})")
+_ARROW_CJK_MIXED_RE = re.compile(
+    r"(?:(?<=[\u3400-\u9fff])\s*(?:->|=>|→|↔)\s*(?=[\u3400-\u9fffA-Za-z0-9])"
+    r"|(?<=[A-Za-z0-9])\s*(?:->|=>|→|↔)\s*(?=[\u3400-\u9fff]))"
+)
+_ARROW_LATIN_RE = re.compile(r"(?<=[A-Za-z0-9])\s*(?:->|=>|→|↔)\s*(?=[A-Za-z0-9])")
+_ARROW_ANY_RE = re.compile(r"\s*(?:->|=>|→|↔)\s*")
+_REPEAT_TERMINAL_RE = re.compile(r"([。！？])\1+")
 _MULTI_NL_RE = re.compile(r"\n{2,}")
 _MULTI_SPACE_RE = re.compile(r"[ \t]{2,}")
 
@@ -69,10 +79,11 @@ class SpeechSynthesisRequest(BaseModel):
     speed: float = Field(default=1.0, ge=0.5, le=2.0)
     voice: str | None = Field(default=None, max_length=160)
     stream: bool = Field(default=False)
+    response_format: Literal["mp3", "pcm"] = Field(default="mp3")
 
 
 def strip_for_speech(text: str) -> str:
-    """Clean markdown code blocks, tables, citations, URLs, and untrusted/system tags before TTS."""
+    """Clean markdown code blocks, tables, citations, URLs, untrusted tags, and pause-triggering punctuation."""
     if not text:
         return ""
     cleaned = _FENCED_CODE_RE.sub(" ", text)
@@ -97,6 +108,13 @@ def strip_for_speech(text: str) -> str:
     cleaned = cleaned.replace("`", "")
     cleaned = _MD_HEADING_OR_QUOTE_RE.sub("", cleaned)
     cleaned = _MD_EMPHASIS_RE.sub("", cleaned)
+    cleaned = _MD_ORDERED_LIST_CJK_RE.sub(r"\1、", cleaned)
+    cleaned = _ARROW_CJK_MIXED_RE.sub("到", cleaned)
+    cleaned = _ARROW_LATIN_RE.sub(" to ", cleaned)
+    cleaned = _ARROW_ANY_RE.sub("，", cleaned)
+    cleaned = _ELLIPSIS_RE.sub("，", cleaned)
+    cleaned = _REPEAT_TERMINAL_RE.sub(r"\1", cleaned)
+    cleaned = _CJK_PUNCT_SPACE_RE.sub(r"\1", cleaned)
     cleaned = _MULTI_SPACE_RE.sub(" ", cleaned)
     cleaned = _MULTI_NL_RE.sub("\n", cleaned)
     return cleaned.strip()
@@ -179,6 +197,7 @@ async def get_audio_capabilities(
         "asr_configured": (not is_demo) and bool(asr_key),
         "browser_fallback": True,
         "tts_streaming": True,
+        "tts_pcm_streaming": True,
         "tts_billing_source": "byok" if tts_key else "unavailable",
         "asr_billing_source": "byok" if asr_key else "unavailable",
         "platform_audio_enabled": False,
@@ -295,16 +314,35 @@ async def synthesize_speech_audio(
         raise HTTPException(503, {"code": "TTS_UNCONFIGURED", "message": "请先配置工作区语音 Key。"})
     try:
         if body.stream:
-            chunk_iter = await open_speech_stream(
-                spoken,
-                cfg=tts_cfg,
-                voice=body.voice,
-                speed=body.speed,
-            )
+            stream_kwargs: dict = {
+                "cfg": tts_cfg,
+                "voice": body.voice,
+                "speed": body.speed,
+            }
+            if body.response_format != "mp3":
+                stream_kwargs["response_format"] = body.response_format
+            chunk_iter = await open_speech_stream(spoken, **stream_kwargs)
+            actual_format = getattr(chunk_iter, "audio_format", body.response_format)
+            actual_sample_rate = getattr(chunk_iter, "sample_rate", 24000)
+            media_type = getattr(chunk_iter, "media_type", "audio/mpeg")
+            resp_headers = {
+                "X-Billing-Source": "byok",
+                "X-Audio-Stream": "chunked",
+                "X-Audio-Format": str(actual_format),
+                "Cache-Control": "no-store",
+                "X-Accel-Buffering": "no",
+            }
+            if actual_format == "pcm":
+                resp_headers["X-Audio-Sample-Rate"] = str(actual_sample_rate)
             return StreamingResponse(
                 chunk_iter,
-                media_type="audio/mpeg",
-                headers={"X-Billing-Source": "byok", "X-Audio-Stream": "chunked"},
+                media_type=media_type,
+                headers=resp_headers,
+            )
+        if body.response_format == "pcm":
+            raise HTTPException(
+                422,
+                {"code": "TTS_PCM_REQUIRES_STREAM", "message": "PCM 原始音频流需同时开启 stream=true。"},
             )
         mp3_bytes = await synthesize_speech(
             spoken,

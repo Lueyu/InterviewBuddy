@@ -300,7 +300,7 @@ _CORS_OPTIONS = dict(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
-    expose_headers=["X-Request-ID", "Retry-After"],
+    expose_headers=["X-Request-ID", "Retry-After", "X-Audio-Format", "X-Audio-Sample-Rate"],
 )
 
 

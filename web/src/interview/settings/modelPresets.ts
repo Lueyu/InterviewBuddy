@@ -190,9 +190,9 @@ export const MODEL_PROVIDER_PRESETS: readonly ProviderPresetItem[] = [
 export const TTS_PROVIDER_PRESETS = [
   {
     id: "minimax",
-    name: "MiniMax Speech 2.6",
+    name: "MiniMax Speech 2.8",
     baseUrl: "https://api.minimaxi.com/v1/t2a_v2",
-    model: "speech-2.6-hd",
+    model: "speech-2.8-turbo",
     voice: "male-qn-jingying",
     voiceSecondary: "female-shaonv",
     docsUrl: "https://platform.minimaxi.com/user-center/basic-information/interface-key",

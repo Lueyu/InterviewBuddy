@@ -224,7 +224,7 @@ async def test_asr_settings(
 class TtsUpdate(BaseModel):
     provider: str = "minimax"
     base_url: str = "https://api.minimaxi.com/v1/t2a_v2"
-    model: str = "speech-2.6-hd"
+    model: str = "speech-2.8-turbo"
     voice: str = "male-qn-jingying"
     voice_secondary: str = "female-shaonv"
     instructions: str = ""

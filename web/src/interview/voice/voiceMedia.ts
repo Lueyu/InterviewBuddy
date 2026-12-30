@@ -1,4 +1,10 @@
-import { api, synthesizeSpeechAudio, type AsrTranscribeResult } from "../../api/client";
+import {
+  api,
+  openSpeechAudioStream,
+  synthesizeSpeechAudio,
+  type AsrTranscribeResult,
+  type SpeechAudioStreamHandle,
+} from "../../api/client";
 
 const messages = {
   unsupported: [
@@ -106,6 +112,12 @@ export async function transcribeClip(
 
 export function speakText(text: string, signal?: AbortSignal): Promise<Blob> {
   return withDeadline(signal, 65_000, (s) => synthesizeSpeechAudio({ text, stream: true }, s));
+}
+
+export function speakTextStream(text: string, signal?: AbortSignal): Promise<SpeechAudioStreamHandle> {
+  return withDeadline(signal, 65_000, (s) =>
+    openSpeechAudioStream({ text, stream: true, response_format: "pcm" }, s),
+  );
 }
 
 const mimeTypes = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg;codecs=opus"];
