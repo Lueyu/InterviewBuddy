@@ -8,6 +8,7 @@ from datetime import datetime, timedelta, timezone
 
 import httpx
 import pytest
+from credential_fixtures import enroll_token
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
@@ -51,7 +52,6 @@ from app.platform.db.observability_retention import (
     prune_observability_tables,
 )
 from app.platform.runtime.failure_signals import FailureCode, record_failure
-from credential_fixtures import enroll_token
 
 
 class _InlineTraceSink:
@@ -435,6 +435,10 @@ async def test_slice2_ops_summary_slo_trajectory_metajudge_and_prometheus(
         TelemetryEvent(
             client_id="client_s2_02", event="chat.stop_stream",
             props={"experiment_id": "bad;drop", "variant": "evil spaces!"}, created_at=now,
+        ),
+        TelemetryEvent(
+            client_id="client_s2_03", event="chat.quick_reask",
+            props={"experiment_id": "\u00b2", "variant": "canary"}, created_at=now,
         ),
         TelemetryEvent(client_id="client_s2_01", event="chat.copy", created_at=now),
         TelemetryEvent(client_id="client_s2_01", event="mock.abandon", created_at=now),

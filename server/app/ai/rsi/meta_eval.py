@@ -1,11 +1,11 @@
 """Implicit feedback rates, Agent Usability North Star SLO & Online Judge meta-monitoring."""
 from __future__ import annotations
 
+import math
+import re
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from datetime import datetime, timedelta
-import math
-import re
 from typing import Any
 
 from sqlalchemy import String, cast, func, or_, select
@@ -55,7 +55,7 @@ def _parse_msg_id_from_trigger_ref(ref: str | None) -> int | None:
     if not ref or ":msg:" not in ref:
         return None
     tail = ref.rsplit(":msg:", 1)[-1].strip()
-    return int(tail) if tail.isdigit() else None
+    return int(tail) if (0 < len(tail) <= 18 and tail.isascii() and tail.isdigit()) else None
 
 
 def _parse_study_chat_target_msg_id(target_id: str | None) -> int | None:
@@ -63,7 +63,7 @@ def _parse_study_chat_target_msg_id(target_id: str | None) -> int | None:
     raw = str(target_id or "").strip()
     if raw.startswith("msg:"):
         raw = raw[4:].strip()
-    return int(raw) if raw.isdigit() else None
+    return int(raw) if (0 < len(raw) <= 18 and raw.isascii() and raw.isdigit()) else None
 
 
 def _parse_safe_exp_variant(props: Mapping[str, Any]) -> str | None:
@@ -72,7 +72,7 @@ def _parse_safe_exp_variant(props: Mapping[str, Any]) -> str | None:
         return None
     if isinstance(raw_exp, int) and 0 < raw_exp <= 2_147_483_647:
         exp_int = raw_exp
-    elif isinstance(raw_exp, str) and raw_exp.isdigit() and 0 < int(raw_exp) <= 2_147_483_647:
+    elif isinstance(raw_exp, str) and 0 < len(raw_exp) <= 10 and raw_exp.isascii() and raw_exp.isdigit() and 0 < int(raw_exp) <= 2_147_483_647:
         exp_int = int(raw_exp)
     else:
         return None
