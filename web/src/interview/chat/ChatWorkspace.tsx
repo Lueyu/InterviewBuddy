@@ -954,7 +954,7 @@ function Conversation({
 
   const canNestedContainerScrollUp = useCallback(
     (target: EventTarget | null, boundary: HTMLElement): boolean => {
-      let node = target instanceof HTMLElement ? target : null;
+      let node: Element | null = target instanceof Element ? target : null;
       while (node && node !== boundary) {
         if (node.scrollHeight > node.clientHeight + 2 && node.scrollTop > 0) {
           const ov = typeof window !== "undefined" ? window.getComputedStyle(node).overflowY : "";

@@ -459,6 +459,13 @@ test("streamingMarkdown handles CommonMark edge cases: multiline bold/code, inli
   // Indented fenced code block inside a list must NOT split on internal blank lines
   const listFence = "1. First\n\n    ```python\n    def f():\n\n        return 1\n    ```";
   assert.equal(splitMarkdownBlocks(listFence).length, 1);
+
+  // Unclosed indented fenced code block inside a loose list closes cleanly with matching indent
+  const unclosedListFence = "1. First\n\n    ```python\n    def f(**kwargs):";
+  assert.equal(
+    stabilizeStreamingMarkdown(unclosedListFence),
+    "1. First\n\n    ```python\n    def f(**kwargs):\n    ```",
+  );
 });
 
 test("SmoothPacerCore non-prefix emoji swap never slices inside UTF-16 surrogate pair", () => {

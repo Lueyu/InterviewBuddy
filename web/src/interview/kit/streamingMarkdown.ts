@@ -6,8 +6,8 @@
  * 4. `rehypeStreamTokenFade` — lightweight HAST plugin giving newly arrived prose tokens a soft fade-in
  */
 
-const FENCE_TOP_RE = /^[ \t]{0,3}(`{3,}|~{3,})(.*)$/;
-const FENCE_INDENTED_RE = /^[ \t]*(`{3,}|~{3,})(.*)$/;
+const FENCE_TOP_RE = /^([ \t]{0,3})(`{3,}|~{3,})(.*)$/;
+const FENCE_INDENTED_RE = /^([ \t]*)(`{3,}|~{3,})(.*)$/;
 const LIST_ITEM_RE = /^[ \t]*(?:[-*+]|\d+[.)])[ \t]+/;
 const BLOCKQUOTE_RE = /^[ \t]*>/;
 const TABLE_ROW_RE = /^[ \t]*\|/;
@@ -20,15 +20,16 @@ const CALLOUT_LEAD_RE = /^(\s*\[!(?:TIP|IMPORTANT|WARNING|NOTE)\](?:[ \t]*\r?\n|
 function parseFenceOpen(
   line: string,
   allowIndented = false,
-): { char: string; len: number } | null {
+): { char: string; len: number; indent: string } | null {
   const m = (allowIndented ? FENCE_INDENTED_RE : FENCE_TOP_RE).exec(line);
   if (!m) return null;
-  const char = m[1][0];
-  const info = m[2] ?? "";
+  const indent = m[1] ?? "";
+  const char = m[2][0];
+  const info = m[3] ?? "";
   if (char === "`" && info.includes("`")) {
     return null;
   }
-  return { char, len: m[1].length };
+  return { char, len: m[2].length, indent };
 }
 
 function isClosingFence(line: string, ch: string, len: number): boolean {
@@ -356,6 +357,7 @@ export function stabilizeStreamingMarkdown(text: string): string {
   let inCodeFence = false;
   let fenceChar = "`";
   let fenceLen = 3;
+  let fenceIndent = "";
   let inList = false;
   let mathDelimiterCount = 0;
   let lastStructuralBreakLine = -1;
@@ -363,14 +365,23 @@ export function stabilizeStreamingMarkdown(text: string): string {
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
     if (!inCodeFence) {
-      if (LIST_ITEM_RE.test(line)) inList = true;
-      else if (line.trim() === "") inList = false;
+      if (LIST_ITEM_RE.test(line)) {
+        inList = true;
+      } else if (line.trim() === "") {
+        let nextIdx = i + 1;
+        while (nextIdx < lines.length && lines[nextIdx].trim() === "") nextIdx += 1;
+        const nextLine = nextIdx < lines.length ? lines[nextIdx] : "";
+        if (!LIST_ITEM_RE.test(nextLine) && !/^[ \t]{2,}\S/.test(nextLine)) {
+          inList = false;
+        }
+      }
 
       const open = parseFenceOpen(line, inList);
       if (open) {
         inCodeFence = true;
         fenceChar = open.char;
         fenceLen = open.len;
+        fenceIndent = open.indent;
         lastStructuralBreakLine = i;
         continue;
       }
@@ -384,12 +395,13 @@ export function stabilizeStreamingMarkdown(text: string): string {
       }
     } else if (isClosingFence(line, fenceChar, fenceLen)) {
       inCodeFence = false;
+      fenceIndent = "";
       lastStructuralBreakLine = i;
     }
   }
 
   if (inCodeFence) {
-    const closeFence = fenceChar.repeat(fenceLen);
+    const closeFence = `${fenceIndent}${fenceChar.repeat(fenceLen)}`;
     return text.endsWith("\n") ? `${text}${closeFence}` : `${text}\n${closeFence}`;
   }
 
