@@ -167,7 +167,7 @@ export function RsiLabTab({
                 data-testid="rsi-open-create-btn"
                 onClick={() => setCreateOpen((v) => !v)}
               >
-                {createOpen ? "收起表单" : "+ 新建 Tier 1 实验"}
+                {createOpen ? "收起表单" : "+ 新建灰度实验"}
               </button>
             )}
           </div>

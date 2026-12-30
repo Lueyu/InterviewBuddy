@@ -479,39 +479,6 @@ export function HarnessTriageTab({
               </table>
             </div>
           )}
-
-          {(ctx?.routing?.low_conf_samples?.length ?? 0) > 0 && (
-            <div className="cp-dev-inline-foot-col" data-testid="harness-routing-low-conf">
-              <div className="cp-dev-card-meta">低置信度与澄清路由样本（{ctx?.routing?.low_conf_count ?? 0} 条）</div>
-              <div className="cp-dev-kv-rows">
-                {(ctx?.routing?.low_conf_samples ?? []).slice(0, 5).map((rs) => (
-                  <div
-                    key={rs.id}
-                    className={`cp-dev-list-row ${rs.trace_ref ? "is-clickable" : ""}`}
-                    tabIndex={rs.trace_ref ? 0 : undefined}
-                    role={rs.trace_ref ? "button" : undefined}
-                    onClick={() => rs.trace_ref && onOpenTrace(rs.trace_ref)}
-                    onKeyDown={(e) => rs.trace_ref && rowActivate(e, () => onOpenTrace(rs.trace_ref!))}
-                  >
-                    <div>
-                      <div className="cp-dev-row-title">{rs.headline}</div>
-                      <div className="cp-dev-cell-sub cp-dev-tabular">
-                        {rs.chosen_route ? `候选路由 ${rs.chosen_route}` : "触发澄清门控"}
-                        {rs.confidence != null ? ` · 置信度 ${(rs.confidence * 100).toFixed(0)}%` : ""}
-                      </div>
-                    </div>
-                    <div className="cp-dev-row-right">
-                      {rs.trace_ref ? (
-                        <span className="cp-dev-trace-pill cp-dev-tabular">{rs.trace_ref} →</span>
-                      ) : (
-                        <span className="cp-dev-cell-muted">—</span>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
         </section>
       )}
 

@@ -287,8 +287,9 @@ test('R1 TrajectoryReplayTab renders stream, step inspector, replay, and Step-K 
     const afterText = findText(renderer.toJSON());
     assert.match(afterText, /TRJ-FORK12/);
     assert.match(afterText, /Decision Diff/);
-    assert.match(afterText, /inherited/);
-    assert.match(afterText, /diverged/);
+    assert.match(afterText, /沿用父步/);
+    assert.match(afterText, /发生分叉/);
+    assert.doesNotMatch(afterText, /tool_name_changed|fork_from_step=|model_override/);
     assert.ok(toasts.some((m) => m.includes('TRJ-FORK12')));
   } finally {
     renderer?.unmount();

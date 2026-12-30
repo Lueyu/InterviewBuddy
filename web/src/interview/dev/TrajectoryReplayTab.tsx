@@ -50,17 +50,17 @@ function diffStatusBadgeClass(status: TrajectoryDiffStepStatus): string {
 function diffStatusLabel(status: TrajectoryDiffStepStatus): string {
   switch (status) {
     case "inherited":
-      return "inherited (继承)";
+      return "沿用父步";
     case "identical":
-      return "identical (一致)";
+      return "完全一致";
     case "diverged":
-      return "diverged (分叉)";
+      return "发生分叉";
     case "added":
-      return "added (新增)";
+      return "新增步骤";
     case "removed":
-      return "removed (移除)";
+      return "已移除";
     default:
-      return status;
+      return "状态变更";
   }
 }
 
@@ -445,7 +445,7 @@ export function TrajectoryReplayTab({
                     </label>
 
                     <label className="cp-dev-traj-field" style={{ flex: "1 1 200px" }}>
-                      <span>model_override（可选覆盖模型）</span>
+                      <span>覆盖模型（可选）</span>
                       <input
                         type="text"
                         className="cp-dev-input"
@@ -470,7 +470,7 @@ export function TrajectoryReplayTab({
                   </div>
 
                   <label className="cp-dev-traj-field">
-                    <span>system_prompt_override（可选覆盖系统提示词）</span>
+                    <span>覆盖系统提示词（可选）</span>
                     <textarea
                       rows={2}
                       className="cp-dev-traj-textarea"
@@ -503,10 +503,10 @@ export function TrajectoryReplayTab({
                         {latestChildSummary ? ` · ${latestChildSummary.short_code}` : ""}
                       </h3>
                       <span className="cp-dev-card-sub cp-dev-tabular">
-                        fork_from_step={activeDiff.fork_from_step} · first_diverged_step=
-                        {activeDiff.first_diverged_step ?? "无分歧"} · stop:{" "}
-                        {activeDiff.stop_reason_parent || "-"} →{" "}
-                        {activeDiff.stop_reason_child || "-"}
+                        分叉起始步 Step {activeDiff.fork_from_step} · 首个分歧步{" "}
+                        {activeDiff.first_diverged_step != null ? `Step ${activeDiff.first_diverged_step}` : "无分歧"} · 终止原因{" "}
+                        {stopReasonLabel(activeDiff.stop_reason_parent)} →{" "}
+                        {stopReasonLabel(activeDiff.stop_reason_child)}
                       </span>
                     </div>
                     <div className="cp-dev-pill-row">
@@ -535,13 +535,13 @@ export function TrajectoryReplayTab({
                           <strong className="cp-dev-tabular">Step {sd.step_index}</strong>
                           <div className="cp-dev-pill-row">
                             {sd.tool_name_changed && (
-                              <span className="cp-dev-tag-chip">tool_name_changed</span>
+                              <span className="cp-dev-tag-chip">工具名变更</span>
                             )}
                             {sd.tool_args_changed && (
-                              <span className="cp-dev-tag-chip">tool_args_changed</span>
+                              <span className="cp-dev-tag-chip">参数变更</span>
                             )}
                             {sd.content_changed && (
-                              <span className="cp-dev-tag-chip">content_changed</span>
+                              <span className="cp-dev-tag-chip">回复内容变更</span>
                             )}
                             <span className={`cp-dev-status-pill ${diffStatusBadgeClass(sd.status)}`}>
                               {diffStatusLabel(sd.status)}
@@ -626,7 +626,7 @@ export function TrajectoryReplayTab({
                         {activeStep.prompt_sha256?.slice(0, 10) || "-"}
                       </span>
                       <span className="cp-dev-tag-chip cp-dev-tabular">
-                        finish: {activeStep.finish_reason || "-"}
+                        结束：{activeStep.finish_reason ? statusLabel(activeStep.finish_reason) : "-"}
                       </span>
                     </div>
                     <span className="cp-dev-card-sub cp-dev-tabular">

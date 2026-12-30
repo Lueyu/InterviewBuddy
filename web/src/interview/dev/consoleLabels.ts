@@ -233,16 +233,31 @@ export function prefixBreakZoneLabel(zone: string | null | undefined) {
 
 const stopReasons: Record<string, string> = {
   completed: "正常完成",
+  hitl_paused: "等待人工审批",
   zero_progress_loop: "零进展循环拦截",
+  tool_repeat_cap_reached: "重复调用循环拦截",
+  plan_only_loop_detected: "空计划循环拦截",
+  duplicate_or_rejected_round: "重复或无效轮次拦截",
+  visual_schema_retry_exhausted: "图示校验重试耗尽",
+  zero_progress: "零进展循环拦截",
   fuse_wall_timeout: "外层墙钟超时",
+  wall_time_exhausted: "外层墙钟超时",
   wall_timeout: "外层墙钟超时",
+  timeout: "外层墙钟超时",
   fuse_idle_timeout: "流式静默超时",
   stream_idle_timeout: "流式静默超时",
   fuse_token_or_budget_limit: "外层 Token / 轮次预算上限",
+  token_budget_exhausted: "外层 Token 预算上限",
+  tool_budget_exhausted: "外层工具预算上限",
+  max_rounds_reached: "轮次上限截断",
+  budget_exhausted: "外层预算耗尽",
   token_budget: "外层 Token 预算上限",
   max_rounds: "轮次上限截断",
   output_truncated: "输出截断抢救",
+  stream_salvaged: "流式截断抢救",
   user_cancelled: "用户主动取消（不计入熔断率）",
+  cancelled: "用户主动取消（不计入熔断率）",
+  cancelled_by_lease: "会话租约取消",
   llm_error: "上游模型调用异常",
   other: "其他终止",
 };
@@ -306,6 +321,8 @@ export function feedbackReasonLabel(tag: string | null | undefined) {
 
 const knowledgeDomainLabels: Record<string, string> = {
   library_note: "学习笔记",
+  library_question: "题库采分点",
+  library_interview_set: "面试题集",
   project_dossier: "项目档案",
   jd_source: "岗位 JD",
   study_note: "伴学笔记",
@@ -319,7 +336,7 @@ export function knowledgeDomainLabel(domain: string | null | undefined) {
   const raw = String(domain ?? "").trim();
   if (!raw) return "通用知识库";
   return raw
-    .split(/[,\s]+/)
+    .split(/[,/\s]+/)
     .filter(Boolean)
     .map((part) => {
       const norm = part.toLowerCase();
@@ -397,7 +414,8 @@ export function rollbackReasonLabel(reason: string | null | undefined) {
   if (!raw) return "触发保护回滚";
   if (/[\u4e00-\u9fff]/.test(raw)) return raw;
   const lower = raw.toLowerCase();
-  const metricMatch = raw.match(/([+-]?\d+(?:\.\d+)?(?:pp|%|x|ms|s)?)/i);
+  const detail = raw.includes(":") ? raw.slice(raw.indexOf(":") + 1) : raw;
+  const metricMatch = detail.match(/(\d+\/\d+|[+-]?\d+(?:\.\d+)?(?:pp|%|x|ms|s)?)/i);
   const suffix = metricMatch ? ` (${metricMatch[1]})` : "";
   if (lower.includes("owner_console_emergency_rollback")) return "管理员控制台手动紧急回滚";
   if (lower.includes("effective_cache_hit_drop")) return `有效缓存命中率骤降${suffix}`;

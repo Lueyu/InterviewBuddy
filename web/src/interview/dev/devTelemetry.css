@@ -1507,17 +1507,6 @@
   }
 }
 
-@media (pointer: coarse) {
-  .cp-dev-shell :is(.cp-dev-btn, .cp-dev-btn-primary, .cp-dev-back-btn, .cp-dev-mobile-tab, .cp-dev-seg-btn, .cp-dev-layer-tab, .cp-dev-select, summary) {
-    min-height: 44px;
-  }
-
-  .cp-dev-win-btn {
-    min-width: 36px;
-    min-height: 40px;
-  }
-}
-
 @media (max-width: 768px), (pointer: coarse) and (max-width: 1120px) and (max-height: 500px) {
   .cp-dev-topbar {
     position: static;
@@ -2592,6 +2581,17 @@
 @media (max-width: 340px) {
   .cp-dev-kpi-strip {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (pointer: coarse) {
+  .cp-dev-shell :is(.cp-dev-btn, .cp-dev-btn-primary, .cp-dev-back-btn, .cp-dev-mobile-tab, .cp-dev-seg-btn, .cp-dev-layer-tab, .cp-dev-select, summary) {
+    min-height: 44px;
+  }
+
+  .cp-dev-shell .cp-dev-win-btn {
+    min-width: 36px;
+    min-height: 40px;
   }
 }
 
