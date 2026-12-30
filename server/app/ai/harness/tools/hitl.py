@@ -307,6 +307,7 @@ async def _commit_generic_invocation(
     effects = _collect_effects(res, getattr(op_spec, "client_effect", None))
     audit_id: int | None = None
     res_not_ok = _is_commit_failure(res) or (isinstance(res, Mapping) and res.get("ok") is False)
+    can_undo = op_spec.undo is not None and (not isinstance(res, Mapping) or res.get("undo_supported") is not False)
     if op_spec.undo is not None and not res_not_ok:
         before_snap = dict(res.get("before") or {}) if isinstance(res, Mapping) else {}
         after_snap = dict(res.get("after") or {}) if isinstance(res, Mapping) else {}
@@ -316,14 +317,14 @@ async def _commit_generic_invocation(
             risk_tier=decision.risk_tier,
             target_ref=str(res.get("target_ref") or f"{wf_spec.name}:{op_spec.name}") if isinstance(res, Mapping) else f"{wf_spec.name}:{op_spec.name}",
             before={"_undo_kind": "workflow_op", "_workflow": wf_spec.name, "_action": op_spec.name, "before": before_snap},
-            after=after_snap, undo_supported=True,
+            after=after_snap, undo_supported=can_undo,
         )
         audit_id = audit.id
     out = dict(res) if isinstance(res, Mapping) else {"ok": True, "result": res}
     out["client_effects"] = effects
     if audit_id is not None:
         out["audit_id"] = audit_id
-        out["undo_supported"] = True
+        out["undo_supported"] = can_undo
     return out
 
 

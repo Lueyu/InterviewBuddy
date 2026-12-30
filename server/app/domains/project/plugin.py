@@ -117,11 +117,16 @@ async def get_project_res(session: AsyncSession, ctx: Any, resource_id: Any) -> 
         vals = parse_qs(qs, keep_blank_values=False).get("narratives") or []
         want_narratives = bool(vals and vals[0].strip().lower() in ("1", "true", "yes"))
     raw_id = raw_id.strip()
+    from app.ai.harness.tools.generic.search_links import parse_positive_int
+
+    if isinstance(resource_id, bool):
+        return None
     stmt = select(Project).where(Project.workspace_id == ws_id, Project.archived_at.is_(None))
-    if isinstance(resource_id, int) and not isinstance(resource_id, bool):
-        row = await session.scalar(stmt.where(Project.id == int(resource_id)))
-    elif raw_id.isdigit():
-        row = await session.scalar(stmt.where(Project.id == int(raw_id)))
+    pid = parse_positive_int(resource_id) if isinstance(resource_id, int) else parse_positive_int(raw_id)
+    if pid is not None:
+        row = await session.scalar(stmt.where(Project.id == pid))
+    elif isinstance(resource_id, int) or (raw_id.isascii() and raw_id.isdigit()):
+        return None
     else:
         row = await session.scalar(stmt.where(Project.name == raw_id))
     if row is None:

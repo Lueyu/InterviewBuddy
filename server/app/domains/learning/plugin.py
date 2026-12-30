@@ -13,18 +13,20 @@ from app.ai.harness.contracts import (
 from app.ai.harness.tools.generic import resource_tools as _resource_tools
 from app.domains.learning.dream_cleanup_ops import (
     CleanupNoiseArgs,
-    CorrectFactArgs,
-    DismissHabitArgs,
     DreamReportItemModel,
     RunDreamArgs,
     cleanup_noise_op,
-    correct_fact_op,
-    dismiss_habit_op,
     get_dream_report_res,
     list_dream_reports_res,
     prepare_memory_proposal,
     run_dream_op,
     undo_cleanup_noise_op,
+)
+from app.domains.learning.twin_memory_ops import (
+    CorrectFactArgs,
+    DismissHabitArgs,
+    correct_fact_op,
+    dismiss_habit_op,
     undo_correct_fact_op,
     undo_dismiss_habit_op,
 )

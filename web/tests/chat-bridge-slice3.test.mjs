@@ -68,6 +68,12 @@ test("Slice 3 play_podcast live client effect validates episode_id and dispatche
   assert.equal(clientEffects.isInPlaceLiveClientEffect({ type: "play_podcast", episode_id: -2 }, 1), false);
   assert.equal(clientEffects.isInPlaceLiveClientEffect({ type: "play_podcast", episode_id: true }, 1), false);
   assert.equal(clientEffects.isInPlaceLiveClientEffect({ type: "play_podcast", episode_id: "abc" }, 1), false);
+  assert.equal(podcastStore.parsePositiveEpisodeId(9), 9);
+  assert.equal(podcastStore.parsePositiveEpisodeId("12"), 12);
+  assert.equal(podcastStore.parsePositiveEpisodeId("²"), null);
+  assert.equal(podcastStore.parsePositiveEpisodeId(true), null);
+  assert.equal(podcastStore.parsePositiveEpisodeId(1.5), null);
+  assert.equal(podcastStore.parsePositiveEpisodeId(Number.MAX_SAFE_INTEGER + 2), null);
 
   const k1 = clientEffects.clientEffectDedupKey(10, 1, { type: "play_podcast", episode_id: 5 });
   const k2 = clientEffects.clientEffectDedupKey(10, 1, { type: "play_podcast", episode_id: 6 });
@@ -111,4 +117,21 @@ test("Slice 3 /voice?topic=&from= and podcast/doc internal links validate safely
   assert.equal(internalLinks.resolveReturnToChatTarget("//evil.example/chat"), null);
   assert.equal(internalLinks.resolveReturnToChatTarget("/chat/../settings"), null);
   assert.equal(internalLinks.resolveReturnToChatTarget("/dev/telemetry"), null);
+});
+
+test("Slice 3 PodcastPlayer/PodcastPlayback/useBedsideVoiceSession Round-2 guards", () => {
+  const playerSrc = readFileSync(new URL("../src/podcasts/PodcastPlayer.tsx", import.meta.url), "utf8");
+  assert.match(playerSrc, /useCallback\(\(\) => setPendingEpisodeId\(null\), \[\]\)/);
+  assert.match(playerSrc, /parsePositiveEpisodeId/);
+
+  const playbackSrc = readFileSync(new URL("../src/podcasts/PodcastPlayback.tsx", import.meta.url), "utf8");
+  const wsEffectIdx = playbackSrc.indexOf("lifetime.current = controller;");
+  const pendingEffectIdx = playbackSrc.indexOf("const id = parsePositiveEpisodeId(pendingEpisodeId);");
+  assert.ok(wsEffectIdx > 0 && pendingEffectIdx > wsEffectIdx, "workspace effect must run before pendingEpisodeId effect");
+  assert.match(playbackSrc, /parsePositiveEpisodeId\(pendingEpisodeIdRef\.current\) === null/);
+  assert.match(playbackSrc, /audio\.error \|\|/);
+
+  const voiceSrc = readFileSync(new URL("../src/interview/voice/useBedsideVoiceSession.ts", import.meta.url), "utf8");
+  assert.match(voiceSrc, /opts\.resumeLatest === false[\s\S]*initialSessionId[\s\S]*initialTopic/);
+  assert.match(voiceSrc, /session_id:\s*shouldResume \? initialSessionId : undefined/);
 });

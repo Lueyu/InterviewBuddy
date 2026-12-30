@@ -1,6 +1,6 @@
 import { workspaceStorageKey } from "../../api/client";
 import type { Locale } from "../../i18n";
-import { podcastPlayRequested } from "../../podcasts/podcastStore";
+import { parsePositiveEpisodeId, podcastPlayRequested } from "../../podcasts/podcastStore";
 import type { ClientEffect, InterviewerPressure, Message } from "./model";
 
 export interface ClientEffectHandlers {
@@ -23,18 +23,6 @@ export function isSafeInternalRoute(route: string | null | undefined): route is 
     if (code < 32 || code === 127) return false;
   }
   return true;
-}
-
-function parsePositiveEpisodeId(raw: unknown): number | null {
-  if (typeof raw === "boolean" || raw === null || raw === undefined) return null;
-  if (typeof raw === "number") return Number.isSafeInteger(raw) && raw > 0 ? raw : null;
-  if (typeof raw === "string") {
-    const trimmed = raw.trim();
-    if (!/^\d+$/.test(trimmed)) return null;
-    const n = Number(trimmed);
-    return Number.isSafeInteger(n) && n > 0 ? n : null;
-  }
-  return null;
 }
 
 /**

@@ -163,7 +163,14 @@ export function useBedsideVoiceSession({
       setMicDenied(false);
       finishRequestIdRef.current = null;
       try {
-        const shouldResume = initialTopic ? false : (opts.resumeLatest ?? true);
+        const shouldResume =
+          opts.resumeLatest === false
+            ? false
+            : initialSessionId
+              ? true
+              : initialTopic
+                ? false
+                : true;
         const res = await voiceCompanionApi.startOrResume({
           session_id: shouldResume ? initialSessionId : undefined,
           project_id: initialProjectId,

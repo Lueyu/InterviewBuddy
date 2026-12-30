@@ -2,12 +2,13 @@
 from __future__ import annotations
 
 from datetime import date, timedelta
+import hashlib
 from typing import Any
 
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.ai.harness.tools.generic.search_links import build_voice_mock_report_url
+from app.ai.harness.tools.generic.search_links import build_voice_mock_report_url, parse_positive_int
 from app.domains.bank.taxonomy import ensure_workspace_skills
 from app.domains.study import voice_mock_workflow as _vmw
 from app.models import Exam, LearningTask, StudySession, Workspace
@@ -17,19 +18,22 @@ async def _find_voice_mock_session_and_exam(
     session: AsyncSession,
     workspace_id: int,
     session_id: int | None,
+    *,
+    for_update: bool = False,
 ) -> tuple[StudySession, Exam] | None:
     if session_id is not None:
-        sess_row = await session.scalar(
-            select(StudySession).where(
-                StudySession.id == int(session_id),
-                StudySession.workspace_id == workspace_id,
-            )
+        stmt = select(StudySession).where(
+            StudySession.id == int(session_id),
+            StudySession.workspace_id == workspace_id,
         )
+        if for_update:
+            stmt = stmt.with_for_update().execution_options(populate_existing=True)
+        sess_row = await session.scalar(stmt)
         if sess_row is None:
             return None
         vm = (sess_row.context or {}).get("voice_mock") or {}
-        exam_id = int(vm.get("exam_id") or 0)
-        if not exam_id:
+        exam_id = parse_positive_int(vm.get("exam_id"))
+        if exam_id is None:
             return None
         exam_row = await session.get(Exam, exam_id)
         if exam_row is None or exam_row.workspace_id != workspace_id:
@@ -57,8 +61,21 @@ async def _find_voice_mock_session_and_exam(
         ),
         candidates[0],
     )
+    if for_update:
+        locked = await session.scalar(
+            select(StudySession)
+            .where(StudySession.id == picked.id, StudySession.workspace_id == workspace_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        if locked is None:
+            return None
+        picked = locked
     vm = (picked.context or {}).get("voice_mock") or {}
-    exam_row = await session.get(Exam, int(vm.get("exam_id") or 0))
+    exam_id = parse_positive_int(vm.get("exam_id"))
+    if exam_id is None:
+        return None
+    exam_row = await session.get(Exam, exam_id)
     if exam_row is None or exam_row.workspace_id != workspace_id:
         return None
     return picked, exam_row
@@ -116,7 +133,7 @@ async def voice_mock_retest_batch_wf(
     ws = await session.get(Workspace, ws_id)
     if ws is None:
         return {"ok": False, "status": "error", "error_code": "WORKSPACE_NOT_FOUND", "message": "工作区不存在。"}
-    found = await _find_voice_mock_session_and_exam(session, ws_id, args.session_id)
+    found = await _find_voice_mock_session_and_exam(session, ws_id, args.session_id, for_update=True)
     if found is None:
         return {
             "ok": False,
@@ -168,7 +185,14 @@ async def voice_mock_retest_batch_wf(
         skey = str(sa.get("skill_key") or "").strip()
         sname = str(sa.get("skill_name") or skey or "薄弱项").strip()
         gaps = [str(g).strip() for g in (sa.get("gaps") or []) if str(g).strip()]
-        why_ref = f"vm_drill:{sess_row.id}:{skey or sname}"[:64]
+        raw_suffix = skey or sname
+        prefix = f"vm_drill:{sess_row.id}:"
+        if len(prefix) + len(raw_suffix) <= 64:
+            why_ref = f"{prefix}{raw_suffix}"
+        else:
+            digest = hashlib.sha256(raw_suffix.encode("utf-8")).hexdigest()[:12]
+            head_budget = max(0, 64 - len(prefix) - 13)
+            why_ref = f"{prefix}{raw_suffix[:head_budget]}:{digest}" if head_budget > 0 else f"{prefix}{digest}"[:64]
         existing = await session.scalar(
             select(LearningTask).where(
                 LearningTask.workspace_id == ws_id,

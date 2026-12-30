@@ -1,24 +1,24 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { useLocation } from 'react-router-dom';
 import { getWorkspace } from '../api/client';
 import { podcastApi } from '../api/podcasts';
 import { PodcastPlaybackProvider } from './PodcastPlayback';
-import { podcastPlayRequested } from './podcastStore';
+import { parsePositiveEpisodeId, podcastPlayRequested } from './podcastStore';
 
 export function WorkspacePodcastPlayer({ children }: { children: ReactNode }) {
   const { pathname } = useLocation();
   const onPodcasts = /^\/(?:library\/)?podcasts\/?$/.test(pathname);
   const [opened, setOpened] = useState(onPodcasts);
   const [pendingEpisodeId, setPendingEpisodeId] = useState<number | null>(null);
+  const clearPendingEpisode = useCallback(() => setPendingEpisodeId(null), []);
   useEffect(() => {
     if (onPodcasts) setOpened(true);
   }, [onPodcasts]);
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const onPlayRequest = (event: Event) => {
-      const raw = (event as CustomEvent<{ episodeId?: unknown }>).detail?.episodeId;
-      const eid = Number(raw);
-      if (!Number.isSafeInteger(eid) || eid <= 0) return;
+      const eid = parsePositiveEpisodeId((event as CustomEvent<{ episodeId?: unknown }>).detail?.episodeId);
+      if (eid === null) return;
       setOpened(true);
       setPendingEpisodeId(eid);
     };
@@ -32,7 +32,7 @@ export function WorkspacePodcastPlayer({ children }: { children: ReactNode }) {
       {(opened || onPodcasts) && (
         <PodcastPlayerProvider
           pendingEpisodeId={pendingEpisodeId}
-          onPendingHandled={() => setPendingEpisodeId(null)}
+          onPendingHandled={clearPendingEpisode}
         />
       )}
     </>

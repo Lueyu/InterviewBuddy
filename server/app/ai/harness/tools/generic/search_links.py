@@ -11,15 +11,24 @@ from app.models import Question
 from app.platform.workspace.visibility import visible_question_workspace_clause
 
 
-def _positive_int(val: Any) -> int | None:
+_MAX_PG_BIGINT = (1 << 63) - 1
+
+
+def parse_positive_int(val: Any) -> int | None:
     if isinstance(val, bool) or val is None:
         return None
-    if isinstance(val, int) and val > 0:
-        return val
-    if isinstance(val, str) and val.strip().isdigit():
-        parsed = int(val.strip())
-        return parsed if parsed > 0 else None
+    if isinstance(val, int):
+        return val if 1 <= val <= _MAX_PG_BIGINT else None
+    if isinstance(val, str):
+        s = val.strip()
+        if s.isascii() and s.isdigit():
+            parsed = int(s)
+            return parsed if 1 <= parsed <= _MAX_PG_BIGINT else None
     return None
+
+
+def _positive_int(val: Any) -> int | None:
+    return parse_positive_int(val)
 
 
 def build_srs_card_url(note_id: Any, *, srs_filter: str = "due") -> str | None:
@@ -176,6 +185,7 @@ async def enrich_knowledge_hits(
 
 __all__ = [
     "build_exam_url",
+    "parse_positive_int",
     "build_knowledge_doc_url",
     "build_knowledge_hit_url",
     "build_plan_item_url",

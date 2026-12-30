@@ -8,7 +8,7 @@ import {
   type PlaybackLibrary, type PlaybackScope, type StartPodcastPlayback,
 } from './podcastQueue';
 import {
-  clearPodcastResume, podcastLibraryChanged, readPodcastResume, rememberPodcastResume,
+  clearPodcastResume, parsePositiveEpisodeId, podcastLibraryChanged, readPodcastResume, rememberPodcastResume,
   type EpisodePatch, type Resume,
 } from './podcastStore';
 import { usePodcastAudio } from './usePodcastAudio';
@@ -230,14 +230,15 @@ function ScopedPlayer({
   }
 
   const playInlineById = async (targetId: number) => {
-    if (!isCurrent() || !Number.isSafeInteger(targetId) || targetId <= 0) return;
+    const validId = parsePositiveEpisodeId(targetId);
+    if (!isCurrent() || validId === null) return;
     const signal = lifetime.current?.signal;
     const request = ++refreshId.current;
     try {
       const data = await access.library();
       if (signal?.aborted || !isCurrent() || request !== refreshId.current) return;
       setLibrary(data);
-      const target = data.episodes.find(item => item.id === targetId);
+      const target = data.episodes.find(item => item.id === validId);
       if (!target) {
         setStatus('未找到指定的播客期数。');
         setVisible(true);
@@ -264,13 +265,8 @@ function ScopedPlayer({
   };
   const playInlineByIdRef = useRef(playInlineById);
   playInlineByIdRef.current = playInlineById;
-
-  useEffect(() => {
-    if (!pendingEpisodeId || !Number.isSafeInteger(pendingEpisodeId) || pendingEpisodeId <= 0) return;
-    const id = pendingEpisodeId;
-    onPendingHandled?.();
-    void playInlineByIdRef.current(id);
-  }, [onPendingHandled, pendingEpisodeId]);
+  const pendingEpisodeIdRef = useRef(pendingEpisodeId);
+  pendingEpisodeIdRef.current = pendingEpisodeId;
 
   const refreshRef = useRef(refresh);
   refreshRef.current = refresh;
@@ -285,7 +281,8 @@ function ScopedPlayer({
       }
     };
     window.addEventListener(podcastLibraryChanged, libraryChanged);
-    if (readPodcastResume(workspace)) {
+    // Defer/skip resume restore when an explicit play request is already pending on mount so it never cancels playInlineById.
+    if (readPodcastResume(workspace) && parsePositiveEpisodeId(pendingEpisodeIdRef.current) === null && !picked.current) {
       void refreshRef.current(true);
     }
     return () => {
@@ -295,6 +292,13 @@ function ScopedPlayer({
       window.removeEventListener(podcastLibraryChanged, libraryChanged);
     };
   }, [workspace]);
+
+  useEffect(() => {
+    const id = parsePositiveEpisodeId(pendingEpisodeId);
+    if (id === null) return;
+    onPendingHandled?.();
+    void playInlineByIdRef.current(id);
+  }, [onPendingHandled, pendingEpisodeId]);
 
   function pick(item: PodcastEpisode, autoplay: boolean) {
     picked.current = true;
@@ -491,7 +495,7 @@ function ScopedPlayer({
     <audio ref={audio.element} preload="auto" hidden />
     {episode && <aside className="podcast-mini podcast-mini-online" aria-label="播客迷你播放器">
       <button type="button" className="podcast-mini-title" onClick={open} aria-label={'打开播放器，' + episode.title}>
-        <span aria-hidden="true">♫</span><span><strong>{episode.title}</strong><small>{podcastTime(audio.position)} / {podcastTime(audio.duration)}</small></span>
+        <span aria-hidden="true">♫</span><span><strong>{episode.title}</strong><small>{audio.error || `${podcastTime(audio.position)} / ${podcastTime(audio.duration)}`}</small></span>
       </button>
       <button type="button" className="podcast-icon" onClick={toggle} disabled={audio.loading}
         aria-label={audio.playing ? '暂停' : '播放'}>{audio.playing ? '❚❚' : '▶'}</button>

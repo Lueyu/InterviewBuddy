@@ -250,10 +250,13 @@ async def dismiss_habit_observation(
         raise PermissionError(f"Policy denied dismissing habit observation: {decision.message}")
 
     row = await session.scalar(
-        select(MemoryItem).where(
+        select(MemoryItem)
+        .where(
             MemoryItem.id == memory_id,
             MemoryItem.workspace_id == workspace_id,
         )
+        .with_for_update()
+        .execution_options(populate_existing=True)
     )
     if row is None or (row.meta or {}).get("category") != "delivery_habit":
         raise ValueError(f"Delivery habit memory {memory_id} not found in workspace {workspace_id}")

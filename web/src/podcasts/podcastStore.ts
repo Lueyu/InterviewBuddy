@@ -7,6 +7,18 @@ export type ResumeCheckpoint = Resume & { updatedAt: number };
 export const podcastLibraryChanged = 'careerpilot-podcast-library-changed';
 export const podcastPlayRequested = 'careerpilot-podcast-play-requested';
 
+export function parsePositiveEpisodeId(raw: unknown): number | null {
+  if (typeof raw === 'boolean' || raw === null || raw === undefined) return null;
+  if (typeof raw === 'number') return Number.isSafeInteger(raw) && raw > 0 ? raw : null;
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (!/^\d+$/.test(trimmed)) return null;
+    const n = Number(trimmed);
+    return Number.isSafeInteger(n) && n > 0 ? n : null;
+  }
+  return null;
+}
+
 function resumeKey(workspace: string) {
   return 'careerpilot-podcast-resume:' + workspace;
 }

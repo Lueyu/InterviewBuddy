@@ -1,13 +1,14 @@
 """Knowledge document diagnostics, retry, and delete governance ops for `STUDY_PLUGIN`."""
 from __future__ import annotations
 
-from typing import Any
+from datetime import datetime, timezone
+from typing import Annotated, Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, BeforeValidator, ConfigDict
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.ai.harness.tools.generic.search_links import build_knowledge_doc_url
+from app.ai.harness.tools.generic.search_links import build_knowledge_doc_url, parse_positive_int
 from app.ai.rag.knowledge_indexer import (
     delete_knowledge_document_index,
     reindex_knowledge_document,
@@ -15,10 +16,20 @@ from app.ai.rag.knowledge_indexer import (
 from app.models import KnowledgeDocument
 
 
+def _validate_doc_id(val: Any) -> int:
+    parsed = parse_positive_int(val)
+    if parsed is None:
+        raise ValueError("document_id must be a positive integer")
+    return parsed
+
+
+PositiveDocId = Annotated[int, BeforeValidator(_validate_doc_id)]
+
+
 class KnowledgeDocIdArgs(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    document_id: int = Field(gt=0)
+    document_id: PositiveDocId
 
 
 def _ctx_ws(ctx: Any) -> int:
@@ -37,6 +48,7 @@ async def _get_owned_doc(
     document_id: int,
     *,
     uploaded_only: bool = False,
+    for_update: bool = False,
 ) -> KnowledgeDocument | None:
     preds = [
         KnowledgeDocument.id == int(document_id),
@@ -44,7 +56,10 @@ async def _get_owned_doc(
     ]
     if uploaded_only:
         preds.append(KnowledgeDocument.source_kind == "uploaded_file")
-    return await session.scalar(select(KnowledgeDocument).where(*preds))
+    stmt = select(KnowledgeDocument).where(*preds)
+    if for_update:
+        stmt = stmt.with_for_update().execution_options(populate_existing=True)
+    return await session.scalar(stmt)
 
 
 async def get_knowledge_doc_diagnostics(
@@ -100,7 +115,7 @@ async def retry_knowledge_doc_op(
     """Re-chunk and re-index a workspace uploaded document that already has parsed markdown."""
     args = params if isinstance(params, KnowledgeDocIdArgs) else KnowledgeDocIdArgs.model_validate(params)
     ws_id = _ctx_ws(ctx)
-    doc = await _get_owned_doc(session, ws_id, args.document_id, uploaded_only=True)
+    doc = await _get_owned_doc(session, ws_id, args.document_id, uploaded_only=True, for_update=True)
     if doc is None:
         return {
             "ok": False,
@@ -109,6 +124,20 @@ async def retry_knowledge_doc_op(
             "message": f"未找到可重试的知识库上传文档 #{args.document_id}。",
             "ui_navigate": "/library/materials",
         }
+    if doc.status == KnowledgeDocument.STATUS_INDEXING and doc.lease_until is not None:
+        lease_dt = doc.lease_until if doc.lease_until.tzinfo is not None else doc.lease_until.replace(tzinfo=timezone.utc)
+        if lease_dt > datetime.now(timezone.utc):
+            url = build_knowledge_doc_url(doc.id)
+            return {
+                "ok": False,
+                "status": "error",
+                "error_code": "DOC_INDEXING_IN_PROGRESS",
+                "document_id": int(doc.id),
+                "url": url,
+                "ui_navigate": url,
+                "message": f"文档《{doc.title}》正在索引中（租约未过期），请稍后再重试。",
+                "suggestions": [f"可调用 get_resource('knowledge_doc', '{doc.id}?diagnostics=1') 查看进度"],
+            }
     if not (doc.parsed_markdown or "").strip():
         url = build_knowledge_doc_url(doc.id)
         return {
@@ -145,7 +174,7 @@ async def delete_knowledge_doc_op(
     """Delete an uploaded knowledge document and decrement BM25 stats inside caller transaction."""
     args = params if isinstance(params, KnowledgeDocIdArgs) else KnowledgeDocIdArgs.model_validate(params)
     ws_id = _ctx_ws(ctx)
-    doc = await _get_owned_doc(session, ws_id, args.document_id, uploaded_only=True)
+    doc = await _get_owned_doc(session, ws_id, args.document_id, uploaded_only=True, for_update=True)
     if doc is None:
         return {
             "ok": False,
@@ -180,7 +209,14 @@ async def prepare_knowledge_doc_proposal(
     if op_name != "delete":
         return None
     ws_id = _ctx_ws(ctx)
-    did = int(dumped_params.get("document_id") or 0)
+    did = parse_positive_int(dumped_params.get("document_id"))
+    if did is None:
+        return {
+            "ok": False,
+            "status": "error",
+            "error_code": "INVALID_DOCUMENT_ID",
+            "message": "文档 ID 无效，未创建删除审批。",
+        }
     doc = await _get_owned_doc(session, ws_id, did, uploaded_only=True)
     if doc is None:
         return {

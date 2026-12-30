@@ -3,13 +3,14 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import suppress
-from typing import Any
+from typing import Annotated, Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, BeforeValidator, ConfigDict
 from sqlalchemy import delete, event, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.ai.harness.tools.generic.search_links import build_podcast_url
+from app.ai.harness.tools.generic.search_links import build_podcast_url, parse_positive_int
+from app.db import SessionLocal
 from app.domains.podcast.library import (
     episode_payload,
     episode_rows,
@@ -29,16 +30,26 @@ _STATUS_LABELS: dict[str, str] = {
 }
 
 
+def _validate_positive_id(val: Any) -> int:
+    parsed = parse_positive_int(val)
+    if parsed is None:
+        raise ValueError("episode_id must be a positive integer")
+    return parsed
+
+
+PositiveEpisodeId = Annotated[int, BeforeValidator(_validate_positive_id)]
+
+
 class CommutePodcastStatusArgs(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    episode_id: int | None = Field(default=None, gt=0)
+    episode_id: PositiveEpisodeId | None = None
 
 
 class CommutePodcastEpisodeIdArgs(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    episode_id: int = Field(gt=0)
+    episode_id: PositiveEpisodeId
 
 
 def _ws_id(ctx: Any) -> int:
@@ -56,14 +67,24 @@ async def _fetch_episode_row(session: AsyncSession, ws_id: int, episode_id: int 
     return (await session.execute(stmt)).one_or_none()
 
 
-def _schedule_audio_cleanup(audio_key: str) -> None:
-    async def _delete_obj() -> None:
-        with suppress(Exception):
-            await get_object_store().delete(audio_key)
+async def _cleanup_unreferenced_audio_key(audio_key: str) -> None:
+    """Re-verify in a fresh session that no row still references `audio_key` before deleting blob."""
+    if not audio_key:
+        return
+    with suppress(Exception):
+        async with SessionLocal() as check_session:
+            still_used = await check_session.scalar(
+                select(PodcastEpisode.id).where(PodcastEpisode.audio_object_key == audio_key).limit(1)
+            )
+            if still_used is not None:
+                return
+        await get_object_store().delete(audio_key)
 
+
+def _schedule_audio_cleanup(audio_key: str) -> None:
     try:
         loop = asyncio.get_running_loop()
-        loop.create_task(_delete_obj())
+        loop.create_task(_cleanup_unreferenced_audio_key(audio_key))
     except RuntimeError:
         pass
 
@@ -237,10 +258,25 @@ async def delete_commute_podcast_handler(
     await session.flush()
 
     if audio_key:
-        def _on_commit(_sync_session: Any, key: str = str(audio_key)) -> None:
-            _schedule_audio_cleanup(key)
+        key_str = str(audio_key)
+        pending: set[str] = session.sync_session.info.setdefault("_pending_podcast_audio_deletes", set())
+        pending.add(key_str)
+        if not session.sync_session.info.get("_podcast_audio_cleanup_registered"):
+            session.sync_session.info["_podcast_audio_cleanup_registered"] = True
 
-        event.listen(session.sync_session, "after_commit", _on_commit, once=True)
+            def _on_commit(sync_session: Any) -> None:
+                sync_session.info.pop("_podcast_audio_cleanup_registered", None)
+                keys = list(sync_session.info.pop("_pending_podcast_audio_deletes", ()))
+                for k in keys:
+                    _schedule_audio_cleanup(k)
+
+            def _on_rollback(sync_session: Any) -> None:
+                if not sync_session.in_transaction():
+                    sync_session.info.pop("_podcast_audio_cleanup_registered", None)
+                    sync_session.info.pop("_pending_podcast_audio_deletes", None)
+
+            event.listen(session.sync_session, "after_commit", _on_commit, once=True)
+            event.listen(session.sync_session, "after_rollback", _on_rollback, once=True)
 
     return {
         "ok": True,
@@ -266,7 +302,14 @@ async def prepare_podcast_proposal(
     if op_name != "delete":
         return None
     ws_id = _ws_id(ctx)
-    eid = int(dumped_params.get("episode_id") or 0)
+    eid = parse_positive_int(dumped_params.get("episode_id"))
+    if eid is None:
+        return {
+            "ok": False,
+            "status": "error",
+            "error_code": "INVALID_EPISODE_ID",
+            "message": "播客期数 ID 无效，未创建删除审批。",
+        }
     row = await _fetch_episode_row(session, ws_id, eid)
     if row is None:
         return {
