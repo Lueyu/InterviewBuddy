@@ -13,7 +13,7 @@ from app import db
 from app.ai.llm.adapter import AgentAdapter, LLMCallResult
 from app.api.deps import get_workspace
 from app.api.v1 import study_chat, voice_mock
-from app.domains.study import voice_mock_workflow, voice_session
+from app.domains.study.voice import mock_workflow as voice_mock_workflow, session as voice_session
 from app.models import Exam, StudyMessage, StudySession
 
 

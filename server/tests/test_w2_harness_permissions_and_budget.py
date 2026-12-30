@@ -40,7 +40,7 @@ from app.api.deps import get_workspace
 from app.api.v1 import mcp_http
 from app.api.v1.voice_mock import router as voice_mock_router
 from app.db import get_session
-from app.domains.study import voice_mock_workflow as vmw
+from app.domains.study.voice import mock_workflow as vmw
 from app.domains.study.chat.ports import assemble_study_blocks_and_prose
 from app.domains.study.coach_contract import (
     MAX_AUTO_RETAKE_CARDS_PER_SESSION,

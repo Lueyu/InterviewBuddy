@@ -22,8 +22,8 @@ from app.ai.harness.policy.mode_guard import (
     apply_guarded_session_write_mode,
     session_write_mode_risk,
 )
-from app.domains.study import voice_mock_workflow as _vmw
-from app.domains.study import voice_session as _voice_session
+from app.domains.study.voice import mock_workflow as _vmw
+from app.domains.study.voice import session as _voice_session
 from app.domains.study.case_workflow import CASE_WORKFLOW_SPEC
 from app.domains.study.coach_contract import (
     COACH_RETAKE_VISUAL_SPEC,
@@ -39,7 +39,7 @@ from app.domains.study.knowledge_doc_ops import (
     prepare_knowledge_doc_proposal,
     retry_knowledge_doc_op,
 )
-from app.domains.study.voice_mock_ops import (
+from app.domains.study.voice.mock_ops import (
     undo_voice_mock_retest_batch_wf,
     voice_mock_report_wf,
     voice_mock_retest_batch_wf,
@@ -102,7 +102,7 @@ from app.domains.study.daily_plan_resource import (
     PLAN_TASK_EXTRA_OPS,
 )
 from app.domains.study.srs_resource import SRS_CARD_RESOURCE_KIND
-from app.domains.study.voice_mock_workflow import VOICE_MOCK_WORKFLOW_SPEC
+from app.domains.study.voice.mock_workflow import VOICE_MOCK_WORKFLOW_SPEC
 from app.models import Workspace
 
 

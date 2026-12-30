@@ -12,7 +12,7 @@ from app.domains.bank.taxonomy import ensure_workspace_skills
 from app.domains.learning.delivery_habits import record_habit_turn_observation
 from app.domains.learning.knowledge_links import link_entities
 from app.domains.learning.memory import invalidate_memory_dependents
-from app.domains.study.voice_mock_grounding import VoiceGroundingBundle
+from app.domains.study.voice.mock_grounding import VoiceGroundingBundle
 from app.models import (
     Evidence,
     Exam,

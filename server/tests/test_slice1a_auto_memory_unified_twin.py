@@ -20,7 +20,7 @@ from app.domains.learning.twin_context import load_unified_twin_context
 from app.domains.study.chat.auto_recall_port import SqlAlchemyAutoRecallStore
 from app.domains.study.chat.turn_sources import _gather_sources
 from app.domains.study.coach_contract import load_twin_turn_tail_context
-from app.domains.study.voice_mock_grounding import load_voice_grounding_bundle
+from app.domains.study.voice.mock_grounding import load_voice_grounding_bundle
 from app.models import (
     Exam,
     ExamAnswer,

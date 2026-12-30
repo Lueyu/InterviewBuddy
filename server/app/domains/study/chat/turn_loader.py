@@ -312,7 +312,7 @@ async def _load_turn(session, message_id, attempt, coach, trace):
             )
     if exam_review and has_unarchived_projects and not nl_ambiguous_projects:
         project_relevant = True
-    from app.domains.study.voice_companion import is_voice_companion_context
+    from app.domains.study.voice.companion import is_voice_companion_context
 
     voice_context = coach.get("voice_context") if isinstance(coach.get("voice_context"), dict) else None
     is_voice_companion = is_voice_companion_context(None, sess_ctx, coach)

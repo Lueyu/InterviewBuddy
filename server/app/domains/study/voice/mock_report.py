@@ -14,8 +14,8 @@ from app.ai.llm.billing import BillingScope, BudgetPolicyError
 from app.ai.llm.structured_output import run_structured_completion
 from app.ai.rag.knowledge_v2 import retrieve_knowledge_v2
 from app.domains.bank.taxonomy import ensure_workspace_skills
-from app.domains.study.voice_mock_grounding import VoiceGroundingBundle, load_voice_grounding_bundle
-from app.domains.study.voice_report_evidence import (
+from app.domains.study.voice.mock_grounding import VoiceGroundingBundle, load_voice_grounding_bundle
+from app.domains.study.voice.report_evidence import (
     collect_answered_turns as _collect_answered_turns,
     confirmed_habits,
     validate_report_evidence,

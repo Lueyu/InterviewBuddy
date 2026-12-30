@@ -9,8 +9,8 @@ from sqlalchemy import func, select
 
 from app.ai.llm.adapter.types import LLMCallResult
 from app.domains.study.chat import _compose_request, _gather_sources, _load_turn
-from app.domains.study.voice_companion import VOICE_COMPANION_CHANNEL
-from app.domains.study.voice_companion_notes import build_voice_transcript_snapshot
+from app.domains.study.voice.companion import VOICE_COMPANION_CHANNEL
+from app.domains.study.voice.companion_notes import build_voice_transcript_snapshot
 from app.main import app
 from app.models import (
     JdSource,
@@ -369,7 +369,7 @@ async def test_voice_companion_finish_note_strict_llm_idempotency_and_zero_srs_m
     async def _no_llm(*_args, **_kwargs):
         return {"source": "unavailable"}
 
-    monkeypatch.setattr("app.domains.study.voice_companion_notes.resolve_effective_llm_config", _no_llm)
+    monkeypatch.setattr("app.domains.study.voice.companion_notes.resolve_effective_llm_config", _no_llm)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         r_no_llm = await client.post(
             f"/api/v1/voice-companion/sessions/{sess.id}/finish-note",
@@ -406,8 +406,8 @@ async def test_voice_companion_finish_note_strict_llm_idempotency_and_zero_srs_m
             meta={"reported_model": "doubao-seed-1-6"},
         )
 
-    monkeypatch.setattr("app.domains.study.voice_companion_notes.resolve_effective_llm_config", _ok_llm)
-    monkeypatch.setattr("app.domains.study.voice_companion_notes.AgentAdapter.complete", _fake_complete)
+    monkeypatch.setattr("app.domains.study.voice.companion_notes.resolve_effective_llm_config", _ok_llm)
+    monkeypatch.setattr("app.domains.study.voice.companion_notes.AgentAdapter.complete", _fake_complete)
 
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         r_ok = await client.post(
@@ -512,7 +512,7 @@ async def test_voice_companion_finish_note_strict_llm_idempotency_and_zero_srs_m
                 await racer_db.commit()
         return await orig_fake_complete(self, messages, **kwargs)
 
-    monkeypatch.setattr("app.domains.study.voice_companion_notes.AgentAdapter.complete", _racing_complete)
+    monkeypatch.setattr("app.domains.study.voice.companion_notes.AgentAdapter.complete", _racing_complete)
 
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         r_second = await client.post(

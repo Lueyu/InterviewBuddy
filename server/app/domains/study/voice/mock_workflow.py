@@ -16,14 +16,14 @@ from app.ai.llm.model_registry import resolve_effective_llm_config
 from app.ai.packs import load_pack_dir, resolve_pack_id_for_workspace, resolve_packs_root
 from app.domains.assessment.versions import ensure_revision, question_snapshot, save_revision
 from app.domains.bank.taxonomy import ensure_workspace_skills
-from app.domains.study import voice_session as practice
-from app.domains.study.voice_mock_grounding import (
+from app.domains.study.voice import session as practice
+from app.domains.study.voice.mock_grounding import (
     VoiceGroundingBundle,
     load_voice_grounding_bundle,
     personalize_agenda_prompt,
 )
-from app.domains.study.voice_mock_report import generate_voice_mock_battle_report
-from app.domains.study.voice_mock_sync import sync_voice_mock_to_agent
+from app.domains.study.voice.mock_report import generate_voice_mock_battle_report
+from app.domains.study.voice.mock_sync import sync_voice_mock_to_agent
 from app.models import Exam, ExamQuestion, Question, StudyMessage, StudySession, Workspace
 from app.platform.runtime.profile import get_profile_defaults
 

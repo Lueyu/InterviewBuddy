@@ -73,7 +73,7 @@ def bootstrap_all_plugins(
     from app.domains.config_control.cloud_source_policy import workspace_allows_source_transfer
     from app.domains.devices.service import lookup_workspace_devices
     from app.domains.devices.ws_hub import get_edge_ws_hub
-    from app.domains.study.voice_mock_workflow import register_voice_mock_runtime_hooks
+    from app.domains.study.voice.mock_workflow import register_voice_mock_runtime_hooks
     from app.platform.runtime.capabilities import set_device_lookup_hook
 
     if reset:

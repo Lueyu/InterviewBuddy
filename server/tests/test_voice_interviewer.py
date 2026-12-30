@@ -211,7 +211,7 @@ async def test_wave5_probe_does_not_label_no_key_as_live_or_request_retest_appro
     from app.api.deps import get_workspace
     from app.api.v1.voice_mock import router
     from app.db import get_session
-    from app.domains.study import voice_mock_workflow
+    from app.domains.study.voice import mock_workflow as voice_mock_workflow
 
     app = FastAPI()
     app.include_router(router, prefix="/api/v1")

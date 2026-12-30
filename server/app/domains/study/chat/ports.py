@@ -191,7 +191,7 @@ def build_study_context_hooks(
     from app.domains.study.interview_workflow import ROLE_INSTRUCTIONS, normalize_workflow
     from app.domains.study.routing_policy import POLICY_VERSION, STREAM_CAPABILITIES, tutoring_intent
     from app.domains.study.teaching_strategy import teaching_prompt
-    from app.domains.study.voice_companion import (
+    from app.domains.study.voice.companion import (
         append_voice_companion_prefix_parts,
         append_voice_companion_turn_directives,
     )

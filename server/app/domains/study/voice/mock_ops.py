@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.harness.tools.generic.search_links import build_voice_mock_report_url, parse_positive_int
 from app.domains.bank.taxonomy import ensure_workspace_skills
-from app.domains.study import voice_mock_workflow as _vmw
+from app.domains.study.voice import mock_workflow as _vmw
 from app.models import Exam, LearningTask, StudySession, Workspace
 
 

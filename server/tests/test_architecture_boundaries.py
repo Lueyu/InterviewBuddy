@@ -340,6 +340,15 @@ def test_no_cue_gating_regexes_in_study_capacity() -> None:
         APP_ROOT / "platform" / "repos" / "gitcode_read.py",
         APP_ROOT / "platform" / "repos" / "transport.py",
         APP_ROOT / "ai" / "llm" / "adapter" / "replay_service.py",
+        APP_ROOT / "domains" / "study" / "voice_companion.py",
+        APP_ROOT / "domains" / "study" / "voice_companion_notes.py",
+        APP_ROOT / "domains" / "study" / "voice_mock_grounding.py",
+        APP_ROOT / "domains" / "study" / "voice_mock_ops.py",
+        APP_ROOT / "domains" / "study" / "voice_mock_report.py",
+        APP_ROOT / "domains" / "study" / "voice_mock_sync.py",
+        APP_ROOT / "domains" / "study" / "voice_mock_workflow.py",
+        APP_ROOT / "domains" / "study" / "voice_report_evidence.py",
+        APP_ROOT / "domains" / "study" / "voice_session.py",
     )
     still_present = [str(p.relative_to(APP_ROOT)) for p in removed_modules if p.exists()]
     assert not still_present, f"Legacy tool/trigger modules must be removed: {still_present}"

@@ -5,7 +5,7 @@ from collections import defaultdict
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from .voice_mock_report import VoiceReportEval
+    from .mock_report import VoiceReportEval
 
 
 def collect_answered_turns(vm: dict[str, Any], confirmations: list[dict[str, Any]]) -> list[dict[str, Any]]:
