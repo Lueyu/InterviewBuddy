@@ -6,7 +6,6 @@ from typing import Any
 
 from sqlalchemy import func, select
 
-from app.config import get_settings
 from app.domains.study.chat.channels import branch_history, teaching_action
 from app.domains.study.chat.ephemeral_media import peek_ephemeral_image_parts
 from app.domains.study.chat.grill_turn import apply_persisted_grill_skill, resolve_turn_grill_state
@@ -372,21 +371,23 @@ async def _load_turn(session, message_id, attempt, coach, trace):
             }
     except Exception:
         recent_authored_updates = None
-    rt_settings = get_settings()
-    web_search_enabled = bool(
-        getattr(rt_settings, "tavily_api_key", "")
-        or getattr(rt_settings, "bocha_api_key", "")
-        or getattr(rt_settings, "brave_search_api_key", "")
-        or getattr(rt_settings, "searxng_base_url", "")
-        or sess_ctx.get("web_search_enabled")
-    )
     from app.domains.devices.service import load_turn_device_context
+    from app.platform.runtime.capabilities import (
+        detect_active_web_search_provider,
+        get_workspace_web_search_enabled,
+    )
 
     has_ephemeral_code_upload = bool(sess_ctx.get("ephemeral_code_upload") or sess_ctx.get("authorized_folder"))
     session_write_mode = "readonly" if (sess_ctx.get("write_mode") == "readonly" or sess_ctx.get("session_write_mode") == "readonly") else "normal"
     ws_prefs = ws_row.preferences if ws_row is not None and isinstance(ws_row.preferences, dict) else {}
     mem_prefs = ws_prefs.get("memory") if isinstance(ws_prefs.get("memory"), dict) else {}
     is_demo_ws = bool((ws_row.is_demo if ws_row is not None else False) or sess_ctx.get("is_demo", False))
+    web_search_provider_configured = bool(detect_active_web_search_provider() or sess_ctx.get("web_search_enabled"))
+    web_search_user_enabled = (not is_demo_ws) and get_workspace_web_search_enabled(ws_row)
+    if sess_ctx.get("web_search_enabled") is False:
+        web_search_user_enabled = False
+    web_search_toolset_available = bool(web_search_provider_configured and not is_demo_ws)
+    web_search_enabled = bool(web_search_toolset_available and web_search_user_enabled)
     principal_meta = coach.get("_principal") if isinstance(coach.get("_principal"), dict) else {}
     dev_ctx = await load_turn_device_context(
         session, workspace_id=row.workspace_id, account_id=principal_meta.get("account_id"), is_demo=is_demo_ws, sess_ctx=sess_ctx
@@ -447,6 +448,7 @@ async def _load_turn(session, message_id, attempt, coach, trace):
         "memory.edit_approval": str(mem_prefs.get("edit_approval") or "required").strip().lower(),
         "session.write_mode": session_write_mode,
         "session.coach_feedback": str(twin_pins.get("coach_feedback") or "on"),
+        "web_search.enabled": web_search_user_enabled,
         "voice.platform_hard_limit": voice_policy["platform_hard_limit"],
         "voice.personal_daily_mock_limit": voice_policy["personal_limit"],
         "voice.effective_daily_mock_limit": voice_policy["effective_limit"],
@@ -508,6 +510,8 @@ async def _load_turn(session, message_id, attempt, coach, trace):
             "pack_id": pack_id, "pack_contract": pack_contract, "pinned_pack_id_to_save": pinned_pack_id_to_save,
             **twin_pins,
             "recent_authored_updates": recent_authored_updates,
-            "web_search_enabled": web_search_enabled, "has_ephemeral_code_upload": has_ephemeral_code_upload,
+            "web_search_enabled": web_search_enabled,
+            "web_search_toolset_available": web_search_toolset_available,
+            "has_ephemeral_code_upload": has_ephemeral_code_upload,
             "ephemeral_image_parts": peek_ephemeral_image_parts(message_id, attempt),
             "session_write_mode": session_write_mode, "settings_values": settings_values, "is_demo": is_demo_ws, **dev_ctx}

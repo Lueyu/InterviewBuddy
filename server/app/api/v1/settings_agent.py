@@ -3,14 +3,14 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field
+from fastapi import APIRouter, Depends, HTTPException, Response
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.harness.contracts.specs import PolicyPrincipal, RuntimeCapabilities
 from app.ai.harness.policy.engine import PolicyEngine, PolicyTarget
-from app.api.deps import get_session, get_workspace, get_workspace_principal
+from app.api.deps import get_session, get_workspace, get_workspace_principal, require_auth
 from app.domains.authoring.plugin import (
     _batch_load_authored_docs,
     _remove_ws_skill_overlay,
@@ -23,6 +23,11 @@ from app.domains.authoring.validators import (
     validate_skill_markdown,
 )
 from app.domains.config_control.audit import record_config_audit, undo_config_audit
+from app.domains.config_control.web_search_policy import (
+    apply_web_search_enabled_setting,
+    get_web_search_enabled_setting,
+    serialize_web_search_policy,
+)
 from app.domains.learning.agent_md_sections import (
     MAX_AGENT_MD_COMBINED_CHARS,
     build_default_agent_md,
@@ -31,6 +36,7 @@ from app.domains.learning.agent_md_sections import (
 )
 from app.models import ConfigAuditLog, Workspace
 from app.platform.auth.local_credentials import AuthenticatedPrincipal
+from app.platform.runtime.spend_fuse import get_spend_fuse_status
 from app.platform.workspace.authored_store import (
     AuthoredSecretRejectedError,
     AuthoredVersionConflictError,
@@ -67,6 +73,11 @@ class AgentMdUndoBody(BaseModel):
 class AuthoredSkillUpsertBody(BaseModel):
     content: str = Field(..., min_length=1, max_length=200_000)
     expected_version: int | None = Field(default=None, ge=0)
+
+
+class WebSearchPolicyUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    enabled: bool
 
 
 async def _serialize_agent_md_snapshot(session: AsyncSession, ws: Workspace) -> dict[str, Any]:
@@ -329,13 +340,63 @@ async def delete_settings_authored_skill(
     return {"ok": True, "deleted": norm_path, "name": clean, "audit_id": audit.id}
 
 
+@router.get("/settings/web-search")
+async def get_settings_web_search(
+    response: Response,
+    ws: Workspace = Depends(get_workspace),
+    _principal: AuthenticatedPrincipal = Depends(require_auth),
+    session: AsyncSession = Depends(get_session),
+) -> dict[str, Any]:
+    response.headers["Cache-Control"] = "no-store"
+    fuse_status = await get_spend_fuse_status(session)
+    return serialize_web_search_policy(ws, spend_fuse_tripped=fuse_status.tripped)
+
+
+@router.patch("/settings/web-search")
+async def patch_settings_web_search(
+    response: Response,
+    body: WebSearchPolicyUpdate,
+    ws: Workspace = Depends(get_workspace),
+    principal: AuthenticatedPrincipal = Depends(require_auth),
+    session: AsyncSession = Depends(get_session),
+) -> dict[str, Any]:
+    response.headers["Cache-Control"] = "no-store"
+    fuse_status = await get_spend_fuse_status(session)
+    before = get_web_search_enabled_setting(ws)
+    try:
+        updated = apply_web_search_enabled_setting(ws, body.enabled, spend_fuse_tripped=fuse_status.tripped)
+    except PermissionError as exc:
+        raise HTTPException(
+            status_code=403,
+            detail={"code": "DEMO_READ_ONLY", "message": str(exc)},
+        ) from exc
+    await record_config_audit(
+        session,
+        workspace_id=ws.id,
+        domain="config_control",
+        action="settings.web_search.update",
+        summary="开启联网搜索" if body.enabled else "关闭联网搜索",
+        risk_tier="T1",
+        target_ref="setting:web_search.enabled",
+        before={"enabled": before},
+        after={"enabled": bool(updated["enabled"])},
+        undo_supported=False,
+        actor_account_id=principal.account_id,
+    )
+    await session.commit()
+    return updated
+
+
 __all__ = [
     "AgentMdUndoBody",
     "AuthoredSkillUpsertBody",
     "RawAgentMdBody",
+    "WebSearchPolicyUpdate",
     "delete_settings_authored_skill",
     "get_settings_agent_md",
+    "get_settings_web_search",
     "list_settings_authored_skills",
+    "patch_settings_web_search",
     "put_settings_agent_md",
     "router",
     "undo_settings_agent_md",

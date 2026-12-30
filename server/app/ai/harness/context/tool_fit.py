@@ -159,7 +159,7 @@ def fit_candidate_with_tools(
         sess_ctx = dict(row_ctx) if isinstance(row_ctx, dict) else {}
         online_raw = turn.get("online_devices")
         runtime = RuntimeCapabilities(
-            web_search_enabled=bool(turn.get("web_search_enabled")),
+            web_search_enabled=bool(turn.get("web_search_toolset_available", turn.get("web_search_enabled"))),
             has_ephemeral_code_upload=bool(turn.get("has_ephemeral_code_upload")),
             bound_project_id=turn.get("project_id"),
             paired_devices=tuple(turn.get("paired_devices") or ()),

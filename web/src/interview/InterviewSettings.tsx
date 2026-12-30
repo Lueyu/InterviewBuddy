@@ -582,7 +582,17 @@ export default function InterviewSettings() {
   function selectTab(nextTab: SettingsTabId) {
     const next = new URLSearchParams(searchParams);
     next.set("tab", nextTab);
-    if (nextTab !== "models") {
+    if (nextTab === "models") {
+      if (next.get("focus") === "web_search") {
+        next.delete("focus");
+      }
+    } else if (nextTab === "agent") {
+      next.delete("testLlm");
+      next.delete("voice");
+      if (next.get("focus") !== "web_search") {
+        next.delete("focus");
+      }
+    } else {
       next.delete("testLlm");
       next.delete("focus");
       next.delete("voice");
@@ -596,8 +606,14 @@ export default function InterviewSettings() {
         <h1>{label("设置", "Settings")}</h1>
         <p>
           {caps.canRepoScan
-            ? label("管理模型、设备、外观和账号安全。", "Models, devices, appearance and account security.")
-            : label("管理模型、外观、求职方向和账号安全。", "Models, appearance, career track and account security.")}
+            ? label(
+                "管理模型、教练指令、联网搜索、设备、外观和账号安全。",
+                "Models, coach instructions, web search, devices, appearance and account security.",
+              )
+            : label(
+                "管理模型、教练指令、联网搜索、外观、求职方向和账号安全。",
+                "Models, coach instructions, web search, appearance, career track and account security.",
+              )}
         </p>
         <div className="ib-v5-pill-strip">
           <span className="ib-v5-prov-badge is-rubric" data-testid="settings-career-binding-pill">
@@ -686,11 +702,13 @@ export default function InterviewSettings() {
               highlightTest={highlightLlmTest}
               asrDefaultOpen={asrDefaultOpen}
               ttsDefaultOpen={ttsDefaultOpen}
-              focusSection={focusSection}
+              focusSection={focusSection === "web_search" ? null : focusSection}
             />
           )}
 
-          {activeTab === "agent" && <AgentInstructionsPanel />}
+          {activeTab === "agent" && (
+            <AgentInstructionsPanel focusSection={focusSection === "web_search" ? "web_search" : null} />
+          )}
 
           {activeTab === "devices" && caps.hydrated && caps.canRepoScan && (
             <div className="ia-settings-panel-stack" data-testid="settings-devices-panel-stack">
