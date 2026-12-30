@@ -472,6 +472,9 @@ EXPECTED_OPENAPI_ROUTES: dict[str, list[str]] = {
     "/api/v1/ops/checkpoints/{checkpoint_id}/resume": [
         "POST"
     ],
+    "/api/v1/ops/cognitive/health": [
+        "GET"
+    ],
     "/api/v1/ops/diagnostics": [
         "GET"
     ],
@@ -524,6 +527,9 @@ EXPECTED_OPENAPI_ROUTES: dict[str, list[str]] = {
     "/api/v1/ops/eval/workspace/reset": [
         "POST"
     ],
+    "/api/v1/ops/harness/triage": [
+        "GET"
+    ],
     "/api/v1/ops/health": [
         "GET"
     ],
@@ -550,6 +556,12 @@ EXPECTED_OPENAPI_ROUTES: dict[str, list[str]] = {
         "GET"
     ],
     "/api/v1/ops/rsi/pull": [
+        "GET"
+    ],
+    "/api/v1/ops/system/stability": [
+        "GET"
+    ],
+    "/api/v1/ops/traces": [
         "GET"
     ],
     "/api/v1/ops/traces/{trace_ref}": [

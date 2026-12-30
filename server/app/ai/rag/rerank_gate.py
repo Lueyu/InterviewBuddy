@@ -312,6 +312,17 @@ async def run_stage3_rerank_gate(
             if surviving_children:
                 retrieval_confidence = "lexical_only" if use_bm25 else "medium"
 
+    from app.platform.runtime.runtime_probes import record_rag_rerank_mode
+
+    if not surviving_children:
+        record_rag_rerank_mode("refused")
+    elif probs is not None:
+        record_rag_rerank_mode("cross_encoder")
+    elif degraded_rerank:
+        record_rag_rerank_mode("degraded_bm25" if use_bm25 else "degraded_rrf")
+    else:
+        record_rag_rerank_mode("skipped")
+
     return {
         "surviving_children": surviving_children,
         "rerank_model_id": rerank_model_id,

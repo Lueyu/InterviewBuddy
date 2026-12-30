@@ -36,7 +36,7 @@ class SecretScrubResult:
     suggested_card_kind: str | None = None
 
 
-def scrub_chat_secrets(text: str) -> SecretScrubResult:
+def scrub_chat_secrets(text: str, *, _record_probe: bool = True) -> SecretScrubResult:
     """Detect and replace raw API keys/tokens in user chat text before any persistence or logging."""
     if not text:
         return SecretScrubResult(scrubbed_text=text, detected_kinds=(), redacted=False, suggested_card_kind=None)
@@ -51,6 +51,10 @@ def scrub_chat_secrets(text: str) -> SecretScrubResult:
     if not detected:
         return SecretScrubResult(scrubbed_text=text, detected_kinds=(), redacted=False, suggested_card_kind=None)
 
+    if _record_probe:
+        from app.platform.runtime.runtime_probes import record_security_event
+
+        record_security_event("secret_redacted")
     suggested = next((_SECRET_TO_CARD_KIND[k] for k in detected if k in _SECRET_TO_CARD_KIND), "llm_provider")
     return SecretScrubResult(
         scrubbed_text=scrubbed,
@@ -86,7 +90,7 @@ def redact_telemetry_text(text: str | None, *, max_len: int = 240) -> str:
     raw = str(text or "")
     if not raw:
         return ""
-    cleaned = scrub_chat_secrets(raw).scrubbed_text
+    cleaned = scrub_chat_secrets(raw, _record_probe=False).scrubbed_text
     for kind, pat in _EXTRA_TELEMETRY_REDACTION_PATTERNS:
         if kind == "dsn_creds":
             cleaned = pat.sub(r"\1[REDACTED_DSN]@", cleaned)

@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.rag.context_cache import get_rag_cache_stats
 from app.platform.runtime.failure_signals import failure_snapshot
+from app.platform.runtime.runtime_probes import runtime_probes_snapshot
 
 logger = logging.getLogger("interviewbuddy.prometheus.extra")
 
@@ -57,6 +58,27 @@ def _ensure_extra_gauges(registry: CollectorRegistry) -> dict[str, Gauge]:
                 ["code"],
                 registry=registry,
             ),
+            "process_rss_mb": Gauge(
+                "interviewbuddy_process_rss_mb",
+                "Current API process resident set size in megabytes",
+                registry=registry,
+            ),
+            "event_loop_lag_p95_ms": Gauge(
+                "interviewbuddy_event_loop_lag_p95_ms",
+                "Recent P95 asyncio event loop scheduling lag in milliseconds",
+                registry=registry,
+            ),
+            "study_peak_active_turns": Gauge(
+                "interviewbuddy_study_peak_active_turns",
+                "High-water mark of concurrent active study_chat turns since worker boot",
+                registry=registry,
+            ),
+            "runtime_probe_events": Gauge(
+                "interviewbuddy_runtime_probe_events_total",
+                "Monotonic in-process stability, concurrency, memory, RAG rerank, and security event counters",
+                ["group", "kind"],
+                registry=registry,
+            ),
         }
         _REGISTERED[registry] = gauges
         return gauges
@@ -87,6 +109,26 @@ def refresh_in_memory_extra_metrics(registry: CollectorRegistry) -> None:
                 gauges["failure_signals"].labels(code=str(code)[:64]).set(float(max(0, int(cnt or 0))))
     except Exception as exc:
         logger.debug("failure_signals prometheus scrape skipped (%s)", type(exc).__name__)
+
+    try:
+        probes = runtime_probes_snapshot()
+        rss = probes.get("process_rss_mb")
+        if isinstance(rss, (int, float)):
+            gauges["process_rss_mb"].set(float(rss))
+        lag_p95 = (probes.get("event_loop_lag") or {}).get("p95_ms")
+        if isinstance(lag_p95, (int, float)):
+            gauges["event_loop_lag_p95_ms"].set(float(lag_p95))
+        peak_turns = probes.get("peak_active_study_turns")
+        if isinstance(peak_turns, (int, float)):
+            gauges["study_peak_active_turns"].set(float(max(0, peak_turns)))
+        for grp in ("concurrency", "security", "memory", "rag_rerank"):
+            bucket = probes.get(grp)
+            if isinstance(bucket, dict):
+                for kind, cnt in bucket.items():
+                    if isinstance(cnt, (int, float)):
+                        gauges["runtime_probe_events"].labels(group=grp, kind=str(kind)[:48]).set(float(max(0, cnt)))
+    except Exception as exc:
+        logger.debug("runtime_probes prometheus scrape skipped (%s)", type(exc).__name__)
 
 
 async def refresh_rsi_queue_metrics(
