@@ -23,6 +23,7 @@
 
 <p>
   <a href="https://interview-buddy.com"><b>🌐 Live App</b></a> ·
+  <a href="https://www.interview-buddy.com/docs"><b>📖 Docs</b></a> ·
   <a href="#quickstart"><b>⚡ 60s Quickstart</b></a> ·
   <a href="#features"><b>✨ What You Get</b></a> ·
   <a href="#architecture"><b>🏗️ Architecture &amp; Privacy</b></a> ·
@@ -64,12 +65,12 @@ Generic AI chat windows flatter your answers, forget where you struggled last we
 
 | Capability | How It Helps You Right Away |
 |---|---|
-| 🎙️ **Feynman Study & Voice Mock** | Realistic multi-turn probing with mobile-friendly voice calls; stuck mid-answer? Reveal a 90-second coached retake script (strictly isolated as assisted practice so your skill score stays honest). |
-| 💻 **Zero-Index Local Code Grounding** | Connect your machine in one command for on-demand AST skeletons & line-verified slices across **Python, TypeScript, Go, and Rust**, plus an optional networkless local Docker sandbox. |
-| 🧠 **Inspectable Long-Term Memory** | Remembers your projects, recurring gaps, and delivery habits across sessions; inspect every source and edit or revoke any fact manually in `/twin`. |
-| 🎙️ **Voice Companion & Study Notes** | Chat hands-free on mobile or desktop about your real projects, core concepts, and interview prep with natural barge-in; turn the whole talk into a structured study note in one tap. |
-| 🧭 **Two Flagship Career Tracks** | Built-in rubrics, workflows, and banks for **AI Engineering** (Agents, RAG, Distributed Backend, Full-Stack) and **Management Consulting** (MBB Cases, Exhibits, PEI). |
-| 🔌 **Web × Native CLI × MCP** | Use the exact same core from your browser, terminal, or **Claude Code / Cursor** via read-only MCP (`stdio` or Streamable HTTP). |
+| 🎙️ **Slash Coaching & Full-Duplex Voice (`/voice`)** | Multi-turn structured probing (`/grill`, `/mianjing`, `/sysdesign`, `/review`) plus hands-free VAD voice practice with streaming sentence TTS and instant barge-in interruption (strictly isolated from formal exam ratings). |
+| 📘 **Interactive HTML Curricula (`/tech-tutor`)** | Closed-book pre/post tests and gap-targeted intuition drills with approval-gated HTML lessons and SRS review cards, authored locally, from cloud knowledge, or via local CLI runners (`codex` / `claude` via `interviewbuddy curriculum`). |
+| 💻 **Zero-Index Local Code Grounding & Sandboxes** | Connect your machine in one command for on-demand AST skeletons & line-verified slices across **Python, TypeScript, Go, and Rust**, paired with in-browser **Pyodide** and a networkless local Docker sandbox. |
+| 🧠 **Prep Dossier, 9-Pillar Bank & Podcasts** | `/twin` builds 1/3/10-minute pitch cards, JD gap radars, and competency profiles; `/library` unifies the 9-pillar question bank (Mermaid guides + Wrong Book), manually audited memory, and blind-listening commute podcasts. |
+| 🧭 **Two Flagship Career Tracks & Rules** | Officially active **AI Engineering** and **Management Consulting** tracks (one track per account to prevent cross-domain noise), 10 built-in LLM presets, ASR/TTS setup, `agent.md`, `/learn`, and a workspace Web Search toggle. |
+| 🔌 **Web × 11-Group Native CLI × Read-Only MCP** | Browser, host CLI, and **Claude Code / Cursor** share the same core over read-only MCP (`stdio` or Streamable HTTP). |
 
 ---
 
@@ -94,28 +95,28 @@ Keep your learning records synced in the cloud while your private Git repos stay
 **Via npm (zero Python setup required)**
 
 ```shell
-npx -y interviewbuddy pair 123456 --server https://interview-buddy.com
-npx -y interviewbuddy daemon start
+npx -y interviewbuddy pair <6-DIGIT-CODE> --server https://www.interview-buddy.com
+npx -y interviewbuddy up
 ```
 
 **Or via uv / PyPI**
 
 ```shell
 uv tool install --upgrade interviewbuddy-cli
-interviewbuddy pair 123456 --server https://interview-buddy.com
-interviewbuddy daemon start
+interviewbuddy pair <6-DIGIT-CODE> --server https://www.interview-buddy.com
+interviewbuddy up
 ```
 
 > [!TIP]
-> First-time pairing automatically registers silent background autostart and one-click wake from the web UI. Check connection health or directory policies anytime with `interviewbuddy daemon status` and `interviewbuddy policy status`.
+> `interviewbuddy up` aliases `interviewbuddy daemon start`. First-time pairing automatically registers silent background autostart and one-click wake from the web UI. Check connection health or directory policies anytime with `interviewbuddy daemon status` and `interviewbuddy policy status`.
 
 <details>
-<summary>🛠️ Everyday Local CLI Cheat Sheet</summary>
+<summary>🛠️ Everyday Local CLI Cheat Sheet (11 command groups)</summary>
 
 ```shell
-# Inspect daemon health or run a one-shot local diagnostic
+# Inspect daemon health or run a read-only local diagnostic
 interviewbuddy daemon status
-interviewbuddy agent doctor
+interviewbuddy agent doctor --readonly
 
 # Inspect or manage authorized local directories (ask / workspace / global)
 interviewbuddy policy status
@@ -124,7 +125,11 @@ interviewbuddy policy add /path/to/your-repo
 # Deep-analyze a local repo and push a redacted ProjectCard (source stays local)
 interviewbuddy research /path/to/your-repo --deep --export-card --push
 
-# Configure local BYOK model credentials (stored in OS Keychain only)
+# Author or import interactive HTML curricula, or inspect local codex / claude runners
+interviewbuddy curriculum runners
+interviewbuddy curriculum tasks
+
+# Configure local CLI model credentials (stored in OS Keychain only)
 interviewbuddy model setup
 ```
 
@@ -216,6 +221,7 @@ All runtime gates and UI surfaces share the single source of truth in [`server/a
 
 | Topic | Link |
 |---|---|
+| 📖 Interactive Docs Center (4 groups · 8 guides · `Ctrl+K` search) | **[interview-buddy.com/docs](https://www.interview-buddy.com/docs)** |
 | 🚀 60s self-host, CLI pairing & Windows dev | [`docs/getting-started.md`](docs/getting-started.md) · [`docs/getting-started-windows.md`](docs/getting-started-windows.md) |
 | 🏗️ System architecture (4-layer DAG, Harness, Memory, Storage) | [`ARCHITECTURE.md`](ARCHITECTURE.md) |
 | 📐 Architecture Decision Records (`0001`–`0025`) | [`docs/adr/README.md`](docs/adr/README.md) |

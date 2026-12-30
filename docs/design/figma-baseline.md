@@ -62,6 +62,19 @@
 | `823:425` | `VD-09B` Mobile Demo Read-Only | 390×700 · Pine-Soot Dark | `/voice` | Zero mic requests, zero mutating actions, Pine-Soot dark parity |
 | `823:454` | `VD-10` Booting Skeleton | 360×680 · Xuan-Paper Light | `/voice` | Single layout-matched skeleton matching post-load halo/title/dock geometry |
 
+### 1.6 Docs Center 2.0 — Editorial SOTA Documentation — Page `828:2`
+
+| Frame Node ID | Frame Name | Viewport / Theme | Canonical Route / Target | Verified Requirement |
+| --- | --- | --- | --- | --- |
+| `828:3` | `00` Docs 2.0 Components Tray | Components Tray | `/docs/*` | Token-bound `Docs/PathCard`, `Docs/StepRow`, `Docs/Callout` (zero left decorative bar), `Docs/TrackToggle` |
+| `828:38` | `D2-01` Quickstart Hub & Path Cards | 1440px · Xuan-Paper Light | `/docs/quickstart` | 4-group 8-guide sidebar, 2×2 clickable Path Cards, 3-step stepper, 4-hub hairline table, Learning Loop diagram, Scroll-Spy TOC |
+| `828:238` | `D2-02` Study, Slash Skills & Voice | 1440px · Pine-Soot Dark | `/docs/study-and-skills` | Interactive Dual-Track Switcher (AI Eng vs Consulting), universal slash table, `/voice` tip callout, zero `#FFF` leaks |
+| `828:383` | `D2-03` CLI Pairing & Grouped Cmd+K | 1440px · Xuan-Paper Light | `/docs/cli-edge` | OS/Registry terminal (`npx`/`uv`/`PowerShell 5.1`/`macOS`) + 100% opaque grouped Cmd+K instant search modal |
+| `829:72` | `D2-04` Quickstart Android | 360×680 · Xuan-Paper Light | `/docs/quickstart` | Compact 52px topbar + single-row 44px chapter selector bar (`>75%` reading content above fold, zero pill sprawl) |
+| `829:137` | `D2-05` Study & Voice iPhone | 390×700 · Pine-Soot Dark | `/docs/study-and-skills` | Pine-Soot dark parity, dual-track toggle + hairline skill rows + voice tip callout |
+| `829:189` | `D2-06A` Mobile Grouped Chapter Drawer | 360×680 · Xuan-Paper Light | Mobile Drawer | 100% opaque slide-over drawer covering 4 groups / 8 guides with `>= 44px` full-row touch targets |
+| `829:221` | `D2-06B` Privacy & FAQ Accordion iPhone | 390×700 · Pine-Soot Dark | `/docs/privacy-and-faq` | Hairline full-row troubleshooting FAQ accordion with recovery commands, zero parrot hints |
+
 ## 2. Archived Historical Pages & Files (Do Not Use as Baseline)
 
 | Figma File Key | Scope / Page | Status | Notes |
@@ -97,5 +110,6 @@ All user-facing UI, docs, and pairing drawers MUST reference only these verified
 | Purpose | Canonical Command |
 | --- | --- |
 | Pair local machine with cloud/self-hosted server | `interviewbuddy pair <code> --server <origin>` |
-| Start persistent Edge WSS daemon | `interviewbuddy daemon start` |
-| Run local environment & tunnel diagnostics | `interviewbuddy agent doctor` |
+| Start persistent Edge WSS daemon | `interviewbuddy up` (alias of `interviewbuddy daemon start`) |
+| Run read-only local environment & tunnel diagnostics | `interviewbuddy agent doctor --readonly` |
+| Manage interactive HTML curricula & local A2A runners | `interviewbuddy curriculum runners` / `tasks` / `generate` |
