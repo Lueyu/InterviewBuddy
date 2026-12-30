@@ -85,6 +85,11 @@ from app.domains.study.teaching_tools.registry import (
     TOOL_NAME_BY_TYPE,
     validate_visual_tool_call,
 )
+from app.domains.study.daily_plan_resource import (
+    DAILY_PLAN_RESOURCE_KIND,
+    PLAN_TASK_EXTRA_OPS,
+)
+from app.domains.study.srs_resource import SRS_CARD_RESOURCE_KIND
 from app.domains.study.voice_mock_workflow import VOICE_MOCK_WORKFLOW_SPEC
 from app.models import Workspace
 
@@ -450,38 +455,20 @@ STUDY_PLUGIN = CapabilityPlugin(
         ),
         ResourceKind(
             kind="plan_task",
-            description="已保存的学习与复测任务。创建需审批，更新和完成可直接执行，支持撤销。",
-            query_scope="仅含已保存任务，不含推荐课程、冲刺日程和独立学习目标。返回数不是当天日程总数，空结果不能说明当天没有其他安排。",
+            description="已保存的学习与复测任务。创建/删除需审批，更新/完成/顺延改期可直接执行，支持撤销。",
+            query_scope="仅含已保存任务，不含推荐课程、冲刺日程与到期 SRS 卡。问“今天学什么/排期”请改查 daily_plan。",
             item_model=PlanTaskItemModel,
             list_handler=list_plan_tasks,
             get_handler=get_plan_task,
             ops={
-                "create": OpSpec(
-                    name="create",
-                    args_model=PlanTaskCreateArgs,
-                    risk="T2",
-                    handler=create_plan_task_op,
-                    undo=undo_create_plan_task,
-                    description="新增学习或复测任务（T2 审批确认后写入）。",
-                ),
-                "update": OpSpec(
-                    name="update",
-                    args_model=PlanTaskUpdateArgs,
-                    risk="T1",
-                    handler=update_plan_task_op,
-                    undo=undo_update_plan_task,
-                    description="修改学习任务标题、时长、截止日期或状态。",
-                ),
-                "complete": OpSpec(
-                    name="complete",
-                    args_model=PlanTaskCompleteArgs,
-                    risk="T1",
-                    handler=complete_plan_task_op,
-                    undo=undo_complete_plan_task,
-                    description="将学习任务标记为已完成。",
-                ),
+                "create": OpSpec(name="create", args_model=PlanTaskCreateArgs, risk="T2", handler=create_plan_task_op, undo=undo_create_plan_task, description="新增学习或复测任务（T2 审批确认后写入）。"),
+                "update": OpSpec(name="update", args_model=PlanTaskUpdateArgs, risk="T1", handler=update_plan_task_op, undo=undo_update_plan_task, description="修改学习任务标题、时长、截止日期或状态。"),
+                "complete": OpSpec(name="complete", args_model=PlanTaskCompleteArgs, risk="T1", handler=complete_plan_task_op, undo=undo_complete_plan_task, description="将学习任务标记为已完成。"),
+                **PLAN_TASK_EXTRA_OPS,
             },
         ),
+        SRS_CARD_RESOURCE_KIND,
+        DAILY_PLAN_RESOURCE_KIND,
         ResourceKind(
             kind="competency",
             description="工作区能力域对标目标与实测掌握度快照（只读）。",

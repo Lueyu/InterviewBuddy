@@ -13,7 +13,7 @@ from sqlalchemy.orm import defer
 
 from app.models.study_notes import StudyCard, StudyNote
 
-ReviewRating = Literal["again", "hard", "good"]
+ReviewRating = Literal["again", "hard", "good", "easy"]
 
 # Legacy stage-index reference kept for backwards compatibility; active scheduling uses FSRS-4.5.
 STAGE_GOOD_INTERVAL_DAYS: tuple[int, ...] = (1, 3, 7, 14, 30)
@@ -27,6 +27,7 @@ FSRS_DESIRED_RETENTION: float = 0.90
 FSRS_W8: float = 1.54
 FSRS_W9: float = 0.14
 FSRS_W10: float = 1.01
+FSRS_EASY_BONUS: float = 1.3
 MAX_FSRS_INTERVAL_DAYS: int = 180
 
 
@@ -92,10 +93,10 @@ def compute_next_srs_state(
     cur_lapses = max(0, int(lapses or 0))
     difficulty = fsrs_difficulty(lapses=cur_lapses, streak=cur_streak)
 
-    if rating == "good":
+    if rating in ("good", "easy"):
         nxt_stage = min(MAX_SRS_STAGE, cur_stage + 1)
         if cur_stage == 0 or cur_interval <= 0:
-            days = 1
+            days = 4 if rating == "easy" else 1
         else:
             stability = float(cur_interval)
             elapsed_days = (
@@ -114,7 +115,15 @@ def compute_next_srs_state(
             )
             new_stability = stability * (1.0 + max(0.05, gain))
             raw_days = fsrs_next_interval_days(new_stability, desired_retention=desired_retention)
-            days = max(cur_interval + 1, raw_days) if cur_interval < MAX_FSRS_INTERVAL_DAYS else MAX_FSRS_INTERVAL_DAYS
+            good_days = max(cur_interval + 1, raw_days) if cur_interval < MAX_FSRS_INTERVAL_DAYS else MAX_FSRS_INTERVAL_DAYS
+            if rating == "easy":
+                easy_raw_days = fsrs_next_interval_days(
+                    new_stability * FSRS_EASY_BONUS,
+                    desired_retention=desired_retention,
+                )
+                days = min(MAX_FSRS_INTERVAL_DAYS, max(good_days + 1, easy_raw_days)) if good_days < MAX_FSRS_INTERVAL_DAYS else MAX_FSRS_INTERVAL_DAYS
+            else:
+                days = good_days
         return SrsTransition(
             stage=nxt_stage,
             interval_days=days,
@@ -150,17 +159,23 @@ def compute_next_srs_state(
     )
 
 
-def preview_rating_intervals(card: StudyCard, *, now: datetime | None = None) -> dict[str, dict[str, int]]:
-    """Return exact next-stage and delay preview for again/hard/good buttons."""
+def preview_rating_intervals(
+    card: StudyCard,
+    *,
+    now: datetime | None = None,
+    include_easy: bool = False,
+) -> dict[str, dict[str, int]]:
+    """Return exact next-stage and delay preview for rating buttons."""
     ts = _as_aware_utc(now) or utcnow()
+    ratings: tuple[ReviewRating, ...] = ("again", "hard", "good", "easy") if include_easy else ("again", "hard", "good")
     out: dict[str, dict[str, int]] = {}
-    for rating in ("again", "hard", "good"):
+    for rating in ratings:
         tr = compute_next_srs_state(
             stage=int(card.stage or 0),
             interval_days=int(card.interval_days or 0),
             streak=int(card.streak or 0),
             lapses=int(card.lapses or 0),
-            rating=rating,  # type: ignore[arg-type]
+            rating=rating,
             now=ts,
             last_reviewed_at=card.last_reviewed_at,
         )

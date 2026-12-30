@@ -17,6 +17,7 @@ export interface ParsedInternalEntityLink {
   noteId?: number;
   studyTab?: "read" | "notes" | "srs";
   studySection?: string | null;
+  studySrsFilter?: "lesson" | "due" | "weak";
 }
 
 function normalizedPathname(rawHref: string): string {
@@ -123,6 +124,11 @@ export function parseInternalEntityLink(href: string): ParsedInternalEntityLink 
       const rawTab = sp.get("tab");
       const studyTab =
         rawTab === "notes" || rawTab === "srs" ? rawTab : "read";
+      const rawSrsFilter = sp.get("srs_filter");
+      const studySrsFilter =
+        rawSrsFilter === "due" || rawSrsFilter === "weak" || rawSrsFilter === "lesson"
+          ? rawSrsFilter
+          : undefined;
       return {
         kind: "lesson",
         href,
@@ -130,6 +136,7 @@ export function parseInternalEntityLink(href: string): ParsedInternalEntityLink 
         noteId: noteNum,
         studyTab,
         studySection: sp.get("section") || null,
+        studySrsFilter,
       };
     }
   }

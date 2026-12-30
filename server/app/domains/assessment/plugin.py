@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.harness.contracts import CapabilityPlugin, OpSpec, ResourceKind, WorkflowSpec
 from app.ai.telemetry.tracing import add_span, emit_event, finish_trace, start_trace
+from app.domains.assessment.retest_workflow import ExamStartRetestArgs, start_retest_exam_wf
 from app.domains.assessment.versions import question_snapshot
 from app.domains.bank.selection import select_questions_for_exam
 from app.domains.project.assessment_freeze import freeze_assessment
@@ -266,7 +267,7 @@ ASSESSMENT_PLUGIN = CapabilityPlugin(
     workflows=(
         WorkflowSpec(
             name="exam",
-            description="正式独立诊断与专项考试工作流（create / status）。",
+            description="正式独立诊断与专项考试工作流（create / status / start_retest）。",
             actions={
                 "create": OpSpec(
                     name="create",
@@ -284,6 +285,15 @@ ASSESSMENT_PLUGIN = CapabilityPlugin(
                     handler=status_exam_wf,
                     readonly=True,
                     description="查看当前或指定考试状态。",
+                ),
+                "start_retest": OpSpec(
+                    name="start_retest",
+                    args_model=ExamStartRetestArgs,
+                    risk="T1",
+                    handler=start_retest_exam_wf,
+                    quota_gated=True,
+                    ui_navigate="/exam",
+                    description="为到期复测任务或已完成学习任务创建/复用独立异题复测场次，返回 /exam/<id> 链接。",
                 ),
             },
         ),
