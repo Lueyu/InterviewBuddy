@@ -404,9 +404,7 @@ export function ExamConfiguration({
         clearCreationKey();
         setLaunchedTaskId(createdTask.id);
         setLaunchedFallbackTask(createdTask);
-        if (onLiveExamStarted) {
-          onLiveExamStarted(createdTask);
-        }
+        if (onLiveExamStarted) onLiveExamStarted(createdTask);
         return;
       }
       const attempt = await api.post<Attempt>("/exams", { ...body, idempotency_key: key });
@@ -455,9 +453,10 @@ export function ExamConfiguration({
       : []),
   ];
 
-  const activeLaunchedTask = launchedTaskId
-    ? tasks.find((item) => item.id === launchedTaskId) ?? launchedFallbackTask
-    : null;
+  const sawLaunchedRef = useRef<string | null>(null);
+  const centerTask = launchedTaskId ? tasks.find((item) => item.id === launchedTaskId) : undefined;
+  if (centerTask) sawLaunchedRef.current = centerTask.id;
+  const activeLaunchedTask = !launchedTaskId ? null : centerTask ?? (sawLaunchedRef.current === launchedTaskId ? null : launchedFallbackTask);
 
   type QuickPaper = {
     id: string;
