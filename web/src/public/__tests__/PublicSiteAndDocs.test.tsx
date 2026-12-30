@@ -4,7 +4,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import App from '../../App';
 import TelemetryTracker from '../../components/TelemetryTracker';
 import { setLocale } from '../../i18n';
-import { DOC_GUIDES, searchDocsCatalog } from '../docsContent';
+import { DOC_GROUPS, DOC_GUIDES, resolveDocSlug, searchDocsCatalog } from '../docsContent';
 import {
   IB_OS_TAB_STORAGE_KEY,
   IB_THEME_STORAGE_KEY,
@@ -388,18 +388,28 @@ export function runPublicSiteAndDocsSuite({ test, assert }: TestHarness): void {
     });
   });
 
-  test('docs cover the current CLI, locate tables and callouts, and require a fresh pairing code', () => {
+  test('docs cover all 8 chapters, 11 CLI groups, legacy slug aliases, and require a fresh pairing code', () => {
+    assert.equal(DOC_GROUPS.length, 4);
+    assert.equal(DOC_GUIDES.length, 8);
+    assert.equal(resolveDocSlug('feynman-loop'), 'study-and-skills');
+    assert.equal(resolveDocSlug('local-plugins'), 'privacy-and-faq');
+    assert.equal(resolveDocSlug('selfhost-byok'), 'selfhost-and-mcp');
+
     const sections = DOC_GUIDES.flatMap((guide) => guide.sections);
     const pairing = sections.find((s) => s.command?.id === 'quickstart-pair')?.command;
     assert.ok(pairing);
     assert.match(pairing!.powershell, /Read-Host.*pair \$code .*--server/);
     assert.match(pairing!.posix, /read -r code.*pair "\$code" .*--server/);
-    assert.doesNotMatch(JSON.stringify(sections), /pair \d{6}|15[~–]30\s?ms|1GB Docs|无缝降级/);
+    assert.doesNotMatch(JSON.stringify(sections), /pair \d{6}|15[~–]30\s?ms|1GB Docs|无缝降级|台式机/);
     const cli = sections.find((s) => s.id === 'eight-commands')?.table;
-    assert.equal(cli?.rows.map(([group]) => group.en).join(','),
-      'pair,daemon,model,agent,policy,research,plugin,byok,mcp,selfhost');
+    assert.equal(
+      cli?.rows.map(([group]) => group.en).join(','),
+      'pair,daemon,model,agent,policy,research,curriculum,plugin,byok,mcp,selfhost',
+    );
     assert.equal(searchDocsCatalog('agent doctor --readonly', true)[0]?.sectionId, 'eight-commands');
     assert.equal(searchDocsCatalog('配对电脑离线', false)[0]?.sectionId, 'topology');
+    assert.ok(searchDocsCatalog('curriculum', true).some((hit) => hit.slug === 'cli-edge'));
+    assert.ok(searchDocsCatalog('voice', true).some((hit) => hit.slug === 'study-and-skills' || hit.slug === 'models-and-voice'));
   });
 
   test('/docs/cli-edge enforces pure PowerShell 5.1 syntax (zero &&), persists OS tabs, copies dynamic origin commands, and navigates Cmd/Ctrl+K modal', async () => {
@@ -496,12 +506,12 @@ export function runPublicSiteAndDocsSuite({ test, assert }: TestHarness): void {
         });
 
         const firstHit = renderer.root.findByProps({ 'data-testid': 'ib-docs-cmdk-hit-0' });
-        assert.match(collectText(firstHit.children), /plugin\.json|Tier-C/);
+        assert.match(collectText(firstHit.children), /隐私边界与 FAQ|plugin\.json|能力状态/);
 
         act(() => {
           modal.props.onKeyDown({ key: 'Enter', preventDefault: () => {} });
         });
-        assert.match(currentLoc, /^\/docs\/local-plugins/);
+        assert.match(currentLoc, /^\/docs\/privacy-and-faq/);
         assert.equal(
           renderer.root.findAllByProps({ 'data-testid': 'ib-docs-cmdk-modal' }).length,
           0,
@@ -538,17 +548,17 @@ export function runPublicSiteAndDocsSuite({ test, assert }: TestHarness): void {
       assert.match(collectText(renderer.toJSON()), /Stop reciting canned answers/);
       act(() => renderer.unmount());
 
-      // Mount /docs/feynman-loop -> carries Pine-Soot Night & English seamlessly
+      // Mount /docs/exams-and-dossier -> carries Pine-Soot Night & English seamlessly
       await act(async () => {
         renderer = create(
-          <MemoryRouter initialEntries={['/docs/feynman-loop']}>
+          <MemoryRouter initialEntries={['/docs/exams-and-dossier']}>
             <App />
           </MemoryRouter>,
         );
       });
       const docsRoot = renderer.root.findByProps({ 'data-testid': 'ib-docs-center' });
       assert.equal(docsRoot.props['data-ib-theme'], 'night');
-      assert.match(collectText(renderer.toJSON()), /Read your report/);
+      assert.match(collectText(renderer.toJSON()), /Grading isolation and reading your report honestly/);
       act(() => renderer.unmount());
 
       // Switch back to zh-CN and verify zero "台式机" on /docs and /login
@@ -583,13 +593,20 @@ export function runPublicSiteAndDocsSuite({ test, assert }: TestHarness): void {
     });
   });
 
-  test('all 5 documentation chapters render cleanly and Cmd+K supports ArrowDown/ArrowUp/Escape keyboard navigation', async () => {
-    await withMockPublicBrowser({}, async ({ dispatchKeyDown }) => {
+  test('all 8 documentation chapters, legacy aliases, interactive blocks, mobile drawer, and Cmd+K keyboard navigation work cleanly', async () => {
+    await withMockPublicBrowser({}, async ({ dispatchKeyDown, copiedTexts }) => {
       const expectedChecks: Array<[string, RegExp]> = [
         ['/docs', /配对电脑离线/],
         ['/docs/quickstart', /独立提交/],
+        ['/docs/models-and-voice', /Qwen3-ASR/],
+        ['/docs/study-and-skills', /\/tech-tutor/],
+        ['/docs/exams-and-dossier', /未配置或评分未完成/],
+        ['/docs/library-and-podcasts', /9 大知识支柱/],
         ['/docs/cli-edge', /npx -y interviewbuddy/],
-        ['/docs/feynman-loop', /未配置或评分未完成/],
+        ['/docs/selfhost-and-mcp', /ib_mcp_/],
+        ['/docs/privacy-and-faq', /不会启动动态插件/],
+        // Legacy slug backwards compatibility
+        ['/docs/feynman-loop', /全双工语音伴学/],
         ['/docs/local-plugins', /不会启动动态插件/],
         ['/docs/selfhost-byok', /无需再追加/],
       ];
@@ -607,6 +624,70 @@ export function runPublicSiteAndDocsSuite({ test, assert }: TestHarness): void {
         act(() => renderer.unmount());
       }
 
+      // Dual-track switcher on /docs/study-and-skills (including ?track= deep link)
+      let studyRenderer!: ReactTestRenderer;
+      await act(async () => {
+        studyRenderer = create(
+          <MemoryRouter initialEntries={['/docs/study-and-skills?track=management-consulting']}>
+            <App />
+          </MemoryRouter>,
+        );
+      });
+      const mcDeepPanel = studyRenderer.root.findByProps({ 'data-testid': 'ib-docs-track-panel-management-consulting' });
+      assert.match(collectText(mcDeepPanel.children), /\/case.*\/pei/);
+      act(() => {
+        studyRenderer.root.findByProps({ 'data-testid': 'ib-docs-track-tab-ai-engineering' }).props.onClick();
+      });
+      assert.ok(studyRenderer.root.findByProps({ 'data-testid': 'ib-docs-track-panel-ai-engineering' }));
+      act(() => studyRenderer.unmount());
+
+      // Copyable static code block on /docs/selfhost-and-mcp
+      let mcpRenderer!: ReactTestRenderer;
+      await act(async () => {
+        mcpRenderer = create(
+          <MemoryRouter initialEntries={['/docs/selfhost-and-mcp']}>
+            <App />
+          </MemoryRouter>,
+        );
+      });
+      const codeCopyBtn = mcpRenderer.root.findByProps({ 'data-testid': 'ib-doc-code-mcp-readonly-copy' });
+      await act(async () => {
+        await codeCopyBtn.props.onClick();
+      });
+      assert.match(copiedTexts[copiedTexts.length - 1] ?? '', /mcpServers/);
+      act(() => mcpRenderer.unmount());
+
+      // FAQ accordion toggle + Mobile chapter drawer on /docs/privacy-and-faq
+      let faqRenderer!: ReactTestRenderer;
+      await act(async () => {
+        faqRenderer = create(
+          <MemoryRouter initialEntries={['/docs/privacy-and-faq']}>
+            <App />
+          </MemoryRouter>,
+        );
+      });
+      assert.equal(faqRenderer.root.findAllByProps({ 'data-testid': 'ib-docs-faq-panel-faq-offline' }).length, 1);
+      assert.equal(faqRenderer.root.findAllByProps({ 'data-testid': 'ib-docs-faq-panel-faq-track-lock' }).length, 0);
+      act(() => {
+        faqRenderer.root.findByProps({ 'data-testid': 'ib-docs-faq-trigger-faq-track-lock' }).props.onClick();
+      });
+      assert.equal(faqRenderer.root.findAllByProps({ 'data-testid': 'ib-docs-faq-panel-faq-track-lock' }).length, 1);
+
+      act(() => {
+        faqRenderer.root.findByProps({ 'data-testid': 'ib-docs-mobile-drawer-trigger' }).props.onClick();
+      });
+      assert.equal(faqRenderer.root.findAllByProps({ 'data-testid': 'ib-docs-mobile-drawer' }).length, 1);
+      assert.equal(
+        faqRenderer.root.findAll((n) => n.type === 'a' && n.props['data-testid'] === 'ib-docs-drawer-nav-cli-edge').length,
+        1,
+      );
+      act(() => {
+        faqRenderer.root.findByProps({ 'data-testid': 'ib-docs-drawer-close' }).props.onClick();
+      });
+      assert.equal(faqRenderer.root.findAllByProps({ 'data-testid': 'ib-docs-mobile-drawer' }).length, 0);
+      act(() => faqRenderer.unmount());
+
+      // Cmd+K keyboard navigation & IME composition guard
       let renderer!: ReactTestRenderer;
       await act(async () => {
         renderer = create(

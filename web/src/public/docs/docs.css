@@ -1,0 +1,818 @@
+/* ==========================================================================
+ * InterviewBuddy Docs Center 2.0 — SOTA Editorial Reading & Navigation Styles
+ * 100% bound to Xuan-Paper Light & Pine-Soot Dark tokens from ../public.css
+ * ========================================================================== */
+
+/* ---------- Grouped Left Sidebar & Eyebrow ---------- */
+.ib-docs-nav-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.ib-docs-nav-group {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.ib-docs-nav-group-items {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ib-docs-sidebar .ib-docs-sidebar-group-title,
+.ib-docs-drawer-panel .ib-docs-sidebar-group-title {
+  margin: 0 0 4px 10px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  color: var(--text-muted);
+}
+
+.ib-docs-sidebar-foot {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border-hairline);
+}
+
+.ib-docs-eyebrow {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--text-accent);
+  margin: 0 0 8px;
+}
+
+/* ---------- Section Heading + Copyable Anchor ---------- */
+.ib-docs-section-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 0.6em;
+}
+
+.ib-docs-section-head h2 {
+  margin: 0;
+}
+
+.ib-docs-anchor-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  color: var(--text-muted);
+  text-decoration: none;
+  opacity: 0.45;
+  transition: opacity 140ms ease, background-color 140ms ease, color 140ms ease;
+  flex-shrink: 0;
+}
+
+.ib-docs-section-head:hover .ib-docs-anchor-btn,
+.ib-docs-anchor-btn:focus-visible {
+  opacity: 1;
+  color: var(--text-accent);
+  background-color: var(--bg-canvas);
+}
+
+/* ---------- Scroll-Spy Active TOC Link ---------- */
+.ib-docs-toc-link {
+  position: relative;
+  padding: 2px 0 2px 12px;
+  transition: color 150ms ease;
+}
+
+.ib-docs-toc-link::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 5px;
+  height: 5px;
+  border-radius: 9999px;
+  transform: translateY(-50%) scale(0);
+  background-color: var(--text-accent);
+  transition: transform 160ms ease;
+}
+
+.ib-docs-toc-link.is-active {
+  color: var(--text-accent);
+  font-weight: 600;
+}
+
+.ib-docs-toc-link.is-active::before {
+  transform: translateY(-50%) scale(1);
+}
+
+/* ---------- 2x2 Clickable Path Entry Cards ---------- */
+.ib-docs-path-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin: 16px 0 8px;
+}
+
+@container (max-width: 560px) {
+  .ib-docs-path-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.ib-docs-path-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 16px 18px;
+  border-radius: 12px;
+  border: 1px solid var(--border-hairline);
+  background-color: var(--bg-surface);
+  text-decoration: none;
+  color: var(--text-primary);
+  transition: border-color 150ms ease, transform 160ms ease, background-color 150ms ease;
+}
+
+.ib-docs-path-card:hover,
+.ib-docs-path-card:focus-visible {
+  border-color: var(--border-strong);
+  background-color: var(--bg-canvas);
+  transform: translateY(-1px);
+}
+
+.ib-docs-path-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.ib-docs-path-card-title-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.ib-docs-path-card-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-accent);
+  flex-shrink: 0;
+}
+
+.ib-docs-path-card-title {
+  font-family: var(--font-serif);
+  font-weight: 600;
+  font-size: 15px;
+  line-height: 1.4;
+  color: var(--text-primary);
+}
+
+.ib-docs-path-card-arrow {
+  display: inline-flex;
+  color: var(--text-muted);
+  flex-shrink: 0;
+  transition: transform 150ms ease, color 150ms ease;
+}
+
+.ib-docs-path-card:hover .ib-docs-path-card-arrow {
+  transform: translateX(2px);
+  color: var(--text-accent);
+}
+
+.ib-docs-path-card-summary {
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--text-secondary);
+}
+
+/* ---------- Numbered Stepper ---------- */
+.ib-docs-steps {
+  list-style: none;
+  margin: 14px 0 8px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ib-docs-step-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+.ib-docs-step-row:last-child {
+  border-bottom: none;
+}
+
+.ib-docs-step-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 9999px;
+  background-color: var(--text-accent-bg);
+  border: 1px solid var(--border-hairline);
+  color: var(--text-accent);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 600;
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.ib-docs-step-body {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ib-docs-step-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.ib-docs-step-title {
+  font-family: var(--font-serif);
+  font-weight: 600;
+  font-size: 15px;
+  line-height: 1.45;
+  color: var(--text-primary);
+}
+
+.ib-docs-step-route {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.4;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background-color: var(--bg-subtle);
+  color: var(--text-secondary);
+}
+
+.ib-docs-section .ib-docs-step-desc {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.72;
+  color: var(--text-secondary);
+}
+
+/* ---------- Dual-Career Track Segmented Switcher ---------- */
+.ib-docs-track-wrap {
+  margin: 14px 0 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ib-docs-track-tabs {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-self: flex-start;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 10px;
+  background-color: var(--bg-subtle);
+  border: 1px solid var(--border-hairline);
+  max-width: 100%;
+}
+
+.ib-docs-track-tab {
+  position: relative;
+  appearance: none;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.4;
+  padding: 7px 14px;
+  min-height: 34px;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+@media (pointer: coarse) {
+  .ib-docs-track-tab::after {
+    content: '';
+    position: absolute;
+    inset: -5px 0;
+  }
+}
+
+.ib-docs-track-tab:hover {
+  color: var(--text-primary);
+}
+
+.ib-docs-track-tab.is-active {
+  background-color: var(--bg-surface);
+  border-color: var(--border-hairline);
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.ib-docs-track-panel {
+  padding: 16px 18px;
+  border-radius: 12px;
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+}
+
+.ib-docs-track-panel .ib-docs-table td:first-child {
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+}
+
+.ib-docs-faq-cmd pre,
+.ib-docs-faq-cmd code,
+.ib-docs-code-box .ib-ed-code-pre,
+.ib-docs-code-box .ib-ed-code-pre code,
+.ib-ed-root .ib-os-terminal-pre,
+.ib-ed-root .ib-os-terminal-pre code {
+  font-variant-ligatures: none;
+  font-feature-settings: "liga" 0, "calt" 0;
+}
+
+.ib-docs-section .ib-docs-track-summary {
+  margin: 0 0 10px;
+  font-size: 14px;
+  line-height: 1.72;
+  color: var(--text-secondary);
+}
+
+.ib-docs-track-tip {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-hairline);
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--text-accent);
+}
+
+.ib-docs-track-tip svg {
+  flex-shrink: 0;
+  margin-top: 3px;
+}
+
+/* ---------- Editorial Callouts (Zero Left Color Bar) ---------- */
+.ib-docs-callout {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ib-docs-callout.is-tip {
+  background-color: var(--text-accent-bg);
+  border-color: var(--border-hairline);
+}
+
+.ib-docs-callout.is-warn {
+  background-color: var(--text-amber-bg);
+  border-color: var(--border-hairline);
+}
+
+.ib-docs-callout-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-accent);
+}
+
+.ib-docs-callout.is-warn .ib-docs-callout-head {
+  color: var(--text-amber);
+}
+
+.ib-docs-callout-body {
+  font-size: 14px;
+  line-height: 1.74;
+  color: var(--text-primary);
+}
+
+/* ---------- Learning Loop 4-Stage Diagram ---------- */
+.ib-docs-loop-frame {
+  margin: var(--block-gap) 0;
+  padding: 16px;
+  border-radius: 12px;
+  background-color: var(--bg-canvas);
+  border: 1px solid var(--border-hairline);
+}
+
+.ib-docs-loop-track {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.ib-docs-loop-node {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border-radius: 9px;
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+}
+
+.ib-docs-loop-node.is-seal {
+  border-color: var(--text-seal);
+}
+
+.ib-docs-loop-node.is-online {
+  background-color: var(--text-online-bg);
+  border-color: var(--text-online);
+}
+
+.ib-docs-loop-kicker {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.ib-docs-loop-node.is-accent .ib-docs-loop-kicker {
+  color: var(--text-accent);
+}
+
+.ib-docs-loop-node.is-seal .ib-docs-loop-kicker {
+  color: var(--text-seal);
+}
+
+.ib-docs-loop-node.is-online .ib-docs-loop-kicker {
+  color: var(--text-online);
+}
+
+.ib-docs-loop-sub {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.ib-docs-loop-arrow {
+  display: inline-flex;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+@container (max-width: 620px) {
+  .ib-docs-loop-track {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .ib-docs-loop-arrow {
+    justify-content: center;
+    transform: rotate(90deg);
+  }
+}
+
+/* ---------- Copyable Static Code Block ---------- */
+.ib-docs-code-box {
+  margin: 14px 0;
+}
+
+.ib-docs-code-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.ib-docs-code-copy-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  min-height: 28px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background-color: rgba(255, 255, 255, 0.08);
+  color: #F2EFE9;
+  font-family: var(--font-sans);
+  font-size: 11.5px;
+  line-height: 1.3;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.ib-docs-code-copy-btn:hover {
+  border-color: rgba(255, 255, 255, 0.38);
+  background-color: rgba(255, 255, 255, 0.16);
+  color: #FFFFFF;
+}
+
+@media (pointer: coarse) {
+  .ib-docs-code-copy-btn::after {
+    content: '';
+    position: absolute;
+    inset: -8px -6px;
+  }
+}
+
+/* ---------- Hairline FAQ Accordion ---------- */
+.ib-docs-faq-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 14px 0 6px;
+}
+
+.ib-docs-faq-item {
+  border-bottom: 1px solid var(--border-hairline);
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+.ib-docs-faq-item.is-open {
+  border: 1px solid var(--border-hairline);
+  border-radius: 10px;
+  background-color: var(--bg-surface);
+  padding: 2px 14px 14px;
+  margin: 4px 0;
+}
+
+.ib-docs-faq-trigger {
+  width: 100%;
+  min-height: 44px;
+  padding: 12px 2px;
+  border: none;
+  background: transparent;
+  color: var(--text-primary);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  text-align: left;
+  cursor: pointer;
+  font-family: var(--font-sans);
+  font-size: 14.5px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.ib-docs-faq-q {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.ib-docs-faq-chev {
+  display: inline-flex;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.ib-docs-faq-item.is-open .ib-docs-faq-chev {
+  color: var(--text-accent);
+}
+
+.ib-docs-faq-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 2px;
+}
+
+.ib-docs-section .ib-docs-faq-a {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.76;
+  color: var(--text-secondary);
+}
+
+.ib-docs-faq-cmd {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background-color: var(--bg-code);
+  color: #F2EFE9;
+  overflow-x: auto;
+}
+
+.ib-docs-faq-cmd pre {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+/* ---------- Pagination Footer ---------- */
+.ib-docs-pagination {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 20px;
+  margin-top: 12px;
+  border-top: 1px solid var(--border-hairline);
+}
+
+/* ---------- Mobile Single-Row 44px Chapter Bar & 100% Opaque Drawer ---------- */
+@media (max-width: 980px) {
+  .ib-docs-mobile-bar {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 14px;
+  }
+
+  .ib-docs-mobile-trigger {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 44px;
+    padding: 8px 12px;
+    border-radius: 10px;
+    border: 1px solid var(--border-strong);
+    background-color: var(--bg-surface);
+    color: var(--text-primary);
+    display: inline-flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    cursor: pointer;
+    font-family: var(--font-sans);
+    font-size: 13.5px;
+  }
+
+  .ib-docs-mobile-trigger-copy {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  .ib-docs-mobile-group {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--text-accent);
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+
+  .ib-docs-mobile-sep {
+    color: var(--text-muted);
+    flex-shrink: 0;
+  }
+
+  .ib-docs-mobile-chapter {
+    font-weight: 600;
+    color: var(--text-primary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .ib-docs-mobile-search-btn {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+    border-radius: 10px;
+    border: 1px solid var(--border-strong);
+    background-color: var(--bg-surface);
+    color: var(--text-primary);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+}
+
+.ib-docs-drawer-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 115;
+  background-color: rgba(15, 14, 12, 0.56);
+  display: flex;
+  justify-content: flex-start;
+  overscroll-behavior: contain;
+}
+
+html:has(.ib-docs-drawer-scrim) {
+  overflow: hidden;
+}
+
+.ib-docs-drawer-panel {
+  width: min(308px, 86vw);
+  height: 100%;
+  background-color: var(--bg-surface);
+  border-right: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-modal);
+  display: flex;
+  flex-direction: column;
+}
+
+.ib-docs-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 14px 12px 16px;
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+.ib-docs-drawer-title {
+  font-family: var(--font-serif);
+  font-weight: 600;
+  font-size: 15px;
+  color: var(--text-primary);
+}
+
+.ib-docs-drawer-close {
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  border-radius: 8px;
+  border: 1px solid var(--border-hairline);
+  background-color: var(--bg-subtle);
+  color: var(--text-primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.ib-docs-drawer-scroll {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  padding: 14px 12px 24px;
+}
+
+.ib-docs-drawer-panel .ib-docs-nav-item {
+  min-height: 44px;
+  justify-content: center;
+  padding: 10px 12px;
+}
+
+.ib-docs-drawer-panel .ib-docs-nav-item.is-active {
+  background-color: var(--text-accent-bg);
+  color: var(--text-accent);
+}
+
+/* ---------- Grouped Cmd+K Search Enhancements ---------- */
+.ib-cmdk-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px 0;
+}
+
+.ib-cmdk-group-title {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+  padding: 4px 10px 2px;
+}
+
+.ib-cmdk-empty {
+  padding: 18px 14px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.ib-cmdk-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 14px;
+  border-top: 1px solid var(--border-hairline);
+  background-color: var(--bg-canvas);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-muted);
+}

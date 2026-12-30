@@ -23,6 +23,7 @@
 
 <p>
   <a href="https://interview-buddy.com"><b>🌐 在线体验</b></a> ·
+  <a href="https://www.interview-buddy.com/docs"><b>📖 在线文档</b></a> ·
   <a href="#quickstart"><b>⚡ 60 秒上手</b></a> ·
   <a href="#features"><b>✨ 核心体验</b></a> ·
   <a href="#architecture"><b>🏗️ 架构与隐私</b></a> ·
@@ -64,12 +65,12 @@
 
 | 能力 | 新人能立刻感受到什么 |
 |---|---|
-| 🎙️ **费曼伴学 & 语音模拟面** | 像真实面试官一样连续追问细节；支持移动端语音通话模拟，卡壳时可点开「90 秒参考表达」遮住重说（严格隔离为辅助练习，绝不虚报你的真实能力分）。 |
-| 💻 **零索引本地源码核验** | 一条命令连接电脑后，支持 **Python / TypeScript / Go / Rust** 按需 AST 骨架读取与行号级切片核对，并支持本地断网 Docker 沙箱验证。 |
-| 🧠 **越聊越懂你的备战档案** | 记住你的项目经历、表达习惯和高频失分点；所有长期记忆在 `/twin` 中来源可查、支持一键手动纠错或撤回，告别每次重开都要重新自我介绍。 |
-| 🎙️ **语音伴学 & 学习笔记** | 手机或电脑随时像聊天一样聊项目、啃概念、准备面试，支持打断续聊；聊完一键去口语化生成结构化复习笔记。 |
-| 🧭 **双旗舰职业主线** | 内置 **AI 工程**（Agent / RAG / 分布式后端 / 全栈）与 **管理咨询**（MBB Case / Exhibit 图表推演 / PEI 深挖）两套完整题型、标尺与训练流。 |
-| 🔌 **Web × CLI × MCP 随处可用** | 浏览器、宿主机命令行与 **Claude Code / Cursor（MCP）** 共享同一内核，随时在你的开发工具里只读查阅备战档案与薄弱项。 |
+| 🎙️ **斜杠伴学 & 全双工语音（`/voice`）** | 像真实面试官一样连续追问（`/grill` `/mianjing` `/sysdesign` `/review`）；支持免按住 VAD 语音伴学、流式分句 TTS 与开口即打断，卡壳时也可点开辅助思路重说（与正式测评严格隔离）。 |
+| 📘 **可交互 HTML 架构精讲（`/tech-tutor`）** | 闭卷前后测 + 缺口靶向推演，经审批生成可交互 HTML 架构精讲与 SRS 抽查卡片；支持本机引擎、云端知识库或 `codex` / `claude` 本地 CLI 代理（`interviewbuddy curriculum`）。 |
+| 💻 **零索引本地源码核验 & 沙箱** | 一条命令连接电脑后，支持 **Python / TypeScript / Go / Rust** 按需 AST 骨架读取与行号级切片核对；测评内置浏览器 **Pyodide** 与本机断网 Docker 沙箱双引擎。 |
+| 🧠 **备战档案、9 支柱题库与通勤播客** | `/twin` 沉淀 1/3/10 分钟口述卡、JD 战情图与能力画像；`/library` 覆盖 9 支柱题库（Mermaid 精讲弹窗 + 错题本）、人工审计长期记忆与支持盲听遮罩的通勤播客。 |
+| 🧭 **双旗舰职业主线 & 个性化规则** | 正式开放 **AI 工程** 与 **管理咨询 / 战略 BA** 双主线（一账号一方向防串味）；内置 10 家模型预设、语音 ASR/TTS、`agent.md`、`/learn` 规则沉淀与工作区联网搜索开关。 |
+| 🔌 **Web × CLI × 只读 MCP** | 浏览器、11 组宿主机原生命令行与 **Claude Code / Cursor（只读 MCP）** 共享同一内核，随时在开发工具里查阅备战档案与薄弱项。 |
 
 ---
 
@@ -94,28 +95,28 @@
 **使用 npm（推荐，零 Python 环境门槛）**
 
 ```shell
-npx -y interviewbuddy pair 123456 --server https://interview-buddy.com
-npx -y interviewbuddy daemon start
+npx -y interviewbuddy pair <6位配对码> --server https://www.interview-buddy.com
+npx -y interviewbuddy up
 ```
 
 **或使用 uv / PyPI**
 
 ```shell
 uv tool install --upgrade interviewbuddy-cli
-interviewbuddy pair 123456 --server https://interview-buddy.com
-interviewbuddy daemon start
+interviewbuddy pair <6位配对码> --server https://www.interview-buddy.com
+interviewbuddy up
 ```
 
 > [!TIP]
-> 首次配对会自动注册无窗开机静默常驻与网页「一键唤醒」协议；想随时检查连接或授权范围，运行 `interviewbuddy daemon status` 或 `interviewbuddy policy status`。
+> `interviewbuddy up` 等价于 `interviewbuddy daemon start`。首次配对会自动注册无窗开机静默常驻与网页「一键唤醒」协议；想随时检查连接或授权范围，运行 `interviewbuddy daemon status` 或 `interviewbuddy policy status`。
 
 <details>
-<summary>🛠️ 常用本机 CLI 命令速查（展开）</summary>
+<summary>🛠️ 常用本机 CLI 命令速查（全部 11 组子命令 · 展开）</summary>
 
 ```shell
-# 查看设备连接状态 & 本机一次性自检诊断
+# 查看设备连接状态 & 本机一次性只读自检诊断
 interviewbuddy daemon status
-interviewbuddy agent doctor
+interviewbuddy agent doctor --readonly
 
 # 查看或调整本机目录授权策略（ask / workspace / global）
 interviewbuddy policy status
@@ -124,7 +125,11 @@ interviewbuddy policy add /path/to/your-repo
 # 本地深度分析项目、生成并确认推送脱敏项目卡（源码不上传）
 interviewbuddy research /path/to/your-repo --deep --export-card --push
 
-# 本机 BYOK 模型密钥配置（仅存系统 Keychain，不上传云端）
+# 生成/导入可交互 HTML 架构精讲，或管理本地 codex / claude 编排代理
+interviewbuddy curriculum runners
+interviewbuddy curriculum tasks
+
+# 本机 CLI 模型密钥配置（仅存系统 Keychain，不上传云端）
 interviewbuddy model setup
 ```
 
@@ -216,6 +221,7 @@ python server/scripts/run_public_benchmarks.py
 
 | 你想了解 | 直达入口 |
 |---|---|
+| 📖 在线产品与操作文档中心（4 组 8 篇 + `Ctrl+K` 检索） | **[interview-buddy.com/docs](https://www.interview-buddy.com/docs)** |
 | 🚀 60 秒部署、CLI 配对与 Windows 本地源码直跑 | [`docs/getting-started.md`](docs/getting-started.md) · [`docs/getting-started-windows.md`](docs/getting-started-windows.md) |
 | 🏗️ 完整系统架构（四层 DAG、Agent Harness、记忆与存储） | [`ARCHITECTURE.md`](ARCHITECTURE.md) |
 | 📐 架构决策记录（ADR `0001`–`0025`） | [`docs/adr/README.md`](docs/adr/README.md) |

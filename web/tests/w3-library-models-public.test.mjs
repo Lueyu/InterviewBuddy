@@ -941,20 +941,28 @@ test("IB-18: VoiceModelSection respects defaultFocus (tts and asr)", async (t) =
 
 test("IB-23: README, README.en, getting-started, and docsContent align with capability boundary and remove deleted claims/links", () => {
   const rootDir = path.resolve("..");
-  const files = [
-    path.join(rootDir, "README.md"),
-    path.join(rootDir, "README.en.md"),
-    path.join(rootDir, "docs", "getting-started.md"),
+  const docsBundle = [
     path.resolve("src/public/docsContent.ts"),
+    path.resolve("src/public/docs/guides/gettingStarted.ts"),
+    path.resolve("src/public/docs/guides/coreLoop.ts"),
+    path.resolve("src/public/docs/guides/cliAndHost.ts"),
+    path.resolve("src/public/docs/guides/privacyAndFaq.ts"),
+  ]
+    .map((f) => readFileSync(f, "utf8"))
+    .join("\n");
+  const targets = [
+    { label: "README.md", content: readFileSync(path.join(rootDir, "README.md"), "utf8") },
+    { label: "README.en.md", content: readFileSync(path.join(rootDir, "README.en.md"), "utf8") },
+    { label: "docs/getting-started.md", content: readFileSync(path.join(rootDir, "docs", "getting-started.md"), "utf8") },
+    { label: "src/public/docs/*", content: docsBundle },
   ];
-  for (const file of files) {
-    const content = readFileSync(file, "utf8");
-    assert.doesNotMatch(content, /privacyRedactor\.ts/, `${file} must not claim deleted privacyRedactor.ts`);
-    assert.doesNotMatch(content, /\/settings\/twin\b/, `${file} must use /twin instead of /settings/twin`);
-    assert.doesNotMatch(content, /\/settings\/devices\b/, `${file} must use /settings?tab=devices`);
-    assert.match(content, /active_new/, `${file} must document active_new boundary`);
-    assert.match(content, /historical_readonly/, `${file} must document historical_readonly boundary`);
-    assert.match(content, /frozen/, `${file} must document frozen boundary`);
+  for (const { label, content } of targets) {
+    assert.doesNotMatch(content, /privacyRedactor\.ts/, `${label} must not claim deleted privacyRedactor.ts`);
+    assert.doesNotMatch(content, /\/settings\/twin\b/, `${label} must use /twin instead of /settings/twin`);
+    assert.doesNotMatch(content, /\/settings\/devices\b/, `${label} must use /settings?tab=devices`);
+    assert.match(content, /active_new/, `${label} must document active_new boundary`);
+    assert.match(content, /historical_readonly/, `${label} must document historical_readonly boundary`);
+    assert.match(content, /frozen/, `${label} must document frozen boundary`);
   }
 });
 
