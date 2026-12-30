@@ -90,6 +90,13 @@ function commonPrefixLength(a: string, b: string): number {
   const limit = Math.min(a.length, b.length);
   let i = 0;
   while (i < limit && a.charCodeAt(i) === b.charCodeAt(i)) i += 1;
+  // Never slice inside a UTF-16 surrogate pair when two emoji share a high surrogate.
+  if (i > 0) {
+    const prevCode = a.charCodeAt(i - 1);
+    if (prevCode >= 0xd800 && prevCode <= 0xdbff) {
+      i -= 1;
+    }
+  }
   return i;
 }
 
@@ -281,7 +288,9 @@ export function useSmoothStreamText(
 
   const pacerRef = useRef<SmoothPacerCore | null>(null);
   const keyRef = useRef<string | undefined>(streamKey);
+  const streamingRef = useRef<boolean>(streaming);
   const rafRef = useRef<number | null>(null);
+  streamingRef.current = streaming;
 
   const [displayed, setDisplayed] = useState<string>(() => {
     if (!needsPacer) return targetText;
@@ -296,11 +305,26 @@ export function useSmoothStreamText(
     pacerRef.current = new SmoothPacerCore(targetText, initLen);
   }
 
+  // Cancel any in-flight rAF only on unmount (or when animation becomes disabled),
+  // avoiding cancel/reschedule jitter on high-throughput <16ms/token SSE streams.
+  useEffect(() => {
+    return () => {
+      if (rafRef.current !== null && typeof window !== "undefined") {
+        window.cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+    };
+  }, []);
+
   useEffect(() => {
     const pacer = pacerRef.current!;
 
     if (keyRef.current !== streamKey) {
       keyRef.current = streamKey;
+      if (rafRef.current !== null && typeof window !== "undefined") {
+        window.cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
       const saved = streamKey ? recentCursorByKey.get(streamKey) : undefined;
       const initLen =
         canAnimate && (streaming || (saved?.active && saved.len < targetText.length))
@@ -311,8 +335,14 @@ export function useSmoothStreamText(
     }
 
     if (!canAnimate) {
+      if (rafRef.current !== null && typeof window !== "undefined") {
+        window.cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
       pacer.reset(targetText, targetText.length, true);
-      if (streamKey) rememberCursor(streamKey, targetText.length, false);
+      if (streamKey && recentCursorByKey.has(streamKey)) {
+        rememberCursor(streamKey, targetText.length, false);
+      }
       setDisplayed(targetText);
       return;
     }
@@ -320,8 +350,10 @@ export function useSmoothStreamText(
     const now = typeof performance !== "undefined" ? performance.now() : Date.now();
     pacer.setTarget(targetText, now, !streaming);
 
-    if (!streaming && pacer.isCaughtUp) {
-      if (streamKey) rememberCursor(streamKey, targetText.length, false);
+    if (pacer.isCaughtUp) {
+      if (streamKey && (streaming || recentCursorByKey.has(streamKey))) {
+        rememberCursor(streamKey, targetText.length, streaming);
+      }
       setDisplayed(targetText);
       return;
     }
@@ -329,26 +361,19 @@ export function useSmoothStreamText(
     const pump = (ts: number) => {
       rafRef.current = null;
       const res = pacer.step(ts);
-      if (streamKey) rememberCursor(streamKey, pacer.displayedLength, !res.done);
+      const activeKey = keyRef.current;
+      if (activeKey && (streamingRef.current || recentCursorByKey.has(activeKey))) {
+        rememberCursor(activeKey, pacer.displayedLength, !res.done);
+      }
       setDisplayed(res.text);
       if (!res.done && !pacer.isCaughtUp) {
         rafRef.current = window.requestAnimationFrame(pump);
-      } else if (!res.done && streaming) {
-        // Caught up to current network edge while still streaming; next target update will restart pump.
-        rafRef.current = null;
       }
     };
 
-    if (rafRef.current === null && !pacer.isCaughtUp) {
+    if (rafRef.current === null) {
       rafRef.current = window.requestAnimationFrame(pump);
     }
-
-    return () => {
-      if (rafRef.current !== null) {
-        window.cancelAnimationFrame(rafRef.current);
-        rafRef.current = null;
-      }
-    };
   }, [targetText, streaming, streamKey, canAnimate]);
 
   if (!canAnimate) {

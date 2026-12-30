@@ -937,8 +937,11 @@
   animation: cp-stream-tok-in 150ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-.ia-chat-prose .cp-prose.is-streaming > :is(p, li, h1, h2, h3, h4):last-child::after,
-.ia-chat-prose .cp-prose.is-streaming > :is(ul, ol):last-child > li:last-child::after,
+.ia-chat-prose .cp-prose.is-streaming > :is(p, h1, h2, h3, h4):last-child::after,
+.ia-chat-prose .cp-prose.is-streaming > :is(ul, ol):last-child > li:last-child:not(:has(> p, > ul, > ol))::after,
+.ia-chat-prose .cp-prose.is-streaming > :is(ul, ol):last-child > li:last-child > p:last-child::after,
+.ia-chat-prose .cp-prose.is-streaming > :is(ul, ol):last-child > li:last-child :is(ul, ol):last-child > li:last-child:not(:has(> p))::after,
+.ia-chat-prose .cp-prose.is-streaming > :is(ul, ol):last-child > li:last-child :is(ul, ol):last-child > li:last-child > p:last-child::after,
 .ia-chat-prose .cp-prose.is-streaming > blockquote:last-child p:last-child::after,
 .ia-chat-prose .cp-prose.is-streaming > aside:last-child .cp-prose-callout-body p:last-child::after {
   content: "";
@@ -954,8 +957,11 @@
 
 @media (prefers-reduced-motion: reduce) {
   .cp-prose.is-streaming .cp-stream-tok,
-  .ia-chat-prose .cp-prose.is-streaming > :is(p, li, h1, h2, h3, h4):last-child::after,
-  .ia-chat-prose .cp-prose.is-streaming > :is(ul, ol):last-child > li:last-child::after,
+  .ia-chat-prose .cp-prose.is-streaming > :is(p, h1, h2, h3, h4):last-child::after,
+  .ia-chat-prose .cp-prose.is-streaming > :is(ul, ol):last-child > li:last-child:not(:has(> p, > ul, > ol))::after,
+  .ia-chat-prose .cp-prose.is-streaming > :is(ul, ol):last-child > li:last-child > p:last-child::after,
+  .ia-chat-prose .cp-prose.is-streaming > :is(ul, ol):last-child > li:last-child :is(ul, ol):last-child > li:last-child:not(:has(> p))::after,
+  .ia-chat-prose .cp-prose.is-streaming > :is(ul, ol):last-child > li:last-child :is(ul, ol):last-child > li:last-child > p:last-child::after,
   .ia-chat-prose .cp-prose.is-streaming > blockquote:last-child p:last-child::after,
   .ia-chat-prose .cp-prose.is-streaming > aside:last-child .cp-prose-callout-body p:last-child::after {
     animation: none;

@@ -948,8 +948,26 @@ function Conversation({
   const contentRef = useRef<HTMLDivElement>(null);
   const scrollRafRef = useRef<number | null>(null);
   const lastScrollTopRef = useRef(0);
+  const lastScrollHeightRef = useRef(0);
   const lastUpIntentMsRef = useRef(0);
   const touchStartYRef = useRef<number | null>(null);
+
+  const canNestedContainerScrollUp = useCallback(
+    (target: EventTarget | null, boundary: HTMLElement): boolean => {
+      let node = target instanceof HTMLElement ? target : null;
+      while (node && node !== boundary) {
+        if (node.scrollHeight > node.clientHeight + 2 && node.scrollTop > 0) {
+          const ov = typeof window !== "undefined" ? window.getComputedStyle(node).overflowY : "";
+          if (ov === "auto" || ov === "scroll" || ov === "overlay") {
+            return true;
+          }
+        }
+        node = node.parentElement;
+      }
+      return false;
+    },
+    [],
+  );
 
   const scheduleScrollToBottom = useCallback(() => {
     if (!stickToEnd.current) return;
@@ -961,12 +979,14 @@ function Conversation({
         if (!el || !stickToEnd.current) return;
         el.scrollTop = el.scrollHeight;
         lastScrollTopRef.current = el.scrollTop;
+        lastScrollHeightRef.current = el.scrollHeight;
       });
     } else {
       const el = scroll.current;
       if (el) {
         el.scrollTop = el.scrollHeight;
         lastScrollTopRef.current = el.scrollTop;
+        lastScrollHeightRef.current = el.scrollHeight;
       }
     }
   }, []);
@@ -1402,7 +1422,12 @@ function Conversation({
             className={`ia-chat-scroll${isMinimalEmpty ? " is-minimal-empty" : ""}`}
             ref={scroll}
             onWheel={(event) => {
-              if (event.deltaY < 0) {
+              const el = event.currentTarget;
+              if (
+                event.deltaY < 0 &&
+                el.scrollHeight > el.clientHeight + 2 &&
+                !canNestedContainerScrollUp(event.target, el)
+              ) {
                 stickToEnd.current = false;
                 lastUpIntentMsRef.current =
                   typeof performance !== "undefined" ? performance.now() : Date.now();
@@ -1412,9 +1437,16 @@ function Conversation({
               touchStartYRef.current = event.touches[0]?.clientY ?? null;
             }}
             onTouchMove={(event) => {
+              const el = event.currentTarget;
               const startY = touchStartYRef.current;
               const curY = event.touches[0]?.clientY;
-              if (startY !== null && curY !== undefined && curY - startY > 6) {
+              if (
+                startY !== null &&
+                curY !== undefined &&
+                curY - startY > 6 &&
+                el.scrollHeight > el.clientHeight + 2 &&
+                !canNestedContainerScrollUp(event.target, el)
+              ) {
                 stickToEnd.current = false;
                 lastUpIntentMsRef.current =
                   typeof performance !== "undefined" ? performance.now() : Date.now();
@@ -1423,13 +1455,16 @@ function Conversation({
             onScroll={(event) => {
               const element = event.currentTarget;
               const prevTop = lastScrollTopRef.current;
+              const prevHeight = lastScrollHeightRef.current;
               const curTop = element.scrollTop;
+              const curHeight = element.scrollHeight;
               lastScrollTopRef.current = curTop;
-              const distFromBottom =
-                element.scrollHeight - element.clientHeight - curTop;
+              lastScrollHeightRef.current = curHeight;
+              const distFromBottom = curHeight - element.clientHeight - curTop;
+              const heightShrank = prevHeight > 0 && curHeight < prevHeight - 2;
               const nowMs =
                 typeof performance !== "undefined" ? performance.now() : Date.now();
-              if (curTop < prevTop - 2) {
+              if (!heightShrank && curTop < prevTop - 2 && distFromBottom > 24) {
                 stickToEnd.current = false;
                 lastUpIntentMsRef.current = nowMs;
               } else if (distFromBottom < 48 && nowMs - lastUpIntentMsRef.current > 160) {

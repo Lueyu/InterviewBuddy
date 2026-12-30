@@ -381,4 +381,36 @@ async def test_live_worker_stream_uses_relaxed_db_poll_interval(
         await stream.aclose()
 
 
+@pytest.mark.asyncio
+async def test_live_worker_detach_triggers_immediate_db_reconcile(
+    monkeypatch, worker_session, db_session, test_workspace,
+):
+    """When an active in-process worker detaches without a done frame, SSE must reconcile DB immediately."""
+    db, ws = db_session, test_workspace
+    monkeypatch.setattr(worker, "STREAM_POLL_SECONDS", 0.05)
+    monkeypatch.setattr(worker, "STREAM_LIVE_POLL_SECONDS", 60.0)
+    sid = (await api.create(api.StartSession(topic="脱离即收敛"), db, ws))["id"]
+    sent = await api.send(sid, api.NewMessage(request_id="worker-detach-fast", content="测试脱离收敛"), BackgroundTasks(), db, ws)
+    rid = sent["assistant_message_id"]
+
+    channel = worker._STREAMS.setdefault(rid, worker._StreamChannel())
+    channel.worker_attempt = 1
+    stream = (await api.stream(sid, rid, db, ws)).body_iterator
+    try:
+        init = _parse_sse_data(await asyncio.wait_for(anext(stream), 3))
+        assert init["status"] == "generating"
+        await db.execute(update(StudyMessage).where(StudyMessage.id == rid).values(
+            status="interrupted", content="中途停止", expires_at=None))
+        await db.commit()
+        # Simulate worker finally block detaching and waking listeners without a terminal live event
+        channel.worker_attempt = None
+        channel.latest = None
+        for listener in list(channel.listeners):
+            listener.set()
+        terminal = _parse_sse_data(await asyncio.wait_for(anext(stream), 1.0))
+        assert (terminal["status"], terminal["content"]) == ("interrupted", "中途停止")
+    finally:
+        await stream.aclose()
+
+
 pytestmark = pytest.mark.usefixtures("mock_private_billing")

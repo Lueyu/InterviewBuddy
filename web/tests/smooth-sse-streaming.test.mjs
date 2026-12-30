@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createElement as h } from "react";
 import { act, create } from "react-test-renderer";
-import { SmoothPacerCore, advanceGraphemes } from "../src/interview/chat/smoothStreamPacer.ts";
+import { SmoothPacerCore, advanceGraphemes, useSmoothStreamText } from "../src/interview/chat/smoothStreamPacer.ts";
 import { createStreamLiveStore, useStreamLiveSnapshot } from "../src/interview/chat/streamLiveStore.ts";
 import { useConversation, mergeStreamIntoMessage } from "../src/interview/chat/useConversation.ts";
 import {
@@ -361,4 +361,110 @@ test("createStreamLiveStore ignores identical reference publishes and unsubscrib
   unsub();
   store.publish({ content: "b" });
   assert.equal(calls, 1);
+});
+
+// ---------- 4. Independent review P1 regression guards ----------
+
+test("useSmoothStreamText syncs immediately when targetText shrinks while streaming=true (no stale freeze)", async () => {
+  const origWin = globalThis.window;
+  const rafQueue = new Map();
+  let nextRafId = 1;
+  let nowTs = 0;
+  globalThis.window = {
+    requestAnimationFrame(cb) {
+      const id = nextRafId++;
+      rafQueue.set(id, cb);
+      return id;
+    },
+    cancelAnimationFrame(id) {
+      rafQueue.delete(id);
+    },
+    matchMedia: () => ({ matches: false }),
+  };
+
+  let latest;
+  function Probe({ text, streaming }) {
+    latest = useSmoothStreamText(text, streaming, "shrink-test-msg");
+    return h("span", null, latest.text);
+  }
+
+  let view;
+  try {
+    await act(async () => {
+      view = create(h(Probe, { text: "Hello secret-key", streaming: true }));
+    });
+    // Advance frames until full text is displayed
+    for (let i = 0; i < 40 && rafQueue.size > 0; i++) {
+      nowTs += 16;
+      const batch = [...rafQueue.entries()];
+      rafQueue.clear();
+      await act(async () => {
+        for (const [, cb] of batch) cb(nowTs);
+      });
+    }
+    assert.equal(latest.text, "Hello secret-key");
+
+    // Now targetText shrinks while streaming remains true (e.g. partial anchor/secret holdback)
+    await act(async () => {
+      view.update(h(Probe, { text: "Hello", streaming: true }));
+    });
+    assert.equal(latest.text, "Hello", "Shrinking targetText mid-stream must update displayed text immediately");
+  } finally {
+    if (view) await act(async () => view.unmount());
+    globalThis.window = origWin;
+  }
+});
+
+test("UnifiedProse preserves GFM Callout <aside> rendering while streaming with fadeTokens=true", async () => {
+  let view;
+  try {
+    await act(async () => {
+      view = create(
+        h(UnifiedProse, {
+          text: "> [!TIP]\n> 保持上下文稳定",
+          streaming: true,
+          fadeTokens: true,
+        }),
+      );
+    });
+    const asides = view.root.findAllByType("aside");
+    const blockquotes = view.root.findAllByType("blockquote");
+    assert.equal(asides.length, 1, "GFM Callout must render as <aside> even during streaming fade");
+    assert.equal(blockquotes.length, 0);
+    assert.ok(asides[0].findAllByProps({ className: "cp-stream-tok" }).length > 0);
+  } finally {
+    if (view) await act(async () => view.unmount());
+  }
+});
+
+test("streamingMarkdown handles CommonMark edge cases: multiline bold/code, inline triple backticks, inline $$, link with code, indented list fence", () => {
+  // Multi-line bold & multi-line inline code must NOT lose valid closing delimiters
+  assert.equal(stabilizeStreamingMarkdown("这是 **跨行的\n加粗内容**"), "这是 **跨行的\n加粗内容**");
+  assert.equal(stabilizeStreamingMarkdown("行内 `code\nmore`"), "行内 `code\nmore`");
+
+  // CommonMark §4.5: ```foo``` on one line is an inline code span, NOT a fence opener
+  const tripleSpan = "```foo``` is a code span\n\nSecond paragraph.";
+  assert.deepEqual(splitMarkdownBlocks(tripleSpan), ["```foo``` is a code span", "Second paragraph."]);
+  assert.equal(stabilizeStreamingMarkdown(tripleSpan), tripleSpan);
+
+  // Inline code containing $$ must NOT trigger display math block state
+  const bashPid = "在 Bash 中 `$$` 表示 PID。\n\n第二段。\n\n第三段。";
+  assert.equal(splitMarkdownBlocks(bashPid).length, 3);
+  const pgDollar = "Use `` $$ `` in Postgres";
+  assert.equal(stabilizeStreamingMarkdown(pgDollar), pgDollar);
+
+  // Incomplete trailing link whose label contains inline code still hides raw URL fragment
+  assert.equal(stabilizeStreamingMarkdown("详见 [`foo`](https://example.com/do"), "详见 `foo`");
+
+  // Indented fenced code block inside a list must NOT split on internal blank lines
+  const listFence = "1. First\n\n    ```python\n    def f():\n\n        return 1\n    ```";
+  assert.equal(splitMarkdownBlocks(listFence).length, 1);
+});
+
+test("SmoothPacerCore non-prefix emoji swap never slices inside UTF-16 surrogate pair", () => {
+  const pacer = new SmoothPacerCore("Hi 🚀", 5);
+  pacer.setTarget("Hi 🎉", 16, false);
+  assert.equal(pacer.displayedLength, 3, "LCP must stop before surrogate pair boundary, not at index 4");
+  const res = pacer.step(300);
+  assert.equal(res.text.includes("\uFFFD"), false);
 });

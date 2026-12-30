@@ -1058,18 +1058,14 @@ export function ChatMessageThread({
           );
         };
 
-        if (message.status === "generating") {
-          return (
-            <LiveAssistantSlot
-              key={message.id}
-              message={message}
-              liveStreamStore={liveStreamStore}
-              renderAssistant={renderAssistant}
-            />
-          );
-        }
-
-        return renderAssistant(message);
+        return (
+          <LiveAssistantSlot
+            key={message.id}
+            message={message}
+            liveStreamStore={message.status === "generating" ? liveStreamStore : undefined}
+            renderAssistant={renderAssistant}
+          />
+        );
       })}
     </>
   );

@@ -110,6 +110,7 @@ function ToolGlyph({ tool }: { tool: string }) {
 
 interface ThoughtRowProps {
   part: MessageThoughtPart;
+  messageId: number;
   attempt?: number;
   isGenerating: boolean;
   isActiveStreaming: boolean;
@@ -122,6 +123,7 @@ interface ThoughtRowProps {
 
 function ThoughtPartRow({
   part,
+  messageId,
   attempt,
   isGenerating,
   isActiveStreaming,
@@ -134,7 +136,7 @@ function ThoughtPartRow({
   const streaming = isGenerating && part.status === "streaming";
   const expanded = openOverride !== undefined ? openOverride : isActiveStreaming;
   const serverMs = typeof part.elapsed_ms === "number" ? part.elapsed_ms : 0;
-  const anchorKey = `${attempt ?? 1}:${part.id}`;
+  const anchorKey = `${messageId}:${attempt ?? 1}:${part.id}`;
   const anchorRef = useRef<{ key: string; serverMs: number; at: number; maxMs: number }>({
     key: anchorKey,
     serverMs,
@@ -559,6 +561,7 @@ function ToolPartRow({
               <ThoughtPartRow
                 key={child.id}
                 part={child}
+                messageId={messageId}
                 attempt={attempt}
                 isGenerating={isGenerating}
                 isActiveStreaming={child.id === activeStreamingThoughtId}
@@ -904,6 +907,7 @@ export function AgentPartsRail({
                 <ThoughtPartRow
                   key={item.part.id}
                   part={item.part}
+                  messageId={message.id}
                   attempt={message.attempt}
                   isGenerating={isGenerating}
                   isActiveStreaming={item.part.id === activeStreamingThoughtId}

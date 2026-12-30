@@ -6,10 +6,30 @@
  * 4. `rehypeStreamTokenFade` — lightweight HAST plugin giving newly arrived prose tokens a soft fade-in
  */
 
-const FENCE_OPEN_RE = /^[ \t]{0,3}(`{3,}|~{3,})/;
+const FENCE_TOP_RE = /^[ \t]{0,3}(`{3,}|~{3,})(.*)$/;
+const FENCE_INDENTED_RE = /^[ \t]*(`{3,}|~{3,})(.*)$/;
 const LIST_ITEM_RE = /^[ \t]*(?:[-*+]|\d+[.)])[ \t]+/;
 const BLOCKQUOTE_RE = /^[ \t]*>/;
 const TABLE_ROW_RE = /^[ \t]*\|/;
+const CALLOUT_LEAD_RE = /^(\s*\[!(?:TIP|IMPORTANT|WARNING|NOTE)\](?:[ \t]*\r?\n|[ \t]+|$))([\s\S]*)$/i;
+
+/**
+ * CommonMark §4.5 compliant fence opener check:
+ * backtick fences cannot contain backticks in their info string (so ```foo``` is an inline code span, not a fence).
+ */
+function parseFenceOpen(
+  line: string,
+  allowIndented = false,
+): { char: string; len: number } | null {
+  const m = (allowIndented ? FENCE_INDENTED_RE : FENCE_TOP_RE).exec(line);
+  if (!m) return null;
+  const char = m[1][0];
+  const info = m[2] ?? "";
+  if (char === "`" && info.includes("`")) {
+    return null;
+  }
+  return { char, len: m[1].length };
+}
 
 function isClosingFence(line: string, ch: string, len: number): boolean {
   const trimmed = line.trim();
@@ -20,14 +40,63 @@ function isClosingFence(line: string, ch: string, len: number): boolean {
   return true;
 }
 
-function countUnescapedDoubleDollars(line: string): number {
-  let count = 0;
-  for (let i = 0; i < line.length - 1; i++) {
-    if (line[i] === "\\" && line[i + 1] === "$") {
+/**
+ * Replace closed inline code spans (matching exact backtick run length, e.g. `` $$ ``)
+ * with spaces while preserving line breaks and string length 1:1.
+ */
+function maskInlineCodeSpans(text: string): string {
+  if (!text.includes("`")) return text;
+  const chars = text.split("");
+  const len = chars.length;
+  let i = 0;
+  while (i < len) {
+    if (chars[i] === "\\" && i + 1 < len) {
+      i += 2;
+      continue;
+    }
+    if (chars[i] !== "`") {
       i += 1;
       continue;
     }
-    if (line[i] === "$" && line[i + 1] === "$") {
+    let run = 1;
+    while (i + run < len && chars[i + run] === "`") run += 1;
+    // Find matching closing run of exact length `run`
+    let j = i + run;
+    let foundClose = -1;
+    while (j < len) {
+      if (chars[j] === "`") {
+        let closeRun = 1;
+        while (j + closeRun < len && chars[j + closeRun] === "`") closeRun += 1;
+        if (closeRun === run) {
+          foundClose = j + closeRun;
+          break;
+        }
+        j += closeRun;
+      } else {
+        j += 1;
+      }
+    }
+    if (foundClose > 0) {
+      for (let k = i; k < foundClose; k++) {
+        if (chars[k] !== "\n" && chars[k] !== "\r") chars[k] = " ";
+      }
+      i = foundClose;
+    } else {
+      i += run;
+    }
+  }
+  return chars.join("");
+}
+
+function countUnescapedDoubleDollars(line: string): number {
+  const masked = maskInlineCodeSpans(line);
+  let count = 0;
+  for (let i = 0; i < masked.length - 1; i++) {
+    if (masked[i] === "\\" && masked[i + 1] === "$") {
+      i += 1;
+      continue;
+    }
+    if (masked[i] === "$" && masked[i + 1] === "$") {
       count += 1;
       i += 1;
     }
@@ -37,7 +106,8 @@ function countUnescapedDoubleDollars(line: string): number {
 
 /**
  * Splits Markdown into top-level render blocks on blank lines without ever breaking
- * inside fenced code blocks, display math (`$$`), tables, blockquotes/callouts, or tight lists.
+ * inside fenced code blocks (including indented code fences inside lists), display math (`$$`),
+ * tables, blockquotes/callouts, or contiguous lists.
  * Allows settled blocks [0..n-2] to be frozen via `React.memo` so streaming stays O(1) per frame.
  */
 export function splitMarkdownBlocks(markdown: string): string[] {
@@ -49,6 +119,7 @@ export function splitMarkdownBlocks(markdown: string): string[] {
   let fenceChar = "";
   let fenceLen = 0;
   let inMath = false;
+  let inListBlock = false;
 
   const flush = () => {
     if (buf.length === 0) return;
@@ -57,6 +128,7 @@ export function splitMarkdownBlocks(markdown: string): string[] {
       blocks.push(joined);
     }
     buf = [];
+    inListBlock = false;
   };
 
   for (let i = 0; i < lines.length; i++) {
@@ -80,15 +152,14 @@ export function splitMarkdownBlocks(markdown: string): string[] {
       continue;
     }
 
-    const fenceMatch = FENCE_OPEN_RE.exec(line);
-    if (fenceMatch) {
-      // Start a fresh block before a fenced code block if prior paragraph wasn't separated.
-      if (buf.length > 0 && buf[buf.length - 1].trim() === "") {
+    const fenceOpen = parseFenceOpen(line, inListBlock);
+    if (fenceOpen) {
+      if (buf.length > 0 && buf[buf.length - 1].trim() === "" && !inListBlock) {
         flush();
       }
       inFence = true;
-      fenceChar = fenceMatch[1][0];
-      fenceLen = fenceMatch[1].length;
+      fenceChar = fenceOpen.char;
+      fenceLen = fenceOpen.len;
       buf.push(line);
       continue;
     }
@@ -99,18 +170,21 @@ export function splitMarkdownBlocks(markdown: string): string[] {
       continue;
     }
 
+    if (LIST_ITEM_RE.test(line)) {
+      inListBlock = true;
+    }
+
     if (line.trim() === "") {
-      // Peek next non-blank line: keep loose ordered/unordered list continuations together
-      // so <ol> numbering and list spacing never split awkwardly mid-list.
       let nextIdx = i + 1;
       while (nextIdx < lines.length && lines[nextIdx].trim() === "") nextIdx += 1;
       const nextLine = nextIdx < lines.length ? lines[nextIdx] : "";
       const prevNonEmpty = [...buf].reverse().find((l) => l.trim() !== "") ?? "";
 
+      const indentedContinuation = inListBlock && /^[ \t]{2,}\S/.test(nextLine);
       const continuingList =
-        LIST_ITEM_RE.test(prevNonEmpty) &&
-        LIST_ITEM_RE.test(nextLine) &&
-        buf.length < 36;
+        (LIST_ITEM_RE.test(prevNonEmpty) || inListBlock) &&
+        (LIST_ITEM_RE.test(nextLine) || indentedContinuation) &&
+        buf.length < 48;
       const continuingQuote =
         BLOCKQUOTE_RE.test(prevNonEmpty) && BLOCKQUOTE_RE.test(nextLine);
       const continuingTable =
@@ -143,13 +217,15 @@ export function isLargeUnclosedCodeBlock(block: string, lineThreshold = 40): boo
   let fenceChar = "";
   let fenceLen = 0;
   let codeLines = 0;
+  let inList = false;
   for (const line of lines) {
     if (!inFence) {
-      const m = FENCE_OPEN_RE.exec(line);
-      if (m) {
+      if (LIST_ITEM_RE.test(line)) inList = true;
+      const open = parseFenceOpen(line, inList);
+      if (open) {
         inFence = true;
-        fenceChar = m[1][0];
-        fenceLen = m[1].length;
+        fenceChar = open.char;
+        fenceLen = open.len;
         codeLines = 0;
       }
     } else if (isClosingFence(line, fenceChar, fenceLen)) {
@@ -163,60 +239,61 @@ export function isLargeUnclosedCodeBlock(block: string, lineThreshold = 40): boo
 }
 
 /**
- * Close or trim unclosed inline Markdown tokens on a single non-code trailing line
- * so raw `**`, `` ` ``, `~~`, or `[label](http...` never flash and cause layout jumps.
+ * Close or trim unclosed inline Markdown tokens across the trailing non-code/non-math paragraph
+ * so multi-line bold/code stays valid while streaming partial tokens never flicker.
  */
-function stabilizeTrailingInlineLine(line: string): string {
-  if (!line) return line;
+function stabilizeTrailingInlineParagraph(paragraph: string): string {
+  if (!paragraph) return paragraph;
 
-  // 1. Walk inline code spans first so markers inside `...` are ignored.
+  // 1. Scan backtick inline code spans across the full trailing paragraph.
   let inCode = false;
   let codeTickLen = 0;
   let lastCodeOpenPos = -1;
-  let outsideStart = 0;
 
-  for (let i = 0; i < line.length; i++) {
-    if (line[i] === "\\" && !inCode) {
+  for (let i = 0; i < paragraph.length; i++) {
+    if (paragraph[i] === "\\" && !inCode) {
       i += 1;
       continue;
     }
-    if (line[i] === "`") {
+    if (paragraph[i] === "`") {
       let run = 1;
-      while (i + run < line.length && line[i + run] === "`") run += 1;
+      while (i + run < paragraph.length && paragraph[i + run] === "`") run += 1;
       if (!inCode) {
         inCode = true;
         codeTickLen = run;
         lastCodeOpenPos = i;
       } else if (run === codeTickLen) {
         inCode = false;
-        outsideStart = i + run;
       }
       i += run - 1;
     }
   }
 
   if (inCode) {
-    // Trim dangling bare opener like "`" at very end, otherwise close inline code cleanly.
-    if (lastCodeOpenPos + codeTickLen === line.length) {
-      return line.slice(0, lastCodeOpenPos);
+    if (lastCodeOpenPos + codeTickLen === paragraph.length) {
+      return paragraph.slice(0, lastCodeOpenPos);
     }
-    return `${line}${"`".repeat(codeTickLen)}`;
+    return `${paragraph}${"`".repeat(codeTickLen)}`;
   }
 
-  let out = line;
+  let out = paragraph;
 
   // 2. Incomplete trailing markdown link: `[label](https://...` -> show `label` cleanly until closed.
+  const maskedForLink = maskInlineCodeSpans(out);
   const partialLinkMatch = /\[([^\]\n]+)\]\([^)\n]*$/.exec(out);
-  if (partialLinkMatch && partialLinkMatch.index >= outsideStart) {
-    out = out.slice(0, partialLinkMatch.index) + partialLinkMatch[1];
+  if (partialLinkMatch) {
+    // Only strip when the opening `[` and `](` are outside inline code spans.
+    const openBracket = partialLinkMatch.index;
+    const midPos = openBracket + partialLinkMatch[1].length + 1;
+    if (maskedForLink[openBracket] === "[" && maskedForLink[midPos] === "]") {
+      out = out.slice(0, openBracket) + partialLinkMatch[1];
+    }
   }
 
-  // Strip inline code and inline $...$ spans when counting emphasis markers on this line.
-  const masked = out
-    .replace(/`+[^`]*`+/g, (m) => " ".repeat(m.length))
-    .replace(/(?<!\\)\$[^$\n]+\$/g, (m) => " ".repeat(m.length));
+  // Mask closed inline code spans (including multi-backtick spans) and inline $...$ math.
+  const masked = maskInlineCodeSpans(out).replace(/(?<!\\)\$[^$\n]+\$/g, (m) => " ".repeat(m.length));
 
-  // 3. Unclosed bold (`**` or `__`) and strikethrough (`~~`)
+  // 3. Unclosed bold (`**` or `__`) and strikethrough (`~~`) across the full trailing paragraph
   for (const delim of ["**", "__", "~~"] as const) {
     const escaped = delim.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     const re = new RegExp(`(?<!\\\\)${escaped}`, "g");
@@ -235,19 +312,20 @@ function stabilizeTrailingInlineLine(line: string): string {
   }
 
   // 4. Unclosed single-asterisk italic (`*text`) — avoid bullet list prefix (`* `) and `a * b`.
-  const maskedAfterBold = out
-    .replace(/`+[^`]*`+/g, (m) => " ".repeat(m.length))
+  const maskedAfterBold = maskInlineCodeSpans(out)
     .replace(/(?<!\\)\$[^$\n]+\$/g, (m) => " ".repeat(m.length))
     .replace(/\*\*/g, "  ");
   const singleStarIndices: number[] = [];
   for (let i = 0; i < maskedAfterBold.length; i++) {
     if (maskedAfterBold[i] !== "*") continue;
     if (i > 0 && maskedAfterBold[i - 1] === "\\") continue;
-    // Skip unordered list bullet at line start: `   * item`
-    if (/^[ \t]*$/.test(maskedAfterBold.slice(0, i)) && /[ \t]/.test(maskedAfterBold[i + 1] ?? "")) {
+    const lineStart = maskedAfterBold.lastIndexOf("\n", i - 1) + 1;
+    if (
+      /^[ \t]*$/.test(maskedAfterBold.slice(lineStart, i)) &&
+      /[ \t]/.test(maskedAfterBold[i + 1] ?? "")
+    ) {
       continue;
     }
-    // Skip arithmetic multiplication `a * b` (spaces on both sides)
     if (maskedAfterBold[i - 1] === " " && maskedAfterBold[i + 1] === " ") {
       continue;
     }
@@ -273,69 +351,63 @@ function stabilizeTrailingInlineLine(line: string): string {
  */
 export function stabilizeStreamingMarkdown(text: string): string {
   if (!text) return text;
-  let out = text;
 
-  // 1. Track fenced code blocks line-by-line (``` or ~~~)
-  const lines = out.split(/\r?\n/);
+  const lines = text.split(/\r?\n/);
   let inCodeFence = false;
   let fenceChar = "`";
   let fenceLen = 3;
-  const nonCodeLines: string[] = [];
+  let inList = false;
+  let mathDelimiterCount = 0;
+  let lastStructuralBreakLine = -1;
 
-  for (const line of lines) {
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
     if (!inCodeFence) {
-      const m = FENCE_OPEN_RE.exec(line);
-      if (m) {
+      if (LIST_ITEM_RE.test(line)) inList = true;
+      else if (line.trim() === "") inList = false;
+
+      const open = parseFenceOpen(line, inList);
+      if (open) {
         inCodeFence = true;
-        fenceChar = m[1][0];
-        fenceLen = m[1].length;
+        fenceChar = open.char;
+        fenceLen = open.len;
+        lastStructuralBreakLine = i;
         continue;
       }
-      nonCodeLines.push(line);
+      const ddCount = countUnescapedDoubleDollars(line);
+      if (ddCount > 0) {
+        mathDelimiterCount += ddCount;
+        lastStructuralBreakLine = i;
+      }
+      if (line.trim() === "" || TABLE_ROW_RE.test(line)) {
+        lastStructuralBreakLine = i;
+      }
     } else if (isClosingFence(line, fenceChar, fenceLen)) {
       inCodeFence = false;
+      lastStructuralBreakLine = i;
     }
   }
 
   if (inCodeFence) {
     const closeFence = fenceChar.repeat(fenceLen);
-    return out.endsWith("\n") ? `${out}${closeFence}` : `${out}\n${closeFence}`;
-  }
-
-  // 2. Count unescaped $$ display math delimiters outside code fences and inline code
-  const outsideCode = nonCodeLines.join("\n").replace(/`[^`\n]*`/g, "");
-  let mathDelimiterCount = 0;
-  for (let i = 0; i < outsideCode.length - 1; i++) {
-    if (outsideCode[i] === "\\" && outsideCode[i + 1] === "$") {
-      i += 1;
-      continue;
-    }
-    if (outsideCode[i] === "$" && outsideCode[i + 1] === "$") {
-      mathDelimiterCount += 1;
-      i += 1;
-    }
+    return text.endsWith("\n") ? `${text}${closeFence}` : `${text}\n${closeFence}`;
   }
 
   if (mathDelimiterCount % 2 === 1) {
-    return out.endsWith("\n") ? `${out}$$` : `${out}\n$$`;
+    return text.endsWith("\n") ? `${text}$$` : `${text}\n$$`;
   }
 
-  // 3. Stabilize unclosed inline syntax on the last line of the active prose block.
-  const lastNl = out.lastIndexOf("\n");
-  const head = lastNl >= 0 ? out.slice(0, lastNl + 1) : "";
-  const tailLine = lastNl >= 0 ? out.slice(lastNl + 1) : out;
-  const isFenceOrMathLine =
-    FENCE_OPEN_RE.test(tailLine) ||
-    /^[ \t]{0,3}(?:`{3,}|~{3,})[ \t]*$/.test(tailLine) ||
-    /^[ \t]*\$\$[ \t]*$/.test(tailLine);
-  if (tailLine.trim().length > 0 && !TABLE_ROW_RE.test(tailLine) && !isFenceOrMathLine) {
-    const fixedTail = stabilizeTrailingInlineLine(tailLine);
-    if (fixedTail !== tailLine) {
-      out = head + fixedTail;
-    }
-  }
+  // Stabilize unclosed inline syntax across the trailing prose paragraph after the last structural break.
+  const startLine = lastStructuralBreakLine + 1;
+  if (startLine >= lines.length) return text;
+  const tailParagraph = lines.slice(startLine).join("\n");
+  if (tailParagraph.trim().length === 0) return text;
 
-  return out;
+  const fixedParagraph = stabilizeTrailingInlineParagraph(tailParagraph);
+  if (fixedParagraph === tailParagraph) return text;
+
+  const prefix = startLine > 0 ? `${lines.slice(0, startLine).join("\n")}\n` : "";
+  return prefix + fixedParagraph;
 }
 
 // ---------- Rehype active-block token fade-in plugin (Claude/Gemini silk feel) ----------
@@ -381,7 +453,6 @@ function splitTextToFadeSpans(value: string): HastNode[] {
   const nodes: HastNode[] = [];
   for (const chunk of matches) {
     if (/^\s+$/.test(chunk)) {
-      // Keep pure whitespace as raw text nodes (never animate spaces).
       nodes.push({ type: "text", value: chunk });
     } else {
       nodes.push({
@@ -395,7 +466,7 @@ function splitTextToFadeSpans(value: string): HastNode[] {
   return nodes;
 }
 
-function walkHastForFade(node: HastNode): void {
+function walkHastForFade(node: HastNode, preserveCalloutLead = false): void {
   if (!node.children || node.children.length === 0) return;
   if (
     node.type === "element" &&
@@ -404,12 +475,32 @@ function walkHastForFade(node: HastNode): void {
     return;
   }
 
+  const isBlockquote = node.type === "element" && node.tagName === "blockquote";
+  let seenFirstBlockquoteChild = false;
+  let handledLead = false;
+
   const nextChildren: HastNode[] = [];
   for (const child of node.children) {
     if (child.type === "text" && typeof child.value === "string" && child.value.length > 0) {
+      if (preserveCalloutLead && !handledLead) {
+        handledLead = true;
+        const m = CALLOUT_LEAD_RE.exec(child.value);
+        if (m) {
+          // Keep `[!TIP]` / `[!IMPORTANT]` prefix as a raw text node so UnifiedProse's
+          // `extractCalloutFromBlockquote` renders the styled <aside> even mid-stream.
+          nextChildren.push({ type: "text", value: m[1] });
+          if (m[2]) nextChildren.push(...splitTextToFadeSpans(m[2]));
+          continue;
+        }
+      }
       nextChildren.push(...splitTextToFadeSpans(child.value));
     } else {
-      walkHastForFade(child);
+      let childPreserve = false;
+      if (isBlockquote && !seenFirstBlockquoteChild && child.type === "element") {
+        seenFirstBlockquoteChild = true;
+        if (child.tagName === "p") childPreserve = true;
+      }
+      walkHastForFade(child, childPreserve);
       nextChildren.push(child);
     }
   }
@@ -423,6 +514,6 @@ function walkHastForFade(node: HastNode): void {
  */
 export function rehypeStreamTokenFade() {
   return (tree: HastNode) => {
-    walkHastForFade(tree);
+    walkHastForFade(tree, false);
   };
 }
