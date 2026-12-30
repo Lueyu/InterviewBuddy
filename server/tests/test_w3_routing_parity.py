@@ -10,6 +10,7 @@ import pytest
 
 from app.ai.harness.tools.generic.navigate_tool import UiNavigateArgs, ui_navigate_tool
 from app.ai.harness.tools.generic.route_manifest import (
+    ALLOWED_CHAT_SRS_FILTERS,
     ALLOWED_ROUTE_PREFIXES,
     ALLOWED_SETTINGS_FOCUS,
     ALLOWED_SETTINGS_TABS,
@@ -45,12 +46,14 @@ def test_route_manifest_matches_frontend_routes_ts() -> None:
     ts_redirects = dict(_extract_ts_const_literal(ts_src, "LEGACY_REDIRECTS"))
     ts_tabs = tuple(_extract_ts_const_literal(ts_src, "ALLOWED_SETTINGS_TABS"))
     ts_focus = tuple(_extract_ts_const_literal(ts_src, "ALLOWED_SETTINGS_FOCUS"))
+    ts_srs_filters = tuple(_extract_ts_const_literal(ts_src, "ALLOWED_CHAT_SRS_FILTERS"))
     ts_guarded = tuple(_extract_ts_const_literal(ts_src, "GUARDED_ROUTES"))
 
     assert ts_prefixes == ALLOWED_ROUTE_PREFIXES
     assert ts_redirects == LEGACY_REDIRECTS
     assert ts_tabs == ALLOWED_SETTINGS_TABS
     assert ts_focus == ALLOWED_SETTINGS_FOCUS
+    assert ts_srs_filters == ALLOWED_CHAT_SRS_FILTERS
     assert ts_guarded == GUARDED_ROUTES
 
 

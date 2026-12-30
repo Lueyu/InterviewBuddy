@@ -28,7 +28,7 @@ from app.domains.study.srs_ops import (
     undo_update_srs_card,
     update_srs_card_op,
 )
-from app.models import StudyCard, StudyNote
+from app.models import StudyCard, StudyNote, StudySession
 
 
 class SrsCardItemModel(BaseModel):
@@ -111,10 +111,10 @@ async def list_srs_cards_res(
     elif scope == "weak":
         preds.append(StudyCard.status == "ACTIVE")
     if q:
+        # Never search hidden `answer` column in list queries (prevents boolean-oracle spoiler leaks).
         preds.append(
             or_(
                 StudyCard.question.icontains(q, autoescape=True),
-                StudyCard.answer.icontains(q, autoescape=True),
                 StudyCard.knowledge_point.icontains(q, autoescape=True),
                 StudyNote.title.icontains(q, autoescape=True),
             )
@@ -158,29 +158,69 @@ async def list_srs_cards_res(
     }
 
 
+async def _is_card_locked_by_mastery_gate(
+    session: AsyncSession,
+    ws_id: int,
+    ctx: Any,
+    card: StudyCard,
+    last_study_session_id: int | None,
+) -> bool:
+    """Return True if an active 3-question mastery gate protects this card from unlogged peeking."""
+    candidate_sids = {
+        sid
+        for sid in (getattr(ctx, "session_id", None), last_study_session_id)
+        if isinstance(sid, int) and sid > 0
+    }
+    if not candidate_sids:
+        return False
+    rows = (
+        await session.scalars(
+            select(StudySession.context).where(
+                StudySession.workspace_id == ws_id,
+                StudySession.id.in_(candidate_sids),
+            )
+        )
+    ).all()
+    for ctx_data in rows:
+        gate = (ctx_data or {}).get("study_mastery") if isinstance(ctx_data, dict) else None
+        if not isinstance(gate, dict) or not gate.get("active"):
+            continue
+        raw_ids = gate.get("card_ids") or []
+        gate_card_ids = {int(x) for x in raw_ids if isinstance(x, int) or (isinstance(x, str) and x.isdigit())}
+        gate_note_id = positive_int(gate.get("note_id"))
+        if int(card.id) in gate_card_ids or (gate_note_id is not None and int(card.note_id) == gate_note_id):
+            return True
+    return False
+
+
 async def get_srs_card_res(session: AsyncSession, ctx: Any, resource_id: Any) -> dict[str, Any] | None:
-    """Return full SRS card details (including reference answer and FSRS rating previews)."""
+    """Return SRS card details (hides answer while an active mastery gate locks this card)."""
     cid = positive_int(resource_id)
     if cid is None:
         return None
+    ws_id = int(ctx.workspace_id)
     row = (
         await session.execute(
-            select(StudyCard, StudyNote.title)
+            select(StudyCard, StudyNote.title, StudyNote.last_study_session_id)
             .join(StudyNote, StudyNote.id == StudyCard.note_id)
             .where(
                 StudyCard.id == cid,
-                StudyCard.workspace_id == int(ctx.workspace_id),
+                StudyCard.workspace_id == ws_id,
                 StudyCard.status != "DELETED",
             )
         )
     ).first()
     if row is None:
         return None
-    card, note_title = row
+    card, note_title, last_study_sid = row
     now = utcnow()
     item = _card_list_item(card, note_title, now=now, scope="due" if is_card_due(card, now=now) else "all")
-    item["answer"] = card.answer
     item["next_intervals"] = preview_rating_intervals(card, now=now, include_easy=True)
+    if await _is_card_locked_by_mastery_gate(session, ws_id, ctx, card, last_study_sid):
+        item["answer_restricted"] = True
+        item["restricted_reason"] = "当前会话正在进行 3 问通关考核，答题期间暂不展示参考答案。"
+    else:
+        item["answer"] = card.answer
     return item
 
 

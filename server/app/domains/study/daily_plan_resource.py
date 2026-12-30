@@ -1,13 +1,13 @@
 """ResourceKind (`daily_plan`) and extra `plan_task` ops (`reschedule`, `delete`) for STUDY_PLUGIN."""
 from __future__ import annotations
 
-from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.harness.contracts import OpSpec, ResourceKind
@@ -15,6 +15,7 @@ from app.ai.harness.tools.generic.search_links import (
     build_plan_item_url,
     build_srs_card_url,
 )
+from app.ai.telemetry.diagnostics import redact_sensitive_payload
 from app.domains.learning.daily_plan import DEFAULT_CAPACITY, PREFERENCE_KEY
 from app.domains.learning.personal_daily_plan import (
     DEFAULT_DEADLINE,
@@ -23,7 +24,23 @@ from app.domains.learning.personal_daily_plan import (
     load_plan_items,
 )
 from app.domains.learning.twin_dashboard import build_due_retests, build_sprint_timeline
-from app.models import Exam, LearningTask, StudyCard, StudyNote, Workspace
+from app.models import Exam, LearningGoal, LearningTask, Skill, StudyCard, StudyNote, Workspace
+
+_CORRUPTED_AUDIT_MARKERS = ("[REDACTED]", "[TRUNCATED_AT_64KB]")
+
+
+def _has_corrupted_marker(val: Any) -> bool:
+    if isinstance(val, str):
+        return any(m in val for m in _CORRUPTED_AUDIT_MARKERS)
+    if isinstance(val, dict):
+        return any(_has_corrupted_marker(v) for v in val.values())
+    if isinstance(val, list):
+        return any(_has_corrupted_marker(v) for v in val)
+    return False
+
+
+def _audit_roundtrip_safe(payload: dict[str, Any]) -> bool:
+    return redact_sensitive_payload(payload, max_str_bytes=4096) == payload
 
 
 def _ctx_ws(ctx: Any) -> int:
@@ -53,7 +70,7 @@ def _parse_iso_date(raw: Any, default: date) -> date:
         if s == "today":
             return default
         try:
-            return date.fromisoformat(s[:10])
+            return date.fromisoformat(s)
         except ValueError:
             return default
     return default
@@ -118,7 +135,22 @@ async def _load_recommended_lessons(
     due_by_topic: list[dict[str, Any]],
 ) -> list[dict[str, Any]]:
     due_note_ids = [int(x["note_id"]) for x in due_by_topic[:5]]
-    rows = (
+    due_counts = {int(x["note_id"]): int(x["due_count"]) for x in due_by_topic}
+    by_id: dict[int, tuple[int, str, str | None, str]] = {}
+    if due_note_ids:
+        due_rows = (
+            await session.execute(
+                select(StudyNote.id, StudyNote.title, StudyNote.topic_id, StudyNote.mastery_status).where(
+                    StudyNote.workspace_id == ws_id,
+                    StudyNote.id.in_(due_note_ids),
+                    StudyNote.current_version_id.is_not(None),
+                    StudyNote.mastery_status != "MASTERED",
+                )
+            )
+        ).all()
+        for r in due_rows:
+            by_id[int(r[0])] = (int(r[0]), str(r[1]), r[2], str(r[3]))
+    extra_rows = (
         await session.execute(
             select(StudyNote.id, StudyNote.title, StudyNote.topic_id, StudyNote.mastery_status)
             .where(
@@ -131,23 +163,24 @@ async def _load_recommended_lessons(
             .limit(20)
         )
     ).all()
-    due_counts = {int(x["note_id"]): int(x["due_count"]) for x in due_by_topic}
+    for r in extra_rows:
+        by_id.setdefault(int(r[0]), (int(r[0]), str(r[1]), r[2], str(r[3])))
     ranked = sorted(
-        rows,
+        by_id.values(),
         key=lambda r: (
             0 if r[3] == "IN_PROGRESS" else 1,
-            0 if int(r[0]) in due_note_ids else 1,
-            -due_counts.get(int(r[0]), 0),
-            int(r[0]),
+            0 if r[0] in due_note_ids else 1,
+            -due_counts.get(r[0], 0),
+            r[0],
         ),
     )
     return [
         {
-            "note_id": int(nid),
-            "title": str(title),
+            "note_id": nid,
+            "title": title,
             "topic_id": topic_id,
             "mastery_status": mastery,
-            "due_srs_count": due_counts.get(int(nid), 0),
+            "due_srs_count": due_counts.get(nid, 0),
             "url": build_plan_item_url("lesson", note_id=nid),
         }
         for nid, title, topic_id, mastery in ranked[:5]
@@ -203,13 +236,9 @@ async def list_daily_plan_res(
     today_iso = today.isoformat()
 
     day_rows: list[dict[str, Any]] = []
-    overdue_by_date: dict[str, int] = defaultdict(int)
     for d in plan["days"]:
         d_iso = str(d["date"])
         items_raw = d.get("items") or []
-        for it in items_raw:
-            if it.get("status") == "overdue":
-                overdue_by_date[d_iso] += 1
         if not (start_iso <= d_iso <= end_iso):
             continue
         formatted_items = [
@@ -266,13 +295,13 @@ async def get_daily_plan_res(session: AsyncSession, ctx: Any, resource_id: Any) 
     raw = str(resource_id or "today").strip()
     if raw.lower() != "today":
         try:
-            date.fromisoformat(raw[:10])
+            date.fromisoformat(raw)
         except ValueError:
             return None
     bundle = await list_daily_plan_res(session, ctx, filters={"date": raw, "days": 1})
     days = bundle.get("items") or []
     return {
-        "date": raw[:10] if raw.lower() != "today" else today.isoformat(),
+        "date": raw if raw.lower() != "today" else today.isoformat(),
         "day": days[0] if days else None,
         "due_retests": bundle.get("due_retests") or [],
         "due_srs": bundle.get("due_srs") or {"total": 0, "by_topic": []},
@@ -318,8 +347,8 @@ async def _unchanged_task(
     row = await _lock_task(session, ctx, tid) if type(tid) is int else None
     if row is None:
         raise HTTPException(404, "找不到该学习任务，无法撤销。")
-    if expected and row.audit_snapshot() != expected:
-        raise HTTPException(409, "任务已有其他更改，请先撤销后续操作或查看最新计划。")
+    if not expected or _has_corrupted_marker(before) or _has_corrupted_marker(expected) or row.audit_snapshot() != expected:
+        raise HTTPException(409, "任务已有其他更改或快照不完整，请先撤销后续操作或查看最新计划。")
     return row
 
 
@@ -333,7 +362,7 @@ async def reschedule_plan_task_op(session: AsyncSession, ctx: Any, params: Any) 
     today = datetime.now(LOCAL_TIME).date()
     if args.due_date is not None:
         try:
-            new_due = date.fromisoformat(args.due_date.strip()[:10])
+            new_due = date.fromisoformat(args.due_date.strip())
         except ValueError as exc:
             raise ValueError("due_date 格式须为 YYYY-MM-DD。") from exc
     else:
@@ -374,8 +403,9 @@ async def delete_plan_task_op(session: AsyncSession, ctx: Any, params: Any) -> d
     if (
         await session.scalar(select(LearningTask.id).where(LearningTask.retest_of == row.id).limit(1))
         or await session.scalar(select(Exam.id).where(Exam.retest_task_id == row.id).limit(1))
+        or await session.scalar(select(LearningGoal.id).where(LearningGoal.source_task_id == row.id).limit(1))
     ):
-        raise ValueError("该任务已关联复测记录或考试场次，不能删除。")
+        raise ValueError("该任务已关联复测记录、学习目标或考试场次，不能删除。")
     before = {
         "task_id": int(row.id),
         "skill_id": row.skill_id,
@@ -406,6 +436,7 @@ async def delete_plan_task_op(session: AsyncSession, ctx: Any, params: Any) -> d
         "target_ref": f"plan_task:{snap['id']}",
         "before": before,
         "after": {"deleted": True, "id": snap["id"], "title": snap["title"]},
+        "undo_supported": _audit_roundtrip_safe(before),
         "client_effects": [{"type": "refresh_context"}],
     }
 
@@ -413,10 +444,14 @@ async def delete_plan_task_op(session: AsyncSession, ctx: Any, params: Any) -> d
 async def undo_delete_plan_task(session: AsyncSession, ctx: Any, before: dict[str, Any]) -> dict[str, Any]:
     ws_id = _ctx_ws(ctx)
     tid = before.get("task_id")
-    if type(tid) is not int or "title" not in before or "[REDACTED]" in str(before.get("title")):
-        raise HTTPException(409, "缺少完整原任务快照，无法恢复。")
+    if type(tid) is not int or "title" not in before or _has_corrupted_marker(before):
+        raise HTTPException(409, "缺少完整原任务快照（或已被截断/脱敏），无法恢复。")
     if await session.get(LearningTask, tid) is not None:
         raise HTTPException(409, "原任务编号已被占用，无法恢复。")
+    if before.get("skill_id") is not None and await session.get(Skill, int(before["skill_id"])) is None:
+        raise HTTPException(409, "关联能力域已不存在，无法恢复原任务。")
+    if before.get("source_exam_id") is not None and await session.get(Exam, int(before["source_exam_id"])) is None:
+        raise HTTPException(409, "关联考试记录已不存在，无法恢复原任务。")
     restored = LearningTask(
         id=tid,
         workspace_id=ws_id,
@@ -440,7 +475,10 @@ async def undo_delete_plan_task(session: AsyncSession, ctx: Any, before: dict[st
         content=before.get("content") if isinstance(before.get("content"), dict) else None,
     )
     session.add(restored)
-    await session.flush()
+    try:
+        await session.flush()
+    except IntegrityError as exc:
+        raise HTTPException(409, "原任务关联外键已变更，无法安全恢复。") from exc
     return {"ok": True, "client_effects": [{"type": "refresh_context"}]}
 
 

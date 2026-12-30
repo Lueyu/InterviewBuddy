@@ -23,11 +23,14 @@ from app.ai.harness.tools.generic.search_links import (
     build_plan_item_url,
     build_srs_card_url,
 )
+from app.ai.harness.tools.generic.errors import write_config_audit_log
 from app.ai.harness.tools.generic.workflow_tool import RunWorkflowArgs, run_workflow_tool
 from app.ai.harness.tools.registry import AgentToolContext
+from app.domains.config_control.audit import undo_config_audit
 from app.domains.study.curriculum.srs import compute_next_srs_state, utcnow
 from app.domains.study.daily_plan_resource import (
     delete_plan_task_op,
+    reschedule_plan_task_op,
     undo_delete_plan_task,
     undo_reschedule_plan_task,
 )
@@ -40,8 +43,10 @@ from app.domains.study.srs_ops import (
     undo_update_srs_card,
 )
 from app.models import (
+    ConfigAuditLog,
     Exam,
     ExamQuestion,
+    LearningGoal,
     LearningTask,
     Question,
     Skill,
@@ -50,6 +55,7 @@ from app.models import (
     StudyNote,
     StudyNoteVersion,
     StudySession,
+    Trace,
     Workspace,
 )
 from app.models.question import SOURCE_PRIVATE
@@ -203,12 +209,18 @@ async def test_srs_card_query_hides_answer_and_supports_scopes_and_aliases(db_se
     assert "SECRET_ANSWER" not in str(due_res["items"][0])
     assert due_res["items"][0]["url"] == f"/chat?study_note={note.id}&tab=srs&srs_filter=due"
 
-    # Search matches hidden answer text without leaking answer in list payload
+    # List search must NOT probe hidden answer text (zero boolean-oracle spoiler leaks)
     ans_search = await query_resources_tool(
         db_session, ctx, QueryResourcesArgs(kind="srs_card", filters={"scope": "all", "query": "SECRET_ANSWER_HNSW"})
     )
-    assert [it["id"] for it in ans_search["items"]] == [future_card.id]
-    assert "answer" not in ans_search["items"][0]
+    assert ans_search["items"] == []
+
+    # Question/knowledge_point search still works cleanly
+    kp_search = await query_resources_tool(
+        db_session, ctx, QueryResourcesArgs(kind="srs_card", filters={"scope": "all", "query": "HNSW"})
+    )
+    assert [it["id"] for it in kp_search["items"]] == [future_card.id]
+    assert "answer" not in kp_search["items"][0]
 
     # Weak scope returns card with lapses > 0 or weak_tags
     weak_res = await query_resources_tool(
@@ -226,6 +238,21 @@ async def test_srs_card_query_hides_answer_and_supports_scopes_and_aliases(db_se
     # Cross-workspace isolation
     foreign = await get_resource_tool(db_session, _ctx(other_ws.id), GetResourceArgs(kind="srs_card", id=due_card.id))
     assert foreign["ok"] is False and foreign["error_code"] == "RESOURCE_NOT_FOUND"
+
+    # Active 3-question mastery gate hides reference answer from read-only get_resource
+    gate_sess = StudySession(
+        workspace_id=test_workspace.id,
+        title="Mastery Gate Session",
+        context={"study_mastery": {"active": True, "card_ids": [due_card.id], "note_id": note.id}},
+    )
+    db_session.add(gate_sess)
+    await db_session.flush()
+    gated_detail = await get_resource_tool(
+        db_session, _ctx(test_workspace.id, session_id=gate_sess.id), GetResourceArgs(kind="srs_card", id=due_card.id)
+    )
+    assert gated_detail["ok"] is True
+    assert "answer" not in gated_detail["item"]
+    assert gated_detail["item"].get("answer_restricted") is True
 
 
 @pytest.mark.asyncio
@@ -272,8 +299,8 @@ async def test_srs_card_review_t1_idempotent_undo_and_conflict(db_session, test_
     )
     assert replay["ok"] is True and replay.get("deduplicated") is True
 
-    # Undo restores exact FSRS state and removes CHAT_REVIEW event
-    await undo_review_srs_card(db_session, ctx, rev["before"], expected_after=rev["after"])
+    # Undo through real ConfigAuditLog redaction -> undo_config_audit path
+    await undo_config_audit(db_session, test_workspace, rev["audit_id"], is_owner=True)
     await db_session.refresh(due_card)
     assert due_card.stage == orig_stage
     assert due_card.interval_days == orig_interval
@@ -284,21 +311,27 @@ async def test_srs_card_review_t1_idempotent_undo_and_conflict(db_session, test_
     )
     assert ev_after is None
 
-    # Conflict protection if card changes before undo
-    rev2 = await propose_resource_change_tool(
-        db_session,
-        ctx,
-        ProposeResourceChangeArgs(
-            kind="srs_card",
-            op="review",
-            params={"card_id": due_card.id, "rating": "easy", "request_id": "req-sl2-2"},
-        ),
+    # Blank request_id falls back cleanly instead of colliding on empty string
+    r_blank1 = await propose_resource_change_tool(
+        db_session, ctx, ProposeResourceChangeArgs(kind="srs_card", op="review", params={"card_id": due_card.id, "rating": "hard", "request_id": "   "})
     )
-    assert rev2["interval_days"] > rev["interval_days"]
+    r_blank2 = await propose_resource_change_tool(
+        db_session, ctx, ProposeResourceChangeArgs(kind="srs_card", op="review", params={"card_id": due_card.id, "rating": "easy", "request_id": "   "})
+    )
+    assert r_blank1["ok"] is True and r_blank2["ok"] is True
+
+    # session.write_mode=readonly denies T1 review writes
+    ro_ctx = AgentToolContext(workspace_id=test_workspace.id, session_id=sess.id, is_owner=True, session_write_mode="readonly")
+    ro_denied = await propose_resource_change_tool(
+        db_session, ro_ctx, ProposeResourceChangeArgs(kind="srs_card", op="review", params={"card_id": due_card.id, "rating": "good"})
+    )
+    assert ro_denied["ok"] is False and ro_denied["status"] == "error"
+
+    # Conflict protection if card changes before undo
     due_card.lapses = 9
     await db_session.flush()
     with pytest.raises(HTTPException) as exc:
-        await undo_review_srs_card(db_session, ctx, rev2["before"], expected_after=rev2["after"])
+        await undo_review_srs_card(db_session, ctx, r_blank2["before"], expected_after=r_blank2["after"])
     assert exc.value.status_code == 409
 
 
@@ -330,9 +363,19 @@ async def test_srs_card_create_update_delete_lifecycle_and_t2_gating(db_session,
     )
     cid = created["after"]["id"]
     anchor_note_id = created["before"]["created_note_id"]
-    assert anchor_note_id is not None
+    anchor_note = await db_session.get(StudyNote, anchor_note_id)
+    anchor_sess_id = anchor_note.origin_session_id
+    assert anchor_note_id is not None and created["before"]["created_anchor_session"] is True
 
-    # Update T1 + undo
+    # Write real ConfigAuditLog entry (runs redact_sensitive_payload) for create
+    create_audit = await write_config_audit_log(
+        db_session, ctx=ctx, domain="srs_card", action="resource.srs_card.create",
+        summary="create card", risk_tier="T2", target_ref=f"srs_card:{cid}",
+        before={"_undo_kind": "resource_op", "_resource_kind": "srs_card", "_undo_op": "create", "op": "create", "before": created["before"]},
+        after={"op": "create", "after": created["after"]}, undo_supported=True,
+    )
+
+    # Update T1 + answer_sha256 conflict detection + real undo_config_audit
     upd = await propose_resource_change_tool(
         db_session,
         ctx,
@@ -343,9 +386,43 @@ async def test_srs_card_create_update_delete_lifecycle_and_t2_gating(db_session,
         ),
     )
     assert upd["ok"] is True and upd["status"] == "applied"
-    await undo_update_srs_card(db_session, ctx, upd["before"], expected_after=upd["after"])
     card = await db_session.get(StudyCard, cid)
+    orig_ans = card.answer
+    card.answer = "并发改写的新答案"
+    await db_session.flush()
+    with pytest.raises(HTTPException) as ans_conflict:
+        await undo_update_srs_card(db_session, ctx, upd["before"], expected_after=upd["after"])
+    assert ans_conflict.value.status_code == 409
+    card.answer = orig_ans
+    await db_session.flush()
+    await undo_config_audit(db_session, test_workspace, upd["audit_id"], is_owner=True)
+    await db_session.refresh(card)
     assert card.knowledge_point == "BM25 b"
+    assert card.answer == "文档长度归一化。"
+
+    # Updating FROM an oversized answer (>4096B) marks undo_supported=False (never advertises broken undo)
+    long_upd = await propose_resource_change_tool(
+        db_session,
+        ctx,
+        ProposeResourceChangeArgs(
+            kind="srs_card",
+            op="update",
+            params={"card_id": cid, "answer": "长答案" * 1500},
+        ),
+    )
+    assert long_upd["ok"] is True and long_upd.get("undo_supported") is True
+    over_long_prev_upd = await propose_resource_change_tool(
+        db_session,
+        ctx,
+        ProposeResourceChangeArgs(
+            kind="srs_card",
+            op="update",
+            params={"card_id": cid, "answer": "文档长度归一化。"},
+        ),
+    )
+    assert over_long_prev_upd["ok"] is True and over_long_prev_upd.get("undo_supported") is False
+    # Verify card answer is back to original short answer for create_audit undo below
+    await db_session.refresh(card)
     assert card.answer == "文档长度归一化。"
 
     # Delete T2 proposal check
@@ -354,17 +431,24 @@ async def test_srs_card_create_update_delete_lifecycle_and_t2_gating(db_session,
     )
     assert pending_del["status"] == "pending_approval"
 
-    # Direct delete + undo restores card
+    # Direct delete + real undo_config_audit (canonical lock order + expected_after)
     deleted = await delete_srs_card_op(db_session, ctx, {"card_id": cid})
+    del_audit = await write_config_audit_log(
+        db_session, ctx=ctx, domain="srs_card", action="resource.srs_card.delete",
+        summary="delete card", risk_tier="T2", target_ref=f"srs_card:{cid}",
+        before={"_undo_kind": "resource_op", "_resource_kind": "srs_card", "_undo_op": "delete", "op": "delete", "before": deleted["before"]},
+        after={"op": "delete", "after": deleted["after"]}, undo_supported=True,
+    )
     await db_session.refresh(card)
     assert card.status == "DELETED"
-    await undo_delete_srs_card(db_session, ctx, deleted["before"])
+    await undo_config_audit(db_session, test_workspace, del_audit.id, is_owner=True)
     await db_session.refresh(card)
     assert card.status == "ACTIVE"
 
-    # Undo create cleans up orphan anchor note & hidden session
-    await undo_create_srs_card(db_session, ctx, created["before"], expected_after=created["after"])
+    # Undo create via real undo_config_audit deletes BOTH orphan note AND hidden anchor StudySession!
+    await undo_config_audit(db_session, test_workspace, create_audit.id, is_owner=True)
     assert await db_session.get(StudyNote, anchor_note_id) is None
+    assert await db_session.get(StudySession, anchor_sess_id) is None
 
 
 @pytest.mark.asyncio
@@ -425,8 +509,10 @@ async def test_daily_plan_aggregates_readonly_and_plan_task_reschedule_delete(db
     assert single_day["ok"] is True and single_day["item"]["date"] == today.isoformat()
     bad_day = await get_resource_tool(db_session, ctx, GetResourceArgs(kind="daily_plan", id="not-a-date"))
     assert bad_day["ok"] is False and bad_day["error_code"] == "RESOURCE_NOT_FOUND"
+    trailing_day = await get_resource_tool(db_session, ctx, GetResourceArgs(kind="daily_plan", id="2026-12-30xyz"))
+    assert trailing_day["ok"] is False and trailing_day["error_code"] == "RESOURCE_NOT_FOUND"
 
-    # plan_task.reschedule (T1 + undo)
+    # plan_task.reschedule (T1 + real undo_config_audit)
     resched = await propose_resource_change_tool(
         db_session,
         ctx,
@@ -435,17 +521,37 @@ async def test_daily_plan_aggregates_readonly_and_plan_task_reschedule_delete(db
     assert resched["ok"] is True and resched["status"] == "applied"
     await db_session.refresh(saved_task)
     assert saved_task.due_date == today + timedelta(days=3)
-    await undo_reschedule_plan_task(db_session, ctx, resched["before"], expected_after=resched["after"])
+    await undo_config_audit(db_session, test_workspace, resched["audit_id"], is_owner=True)
     await db_session.refresh(saved_task)
     assert saved_task.due_date == today
 
-    # plan_task.delete (T2 approval + direct delete + undo)
+    # Deleting a task linked to LearningGoal is rejected
+    linked_goal = LearningGoal(
+        workspace_id=test_workspace.id,
+        source_task_id=saved_task.id,
+        origin_key=f"sl2-goal-{uuid4().hex[:6]}",
+        skill_ids=[skill.id],
+        target_behavior="完成实验数据对比",
+        success_criteria_version="v1",
+        status="ACTIVE",
+    )
+    db_session.add(linked_goal)
+    await db_session.flush()
+    with pytest.raises(ValueError):
+        await delete_plan_task_op(db_session, ctx, {"task_id": saved_task.id})
+    await db_session.delete(linked_goal)
+    await db_session.flush()
+
+    # plan_task.delete (T2 approval + direct delete + truncated-snapshot guard + undo)
     pending_del = await propose_resource_change_tool(
         db_session, ctx, ProposeResourceChangeArgs(kind="plan_task", op="delete", params={"task_id": saved_task.id})
     )
     assert pending_del["status"] == "pending_approval"
     deleted = await delete_plan_task_op(db_session, ctx, {"task_id": saved_task.id})
     assert await db_session.get(LearningTask, saved_task.id) is None
+    with pytest.raises(HTTPException) as trunc_exc:
+        await undo_delete_plan_task(db_session, ctx, {**deleted["before"], "why": "abc\n...[TRUNCATED_AT_64KB]"})
+    assert trunc_exc.value.status_code == 409
     await undo_delete_plan_task(db_session, ctx, deleted["before"])
     restored = await db_session.get(LearningTask, saved_task.id)
     assert restored is not None and restored.title == saved_task.title
@@ -579,3 +685,30 @@ async def test_exam_start_retest_workflow_launches_reuses_and_validates(db_sessi
         db_session, ctx, RunWorkflowArgs(workflow="exam", action="start_retest", params={"task_id": done_parent.id})
     )
     assert imm["ok"] is True and imm["mode"] == "immediate" and imm["navigate_url"] == f"/exam/{imm['exam_id']}"
+
+    # Savepoint rollback on NO_UNSEEN_RETEST_QUESTION: zero orphan round-0 task or leaked trace
+    empty_skill = Skill(key=f"empty_rt_{tag}", name=f"空题库域 {tag}", description="empty")
+    db_session.add(empty_skill)
+    await db_session.flush()
+    empty_parent = LearningTask(
+        workspace_id=test_workspace.id,
+        skill_id=empty_skill.id,
+        title="无题库已完成任务",
+        kind=LearningTask.KIND_PRACTICE,
+        status=LearningTask.STATUS_DONE,
+        completed_at=utcnow(),
+        due_date=today,
+    )
+    db_session.add(empty_parent)
+    await db_session.flush()
+    traces_before = len((await db_session.scalars(select(Trace).where(Trace.workspace_id == test_workspace.id))).all())
+    no_q = await run_workflow_tool(
+        db_session, ctx, RunWorkflowArgs(workflow="exam", action="start_retest", params={"task_id": empty_parent.id})
+    )
+    assert no_q["ok"] is False and no_q["error_code"] == "NO_UNSEEN_RETEST_QUESTION"
+    orphan_check = await db_session.scalar(
+        select(LearningTask).where(LearningTask.retest_of == empty_parent.id)
+    )
+    assert orphan_check is None
+    traces_after = len((await db_session.scalars(select(Trace).where(Trace.workspace_id == test_workspace.id))).all())
+    assert traces_after == traces_before
