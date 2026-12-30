@@ -1,5 +1,7 @@
 # 快速开始：60 秒自托管（T2）、CLI 配对（T1）与本地开发
 
+> 完整图文操作手册（4 组 8 篇，覆盖伴学技能、全双工语音、测评沙箱、9 支柱题库、CLI 与 FAQ）见在线文档中心：**[https://www.interview-buddy.com/docs](https://www.interview-buddy.com/docs)**。
+
 准备 Git、Python 3.12+ 与带 Compose v2 的 Docker（Windows / macOS 可用 Docker Desktop）。InterviewBuddy 的服务端与前端在 **T1（云端 + 本地原生 CLI）** 与 **T2（完全自托管）** 之间共享同一套代码底座；**严禁在业务层按环境分叉**，拓扑默认值仅由 `server/app/platform/runtime/` 内的 `DEPLOYMENT_PROFILE` 与 `APP_SECURITY_PROFILE` 决定。
 
 ---
@@ -14,7 +16,9 @@ cd InterviewBuddy
 python -m pip install -e packages/codekit -e packages/cli
 ```
 
-安装完成后可通过 `interviewbuddy --version` 核对版本，并通过 `interviewbuddy --help` 查看全部 10 组子命令：`pair`、`daemon`、`model`、`agent`、`policy`、`research`、`plugin`、`byok`、`mcp`、`selfhost`。
+安装完成后可通过 `interviewbuddy --version` 核对版本，并通过 `interviewbuddy --help` 查看全部 11 组子命令：`pair`、`daemon`、`model`、`agent`、`policy`、`research`、`curriculum`、`plugin`、`byok`、`mcp`、`selfhost`（短别名 `up` / `reconnect` 等价于启动/重连后台守护）。
+
+> 如果仅需连接线上服务（T1）而不克隆本仓库，也可直接通过官方包源运行：`npx -y interviewbuddy pair <6位配对码> --server https://www.interview-buddy.com` 或 `uv tool install --upgrade interviewbuddy-cli`。
 
 ---
 
@@ -51,17 +55,22 @@ interviewbuddy selfhost up
 2. 在本机执行配对与设备守护进程：
 
 ```shell
-interviewbuddy pair 123456 --server https://your-server.example.com
-interviewbuddy daemon start
+interviewbuddy pair <6位配对码> --server https://your-server.example.com
+interviewbuddy up
 interviewbuddy daemon status
 ```
 
-> 提示：`interviewbuddy daemon start` 启动后台出站 Edge WSS 守护进程；`interviewbuddy agent doctor` 为一次性本机诊断/修复命令，不会作为常驻守护进程运行。
+> 提示：`interviewbuddy up`（等价于 `interviewbuddy daemon start`）启动后台出站 Edge WSS 守护进程；`interviewbuddy agent doctor --readonly` 为一次性只读自检命令，不会作为常驻守护进程运行。
 
 配对后的常用本地操作（与 [`packages/cli/interviewbuddy_cli/main.py`](../packages/cli/interviewbuddy_cli/main.py) 保持严格一致）：
 - **本地深度分析、导出并确认推送脱敏卡片**：
   ```shell
   interviewbuddy research /path/to/your-repo --deep --export-card --push
+  ```
+- **生成/导入可交互 HTML 架构精讲与管理本地 A2A 代理（`codex` / `claude`）**：
+  ```shell
+  interviewbuddy curriculum runners
+  interviewbuddy curriculum tasks
   ```
 - **管理本机目录访问策略（`ask | workspace | global`）与授权根目录**：
   ```shell
@@ -85,11 +94,11 @@ interviewbuddy daemon status
 
 ## 4. 产品能力边界与 MCP 接入
 
-所有新建入口与运行时边界均由 [`server/app/platform/runtime/product_boundary.py`](../server/app/platform/runtime/product_boundary.py) 统一约束：
-- **`active_new`（开放新建）**：`ai-engineering` AI 工程主线（伴学、模考、备战档案 `/twin`、本地 CLI 源码只读切片与 `/settings?tab=devices` 配对）。
-- **`historical_readonly`（历史只读）**：`management-consulting` 既有空间保留历史记录只读与导出，支持一键切换至 `ai-engineering`，禁止新建。
-- **`manual_only`（仅手动操作）**：记忆手动编辑、事实纠错与历史报告查阅。
-- **`frozen`（已冻结）**：自定义 Domain Pack 新建与规则保存、本地动态插件执行（已有配置可只读查看）、浏览器扩展配对与夜间自动记忆整理。
+所有新建入口与运行时边界均由 [`server/app/platform/runtime/product_boundary.py`](../server/app/platform/runtime/product_boundary.py) 与 [ADR 0024](adr/0024-dual-career-pack-isolation-and-binding.md) 统一约束：
+- **`active_new`（双旗舰开放新建）**：`ai-engineering` AI 工程主线（伴学、`/repo` `/sysdesign` `/tech-tutor`、9 支柱题库、代码沙箱、全双工语音 `/voice`、备战档案 `/twin` 与 `/settings?tab=devices` 本机配对）与 `management-consulting` 管理咨询主线（`/case`、`/pei`、商业方案测评与文档脱敏）；每个账号在完成首次引导或产生会话/测评后锁定单一职业方向，防跨方向数据污染。
+- **`historical_readonly`（历史只读）**：既有历史归档工作区保留只读查阅与 JSON 导出，不污染当前绑定方向。
+- **`manual_only`（仅手动操作）**：记忆手动编辑/置顶/撤回、`/learn` Diff 审批写入 `agent.md` 与历史报告查阅。
+- **`frozen`（已冻结）**：自定义 Domain Pack 新建与规则保存、本地动态插件执行（已有配置可只读查看）、浏览器扩展新配对与夜间自动记忆整理。
 
 配对或启动本地服务后，可通过两种方式将只读上下文接入外部通用 Agent：
 - **本地 `stdio`**：运行 `python -m app.entrypoints.mcp_stdio --client-name claude-code-local`
