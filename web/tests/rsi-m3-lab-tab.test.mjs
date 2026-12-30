@@ -142,8 +142,9 @@ test("RsiLabTab renders Online Judge KPIs, fuse status, Control-vs-Canary metric
   assert.match(allText, /exp-rag-threshold-v2/);
   assert.match(allText, /Control \(Baseline\)/);
   assert.match(allText, /Canary \(10%\)/);
-  assert.match(allText, /msg:501/);
-  assert.match(allText, /hallucination/);
+  assert.match(allText, /幻觉编造/);
+  assert.match(allText, /对照组/);
+  assert.doesNotMatch(allText, /msg:501|\bhallucination\b/);
 
   // Promote CANARY_10 -> CANARY_30
   const promoteBtn = view.root.findByProps({ "data-testid": "rsi-exp-promote-7" });
@@ -316,8 +317,8 @@ test("RsiLabTab 4-Stage Flywheel Strip reads exact Phase 2 overview.flywheel_sta
   const stage4Err = view.root.findByProps({ "data-testid": "rsi-flywheel-stage-watchdog" });
   assert.match(stage4Err.props.className, /is-err/);
   assert.match(textContent(stage4Err), /触发自愈阻断/);
-  assert.match(textContent(stage4Err), /error_rate_pp \+4\.2pp/);
-  assert.doesNotMatch(textContent(stage4Err), /DEV_ONLY/);
+  assert.match(textContent(stage4Err), /错误率突破护栏阈值 \(\+4\.2pp\)/);
+  assert.doesNotMatch(textContent(stage4Err), /DEV_ONLY|error_rate_pp/);
 
   await act(async () => view.unmount());
 });

@@ -287,8 +287,9 @@ test('R1 TrajectoryReplayTab renders stream, step inspector, replay, and Step-K 
     const afterText = findText(renderer.toJSON());
     assert.match(afterText, /TRJ-FORK12/);
     assert.match(afterText, /Decision Diff/);
-    assert.match(afterText, /inherited/);
-    assert.match(afterText, /diverged/);
+    assert.match(afterText, /沿用父步/);
+    assert.match(afterText, /发生分叉/);
+    assert.doesNotMatch(afterText, /tool_name_changed|fork_from_step=|model_override/);
     assert.ok(toasts.some((m) => m.includes('TRJ-FORK12')));
   } finally {
     renderer?.unmount();
@@ -298,9 +299,11 @@ test('R1 TrajectoryReplayTab renders stream, step inspector, replay, and Step-K 
 
 test('R1 & R2 UI integration is wired into DevTelemetryPage and TimedExam', () => {
   const devPage = readFileSync(new URL('../src/interview/dev/DevTelemetryPage.tsx', import.meta.url), 'utf8');
-  assert.match(devPage, /import\s*\{\s*TrajectoryReplayTab\s*\}\s*from\s*["']\.\/TrajectoryReplayTab["']/);
-  assert.match(devPage, /"trajectory"/);
-  assert.match(devPage, /<TrajectoryReplayTab/);
+  const traceInspector = readFileSync(new URL('../src/interview/dev/TraceInspectorTab.tsx', import.meta.url), 'utf8');
+  assert.match(devPage, /import\s*\{[^}]*TraceInspectorTab[^}]*\}\s*from\s*["']\.\/TraceInspectorTab["']/);
+  assert.match(devPage, /"traces"/);
+  assert.match(traceInspector, /import\s*\{\s*TrajectoryReplayTab\s*\}\s*from\s*["']\.\/TrajectoryReplayTab["']/);
+  assert.match(traceInspector, /<TrajectoryReplayTab/);
 
   const timedExam = [
     readFileSync(new URL('../src/interview/exam/TimedExam.tsx', import.meta.url), 'utf8'),
