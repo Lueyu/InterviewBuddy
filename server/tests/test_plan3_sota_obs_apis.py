@@ -57,6 +57,9 @@ async def _setup(db_session, monkeypatch):
 
 async def _clear_global_ops_tables(db) -> None:
     await db.execute(update(DecisionRecord).values(trace_id=None))
+    await db.execute(
+        update(StudyMessage).where(StudyMessage.status == "generating").values(status="interrupted")
+    )
     for model in (
         RsiOnlineEval,
         RsiEvalJob,
