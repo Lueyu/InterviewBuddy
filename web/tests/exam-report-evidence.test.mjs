@@ -298,3 +298,48 @@ test("skill score matches the raw grade without rounding to an integer or hiding
   assert.match(text(view.toJSON()), /59\.5% · 1 题/);
   assert.equal(bars.findAllByProps({ className: "cp-skill-bar-fill is-wrong" }).length, 1);
 });
+
+test("full report hides duplicate whole-exam review CTA while compact split pane keeps it", async (t) => {
+  const report = {
+    ...pending,
+    status: "COMPLETED",
+    scoring_task: null,
+    score: 20,
+    gained_points: 2,
+    total_points: 10,
+    questions: [
+      { ...first, order_no: 1, skill_key: "rag", skill: "RAG", answer: { ...answer, verdict: "WRONG", points: 0 } },
+      { ...first, order_no: 2, skill_key: "rag", skill: "RAG", answer: { ...answer, verdict: "PARTIAL", points: 2 } },
+    ],
+    skill_breakdown: [{ skill_key: "rag", skill_name: "RAG", q_count: 2, ratio: 0.2, order_nos: [1, 2] }],
+    overall: {
+      priority: {
+        skill_key: "rag",
+        skill_name: "RAG",
+        status: "BELOW_TARGET",
+        advice: "优先补「RAG」：本次得分率 20%。",
+      },
+    },
+  };
+  const fullView = await render(t, h(ExamReviewPane, { examId: report.id, initialReport: report }));
+  assert.doesNotMatch(text(fullView.toJSON()), /复盘整场考试/);
+
+  const asks = [];
+  const compactView = await render(
+    t,
+    h(ExamReviewPane, {
+      examId: report.id,
+      initialReport: report,
+      compact: true,
+      onAskQuestion: (payload) => asks.push(payload),
+    }),
+  );
+  assert.match(text(compactView.toJSON()), /复盘整场考试/);
+  const wholeExamBtn = compactView.root
+    .findAllByType("button")
+    .find((b) => text(b.children).includes("复盘整场考试"));
+  assert.ok(wholeExamBtn, "compact split pane must keep 复盘整场考试 button");
+  await act(async () => wholeExamBtn.props.onClick());
+  assert.equal(asks.length, 1);
+  assert.equal(asks[0].orderNo, null);
+});

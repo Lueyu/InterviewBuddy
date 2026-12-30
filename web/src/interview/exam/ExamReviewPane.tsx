@@ -455,7 +455,7 @@ function ReviewPane({
                     {report.overall.priority.advice.replace(`（${report.overall.priority.status}）`, "")}
                   </p>
                 </div>
-                {gapCount > 0 && (
+                {compact && gapCount > 0 && (
                   <button
                     type="button"
                     className="cp-btn cp-btn--primary cp-btn--sm"

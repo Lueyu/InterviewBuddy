@@ -300,8 +300,8 @@
 .ia-chat-user {
   display: flex;
   justify-content: flex-end;
-  align-items: flex-start;
-  gap: 9px;
+  align-items: flex-end;
+  gap: 10px;
 }
 
 .ia-chat-user p {
@@ -326,6 +326,7 @@
   place-items: center;
   flex: 0 0 30px;
   height: 30px;
+  margin-bottom: 10px;
   font-size: 12px;
   font-weight: 700;
 }
