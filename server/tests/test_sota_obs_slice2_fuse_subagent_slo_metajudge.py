@@ -256,6 +256,21 @@ async def test_slice2_ops_summary_slo_trajectory_metajudge_and_prometheus(
     monkeypatch.setattr(cfg, "api_token", owner_token)
     await enroll_token(db_session, owner_token)
 
+    # Clear any prior rows left on this shared xdist worker DB so global `/ops/*` counts are deterministic.
+    for model_cls in (
+        TraceSpan,
+        Trace,
+        RsiOnlineEval,
+        RsiEvalJob,
+        MessageFeedback,
+        StudyMessage,
+        TelemetryEvent,
+        Exam,
+        AgentMetric,
+    ):
+        await db_session.execute(model_cls.__table__.delete())
+    await db_session.commit()
+
     sess = StudySession(workspace_id=test_workspace.id, title="Slice2 Ops Check")
     db_session.add(sess)
     await db_session.flush()
