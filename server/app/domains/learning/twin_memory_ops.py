@@ -13,7 +13,7 @@ from app.ai.harness.tools.generic.search_links import parse_positive_int
 from app.ai.memory.long_term.taxonomy import is_policy_override_poisoning
 from app.domains.learning.delivery_habits import dismiss_habit_observation
 from app.domains.learning.memory import invalidate_memory_dependents
-from app.domains.project.memory import lock_project_memories
+from app.ai.memory.long_term.consolidator import lock_project_memories
 from app.models import MemoryItem, Workspace
 from app.platform.workspace.authored_store import (
     AuthoredSecretRejectedError,
