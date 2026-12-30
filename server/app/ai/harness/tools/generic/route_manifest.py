@@ -34,7 +34,7 @@ ALLOWED_SETTINGS_TABS: tuple[str, ...] = (
     "diagnostics",
 )
 
-ALLOWED_SETTINGS_FOCUS: tuple[str, ...] = ("llm", "asr", "tts", "voice", "rag")
+ALLOWED_SETTINGS_FOCUS: tuple[str, ...] = ("llm", "asr", "tts", "voice", "rag", "web_search")
 
 ALLOWED_SETTINGS_QUERY_KEYS: tuple[str, ...] = ("tab", "focus", "voice", "testLlm")
 

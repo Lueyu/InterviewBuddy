@@ -841,6 +841,10 @@ EXPECTED_OPENAPI_ROUTES: dict[str, list[str]] = {
     "/api/v1/settings/tts/test": [
         "POST"
     ],
+    "/api/v1/settings/web-search": [
+        "GET",
+        "PATCH"
+    ],
     "/api/v1/settings/workspace": [
         "DELETE",
         "PATCH"

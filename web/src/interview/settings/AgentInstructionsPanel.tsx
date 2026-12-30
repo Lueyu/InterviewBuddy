@@ -13,6 +13,7 @@ import {
 import { Icon } from "../kit/Icon";
 import { SkeletonRows } from "../kit/MotionFeedback";
 import { TactileButton } from "../kit/TactileControls";
+import { WebSearchSettingsCard } from "./WebSearchSettingsCard";
 import "./agent-instructions.css";
 
 interface SaveAgentMdResponse extends SettingsAgentMdPayload {
@@ -23,7 +24,7 @@ interface UndoAgentMdResponse extends SettingsAgentMdPayload {
   undo?: Record<string, unknown>;
 }
 
-export function AgentInstructionsPanel() {
+export function AgentInstructionsPanel({ focusSection = null }: { focusSection?: "web_search" | null } = {}) {
   const english = useLocale() === "en";
   const label = (zh: string, en: string) => (english ? en : zh);
   const queryClient = useOptionalQueryClient();
@@ -249,6 +250,9 @@ export function AgentInstructionsPanel() {
 
   return (
     <div className="ia-settings-panel-stack" data-testid="settings-agent-panel">
+      {/* Card 0: External Web Search Switch */}
+      <WebSearchSettingsCard focused={focusSection === "web_search"} />
+
       {/* Card 1: agent.md Editor */}
       <section className="ia-settings-card" data-section="agent-md" data-testid="settings-agent-md-card">
         <header className="ia-settings-card-head">

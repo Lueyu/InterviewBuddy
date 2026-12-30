@@ -342,3 +342,252 @@
     resize: none;
   }
 }
+
+/* ==========================================================================
+ * Settings: Web Search Switch Card (Figma Page 20 · 1:1 Desktop & Mobile)
+ * Alert-only status badges, 44px touch target on mobile, zero 360px collapse.
+ * ========================================================================== */
+
+.interview-app .ia-settings-card.ia-web-search-card {
+  gap: 12px;
+}
+
+.interview-app .ia-settings-card.ia-web-search-card .ia-web-search-head {
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.interview-app .ia-settings-card.ia-web-search-card .ia-web-search-title-col {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.interview-app .ia-settings-card.ia-web-search-card .ia-web-search-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.interview-app .ia-settings-card.ia-web-search-card p.ia-web-search-desc {
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--cp-text-secondary);
+}
+
+.ia-web-search-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: var(--cp-radius-full, 9999px);
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.ia-web-search-badge.is-warn {
+  background: var(--cp-status-partial-bg, #f6ecd8);
+  color: var(--cp-status-partial-fg, #7a4e14);
+}
+
+.ia-web-search-badge.is-seal {
+  background: var(--cp-status-gap-bg, #f7eae7);
+  color: var(--cp-status-gap-fg, #a8382b);
+}
+
+.ia-web-search-badge.is-neutral {
+  background: var(--cp-bg-subtle, #eae4d7);
+  color: var(--cp-text-muted, #666057);
+}
+
+.ia-web-search-badge-short {
+  display: none;
+}
+
+.ia-web-search-toggle-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+}
+
+.ia-web-search-toggle-text {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--cp-text-muted);
+  white-space: nowrap;
+}
+
+.ia-web-search-toggle-text.is-on {
+  color: var(--cp-status-pass-fg);
+}
+
+.ia-web-search-divider {
+  height: 1px;
+  width: 100%;
+  background: var(--cp-border-subtle, rgba(28, 26, 23, 0.08));
+}
+
+.ia-web-search-footer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ia-web-search-meta-split {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.interview-app .ia-settings-card.ia-web-search-card .ia-web-search-meta-stats,
+.interview-app .ia-settings-card.ia-web-search-card p.ia-web-search-meta {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--cp-text-muted);
+}
+
+.interview-app .ia-settings-card.ia-web-search-card p.ia-web-search-meta.is-warn {
+  color: var(--cp-status-partial-fg, #7a4e14);
+}
+
+.interview-app .ia-settings-card.ia-web-search-card p.ia-web-search-meta.is-seal {
+  color: var(--cp-status-gap-fg, #a8382b);
+}
+
+.ia-web-search-live-cue {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--cp-status-pass-fg);
+  white-space: nowrap;
+}
+
+.ia-web-search-stats-mobile {
+  display: none;
+}
+
+.ia-web-search-error-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+  color: var(--cp-status-gap-fg);
+}
+
+/* Match Figma Page 20 dark-mode OFF toggle contrast clearly */
+.interview-app[data-interview-theme="dark"] .ia-web-search-card .cp-hw-toggle:not(.is-on) .cp-hw-toggle-thumb {
+  background: #ddd7c8;
+  border-color: rgba(242, 239, 233, 0.45);
+}
+
+.interview-app[data-interview-theme="dark"] .ia-web-search-card .cp-hw-toggle:not(.is-on) .cp-hw-toggle-track {
+  border-color: rgba(242, 239, 233, 0.3);
+}
+
+.interview-app .ia-web-search-card .cp-hw-toggle.is-on .cp-hw-toggle-track {
+  background: var(--cp-status-pass-fg);
+  border-color: var(--cp-status-pass-fg);
+}
+
+.interview-app .ia-web-search-card .cp-hw-toggle.is-on .cp-hw-toggle-led {
+  opacity: 0;
+}
+
+.interview-app .ia-web-search-card .cp-hw-toggle.is-on .cp-hw-toggle-thumb {
+  background: var(--cp-text-on-accent, #fffefa);
+  border-color: transparent;
+}
+
+@media (max-width: 768px), (pointer: coarse) and (max-width: 1120px) and (max-height: 500px) {
+  .interview-app .ia-settings-card.ia-web-search-card {
+    gap: 8px;
+  }
+
+  /* Compact 2-row mobile header: icon+title+toggle on row 1, description spans full width on row 2 */
+  .interview-app .ia-settings-card.ia-web-search-card .ia-web-search-head {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-rows: auto auto;
+    align-items: center;
+    column-gap: 8px;
+    row-gap: 6px;
+  }
+
+  .interview-app .ia-settings-card.ia-web-search-card .ia-web-search-icon {
+    grid-column: 1;
+    grid-row: 1;
+    width: 26px;
+    height: 26px;
+    border-radius: 7px;
+  }
+
+  .interview-app .ia-settings-card.ia-web-search-card .ia-web-search-title-col {
+    display: contents;
+  }
+
+  .interview-app .ia-settings-card.ia-web-search-card .ia-web-search-title-row {
+    grid-column: 2;
+    grid-row: 1;
+    margin-bottom: 0;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .interview-app .ia-settings-card.ia-web-search-card .ia-web-search-toggle-area {
+    grid-column: 3;
+    grid-row: 1;
+    margin-left: 0;
+  }
+
+  .ia-web-search-toggle-wrap {
+    min-height: 44px;
+    min-width: 44px;
+    justify-content: flex-end;
+  }
+
+  .interview-app .ia-web-search-card button.cp-hw-toggle {
+    min-width: 44px;
+    min-height: 44px;
+    justify-content: center;
+  }
+
+  .ia-web-search-toggle-text {
+    display: none;
+  }
+
+  .interview-app .ia-settings-card.ia-web-search-card p.ia-web-search-desc {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    font-size: 12.5px;
+    line-height: 1.45;
+  }
+
+  .ia-web-search-badge-full {
+    display: none;
+  }
+
+  .ia-web-search-badge-short {
+    display: inline;
+  }
+
+  .ia-web-search-stats-desktop,
+  .ia-web-search-live-cue {
+    display: none;
+  }
+
+  .ia-web-search-stats-mobile {
+    display: inline;
+  }
+
+  .interview-app .ia-settings-card.ia-web-search-card p.ia-web-search-meta,
+  .interview-app .ia-settings-card.ia-web-search-card .ia-web-search-meta-stats {
+    font-size: 11.5px;
+  }
+}

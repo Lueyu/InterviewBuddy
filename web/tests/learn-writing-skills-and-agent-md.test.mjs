@@ -185,6 +185,17 @@ test("Settings ?tab=agent renders editable agent.md, saves, undoes, and expands/
         counts: { memory: 2 },
       });
     }
+    if (path.endsWith("/settings/web-search") && method === "GET") {
+      return Response.json({
+        enabled: true,
+        provider_configured: true,
+        active_provider: "bocha",
+        spend_fuse_tripped: false,
+        effective_enabled: true,
+        is_demo: false,
+        limits: { max_calls_per_turn: 2, per_minute: 5, daily: 30, max_snippet_chars: 650 },
+      });
+    }
     if (path.endsWith("/settings/agent-md") && method === "GET") {
       return Response.json({
         path: "agent.md",

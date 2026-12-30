@@ -72,6 +72,7 @@ async def test_ui_navigate_allows_canonical_routes_and_normalizes_legacy_redirec
         "/settings?tab=models&focus=asr",
         "/settings?tab=models&focus=tts",
         "/settings?tab=models&focus=llm",
+        "/settings?tab=agent&focus=web_search",
         "/settings?testLlm=1",
         "/settings?tab=appearance",
         "/settings?tab=account",

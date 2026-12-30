@@ -307,7 +307,7 @@ def compose_context_request(
     )
 
     pinned_flags = context.get("toolset_pinned_flags")
-    web_pinned = bool(pinned_flags["web"]) if (isinstance(pinned_flags, dict) and "web" in pinned_flags) else bool(turn.get("web_search_enabled"))
+    web_pinned = bool(pinned_flags["web"]) if (isinstance(pinned_flags, dict) and "web" in pinned_flags) else bool(turn.get("web_search_toolset_available", turn.get("web_search_enabled")))
     base_tools_prompt = (
         h.block_prompt_fn(
             pinned_action, "", sources, language=language, include_visual_tools=True,
@@ -390,7 +390,8 @@ def compose_context_request(
             turn_directives["workflow_pause_notice"] = "If a workflow is paused, do not move it forward. Never claim that chat text changed workflow state."
     if turn.get("session_write_mode") == "readonly":
         request_data["session_write_mode"] = "readonly"
-
+    if web_pinned and turn.get("web_search_enabled") is False:
+        turn_directives["web_search_policy"] = "Web search is currently disabled in workspace settings; do NOT call `web_search`. Answer from model knowledge, `search_knowledge`, and authorized `code_*`."
     _apply_workflow_and_eval_directives(coach=coach, context=context, turn=turn, request_data=request_data, turn_directives=turn_directives, trace=trace)
     proactive_diagram = bool(h.wants_teaching_diagram_fn(action, question)) if h.wants_teaching_diagram_fn else False
     if proactive_diagram:
