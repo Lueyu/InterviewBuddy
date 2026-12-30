@@ -221,6 +221,7 @@ def _error_summary_and_hint(tool_name: str, raw_out: Any, error_code: str | None
         "INVALID_VISUAL_SCHEMA": ("参数格式待修正 · 正在自动重试", None),
         "WEB_SEARCH_CAP_REACHED": ("已达单轮调用上限 · 基于已获取证据继续作答", None),
         "WEB_SEARCH_RATE_LIMITED": ("已达单轮调用上限 · 基于已获取证据继续作答", None),
+        "WEB_SEARCH_DISABLED_BY_USER": ("已按设置关闭联网搜索 · 基于本地资料作答", "可在「设置 → 指令与技能」随时重新开启。"),
         "TOOL_BUDGET_EXHAUSTED": ("已达单轮调用上限 · 基于已获取证据继续作答", None),
     }
     if code in presets:

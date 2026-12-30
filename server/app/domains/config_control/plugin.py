@@ -20,6 +20,10 @@ from app.domains.config_control.llm_runtime import (
     update_llm_runtime_config,
 )
 from app.domains.config_control.receipts import setting_receipt
+from app.domains.config_control.web_search_policy import (
+    get_web_search_enabled_setting_op,
+    set_web_search_enabled_setting_op,
+)
 from app.models import AuthAccount, User, Workspace, WorkspaceMember
 from app.platform.asr import serialize_asr_settings
 
@@ -501,6 +505,20 @@ CONFIG_CONTROL_PLUGIN = CapabilityPlugin(
             required_pack_capability="repo_scan",
             ui_navigate="/settings?tab=devices",
             synonyms=("源码上云", "本机源码联动", "允许云端读本地源码", "cloud source transfer"),
+        ),
+        SettingSpec(
+            path="web_search.enabled",
+            scope="workspace",
+            value_model=bool,
+            description=(
+                "外部联网搜索开关（别名：联网搜索、网页搜索、外部文档搜索、打开联网、关闭联网、web search），"
+                "控制对话教练是否允许按需调用外部联网搜索；立即对当前与新对话生效。"
+            ),
+            risk="T1",
+            getter=get_web_search_enabled_setting_op,
+            setter=set_web_search_enabled_setting_op,
+            ui_navigate="/settings?tab=agent&focus=web_search",
+            synonyms=("联网搜索", "外部搜索", "网页搜索", "打开联网", "关闭联网", "web search", "internet search"),
         ),
     ),
     resources=(

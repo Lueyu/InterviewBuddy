@@ -149,6 +149,21 @@ export interface SettingsAuthoredSkillsResponse {
   readonly: boolean;
 }
 
+export interface SettingsWebSearchPayload {
+  enabled: boolean;
+  provider_configured: boolean;
+  active_provider: string | null;
+  spend_fuse_tripped: boolean;
+  effective_enabled: boolean;
+  is_demo: boolean;
+  limits: {
+    max_calls_per_turn: number;
+    per_minute: number;
+    daily: number;
+    max_snippet_chars: number;
+  };
+}
+
 export const STALE_TIMES = {
   /** Slowly changing workspace metadata (packs, models, overview). */
   meta: 60_000,
@@ -163,6 +178,7 @@ export const queryKeys = {
   settingsModels: () => ["settings", "models"] as const,
   settingsAgentMd: () => ["settings", "agent-md"] as const,
   settingsAuthoredSkills: () => ["settings", "authored-skills"] as const,
+  settingsWebSearch: () => ["settings", "web-search"] as const,
   llmSharing: () => ["auth", "llm-sharing"] as const,
   storageQuota: () => ["runtime", "storage-quota"] as const,
   onboardingState: () => ["onboarding", "state"] as const,
@@ -206,6 +222,13 @@ export const settingsAuthoredSkillsQuery = () =>
     queryKey: queryKeys.settingsAuthoredSkills(),
     queryFn: ({ signal }) =>
       api.get<SettingsAuthoredSkillsResponse>("/settings/authored-skills", signal),
+    staleTime: STALE_TIMES.view,
+  });
+
+export const settingsWebSearchQuery = () =>
+  queryOptions({
+    queryKey: queryKeys.settingsWebSearch(),
+    queryFn: ({ signal }) => api.get<SettingsWebSearchPayload>("/settings/web-search", signal),
     staleTime: STALE_TIMES.view,
   });
 

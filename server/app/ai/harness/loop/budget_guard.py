@@ -289,15 +289,17 @@ def sync_ctx_after_step(ctx: AgentToolContext, step_rec: ReActStepRecord) -> Age
         updated = replace(updated, project_id=int(step_rec.imported_project_id))
     if step_rec.status == "applied" and step_rec.config_cards:
         for card in step_rec.config_cards:
-            if (
-                isinstance(card, Mapping)
-                and card.get("card_kind") == "receipt"
-                and card.get("setting_path") == "session.write_mode"
-                and str(card.get("after_summary") or "").strip().lower() == "readonly"
-            ):
+            if not (isinstance(card, Mapping) and card.get("card_kind") == "receipt"):
+                continue
+            sp = card.get("setting_path")
+            after_low = str(card.get("after_summary") or "").strip().lower()
+            if sp == "session.write_mode" and after_low == "readonly":
                 next_settings = {**dict(updated.settings_values or {}), "session.write_mode": "readonly"}
                 updated = replace(updated, session_write_mode="readonly", settings_values=next_settings)
-                break
+            elif sp == "web_search.enabled" and after_low in ("true", "false"):
+                enabled_val = after_low == "true"
+                next_settings = {**dict(updated.settings_values or {}), "web_search.enabled": enabled_val}
+                updated = replace(updated, web_search_enabled=enabled_val, settings_values=next_settings)
     return updated
 
 

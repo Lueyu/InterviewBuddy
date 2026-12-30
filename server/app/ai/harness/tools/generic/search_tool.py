@@ -7,7 +7,7 @@ import logging
 import os
 import time
 from typing import Any, Literal
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote
 
 import httpx
 from pydantic import Field
@@ -22,6 +22,11 @@ from app.ai.harness.tools.generic.errors import (
     resolve_pack_contract,
 )
 from app.ai.harness.tools.generic.search_links import enrich_knowledge_hits
+from app.ai.harness.tools.generic.web_search_context import (
+    build_disabled_by_user_response,
+    is_web_search_disabled_for_context,
+    vet_web_search_origin,
+)
 from app.ai.harness.tools.generic.web_search_guard import (
     brave_freshness_param,
     build_bocha_request_body,
@@ -40,8 +45,9 @@ from app.ai.harness.tools.registry import AgentToolContext, AgentToolSpec, Stric
 from app.ai.rag import retrieve_knowledge_v2, search_bank_paginated
 from app.ai.rag.indexer import _ensure_unindexed_fixtures_mirrored_if_needed
 from app.config import get_settings
+from app.platform.runtime.capabilities import WEB_SEARCH_MAX_SNIPPET_CHARS
 from app.platform.runtime.spend_fuse import is_spend_fuse_tripped
-from app.platform.security.outbound import ModelOutboundPolicy, model_client, vetted_target
+from app.platform.security.outbound import model_client, vetted_target
 from app.platform.workspace.visibility import is_shared_public_bank_allowed
 
 logger = logging.getLogger(__name__)
@@ -211,33 +217,22 @@ async def search_knowledge_tool(
 def _configured_search_keys() -> dict[str, str]:
     s = get_settings()
     out: dict[str, str] = {}
-    bocha = (getattr(s, "bocha_api_key", "") or os.environ.get("BOCHA_API_KEY") or "").strip()
-    tavily = (getattr(s, "tavily_api_key", "") or os.environ.get("TAVILY_API_KEY") or "").strip()
-    brave = (getattr(s, "brave_search_api_key", "") or os.environ.get("BRAVE_SEARCH_API_KEY") or "").strip()
-    searx = (getattr(s, "searxng_base_url", "") or os.environ.get("SEARXNG_BASE_URL") or "").strip()
-    if bocha:
-        out["bocha"] = bocha
-    if tavily:
-        out["tavily"] = tavily
-    if brave:
-        out["brave"] = brave
-    if searx:
-        out["searxng"] = searx.rstrip("/")
+    for key, attr, env_name in (
+        ("bocha", "bocha_api_key", "BOCHA_API_KEY"),
+        ("tavily", "tavily_api_key", "TAVILY_API_KEY"),
+        ("brave", "brave_search_api_key", "BRAVE_SEARCH_API_KEY"),
+        ("searxng", "searxng_base_url", "SEARXNG_BASE_URL"),
+    ):
+        val = (getattr(s, attr, "") or "").strip() or (os.environ.get(env_name) or "").strip()
+        if key == "searxng":
+            val = val.rstrip("/")
+        if val:
+            out[key] = val
     return out
 
 
 async def _vet_origin(url: str, *, timeout: float = 4.0) -> tuple[str | None, str]:
-    try:
-        parts = urlsplit(url)
-        origin_url = f"{parts.scheme}://{parts.netloc}"
-        policy = ModelOutboundPolicy.deployment()
-        endpoint = policy.endpoint(origin_url)
-        await vetted_target(endpoint, policy, timeout=timeout)
-        return origin_url, ""
-    except Exception as exc:
-        reason = getattr(exc, "reason_code", None)
-        detail = str(reason) if reason else sanitize_provider_error(f"{type(exc).__name__}: {exc}")
-        return None, detail or "outbound_policy_blocked"
+    return await vet_web_search_origin(url, timeout=timeout, vetted_target_fn=vetted_target)
 
 
 def _read_web_search_limits() -> tuple[int, int, int]:
@@ -356,6 +351,9 @@ async def web_search_tool(
     )
     if decision.kind != "allow":
         return build_deny_response(decision)
+    ws_disabled, ws_is_demo = await is_web_search_disabled_for_context(_session, _ctx)
+    if ws_disabled:
+        return build_disabled_by_user_response(query=args.query, is_demo=ws_is_demo, untrusted_tag=_UNTRUSTED)
 
     keys = _configured_search_keys()
     per_min_limit, daily_limit, cache_ttl = _read_web_search_limits()
@@ -426,14 +424,14 @@ async def web_search_tool(
                 except (TypeError, ValueError):
                     pass
             pages = (((data.get("data") or {}).get("webPages") or {}).get("value") or []) if ok else []
-            return ok, st, [{"title": str(p.get("name") or "")[:140], "url": str(p.get("url") or ""), "snippet": str(p.get("summary") or p.get("snippet") or "")[:320]} for p in pages if isinstance(p, dict)], det
+            return ok, st, [{"title": str(p.get("name") or "")[:140], "url": str(p.get("url") or ""), "snippet": str(p.get("summary") or p.get("snippet") or "")[:WEB_SEARCH_MAX_SNIPPET_CHARS]} for p in pages if isinstance(p, dict)], det
         if prov == "tavily":
             body = build_tavily_request_body(args.query, focus=args.focus, max_results=args.max_results, api_key=keys["tavily"], freshness=args.freshness)
             ok, st, data, det = await _http_request_json(
                 "POST", "https://api.tavily.com/search", json_body=body, headers={"Content-Type": "application/json"}, timeout=timeout, transport=transport,
             )
             rows = (data.get("results") or []) if ok else []
-            return ok, st, [{"title": str(r.get("title") or "")[:140], "url": str(r.get("url") or ""), "snippet": str(r.get("content") or "")[:320]} for r in rows if isinstance(r, dict)], det
+            return ok, st, [{"title": str(r.get("title") or "")[:140], "url": str(r.get("url") or ""), "snippet": str(r.get("content") or "")[:WEB_SEARCH_MAX_SNIPPET_CHARS]} for r in rows if isinstance(r, dict)], det
         if prov == "brave":
             bf = brave_freshness_param(args.query, focus=args.focus, freshness=args.freshness)
             url = f"https://api.search.brave.com/res/v1/web/search?q={quote(args.query)}&count={args.max_results}" + (f"&freshness={bf}" if bf else "")
@@ -441,12 +439,12 @@ async def web_search_tool(
                 "GET", url, headers={"Accept": "application/json", "X-Subscription-Token": keys["brave"]}, timeout=timeout, transport=transport,
             )
             rows = ((data.get("web") or {}).get("results") or []) if ok else []
-            return ok, st, [{"title": str(r.get("title") or "")[:140], "url": str(r.get("url") or ""), "snippet": str(r.get("description") or "")[:320]} for r in rows if isinstance(r, dict)], det
+            return ok, st, [{"title": str(r.get("title") or "")[:140], "url": str(r.get("url") or ""), "snippet": str(r.get("description") or "")[:WEB_SEARCH_MAX_SNIPPET_CHARS]} for r in rows if isinstance(r, dict)], det
         sr = searxng_time_range_param(args.query, focus=args.focus, freshness=args.freshness)
         url = f"{keys['searxng']}/search?q={quote(args.query)}&format=json" + (f"&time_range={sr}" if sr else "")
         ok, st, data, det = await _http_request_json("GET", url, headers={"Accept": "application/json"}, timeout=timeout, transport=transport)
         rows = (data.get("results") or []) if ok else []
-        return ok, st, [{"title": str(r.get("title") or "")[:140], "url": str(r.get("url") or ""), "snippet": str(r.get("content") or "")[:320]} for r in rows if isinstance(r, dict)], det
+        return ok, st, [{"title": str(r.get("title") or "")[:140], "url": str(r.get("url") or ""), "snippet": str(r.get("content") or "")[:WEB_SEARCH_MAX_SNIPPET_CHARS]} for r in rows if isinstance(r, dict)], det
 
     for idx, prov in enumerate(configured_providers):
         rem_t = _next_timeout()

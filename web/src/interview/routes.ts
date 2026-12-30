@@ -35,7 +35,7 @@ export const ALLOWED_SETTINGS_TABS = [
 
 export type SettingsTabId = (typeof ALLOWED_SETTINGS_TABS)[number];
 
-export const ALLOWED_SETTINGS_FOCUS = ["llm", "asr", "tts", "voice", "rag"] as const;
+export const ALLOWED_SETTINGS_FOCUS = ["llm", "asr", "tts", "voice", "rag", "web_search"] as const;
 
 export type SettingsFocusId = (typeof ALLOWED_SETTINGS_FOCUS)[number];
 

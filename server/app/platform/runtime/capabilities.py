@@ -1,9 +1,9 @@
 """Runtime capability resolver combining profile defaults, PG spend fuse, storage quota, and device hook."""
 from __future__ import annotations
 
+import os
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
-import os
 from typing import Any, Literal
 
 from sqlalchemy import select
@@ -138,14 +138,40 @@ class RuntimeCapabilities:
         }
 
 
-def _has_configured_web_search_keys() -> bool:
+WEB_SEARCH_MAX_SNIPPET_CHARS = 650
+
+
+def detect_active_web_search_provider() -> str | None:
+    """Return the highest-priority configured external web search provider name (never returns keys)."""
     s = get_settings()
-    return bool(
-        (getattr(s, "bocha_api_key", "") or os.environ.get("BOCHA_API_KEY") or "").strip()
-        or (getattr(s, "tavily_api_key", "") or os.environ.get("TAVILY_API_KEY") or "").strip()
-        or (getattr(s, "brave_search_api_key", "") or os.environ.get("BRAVE_SEARCH_API_KEY") or "").strip()
-        or (getattr(s, "searxng_base_url", "") or os.environ.get("SEARXNG_BASE_URL") or "").strip()
-    )
+    if (getattr(s, "bocha_api_key", "") or "").strip() or (os.environ.get("BOCHA_API_KEY") or "").strip():
+        return "bocha"
+    if (getattr(s, "tavily_api_key", "") or "").strip() or (os.environ.get("TAVILY_API_KEY") or "").strip():
+        return "tavily"
+    if (getattr(s, "brave_search_api_key", "") or "").strip() or (os.environ.get("BRAVE_SEARCH_API_KEY") or "").strip():
+        return "brave"
+    searx = ((getattr(s, "searxng_base_url", "") or "").strip() or (os.environ.get("SEARXNG_BASE_URL") or "").strip()).rstrip("/")
+    if searx:
+        return "searxng"
+    return None
+
+
+def get_workspace_web_search_enabled(ws: Any | None) -> bool:
+    """Return workspace user preference for external web search (False on Demo; default True otherwise)."""
+    if ws is None:
+        return True
+    if getattr(ws, "is_demo", False) or getattr(ws, "slug", "") == "demo":
+        return False
+    raw_prefs = getattr(ws, "preferences", None)
+    prefs = raw_prefs if isinstance(raw_prefs, Mapping) else {}
+    web_prefs = prefs.get("web_search") if isinstance(prefs.get("web_search"), Mapping) else {}
+    if "enabled" in web_prefs and isinstance(web_prefs["enabled"], bool):
+        return bool(web_prefs["enabled"])
+    return True
+
+
+def _has_configured_web_search_keys() -> bool:
+    return detect_active_web_search_provider() is not None
 
 
 async def resolve_runtime_capabilities(
@@ -186,7 +212,6 @@ async def resolve_runtime_capabilities(
 
     fuse_status = await get_spend_fuse_status(session)
     has_search = _has_configured_web_search_keys() if web_search_configured is None else bool(web_search_configured)
-    web_search_enabled = bool(has_search)
 
     storage_used = 0
     storage_exceeded = False
@@ -196,11 +221,13 @@ async def resolve_runtime_capabilities(
         storage_exceeded = q_report.exceeded
 
     cloud_source_opt_in = (not is_demo) and defaults.can_transfer_source
+    ws_web_enabled = not is_demo
     if session is not None and workspace_id is not None and hasattr(session, "get"):
         from app.models.workspace import Workspace
 
         ws_row = await session.get(Workspace, int(workspace_id))
         if ws_row is not None:
+            ws_web_enabled = get_workspace_web_search_enabled(ws_row)
             if getattr(ws_row, "is_demo", False) or getattr(ws_row, "slug", "") == "demo":
                 cloud_source_opt_in = False
             else:
@@ -208,6 +235,8 @@ async def resolve_runtime_capabilities(
                 edge_prefs = prefs.get("edge") if isinstance(prefs.get("edge"), dict) else {}
                 if "allow_cloud_source_transfer" in edge_prefs:
                     cloud_source_opt_in = bool(edge_prefs["allow_cloud_source_transfer"])
+
+    web_search_enabled = bool(has_search and (not is_demo) and ws_web_enabled and (not fuse_status.tripped))
 
     return RuntimeCapabilities(
         topology=defaults.topology,
@@ -242,9 +271,12 @@ __all__ = [
     "DeviceLookupHook",
     "DeviceLookupResult",
     "RuntimeCapabilities",
+    "WEB_SEARCH_MAX_SNIPPET_CHARS",
     "WriteMode",
     "default_device_lookup_hook",
+    "detect_active_web_search_provider",
     "get_device_lookup_hook",
+    "get_workspace_web_search_enabled",
     "resolve_runtime_capabilities",
     "set_device_lookup_hook",
 ]
