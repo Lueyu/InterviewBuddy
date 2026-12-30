@@ -10,14 +10,14 @@ from app.config import get_settings
 from app.domains.study.chat.channels import branch_history, teaching_action
 from app.domains.study.chat.ephemeral_media import peek_ephemeral_image_parts
 from app.domains.study.chat.grill_turn import apply_persisted_grill_skill, resolve_turn_grill_state
-from app.domains.study.chat.tech_tutor_turn import (
-    advance_tech_tutor_session_state,
-    apply_persisted_tech_tutor_skill,
-)
 from app.domains.study.chat.nl_context_resolver import (
     match_project_by_natural_language,
     match_project_by_repo_name,
     resolve_turn_skills,
+)
+from app.domains.study.chat.tech_tutor_turn import (
+    advance_tech_tutor_session_state,
+    apply_persisted_tech_tutor_skill,
 )
 from app.domains.study.chat.turn_memory import _readonly_gather_session as _readonly_gather_session
 from app.domains.study.chat.turn_memory import _resolve_turn_hybrid_routing as _resolve_turn_hybrid_routing
@@ -500,6 +500,7 @@ async def _load_turn(session, message_id, attempt, coach, trace):
             "exam_review": exam_review, "ambient_exam_ref": ambient_exam_ref,
             "review_mode": coach.get("review_mode"),
             "study_context": study_context_raw,
+            "question_peek_context": coach.get("question_peek_context") if isinstance(coach.get("question_peek_context"), dict) else None,
             "study_mastery_loop": study_mastery_loop,
             "voice_context": voice_context, "is_voice_companion": is_voice_companion,
             "sources": sources, "coach": coach, "report_evidence": report_evidence,

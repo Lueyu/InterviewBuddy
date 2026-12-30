@@ -2,11 +2,11 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Mapping, Sequence
 import logging
 import re
 import sys
 import time
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from sqlalchemy import select
@@ -56,7 +56,6 @@ from app.ai.rag.rerank_gate import run_stage3_rerank_gate
 from app.ai.rag.rrf_fusion import compute_rrf_weights, fuse_maxp_weighted_rrf
 from app.models import KnowledgeDocument, KnowledgeParentChunk, SearchChunk
 from app.platform.documents.markdown import strip_internal_locators
-
 
 logger = logging.getLogger(__name__)
 
@@ -421,18 +420,11 @@ async def retrieve_knowledge_v2(
             "excerpt": combined_excerpt,
         }
         pmeta = kdoc.parser_meta if (kdoc is not None and isinstance(kdoc.parser_meta, dict)) else {}
-        if bucket["source_kind"] == "jd_source":
-            clean_item["asset_meta"] = {
-                "company": pmeta.get("company") or "",
-                "role": pmeta.get("role") or "",
-                "level": pmeta.get("level") or "",
-                "collection_state": pmeta.get("collection_state") or "SHORTLISTED",
-            }
-        elif bucket["source_kind"] == "project_dossier":
-            clean_item["asset_meta"] = {
-                "project_id": pmeta.get("project_id"),
-                "stack": list(pmeta.get("stack") or [])[:8],
-            }
+        from app.ai.rag.asset_mirrors import extract_rag_asset_meta
+
+        asset_meta = extract_rag_asset_meta(bucket["source_kind"], pmeta)
+        if asset_meta is not None:
+            clean_item["asset_meta"] = asset_meta
         if include_debug:
             be = bucket["best_entry"]
             raw_eff = be.get("ce_eff_prob")

@@ -111,6 +111,8 @@ interface UseChatTurnEngineOptions {
   wantsStudySplit: boolean;
   loadedStudyNote: CurriculumNoteDetail | null;
   studySectionParam: string | null;
+  wantsQuestionPeek?: boolean;
+  loadedQuestionPeek?: { short_code: string; title: string } | null;
   activeReportId: number | undefined;
   report: number | undefined;
   externalTopic: string | undefined;
@@ -208,6 +210,8 @@ export function useChatTurnEngine(opts: UseChatTurnEngineOptions) {
     wantsStudySplit,
     loadedStudyNote,
     studySectionParam,
+    wantsQuestionPeek = false,
+    loadedQuestionPeek = null,
     activeReportId,
     report,
     externalTopic,
@@ -454,16 +458,18 @@ export function useChatTurnEngine(opts: UseChatTurnEngineOptions) {
       const navOpts = fromExamSend
         ? { replace: true, state: { fromExamSend: true } }
         : { replace: true };
-      if (wantsStudySplit) {
+      if (wantsStudySplit || wantsQuestionPeek) {
         const nextUrl = new URL(base, window.location.origin);
         const sn = params.get("study_note");
         const sec = params.get("section");
         const tb = params.get("tab");
         const sf = params.get("srs_filter");
+        const qp = params.get("question");
         if (sn) nextUrl.searchParams.set("study_note", sn);
         if (sec) nextUrl.searchParams.set("section", sec);
         if (tb) nextUrl.searchParams.set("tab", tb);
         if (sf) nextUrl.searchParams.set("srs_filter", sf);
+        if (qp) nextUrl.searchParams.set("question", qp);
         navigate(nextUrl.pathname + nextUrl.search, navOpts);
       } else {
         navigate(base, navOpts);
@@ -529,6 +535,9 @@ export function useChatTurnEngine(opts: UseChatTurnEngineOptions) {
           }
         : {}),
       ...(details.studyContext ? { study_context: details.studyContext } : {}),
+      ...(details.questionPeekContext
+        ? { question_peek_context: details.questionPeekContext }
+        : {}),
       ...(details.mock
         ? {
             purpose: details.mock.purpose,
@@ -920,6 +929,13 @@ export function useChatTurnEngine(opts: UseChatTurnEngineOptions) {
       loadedStudyNote,
       studySectionParam,
     );
+    const outgoingQuestionPeekContext =
+      wantsQuestionPeek && loadedQuestionPeek?.short_code
+        ? {
+            short_code: loadedQuestionPeek.short_code,
+            title: loadedQuestionPeek.title,
+          }
+        : undefined;
 
     const inlineParsed = extractSlashSkillsFromText(raw, availableSkills);
     const { kept: mergedSkills } = normalizeCompatibleSkills([
@@ -954,6 +970,7 @@ export function useChatTurnEngine(opts: UseChatTurnEngineOptions) {
           viewportExamId: activeReportId,
           reviewMode: activeReportId || hasMountedExam ? reviewMode : undefined,
           studyContext: outgoingStudyContext,
+          questionPeekContext: outgoingQuestionPeekContext,
         })
       ) {
         setPalette(false);
@@ -1056,6 +1073,7 @@ export function useChatTurnEngine(opts: UseChatTurnEngineOptions) {
         viewportExamId: activeReportId,
         reviewMode: activeReportId || hasMountedExam ? reviewMode : undefined,
         studyContext: outgoingStudyContext,
+        questionPeekContext: outgoingQuestionPeekContext,
       })
     ) {
       setPalette(false);

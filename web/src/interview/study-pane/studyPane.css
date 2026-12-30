@@ -2711,3 +2711,321 @@
     width: 100%;
   }
 }
+
+/* ---------- Slice 1: QuestionPeekPane (Desktop In-Place Right Split) ---------- */
+.interview-app .cp-qpeek-head {
+  flex-wrap: nowrap;
+  padding: 11px 16px;
+}
+
+.interview-app .cp-qpeek-head-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.interview-app .cp-qpeek-code {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 5px;
+  background: var(--cp-bg-subtle, #e6e0d3);
+  color: var(--cp-text-primary, #1c1a17);
+  font-family: var(--cp-font-mono, "JetBrains Mono", monospace);
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.interview-app .cp-qpeek-meta {
+  font-size: 12px;
+  color: var(--cp-text-muted, #787166);
+  white-space: nowrap;
+}
+
+.interview-app .cp-qpeek-open-full {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 10px;
+  border-radius: var(--cp-radius-sm, 6px);
+  border: 1px solid var(--cp-border-default, #ddd7c8);
+  background: var(--cp-bg-elevated, #fffefa);
+  color: var(--cp-text-primary, #1c1a17);
+  font-size: 12px;
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.interview-app .cp-qpeek-open-full:hover {
+  border-color: var(--cp-accent-border, #2a5568);
+  background: var(--cp-bg-subtle, #e6e0d3);
+}
+
+.interview-app .cp-qpeek-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 18px 20px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.interview-app .cp-qpeek-title {
+  margin: 0;
+  font-family: var(--font-serif, "Noto Serif SC", serif);
+  font-size: 17.5px;
+  font-weight: 600;
+  line-height: 1.5;
+  color: var(--cp-text-primary, #1c1a17);
+  overflow-wrap: anywhere;
+}
+
+.interview-app .cp-qpeek-lesson-bridge {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 11px 14px;
+  border-radius: 9px;
+  border: 1px solid var(--cp-border-subtle, #e7e1d3);
+  background: var(--cp-stage-celadon, #dce5df);
+  color: var(--cp-text-primary, #1c1a17);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 140ms ease, filter 140ms ease;
+}
+
+.interview-app[data-interview-theme="dark"] .cp-qpeek-lesson-bridge {
+  background: var(--cp-stage-celadon, #1c2623);
+  border-color: var(--cp-border-default, #35312a);
+}
+
+.interview-app .cp-qpeek-lesson-bridge:hover {
+  border-color: var(--cp-accent-border, #2a5568);
+}
+
+.interview-app .cp-qpeek-lesson-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.interview-app .cp-qpeek-lesson-kicker {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--cp-accent-text, #2a5568);
+}
+
+.interview-app .cp-qpeek-lesson-copy strong {
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.interview-app .cp-qpeek-lesson-cta {
+  flex: none;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--cp-accent-text, #2a5568);
+  white-space: nowrap;
+}
+
+.interview-app .cp-qpeek-section {
+  padding-top: 12px;
+  border-top: 1px solid var(--cp-border-subtle, #e7e1d3);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.interview-app .cp-qpeek-section h3 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--cp-text-primary, #1c1a17);
+}
+
+.interview-app .cp-qpeek-options {
+  margin: 0;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 13.5px;
+  color: var(--cp-text-secondary, #57524a);
+}
+
+.interview-app .cp-qpeek-muted,
+.interview-app .cp-qpeek-exposure {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--cp-text-muted, #787166);
+}
+
+.interview-app .cp-qpeek-footer {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 20px 14px;
+  background: var(--cp-bg-surface, #fffefa);
+  border-top: 1px solid var(--cp-border-subtle, #e7e1d3);
+}
+
+.interview-app .cp-qpeek-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px 15px;
+  border-radius: 8px;
+  border: 1px solid var(--cp-border-default, #ddd7c8);
+  background: var(--cp-bg-elevated, #fffefa);
+  color: var(--cp-text-primary, #1c1a17);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.interview-app .cp-qpeek-btn:hover {
+  border-color: var(--cp-accent-border, #2a5568);
+}
+
+.interview-app .cp-qpeek-btn.is-primary {
+  background: var(--cp-text-primary, #1c1a17);
+  border-color: var(--cp-text-primary, #1c1a17);
+  color: var(--cp-bg-surface, #fffefa);
+}
+
+.interview-app .cp-qpeek-fallback {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 9px;
+  background: var(--cp-status-partial-bg, #fbf0dd);
+  border: 1px solid var(--cp-status-partial-border, #e2c595);
+}
+
+.interview-app .cp-qpeek-fallback-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.interview-app .cp-qpeek-fallback-copy strong {
+  font-size: 13px;
+  color: var(--cp-text-primary, #1c1a17);
+}
+
+.interview-app .cp-qpeek-fallback-copy p {
+  margin: 0;
+  font-size: 12px;
+  color: var(--cp-text-secondary, #57524a);
+}
+
+.interview-app .cp-qpeek-fallback-btn {
+  flex: none;
+  padding: 6px 11px;
+  border-radius: 6px;
+  border: 1px solid var(--cp-border-default, #ddd7c8);
+  background: var(--cp-bg-surface, #fffefa);
+  color: var(--cp-text-primary, #1c1a17);
+  font-size: 12px;
+  font-weight: 500;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+/* Single layout-matched skeleton */
+.interview-app .cp-qpeek-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.interview-app .cp-qpeek-skel-row {
+  display: flex;
+  gap: 6px;
+}
+
+.interview-app .cp-qpeek-skel-pill,
+.interview-app .cp-qpeek-skel-line,
+.interview-app .cp-qpeek-skel-card {
+  display: block;
+  border-radius: 5px;
+  background: var(--cp-bg-subtle, #e6e0d3);
+}
+
+.interview-app .cp-qpeek-skel-pill {
+  width: 86px;
+  height: 20px;
+}
+
+.interview-app .cp-qpeek-skel-pill.is-wide {
+  width: 112px;
+}
+
+.interview-app .cp-qpeek-skel-line {
+  width: 100%;
+  height: 15px;
+}
+
+.interview-app .cp-qpeek-skel-line.is-title {
+  height: 22px;
+  width: 92%;
+}
+
+.interview-app .cp-qpeek-skel-line.is-title-short {
+  height: 22px;
+  width: 64%;
+}
+
+.interview-app .cp-qpeek-skel-line.is-mid {
+  width: 78%;
+}
+
+.interview-app .cp-qpeek-skel-card {
+  width: 100%;
+  height: 52px;
+  border-radius: 8px;
+}
+
+.interview-app .cp-qpeek-composer-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 4px 10px;
+  margin-bottom: 6px;
+  border-radius: 6px;
+  background: var(--cp-accent-tint, #e6eff2);
+  color: var(--cp-accent-text, #2a5568);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.interview-app .cp-qpeek-composer-pill span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.interview-app .cp-qpeek-composer-pill button {
+  flex: none;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  padding: 0 2px;
+  display: inline-flex;
+  align-items: center;
+}

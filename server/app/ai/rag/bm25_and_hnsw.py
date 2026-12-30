@@ -1,30 +1,44 @@
 """Stage 1 双路候选召回：真 Okapi BM25（Robertson-Walker 饱和词频 + 文档长度归一化）与 pgvector HNSW 迭代扫描。"""
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
 import asyncio
 import logging
 import math
 import re
+from collections.abc import Mapping, Sequence
 from typing import Any
 
-from sqlalchemy import func, or_, select, text
+from sqlalchemy import and_, func, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import defer
 
-logger = logging.getLogger(__name__)
-_JSONB_FALLBACK_MAX_CHUNKS = 500
-
 from app.ai.rag.chunking import (
+    _VEC_COL_CACHE,
     BM25_B,
     BM25_CANDIDATE_LIMIT,
     BM25_K1,
     DENSE_CANDIDATE_LIMIT,
-    _VEC_COL_CACHE,
 )
 from app.ai.rag.knowledge_indexer import scope_key_for_workspace
 from app.ai.rag.providers import cosine_similarity
 from app.models import SearchChunk, SearchTermDf, SearchWorkspaceStats
+
+logger = logging.getLogger(__name__)
+_JSONB_FALLBACK_MAX_CHUNKS = 500
+PUBLIC_SHARED_SOURCE_KINDS: tuple[str, ...] = ("library_question", "library_interview_set")
+
+
+def _workspace_chunk_clause(workspace_id: int, include_public: bool):
+    if not include_public:
+        return SearchChunk.workspace_id == workspace_id
+    return or_(
+        SearchChunk.workspace_id == workspace_id,
+        and_(
+            SearchChunk.workspace_id.is_(None),
+            SearchChunk.source_kind.in_(PUBLIC_SHARED_SOURCE_KINDS),
+        ),
+    )
+
 
 def compute_okapi_bm25_idf(total_chunks: int, doc_freq: int) -> float:
     """Robertson-Walker non-negative Okapi BM25 IDF."""
@@ -125,11 +139,7 @@ async def _stage1a_okapi_bm25(
     if not tsq_all:
         return []
 
-    ws_pred = (
-        or_(SearchChunk.workspace_id == workspace_id, SearchChunk.workspace_id.is_(None))
-        if include_public
-        else (SearchChunk.workspace_id == workspace_id)
-    )
+    ws_pred = _workspace_chunk_clause(workspace_id, include_public)
 
     def _base_stmt(tsq_expr: str):
         s = (
@@ -232,7 +242,11 @@ async def _stage1b_pgvector_hnsw(
     if col_name and vec_type:
         vec_lit = "[" + ",".join(f"{float(v):.6f}" for v in query_vec) + "]"
         where_parts = [
-            "(workspace_id = :ws_id OR workspace_id IS NULL)" if include_public else "workspace_id = :ws_id",
+            (
+                "(workspace_id = :ws_id OR (workspace_id IS NULL AND source_kind IN ('library_question', 'library_interview_set')))"
+                if include_public
+                else "workspace_id = :ws_id"
+            ),
             f"{col_name} IS NOT NULL",
         ]
         params: dict[str, Any] = {"ws_id": workspace_id, "qvec": vec_lit, "lim": limit}
@@ -282,11 +296,7 @@ async def _stage1b_pgvector_hnsw(
 
     # Bounded JSONB cosine fallback when `vector` extension is unavailable:
     # Never load thousands of JSONB vectors onto the event loop on memory-constrained hosts.
-    ws_pred = (
-        or_(SearchChunk.workspace_id == workspace_id, SearchChunk.workspace_id.is_(None))
-        if include_public
-        else (SearchChunk.workspace_id == workspace_id)
-    )
+    ws_pred = _workspace_chunk_clause(workspace_id, include_public)
     filter_preds = [ws_pred, SearchChunk.embedding_json.is_not(None)]
     if clean_embed_model:
         filter_preds.append(SearchChunk.embedding_model == clean_embed_model)
@@ -346,11 +356,7 @@ async def detect_embedding_model_mismatch(
     clean_active = (active_embedding_model or "").strip()
     if not clean_active:
         return []
-    ws_pred = (
-        or_(SearchChunk.workspace_id == workspace_id, SearchChunk.workspace_id.is_(None))
-        if include_public
-        else (SearchChunk.workspace_id == workspace_id)
-    )
+    ws_pred = _workspace_chunk_clause(workspace_id, include_public)
     preds: list[Any] = [
         ws_pred,
         func.coalesce(SearchChunk.embedding_model, "") != clean_active,

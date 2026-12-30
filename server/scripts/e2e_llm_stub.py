@@ -319,6 +319,12 @@ def _resolve_tool_call(tool_names: list[str], last_user: str, has_tool_reply: bo
             "propose_resource_change",
             json.dumps(args, ensure_ascii=False),
         )
+    if "SLICE1_ENTITY_LINK_PROBE" in last_user and "query_resources" in tool_names:
+        return (
+            "先查询工作区未解决错题本获取真实题号与站内链接。",
+            "query_resources",
+            json.dumps({"kind": "question", "filters": {"scope": "wrong", "wrong_status": "unresolved"}}, ensure_ascii=False),
+        )
     if "search_knowledge" in tool_names and any(kw in last_user for kw in ("Hybrid RAG", "RRF", "知识库", "工具", "检索")):
         return (
             "先调用知识库检索工具核对 Hybrid RAG 与 RRF 资料。",
@@ -410,7 +416,26 @@ def build_stub_llm_app() -> FastAPI:
                 yield "data: [DONE]\n\n"
                 return
 
-            if "HITL_APPROVE_NOTE" in last_user:
+            if "SLICE1_ENTITY_LINK_PROBE" in last_user:
+                tool_items = []
+                for tm in messages[last_user_idx + 1 :]:
+                    if tm.get("role") == "tool":
+                        try:
+                            parsed = json.loads(str(tm.get("content") or "{}"))
+                            if isinstance(parsed.get("items"), list):
+                                tool_items.extend(parsed["items"])
+                        except Exception:
+                            pass
+                first_item = next((it for it in tool_items if it.get("short_code") == "E2E-MCQ-01"), None) or (tool_items[0] if tool_items else {})
+                code = first_item.get("short_code") or "E2E-MCQ-01"
+                url = first_item.get("url") or f"/library/questions?code={code}"
+                title = str(first_item.get("title") or "RRF 融合常数 k=60 原理")[:48]
+                chunks = [
+                    "已从错题本检索到以下未解决错题，点击芯片即可查看原题：\n\n",
+                    f"1. [{title}]({url})（未解决错题）\n",
+                    "2. 外链拦截校验：[不可点击外链](https://evil.example/phish)\n",
+                ]
+            elif "HITL_APPROVE_NOTE" in last_user:
                 chunks = [
                     f"已为你生成学习笔记提案「{HITL_NOTE_TITLE}」（状态：待审批）。",
                     "\n\n请在下方审批卡片中核对内容，点击「批准执行」后才会正式写入知识库。",

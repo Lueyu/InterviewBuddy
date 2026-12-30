@@ -169,7 +169,7 @@ class ResourceKind:
     kind: str
     description: str
     item_model: type[BaseModel]
-    list_handler: Callable[..., Awaitable[list[dict[str, Any]]]]
+    list_handler: Callable[..., Awaitable[list[dict[str, Any]] | dict[str, Any]]]
     get_handler: Callable[..., Awaitable[dict[str, Any] | None]]
     ops: Mapping[str, OpSpec] = field(default_factory=dict)
     required_pack_capability: str | None = None

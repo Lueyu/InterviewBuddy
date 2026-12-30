@@ -174,11 +174,20 @@ async def list_wrong_book(
     skill_key: str | None = None,
     topic: str | None = None,
     topics: list[str] | None = None,
+    tags: list[str] | None = None,
+    tag_mode: str = "all",
+    qtype: str | None = None,
+    difficulty: int | None = None,
+    min_difficulty: int | None = None,
+    max_difficulty: int | None = None,
+    company: str | None = None,
     q: str | None = None,
     limit: int = 60,
     offset: int = 0,
 ) -> dict[str, Any]:
     """Return paginated wrong-book entries + resolution counts and facet summaries."""
+    from app.domains.bank.tag_facets import PILLAR_SET
+
     entries = await _load_wrong_book_entries(session, workspace_id)
     unresolved_count = sum(1 for item in entries if item["resolution_status"] == "unresolved")
     resolved_count = sum(1 for item in entries if item["resolution_status"] == "resolved")
@@ -192,9 +201,19 @@ async def list_wrong_book(
         if norm_status == "all" or item["resolution_status"] == norm_status
     ]
 
-    topic_set = set(topics or ([topic] if topic else []))
+    topic_set = {t.strip() for t in (topics or ([topic] if topic else [])) if t and t.strip()}
+    selected_tags = [t.strip() for t in (tags or []) if t and t.strip()]
+    use_any_tag = str(tag_mode or "all").strip().lower() == "any"
+    qtype_filter = (qtype or "").strip().lower()
+    company_filter = (company or "").strip().lower()
     needle = (q or "").strip().lower()
     skill_filter = (skill_key or "").strip().lower()
+
+    def _matches_tag(question: Question, target: str) -> bool:
+        q_tags = {str(t).strip() for t in (question.tags or []) if isinstance(t, str)}
+        if target in PILLAR_SET:
+            return (question.topic or "") == target or target in q_tags
+        return target in q_tags
 
     filtered: list[dict[str, Any]] = []
     for item in scoped:
@@ -204,13 +223,35 @@ async def list_wrong_book(
             continue
         if topic_set and (question.topic or "") not in topic_set:
             continue
+        if selected_tags:
+            matched_tag = (
+                any(_matches_tag(question, t) for t in selected_tags)
+                if use_any_tag
+                else all(_matches_tag(question, t) for t in selected_tags)
+            )
+            if not matched_tag:
+                continue
+        if qtype_filter and (question.qtype or "").strip().lower() != qtype_filter:
+            continue
+        if difficulty is not None and question.difficulty != int(difficulty):
+            continue
+        if min_difficulty is not None and (question.difficulty or 0) < int(min_difficulty):
+            continue
+        if max_difficulty is not None and (question.difficulty or 0) > int(max_difficulty):
+            continue
+        if company_filter and company_filter not in (question.company or "").lower():
+            continue
         if needle:
+            kw_text = " ".join(str(k) for k in (question.keywords or [])) if isinstance(question.keywords, list) else str(question.keywords or "")
+            tag_text = " ".join(str(t) for t in (question.tags or [])) if isinstance(question.tags, list) else ""
             haystack = " ".join(
                 part for part in (
                     question.title,
                     item["gap_summary"] or "",
                     question.topic or "",
                     question.skill.name if question.skill else "",
+                    tag_text,
+                    kw_text,
                 )
                 if part
             ).lower()
@@ -282,3 +323,30 @@ async def list_wrong_book(
             "skills": sorted(skill_counts.values(), key=lambda x: (-x["count"], x["name"])),
         },
     }
+
+
+async def get_latest_wrong_entry_for_question(
+    session: AsyncSession,
+    workspace_id: int,
+    question: Question,
+) -> dict[str, Any] | None:
+    """Return latest wrong-book summary for a single question (or None if never missed)."""
+    canonical_key = int(question.canonical_question_id or question.id)
+    entries = await _load_wrong_book_entries(session, workspace_id)
+    for item in entries:
+        eq_q: Question = item["question"]
+        if int(eq_q.canonical_question_id or eq_q.id) == canonical_key:
+            return {
+                "verdict": item["verdict"],
+                "resolution_status": item["resolution_status"],
+                "points": item["points"],
+                "max_points": item["max_points"],
+                "gap_summary": item["gap_summary"],
+                "exam_id": item["exam_id"],
+                "exam_title": item["exam_title"],
+                "exam_kind": item["exam_kind"],
+                "order_no": item["order_no"],
+                "attempted_at": item["attempted_at"],
+                "wrong_attempts": item["wrong_attempts"],
+            }
+    return None

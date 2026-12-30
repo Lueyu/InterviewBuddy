@@ -15,6 +15,7 @@ import { Link, type NavigateFunction } from "react-router-dom";
 import { useT } from "../../i18n";
 import { ErrorNotice } from "../kit/ErrorNotice";
 import { Icon as KitIcon } from "../kit/Icon";
+import { appendFromChatParam, parseInternalEntityLink } from "../kit/internalLinks";
 import { UnifiedProse } from "../kit/UnifiedProse";
 import { TeachingLayoutComposer } from "../teaching/TeachingLayoutComposer";
 import { HoldToTalkButton } from "../voice/HoldToTalkButton";
@@ -164,6 +165,9 @@ interface ChatMessageThreadProps {
   openInspector: (tab: InspectorTab, messageId?: number) => void;
   onOpenStudyQuote?: (quote: StudyQuoteMeta) => void;
   onOpenContextAttachment?: (att: ContextAttachment) => void;
+  onOpenQuestionPeek?: (shortCode: string) => void;
+  onOpenStudyLesson?: (noteId: number, tab?: "read" | "notes" | "srs", section?: string | null) => void;
+  activeQuestionCode?: string | null;
   navigate: NavigateFunction;
   refresh: () => Promise<unknown>;
 }
@@ -208,11 +212,35 @@ export function ChatMessageThread({
   openInspector,
   onOpenStudyQuote,
   onOpenContextAttachment,
+  onOpenQuestionPeek,
+  onOpenStudyLesson,
+  activeQuestionCode,
   navigate,
   refresh,
 }: ChatMessageThreadProps) {
   const t = useT();
   const label = (zh: string, en: string) => (english ? en : zh);
+  const handleInternalEntityLinkClick = (href: string) => {
+    const parsed = parseInternalEntityLink(href);
+    if (parsed.kind === "question" && parsed.shortCode) {
+      if (!isMobileViewport && onOpenQuestionPeek) {
+        onOpenQuestionPeek(parsed.shortCode);
+        return;
+      }
+      navigate(
+        appendFromChatParam(
+          `/library/questions?code=${encodeURIComponent(parsed.shortCode)}`,
+          sessionId,
+        ),
+      );
+      return;
+    }
+    if (parsed.kind === "lesson" && parsed.noteId && onOpenStudyLesson) {
+      onOpenStudyLesson(parsed.noteId, parsed.studyTab ?? "read", parsed.studySection ?? null);
+      return;
+    }
+    navigate(appendFromChatParam(href, sessionId));
+  };
 
   function renderContextCapsuleIcon(kind: ContextAttachment["kind"]) {
     switch (kind) {
@@ -564,7 +592,9 @@ export function ChatMessageThread({
                   <ReplyProse
                     text={seg.text}
                     streaming={isLastProseSegment}
-                    allowLinks={false}
+                    allowLinks="internal"
+                    onInternalLinkClick={handleInternalEntityLinkClick}
+                    activeQuestionCode={activeQuestionCode}
                   />
                 </div>
               );

@@ -1135,6 +1135,22 @@
   color: var(--text-accent, #2a5568) !important;
 }
 
+.interview-app .cp-lib-pillar-back.is-return-chat {
+  padding: 5px 11px 5px 7px;
+  border-radius: 8px;
+  border: 1px solid var(--cp-accent-border, #2a5568);
+  background: var(--cp-accent-tint, #e6eff2);
+  color: var(--cp-accent-text, #2a5568) !important;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.interview-app[data-interview-theme="dark"] .cp-lib-pillar-back.is-return-chat {
+  background: var(--cp-accent-tint, #1c2b33);
+  border-color: var(--cp-accent-border, #7ab0c7);
+  color: var(--cp-accent-text, #7ab0c7) !important;
+}
+
 .interview-app .cp-lib-pillar-switcher {
   display: inline-flex;
   align-items: center;
@@ -2072,6 +2088,26 @@
     font-size: 12.5px;
   }
 
+  .interview-app .cp-lib-pillar-back.is-return-chat {
+    --return-trim: 5px;
+    min-height: 44px;
+    padding: 0 9px 0 6px;
+    border: 0 solid transparent;
+    border-block-width: var(--return-trim);
+    border-radius: 7px / calc(7px + var(--return-trim));
+    background: var(--cp-accent-tint, #e6eff2) padding-box;
+    box-shadow: inset 0 0 0 1px var(--cp-accent-border, #2a5568);
+    font-size: 12px;
+  }
+
+  .interview-app[data-interview-theme="dark"] .cp-lib-pillar-back.is-return-chat {
+    border: 0 solid transparent;
+    border-block-width: var(--return-trim, 5px);
+    border-color: transparent;
+    background: var(--cp-accent-tint, #1c2b33) padding-box;
+    box-shadow: inset 0 0 0 1px var(--cp-accent-border, #7ab0c7);
+  }
+
   .interview-app .cp-lib-pillar-back-suffix {
     display: none;
   }
@@ -2283,6 +2319,67 @@
     gap: 0;
     min-height: 0;
   }
+}
+
+.interview-app .cp-deeplink-question {
+  margin-bottom: 14px;
+}
+
+.interview-app .cp-deeplink-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+
+.interview-app .cp-deeplink-meta-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.interview-app .cp-deeplink-title {
+  margin: 0 0 10px;
+  font-family: var(--font-serif, "Noto Serif SC", serif);
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.48;
+  color: var(--cp-text-primary, #1c1a17);
+}
+
+.interview-app .cp-deeplink-code {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: var(--cp-bg-subtle, #e6e0d3);
+  color: var(--cp-text-primary, #1c1a17);
+  font-family: var(--cp-font-mono, "JetBrains Mono", monospace);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.interview-app .cp-deeplink-not-found {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px 14px;
+  margin-bottom: 12px;
+  border-radius: 9px;
+  background: var(--cp-status-partial-bg, #fbf0dd);
+  border: 1px solid var(--cp-status-partial-border, #e2c595);
+}
+
+.interview-app .cp-deeplink-not-found p {
+  margin: 2px 0 0;
+  font-size: 12.5px;
+  color: var(--cp-text-secondary, #57524a);
 }
 
 /* Ultra-narrow fallback ONLY <= 340px (protects mainstream 360px 1080p@3x Android) */
