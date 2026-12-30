@@ -796,13 +796,11 @@
     padding: 9px 10px;
     font-size: 12px;
     line-height: 1.54;
-    scrollbar-width: thin;
   }
 
   .cp-prose .cp-prose-table-wrap {
     margin: 10px 0;
     max-width: 100%;
-    scrollbar-width: thin;
   }
 
   .cp-prose .cp-prose-table {

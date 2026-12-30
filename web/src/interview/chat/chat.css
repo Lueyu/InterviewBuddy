@@ -1239,8 +1239,6 @@
   resize: none;
   overflow-y: hidden;
   overscroll-behavior: contain;
-  scrollbar-width: thin;
-  scrollbar-color: var(--cp-border-control) transparent;
 }
 
 .ia-chat .ia-chat-composer .ia-chat-composer-box textarea.ia-composer-input:focus,

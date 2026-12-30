@@ -207,8 +207,6 @@
   overflow-x: hidden;
   padding-right: 2px;
   overscroll-behavior: contain;
-  scrollbar-width: thin;
-  scrollbar-color: rgba(148, 163, 184, 0.34) transparent;
 }
 
 /* Section 1: Antigravity-Style 2-Column Upload Files & Images */
@@ -471,7 +469,6 @@
   max-height: 136px;
   overflow-y: auto;
   padding-right: 2px;
-  scrollbar-width: thin;
 }
 
 .interview-app .ia-chat button.cp-pop-row {
