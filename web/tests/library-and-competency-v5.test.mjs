@@ -977,6 +977,11 @@ test("library.css references only defined --cp-* tokens and library components a
     "src/interview/library/Library.tsx",
     "src/interview/library/LongTermMemorySection.tsx",
     "src/interview/library/Collections.tsx",
+    "src/interview/library/MaterialsHub.tsx",
+    "src/interview/library/ProjectsPanel.tsx",
+    "src/interview/library/ProjectIngestPanel.tsx",
+    "src/interview/library/ExamHistoryPanel.tsx",
+    "src/interview/library/StudyNotesPanel.tsx",
     "src/interview/library/InterviewNotes.tsx",
   ]) {
     const src = readFileSync(path.resolve(rel), "utf8");

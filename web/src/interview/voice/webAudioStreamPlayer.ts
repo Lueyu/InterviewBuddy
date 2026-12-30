@@ -8,7 +8,7 @@
  * Runs 100% client-side on the hardware `AudioContext` clock (zero server CPU/FFmpeg load).
  */
 
-export const DEFAULT_PCM_SAMPLE_RATE = 24_000;
+const DEFAULT_PCM_SAMPLE_RATE = 24_000;
 const SILENCE_ABS_THRESHOLD = 0.004; // ~ -48 dBFS
 const DEFAULT_MAX_INTERNAL_PAUSE_MS = 420;
 const DEFAULT_MAX_LEADING_SILENCE_MS = 14;
@@ -26,7 +26,7 @@ const RESUME_UNLOCK_TIMEOUT_MS = 1_500;
  * Verify that the current runtime provides real Web Audio PCM buffer scheduling
  * (real browsers return true; lightweight Node mocks without Float32 channel data return false).
  */
-export function supportsWebAudioPcm(ctx: AudioContext | null | undefined): boolean {
+function supportsWebAudioPcm(ctx: AudioContext | null | undefined): boolean {
   if (!ctx) return false;
   if (typeof ctx.currentTime !== "number" || !Number.isFinite(ctx.currentTime)) return false;
   if (typeof ctx.createBuffer !== "function" || typeof ctx.createBufferSource !== "function") {

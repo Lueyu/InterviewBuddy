@@ -299,5 +299,3 @@ export function QuestionPeekPane({
     </aside>
   );
 }
-
-export default QuestionPeekPane;

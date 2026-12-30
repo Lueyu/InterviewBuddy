@@ -24,7 +24,6 @@ import type { Message } from "./model";
 export {
   buildMessageRenderPlan,
   holdBackPartialVisualAnchor,
-  resolveTextPartContent,
   stripInlineVisualAnchors,
   type MessageRenderPlan,
   type MessageRenderSegment,
