@@ -20,7 +20,7 @@ from app.domains.learning.dream_report import (
     get_dreaming_status_payload,
     run_dream_for_workspace,
 )
-from app.domains.project.memory import lock_project_memories
+from app.ai.memory.long_term.consolidator import lock_project_memories
 from app.models import MemoryItem, Workspace
 
 _DREAM_SKIP_MESSAGES: dict[str, tuple[str, str]] = {

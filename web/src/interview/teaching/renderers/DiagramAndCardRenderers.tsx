@@ -1,9 +1,7 @@
 import { useState } from "react";
-import { Icon } from "../../kit/Icon";
 import { triggerTactile } from "../../kit/tactileFeedback";
 import { DiagramCanvas, type DiagramAskNodePayload } from "../DiagramCanvas";
 import { InlineCodeText } from "../InlineCodeText";
-import { VisualCanvasViewport } from "../VisualCanvasViewport";
 import type { AnalogyCardBlock, DiagramBlock, TeachingEvidence } from "../teachingTypes";
 
 export type CopyFn = (zh: string, en: string) => string;

@@ -4,7 +4,7 @@ import { api, normalizeError } from "../../api/client";
 import type { ErrorLike } from "../kit/ErrorNotice";
 import { remember, restore, type ChatPanel, type ChatQuestion } from "./chatWorkspaceHelpers";
 import type { InspectorTab } from "./ContextInspector";
-import { errorText, type ImportStagingState, type Role, type Session, type Workflow } from "./model";
+import { errorText, type ImportStagingState, type Role, type Session } from "./model";
 import { sessionsPath } from "./useConversation";
 
 export interface UseChatWorkspaceEffectsParams {

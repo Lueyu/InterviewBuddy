@@ -1,5 +1,4 @@
-import { useMemo, useState } from "react";
-import { Icon } from "../../kit/Icon";
+import { useMemo } from "react";
 import { InlineCodeText } from "../InlineCodeText";
 import type { TableBlock } from "../teachingTypes";
 import type { CopyFn } from "./DiagramAndCardRenderers";

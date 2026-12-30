@@ -23,14 +23,12 @@ import {
 } from "./projectCollectionHelpers";
 import {
   ButtonLink,
-  chatLink,
   chatPromptLink,
   dateText,
   matches,
   PageTitle,
   QueryState,
   reveal,
-  Row,
   Search,
   type Items,
   useAction,

@@ -2,7 +2,6 @@ import { useState } from "react";
 import { api, type ExamHistoryPage, type ExamsData } from "../../api/client";
 import {
   ButtonLink,
-  chatLink,
   dateText,
   matches,
   PageTitle,

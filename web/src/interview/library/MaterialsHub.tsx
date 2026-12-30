@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { AlertTriangle } from "lucide-react";
-import { masteryStatusLabel, type MasteryStatus } from "../../api/curriculum";
+import { masteryStatusLabel } from "../../api/curriculum";
 import { usePackCapabilities } from "../packCapabilities";
 import { CurriculumImportModal } from "./CurriculumImportModal";
 import KnowledgeBaseWorkspace from "./KnowledgeBaseWorkspace";
@@ -15,10 +14,7 @@ import {
   ButtonLink,
   chatLink,
   dateText,
-  matches,
-  PageTitle,
   QueryState,
-  reveal,
   Row,
   Search,
   type Items,

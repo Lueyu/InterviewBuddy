@@ -1,18 +1,15 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { Link, useInRouterContext } from "react-router-dom";
-import { api, getWorkspace, normalizeError } from "../../../api/client";
+import { api, normalizeError } from "../../../api/client";
 import { useLocale } from "../../../i18n";
 import { createRequestId } from "../../../lib/requestId";
 import { useCloudFirstSpeech } from "../../voice/useSentenceTts";
-import { Icon } from "../../kit/Icon";
 import {
   formatCompactScheduleDates,
-  isVerifiedCodeAnchor,
   parseScheduleRetestReceipt,
   type ScheduleRetestApiResponse,
   type ScheduleRetestReceipt,
 } from "../../kit/retestSchedule";
-import { TactileButton } from "../../kit/TactileControls";
 import { triggerTactile } from "../../kit/tactileFeedback";
 import { InlineCodeText } from "../InlineCodeText";
 import { VisualCanvasViewport } from "../VisualCanvasViewport";

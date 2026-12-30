@@ -1,5 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { Link, useInRouterContext } from "react-router-dom";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { parseBlankSegments } from "../../exam/examState";
 import { ProvenanceBadge } from "../../kit/EditorialProvenance";
 import { Icon } from "../../kit/Icon";
@@ -7,7 +6,6 @@ import { isVerifiedCodeAnchor } from "../../kit/retestSchedule";
 import { TactileButton } from "../../kit/TactileControls";
 import { triggerTactile } from "../../kit/tactileFeedback";
 import { InlineCodeText } from "../InlineCodeText";
-import { VisualCanvasViewport } from "../VisualCanvasViewport";
 import { truncateVisualText } from "../viewportMath";
 import type { CodeBlock, MetricChartBlock, MicroCheckBlock, TeachingEvidence } from "../teachingTypes";
 import { DiagramSources, type CopyFn } from "./DiagramAndCardRenderers";

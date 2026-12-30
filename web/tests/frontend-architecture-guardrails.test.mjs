@@ -154,7 +154,7 @@ test("CSS !important ratchet: total !important occurrences across web/src cannot
   const cssFiles = walkFiles(SRC_ROOT, (p) => p.endsWith(".css"));
   let total = 0;
   for (const file of cssFiles) {
-    const matches = fs.readFileSync(file, "utf8").match(/!important\b/g);
+    const matches = fs.readFileSync(file, "utf8").match(/!\s*important\b/gi);
     if (matches) total += matches.length;
   }
   assert.ok(

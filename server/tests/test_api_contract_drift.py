@@ -757,11 +757,11 @@ def test_frontend_api_routes_resolve_in_openapi() -> None:
     extracted_triples = {(rel, method, path) for rel, _line, _caller, method, path in calls}
     required_complex_calls = {
         ("web/src/api/devTelemetry.ts", "GET", "/api/v1/ops/traces/{}"),
-        ("web/src/interview/library/Collections.tsx", "GET", "/api/v1/projects"),
-        ("web/src/interview/library/Collections.tsx", "GET", "/api/v1/study/notes"),
+        ("web/src/interview/library/ProjectsPanel.tsx", "GET", "/api/v1/projects"),
+        ("web/src/interview/library/MaterialsHub.tsx", "GET", "/api/v1/study/notes"),
         ("web/src/interview/library/InterviewNotes.tsx", "GET", "/api/v1/bank/interview-sets"),
         ("web/src/interview/library/InterviewNotes.tsx", "GET", "/api/v1/bank/imports/{}"),
-        ("web/src/interview/chat/ChatWorkspace.tsx", "PATCH", "/api/v1/study/sessions/{}"),
+        ("web/src/interview/chat/ChatWorkspaceThreadStage.tsx", "PATCH", "/api/v1/study/sessions/{}"),
         ("web/src/interview/chat/MessageFeedbackBar.tsx", "POST", "/api/v1/study/sessions/{}/messages/{}/feedback"),
         ("web/src/interview/chat/MessageFeedbackBar.tsx", "DELETE", "/api/v1/study/sessions/{}/messages/{}/feedback"),
     }
