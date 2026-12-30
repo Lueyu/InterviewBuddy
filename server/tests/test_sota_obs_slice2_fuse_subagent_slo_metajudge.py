@@ -34,6 +34,7 @@ from app.models import (
     AgentMetric,
     AgentTrajectory,
     AgentTrajectoryStep,
+    DecisionRecord,
     Exam,
     MessageFeedback,
     Project,
@@ -257,6 +258,7 @@ async def test_slice2_ops_summary_slo_trajectory_metajudge_and_prometheus(
     await enroll_token(db_session, owner_token)
 
     # Clear any prior rows left on this shared xdist worker DB so global `/ops/*` counts are deterministic.
+    await db_session.execute(DecisionRecord.__table__.update().values(trace_id=None))
     for model_cls in (
         TraceSpan,
         Trace,
