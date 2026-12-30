@@ -48,4 +48,31 @@ test('public.css, auth.css, and EditorialArtwork.tsx enforce Xuan-Paper/Pine-Soo
   assert.doesNotMatch(artworkTsx, /width="700"\s+height="520"/);
   const lensBackdrops = artworkTsx.match(/<rect\s+x="0"\s+y="0"\s+width="540"\s+height="296"/g) ?? [];
   assert.equal(lensBackdrops.length, 2);
+
+  // Desktop navbar right-hand controls share compact 34px rhythm (no 44px desktop bloat)
+  const airyDesktopCss = publicCss.slice(publicCss.indexOf('v3.2 Airy Editorial Diet'));
+  const desktopCapsule = airyDesktopCss.match(/\.ib-ed-util-capsule\s*\{([^}]*)\}/)?.[1] ?? '';
+  assert.match(desktopCapsule, /height:\s*34px;/);
+  const desktopLangBtn = airyDesktopCss.match(/\.ib-ed-util-lang-btn\s*\{([^}]*)\}/)?.[1] ?? '';
+  assert.match(desktopLangBtn, /height:\s*26px;/);
+  assert.doesNotMatch(desktopLangBtn, /min-height:\s*44px/);
+  const desktopCta = airyDesktopCss.match(/\.ib-ed-nav-workspace-inline\s*\{([^}]*)\}/)?.[1] ?? '';
+  assert.match(desktopCta, /height:\s*34px;/);
+  const desktopSearch = airyDesktopCss.match(/\.ib-ed-nav-search-btn\s*\{([^}]*)\}/)?.[1] ?? '';
+  assert.match(desktopSearch, /height:\s*34px;/);
+
+  // Desktop Cmd+K ESC keycap stays compact (26px) instead of 44px square
+  const desktopEsc = publicCss.match(/\.ib-cmdk-esc\s*\{([^}]*)\}/)?.[1] ?? '';
+  assert.match(desktopEsc, /height:\s*26px;/);
+  assert.doesNotMatch(desktopEsc, /min-height:\s*44px/);
+
+  // Mobile & touch laptop navbar keeps >=44px hit targets with painted-vs-hit 34px/26px trim
+  const touchTrimIdx = publicCss.indexOf('/* Painted-vs-hit separation for navbar & Cmd+K controls');
+  assert.ok(touchTrimIdx > 0, 'expected painted-vs-hit touch trim block in public.css');
+  const touchTrimEnd = publicCss.indexOf('@media (max-width: 480px)', touchTrimIdx);
+  const touchTrimBlock = publicCss.slice(touchTrimIdx, touchTrimEnd > touchTrimIdx ? touchTrimEnd : undefined);
+  assert.match(touchTrimBlock, /\.ib-ed-util-capsule::before\s*\{[\s\S]*?inset:\s*5px 0;/);
+  assert.match(touchTrimBlock, /\.ib-ed-util-capsule \.ib-ed-theme-btn,\s*\.ib-ed-util-capsule \.ib-ed-util-lang-btn\s*\{[\s\S]*?min-height:\s*44px;[\s\S]*?border:\s*0 solid transparent;[\s\S]*?border-block-width:\s*9px;[\s\S]*?background-clip:\s*padding-box;/);
+  assert.match(touchTrimBlock, /\.ib-ed-mobile-menu-btn\s*\{[\s\S]*?height:\s*44px;[\s\S]*?border:\s*5px solid transparent;[\s\S]*?background-clip:\s*padding-box;/);
+  assert.match(touchTrimBlock, /\.ib-cmdk-esc\s*\{[\s\S]*?height:\s*44px;[\s\S]*?border:\s*0 solid transparent;[\s\S]*?border-block-width:\s*9px;/);
 });
