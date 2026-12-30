@@ -73,6 +73,7 @@ export interface SendMessageDetails {
     rubricCriterion?: string | null;
   };
   studyContext?: StudyContextPayload;
+  questionPeekContext?: { short_code: string; title?: string | null };
 }
 
 export interface SendMessageOptions extends SendMessageDetails {

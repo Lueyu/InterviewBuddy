@@ -43,7 +43,7 @@ export function isInPlaceLiveClientEffect(
   if (qIdx < 0) return false;
   const pathname = target.slice(0, qIdx).replace(/\/+$/, "") || "/";
   const sp = new URLSearchParams(target.slice(qIdx + 1));
-  if (!sp.has("study_note")) return false;
+  if (!sp.has("study_note") && !sp.has("question")) return false;
   if (pathname === "/chat") return true;
   const match = /^\/chat\/(\d+)$/.exec(pathname);
   if (!match) return false;

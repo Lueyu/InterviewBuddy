@@ -137,12 +137,68 @@ def compact_skill_index_prompt(
     return "\n".join([header, *[f"- {cmd}: {desc}" for cmd, desc in entries]])
 
 
+def build_study_mastery_gate_directive(mastery_gate: dict[str, Any], *, pack_allows_code: bool) -> dict[str, Any]:
+    req_dims = [
+        f"{d.get('key')}({d.get('label_zh') or d.get('key')})"
+        for d in (mastery_gate.get("required_dimensions") or [])
+        if isinstance(d, dict)
+    ]
+    cur_round = int(mastery_gate.get("current_round") or 1)
+    total_q = int(mastery_gate.get("questions_per_gate") or 3)
+    peeked_flag = bool(mastery_gate.get("peeked"))
+    dim_sequence = " -> ".join(req_dims) if req_dims else "the pack's required dimensions"
+    repo_hint_clause = (
+        " If the user makes concrete claims about their local repo and online source access is available, "
+        "you may verify via `code_read_slices`."
+        if pack_allows_code
+        else ""
+    )
+    return {
+        "active": True,
+        "run_id": mastery_gate.get("run_id"),
+        "note_id": mastery_gate.get("note_id"),
+        "note_title": mastery_gate.get("note_title"),
+        "current_round": cur_round,
+        "questions_per_gate": total_q,
+        "peeked": peeked_flag,
+        "required_dimensions": mastery_gate.get("required_dimensions") or [],
+        "card_prompts": (mastery_gate.get("card_prompts") or [])[:3],
+        "completed_rounds": len(mastery_gate.get("turns") or []),
+        "guidance": (
+            f"Active closed-book {total_q}-question mastery gate on lesson #{mastery_gate.get('note_id')} "
+            f"(round {min(cur_round, total_q)}/{total_q}; required dimensions: {', '.join(req_dims)}; "
+            f"peeked={peeked_flag}). Do NOT leak reference answers while probing. "
+            "When the user answers a round, call `run_workflow(workflow='study_mastery', action='record_turn', "
+            "params={'round_no': <1..N>, 'question_text': '<your question>', 'user_answer': '<user answer>', "
+            "'probe_focus': '<dimension_key>'})` (exact keys only; extra keys are rejected) and either probe "
+            f"the next uncovered dimension in order ({dim_sequence}) or, once all rounds are answered, call "
+            "`run_workflow(workflow='study_mastery', action='evaluate', params={})` to run structured grading "
+            f"and persist SRS updates.{repo_hint_clause}"
+        ),
+    }
+
+
+def build_question_peek_directive(qpeek: dict[str, Any]) -> dict[str, Any]:
+    qcode = str(qpeek["short_code"]).strip()[:64]
+    return {
+        "short_code": qcode,
+        "title": str(qpeek.get("title") or "")[:160],
+        "guidance": (
+            f"The user currently has question `{qcode}` open in the right-side split pane. "
+            f"Fetch full options/rubric/reference/mistake history via `get_resource(kind='question', id='{qcode}')` "
+            "when answering follow-ups about it."
+        ),
+    }
+
+
 _compact_skill_index_prompt = compact_skill_index_prompt
 
 __all__ = [
     "LAYER2_PULL_TOOL_NAMES",
     "_classify_turn_profile",
     "_compact_skill_index_prompt",
+    "build_question_peek_directive",
+    "build_study_mastery_gate_directive",
     "classify_turn_profile",
     "compact_skill_index_prompt",
     "new_fit_meta",

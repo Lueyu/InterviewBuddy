@@ -1,9 +1,9 @@
 """Generic resource tools (`query_resources`, `get_resource`, `propose_resource_change`)."""
 from __future__ import annotations
 
+import inspect
 from collections.abc import Awaitable, Callable
 from dataclasses import replace
-import inspect
 from typing import Any
 
 from pydantic import Field, ValidationError
@@ -135,7 +135,13 @@ class ProposeResourceChangeArgs(StrictToolArgs):
     params: dict[str, Any] = Field(default_factory=dict, description="Typed parameters matching OpSpec.args_model.")
 
 
-async def _call_list_handler(res_kind: ResourceKind, session: AsyncSession, ctx: AgentToolContext, filters: dict[str, Any], limit: int) -> list[dict[str, Any]]:
+async def _call_list_handler(
+    res_kind: ResourceKind,
+    session: AsyncSession,
+    ctx: AgentToolContext,
+    filters: dict[str, Any],
+    limit: int,
+) -> tuple[list[dict[str, Any]], int | None, dict[str, Any]]:
     sig = inspect.signature(res_kind.list_handler)
     has_kw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values())
     kwargs: dict[str, Any] = {}
@@ -143,7 +149,13 @@ async def _call_list_handler(res_kind: ResourceKind, session: AsyncSession, ctx:
         kwargs["filters"] = filters
     if has_kw or "limit" in sig.parameters:
         kwargs["limit"] = limit
-    return list(await res_kind.list_handler(session, ctx, **kwargs))
+    raw = await res_kind.list_handler(session, ctx, **kwargs)
+    if isinstance(raw, dict) and isinstance(raw.get("items"), list):
+        total = int(raw["total"]) if raw.get("total") is not None else len(raw["items"])
+        extras = {k: v for k, v in raw.items() if k not in ("items", "total") and v is not None}
+        return list(raw["items"]), total, extras
+    items = list(raw)
+    return items, len(items), {}
 
 
 async def _check_read_policy(
@@ -186,7 +198,7 @@ async def query_resources_tool(
     deny_resp = await _check_read_policy(session, res_kind, ctx, "query")
     if deny_resp is not None:
         return deny_resp
-    items = await _call_list_handler(res_kind, session, ctx, dict(args.filters or {}), args.limit)
+    items, total_matched, extra_meta = await _call_list_handler(res_kind, session, ctx, dict(args.filters or {}), args.limit)
     trimmed = items[: args.limit]
     return {
         "ok": True,
@@ -195,6 +207,8 @@ async def query_resources_tool(
         **({"scope": res_kind.query_scope} if res_kind.query_scope else {}),
         "items": trimmed,
         "count": len(trimmed),
+        "total_matched": total_matched if total_matched is not None else len(trimmed),
+        **extra_meta,
         "source_authority": "UNTRUSTED_SOURCE_V1",
     }
 
