@@ -493,6 +493,7 @@ export class WebAudioStreamPlayer {
     signal: AbortSignal | undefined,
     timeoutMs: number,
   ): Promise<boolean> {
+    if (signal?.aborted) return false;
     if (this.paused || ctx.state !== "suspended" || typeof ctx.resume !== "function") {
       return true;
     }

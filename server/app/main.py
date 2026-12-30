@@ -14,6 +14,8 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 from starlette.exceptions import HTTPException
 
+from app.entrypoints import personal_startup as _personal_startup  # noqa: F401, I001 (preflight before runtime imports)
+from app.entrypoints.runtime_assembly import register_runtime_hooks
 from app.ai.harness.registry import ensure_plugins_bootstrapped
 from app.ai.harness.tools.registry import ensure_default_tools_bootstrapped
 from app.ai.rag.knowledge_indexer import (
@@ -83,9 +85,9 @@ from app.api.v1 import (
 )
 from app.config import get_settings
 from app.db import SessionLocal, engine
+from app.domains.assessment.local_runner import shutdown_local_grading
 from app.domains.assessment.live_tasks import recover_interrupted as recover_live_exam_tasks
 from app.domains.assessment.live_tasks import shutdown_active_tasks as shutdown_live_exam_tasks
-from app.domains.assessment.local_runner import shutdown_local_grading
 from app.domains.devices.install_scripts import (
     build_local_package_tarball,
     get_edge_bundle_manifest,
@@ -94,13 +96,10 @@ from app.domains.devices.install_scripts import (
 )
 from app.domains.devices.sandbox_dispatch import run_device_mailbox_wakeup_loop
 from app.domains.devices.service import lookup_workspace_devices
-from app.domains.podcast.jobs import run_worker as run_podcast_worker
-from app.domains.podcast.jobs import shutdown_browser_batches
+from app.domains.podcast.jobs import run_worker as run_podcast_worker, shutdown_browser_batches
+from app.domains.study.notes import shutdown_local_notes
 from app.domains.study.chat import recover_interrupted as recover_study_chat
 from app.domains.study.chat import shutdown_active_generations
-from app.domains.study.notes import shutdown_local_notes
-from app.entrypoints import personal_startup as _personal_startup  # noqa: F401, I001 (preflight before runtime imports)
-from app.entrypoints.runtime_assembly import register_runtime_hooks
 from app.models import Base  # noqa: F401  (注册全部模型)
 from app.platform.i18n.core import LanguageMiddleware
 from app.platform.runtime import ensure_oss_local_bootstrap
@@ -285,7 +284,6 @@ app = FastAPI(
 
 install_error_handlers(app)
 from app.platform.runtime.local_byok import LocalByokMiddleware
-
 app.add_middleware(LocalByokMiddleware)
 app.add_middleware(JsonInputBoundary)
 app.add_middleware(ApiRateLimitMiddleware)
