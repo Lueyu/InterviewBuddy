@@ -171,7 +171,9 @@ test("library.css keeps desktop row actions single-line, aligned, and square whi
   assert.match(css, /\.ial-page\s+\.ial-row-status\s*\{[^}]*flex-shrink:\s*0[^}]*font-variant-numeric:\s*tabular-nums/s);
   assert.match(css, /@media\s*\(max-width:\s*560px\)[\s\S]*?\.ial-page\s+\.ial-row-trigger\s*\{[^}]*flex:\s*1\s+1\s+100%/s);
   assert.match(css, /\.cp-qref-backdrop\s*\{[^}]*position:\s*fixed/s);
-  assert.match(css, /\.cp-qref-dialog\s*\{[^}]*display:\s*flex/s);
+  assert.match(css, /\.cp-qref-dialog\s*\{[^}]*width:\s*min\(1480px,\s*100%\)[^}]*height:\s*100%/s);
+  assert.match(css, /@media\s*\(min-width:\s*769px\)[\s\S]*?\.ial-page:has\(\.ial-questions[^)]*\)\s*\{[^}]*max-width:\s*1680px/s);
+  assert.match(css, /\.cp-qref-modal-body\s+\.cp-prose\s+:is\([^)]*\)\s*\{[^}]*max-width:\s*none/s);
 });
 
 test("InterviewShell and editorial-v5.css omit the decorative corner stationery backdrop", () => {

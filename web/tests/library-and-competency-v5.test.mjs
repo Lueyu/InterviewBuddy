@@ -167,6 +167,14 @@ test("Generated questions keep the real topic and authored tags but render reada
     0,
     "QuestionReferenceModal must mount outside container-queried section.ial-questions so its stacking context is not trapped behind topbar/mobile-nav",
   );
+  const fullscreenBtn = modal.findAllByType("button").find((b) => collectText(b).trim() === "全屏");
+  assert.ok(fullscreenBtn, "expected desktop fullscreen toggle button in QuestionReferenceModal header");
+  await act(async () => fullscreenBtn.props.onClick());
+  assert.equal(modal.props["data-fullscreen"], "true");
+  const restoreBtn = modal.findAllByType("button").find((b) => collectText(b).trim() === "还原");
+  assert.ok(restoreBtn, "expected restore label after toggling fullscreen");
+  await act(async () => restoreBtn.props.onClick());
+  assert.equal(modal.props["data-fullscreen"], "false");
   const practice = modal.findAllByType("a").find(a => collectText(a).includes("练习这个知识点"));
   assert.equal(new URL(practice.props.href, "http://localhost").searchParams.get("topic"), question.skill);
   await act(async () => modal.findAllByType("button").find(b => collectText(b).trim() === "关闭讲解").props.onClick());
