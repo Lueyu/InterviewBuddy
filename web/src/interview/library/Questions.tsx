@@ -274,9 +274,11 @@ function QuestionReference({ question }: { question: Question }) {
 
 function QuestionReferenceModal({
   question,
+  isMobile,
   onClose,
 }: {
   question: Question;
+  isMobile: boolean;
   onClose: () => void;
 }) {
   const copy = useCopy();
@@ -286,6 +288,7 @@ function QuestionReferenceModal({
   const backdropDownRef = useRef(false);
   const skipRestoreRef = useRef(true);
   const [fullscreen, setFullscreen] = useState(false);
+  const isFullscreen = fullscreen && !isMobile;
 
   useDialogFocusTrap({
     open: true,
@@ -313,7 +316,7 @@ function QuestionReferenceModal({
 
   return (
     <div
-      className={`cp-qref-backdrop${fullscreen ? " cp-qref-backdrop--fullscreen" : ""}`}
+      className={`cp-qref-backdrop${isFullscreen ? " cp-qref-backdrop--fullscreen" : ""}`}
       role="presentation"
       onMouseDown={(event) => {
         backdropDownRef.current = event.target === event.currentTarget;
@@ -332,7 +335,7 @@ function QuestionReferenceModal({
         aria-modal="true"
         aria-labelledby={titleId}
         data-testid="question-reference-modal"
-        data-fullscreen={fullscreen ? "true" : "false"}
+        data-fullscreen={isFullscreen ? "true" : "false"}
         tabIndex={-1}
       >
         <div className="cp-qref-drag-handle" aria-hidden="true" />
@@ -350,19 +353,21 @@ function QuestionReferenceModal({
             <h2 id={titleId}>{questionCaption(question.title)}</h2>
           </div>
           <div className="cp-qref-modal-head-actions">
-            <button
-              type="button"
-              className="ial-button cp-qref-fullscreen-btn"
-              aria-pressed={fullscreen}
-              onClick={() => setFullscreen((value) => !value)}
-            >
-              {fullscreen ? (
-                <Minimize2 size={15} aria-hidden="true" />
-              ) : (
-                <Maximize2 size={15} aria-hidden="true" />
-              )}
-              <span>{fullscreen ? "还原" : "全屏"}</span>
-            </button>
+            {!isMobile && (
+              <button
+                type="button"
+                className="ial-button cp-qref-fullscreen-btn"
+                aria-pressed={isFullscreen}
+                onClick={() => setFullscreen((value) => !value)}
+              >
+                {isFullscreen ? (
+                  <Minimize2 size={15} aria-hidden="true" />
+                ) : (
+                  <Maximize2 size={15} aria-hidden="true" />
+                )}
+                <span>{isFullscreen ? "还原" : "全屏"}</span>
+              </button>
+            )}
             <button
               ref={closeBtnRef}
               type="button"
@@ -1092,6 +1097,7 @@ export default function Questions({ initialTab = "bank" }: { initialTab?: Questi
         <QuestionReferenceModal
           key={selected.id}
           question={selected}
+          isMobile={isMobile}
           onClose={closeDetail}
         />
       )}

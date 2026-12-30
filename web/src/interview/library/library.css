@@ -3490,8 +3490,10 @@
   }
 }
 
-/* Wide desktop canvas specifically for the Question Bank hub (keeps sibling Library pages unchanged) */
-@media (min-width: 769px) {
+/* Wide desktop canvas specifically for the Question Bank hub (strict complement of MOBILE_VIEWPORT_QUERY) */
+@media (min-width: 769px) and (min-height: 501px),
+       (min-width: 769px) and (pointer: fine),
+       (min-width: 1121px) {
   .ial-page:has(.ial-questions, [data-testid="questions-hub-header"]) {
     width: calc(100% - 32px);
     max-width: 1680px;
@@ -3760,10 +3762,6 @@
     border-left: 0;
     border-right: 0;
     border-bottom: 0;
-  }
-
-  .interview-app .cp-qref-fullscreen-btn {
-    display: none;
   }
 
   .interview-app .cp-qref-drag-handle {
