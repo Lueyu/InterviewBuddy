@@ -6,10 +6,9 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from fastapi import APIRouter, Depends, Query, Request
-from sqlalchemy import func, or_, select, text
+from sqlalchemy import case, func, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.ai.telemetry.agent_metrics import percentile
 from app.ai.telemetry.metrics import HTTP_REQUEST_DURATION_SECONDS, HTTP_REQUESTS_TOTAL
 from app.api.deps import require_local_owner
 from app.config import get_settings
@@ -21,10 +20,11 @@ from app.models.metric import AgentMetric
 from app.models.podcast import PodcastEpisode
 from app.models.project_analysis import AnalysisStep, WorkerHeartbeat
 from app.models.rsi import RsiEvalJob
-from app.models.study_chat import StudyMessage
+from app.models.study_chat import StudyMessage, StudySession
 from app.models.study_notes import StudyNoteJob
 from app.models.system_diagnostic import SystemDiagnostic
-from app.models.trace import Trace
+from app.models.trace import Trace, TraceSpan
+from app.models.workspace import Workspace
 from app.platform.db.observability_retention import collect_observability_table_stats
 from app.platform.runtime.runtime_probes import runtime_probes_snapshot
 from app.platform.runtime.spend_fuse import get_spend_fuse_status
@@ -42,7 +42,6 @@ def _iso(dt: datetime | None) -> str | None:
 
 
 def _histogram_quantile_ms(buckets: list[tuple[float, float]], q: float) -> int | None:
-    """Compute approximate quantile (ms) from cumulative Prometheus histogram buckets."""
     if not buckets:
         return None
     ordered = sorted(buckets, key=lambda x: x[0])
@@ -271,42 +270,73 @@ async def _collect_queues_and_alerts(session: AsyncSession) -> dict[str, Any]:
 
 
 async def _collect_provider_resilience(session: AsyncSession, *, cutoff: datetime) -> list[dict[str, Any]]:
-    rows = (
+    # SQL GROUP BY + percentile_disc on 2C2G (avoids hydrating thousands of AgentMetric ORM rows)
+    prov_col = func.coalesce(func.nullif(func.trim(AgentMetric.provider), ""), "unknown")
+    agg_rows = (
         await session.execute(
-            select(AgentMetric)
+            select(
+                prov_col.label("prov"),
+                func.count().label("calls"),
+                func.sum(case((AgentMetric.ok.is_(True), 1), else_=0)).label("ok_cnt"),
+                func.percentile_disc(0.95)
+                .within_group(AgentMetric.ttft_ms)
+                .filter(AgentMetric.stream.is_(True), AgentMetric.ttft_ms.is_not(None), AgentMetric.ttft_ms >= 0)
+                .label("ttft_p95"),
+            )
             .where(AgentMetric.is_eval.is_(False), AgentMetric.created_at >= cutoff)
-            .order_by(AgentMetric.created_at.desc())
-            .limit(4000)
+            .group_by(prov_col)
+            .order_by(func.count().desc())
+            .limit(20)
         )
-    ).scalars().all()
+    ).all()
+    if not agg_rows:
+        return []
 
-    by_prov: dict[str, dict[str, Any]] = defaultdict(
-        lambda: {"calls": 0, "ok": 0, "ttfts": [], "errors": Counter(), "models": Counter(), "err_tids": []}
-    )
-    for m in rows:
-        p = str(m.provider or "unknown").strip()
-        b = by_prov[p]
-        b["calls"] += 1
-        if m.model:
-            b["models"][str(m.model)] += 1
-        if m.ok:
-            b["ok"] += 1
-        else:
-            b["errors"][str(m.error_kind or "error")] += 1
-            if m.trace_id and len(b["err_tids"]) < 3:
-                b["err_tids"].append(str(m.trace_id))
-        if m.finish_reason in ("reasoning_exhausted", "length"):
-            b["errors"][str(m.finish_reason)] += 1
-        if m.stream and isinstance(m.ttft_ms, int) and m.ttft_ms >= 0:
-            b["ttfts"].append(m.ttft_ms)
+    model_rows = (
+        await session.execute(
+            select(prov_col, AgentMetric.model, func.count())
+            .where(AgentMetric.is_eval.is_(False), AgentMetric.created_at >= cutoff, AgentMetric.model.is_not(None))
+            .group_by(prov_col, AgentMetric.model)
+            .order_by(func.count().desc())
+            .limit(60)
+        )
+    ).all()
+    models_by_prov: dict[str, list[str]] = defaultdict(list)
+    for prov, mod, _cnt in model_rows:
+        if mod and len(models_by_prov[str(prov)]) < 3:
+            models_by_prov[str(prov)].append(str(mod))
 
-    all_tids = {tid for b in by_prov.values() for tid in b["err_tids"]}
+    err_rows = (
+        await session.execute(
+            select(prov_col, AgentMetric.ok, AgentMetric.error_kind, AgentMetric.finish_reason, AgentMetric.trace_id)
+            .where(
+                AgentMetric.is_eval.is_(False),
+                AgentMetric.created_at >= cutoff,
+                or_(AgentMetric.ok.is_(False), AgentMetric.finish_reason.in_(("reasoning_exhausted", "length"))),
+            )
+            .order_by(AgentMetric.id.desc())
+            .limit(400)
+        )
+    ).all()
+    errs_by_prov: dict[str, Counter[str]] = defaultdict(Counter)
+    err_tids_by_prov: dict[str, list[str]] = defaultdict(list)
+    for prov, ok, err_kind, fin_reason, tid in err_rows:
+        p = str(prov)
+        if not ok:
+            errs_by_prov[p][str(err_kind or "error")] += 1
+        if fin_reason in ("reasoning_exhausted", "length"):
+            errs_by_prov[p][str(fin_reason)] += 1
+        if tid and len(err_tids_by_prov[p]) < 3:
+            err_tids_by_prov[p].append(str(tid))
+
+    all_tids = {t for ts in err_tids_by_prov.values() for t in ts}
     tid_to_sc: dict[str, str] = {}
     if all_tids:
         matched = (
             await session.execute(
                 select(Trace.otel_trace_id, Trace.short_code).where(
-                    or_(Trace.otel_trace_id.in_(all_tids), Trace.short_code.in_(all_tids))
+                    Trace.is_eval.is_(False),
+                    or_(Trace.otel_trace_id.in_(all_tids), Trace.short_code.in_(all_tids)),
                 )
             )
         ).all()
@@ -317,16 +347,21 @@ async def _collect_provider_resilience(session: AsyncSession, *, cutoff: datetim
                 tid_to_sc[str(sc)] = str(sc)
 
     out = []
-    for prov, b in sorted(by_prov.items(), key=lambda kv: (-kv[1]["calls"], kv[0])):
-        sample_ref = next((tid_to_sc.get(t) or (t if t.startswith("TR-") else None) for t in b["err_tids"]), None)
+    for prov, calls, ok_cnt, ttft_p95 in agg_rows:
+        p = str(prov)
+        c_int = int(calls or 0)
+        sample_ref = next(
+            (tid_to_sc.get(t) or (t if t.startswith("TR-") else None) for t in err_tids_by_prov.get(p, ())),
+            None,
+        )
         out.append(
             {
-                "provider": prov,
-                "top_models": [m for m, _ in b["models"].most_common(3)],
-                "calls": b["calls"],
-                "success_rate_pct": round(100.0 * b["ok"] / b["calls"], 1) if b["calls"] > 0 else None,
-                "ttft_p95_ms": percentile(b["ttfts"], 0.95),
-                "errors": dict(b["errors"].most_common(6)),
+                "provider": p,
+                "top_models": models_by_prov.get(p, []),
+                "calls": c_int,
+                "success_rate_pct": round(100.0 * int(ok_cnt or 0) / c_int, 1) if c_int > 0 else None,
+                "ttft_p95_ms": int(ttft_p95) if ttft_p95 is not None else None,
+                "errors": dict(errs_by_prov[p].most_common(6)),
                 "sample_trace_ref": sample_ref,
             }
         )
@@ -346,7 +381,6 @@ async def ops_system_stability(
     probes = runtime_probes_snapshot()
     http_stats = _collect_http_stability(request)
 
-    # Live study concurrency slots + ApiRateBucket heat
     active_study = 0
     active_rate_buckets = 0
     try:
@@ -355,7 +389,10 @@ async def ops_system_stability(
                 await session.scalar(
                     select(func.count())
                     .select_from(StudyMessage)
+                    .join(StudySession, StudyMessage.session_id == StudySession.id)
+                    .join(Workspace, StudySession.workspace_id == Workspace.id)
                     .where(
+                        Workspace.is_eval.is_(False),
                         StudyMessage.role == "assistant",
                         StudyMessage.status == "generating",
                         StudyMessage.expires_at > func.clock_timestamp(),
@@ -384,27 +421,28 @@ async def ops_system_stability(
         edge_fleet = build_edge_fleet_summary(get_edge_ws_hub())
     except Exception:
         pass
+    edge_preds = (
+        SystemDiagnostic.is_eval.is_(False),
+        SystemDiagnostic.category == "edge_daemon",
+        SystemDiagnostic.created_at >= cutoff,
+    )
+    edge_err_total = int(await session.scalar(select(func.count()).select_from(SystemDiagnostic).where(*edge_preds)) or 0)
     edge_diags = (
         await session.execute(
-            select(SystemDiagnostic)
-            .where(
-                SystemDiagnostic.is_eval.is_(False),
-                SystemDiagnostic.category == "edge_daemon",
-                SystemDiagnostic.created_at >= cutoff,
-            )
-            .order_by(SystemDiagnostic.created_at.desc())
-            .limit(8)
+            select(SystemDiagnostic).where(*edge_preds).order_by(SystemDiagnostic.created_at.desc()).limit(5)
         )
     ).scalars().all()
-    edge_fleet["recent_error_count"] = len(edge_diags)
+    edge_fleet["recent_error_count"] = edge_err_total
     edge_fleet["recent_errors"] = [
         {
             "id": d.id,
             "error_code": d.error_code,
-            "headline": redact_telemetry_text((d.summary or {}).get("headline") if isinstance(d.summary, dict) else d.error_code, max_len=140),
+            "headline": redact_telemetry_text(
+                (d.summary or {}).get("headline") if isinstance(d.summary, dict) else d.error_code, max_len=140
+            ),
             "created_at": _iso(d.created_at),
         }
-        for d in edge_diags[:5]
+        for d in edge_diags
     ]
 
     storage = {"retention_days": 90, "total_mb": 0.0, "tables": {}}
@@ -421,18 +459,24 @@ async def ops_system_stability(
     except Exception:
         pass
 
-    # Silent degraded_no_llm zero-tolerance audit over window
+    # Indexed Trace + TraceSpan lookup for `degraded_no_llm` (zero full-table TOAST scan on study_messages)
     degraded_no_llm_count = 0
     try:
         async with session.begin_nested():
             degraded_no_llm_count = int(
                 await session.scalar(
-                    select(func.count())
-                    .select_from(StudyMessage)
+                    select(func.count(func.distinct(Trace.id)))
+                    .select_from(TraceSpan)
+                    .join(Trace, TraceSpan.trace_id == Trace.id)
+                    .join(Workspace, Trace.workspace_id == Workspace.id)
                     .where(
-                        StudyMessage.role == "assistant",
-                        StudyMessage.created_at >= cutoff,
-                        StudyMessage.coach["trace"]["generation_mode"].astext == "degraded_no_llm",
+                        Trace.is_eval.is_(False),
+                        Workspace.is_eval.is_(False),
+                        Trace.started_at >= cutoff,
+                        or_(
+                            TraceSpan.detail["generation_mode"].astext == "degraded_no_llm",
+                            TraceSpan.detail["tool_status"].astext == "degraded_no_llm",
+                        ),
                     )
                 )
                 or 0
@@ -442,6 +486,7 @@ async def ops_system_stability(
 
     conc_probes = probes.get("concurrency") or {}
     sec_probes = probes.get("security") or {}
+    peak_active = max(active_study, int(probes.get("peak_active_study_turns") or 0))
     return {
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "window_days": days,
@@ -450,7 +495,7 @@ async def ops_system_stability(
             "active_study_turns": active_study,
             "global_limit": int(settings.study_generation_global_limit),
             "workspace_limit": int(settings.study_generation_workspace_limit),
-            "peak_active_study_turns": int(conc_probes.get("peak_active_study_turns") or active_study),
+            "peak_active_study_turns": peak_active,
             "study_capacity_429": int(conc_probes.get("study_capacity_429") or 0),
             "rate_limit_429": {
                 "read": int(conc_probes.get("rate_limit_read_429") or 0),

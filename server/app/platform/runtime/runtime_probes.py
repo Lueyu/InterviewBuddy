@@ -46,6 +46,7 @@ _RAG_RERANK_MODES: dict[str, int] = {
 }
 
 _MCP_BREAKERS: weakref.WeakValueDictionary[str, Any] = weakref.WeakValueDictionary()
+_MCP_BREAKER_SEQ: int = 0
 
 _LOOP_LAG_SAMPLES_MS: deque[float] = deque(maxlen=120)
 _BOOT_MONOTONIC = time.monotonic()
@@ -87,12 +88,16 @@ def record_rag_rerank_mode(mode: str, delta: int = 1) -> None:
         _RAG_RERANK_MODES[mode] = _RAG_RERANK_MODES.get(mode, 0) + int(delta)
 
 
-def register_mcp_breaker(name: str, breaker: Any) -> None:
-    """Keep a weak reference to a live `McpCircuitBreaker` for read-only ops inspection."""
+def register_mcp_breaker(name: str, breaker: Any) -> str:
+    """Keep a weak reference to a live `McpCircuitBreaker` with a collision-free monotonic key."""
+    global _MCP_BREAKER_SEQ
     if not name or breaker is None:
-        return
+        return ""
     with _LOCK:
-        _MCP_BREAKERS[name[:64]] = breaker
+        _MCP_BREAKER_SEQ += 1
+        key = f"{name[:48]}:{_MCP_BREAKER_SEQ}"
+        _MCP_BREAKERS[key] = breaker
+        return key
 
 
 def record_event_loop_lag_ms(lag_ms: float) -> None:
@@ -121,8 +126,13 @@ def read_process_rss_mb() -> float | None:
 
             counters = _PROCESS_MEMORY_COUNTERS()
             counters.cb = ctypes.sizeof(counters)
-            handle = ctypes.windll.kernel32.GetCurrentProcess()
-            ok = ctypes.windll.psapi.GetProcessMemoryInfo(handle, ctypes.byref(counters), counters.cb)
+            get_proc = ctypes.windll.kernel32.GetCurrentProcess
+            get_proc.restype = ctypes.c_void_p
+            get_mem = ctypes.windll.psapi.GetProcessMemoryInfo
+            get_mem.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint32]
+            get_mem.restype = ctypes.c_int
+            handle = get_proc()
+            ok = get_mem(handle, ctypes.byref(counters), counters.cb)
             if ok:
                 return round(counters.WorkingSetSize / (1024.0 * 1024.0), 1)
             return None
@@ -203,7 +213,8 @@ def runtime_probes_snapshot() -> dict[str, Any]:
         "uptime_seconds": int(max(0.0, time.monotonic() - _BOOT_MONOTONIC)),
         "process_rss_mb": read_process_rss_mb(),
         "event_loop_lag": get_event_loop_lag_snapshot(),
-        "concurrency": {**conc, "peak_active_study_turns": peak},
+        "peak_active_study_turns": peak,
+        "concurrency": conc,
         "security": sec,
         "memory": mem,
         "rag_rerank": rag,

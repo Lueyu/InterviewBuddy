@@ -9,6 +9,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.rsi.meta_eval import _parse_msg_id_from_trigger_ref, _parse_study_chat_target_msg_id
+from app.ai.telemetry.trajectory_metrics import is_fuse_interruption
 from app.api.deps import require_local_owner
 from app.db import get_session
 from app.models.metric import AgentMetric
@@ -39,6 +40,21 @@ def _iso(dt: datetime | None) -> str | None:
     return dt.isoformat()
 
 
+def _sanitize_snapshot_value(val: Any, *, depth: int = 0) -> Any:
+    """Recursively scrub secrets/PII from cross-workspace prompt_assembly_snapshot labels."""
+    if depth > 4:
+        return None
+    if isinstance(val, str):
+        return redact_telemetry_text(val, max_len=160)
+    if isinstance(val, (int, float, bool)) or val is None:
+        return val
+    if isinstance(val, list):
+        return [_sanitize_snapshot_value(item, depth=depth + 1) for item in val[:40]]
+    if isinstance(val, dict):
+        return {str(k)[:64]: _sanitize_snapshot_value(v, depth=depth + 1) for k, v in list(val.items())[:30]}
+    return redact_telemetry_text(str(val), max_len=160)
+
+
 def _extract_trace_faults(
     t: Trace,
     *,
@@ -57,8 +73,10 @@ def _extract_trace_faults(
 
     for s in t.spans or []:
         det = s.detail if isinstance(s.detail, dict) else {}
-        if not model and det.get("model"):
-            model = str(det.get("model"))
+        if not model:
+            m_cand = det.get("reported_model") or det.get("requested_model") or det.get("model")
+            if m_cand:
+                model = str(m_cand)
         if s.span_kind in ("LLM", "SUBAGENT_LLM") or str(s.name or "").startswith("gen_ai."):
             if s.span_kind == "LLM" or str(s.name or "").startswith("gen_ai.chat"):
                 llm_rounds += 1
@@ -71,10 +89,17 @@ def _extract_trace_faults(
         if str(s.name or "").startswith(("memory.", "rag.", "context.")):
             if s.status == TraceSpan.STATUS_ERROR or det.get("degraded") or det.get("fallback_used"):
                 has_cognitive_err = True
-        sr = str(det.get("stop_reason") or "").lower()
-        if sr in ("zero_progress_loop", "wall_timeout", "stream_idle_timeout", "max_rounds", "token_budget"):
+        raw_sr = det.get("react_stop_reason") or det.get("turn_stop_reason") or det.get("stop_reason")
+        if raw_sr and is_fuse_interruption(str(raw_sr)):
             has_fuse_loop = True
-        if det.get("context_shrink_applied") or det.get("observation_masking_applied") or det.get("headroom_guard_triggered"):
+        if (
+            det.get("context_shrink_triggered")
+            or det.get("context_shrink_applied")
+            or int(det.get("obs_masking_count") or 0) > 0
+            or det.get("observation_masking_applied")
+            or det.get("headroom_tool_pruned")
+            or det.get("headroom_guard_triggered")
+        ):
             has_context_heal = True
 
     if has_tool_err:
@@ -104,28 +129,47 @@ async def ops_traces_list(
     session: AsyncSession = Depends(get_session),
     _owner=Depends(require_local_owner),
 ):
-    """Owner-only filterable Trace stream for Tab 3 left pane (supports fault tags & search)."""
+    """Owner-only filterable Trace stream for Tab 3 left pane (pushes exact/text `q` into SQL)."""
     cutoff = datetime.now(timezone.utc) - timedelta(days=days)
     fault_norm = (fault or "").strip().lower()
     if fault_norm and fault_norm not in _VALID_FAULTS:
         fault_norm = ""
-    q_norm = (q or "").strip().lower()
+    q_raw = (q or "").strip()
+    q_norm = q_raw.lower()
     model_norm = (model or "").strip().lower()
+
+    preds = [Trace.is_eval.is_(False), Workspace.is_eval.is_(False), Trace.started_at >= cutoff]
+    if q_raw:
+        # Push direct short_code / otel_trace_id / title / span-name filter into SQL so older traces aren't missed
+        if q_raw.upper().startswith("TR-") and len(q_raw) <= 32:
+            preds.append(Trace.short_code.ilike(q_raw, escape="\\"))
+        else:
+            escaped = q_raw.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            pat = f"%{escaped}%"
+            preds.append(
+                or_(
+                    Trace.short_code.ilike(pat, escape="\\"),
+                    Trace.otel_trace_id.ilike(pat, escape="\\"),
+                    Trace.title.ilike(pat, escape="\\"),
+                    Trace.id.in_(
+                        select(TraceSpan.trace_id).where(TraceSpan.name.ilike(pat, escape="\\")).limit(200)
+                    ),
+                )
+            )
 
     traces = (
         await session.execute(
             select(Trace)
             .join(Workspace, Trace.workspace_id == Workspace.id)
-            .where(Trace.is_eval.is_(False), Workspace.is_eval.is_(False), Trace.started_at >= cutoff)
+            .where(*preds)
             .order_by(Trace.started_at.desc())
-            .limit(300)
+            .limit(180)
         )
     ).scalars().all()
 
     if not traces:
         return {"items": [], "total_scanned": 0}
 
-    # Batch-fetch 4-zone break zones, Judge scores, and thumbs-down feedback
     trace_keys = {k for t in traces for k in (t.otel_trace_id, t.short_code) if k}
     breaks_by_tid: dict[str, list[str]] = {}
     models_by_tid: dict[str, str] = {}
@@ -216,7 +260,7 @@ async def ops_traces_list(
 
 
 async def enrich_trace_detail(session: AsyncSession, t: Trace, trace_hex: str) -> dict[str, Any]:
-    """Attach Prompt Assembly Snapshot, 4-Zone round-over-round diff, trajectory link & Judge context."""
+    """Attach sanitized Prompt Assembly Snapshot, real 4-Zone round diff, trajectory link & Judge context."""
     prompt_assembly_snapshot: dict[str, Any] | None = None
     four_zone_rounds: list[dict[str, Any]] = []
     linked_trajectory_id: int | None = None
@@ -227,7 +271,16 @@ async def enrich_trace_detail(session: AsyncSession, t: Trace, trace_hex: str) -
         "headroom_pruned": False,
     }
 
-    # 1. Linked StudyMessage.coach.trace (when trigger_ref is session:<sid>:msg:<id> or msg:<id>)
+    # Extract context self-heal flags from TraceSpan.detail (`turn.study_chat`)
+    for s in t.spans or []:
+        det = s.detail if isinstance(s.detail, dict) else {}
+        if det.get("context_shrink_triggered") or det.get("context_shrink_applied"):
+            context_flags["shrink_applied"] = True
+        if int(det.get("obs_masking_count") or 0) > 0 or det.get("observation_masking_applied"):
+            context_flags["observation_masked"] = True
+        if det.get("headroom_tool_pruned") or det.get("headroom_guard_triggered"):
+            context_flags["headroom_pruned"] = True
+
     mid = _resolve_msg_id(t.trigger_ref)
     if mid is not None:
         msg = (await session.execute(select(StudyMessage).where(StudyMessage.id == mid))).scalar_one_or_none()
@@ -236,41 +289,45 @@ async def enrich_trace_detail(session: AsyncSession, t: Trace, trace_hex: str) -
             if isinstance(coach_trace, dict):
                 snap = coach_trace.get("prompt_assembly_snapshot")
                 if isinstance(snap, dict):
-                    prompt_assembly_snapshot = snap
+                    prompt_assembly_snapshot = _sanitize_snapshot_value(snap)
+                # Top-level prompt_debug (`attach_prompt_debug`) & react flags
+                top_pd = coach_trace.get("prompt_debug")
+                if isinstance(top_pd, dict):
+                    cs = top_pd.get("call_summary") if isinstance(top_pd.get("call_summary"), dict) else top_pd
+                    if cs.get("headroom_guard_triggered"):
+                        context_flags["headroom_pruned"] = True
+                if coach_trace.get("context_shrink_retry"):
+                    context_flags["shrink_applied"] = True
+                react_info = coach_trace.get("react")
+                if isinstance(react_info, dict) and int(react_info.get("obs_masking_count") or 0) > 0:
+                    context_flags["observation_masked"] = True
+
                 calls = coach_trace.get("calls")
                 if isinstance(calls, list):
                     for idx, call in enumerate(calls, start=1):
                         if not isinstance(call, dict):
                             continue
+                        if call.get("retry_kind") == "context_shrink":
+                            context_flags["shrink_applied"] = True
                         fz = call.get("four_zone")
                         if isinstance(fz, dict):
                             four_zone_rounds.append(
                                 {
                                     "round": idx,
-                                    "model": call.get("model"),
+                                    "model": call.get("reported_model") or call.get("requested_model") or call.get("model"),
                                     "prefix_break_zone": call.get("prefix_break_zone") or fz.get("prefix_break_zone"),
-                                    "z1_sha": fz.get("z1_sha"),
-                                    "z2_sha": fz.get("z2_sha"),
-                                    "z3_sha": fz.get("z3_sha"),
+                                    "z1_sha": fz.get("z1_static_sha") or fz.get("z1_sha"),
+                                    "z2_sha": fz.get("z2_checkpoint_sha") or fz.get("z2_sha"),
+                                    "z3_sha": fz.get("z3_history_sha") or fz.get("z3_sha"),
                                     "z1_tokens": fz.get("z1_tokens"),
                                     "z2_tokens": fz.get("z2_tokens"),
                                     "z3_tokens": fz.get("z3_tokens"),
-                                    "z4_tokens": fz.get("z4_tokens"),
+                                    "z4_tokens": fz.get("z4_tail_tokens") if fz.get("z4_tail_tokens") is not None else fz.get("z4_tokens"),
                                     "expected_cacheable_tokens": fz.get("expected_cacheable_tokens"),
                                     "cached_tokens": call.get("cached_tokens"),
                                 }
                             )
-                        pd = call.get("prompt_debug")
-                        if isinstance(pd, dict):
-                            cs = pd.get("call_summary") if isinstance(pd.get("call_summary"), dict) else pd
-                            if cs.get("context_shrink_applied"):
-                                context_flags["shrink_applied"] = True
-                            if cs.get("observation_masking_applied"):
-                                context_flags["observation_masked"] = True
-                            if cs.get("headroom_guard_triggered"):
-                                context_flags["headroom_pruned"] = True
 
-        # Judge & user feedback for blindspot display inside drawer
         ev = (
             await session.execute(
                 select(RsiOnlineEval)
@@ -284,9 +341,7 @@ async def enrich_trace_detail(session: AsyncSession, t: Trace, trace_hex: str) -
             )
         ).scalar_one_or_none()
         fb = (
-            await session.execute(
-                select(MessageFeedback).where(MessageFeedback.message_id == mid).limit(1)
-            )
+            await session.execute(select(MessageFeedback).where(MessageFeedback.message_id == mid).limit(1))
         ).scalar_one_or_none()
         if ev is not None or fb is not None:
             score = float(ev.overall_score) if ev is not None else None
@@ -300,7 +355,6 @@ async def enrich_trace_detail(session: AsyncSession, t: Trace, trace_hex: str) -
                 "is_blindspot": bool(rating == "down" and score is not None and score >= 4.0),
             }
 
-    # 2. Fallback 4-Zone round summary from AgentMetric rows if StudyMessage had none
     if not four_zone_rounds:
         metric_rows = (
             await session.execute(
@@ -325,16 +379,12 @@ async def enrich_trace_detail(session: AsyncSession, t: Trace, trace_hex: str) -
                 }
             )
 
-    # 3. Linked AgentTrajectory for one-click Step-K Fork & Replay
     traj_preds = [AgentTrajectory.trace_id == t.id]
     if mid is not None:
         traj_preds.append(AgentTrajectory.message_id == mid)
     traj_row = (
         await session.execute(
-            select(AgentTrajectory.id)
-            .where(or_(*traj_preds))
-            .order_by(AgentTrajectory.id.desc())
-            .limit(1)
+            select(AgentTrajectory.id).where(or_(*traj_preds)).order_by(AgentTrajectory.id.desc()).limit(1)
         )
     ).scalar_one_or_none()
     if traj_row is not None:

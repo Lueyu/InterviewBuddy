@@ -47,6 +47,9 @@ class BudgetPolicyError(HTTPException):
             status=status,
         )
         self._user_message = rendered["message"]
+        from app.platform.runtime.runtime_probes import record_security_event
+
+        record_security_event("budget_blocked")
         super().__init__(
             status,
             {"code": code, "phase": phase, "message": self._user_message},

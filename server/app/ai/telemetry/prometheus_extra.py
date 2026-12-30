@@ -68,9 +68,14 @@ def _ensure_extra_gauges(registry: CollectorRegistry) -> dict[str, Gauge]:
                 "Recent P95 asyncio event loop scheduling lag in milliseconds",
                 registry=registry,
             ),
+            "study_peak_active_turns": Gauge(
+                "interviewbuddy_study_peak_active_turns",
+                "High-water mark of concurrent active study_chat turns since worker boot",
+                registry=registry,
+            ),
             "runtime_probe_events": Gauge(
                 "interviewbuddy_runtime_probe_events_total",
-                "In-process stability, concurrency, memory, RAG rerank, and security probe counters",
+                "Monotonic in-process stability, concurrency, memory, RAG rerank, and security event counters",
                 ["group", "kind"],
                 registry=registry,
             ),
@@ -113,6 +118,9 @@ def refresh_in_memory_extra_metrics(registry: CollectorRegistry) -> None:
         lag_p95 = (probes.get("event_loop_lag") or {}).get("p95_ms")
         if isinstance(lag_p95, (int, float)):
             gauges["event_loop_lag_p95_ms"].set(float(lag_p95))
+        peak_turns = probes.get("peak_active_study_turns")
+        if isinstance(peak_turns, (int, float)):
+            gauges["study_peak_active_turns"].set(float(max(0, peak_turns)))
         for grp in ("concurrency", "security", "memory", "rag_rerank"):
             bucket = probes.get(grp)
             if isinstance(bucket, dict):

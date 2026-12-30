@@ -396,6 +396,7 @@ async def compute_judge_meta_eval(
                 RsiOnlineEval.overall_score,
                 MessageFeedback.rating,
                 MessageFeedback.message_id,
+                MessageFeedback.session_id,
                 MessageFeedback.reason_tag,
                 RsiOnlineEval.judge_model,
             )
@@ -423,8 +424,8 @@ async def compute_judge_meta_eval(
     borderline = 0
     human_down_total = 0
     human_up_total = 0
-    raw_blindspots: list[tuple[int, str | None, float, str | None]] = []
-    for score_raw, rating, mid, reason_tag, j_model in pair_rows:
+    raw_blindspots: list[tuple[int, int | None, str | None, float, str | None]] = []
+    for score_raw, rating, mid, sid, reason_tag, j_model in pair_rows:
         score = float(score_raw)
         if rating == "down":
             human_down_total += 1
@@ -433,7 +434,7 @@ async def compute_judge_meta_eval(
             elif score >= 4.0:
                 blindspots += 1
                 if len(raw_blindspots) < 8:
-                    raw_blindspots.append((int(mid), reason_tag, round(score, 2), j_model))
+                    raw_blindspots.append((int(mid), int(sid) if sid is not None else None, reason_tag, round(score, 2), j_model))
             else:
                 borderline += 1
         elif rating == "up":
@@ -462,14 +463,19 @@ async def compute_judge_meta_eval(
 
     blindspot_samples: list[dict[str, Any]] = []
     if raw_blindspots:
-        bs_preds = [
-            or_(Trace.trigger_ref == f"msg:{mid}", Trace.trigger_ref.like(f"%:msg:{mid}"))
-            for mid, _, _, _ in raw_blindspots
-        ]
+        exact_refs: list[str] = []
+        for mid, sid, _, _, _ in raw_blindspots:
+            exact_refs.append(f"msg:{mid}")
+            if sid is not None:
+                exact_refs.append(f"session:{sid}:msg:{mid}")
         tr_rows = (
             await session.execute(
                 select(Trace.trigger_ref, Trace.short_code)
-                .where(Trace.is_eval.is_(False), or_(*bs_preds))
+                .where(
+                    Trace.is_eval.is_(False),
+                    Trace.started_at >= cutoff - timedelta(minutes=15),
+                    Trace.trigger_ref.in_(exact_refs),
+                )
                 .order_by(Trace.id.desc())
             )
         ).all()
@@ -478,7 +484,7 @@ async def compute_judge_meta_eval(
             parsed_mid = _parse_msg_id_from_trigger_ref(tref) or _parse_study_chat_target_msg_id(tref)
             if parsed_mid is not None and parsed_mid not in mid_to_sc:
                 mid_to_sc[parsed_mid] = str(sc)
-        for mid, rtag, sc_val, jm in raw_blindspots:
+        for mid, _sid, rtag, sc_val, jm in raw_blindspots:
             blindspot_samples.append(
                 {
                     "message_id": mid,

@@ -2,12 +2,12 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable, Callable, Mapping
-from dataclasses import dataclass, field
 import json
-from pathlib import PurePosixPath
 import re
 import time
+from collections.abc import Awaitable, Callable, Mapping
+from dataclasses import dataclass, field
+from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Any, Literal
 
 from sqlalchemy import select
@@ -349,7 +349,7 @@ class McpCircuitBreaker:
         self.recovery_timeout_seconds = max(0.01, float(self.recovery_timeout_seconds))
         from app.platform.runtime.runtime_probes import register_mcp_breaker
 
-        register_mcp_breaker(f"{self.name}:{id(self) & 0xFFFF:04x}", self)
+        register_mcp_breaker(self.name, self)
 
     @property
     def state(self) -> CircuitState:
