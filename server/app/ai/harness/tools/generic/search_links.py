@@ -22,6 +22,46 @@ def _positive_int(val: Any) -> int | None:
     return None
 
 
+def build_srs_card_url(note_id: Any, *, srs_filter: str = "due") -> str | None:
+    """Return authoritative relative route for reviewing a note's SRS cards in chat split pane."""
+    nid = _positive_int(note_id)
+    if not nid:
+        return None
+    flt = str(srs_filter or "due").strip().lower()
+    if flt not in ("lesson", "due", "weak"):
+        flt = "due"
+    return f"/chat?study_note={nid}&tab=srs&srs_filter={flt}"
+
+
+def build_exam_url(exam_id: Any) -> str | None:
+    """Return authoritative relative route for opening an exam or retest session."""
+    eid = _positive_int(exam_id)
+    return f"/exam/{eid}" if eid else None
+
+
+def build_plan_item_url(
+    kind: str,
+    *,
+    key: str = "",
+    task_id: Any = None,
+    note_id: Any = None,
+) -> str:
+    """Return authoritative relative route for a daily plan item, retest, or curriculum lesson."""
+    clean_kind = str(kind or "").strip().lower()
+    tid = _positive_int(task_id)
+    nid = _positive_int(note_id)
+    safe_key = quote(str(key or "").strip(), safe="-_.:")
+    if clean_kind == "retest":
+        return f"/chat?skill=exam&retest_task_id={tid}" if tid else "/chat?skill=exam"
+    if clean_kind in ("lesson", "curriculum") and nid:
+        return f"/chat?study_note={nid}&tab=read"
+    if clean_kind in ("mock", "sprint"):
+        return f"/chat?skill=mock&item={safe_key}" if safe_key else "/chat?skill=mock"
+    if clean_kind == "review":
+        return f"/chat?skill=feynman&item={safe_key}" if safe_key else "/chat?skill=feynman"
+    return f"/chat?skill=drill&item={safe_key}" if safe_key else "/chat?skill=drill"
+
+
 def build_knowledge_hit_url(
     kind: str,
     *,
@@ -100,4 +140,10 @@ async def enrich_knowledge_hits(
     return hits
 
 
-__all__ = ["build_knowledge_hit_url", "enrich_knowledge_hits"]
+__all__ = [
+    "build_exam_url",
+    "build_knowledge_hit_url",
+    "build_plan_item_url",
+    "build_srs_card_url",
+    "enrich_knowledge_hits",
+]

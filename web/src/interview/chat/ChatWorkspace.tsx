@@ -1363,8 +1363,13 @@ function Conversation({
   ) : null;
 
   const handleOpenStudyLesson = useCallback(
-    (nid: number, tab?: "read" | "notes" | "srs", sec?: string | null) => {
-      openStudyPane({ noteId: nid, tab: tab ?? "read", section: sec ?? null });
+    (
+      nid: number,
+      tab?: "read" | "notes" | "srs",
+      sec?: string | null,
+      srsFilter?: "lesson" | "due" | "weak",
+    ) => {
+      openStudyPane({ noteId: nid, tab: tab ?? "read", section: sec ?? null, srsFilter });
     },
     [openStudyPane],
   );
