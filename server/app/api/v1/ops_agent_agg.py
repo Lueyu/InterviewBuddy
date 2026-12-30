@@ -99,17 +99,27 @@ def build_overview_query(filters: tuple[Any, ...]):
     dur = _dur_expr()
     ttft_f = _ttft_filter()
     priced_f = _priced_filter()
-    warm_f = AgentMetric.expected_cacheable_tokens.is_not(None) & (AgentMetric.expected_cacheable_tokens > 0)
+    warm_f = (
+        AgentMetric.ok.is_(True)
+        & AgentMetric.prompt_tokens.is_not(None)
+        & (AgentMetric.prompt_tokens > 0)
+        & AgentMetric.expected_cacheable_tokens.is_not(None)
+        & (AgentMetric.expected_cacheable_tokens > 0)
+    )
     reason_f = AgentMetric.reasoning_tokens.is_not(None) & (AgentMetric.reasoning_tokens > 0)
     fr_f = AgentMetric.stream.is_(True) & AgentMetric.first_reasoning_ms.is_not(None) & (AgentMetric.first_reasoning_ms >= 0)
     think_f = fr_f & AgentMetric.ttft_ms.is_not(None) & (AgentMetric.ttft_ms >= AgentMetric.first_reasoning_ms)
+    first_decode_expr = func.least(
+        AgentMetric.ttft_ms,
+        func.coalesce(AgentMetric.first_reasoning_ms, AgentMetric.ttft_ms),
+    )
     tps_f = (
         AgentMetric.stream.is_(True)
         & AgentMetric.ok.is_(True)
         & AgentMetric.completion_tokens.is_not(None)
         & (AgentMetric.completion_tokens > 0)
         & AgentMetric.ttft_ms.is_not(None)
-        & ((dur - AgentMetric.ttft_ms) >= 50)
+        & ((dur - first_decode_expr) >= 50)
     )
     return select(
         func.count(AgentMetric.id).label("calls"),
@@ -138,7 +148,7 @@ def build_overview_query(filters: tuple[Any, ...]):
         func.avg(AgentMetric.ttft_ms - AgentMetric.first_reasoning_ms).filter(think_f).label("avg_thinking_duration_ms"),
         func.avg(
             cast(AgentMetric.completion_tokens, DOUBLE_PRECISION)
-            / (cast(dur - AgentMetric.ttft_ms, DOUBLE_PRECISION) / 1000.0)
+            / (cast(dur - first_decode_expr, DOUBLE_PRECISION) / 1000.0)
         ).filter(tps_f).label("avg_output_tps"),
         func.coalesce(func.sum(func.coalesce(AgentMetric.cache_savings_cny, 0.0)), 0.0).label("cache_savings_cny"),
         func.count(AgentMetric.id).filter(priced_f).label("priced_count"),

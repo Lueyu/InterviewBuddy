@@ -102,44 +102,54 @@ def summarize_agent(rows: Sequence[AgentMetric], *, truncated: bool = False) -> 
     comp_sum = sum(r.completion_tokens or 0 for r in rows)
     cached_sum = sum(r.cached_tokens or 0 for r in rows)
     cache_create_sum = sum(r.cache_creation_tokens or 0 for r in rows)
-    warm_rows = [r for r in rows if (getattr(r, "expected_cacheable_tokens", None) or 0) > 0]
-    exp_cache_sum = sum(int(getattr(r, "expected_cacheable_tokens", 0) or 0) for r in warm_rows)
+    warm_rows = [
+        r for r in rows
+        if r.ok and (r.prompt_tokens or 0) > 0 and (r.expected_cacheable_tokens or 0) > 0
+    ]
+    exp_cache_sum = sum(int(r.expected_cacheable_tokens or 0) for r in warm_rows)
     warm_cached_sum = sum(
-        min(max(0, int(r.cached_tokens or 0)), int(getattr(r, "expected_cacheable_tokens", 0) or 0))
+        min(max(0, int(r.cached_tokens or 0)), int(r.expected_cacheable_tokens or 0))
         for r in warm_rows
     )
     eff_hit = round(min(1.0, warm_cached_sum / exp_cache_sum), 4) if exp_cache_sum > 0 else None
     write_ratio = round(min(1.0, cache_create_sum / prompt_sum), 4) if prompt_sum > 0 else None
     break_zones = dict(
         Counter(
-            str(getattr(r, "prefix_break_zone")).strip()
+            r.prefix_break_zone.strip()
             for r in rows
-            if getattr(r, "prefix_break_zone", None)
+            if isinstance(r.prefix_break_zone, str) and r.prefix_break_zone.strip()
         ).most_common(10)
     )
     reason_vals = [
-        int(getattr(r, "reasoning_tokens"))
+        int(r.reasoning_tokens)
         for r in rows
-        if isinstance(getattr(r, "reasoning_tokens", None), int) and getattr(r, "reasoning_tokens") > 0
+        if isinstance(r.reasoning_tokens, int) and r.reasoning_tokens > 0
     ]
     fr_vals = [
-        int(getattr(r, "first_reasoning_ms"))
+        int(r.first_reasoning_ms)
         for r in rows
-        if r.stream and isinstance(getattr(r, "first_reasoning_ms", None), int) and getattr(r, "first_reasoning_ms") >= 0
+        if r.stream and isinstance(r.first_reasoning_ms, int) and r.first_reasoning_ms >= 0
     ]
     think_durs = [
-        int(r.ttft_ms) - int(getattr(r, "first_reasoning_ms"))
+        int(r.ttft_ms) - int(r.first_reasoning_ms)
         for r in rows
         if r.stream
-        and isinstance(getattr(r, "first_reasoning_ms", None), int)
+        and isinstance(r.first_reasoning_ms, int)
         and isinstance(r.ttft_ms, int)
-        and r.ttft_ms >= getattr(r, "first_reasoning_ms") >= 0
+        and r.ttft_ms >= r.first_reasoning_ms >= 0
     ]
-    tps_vals = [
-        (r.completion_tokens / ((r.duration_ms - r.ttft_ms) / 1000.0))
-        for r in rows
-        if r.stream and r.ok and (r.completion_tokens or 0) > 0 and r.ttft_ms is not None and (r.duration_ms or 0) - r.ttft_ms >= 50
-    ]
+    tps_vals: list[float] = []
+    for r in rows:
+        if not (r.stream and r.ok and (r.completion_tokens or 0) > 0 and r.ttft_ms is not None):
+            continue
+        first_decode = (
+            min(int(r.ttft_ms), int(r.first_reasoning_ms))
+            if isinstance(r.first_reasoning_ms, int) and r.first_reasoning_ms >= 0
+            else int(r.ttft_ms)
+        )
+        gen_ms = int(r.duration_ms or 0) - first_decode
+        if gen_ms >= 50:
+            tps_vals.append(int(r.completion_tokens) / (gen_ms / 1000.0))
     reason_sum = sum(reason_vals)
     return {
         "calls": total,

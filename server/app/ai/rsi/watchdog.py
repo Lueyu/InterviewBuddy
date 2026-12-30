@@ -352,7 +352,7 @@ def evaluate_guardrails(
 
     # 7. Effective KV-Cache regression & cache-churn guardrails
     c_reasons, c_warnings = evaluate_cache_guardrails(
-        canary, deltas, cfg=cfg, ws_diversity_blocked=ws_diversity_blocked
+        canary, deltas, control=comparison.get("control") or {}, cfg=cfg, ws_diversity_blocked=ws_diversity_blocked
     )
     if c_reasons:
         reasons.extend(c_reasons)

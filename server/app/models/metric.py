@@ -5,7 +5,7 @@
 """
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Index, Integer, String, func
+from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Index, Integer, String, func, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
@@ -21,7 +21,12 @@ class AgentMetric(Base):
         Index("ix_agent_metrics_release_created", "release_sha", "created_at"),
         Index("ix_agent_metrics_exp_variant", "experiment_id", "variant", "created_at"),
         Index("ix_agent_metrics_is_eval_created", "is_eval", "created_at"),
-        Index("ix_agent_metrics_prefix_break_created", "prefix_break_zone", "created_at"),
+        Index(
+            "ix_agent_metrics_prefix_break_created",
+            "prefix_break_zone",
+            "created_at",
+            postgresql_where=text("prefix_break_zone IS NOT NULL"),
+        ),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)

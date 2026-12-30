@@ -280,8 +280,16 @@ class ChatCompletionStream:
                 self.billing_usage = b_usage
             if s_usage is not None:
                 self.usage = s_usage
-            if cache_info.get("cache_reported") or cache_info.get("cache_hit_rate") is not None:
-                self.cache_info = cache_info
+            if (
+                cache_info.get("cache_reported")
+                or cache_info.get("cache_hit_rate") is not None
+                or cache_info.get("reasoning_tokens") is not None
+            ):
+                prev_rt = self.cache_info.get("reasoning_tokens")
+                merged_ci = {**self.cache_info, **cache_info}
+                if cache_info.get("reasoning_tokens") is None and prev_rt is not None:
+                    merged_ci["reasoning_tokens"] = prev_rt
+                self.cache_info = merged_ci
         if not self.meta.get("request_id"):
             request_id = safe_request_id(value.get("id"))
             if request_id:

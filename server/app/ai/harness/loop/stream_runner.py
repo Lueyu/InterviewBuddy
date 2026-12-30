@@ -296,15 +296,12 @@ async def run_stream_attempt(
         call["four_zone"] = fz.to_span_dict()
         call["prefix_break_zone"] = fz.prefix_break_zone
         call["expected_cacheable_tokens"] = fz.expected_cacheable_tokens
-        turn["_last_call_four_zone_fp"] = fz.to_intra_turn_fp()
-        if not same_turn_fz:
-            turn["last_four_zone_fp_to_save"] = fz.to_session_fp()
-            trace["four_zone"] = fz.to_span_dict()
         fz_ctx_payload: dict[str, Any] | None = {
             "prefix_break_zone": fz.prefix_break_zone,
             "expected_cacheable_tokens": fz.expected_cacheable_tokens,
         }
     except Exception:
+        fz = None
         fz_ctx_payload = None
     flusher_task = asyncio.create_task(_draft_flusher())
     # Give ChatCompletionStream's native SSE idle watchdog slight precedence (+0.25s) while still catching silent hangs.
@@ -401,6 +398,12 @@ async def run_stream_attempt(
     if timed_out or result is None:
         result = LLMCallResult(ok=False, error={"kind": "timeout"}, meta=attempt_meta)
     else:
+        prompt_processed = bool(result.ok) or int(((result.usage or {}).get("prompt_tokens") or 0)) > 0
+        if fz is not None and prompt_processed:
+            turn["_last_call_four_zone_fp"] = fz.to_intra_turn_fp()
+            if not same_turn_fz:
+                turn["last_four_zone_fp_to_save"] = fz.to_session_fp()
+                trace["four_zone"] = fz.to_span_dict()
         coach_dict = turn.get("coach") if isinstance(turn.get("coach"), dict) else {}
         row_ctx = getattr(row, "context", None)
         turn_lang = (

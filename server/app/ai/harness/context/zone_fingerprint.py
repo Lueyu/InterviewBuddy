@@ -22,7 +22,7 @@ PREFIX_BREAK_ZONES: tuple[str, ...] = (
 
 _EPOCH_MARKER = "<epoch_checkpoint>"
 _EPOCH_ACK = "[epoch_checkpoint_acknowledged]"
-_OBS_MASK_MARKER = "[observation_masked"
+_OBS_MASK_PREFIX = "[observation_masked"
 _TAIL_MARKER = "<context_materials>"
 _PROVIDER_MISS_MIN_TOKENS = 1024
 
@@ -99,7 +99,7 @@ def _count_msgs_tokens(
 def _count_obs_masked(msgs: Sequence[Mapping[str, Any]]) -> int:
     count = 0
     for m in msgs:
-        if m.get("role") == "tool" and _OBS_MASK_MARKER in _msg_text(m):
+        if m.get("role") == "tool" and _msg_text(m).lstrip().startswith(_OBS_MASK_PREFIX):
             count += 1
     return count
 
@@ -118,6 +118,8 @@ class FourZoneTelemetry:
     expected_cacheable_tokens: int
     prefix_break_zone: str
     # Internal rolling baseline fields for next call / next turn comparison
+    provider: str = ""
+    model: str = ""
     z3_msg_count: int = 0
     full_messages_sha: str = ""
     full_msg_count: int = 0
@@ -139,6 +141,8 @@ class FourZoneTelemetry:
 
     def to_intra_turn_fp(self) -> dict[str, Any]:
         return {
+            "provider": self.provider,
+            "model": self.model,
             "z1_static_sha": self.z1_static_sha,
             "z2_checkpoint_sha": self.z2_checkpoint_sha or "",
             "full_messages_sha": self.full_messages_sha,
@@ -146,11 +150,14 @@ class FourZoneTelemetry:
             "full_tokens": self.full_tokens,
             "z1_tokens": self.z1_tokens,
             "z2_tokens": self.z2_tokens,
+            "z3_tokens": self.z3_tokens,
             "obs_masked_count": self.obs_masked_count,
         }
 
     def to_session_fp(self) -> dict[str, Any]:
         return {
+            "provider": self.provider,
+            "model": self.model,
             "z1_static_sha": self.z1_static_sha,
             "z2_checkpoint_sha": self.z2_checkpoint_sha or "",
             "z3_history_sha": self.z3_history_sha or "",
@@ -158,6 +165,7 @@ class FourZoneTelemetry:
             "z1_tokens": self.z1_tokens,
             "z2_tokens": self.z2_tokens,
             "z3_tokens": self.z3_tokens,
+            "obs_masked_count": self.obs_masked_count,
         }
 
 
@@ -188,12 +196,16 @@ def compute_four_zone_telemetry(
     z1_static_sha = _short_sha({"system": z1_msgs, "tools": norm_tools})
     z1_tokens = _count_msgs_tokens(z1_msgs, tools=norm_tools or None, provider=provider, model=model)
 
-    # Zone 2: frozen Epoch checkpoint (messages[1] + optional ack)
+    # Zone 2: frozen Epoch checkpoint (messages[1] + optional ack; never matches the final user turn tail)
     z2_msgs: list[dict[str, Any]] = []
-    if idx < len(norm_msgs) and norm_msgs[idx].get("role") == "user" and _EPOCH_MARKER in _msg_text(norm_msgs[idx]):
+    if (
+        idx < len(norm_msgs) - 1
+        and norm_msgs[idx].get("role") == "user"
+        and _msg_text(norm_msgs[idx]).lstrip().startswith(_EPOCH_MARKER)
+    ):
         z2_msgs.append(norm_msgs[idx])
         idx += 1
-        if idx < len(norm_msgs) and norm_msgs[idx].get("role") == "assistant" and _msg_text(norm_msgs[idx]).strip() == _EPOCH_ACK:
+        if idx < len(norm_msgs) - 1 and norm_msgs[idx].get("role") == "assistant" and _msg_text(norm_msgs[idx]).strip() == _EPOCH_ACK:
             z2_msgs.append(norm_msgs[idx])
             idx += 1
     z2_checkpoint_sha = _short_sha(z2_msgs) if z2_msgs else None
@@ -225,13 +237,30 @@ def compute_four_zone_telemetry(
     full_messages_sha = _short_sha({"messages": norm_msgs, "tools": norm_tools})
     obs_masked_count = _count_obs_masked(norm_msgs)
 
-    # Classify prefix stability & compute honest expected_cacheable_tokens
-    if not isinstance(prev_fp, Mapping) or not prev_fp.get("z1_static_sha"):
+    # Classify prefix stability & compute honest expected_cacheable_tokens.
+    # Provider/model switches start a cold KV-cache namespace even within the same session.
+    norm_prov = str(provider or "").strip().lower()
+    norm_mod = str(model or "").strip().lower()
+    prev_prov = str(prev_fp.get("provider") or "").strip().lower() if isinstance(prev_fp, Mapping) else ""
+    prev_mod = str(prev_fp.get("model") or "").strip().lower() if isinstance(prev_fp, Mapping) else ""
+    endpoint_changed = bool(
+        isinstance(prev_fp, Mapping)
+        and ((prev_prov and norm_prov and prev_prov != norm_prov) or (prev_mod and norm_mod and prev_mod != norm_mod))
+    )
+
+    if not isinstance(prev_fp, Mapping) or not prev_fp.get("z1_static_sha") or endpoint_changed:
         prefix_break_zone = "cold_start"
         expected_cacheable_tokens = 0
     elif str(prev_fp.get("z1_static_sha")) != z1_static_sha:
+        # Warm-session Zone-1 break: keep the would-have-been-cacheable prefix in expected_cacheable_tokens
+        # so broken calls remain in `warm_calls` and accurately depress `effective_cache_hit_rate`.
         prefix_break_zone = "z1_system_or_tools"
-        expected_cacheable_tokens = 0
+        prior_would_cache = (
+            int(prev_fp.get("full_tokens") or 0)
+            if same_turn
+            else int(prev_fp.get("z1_tokens") or 0) + int(prev_fp.get("z2_tokens") or 0) + int(prev_fp.get("z3_tokens") or 0)
+        )
+        expected_cacheable_tokens = max(z1_tokens, prior_would_cache)
     elif str(prev_fp.get("z2_checkpoint_sha") or "") != (z2_checkpoint_sha or ""):
         prefix_break_zone = "z2_epoch_compacted"
         expected_cacheable_tokens = z1_tokens
@@ -260,6 +289,7 @@ def compute_four_zone_telemetry(
     else:
         prev_z3_cnt = int(prev_fp.get("z3_msg_count") or 0)
         prev_z3_sha = str(prev_fp.get("z3_history_sha") or "")
+        prev_obs_masked = int(prev_fp.get("obs_masked_count") or 0)
         if prev_z3_cnt == 0:
             prefix_break_zone = "none"
             expected_cacheable_tokens = z1_tokens + z2_tokens
@@ -267,7 +297,7 @@ def compute_four_zone_telemetry(
             prefix_break_zone = "none"
             prev_z3_tok = int(prev_fp.get("z3_tokens") or 0)
             expected_cacheable_tokens = z1_tokens + z2_tokens + min(z3_tokens, max(0, prev_z3_tok))
-        elif obs_masked_count > 0:
+        elif obs_masked_count > prev_obs_masked:
             prefix_break_zone = "z3_observation_masked"
             expected_cacheable_tokens = z1_tokens + z2_tokens
         else:
@@ -284,6 +314,8 @@ def compute_four_zone_telemetry(
         z4_tail_tokens=z4_tail_tokens,
         expected_cacheable_tokens=max(0, int(expected_cacheable_tokens)),
         prefix_break_zone=prefix_break_zone,
+        provider=norm_prov,
+        model=norm_mod,
         z3_msg_count=len(z3_msgs),
         full_messages_sha=full_messages_sha,
         full_msg_count=len(norm_msgs),

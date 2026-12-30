@@ -33,22 +33,22 @@ def summarize_cache_and_reasoning(metrics: Sequence[AgentMetric]) -> dict[str, A
         cache_create_sum += max(0, cc_tok)
         savings_sum += float(m.cache_savings_cny or 0.0)
 
-        exp_tok = getattr(m, "expected_cacheable_tokens", None)
-        if isinstance(exp_tok, int) and exp_tok > 0:
+        exp_tok = m.expected_cacheable_tokens
+        if m.ok and p_tok > 0 and isinstance(exp_tok, int) and exp_tok > 0:
             warm_calls += 1
             expected_cacheable_sum += exp_tok
             warm_cached_sum += min(max(0, c_tok), exp_tok)
 
-        pbz = getattr(m, "prefix_break_zone", None)
+        pbz = m.prefix_break_zone
         if isinstance(pbz, str) and pbz.strip():
             break_zones[pbz.strip()] += 1
 
-        r_tok = getattr(m, "reasoning_tokens", None)
+        r_tok = m.reasoning_tokens
         if isinstance(r_tok, int) and r_tok > 0:
             reasoning_calls += 1
             reasoning_tokens_sum += r_tok
 
-        fr_ms = getattr(m, "first_reasoning_ms", None)
+        fr_ms = m.first_reasoning_ms
         if (
             m.stream
             and isinstance(fr_ms, int)
@@ -65,7 +65,8 @@ def summarize_cache_and_reasoning(metrics: Sequence[AgentMetric]) -> dict[str, A
             and isinstance(m.duration_ms, int)
             and isinstance(m.ttft_ms, int)
         ):
-            gen_ms = m.duration_ms - m.ttft_ms
+            first_decode = min(m.ttft_ms, fr_ms) if isinstance(fr_ms, int) and fr_ms >= 0 else m.ttft_ms
+            gen_ms = m.duration_ms - first_decode
             if gen_ms >= 50:
                 tps_samples.append(m.completion_tokens / (gen_ms / 1000.0))
 
@@ -133,19 +134,26 @@ def evaluate_cache_guardrails(
     canary: Mapping[str, Any],
     deltas: Mapping[str, Any],
     *,
+    control: Mapping[str, Any] | None = None,
     cfg: Mapping[str, Any],
     ws_diversity_blocked: bool,
 ) -> tuple[list[str], list[str]]:
-    """Evaluate Watchdog KV-Cache regression & cache-churn guardrails (returns `(reasons, warnings)`)."""
+    """Evaluate Watchdog KV-Cache regression, churn & Zone-1 stability guardrails."""
     reasons: list[str] = []
     warnings: list[str] = []
 
-    min_warm = int(cfg.get("cache_min_samples", 20))
+    min_warm = max(1, int(cfg.get("cache_min_samples", 20)))
     max_drop_pp = float(cfg.get("max_effective_cache_drop_pp", 20.0))
     warm_calls = int(canary.get("warm_cache_calls") or 0)
+    ctrl_warm = int((control or {}).get("warm_cache_calls") or 0) if control is not None else min_warm
     eff_delta_pp = deltas.get("effective_cache_hit_rate_pp")
 
-    if warm_calls >= min_warm and eff_delta_pp is not None and float(eff_delta_pp) < -max_drop_pp:
+    if (
+        warm_calls >= min_warm
+        and ctrl_warm >= min_warm
+        and eff_delta_pp is not None
+        and float(eff_delta_pp) < -max_drop_pp
+    ):
         if not ws_diversity_blocked:
             reasons.append(f"effective_cache_hit_drop:{eff_delta_pp}pp<-{max_drop_pp}pp")
         else:
@@ -155,19 +163,26 @@ def evaluate_cache_guardrails(
     write_ratio = canary.get("cache_write_ratio")
     eff_hit = canary.get("effective_cache_hit_rate")
     max_write_pct = float(cfg.get("max_cache_write_ratio_pct", 50.0))
+    break_zones = canary.get("prefix_break_zones") if isinstance(canary.get("prefix_break_zones"), Mapping) else {}
+    non_cold_calls = sum(
+        int(cnt or 0) for z, cnt in break_zones.items() if str(z) != "cold_start"
+    )
+    eff_eval_n = max(warm_calls, non_cold_calls)
     if (
-        warm_calls >= min_warm
+        eff_eval_n >= min_warm
         and write_ratio is not None
         and float(write_ratio) * 100.0 > max_write_pct
         and (eff_hit is None or float(eff_hit) < 0.20)
     ):
         warnings.append(f"cache_churn_detected:write={round(float(write_ratio) * 100.0, 1)}%,eff_hit={eff_hit}")
 
-    # Advisory Zone-1 prefix break spike (static system prompt / tool schema instability)
-    break_zones = canary.get("prefix_break_zones") if isinstance(canary.get("prefix_break_zones"), Mapping) else {}
+    # Zone-1 prefix break spike (static system prompt / tool schema instability)
     z1_breaks = int(break_zones.get("z1_system_or_tools") or 0)
-    if warm_calls >= min_warm and z1_breaks >= max(3, int(warm_calls * 0.25)):
-        warnings.append(f"z1_prefix_instability:{z1_breaks}/{warm_calls}")
+    if eff_eval_n >= min_warm and z1_breaks >= max(3, int(eff_eval_n * 0.25)):
+        if z1_breaks * 2 >= eff_eval_n and not ws_diversity_blocked:
+            reasons.append(f"z1_prefix_instability:{z1_breaks}/{eff_eval_n}")
+        else:
+            warnings.append(f"z1_prefix_instability:{z1_breaks}/{eff_eval_n}")
 
     return reasons, warnings
 

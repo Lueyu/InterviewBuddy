@@ -386,20 +386,20 @@ class AgentAdapter:
                 cost_basis = "token_only"
             else:
                 cost_basis = "configured_price" if cost_val is not None else "unknown"
-            cached_tokens_val = int(cache_info.get("cached_tokens") or 0)
-            cache_creation_val = int(cache_info.get("cache_creation_tokens") or 0)
-            cache_hit_rate_val = cache_info.get("cache_hit_rate")
-            reasoning_tokens_raw = cache_info.get("reasoning_tokens")
-            reasoning_tokens_val = int(reasoning_tokens_raw) if isinstance(reasoning_tokens_raw, int) and reasoning_tokens_raw >= 0 else None
-            raw_fr_ms = call_meta.get("first_reasoning_ms")
-            first_reasoning_ms_val = int(raw_fr_ms) if isinstance(raw_fr_ms, (int, float)) and raw_fr_ms >= 0 else None
+            cached_tokens_val, cache_creation_val = int(cache_info.get("cached_tokens") or 0), int(cache_info.get("cache_creation_tokens") or 0)
+            cache_hit_rate_val, rt_raw, fr_raw = cache_info.get("cache_hit_rate"), cache_info.get("reasoning_tokens"), call_meta.get("first_reasoning_ms")
+            reasoning_tokens_val = int(rt_raw) if isinstance(rt_raw, int) and not isinstance(rt_raw, bool) and rt_raw >= 0 else None
+            first_reasoning_ms_val = int(fr_raw) if isinstance(fr_raw, (int, float)) and not isinstance(fr_raw, bool) and fr_raw >= 0 else None
             fz_ctx = cfg.get("_four_zone_ctx") if isinstance(cfg.get("_four_zone_ctx"), Mapping) else None
-            exp_cacheable_val = int(fz_ctx["expected_cacheable_tokens"]) if (fz_ctx and isinstance(fz_ctx.get("expected_cacheable_tokens"), int)) else None
+            raw_exp = fz_ctx.get("expected_cacheable_tokens") if fz_ctx else None
+            prompt_processed = bool(ok) or int(usage_for_metric.get("prompt_tokens") or 0) > 0
+            caching_eligible = prompt_processed and bool(cache_prefix) and (bool(getattr(dialect, "supports_prefix_cache", False)) or bool(cache_info.get("cache_reported")))
+            exp_cacheable_val = int(raw_exp) if caching_eligible and isinstance(raw_exp, int) and not isinstance(raw_exp, bool) else None
             from app.ai.harness.context.zone_fingerprint import refine_prefix_break_zone
-            prefix_break_zone_val = refine_prefix_break_zone(
-                str(fz_ctx.get("prefix_break_zone")) if (fz_ctx and fz_ctx.get("prefix_break_zone")) else None,
-                expected_cacheable_tokens=exp_cacheable_val, cached_tokens=cached_tokens_val,
-                cache_reported=bool(cache_info.get("cache_reported")),
+            raw_pbz = str(fz_ctx.get("prefix_break_zone")) if (fz_ctx and fz_ctx.get("prefix_break_zone")) else None
+            prefix_break_zone_val = (
+                refine_prefix_break_zone(raw_pbz, expected_cacheable_tokens=exp_cacheable_val, cached_tokens=cached_tokens_val, cache_reported=bool(cache_info.get("cache_reported")))
+                if caching_eligible else (raw_pbz if prompt_processed else None)
             )
             call_meta.update(
                 cost_cny=cost_val, cost_basis=cost_basis, billing_state=charge.state,

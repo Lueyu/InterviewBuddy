@@ -34,6 +34,45 @@ def test_rollout_parity_for_effective_cache_regression_and_churn():
     assert any("cache_churn_detected" in w for w in res["warnings"])
     assert any("z1_prefix_instability" in w for w in res["warnings"])
 
+    # 1-sample noisy control baseline must NOT trigger relative cache-drop rollback
+    noisy_ctrl_exp = {
+        **exp,
+        "comparison": {
+            "control": {"calls": 1, "warm_cache_calls": 1, "effective_cache_hit_rate": 1.0},
+            "canary": {
+                "calls": 25,
+                "warm_cache_calls": 25,
+                "distinct_workspaces": 4,
+                "effective_cache_hit_rate": 0.75,
+                "prefix_break_zones": {"none": 25},
+            },
+            "deltas": {"effective_cache_hit_rate_pp": -25.0},
+            "stratified_ttft": {},
+        },
+    }
+    res_noisy = evaluate_experiment_rollout(noisy_ctrl_exp)
+    assert res_noisy["recommendation"] != "ROLLBACK"
+
+    # 100% Z1 break must trigger ROLLBACK even if warm_cache_calls were 0
+    z1_100_exp = {
+        **exp,
+        "comparison": {
+            "control": {"calls": 25, "warm_cache_calls": 25, "effective_cache_hit_rate": 0.8},
+            "canary": {
+                "calls": 25,
+                "warm_cache_calls": 0,
+                "distinct_workspaces": 4,
+                "effective_cache_hit_rate": None,
+                "prefix_break_zones": {"z1_system_or_tools": 25},
+            },
+            "deltas": {"effective_cache_hit_rate_pp": None},
+            "stratified_ttft": {},
+        },
+    }
+    res_z1 = evaluate_experiment_rollout(z1_100_exp)
+    assert res_z1["recommendation"] == "ROLLBACK"
+    assert any("z1_prefix_instability" in r for r in res_z1["reasons"])
+
 
 def test_signals_and_triage_ingest_cache_regression_without_affecting_healthy_bundles():
     now = datetime.now(timezone.utc).isoformat()

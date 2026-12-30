@@ -80,14 +80,39 @@ def test_four_zone_fingerprint_tracks_cross_turn_and_intra_turn_breaks():
     fz_shrink = compute_four_zone_telemetry(m2, tools, prev_fp=fz2.to_intra_turn_fp(), same_turn=True, context_shrink=True)
     assert fz_shrink.prefix_break_zone == "z3_shrink_refit"
 
-    # Zone 1 system drift -> z1_system_or_tools
+    # Zone 1 system drift -> z1_system_or_tools (retains would-have-been-cacheable prefix > 0!)
     m3_z1_drift = [
         {"role": "system", "content": "Mutated system prompt"},
         *m2[1:],
     ]
-    fz3_z1 = compute_four_zone_telemetry(m3_z1_drift, tools, prev_fp=fz2.to_session_fp(), same_turn=False)
+    fz3_z1 = compute_four_zone_telemetry(
+        m3_z1_drift, tools, prev_fp=fz2.to_session_fp(), same_turn=False, provider="deepseek", model="deepseek-chat"
+    )
     assert fz3_z1.prefix_break_zone == "z1_system_or_tools"
-    assert fz3_z1.expected_cacheable_tokens == 0
+    assert fz3_z1.expected_cacheable_tokens >= fz2.z1_tokens
+
+    # Provider / model switch -> cold_start with expected_cacheable_tokens == 0
+    fz_prev_deepseek = compute_four_zone_telemetry(m1, tools, provider="deepseek", model="deepseek-chat")
+    fz_switched_model = compute_four_zone_telemetry(
+        m2, tools, prev_fp=fz_prev_deepseek.to_session_fp(), same_turn=False, provider="deepseek", model="deepseek-reasoner"
+    )
+    assert fz_switched_model.prefix_break_zone == "cold_start"
+    assert fz_switched_model.expected_cacheable_tokens == 0
+
+    # Turn-1 user question mentioning `<epoch_checkpoint>` must NOT be misclassified as Zone 2
+    m_mention = [sys_msg, {"role": "user", "content": "How does <epoch_checkpoint> work?"}]
+    fz_mention = compute_four_zone_telemetry(m_mention, tools)
+    assert fz_mention.z2_checkpoint_sha is None and fz_mention.z2_tokens == 0
+
+    # Tool result quoting `[observation_masked` mid-file must NOT inflate obs_masked_count
+    m_code_quote = [
+        *m2,
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c3", "function": {"name": "code_read_slices", "arguments": "{}"}}]},
+        {"role": "tool", "tool_call_id": "c3", "content": "line 10: marker = '[observation_masked: example]'"},
+    ]
+    fz_code_quote = compute_four_zone_telemetry(m_code_quote, tools, prev_fp=fz2.to_intra_turn_fp(), same_turn=True)
+    assert fz_code_quote.obs_masked_count == 0
+    assert fz_code_quote.prefix_break_zone == "none"
 
     # Zone 2 Epoch checkpoint added -> z2_epoch_compacted
     m3_epoch = [
@@ -193,6 +218,9 @@ async def test_sql_and_python_agent_aggregation_parity_for_cache_and_reasoning(d
         assert sql_summary["reasoning"]["reasoning_ratio"] == py_summary["reasoning"]["reasoning_ratio"] == 0.7
         assert sql_summary["reasoning"]["p95_first_reasoning_ms"] == py_summary["reasoning"]["p95_first_reasoning_ms"] == 200
         assert sql_summary["reasoning"]["avg_thinking_duration_ms"] == py_summary["reasoning"]["avg_thinking_duration_ms"] == 750
+        # TPS uses decode start = min(ttft_ms, first_reasoning_ms):
+        # Row 1: 600 / ((4200 - 200) / 1000) = 150.0; Row 2: 400 / ((2600 - 100) / 1000) = 160.0 -> avg 155.0
+        assert sql_summary["reasoning"]["avg_output_tps"] == pytest.approx(155.0, abs=0.1)
         assert sql_summary["reasoning"]["avg_output_tps"] == pytest.approx(py_summary["reasoning"]["avg_output_tps"], abs=0.05)
     finally:
         app.dependency_overrides.clear()
@@ -248,8 +276,18 @@ async def test_watchdog_and_rollout_catch_effective_cache_regression_and_signals
     verdict = evaluate_guardrails(comp, tier=RsiExperiment.TIER_1)
     assert verdict["breached"] is True
     assert any("effective_cache_hit_drop" in r for r in verdict["reasons"])
+    assert any("z1_prefix_instability" in r for r in verdict["reasons"])
     assert any("cache_churn_detected" in w for w in verdict["warnings"])
-    assert any("z1_prefix_instability" in w for w in verdict["warnings"])
+
+    # Noisy 1-sample control baseline must NOT trigger relative cache drop rollback
+    noisy_reasons, _ = evaluate_cache_guardrails(
+        {"warm_cache_calls": 20, "effective_cache_hit_rate": 0.78, "prefix_break_zones": {"none": 20}},
+        {"effective_cache_hit_rate_pp": -22.0},
+        control={"warm_cache_calls": 1, "effective_cache_hit_rate": 1.0},
+        cfg={"cache_min_samples": 20, "max_effective_cache_drop_pp": 20.0},
+        ws_diversity_blocked=False,
+    )
+    assert noisy_reasons == []
 
 
 @pytest.mark.asyncio

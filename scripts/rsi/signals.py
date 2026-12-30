@@ -436,7 +436,7 @@ def ingest_pull_bundle(bundle: Mapping[str, Any]) -> dict[str, Any]:
                 severity="high" if z1_unstable else "medium",
                 actionable=True,
                 is_noise=False,
-                priority_score=round(65.0 + min(30.0, z1_breaks * 2.0 + (0.35 - float(eff_hit or 0.0)) * 50.0), 2),
+                priority_score=round(65.0 + min(30.0, z1_breaks * 2.0 + max(0.0, 0.35 - float(eff_hit or 0.0)) * 50.0), 2),
                 summary=redact_text(
                     f"KV-Cache effective_hit_rate={eff_hit} (warm={warm_n}), z1_breaks={z1_breaks}",
                     max_len=240,
