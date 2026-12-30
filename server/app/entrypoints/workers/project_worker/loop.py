@@ -17,7 +17,7 @@ from app.entrypoints.runtime_assembly import assemble_worker_runtime, register_r
 from app.entrypoints.workers.project_worker.lifecycle import _run_drainable, _sleep_or_stop, worker_presence
 from app.models import AppSetting
 from app.ai.telemetry.http_middleware import configure_logging, get_logger
-from app.platform.runtime.recovery_control import RecoveryBlocked, require_normal
+from app.platform.runtime.recovery_control import RecoveryBlocked
 
 log = logging.getLogger('interviewbuddy.project_worker')
 register_runtime_hooks()

@@ -13,7 +13,7 @@ from urllib.parse import urlsplit
 
 from anyio import CapacityLimiter, to_thread
 from fastapi import HTTPException, Request, Response
-from sqlalchemy import case, delete
+from sqlalchemy import case
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -138,10 +138,6 @@ def is_secure_request(request: Request) -> bool:
         return True
     proto = (request.headers.get("x-forwarded-proto") or request.url.scheme or "http").split(",")[0].strip().lower()
     return proto == "https"
-
-
-def cookie_name_for_request(request: Request) -> str:
-    return SESSION_COOKIE_SECURE if is_secure_request(request) else SESSION_COOKIE_PLAIN
 
 
 def read_session_cookie(request: Request) -> str | None:
@@ -304,8 +300,3 @@ async def record_auth_attempt(session: AsyncSession, *limits: AuthRateLimit) -> 
             },
             headers={"Retry-After": str(retry_after)},
         )
-
-
-async def purge_expired_auth_rows(session: AsyncSession) -> None:
-    now = datetime.now(timezone.utc)
-    await session.execute(delete(AuthThrottle).where(AuthThrottle.expires_at <= now))

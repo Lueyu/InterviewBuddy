@@ -10,7 +10,7 @@ from credential_fixtures import enroll_token
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
-from app.ai.harness.context.zone_fingerprint import (
+from app.ai.primitives.zone_fingerprint import (
     compute_four_zone_telemetry,
     refine_prefix_break_zone,
 )

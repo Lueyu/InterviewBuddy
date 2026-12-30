@@ -166,7 +166,6 @@ async def test_dreaming_settings_defaults_and_byok_gate(db_session, test_workspa
     from app.domains.learning import dream_report
 
     monkeypatch.setattr(dreaming, "get_profile_defaults", _cloud_defaults)
-    monkeypatch.setattr(dream_report, "get_profile_defaults", _cloud_defaults)
 
     ctx = SimpleNamespace(workspace_id=test_workspace.id)
     assert await dream_report.get_dreaming_enabled(db_session, ctx) is False
@@ -201,7 +200,6 @@ async def test_dreaming_settings_defaults_and_byok_gate(db_session, test_workspa
     db_session.add(ws2)
     await db_session.flush()
     monkeypatch.setattr(dreaming, "get_profile_defaults", _self_hosted_defaults)
-    monkeypatch.setattr(dream_report, "get_profile_defaults", _self_hosted_defaults)
     assert await dream_report.get_dreaming_enabled(db_session, SimpleNamespace(workspace_id=ws2.id)) is False
 
 
@@ -586,11 +584,9 @@ async def test_dream_worker_and_api_endpoints(db_session, test_workspace, monkey
     from app.api.errors import install_error_handlers
     from app.api.v1 import dreaming as dreaming_api
     from app.api.v1 import tool_invocations as ti_api
-    from app.domains.learning import dream_report
     from app.entrypoints.workers.dream_jobs import process_next_dream_job
 
     monkeypatch.setattr(dreaming, "get_profile_defaults", _self_hosted_defaults)
-    monkeypatch.setattr(dream_report, "get_profile_defaults", _self_hosted_defaults)
 
     now = datetime.now(timezone.utc)
     test_workspace.preferences = {"dreaming": {"enabled": True, "nightly_token_budget": 1_000_000}}
@@ -675,7 +671,6 @@ async def test_dream_report_delivery_habit_opportunity_streak_maintenance(
     from app.domains.learning import dream_report
 
     monkeypatch.setattr(dreaming, "get_profile_defaults", _self_hosted_defaults)
-    monkeypatch.setattr(dream_report, "get_profile_defaults", _self_hosted_defaults)
     test_workspace.preferences = {"memory": {"edit_approval": "auto"}, "dreaming": {"enabled": True}}
 
     habit_pin = MemoryItem(

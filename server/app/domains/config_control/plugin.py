@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -36,13 +36,6 @@ class WorkspaceItemModel(BaseModel):
     target_role: str
     target_level: str
     is_demo: bool = False
-
-
-class WorkspaceDeleteArgs(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    workspace_id: int | None = Field(default=None, gt=0)
-    slug: str | None = Field(default=None, max_length=64)
-    confirm_slug: str | None = Field(default=None, max_length=64)
 
 
 def _ws_id(ctx: Any) -> int:
@@ -332,20 +325,6 @@ async def get_workspace_res(session: AsyncSession, ctx: Any, resource_id: Any) -
 async def delete_workspace_op(session: AsyncSession, ctx: Any, params: Any) -> dict[str, Any]:
     del session, ctx, params
     raise ValueError("已取消多工作空间功能：每个账号仅保留单一专属数据空间，不支持删除空间。")
-
-
-def _workspace_delete_confirm_phrase(params: Any) -> str:
-    p = params if isinstance(params, dict) else {}
-    raw_slug, raw_confirm = p.get("slug"), p.get("confirm_slug")
-    if (raw_slug is not None and not str(raw_slug).strip()) or (raw_confirm is not None and not str(raw_confirm).strip()):
-        return ""
-    s1, s2 = str(raw_slug or "").strip(), str(raw_confirm or "").strip()
-    if s1 and s2 and s1 != s2:
-        return ""
-    if s1 or s2:
-        return s1 or s2
-    wid = p.get("workspace_id")
-    return f"DELETE workspace {wid}" if wid else "DELETE WORKSPACE"
 
 
 CONFIG_CONTROL_PLUGIN = CapabilityPlugin(

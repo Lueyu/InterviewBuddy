@@ -17,7 +17,7 @@ from app.domains.bank.answer_gen import build_rubric, render_html
 from app.ai.llm.adapter import AgentAdapter
 from app.platform.security.outbound import OutboundPolicyError
 from app.ai.llm.billing import BudgetPolicyError
-from app.ai.harness.context.untrusted_envelope import SOURCE_AUTHORITY_CONTRACT, source_json
+from app.ai.primitives.untrusted_envelope import SOURCE_AUTHORITY_CONTRACT, source_json
 
 SCHEMA_VERSION = 1
 MAX_RESPONSE_CHARS = 1_000_000

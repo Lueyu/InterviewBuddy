@@ -802,7 +802,7 @@ def _scan_cue_gating_ast(capacity_path: Path) -> list[str]:
 
 def _run_schema_stability_check() -> dict[str, Any]:
     _ensure_placeholder_db_url()
-    from app.ai.harness.context.token_counter import DEFAULT_TOKEN_COUNTER
+    from app.ai.primitives.token_counter import DEFAULT_TOKEN_COUNTER
     from app.ai.harness.contracts.specs import RuntimeCapabilities
     from app.ai.harness.tools.toolset import MAX_TOOLS_PER_SESSION, ToolsetComposer
     from app.ai.packs.registry import PackRegistry

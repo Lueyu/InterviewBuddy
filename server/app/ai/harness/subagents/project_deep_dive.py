@@ -15,7 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.ai.harness.context.token_counter import DEFAULT_TOKEN_COUNTER
+from app.ai.primitives.token_counter import DEFAULT_TOKEN_COUNTER
 from app.ai.harness.loop.process_timeline import emit_timeline_progress
 from app.ai.harness.subagents.runtime import (
     SubagentCallTelemetry,

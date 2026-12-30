@@ -73,7 +73,7 @@ flowchart LR
 
 [PolicyEngine](server/app/ai/harness/policy/engine.py) 评估角色、只读模式、资源和工具风险，返回允许、需要确认、需要确认短语或拒绝。[审批卡](web/src/interview/chat/PolicyDecisionCard.tsx) 展示提议。注册工具不授予设备权限，提议也不等于已写入。MCP 仅开放只读访问。标准账号不应挂载诊断视图或探测特权接口。
 
-[Token 预算](server/app/ai/harness/context/token_counter.py)、[工具观测裁剪](server/app/ai/harness/context/masking.py) 和[短期记忆](server/app/ai/memory/short_term/__init__.py)共同限制成本。稳定前缀有利于复用，供应商实际命中需要看返回的用量明细。工具参数、检索材料和外部文档均须保持来源边界，见[不可信内容封装](server/app/ai/harness/context/untrusted_envelope.py)。
+[Token 预算](server/app/ai/primitives/token_counter.py)、[工具观测裁剪](server/app/ai/harness/context/masking.py) 和[短期记忆](server/app/ai/memory/short_term/__init__.py)共同限制成本。稳定前缀有利于复用，供应商实际命中需要看返回的用量明细。工具参数、检索材料和外部文档均须保持来源边界，见[不可信内容封装](server/app/ai/primitives/untrusted_envelope.py)。
 
 ## 4. 从原件到证据
 

@@ -15,7 +15,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app import db as db_mod
-from app.ai.harness.context.token_counter import IMAGE_PART_FIXED_TOKENS
+from app.ai.primitives.token_counter import IMAGE_PART_FIXED_TOKENS
 from app.ai.llm import adapter as llm_mod
 from app.ai.llm import billing as billing_mod
 from app.ai.llm.adapter import AgentAdapter, prompt_messages

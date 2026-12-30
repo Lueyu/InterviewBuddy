@@ -114,7 +114,7 @@ def test_pinned_remote_snapshot_does_not_confuse_changed_or_uncited_code():
 
 def test_long_thread_budget_preserves_latest_question_and_older_source_ids():
     from app.domains.study.chat import fit_messages
-    from app.ai.harness.context.token_counter import DEFAULT_TOKEN_COUNTER
+    from app.ai.primitives.token_counter import DEFAULT_TOKEN_COUNTER
     material = {"turns":[{"id":i,"speaker":"user","text":"重复的背景"*1200} for i in range(10)]}
     fitted = fit_messages(material,"这一步为什么重复？","中文教学",16000)
     assert fitted[0] == {"role": "system", "content": "中文教学"}

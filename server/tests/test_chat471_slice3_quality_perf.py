@@ -17,8 +17,8 @@ from fastapi import BackgroundTasks, FastAPI
 import httpx
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
-from app.ai.harness.context import token_counter as tc_mod
-from app.ai.harness.context.token_counter import IMAGE_PART_FIXED_TOKENS, TokenCounter
+from app.ai.primitives import token_counter as tc_mod
+from app.ai.primitives.token_counter import IMAGE_PART_FIXED_TOKENS, TokenCounter
 from app.ai.harness.loop.part_stream import extract_thought_title
 from app.ai.rsi.snapshots import build_study_chat_snapshot
 from app.ai.telemetry.http_middleware import RequestContextMiddleware

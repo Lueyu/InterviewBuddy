@@ -9,7 +9,7 @@ from uuid import uuid4
 import pytest
 
 from app.ai.harness.context.auto_recall import build_turn_auto_recall
-from app.ai.harness.context.token_counter import DEFAULT_TOKEN_COUNTER
+from app.ai.primitives.token_counter import DEFAULT_TOKEN_COUNTER
 from app.domains.study.chat.ports import SqlAlchemyAutoRecallStore
 from app.models import KnowledgeLink, MemoryItem, Project, Question
 

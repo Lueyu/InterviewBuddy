@@ -28,7 +28,7 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.ai.harness.context.untrusted_envelope import source_review
+from app.ai.primitives.untrusted_envelope import source_review
 from app.ai.llm.adapter import get_workspace_llm_config, model_supports_vision
 from app.ai.llm.billing import BillingScope
 from app.ai.llm.model_registry import get_llm_registry, resolve_effective_llm_config

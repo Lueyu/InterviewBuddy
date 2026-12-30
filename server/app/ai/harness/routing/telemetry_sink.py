@@ -4,13 +4,12 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from uuid import uuid4
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
-from app.ai.harness.routing.spec_loader import INTENT_ROUTER_VERSION, HybridRouteDecision, load_shared_intent_spec
-from app.db import SessionLocal
+from app.ai.harness.routing.spec_loader import HybridRouteDecision, load_shared_intent_spec
 from app.models import DecisionRecord
 
 logger = logging.getLogger(__name__)

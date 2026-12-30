@@ -3,4 +3,4 @@
 依赖边界：仅允许向下依赖 `app.platform`、`app.models`、`app.config`、`app.db`；严禁反向导入 `app.domains`、`app.api` 或 `app.entrypoints`。
 """
 
-__all__ = ["eval", "harness", "llm", "memory", "rag", "telemetry"]
+__all__ = ["eval", "harness", "llm", "memory", "primitives", "rag", "telemetry"]

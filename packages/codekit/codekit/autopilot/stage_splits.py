@@ -106,62 +106,6 @@ def _validate_shape(plan):
     _require(re.fullmatch("[0-9a-f]{64}", parent["attempts_sha256"]) is not None)
 
 
-def create_plan(context, parent_row_dict, groups, *, artifacts):
-    """Seal a first-level partition before any module assembly; no mutation."""
-    from codekit.autopilot import StageError
-
-    try:
-        identity = _identity(context)
-        row = parent_row_dict
-        _require(all(row.get(k) == identity[k] for k in ("run_id", "workspace_id", "project_id")))
-        _require(
-            not any(
-                k.startswith(("module:", "cross:", "section:", "candidate-part:")) or k in ("report", "candidates")
-                for k in artifacts
-            )
-        )
-        _require(
-            row["step_key"] not in artifacts
-            and row["attempts"]
-            and any(a.get("outcome") == "OUTPUT_TRUNCATED" for a in row["attempts"])
-        )
-        parent = {
-            key: deepcopy(row[key])
-            for key in (
-                "id",
-                "step_key",
-                "stage",
-                "status",
-                "module_key",
-                "input_json",
-                "input_hash",
-                "requires",
-                "attempt_count",
-                "retry_count",
-                "uses_model",
-            )
-        }
-        parent["attempts_sha256"] = row_fingerprint(row["attempts"])
-        plan = {
-            "contract_version": CONTRACT_VERSION,
-            "identity": identity,
-            "parent": parent,
-            "source_groups": deepcopy(groups),
-            "inherited_repair": "OUTPUT_TRUNCATED",
-            "original_source_fingerprints": _source_fingerprints(
-                row["input_json"]["sources"], artifacts, identity["target_sha"]
-            ),
-        }
-        plan["fingerprint"] = _fingerprint(plan)
-        _validate_shape(plan)
-        validate_plan(plan, context, artifacts)
-        return plan
-    except (KeyError, TypeError, AttributeError, ValueError) as exc:
-        if isinstance(exc, StageError):
-            raise
-        _require(False)
-
-
 def plan_specs(plan):
     _validate_shape(plan)
     parent = plan["parent"]
@@ -310,16 +254,6 @@ def validate_splits(context, artifacts):
         ):
             _require(key in known)
     return known
-
-
-def validate_parent_spec(plan, spec):
-    parent = plan["parent"]
-    _require(
-        spec["key"] == parent["step_key"]
-        and spec["payload"] == parent["input_json"]
-        and spec["requires"] == parent["requires"]
-        and spec["module_key"] == parent["module_key"]
-    )
 
 
 def stage_plan(context, payload, stage, artifacts):

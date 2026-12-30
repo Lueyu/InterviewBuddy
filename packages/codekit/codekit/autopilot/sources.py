@@ -14,7 +14,7 @@ from urllib.parse import quote
 import httpx
 
 from codekit.autopilot.i18n import Locale, report_message
-from codekit.sources import classify_path, is_safe_source_path, redact_source, visible_nuls
+from codekit.sources import classify_path, redact_source, visible_nuls
 
 MAX_RESPONSE_BYTES = 16_000_000
 

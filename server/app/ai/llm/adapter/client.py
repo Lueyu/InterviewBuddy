@@ -395,7 +395,7 @@ class AgentAdapter:
             prompt_processed = bool(ok) or int(usage_for_metric.get("prompt_tokens") or 0) > 0
             caching_eligible = prompt_processed and bool(cache_prefix) and (bool(getattr(dialect, "supports_prefix_cache", False)) or bool(cache_info.get("cache_reported")))
             exp_cacheable_val = int(raw_exp) if caching_eligible and isinstance(raw_exp, int) and not isinstance(raw_exp, bool) else None
-            from app.ai.harness.context.zone_fingerprint import refine_prefix_break_zone
+            from app.ai.primitives.zone_fingerprint import refine_prefix_break_zone
             raw_pbz = str(fz_ctx.get("prefix_break_zone")) if (fz_ctx and fz_ctx.get("prefix_break_zone")) else None
             prefix_break_zone_val = (
                 refine_prefix_break_zone(raw_pbz, expected_cacheable_tokens=exp_cacheable_val, cached_tokens=cached_tokens_val, cache_reported=bool(cache_info.get("cache_reported")))

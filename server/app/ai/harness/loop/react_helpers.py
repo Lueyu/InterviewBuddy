@@ -12,8 +12,8 @@ from typing import Any
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.ai.harness.context import masking as _masking
-from app.ai.harness.context.token_counter import DEFAULT_TOKEN_COUNTER
-from app.ai.harness.context.untrusted_envelope import source_json
+from app.ai.primitives.token_counter import DEFAULT_TOKEN_COUNTER
+from app.ai.primitives.untrusted_envelope import source_json
 from app.ai.harness.loop.evidence_sync import extract_tool_evidence_sources
 from app.ai.harness.loop.part_stream import build_observation_preview, summarize_tool_args, summarize_tool_result
 from app.ai.harness.loop.trajectory import build_tool_observation_entry

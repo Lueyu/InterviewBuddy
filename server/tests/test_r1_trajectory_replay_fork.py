@@ -17,14 +17,13 @@ from sqlalchemy import select
 from app import db as app_db
 from app.ai.harness.loop.react import run_bounded_react_loop
 from app.ai.harness.loop.react_helpers import BoundedReActBudget
+from app.ai.harness.loop.replay_executor import FrozenToolExecutor
+from app.ai.harness.loop.replay_service import compute_trajectory_diff, fork_trajectory_at_step
 from app.ai.harness.loop.trajectory import TrajectoryCapture, persist_trajectory_capture
 from app.ai.harness.tools import AgentToolContext, get_agent_tool_registry
 from app.ai.llm.adapter.client import AgentAdapter
 from app.ai.llm.adapter.replay_transport import (
-    FrozenToolExecutor,
     ReplayTransport,
-    compute_trajectory_diff,
-    fork_trajectory_at_step,
     use_replay_transport,
 )
 from app.ai.llm.adapter.types import LLMCallResult, ToolCallItem

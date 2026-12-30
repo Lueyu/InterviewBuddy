@@ -300,10 +300,6 @@ async def build_voice_mock_battle_report(
             "tts_cost_cny": None, "asr_seconds": vm.get("asr_seconds"), "tts_chars": vm.get("tts_chars"),
             "status": "UNKNOWN", "reason": "缺少按本场调用关联的完整计费账本。"}}
 
-async def build_retest_batch_proposal(session: AsyncSession, ctx: Any, sess_row: StudySession, exam_row: Exam, report: dict[str, Any]) -> dict[str, Any]:
-    raise ValueError("语音练习未发布正式评分，不能生成正式复测计划。")
-
-
 async def _commit_voice_mock_retest_batch(session: AsyncSession, invocation: Any, now: datetime) -> dict[str, Any]:
     raise ValueError("语音练习复测发布已冻结，旧提案不能执行。")
 

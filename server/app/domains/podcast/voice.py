@@ -401,13 +401,3 @@ async def render_mp3_in_worker(
     if not _has_mp3_frame(audio):
         raise PodcastAudioError("云端语音服务未返回可播放的 MP3 音频，请重试。")
     return bytes(audio), _mp3_duration(audio)
-
-
-def render_mp3(
-    text: str,
-    language: str = "zh",
-    *,
-    cfg: dict[str, Any] | None = None,
-) -> tuple[bytes, float]:
-    """Synchronous convenience wrapper around `render_mp3_in_worker`."""
-    return asyncio.run(render_mp3_in_worker(text, language=language, cfg=cfg))

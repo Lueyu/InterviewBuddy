@@ -7,8 +7,8 @@ from typing import TYPE_CHECKING, Any
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.ai.harness.loop.replay_executor import FrozenToolExecutor
 from app.ai.llm.adapter.replay_transport import (
-    FrozenToolExecutor,
     ReplayMode,
     ReplayTransport,
     ToolReplayPolicy,

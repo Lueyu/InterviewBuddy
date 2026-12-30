@@ -69,7 +69,7 @@ from app.domains.learning.memory_export import (
     execute_memory_import_diff,
     export_memory_bundle,
 )
-from app.domains.project.memory import lock_project_memories
+from app.ai.memory.long_term.consolidator import lock_project_memories
 from app.models import MemoryItem, Workspace
 from app.platform.auth.local_credentials import AuthenticatedPrincipal
 from app.platform.i18n.core import message as localized_message

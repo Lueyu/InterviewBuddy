@@ -1,11 +1,10 @@
-"""Declaration extraction and prose passthrough contract for local research (Option B)."""
+"""Prose passthrough and structural read contract for local research (Option B)."""
 
 from pathlib import Path
 
 import pytest
 
 from interviewbuddy_cli.local_agent_tools import LocalAgentContext, execute_local_tool
-from interviewbuddy_cli.research_declarations import declarations
 from interviewbuddy_cli.research_sources import ResearchSources
 
 
@@ -17,7 +16,7 @@ def test_research_sources_keeps_identifiers_and_prose_intact():
     assert "〔原文省略〕" not in sources.prose(prose)
 
 
-def test_crlf_declaration_and_lone_carriage_return_have_different_line_semantics():
+def test_crlf_slice_observation_preserves_prose():
     sources = ResearchSources()
     text = "class Probe:\r\n    def heartbeat_status(self):\r\n        pass\r\n"
     sources.inspect_slice("src/hb.py", text, 2, 2)
@@ -27,14 +26,6 @@ def test_crlf_declaration_and_lone_carriage_return_have_different_line_semantics
     }]}, 6000)
     prose = "src/hb.py 的 heartbeat_status 返回状态"
     assert sources.prose(prose) == prose
-    assert not list(declarations("probe.py", text.replace("\r\n", "\r"), 1, 3))
-
-
-def test_python_ast_declarations_ignore_multiline_strings_and_recover_valid_siblings():
-    text = "\r\n".join(["def firstMethod(): pass", "broken =", "def nextMethod(): pass"])
-    names = set(declarations("app.py", text, 1, 3))
-    assert names == {(1, "firstMethod"), (3, "nextMethod")}
-    assert not list(declarations("app.py", 'msg = """\ndef SecretRecipient(): pass', 1, 2))
 
 
 @pytest.mark.asyncio

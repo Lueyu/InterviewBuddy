@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 
 import pytest
 
-from app.ai.harness.context.token_counter import DEFAULT_TOKEN_COUNTER
+from app.ai.primitives.token_counter import DEFAULT_TOKEN_COUNTER
 from app.ai.memory.long_term import build_layered_memory_context, build_memory_context, get_user_memory
 from app.models import MemoryItem
 

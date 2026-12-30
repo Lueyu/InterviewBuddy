@@ -68,7 +68,7 @@ MODULE_RELATED_FILES: dict[str, list[str]] = {
         "server/app/api/v1/retest_mappings.py",
     ],
     "redteam_security": [
-        "server/app/ai/harness/context/untrusted_envelope.py",
+        "server/app/ai/primitives/untrusted_envelope.py",
         "server/app/ai/harness/tools/hitl.py",
         "server/app/domains/study/chat/service.py",
     ],

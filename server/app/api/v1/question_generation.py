@@ -4,13 +4,12 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
-import re
 from typing import Literal
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import case, func, select, text, update
+from sqlalchemy import case, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import lazyload
 
@@ -35,7 +34,7 @@ from app.domains.bank.review_memory import load_review_feedback
 from app.ai.llm.billing import BillingScope, BudgetPolicyError
 from app.domains.project.context import build_project_context
 from app.domains.project.memory import issue_targets
-from app.ai.harness.context.untrusted_envelope import source_review
+from app.ai.primitives.untrusted_envelope import source_review
 
 router = APIRouter(prefix="/question-generation", tags=["question-generation"])
 _running: set[asyncio.Task] = set()

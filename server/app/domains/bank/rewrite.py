@@ -6,7 +6,7 @@ from pydantic import BaseModel
 
 from app.platform.i18n.generation import with_output_language
 from app.ai.llm.adapter import AgentAdapter, get_llm_config, prompt_messages
-from app.ai.harness.context.untrusted_envelope import SOURCE_AUTHORITY_CONTRACT, source_json
+from app.ai.primitives.untrusted_envelope import SOURCE_AUTHORITY_CONTRACT, source_json
 
 _ORIG_GET_LLM_CONFIG = get_llm_config
 

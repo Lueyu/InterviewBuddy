@@ -7,7 +7,7 @@ import hashlib
 import json
 from typing import Any
 
-from app.ai.harness.context.token_counter import DEFAULT_TOKEN_COUNTER
+from app.ai.primitives.token_counter import DEFAULT_TOKEN_COUNTER
 
 PREFIX_BREAK_ZONES: tuple[str, ...] = (
     "none",
