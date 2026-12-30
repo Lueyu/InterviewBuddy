@@ -56,6 +56,8 @@ class TreeBudget:
     _reserved_from_parent: int = field(default=0, repr=False, compare=False)
     _reserved_calls_from_parent: int = field(default=0, repr=False, compare=False)
     _settled_to_parent: bool = field(default=False, repr=False, compare=False)
+    _reserve_clamped_tokens: bool = field(default=False, repr=False, compare=False)
+    _reserve_clamped_wall: bool = field(default=False, repr=False, compare=False)
     _child_semaphore: asyncio.Semaphore | None = field(default=None, repr=False, compare=False)
     _child_semaphore_loop: asyncio.AbstractEventLoop | None = field(default=None, repr=False, compare=False)
 
@@ -143,10 +145,13 @@ class TreeBudget:
         return self._child_semaphore
 
     @asynccontextmanager
-    async def acquire_child_slot(self) -> AsyncIterator[None]:
+    async def acquire_child_slot(self, wait_ms_out: list[float] | None = None) -> AsyncIterator[None]:
         """Apply physical concurrency backpressure by queuing excess parallel children cleanly."""
         sem = self._get_child_semaphore()
+        t_wait = time.monotonic()
         async with sem:
+            if wait_ms_out is not None:
+                wait_ms_out.append(round(max(0.0, (time.monotonic() - t_wait) * 1000.0), 2))
             self.active_children += 1
             try:
                 yield
@@ -222,6 +227,16 @@ def allocate_child_budget(
 
     child_deadline = parent.compute_child_wall_deadline(cap_wall_seconds=cap_wall_seconds)
     child_max_tokens = min(usable_tokens, max(512, int(cap_tokens))) if cap_tokens is not None else usable_tokens
+    reserve_clamped_tokens = (
+        parent.synthesis_reserve_floor > 0
+        and child_max_tokens == usable_tokens
+        and usable_tokens < parent.remaining_tokens
+    )
+    reserve_clamped_wall = (
+        parent.wall_deadline is not None
+        and reserve > 0.0
+        and (cap_wall_seconds is None or (parent.remaining_wall_seconds or 0.0) * (1.0 - reserve) < float(cap_wall_seconds))
+    )
     if usable_rounds is not None and cap_rounds is not None:
         child_max_rounds: int | None = min(usable_rounds, max(1, int(cap_rounds)))
     elif cap_rounds is not None:
@@ -256,6 +271,8 @@ def allocate_child_budget(
         max_concurrent_children=parent.max_concurrent_children,
         _reserved_from_parent=child_max_tokens,
         _reserved_calls_from_parent=reserved_calls,
+        _reserve_clamped_tokens=reserve_clamped_tokens,
+        _reserve_clamped_wall=reserve_clamped_wall,
     )
 
 

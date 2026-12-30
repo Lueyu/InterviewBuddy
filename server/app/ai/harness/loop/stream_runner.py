@@ -277,6 +277,32 @@ async def run_stream_attempt(
     trace["latency"].setdefault("provider_start_ms", call["provider_start_ms"])
     row = turn.get("row")
     ws_id, sess_id = getattr(row, "workspace_id", None), getattr(row, "id", None)
+    row_ctx = getattr(row, "context", None) if row is not None else turn.get("session_context")
+    intra_prev_fp = turn.get("_last_call_four_zone_fp")
+    sess_prev_fp = row_ctx.get("last_four_zone_fp") if isinstance(row_ctx, dict) else None
+    same_turn_fz = isinstance(intra_prev_fp, dict)
+    try:
+        from app.ai.harness.context.zone_fingerprint import compute_four_zone_telemetry
+
+        fz = compute_four_zone_telemetry(
+            messages,
+            tools,
+            prev_fp=intra_prev_fp if same_turn_fz else sess_prev_fp,
+            same_turn=same_turn_fz,
+            context_shrink=(call.get("retry_kind") == "context_shrink"),
+            provider=cfg.get("provider"),
+            model=model,
+        )
+        call["four_zone"] = fz.to_span_dict()
+        call["prefix_break_zone"] = fz.prefix_break_zone
+        call["expected_cacheable_tokens"] = fz.expected_cacheable_tokens
+        fz_ctx_payload: dict[str, Any] | None = {
+            "prefix_break_zone": fz.prefix_break_zone,
+            "expected_cacheable_tokens": fz.expected_cacheable_tokens,
+        }
+    except Exception:
+        fz = None
+        fz_ctx_payload = None
     flusher_task = asyncio.create_task(_draft_flusher())
     # Give ChatCompletionStream's native SSE idle watchdog slight precedence (+0.25s) while still catching silent hangs.
     outer_idle_timeout = idle_timeout + 0.25
@@ -288,6 +314,7 @@ async def run_stream_attempt(
         "stream_idle_timeout": idle_timeout,
         "_on_stream_activity": mark_activity,
         "_on_tool_call_delta": on_tool_call_delta,
+        **({"_four_zone_ctx": fz_ctx_payload} if fz_ctx_payload else {}),
     }
     operation = asyncio.create_task(adapter.complete(
         messages, cfg=stream_cfg,
@@ -371,6 +398,12 @@ async def run_stream_attempt(
     if timed_out or result is None:
         result = LLMCallResult(ok=False, error={"kind": "timeout"}, meta=attempt_meta)
     else:
+        prompt_processed = bool(result.ok) or int(((result.usage or {}).get("prompt_tokens") or 0)) > 0
+        if fz is not None and prompt_processed:
+            turn["_last_call_four_zone_fp"] = fz.to_intra_turn_fp()
+            if not same_turn_fz:
+                turn["last_four_zone_fp_to_save"] = fz.to_session_fp()
+                trace["four_zone"] = fz.to_span_dict()
         coach_dict = turn.get("coach") if isinstance(turn.get("coach"), dict) else {}
         row_ctx = getattr(row, "context", None)
         turn_lang = (
@@ -384,27 +417,49 @@ async def run_stream_attempt(
 
 
 def record_call_telemetry(trace_dict: dict[str, Any], target_call: dict[str, Any], res: LLMCallResult) -> None:
-    """Populate token, cache, latency, and finish metrics on `target_call` and trace aggregate."""
+    """Populate token, cache, 4-zone, reasoning, latency, and finish metrics on `target_call` and trace aggregate."""
     res_meta = res.meta or {}
+    refined_pbz = res_meta.get("prefix_break_zone") or target_call.get("prefix_break_zone")
+    exp_cacheable = res_meta.get("expected_cacheable_tokens")
+    if exp_cacheable is None:
+        exp_cacheable = target_call.get("expected_cacheable_tokens")
     target_call.update(
         cost=res_meta.get("cost_cny"), cost_basis=res_meta.get("cost_basis", "unknown"),
         billing_call_id=res_meta.get("billing_call_id"), usage=res.usage,
         reported_model=res_meta.get("reported_model"), first_reasoning_ms=res_meta.get("first_reasoning_ms"),
         first_token_ms=res_meta.get("first_content_ms"),
         first_nonwhitespace_content_ms=res_meta.get("first_nonwhitespace_content_ms"),
+        reasoning_tokens=res_meta.get("reasoning_tokens"),
         cached_tokens=res_meta.get("cached_tokens", 0),
         cache_creation_tokens=res_meta.get("cache_creation_tokens", 0),
         cache_hit_rate=res_meta.get("cache_hit_rate"), cache_savings_cny=res_meta.get("cache_savings_cny"),
         cache_control_applied=bool(res_meta.get("cache_control_applied")), finish_reason=res.finish_reason,
+        prompt_bundle_version=res_meta.get("prompt_bundle_version"),
+        prompt_sha256=res_meta.get("prompt_sha256"),
+        tool_schema_sha256=res_meta.get("tool_schema_sha256"),
+        prefix_break_zone=refined_pbz,
+        expected_cacheable_tokens=exp_cacheable,
         error_kind=(res.error or {}).get("kind") if isinstance(res.error, dict) else None,
     )
+    if isinstance(target_call.get("four_zone"), dict) and refined_pbz:
+        target_call["four_zone"] = {**target_call["four_zone"], "prefix_break_zone": refined_pbz}
+    if isinstance(trace_dict.get("four_zone"), dict) and refined_pbz and len(trace_dict.get("calls") or ()) == 1:
+        trace_dict["four_zone"] = {**trace_dict["four_zone"], "prefix_break_zone": refined_pbz}
     calls_list = trace_dict.get("calls") or []
     prompt_sum = sum(int(((c.get("usage") or {}).get("prompt_tokens")) or 0) for c in calls_list)
     cached_sum = sum(int(c.get("cached_tokens") or 0) for c in calls_list)
+    exp_sum = sum(int(c.get("expected_cacheable_tokens") or 0) for c in calls_list if (c.get("expected_cacheable_tokens") or 0) > 0)
+    warm_cached_sum = sum(
+        min(int(c.get("cached_tokens") or 0), int(c.get("expected_cacheable_tokens") or 0))
+        for c in calls_list
+        if (c.get("expected_cacheable_tokens") or 0) > 0
+    )
     savings_sum = round(sum(float(c.get("cache_savings_cny") or 0.0) for c in calls_list), 9)
     trace_dict["prefix_cache"] = {
         "prompt_tokens": prompt_sum, "cached_tokens": cached_sum,
+        "expected_cacheable_tokens": exp_sum,
         "cache_hit_rate": round(cached_sum / prompt_sum, 4) if prompt_sum > 0 else None,
+        "effective_cache_hit_rate": round(min(1.0, warm_cached_sum / exp_sum), 4) if exp_sum > 0 else None,
         "cache_savings_cny": savings_sum,
     }
 

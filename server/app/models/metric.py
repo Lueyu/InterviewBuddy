@@ -5,7 +5,7 @@
 """
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Index, Integer, String, func
+from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Index, Integer, String, func, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
@@ -21,6 +21,12 @@ class AgentMetric(Base):
         Index("ix_agent_metrics_release_created", "release_sha", "created_at"),
         Index("ix_agent_metrics_exp_variant", "experiment_id", "variant", "created_at"),
         Index("ix_agent_metrics_is_eval_created", "is_eval", "created_at"),
+        Index(
+            "ix_agent_metrics_prefix_break_created",
+            "prefix_break_zone",
+            "created_at",
+            postgresql_where=text("prefix_break_zone IS NOT NULL"),
+        ),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -31,11 +37,15 @@ class AgentMetric(Base):
     transport: Mapped[str | None] = mapped_column(String(32), nullable=True)
     duration_ms: Mapped[int] = mapped_column(Integer, default=0)
     ttft_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)  # 仅流式为首次正文或工具输出，非流式保存响应头耗时
+    first_reasoning_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
     prompt_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
     completion_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    reasoning_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
     total_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
     cached_tokens: Mapped[int] = mapped_column(Integer, default=0)
     cache_creation_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    expected_cacheable_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    prefix_break_zone: Mapped[str | None] = mapped_column(String(32), nullable=True)
     cache_hit_rate: Mapped[float | None] = mapped_column(Float, nullable=True)
     cache_savings_cny: Mapped[float | None] = mapped_column(Float, nullable=True)
     cost_cny: Mapped[float | None] = mapped_column(Float, nullable=True)

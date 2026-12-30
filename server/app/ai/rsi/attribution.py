@@ -16,6 +16,7 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai.rsi.cache_metrics import compute_cache_and_reasoning_deltas, summarize_cache_and_reasoning
 from app.ai.rsi.context import get_release_sha
 from app.ai.rsi.online_judge import check_judge_safety_fuse
 from app.ai.rsi.tool_reliability import collect_tool_call_clusters, summarize_tool_spans_for_cohort
@@ -137,6 +138,7 @@ def _summarize_metric_rows(
 
     fb_total = len(feedbacks)
     fb_down = sum(1 for f in feedbacks if f.rating == "down")
+    cache_reasoning = summarize_cache_and_reasoning(clean_metrics)
 
     return {
         "calls": calls,
@@ -150,6 +152,7 @@ def _summarize_metric_rows(
         "distinct_workspaces": distinct_workspaces,
         "distinct_sessions": distinct_sessions,
         "context_buckets": context_buckets,
+        **cache_reasoning,
         "judge_count": len(eval_scores),
         "judge_avg_score": round(sum(eval_scores) / len(eval_scores), 3) if eval_scores else None,
         "judge_hetero_count": len(hetero_scores),
@@ -367,6 +370,7 @@ async def compute_experiment_comparison(
                 if control["avg_cost_cny"] and canary["avg_cost_cny"]
                 else None
             ),
+            **compute_cache_and_reasoning_deltas(control, canary),
         },
     }
 
@@ -470,7 +474,9 @@ async def build_rsi_overview(session: AsyncSession, *, days: int = 14) -> dict[s
         exp_items.append(serialize_experiment(exp, comp))
 
     from app.ai.rsi.flywheel_stages import build_flywheel_stages
+    from app.ai.rsi.meta_eval import compute_judge_meta_eval
 
+    meta_eval = await compute_judge_meta_eval(session, cutoff=cutoff, evals=evals)
     flywheel_stages = await build_flywheel_stages(
         session,
         days=days,
@@ -485,6 +491,7 @@ async def build_rsi_overview(session: AsyncSession, *, days: int = 14) -> dict[s
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "window_days": days,
         "flywheel_stages": flywheel_stages,
+        "meta_eval": meta_eval,
         "online_judge": {
             "total_evaluated": len(evals),
             "avg_overall_score": round(sum(scores) / len(scores), 2) if scores else None,

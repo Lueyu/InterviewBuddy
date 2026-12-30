@@ -23,11 +23,19 @@ from app.ai.harness.context.tool_gating import (
     new_fit_meta,
     resolve_turn_tool_gating,
 )
+from app.ai.harness.context.zone_fingerprint import (
+    FourZoneTelemetry,
+    PREFIX_BREAK_ZONES,
+    compute_four_zone_telemetry,
+    refine_prefix_break_zone,
+)
 
 __all__ = [
     "ContextDomainHooks",
+    "FourZoneTelemetry",
     "LAYER2_PULL_TOOL_NAMES",
     "MAX_PROMPT_DEBUG_BYTES",
+    "PREFIX_BREAK_ZONES",
     "PROMPT_DEBUG_VERSION",
     "assembler",
     "attach_prompt_debug",
@@ -35,6 +43,7 @@ __all__ = [
     "classify_turn_profile",
     "compact_skill_index_prompt",
     "compose_context_request",
+    "compute_four_zone_telemetry",
     "debug_snapshot",
     "filter_media_profiles",
     "fit_candidate_with_tools",
@@ -43,6 +52,7 @@ __all__ = [
     "messages_tokens",
     "new_fit_meta",
     "redact_prompt_debug_text",
+    "refine_prefix_break_zone",
     "refresh_prompt_assembly_snapshot",
     "render_conversation_json",
     "resolve_turn_tool_gating",
@@ -50,4 +60,5 @@ __all__ = [
     "tool_fit",
     "tool_gating",
     "untrusted_envelope",
+    "zone_fingerprint",
 ]
