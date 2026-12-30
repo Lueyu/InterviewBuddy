@@ -123,3 +123,70 @@ async def test_fast_search_propagates_grep_error_honestly(tmp_path: Path, monkey
     res = await daemon._rpc_fast_search("err", {"repo": repo.name, "query": "x"})
     assert res.get("_rpc_error") is True
     assert res.get("error_code") == "GREP_TIMEOUT"
+
+
+@pytest.mark.asyncio
+async def test_rpc_search_text_blocks_denied_files_before_reading(tmp_path: Path, monkeypatch):
+    import subprocess
+
+    from interviewbuddy_cli.privacy_guard import (
+        PRIVACY_BLOCKLIST_ERROR_CODE,
+        PrivacyCheckResult,
+    )
+
+    repo = tmp_path / "privrepo"
+    repo.mkdir()
+    subprocess.run(["git", "-C", str(repo), "init", "-q"], check=True)
+    allowed_file = repo / "allowed_mod.py"
+    allowed_file.write_text("MODE = 'ORM-free'\n", encoding="utf-8")
+    blocked_file = repo / "blocked_mod.py"
+    blocked_file.write_text("MODE = 'ORM-free'\n", encoding="utf-8")
+    wechat_dir = repo / "wechat files"
+    wechat_dir.mkdir()
+    wechat_file = wechat_dir / "notes.md"
+    wechat_file.write_text("MODE = 'ORM-free'\n", encoding="utf-8")
+
+    daemon = EdgeDaemonWsClient.__new__(EdgeDaemonWsClient)
+    daemon.ib_home, daemon.home_dir = tmp_path / "ib", tmp_path / "profile"
+
+    async def granted(**_kw):
+        return repo, None, None
+
+    daemon._check_repo_policy_and_ask = granted
+
+    from interviewbuddy_cli import daemon_ws
+    from interviewbuddy_cli.privacy_guard import check_privacy_blocklist as real_check
+
+    def _custom_blocklist(path: Path, *, home_dir: Path | None = None):
+        if Path(path).name == "blocked_mod.py":
+            return PrivacyCheckResult(
+                allowed=False,
+                error_code=PRIVACY_BLOCKLIST_ERROR_CODE,
+                reason="blocked for test",
+                matched_rule="test:blocked",
+            )
+        return real_check(path, home_dir=home_dir)
+
+    monkeypatch.setattr(daemon_ws, "check_privacy_blocklist", _custom_blocklist)
+
+    opened_blocked: list[str] = []
+    real_open = Path.open
+    real_read_bytes = Path.read_bytes
+
+    def _spy_open(self: Path, *args, **kwargs):
+        if self.name == "blocked_mod.py" or "wechat files" in str(self).lower():
+            opened_blocked.append(str(self))
+        return real_open(self, *args, **kwargs)
+
+    def _spy_read_bytes(self: Path):
+        if self.name == "blocked_mod.py" or "wechat files" in str(self).lower():
+            opened_blocked.append(str(self))
+        return real_read_bytes(self)
+
+    monkeypatch.setattr(Path, "open", _spy_open)
+    monkeypatch.setattr(Path, "read_bytes", _spy_read_bytes)
+
+    res = await daemon._rpc_search_text("priv", {"repo": repo.name, "query": "ORM-free"})
+    assert res.get("_rpc_error") is not True
+    assert [m["path"] for m in res["matches"]] == ["allowed_mod.py"]
+    assert opened_blocked == []
