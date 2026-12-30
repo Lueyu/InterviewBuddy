@@ -465,15 +465,25 @@ def test_long_cjk_thought_o1_perf_lazy_snapshot_and_utf8_live_cap():
 
     t0 = _time.perf_counter()
     # 50,000 Chinese chars = 150,000 UTF-8 bytes in 5-char deltas (10,000 deltas) + embedded split secret
-    for i in range(10_000):
+    for _ in range(5_000):
+        tl.append_thought_delta(0, "深度推理内")
+    t_mid = _time.perf_counter()
+    for i in range(5_000, 10_000):
         if i == 5_000:
             tl.append_thought_delta(0, "密钥 sk-proj-abc1234567890")
             tl.append_thought_delta(0, "def1234567890xyz 结束")
         else:
             tl.append_thought_delta(0, "深度推理内")
-    elapsed = _time.perf_counter() - t0
+    t_end = _time.perf_counter()
+    t_first = t_mid - t0
+    t_second = t_end - t_mid
+    elapsed = t_end - t0
 
-    assert elapsed < 3.0, f"O(1) incremental scrubber regressed: 10,000 deltas took {elapsed:.2f}s"
+    assert t_second <= max(t_first * 2.5, 1.0), (
+        f"O(1) incremental scrubber regressed super-linearly: "
+        f"first_half={t_first:.2f}s, second_half={t_second:.2f}s (total={elapsed:.2f}s)"
+    )
+    assert elapsed < 15.0, f"O(1) incremental scrubber exceeded outer fuse: 10,000 deltas took {elapsed:.2f}s"
     assert snap_calls[0] == 0, f"Lazy latest_state must not materialize parts_snapshot during normal deltas (got {snap_calls[0]})"
 
     # Materializing channel.latest on demand preserves full 50k CJK live thought (never collapsing to 1401) and scrubs secret
