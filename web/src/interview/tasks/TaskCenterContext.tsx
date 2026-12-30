@@ -11,10 +11,7 @@ import {
 } from "react";
 import { useNavigate } from "react-router-dom";
 import {
-  api,
-  cancelTask,
-  clearTaskErrors,
-  deleteTask,
+  ApiError, api, cancelTask, clearTaskErrors, deleteTask,
   getWorkspace,
   listTasks,
   normalizeError,
@@ -237,6 +234,7 @@ export function TaskCenterProvider({ children }: { children: ReactNode }) {
   const refreshRef = useRef<AbortController | null>(null);
   const mountedRef = useRef(true);
   const recordedTaskErrorsRef = useRef<Set<string>>(new Set());
+  const cancelInFlightRef = useRef<Map<string, Promise<BackgroundTaskItem | null>>>(new Map());
   const telemetrySyncRef = useRef(createErrorTelemetrySync(reportClientErrorsSilently));
 
   const clearReconnectTimers = useCallback(() => {
@@ -312,6 +310,7 @@ export function TaskCenterProvider({ children }: { children: ReactNode }) {
     setSelectedTaskId(null);
     setChatTaskBindings({});
     recordedTaskErrorsRef.current.clear();
+    cancelInFlightRef.current.clear();
     telemetrySyncRef.current.flushNow();
     telemetrySyncRef.current.reset();
     for (const controller of streamsRef.current.values()) {
@@ -591,32 +590,54 @@ export function TaskCenterProvider({ children }: { children: ReactNode }) {
     async (payload: CreateLiveExamTaskPayload): Promise<BackgroundTaskItem> => {
       const created = await startLiveExamTask(payload);
       if (mountedRef.current) {
+        refreshRef.current?.abort(); refreshRef.current = null; setLoading(false);
         setTasks((prev) => upsertTask(prev, created));
-        setConcurrency((prev) => ({
-          ...prev,
-          active: Math.min(prev.limit, prev.active + 1),
-        }));
+        setConcurrency((prev) => ({ ...prev, active: Math.min(prev.limit, prev.active + 1) }));
       }
       return created;
     },
     [],
   );
 
-  const cancelTaskById = useCallback(
-    async (taskId: string): Promise<BackgroundTaskItem | null> => {
+  const removeTaskLocally = useCallback((taskId: string, clearErrorsForTask: boolean) => {
+    setTasks((prev) => prev.filter((item) => item.id !== taskId));
+    setChatTaskBindings((prev) => { if (!(taskId in prev)) return prev; const next = { ...prev }; delete next[taskId]; return next; });
+    recordedTaskErrorsRef.current.delete(taskId);
+    if (clearErrorsForTask) {
+      setErrors((prev) => {
+        const next = prev.filter((item) => item.taskId !== taskId);
+        if (next.length !== prev.length) writeStoredErrors(errorStorageKey, next);
+        return next;
+      });
+    }
+    setSelectedTaskId((current) => (current === taskId ? null : current));
+  }, [errorStorageKey]);
+
+  const cancelTaskById = useCallback((taskId: string): Promise<BackgroundTaskItem | null> => {
+    const existing = cancelInFlightRef.current.get(taskId);
+    if (existing) return existing;
+    const slot: { p: Promise<BackgroundTaskItem | null> | null } = { p: null };
+    slot.p = (async () => {
       try {
         const updated = await cancelTask(taskId);
-        if (mountedRef.current) {
+        if (mountedRef.current && cancelInFlightRef.current.get(taskId) === slot.p) {
           setTasks((prev) => upsertTask(prev, updated));
           void refresh();
         }
         return updated;
-      } catch {
+      } catch (err) {
+        if (mountedRef.current && cancelInFlightRef.current.get(taskId) === slot.p && err instanceof ApiError && err.status === 404) {
+          removeTaskLocally(taskId, false);
+          void refresh();
+        }
         return null;
+      } finally {
+        if (cancelInFlightRef.current.get(taskId) === slot.p) cancelInFlightRef.current.delete(taskId);
       }
-    },
-    [refresh],
-  );
+    })();
+    cancelInFlightRef.current.set(taskId, slot.p);
+    return slot.p;
+  }, [refresh, removeTaskLocally]);
 
   const retryTaskById = useCallback(
     async (taskId: string): Promise<BackgroundTaskItem | null> => {
@@ -666,35 +687,13 @@ export function TaskCenterProvider({ children }: { children: ReactNode }) {
     [errorStorageKey, refresh],
   );
 
-  const dismissTaskById = useCallback(
-    async (taskId: string): Promise<boolean> => {
-      try {
-        await deleteTask(taskId);
-      } catch {
-        return false;
-      }
-      if (!mountedRef.current) return true;
-      setTasks((prev) => prev.filter((item) => item.id !== taskId));
-      setChatTaskBindings((prev) => {
-        if (!(taskId in prev)) return prev;
-        const next = { ...prev };
-        delete next[taskId];
-        return next;
-      });
-      recordedTaskErrorsRef.current.delete(taskId);
-      setErrors((prev) => {
-        const next = prev.filter((item) => item.taskId !== taskId);
-        if (next.length !== prev.length) {
-          writeStoredErrors(errorStorageKey, next);
-        }
-        return next;
-      });
-      setSelectedTaskId((current) => (current === taskId ? null : current));
-      void refresh();
-      return true;
-    },
-    [errorStorageKey, refresh],
-  );
+  const dismissTaskById = useCallback(async (taskId: string): Promise<boolean> => {
+    try { await deleteTask(taskId); } catch { return false; }
+    if (!mountedRef.current) return true;
+    removeTaskLocally(taskId, true);
+    void refresh();
+    return true;
+  }, [refresh, removeTaskLocally]);
 
   const dismissErrorRecord = useCallback(
     (errorId: string) => {
