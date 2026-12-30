@@ -30,6 +30,7 @@ import {
 } from "../../api/client";
 import { UnifiedProse } from "../kit/UnifiedProse";
 import type { Message } from "./model";
+import { useSmoothStreamText } from "./smoothStreamPacer";
 import {
   buildActivityTree,
   extractThoughtTitleClient,
@@ -109,6 +110,7 @@ function ToolGlyph({ tool }: { tool: string }) {
 
 interface ThoughtRowProps {
   part: MessageThoughtPart;
+  messageId: number;
   attempt?: number;
   isGenerating: boolean;
   isActiveStreaming: boolean;
@@ -121,6 +123,7 @@ interface ThoughtRowProps {
 
 function ThoughtPartRow({
   part,
+  messageId,
   attempt,
   isGenerating,
   isActiveStreaming,
@@ -133,7 +136,7 @@ function ThoughtPartRow({
   const streaming = isGenerating && part.status === "streaming";
   const expanded = openOverride !== undefined ? openOverride : isActiveStreaming;
   const serverMs = typeof part.elapsed_ms === "number" ? part.elapsed_ms : 0;
-  const anchorKey = `${attempt ?? 1}:${part.id}`;
+  const anchorKey = `${messageId}:${attempt ?? 1}:${part.id}`;
   const anchorRef = useRef<{ key: string; serverMs: number; at: number; maxMs: number }>({
     key: anchorKey,
     serverMs,
@@ -153,16 +156,18 @@ function ThoughtPartRow({
     anchorRef.current.maxMs = Math.max(anchorRef.current.maxMs, candidateMs);
   }
   const effectiveElapsedMs = streaming ? anchorRef.current.maxMs : part.elapsed_ms;
+  const { text: displayThoughtText, isAnimating: thoughtAnimating, canAnimate: canAnimateThought } =
+    useSmoothStreamText(part.text || "", streaming, `thought:${anchorKey}`);
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const pinnedToBottomRef = useRef<boolean>(true);
   useEffect(() => {
     pinnedToBottomRef.current = true;
   }, [part.id, streaming]);
   useEffect(() => {
-    if (!streaming || !expanded || !pinnedToBottomRef.current) return;
+    if (!thoughtAnimating || !expanded || !pinnedToBottomRef.current) return;
     const el = bodyRef.current;
     if (el) el.scrollTop = el.scrollHeight;
-  }, [part.text, streaming, expanded]);
+  }, [displayThoughtText, thoughtAnimating, expanded]);
   const handleBodyScroll = useCallback(() => {
     const el = bodyRef.current;
     if (!el) return;
@@ -218,7 +223,12 @@ function ThoughtPartRow({
           onScroll={handleBodyScroll}
         >
           <div className="cp-apr-thought-prose">
-            <UnifiedProse text={part.text} streaming={streaming} allowLinks={false} />
+            <UnifiedProse
+              text={displayThoughtText}
+              streaming={thoughtAnimating}
+              fadeTokens={thoughtAnimating && canAnimateThought}
+              allowLinks={false}
+            />
           </div>
         </div>
       )}
@@ -551,6 +561,7 @@ function ToolPartRow({
               <ThoughtPartRow
                 key={child.id}
                 part={child}
+                messageId={messageId}
                 attempt={attempt}
                 isGenerating={isGenerating}
                 isActiveStreaming={child.id === activeStreamingThoughtId}
@@ -896,6 +907,7 @@ export function AgentPartsRail({
                 <ThoughtPartRow
                   key={item.part.id}
                   part={item.part}
+                  messageId={message.id}
                   attempt={message.attempt}
                   isGenerating={isGenerating}
                   isActiveStreaming={item.part.id === activeStreamingThoughtId}

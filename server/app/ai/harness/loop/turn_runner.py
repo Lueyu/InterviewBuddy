@@ -10,8 +10,10 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from app.ai.harness.context import (
+    apply_turn_runtime_directives,
     attach_prompt_debug,
-    filter_media_profiles, fit_candidate_with_tools,
+    filter_media_profiles,
+    fit_candidate_with_tools,
     fit_context_messages,
     new_fit_meta,
     resolve_turn_tool_gating,
@@ -148,8 +150,9 @@ async def run_turn(
         candidate: Any, system: str, remaining_budget: int, *,
         use_tools: bool = allow_native_tools, shrink_ratio: float | None = None, target_prompt_limit: int | None = None,
     ):
+        cand_req = apply_turn_runtime_directives(request_data, effective_thinking=effective_thinking, language=language, active_model=str((getattr(candidate, "config", None) or {}).get("model") or base.get("model") or "") or None)
         return fit_candidate_with_tools(
-            candidate, system, remaining_budget, turn=turn, request_data=request_data,
+            candidate, system, remaining_budget, turn=turn, request_data=cand_req,
             question=question, coach=coach, artifact=artifact, proactive_diagram=proactive_diagram,
             text_only_request=text_only_request, language=language, use_tools=use_tools, fit_meta=fit_meta,
             shrink_ratio=shrink_ratio, target_prompt_limit=target_prompt_limit,

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   api,
   normalizeError,
@@ -15,11 +15,13 @@ import { chatSessionQuery, queryKeys } from "../../query/keys";
 import {
   changeEvent,
   errorText,
+  type Message,
   type MessageTrace,
   type MessageTraceStep,
   type Session,
   type WorkflowRun,
 } from "./model";
+import { createStreamLiveStore, type StreamLiveStore } from "./streamLiveStore";
 
 export const sessionsPath = "/study/sessions";
 export const sessionPath = (id: number) => sessionsPath + "/" + id;
@@ -83,7 +85,7 @@ export function notifyArchived(client: ReturnType<typeof useOptionalQueryClient>
   notifyHistory();
 }
 
-interface StreamTelemetry {
+export interface StreamTelemetry {
   id: number;
   attempt: number;
   content: string;
@@ -125,6 +127,62 @@ interface CachedMessageTrace {
   processMeta?: ProcessMeta | null;
 }
 
+export function mergeStreamIntoMessage(
+  message: Message,
+  stream: StreamTelemetry | undefined,
+): Message {
+  if (
+    message.status !== "generating" ||
+    !stream ||
+    stream.id !== message.id ||
+    stream.attempt !== message.attempt
+  ) {
+    return message;
+  }
+  const mergedParts = stream.parts.length
+    ? stream.parts
+    : message.parts ?? message.trace?.parts;
+  const mergedTimeline = stream.processTimeline.length
+    ? stream.processTimeline
+    : message.process_timeline ?? message.trace?.process_timeline;
+  const mergedMeta =
+    stream.partsMeta ??
+    stream.processMeta ??
+    message.parts_meta ??
+    message.process_meta ??
+    message.trace?.parts_meta ??
+    message.trace?.process_meta ??
+    null;
+  const mergedTrace: MessageTrace = {
+    ...(message.trace ?? {}),
+    stage: stream.stage ?? message.trace?.stage,
+    model: stream.model ?? message.trace?.model ?? message.model ?? undefined,
+    reasoning: stream.reasoning ?? message.trace?.reasoning,
+    totalMs: stream.totalMs,
+    steps: stream.steps.length ? stream.steps : message.trace?.steps,
+    live_tool_steps: stream.toolSteps.length
+      ? stream.toolSteps
+      : message.trace?.live_tool_steps,
+    parts: mergedParts ?? undefined,
+    parts_meta: mergedMeta,
+    process_timeline: mergedTimeline ?? undefined,
+    process_meta: mergedMeta,
+  };
+  return {
+    ...message,
+    content: stream.content,
+    error: stream.error,
+    error_detail: stream.errorDetail ?? message.error_detail,
+    model: stream.model ?? message.model,
+    blocks: stream.blocks,
+    parts: mergedParts ?? null,
+    parts_meta: mergedMeta,
+    process_timeline: mergedTimeline ?? null,
+    process_meta: mergedMeta,
+    trace: mergedTrace,
+  };
+}
+
 export function useConversation(sessionId?: number) {
   const queryClient = useOptionalQueryClient();
   const [session, setSession] = useState<Session | undefined>(() =>
@@ -134,7 +192,11 @@ export function useConversation(sessionId?: number) {
   );
   const [error, setError] = useState("");
   const [errorDetail, setErrorDetail] = useState<StructuredError | null>(null);
-  const [stream, setStream] = useState<StreamTelemetry>();
+  const liveStreamStoreRef = useRef<StreamLiveStore<StreamTelemetry>>();
+  if (!liveStreamStoreRef.current) {
+    liveStreamStoreRef.current = createStreamLiveStore<StreamTelemetry>();
+  }
+  const liveStreamStore = liveStreamStoreRef.current;
   const sequence = useRef(0);
   const trackerRef = useRef<StreamTelemetry>();
   const completedTracesRef = useRef<Map<number, CachedMessageTrace>>(new Map());
@@ -215,7 +277,7 @@ export function useConversation(sessionId?: number) {
   useEffect(() => {
     trackerRef.current = undefined;
     completedTracesRef.current.clear();
-    setStream(undefined);
+    liveStreamStore.publish(undefined);
     if (sessionId && queryClient) {
       const cached = queryClient.getQueryData<Session>(queryKeys.chatSession(sessionId));
       if (cached) {
@@ -226,7 +288,7 @@ export function useConversation(sessionId?: number) {
     }
     void refresh({ preferCache: true }).catch(() => {});
     return invalidate;
-  }, [sessionId, queryClient, refresh, invalidate]);
+  }, [sessionId, queryClient, refresh, invalidate, liveStreamStore]);
 
   // Navigation can reopen a cached chat while the archive request is in flight.
   useLayoutEffect(() => {
@@ -234,7 +296,7 @@ export function useConversation(sessionId?: number) {
     const onArchive = () => {
       trackerRef.current = undefined;
       completedTracesRef.current.clear();
-      setStream(undefined);
+      liveStreamStore.publish(undefined);
       setSession(undefined);
       void refresh().catch(() => {});
     };
@@ -244,7 +306,7 @@ export function useConversation(sessionId?: number) {
       invalidate();
       trackerRef.current = undefined;
       completedTracesRef.current.clear();
-      setStream(undefined);
+      liveStreamStore.publish(undefined);
       setSession(undefined);
       setError("");
       setErrorDetail(null);
@@ -255,7 +317,7 @@ export function useConversation(sessionId?: number) {
       window.removeEventListener?.(archiveEvent, onArchive);
       window.removeEventListener?.(sessionDeletedEvent, onDeleted);
     };
-  }, [sessionId, refresh, invalidate]);
+  }, [sessionId, refresh, invalidate, liveStreamStore]);
 
   const activeSession = session && session.id === sessionId ? session : undefined;
   const generating = activeSession?.messages.find((message) => message.status === "generating");
@@ -272,7 +334,7 @@ export function useConversation(sessionId?: number) {
   useEffect(() => {
     if (!messageId) {
       trackerRef.current = undefined;
-      setStream(undefined);
+      liveStreamStore.publish(undefined);
     }
     if (!sessionId || !activeSessionId) return;
     const nextGenerating = Boolean(messageId);
@@ -293,7 +355,7 @@ export function useConversation(sessionId?: number) {
         notifyHistory();
       }
     }
-  }, [sessionId, activeSessionId, messageId, generating?.trace?.stage]);
+  }, [sessionId, activeSessionId, messageId, generating?.trace?.stage, liveStreamStore]);
 
   useEffect(() => {
     if (!sessionId || !messageId) return;
@@ -454,14 +516,27 @@ export function useConversation(sessionId?: number) {
       }
 
       if (event.status === "generating") {
-        notifySessionActivity({
-          sessionId,
-          generating: true,
-          stage: nextSnapshot.stage,
-        });
+        const prevAct = lastReportedActivityRef.current;
+        if (
+          prevAct.sessionId !== sessionId ||
+          !prevAct.generating ||
+          prevAct.stage !== nextSnapshot.stage
+        ) {
+          lastReportedActivityRef.current = {
+            sessionId,
+            generating: true,
+            stage: nextSnapshot.stage,
+          };
+          notifySessionActivity({
+            sessionId,
+            generating: true,
+            stage: nextSnapshot.stage,
+          });
+        }
       } else {
         terminalReceived = true;
         clearPendingTimer();
+        lastReportedActivityRef.current = { sessionId, generating: false, stage: null };
         notifySessionActivity({ sessionId, generating: false, stage: null });
         notifyHistory();
         completedTracesRef.current.set(messageId, {
@@ -490,7 +565,7 @@ export function useConversation(sessionId?: number) {
         }
       }
 
-      setStream(nextSnapshot);
+      liveStreamStore.publish(nextSnapshot);
     };
 
     const onDeletedAbort = (event: Event) => {
@@ -544,96 +619,62 @@ export function useConversation(sessionId?: number) {
       controller.abort();
       clearPendingTimer();
     };
-  }, [sessionId, messageId, attempt, refresh]);
+  }, [sessionId, messageId, attempt, refresh, liveStreamStore]);
 
-  const messages =
-    session?.messages.map((message) => {
-      if (
-        message.status === "generating" &&
-        stream?.id === message.id &&
-        stream.attempt === message.attempt
-      ) {
-        const mergedParts = stream.parts.length
-          ? stream.parts
-          : message.parts ?? message.trace?.parts;
-        const mergedTimeline = stream.processTimeline.length
-          ? stream.processTimeline
-          : message.process_timeline ?? message.trace?.process_timeline;
-        const mergedMeta =
-          stream.partsMeta ??
-          stream.processMeta ??
-          message.parts_meta ??
-          message.process_meta ??
-          message.trace?.parts_meta ??
-          message.trace?.process_meta ??
-          null;
-        const mergedTrace: MessageTrace = {
-          ...(message.trace ?? {}),
-          stage: stream.stage ?? message.trace?.stage,
-          model: stream.model ?? message.trace?.model ?? message.model ?? undefined,
-          reasoning: stream.reasoning ?? message.trace?.reasoning,
-          totalMs: stream.totalMs,
-          steps: stream.steps.length ? stream.steps : message.trace?.steps,
-          live_tool_steps: stream.toolSteps.length ? stream.toolSteps : message.trace?.live_tool_steps,
-          parts: mergedParts ?? undefined,
-          parts_meta: mergedMeta,
-          process_timeline: mergedTimeline ?? undefined,
-          process_meta: mergedMeta,
-        };
-        return {
-          ...message,
-          content: stream.content,
-          error: stream.error,
-          error_detail: stream.errorDetail ?? message.error_detail,
-          model: stream.model ?? message.model,
-          blocks: stream.blocks,
-          parts: mergedParts ?? null,
-          parts_meta: mergedMeta,
-          process_timeline: mergedTimeline ?? null,
-          process_meta: mergedMeta,
-          trace: mergedTrace,
-        };
-      }
+  const messages = useMemo(
+    () =>
+      session?.messages.map((message) => {
+        const cached = completedTracesRef.current.get(message.id);
+        if (
+          cached &&
+          message.role === "assistant" &&
+          message.status !== "generating" &&
+          cached.attempt === message.attempt
+        ) {
+          const persistedParts = message.parts?.length
+            ? message.parts
+            : cached.parts ?? null;
+          const persistedBlocks = Array.isArray(message.blocks)
+            ? message.blocks
+            : cached.blocks;
+          const persistedTimeline = message.process_timeline?.length
+            ? message.process_timeline
+            : cached.processTimeline ?? null;
+          const persistedMeta =
+            message.parts_meta ?? message.process_meta ?? cached.partsMeta ?? cached.processMeta ?? null;
+          return {
+            ...message,
+            model: message.model ?? cached.model,
+            blocks: persistedBlocks,
+            parts: persistedParts,
+            parts_meta: persistedMeta,
+            process_timeline: persistedTimeline,
+            process_meta: persistedMeta,
+            trace: message.trace
+              ? {
+                  ...cached.trace,
+                  ...message.trace,
+                  steps: message.trace.steps?.length ? message.trace.steps : cached.trace.steps,
+                  spans: message.trace.spans?.length ? message.trace.spans : cached.trace.spans,
+                }
+              : cached.trace,
+          };
+        }
 
-      const cached = completedTracesRef.current.get(message.id);
-      if (
-        cached &&
-        message.role === "assistant" &&
-        message.status !== "generating" &&
-        cached.attempt === message.attempt
-      ) {
-        const persistedParts = message.parts?.length
-          ? message.parts
-          : cached.parts ?? null;
-        const persistedBlocks = Array.isArray(message.blocks)
-          ? message.blocks
-          : cached.blocks;
-        const persistedTimeline = message.process_timeline?.length
-          ? message.process_timeline
-          : cached.processTimeline ?? null;
-        const persistedMeta =
-          message.parts_meta ?? message.process_meta ?? cached.partsMeta ?? cached.processMeta ?? null;
-        return {
-          ...message,
-          model: message.model ?? cached.model,
-          blocks: persistedBlocks,
-          parts: persistedParts,
-          parts_meta: persistedMeta,
-          process_timeline: persistedTimeline,
-          process_meta: persistedMeta,
-          trace: message.trace
-            ? {
-                ...cached.trace,
-                ...message.trace,
-                steps: message.trace.steps?.length ? message.trace.steps : cached.trace.steps,
-                spans: message.trace.spans?.length ? message.trace.spans : cached.trace.spans,
-              }
-            : cached.trace,
-        };
-      }
+        return message;
+      }) ?? [],
+    [session?.messages],
+  );
 
-      return message;
-    }) ?? [];
-
-  return { session, generating, messages, error, errorDetail, refresh, applyWorkflow, applyInterruption };
+  return {
+    session,
+    generating,
+    messages,
+    liveStreamStore,
+    error,
+    errorDetail,
+    refresh,
+    applyWorkflow,
+    applyInterruption,
+  };
 }

@@ -450,6 +450,7 @@ async def message_stream(message_id, *, last_event_id: int | None = None, is_dev
     channel.listeners.add(ready)
     cursor_seq = 0
     sent_initial = False
+    was_live_worker = False
     last_heartbeat = time.monotonic()
     next_poll = last_heartbeat
     durable = None
@@ -458,7 +459,17 @@ async def message_stream(message_id, *, last_event_id: int | None = None, is_dev
             ready.clear()
             now = time.monotonic()
             latest_att = channel.latest_attempt
-            if durable is None or now >= next_poll or (latest_att is not None and latest_att > durable["attempt"]):
+            if durable is not None and channel.worker_attempt == durable["attempt"]:
+                was_live_worker = True
+            worker_detached = bool(
+                durable is not None and was_live_worker and channel.worker_attempt != durable["attempt"]
+            )
+            if (
+                durable is None
+                or now >= next_poll
+                or worker_detached
+                or (latest_att is not None and latest_att > durable["attempt"])
+            ):
                 async with _pkg().SessionLocal() as session:
                     row, expired = (await session.execute(select(StudyMessage, StudyMessage.expires_at <= func.now())
                         .where(StudyMessage.id == message_id))).one_or_none() or (None, False)
@@ -471,7 +482,13 @@ async def message_stream(message_id, *, last_event_id: int | None = None, is_dev
                 durable = stream_snapshot(row)
                 if prev_attempt is not None and durable["attempt"] != prev_attempt:
                     cursor_seq = 0
-                next_poll = time.monotonic() + _pkg().STREAM_POLL_SECONDS
+                was_live_worker = channel.worker_attempt == durable["attempt"]
+                poll_interval = (
+                    max(_pkg().STREAM_POLL_SECONDS, _pkg().STREAM_LIVE_POLL_SECONDS)
+                    if was_live_worker
+                    else _pkg().STREAM_POLL_SECONDS
+                )
+                next_poll = time.monotonic() + poll_interval
 
             if durable["status"] != "generating":
                 yield format_sse_frame({**durable, "type": "done", "seq": max(channel.seq, cursor_seq + 1)}, is_developer=is_developer)
