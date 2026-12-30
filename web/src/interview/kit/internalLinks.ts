@@ -1,5 +1,5 @@
 import { isSafeInternalRoute } from "../chat/clientEffects";
-import { ALLOWED_ROUTE_PREFIXES } from "../routes";
+import { ALLOWED_ROUTE_PREFIXES, GUARDED_ROUTES } from "../routes";
 
 export type InternalEntityLinkKind =
   | "question"
@@ -26,11 +26,35 @@ function normalizedPathname(rawHref: string): string {
   return collapsed.toLowerCase();
 }
 
-export function isAllowedInternalEntityRoute(
-  href: string | null | undefined,
-): href is string {
+function hasSafeInternalPathSyntax(href: string): boolean {
   if (!isSafeInternalRoute(href)) return false;
-  if (href.includes("..")) return false;
+  if (/\s/.test(href) || href.includes("..")) return false;
+  const withoutHash = href.split("#", 1)[0] ?? href;
+  const rawPath = withoutHash.split("?", 1)[0] ?? "";
+  if (!rawPath.startsWith("/") || rawPath.includes("//") || rawPath.includes("%")) {
+    return false;
+  }
+  const segments = rawPath.split("/");
+  if (segments.some((seg) => seg === "." || seg === "..")) return false;
+  // Defense-in-depth: iteratively decode rawPath to catch any double-encoded traversal or slashes.
+  let decoded = rawPath;
+  for (let i = 0; i < 3; i += 1) {
+    try {
+      const next = decodeURIComponent(decoded);
+      if (next === decoded) break;
+      decoded = next;
+    } catch {
+      return false;
+    }
+  }
+  if (
+    decoded.includes("..") ||
+    decoded.includes("\\") ||
+    decoded.includes("//") ||
+    /\s/.test(decoded)
+  ) {
+    return false;
+  }
   const low = href.toLowerCase();
   if (
     low.startsWith("/http:") ||
@@ -40,7 +64,40 @@ export function isAllowedInternalEntityRoute(
   ) {
     return false;
   }
+  return true;
+}
+
+function isGuardedPrivilegedRoute(href: string, pathname: string): boolean {
+  if (pathname === "/ops" || pathname.startsWith("/ops/")) return true;
+  const withoutHash = href.split("#", 1)[0] ?? href;
+  const qIdx = withoutHash.indexOf("?");
+  const sp = new URLSearchParams(qIdx >= 0 ? withoutHash.slice(qIdx + 1) : "");
+  for (const guarded of GUARDED_ROUTES) {
+    const gPath = normalizedPathname(guarded);
+    const gQIdx = guarded.indexOf("?");
+    if (gQIdx < 0) {
+      if (pathname === gPath || pathname.startsWith(`${gPath}/`)) return true;
+    } else if (pathname === gPath) {
+      const gParams = new URLSearchParams(guarded.slice(gQIdx + 1));
+      let matchesAll = true;
+      for (const [k, v] of gParams.entries()) {
+        if ((sp.get(k) ?? "").trim().toLowerCase() !== v.trim().toLowerCase()) {
+          matchesAll = false;
+          break;
+        }
+      }
+      if (matchesAll) return true;
+    }
+  }
+  return false;
+}
+
+export function isAllowedInternalEntityRoute(
+  href: string | null | undefined,
+): href is string {
+  if (!href || !hasSafeInternalPathSyntax(href)) return false;
   const pathname = normalizedPathname(href);
+  if (isGuardedPrivilegedRoute(href, pathname)) return false;
   if (pathname === "/") return true;
   return ALLOWED_ROUTE_PREFIXES.some(
     (pfx) => pathname === pfx || pathname.startsWith(`${pfx}/`),
@@ -112,7 +169,7 @@ export function resolveReturnToChatTarget(
 ): string | null {
   if (!rawFrom) return null;
   const trimmed = rawFrom.trim();
-  if (!isSafeInternalRoute(trimmed) || trimmed.includes("..")) return null;
+  if (!hasSafeInternalPathSyntax(trimmed)) return null;
   const pathname = normalizedPathname(trimmed);
   if (pathname === "/chat" || /^\/chat\/\d+$/.test(pathname)) {
     return trimmed;

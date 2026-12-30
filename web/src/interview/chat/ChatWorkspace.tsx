@@ -1299,6 +1299,13 @@ function Conversation({
     </div>
   ) : null;
 
+  const handleOpenStudyLesson = useCallback(
+    (nid: number, tab?: "read" | "notes" | "srs", sec?: string | null) => {
+      openStudyPane({ noteId: nid, tab: tab ?? "read", section: sec ?? null });
+    },
+    [openStudyPane],
+  );
+
   return (
     <section className="ia-chat" aria-label={t("interview.workspace")}>
       <ChatMobileSplitTabs
@@ -1306,6 +1313,7 @@ function Conversation({
         mobileSplitTab={mobileSplitTab}
         setMobileSplitTab={setMobileSplitTab}
         isStudySplitOpen={isRightSplitOpen}
+        isQuestionPeekOpen={isQuestionPeekOpen}
         mobileStudyTab={mobileStudyTab}
         setMobileStudyTab={setMobileStudyTab}
         english={english}
@@ -1621,9 +1629,7 @@ function Conversation({
                 onOpenStudyQuote={handleOpenStudyQuote}
                 onOpenContextAttachment={handleOpenContextAttachment}
                 onOpenQuestionPeek={openQuestionPeek}
-                onOpenStudyLesson={(nid, tab, sec) =>
-                  openStudyPane({ noteId: nid, tab: tab ?? "read", section: sec ?? null })
-                }
+                onOpenStudyLesson={handleOpenStudyLesson}
                 activeQuestionCode={isQuestionPeekOpen ? questionPeekCode : null}
                 navigate={navigate}
                 refresh={refresh}

@@ -4,6 +4,7 @@ from __future__ import annotations
 import html
 import re
 from typing import Any
+from urllib.parse import quote
 
 from sqlalchemy import String, cast, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -24,7 +25,7 @@ from app.domains.bank.tag_facets import (
 )
 from app.domains.bank.wrong_book import get_latest_wrong_entry_for_question, list_wrong_book
 from app.domains.study.answer_guides import current_reference
-from app.models import Question, Skill, Workspace
+from app.models import Event, Question, Skill, Workspace
 
 _HTML_TAG_RE = re.compile(r"<[^>]+>")
 _WS_RE = re.compile(r"\s+")
@@ -32,7 +33,7 @@ _WS_RE = re.compile(r"\s+")
 
 def question_url(short_code: str | None) -> str | None:
     code = str(short_code or "").strip()
-    return f"/library/questions?code={code}" if code else None
+    return f"/library/questions?code={quote(code, safe='-_.')}" if code else None
 
 
 def _strip_html_summary(raw_html: str | None, *, limit: int = 600) -> str | None:
@@ -234,13 +235,26 @@ async def get_bank_question_detail(
         lesson_url = f"/chat/{sid}?study_note={nid}&tab=read" if sid else f"/chat?study_note={nid}&tab=read"
         related_lesson = {**related_lesson_raw, "url": lesson_url}
 
-    # Mirror `bank_detail` exposure boundary: record reference/rubric delivery without committing caller tx.
+    # Mirror `bank_detail` exposure boundary: fast lock-free existence check avoids serializing
+    # repeat READ_ONLY calls on Workspace FOR UPDATE; when a new audit event is emitted, signal
+    # `execute_single_agent_tool` via `session.info["commit_audit_events"]` so it commits durably.
     if answer_html or q.rubric:
-        ws = await session.get(Workspace, ws_id)
-        if ws is not None:
-            from app.domains.learning.exposure import record_reference_exposure
+        from app.domains.learning.exposure import EVENT_KIND, record_reference_exposure
 
-            await record_reference_exposure(session, ws, q, source="agent_get_question")
+        existing_exposure = await session.scalar(
+            select(Event.id)
+            .where(
+                Event.workspace_id == ws_id,
+                Event.kind == EVENT_KIND,
+                Event.payload["question_id"].as_integer() == q.id,
+            )
+            .limit(1)
+        )
+        if existing_exposure is None:
+            ws = await session.get(Workspace, ws_id)
+            if ws is not None:
+                await record_reference_exposure(session, ws, q, source="agent_get_question")
+                session.info["commit_audit_events"] = True
 
     payload = serialize_question(q, mistake=mistake)
     payload.update(

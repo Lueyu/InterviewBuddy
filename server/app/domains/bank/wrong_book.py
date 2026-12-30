@@ -201,7 +201,7 @@ async def list_wrong_book(
         if norm_status == "all" or item["resolution_status"] == norm_status
     ]
 
-    topic_set = {t.strip() for t in (topics or ([topic] if topic else [])) if t and t.strip()}
+    topic_set_lower = {t.strip().lower() for t in (topics or ([topic] if topic else [])) if t and t.strip()}
     selected_tags = [t.strip() for t in (tags or []) if t and t.strip()]
     use_any_tag = str(tag_mode or "all").strip().lower() == "any"
     qtype_filter = (qtype or "").strip().lower()
@@ -221,7 +221,7 @@ async def list_wrong_book(
         q_skill_key = (question.skill.key if question.skill else "") or ""
         if skill_filter and q_skill_key.lower() != skill_filter:
             continue
-        if topic_set and (question.topic or "") not in topic_set:
+        if topic_set_lower and (question.topic or "").strip().lower() not in topic_set_lower:
             continue
         if selected_tags:
             matched_tag = (

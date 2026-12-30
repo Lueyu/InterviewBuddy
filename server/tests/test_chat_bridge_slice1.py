@@ -450,3 +450,66 @@ async def test_question_peek_context_real_accept_prep_seam_and_prefix_stability(
     peek_dir = turn_peek["request_data"]["turn_directives"]["question_peek_context"]
     assert peek_dir["short_code"] == own_q.short_code
     assert f"id='{own_q.short_code}'" in peek_dir["guidance"]
+
+
+@pytest.mark.asyncio
+async def test_execute_single_agent_tool_persists_reference_exposure_and_live_question_effect(
+    db_session, test_workspace
+):
+    """P1 regression: real ReAct `execute_single_agent_tool` must durably commit `learning.reference_exposed`
+    for `get_resource(kind="question")` across a fresh session, and `_is_in_place_live_effect` must allow
+    same-session `?question=` effects while rejecting cross-session targets."""
+    from app.ai.harness.loop.react_executor import _is_in_place_live_effect
+    from app.ai.harness.loop.react_helpers import DEFAULT_REACT_BUDGET, execute_single_agent_tool
+    from app.ai.harness.tools.generic.resource_tools import GET_RESOURCE_SPEC
+    from app.db import SessionLocal
+
+    # 1. Live SSE in-place effect parity with frontend `isInPlaceLiveClientEffect`
+    assert _is_in_place_live_effect({"type": "navigate", "target": "/chat/42?question=Q-01"}, session_id=42) is True
+    assert _is_in_place_live_effect({"type": "navigate", "target": "/chat?question=Q-01"}, session_id=42) is True
+    assert _is_in_place_live_effect({"type": "navigate", "target": "/chat/99?question=Q-01"}, session_id=42) is False
+    assert _is_in_place_live_effect({"type": "navigate", "target": "/library/questions?code=Q-01"}, session_id=42) is False
+
+    # 2. Seed a committed private question so a fresh SessionLocal sees it
+    tag = uuid4().hex[:6]
+    q = Question(
+        workspace_id=test_workspace.id,
+        short_code=f"SL1-EXP-{tag}",
+        title="ReAct 工具曝光持久化验证题",
+        qtype="open",
+        topic="七、RAG与记忆系统",
+        difficulty=3,
+        source_type=SOURCE_PRIVATE,
+        answer_html="<p>答案包含关键推导</p>",
+        rubric={"points": ["推导清晰"]},
+    )
+    db_session.add(q)
+    await db_session.commit()
+    qid = q.id
+    qcode = q.short_code
+
+    ctx = AgentToolContext(workspace_id=test_workspace.id, is_demo=False, is_owner=True)
+    msg_dict, step, _ = await execute_single_agent_tool(
+        SessionLocal,
+        ctx,
+        tc_id=f"tc-exp-{tag}",
+        tc_name="get_resource",
+        tc_arguments={"kind": "question", "id": qcode},
+        round_no=1,
+        registry={"get_resource": GET_RESOURCE_SPEC},
+        budget=DEFAULT_REACT_BUDGET,
+    )
+    assert step.status == "ok", msg_dict
+
+    # Verify persistence in an independent brand-new session
+    async with SessionLocal() as verify_sess:
+        ev = await verify_sess.scalar(
+            select(Event).where(
+                Event.workspace_id == test_workspace.id,
+                Event.kind == "learning.reference_exposed",
+                Event.ref_id == qid,
+            )
+        )
+        assert ev is not None, "learning.reference_exposed must survive execute_single_agent_tool transaction end"
+        assert (ev.payload or {}).get("source") == "agent_get_question"
+

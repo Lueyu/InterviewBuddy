@@ -38,6 +38,14 @@ test("internalLinks allowlist accepts canonical in-app paths and blocks external
   assert.equal(isAllowedInternalEntityRoute("//evil.example/x"), false);
   assert.equal(isAllowedInternalEntityRoute("javascript:alert(1)"), false);
   assert.equal(isAllowedInternalEntityRoute("/chat/../settings"), false);
+  assert.equal(isAllowedInternalEntityRoute("/chat/%2e%2e/api/v1/auth/logout"), false);
+  assert.equal(isAllowedInternalEntityRoute("/library/%252e%252e/admin"), false);
+  assert.equal(isAllowedInternalEntityRoute("/chat//foo"), false);
+  assert.equal(isAllowedInternalEntityRoute("/chat/123 /foo"), false);
+  assert.equal(isAllowedInternalEntityRoute("/dev/telemetry"), false);
+  assert.equal(isAllowedInternalEntityRoute("/settings/admin"), false);
+  assert.equal(isAllowedInternalEntityRoute("/settings?tab=diagnostics"), false);
+  assert.equal(isAllowedInternalEntityRoute("/ops/health"), false);
   assert.equal(isAllowedInternalEntityRoute("/unknown-prefix/foo"), false);
 
   const parsedQ = parseInternalEntityLink("/library/questions?code=Q-RAG-042");

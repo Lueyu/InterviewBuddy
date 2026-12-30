@@ -48,7 +48,7 @@ def _is_in_place_live_effect(effect: Mapping[str, Any], *, session_id: int | Non
     if parsed.scheme or parsed.netloc:
         return False
     qs = parse_qs(parsed.query)
-    if "study_note" not in qs:
+    if "study_note" not in qs and "question" not in qs:
         return False
     path = parsed.path.rstrip("/") or "/"
     if path == "/chat":

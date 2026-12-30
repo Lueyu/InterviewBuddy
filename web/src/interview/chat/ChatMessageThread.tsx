@@ -1,4 +1,4 @@
-import { memo, type ReactNode } from "react";
+import { memo, useCallback, useRef, type ReactNode } from "react";
 import {
   ArrowUpRight,
   BookOpen,
@@ -220,27 +220,42 @@ export function ChatMessageThread({
 }: ChatMessageThreadProps) {
   const t = useT();
   const label = (zh: string, en: string) => (english ? en : zh);
-  const handleInternalEntityLinkClick = (href: string) => {
+  const entityLinkDepsRef = useRef({
+    isMobileViewport,
+    onOpenQuestionPeek,
+    onOpenStudyLesson,
+    navigate,
+    sessionId,
+  });
+  entityLinkDepsRef.current = {
+    isMobileViewport,
+    onOpenQuestionPeek,
+    onOpenStudyLesson,
+    navigate,
+    sessionId,
+  };
+  const handleInternalEntityLinkClick = useCallback((href: string) => {
+    const deps = entityLinkDepsRef.current;
     const parsed = parseInternalEntityLink(href);
     if (parsed.kind === "question" && parsed.shortCode) {
-      if (!isMobileViewport && onOpenQuestionPeek) {
-        onOpenQuestionPeek(parsed.shortCode);
+      if (!deps.isMobileViewport && deps.onOpenQuestionPeek) {
+        deps.onOpenQuestionPeek(parsed.shortCode);
         return;
       }
-      navigate(
+      deps.navigate(
         appendFromChatParam(
           `/library/questions?code=${encodeURIComponent(parsed.shortCode)}`,
-          sessionId,
+          deps.sessionId,
         ),
       );
       return;
     }
-    if (parsed.kind === "lesson" && parsed.noteId && onOpenStudyLesson) {
-      onOpenStudyLesson(parsed.noteId, parsed.studyTab ?? "read", parsed.studySection ?? null);
+    if (parsed.kind === "lesson" && parsed.noteId && deps.onOpenStudyLesson) {
+      deps.onOpenStudyLesson(parsed.noteId, parsed.studyTab ?? "read", parsed.studySection ?? null);
       return;
     }
-    navigate(appendFromChatParam(href, sessionId));
-  };
+    deps.navigate(appendFromChatParam(href, deps.sessionId));
+  }, []);
 
   function renderContextCapsuleIcon(kind: ContextAttachment["kind"]) {
     switch (kind) {

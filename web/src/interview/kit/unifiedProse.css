@@ -981,19 +981,6 @@
   white-space: nowrap;
 }
 
-.interview-app[data-interview-theme="dark"] .cp-prose a.cp-prose-entity-chip {
-  background: var(--cp-accent-tint, #1c2b33);
-  border-color: var(--cp-border-default, #35312a);
-  color: var(--cp-accent-text, #7ab0c7);
-}
-
-.interview-app[data-interview-theme="dark"] .cp-prose a.cp-prose-entity-chip--doc,
-.interview-app[data-interview-theme="dark"] .cp-prose a.cp-prose-entity-chip--project,
-.interview-app[data-interview-theme="dark"] .cp-prose a.cp-prose-entity-chip--internal {
-  background: var(--cp-bg-surface, #201e1a);
-  color: var(--cp-text-secondary, #bab3a7);
-}
-
 @media (max-width: 768px) {
   .cp-prose a.cp-prose-entity-chip {
     padding: 5px 10px;

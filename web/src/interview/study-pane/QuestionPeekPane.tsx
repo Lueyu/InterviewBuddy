@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, ApiError, normalizeError, type QuestionDetail } from "../../api/client";
 import { canonicalFormat, formatLabel, questionCaption, useCopy } from "../exam/examState";
@@ -43,20 +43,23 @@ export function QuestionPeekPane({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [reloadTick, setReloadTick] = useState(0);
 
+  const onLoadedMetaRef = useRef(onLoadedMeta);
+  onLoadedMetaRef.current = onLoadedMeta;
+
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
     setNotFound(false);
     setErrorMsg(null);
     setDetail(null);
-    onLoadedMeta?.(null);
+    onLoadedMetaRef.current?.(null);
 
     api
       .get<QuestionDetail>(`/bank/${encodeURIComponent(shortCode)}`)
       .then((res) => {
         if (cancelled) return;
         setDetail(res);
-        onLoadedMeta?.({ short_code: res.short_code, title: res.title });
+        onLoadedMetaRef.current?.({ short_code: res.short_code, title: res.title });
       })
       .catch((err) => {
         if (cancelled) return;
@@ -65,7 +68,7 @@ export function QuestionPeekPane({
         } else {
           setErrorMsg(normalizeError(err).message);
         }
-        onLoadedMeta?.(null);
+        onLoadedMetaRef.current?.(null);
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -74,7 +77,7 @@ export function QuestionPeekPane({
     return () => {
       cancelled = true;
     };
-  }, [shortCode, reloadTick, onLoadedMeta]);
+  }, [shortCode, reloadTick]);
 
   const fromParam =
     typeof sessionId === "number" && sessionId > 0

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from typing import Any
+from urllib.parse import quote
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -32,9 +33,9 @@ def build_knowledge_hit_url(
     clean_kind = str(kind or "").strip()
     if clean_kind == "library_question":
         code = str(short_code or "").strip()
-        return f"/library/questions?code={code}" if code else None
+        return f"/library/questions?code={quote(code, safe='-_.')}" if code else None
     if clean_kind == "library_note":
-        nid = _positive_int(source_id) or _positive_int(document_id)
+        nid = _positive_int(source_id)
         return f"/chat?study_note={nid}&tab=read" if nid else None
     if clean_kind == "knowledge_doc":
         did = _positive_int(document_id) or _positive_int(source_id)

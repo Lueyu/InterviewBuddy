@@ -2793,7 +2793,7 @@
   padding: 11px 14px;
   border-radius: 9px;
   border: 1px solid var(--cp-border-subtle, #e7e1d3);
-  background: var(--cp-stage-celadon, #dce5df);
+  background: var(--cp-accent-tint, #e6eff2);
   color: var(--cp-text-primary, #1c1a17);
   text-align: left;
   cursor: pointer;
@@ -2801,7 +2801,6 @@
 }
 
 .interview-app[data-interview-theme="dark"] .cp-qpeek-lesson-bridge {
-  background: var(--cp-stage-celadon, #1c2623);
   border-color: var(--cp-border-default, #35312a);
 }
 

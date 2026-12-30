@@ -6,6 +6,7 @@ import logging
 import re
 from collections.abc import Mapping
 from typing import Any
+from urllib.parse import quote
 
 from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -333,7 +334,7 @@ def build_question_mirror(q: Question) -> tuple[str, str, dict[str, Any]]:
     parser_meta: dict[str, Any] = {
         "id": int(q.id),
         "short_code": q.short_code,
-        "url": f"/library/questions?code={q.short_code}" if q.short_code else None,
+        "url": f"/library/questions?code={quote(q.short_code.strip(), safe='-_.')}" if q.short_code and q.short_code.strip() else None,
         "title": q.title,
         "qtype": q.qtype,
         "difficulty": q.difficulty,

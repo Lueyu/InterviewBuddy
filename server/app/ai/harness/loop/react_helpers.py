@@ -17,13 +17,13 @@ from app.ai.harness.context.untrusted_envelope import source_json
 from app.ai.harness.loop.evidence_sync import extract_tool_evidence_sources
 from app.ai.harness.loop.part_stream import build_observation_preview, summarize_tool_args, summarize_tool_result
 from app.ai.harness.loop.trajectory import build_tool_observation_entry
-from app.ai.harness.loop.visual_parts import VISUAL_FOLLOWUP_GUIDANCE as _VISUAL_FOLLOWUP_GUIDANCE  # noqa: F401
 from app.ai.harness.loop.turn_fuse import (
     DEFAULT_MAX_CONCURRENT_SUBAGENTS,
     DEFAULT_OUTER_MAX_ROUNDS,
     DEFAULT_OUTER_MAX_TOOL_CALLS,
     DEFAULT_OUTER_MAX_TOTAL_TOKENS,
 )
+from app.ai.harness.loop.visual_parts import VISUAL_FOLLOWUP_GUIDANCE as _VISUAL_FOLLOWUP_GUIDANCE  # noqa: F401
 from app.ai.harness.tools import AgentToolContext, AgentToolSpec, validate_tool_arguments
 from app.ai.harness.tools.generic.errors import source_read_error
 from app.ai.harness.tools.generic.workflow_tool import resolve_effective_side_effect_level
@@ -199,7 +199,11 @@ async def execute_single_agent_tool(
                         raw_out = await spec.handler(tool_session, call_ctx, parsed_args)
                 else:
                     raw_out = await spec.handler(tool_session, call_ctx, parsed_args)
-                await (tool_session.commit() if eff_side_effect in ("PROPOSAL_WRITE", "AUTONOMOUS_MEMORY_WRITE") and not _is_tool_error(raw_out) else tool_session.rollback())
+                should_commit = not _is_tool_error(raw_out) and (
+                    eff_side_effect in ("PROPOSAL_WRITE", "AUTONOMOUS_MEMORY_WRITE")
+                    or bool(tool_session.info.get("commit_audit_events"))
+                )
+                await (tool_session.commit() if should_commit else tool_session.rollback())
     except TimeoutError:
         elapsed = round((time.monotonic() - t0) * 1000.0, 2)
         timeout_obs = {

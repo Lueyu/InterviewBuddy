@@ -816,9 +816,11 @@ export default function Questions({ initialTab = "bank" }: { initialTab?: Questi
             >
               练习这个知识点
             </ButtonLink>
-            <ButtonLink to={`/library/podcasts?questions=${deepLinkDetail.id}`}>
-              制作播客
-            </ButtonLink>
+            {!deepLinkDetail.review_only && (
+              <ButtonLink to={`/library/podcasts?questions=${deepLinkDetail.id}`}>
+                制作播客
+              </ButtonLink>
+            )}
           </div>
         </section>
       ) : null}
