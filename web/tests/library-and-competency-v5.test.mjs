@@ -157,9 +157,20 @@ test("Generated questions keep the real topic and authored tags but render reada
   t.after(() => { globalThis.requestAnimationFrame = oldFrame; });
   await act(async () => view.root.findAllByType("button").find(b => collectText(b).trim() === "参考讲解")
     .props.onClick({ currentTarget: origin }));
-  const practice = view.root.findAllByType("a").find(a => collectText(a).includes("练习这个知识点"));
+  const modal = view.root.findByProps({ "data-testid": "question-reference-modal" });
+  assert.equal(modal.props.role, "dialog");
+  assert.equal(modal.props["aria-modal"], "true");
+  assert.equal(view.root.findAllByProps({ className: "ial-open" }).length, 0);
+  const questionsPanel = view.root.findByProps({ className: "ial-panel ial-questions" });
+  assert.equal(
+    questionsPanel.findAllByProps({ "data-testid": "question-reference-modal" }).length,
+    0,
+    "QuestionReferenceModal must mount outside container-queried section.ial-questions so its stacking context is not trapped behind topbar/mobile-nav",
+  );
+  const practice = modal.findAllByType("a").find(a => collectText(a).includes("练习这个知识点"));
   assert.equal(new URL(practice.props.href, "http://localhost").searchParams.get("topic"), question.skill);
-  await act(async () => view.root.findAllByType("button").find(b => collectText(b).trim() === "关闭讲解").props.onClick());
+  await act(async () => modal.findAllByType("button").find(b => collectText(b).trim() === "关闭讲解").props.onClick());
+  assert.equal(view.root.findAllByProps({ "data-testid": "question-reference-modal" }).length, 0);
   assert.equal(origin.focus.mock.callCount(), 1);
   assert.equal(origin.scrollIntoView.mock.calls[0].arguments[0].block, "center");
 });

@@ -1,9 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { X } from "lucide-react";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { api, workspaceStorageKey, type BankData, type QuestionDetail } from "../../api/client";
 import { bankSourcePresentation } from "../../lib/bankSource";
 import { canonicalFormat, formatLabel, questionCaption, useCopy } from "../exam/examState";
 import { UnifiedProse } from "../kit/UnifiedProse";
+import { useDialogFocusTrap } from "../kit/useDialogFocusTrap";
 import { getPillarMeta, splitQuestionTaxonomy } from "./bankTaxonomy";
 import InterviewNotes from "./InterviewNotes";
 import WrongBookPanel from "./WrongBookPanel";
@@ -211,13 +213,12 @@ function QuestionReference({ question }: { question: Question }) {
       : `/chat?study_note=${lesson.note_id}&tab=read`
     : null;
   return (
-    <div className="ial-inset cp-question-ref">
+    <div className="cp-question-ref">
       <QueryState {...answer} retry={answer.reload} />
       {answer.data && (
         <>
-          <div className="cp-qref-head">
-            <h3>参考讲解</h3>
-            {(tax.pillars.length > 0 || tax.subTags.length > 0) && (
+          {(tax.pillars.length > 0 || tax.subTags.length > 0) && (
+            <div className="cp-qref-tags">
               <div className="cp-q-meta-row" aria-label="题目标签">
                 {tax.pillars.map((pillar) => (
                   <span key={pillar.key} className="cp-q-pillar-tag" data-tone={pillar.tone}>
@@ -231,8 +232,8 @@ function QuestionReference({ question }: { question: Question }) {
                   </span>
                 ))}
               </div>
-            )}
-          </div>
+            </div>
+          )}
           {lesson && lessonHref && (
             <Link className="cp-lesson-bridge" to={lessonHref} data-testid="question-interactive-lesson-link">
               <div className="cp-lesson-bridge-copy">
@@ -243,7 +244,9 @@ function QuestionReference({ question }: { question: Question }) {
             </Link>
           )}
           {(answer.data.answer_html || answer.data.rubric) && (
-            <p role="note">已读取参考或评分要点；该题族不再用于未辅助独立复测。此记录只表示材料已提供，不证明你已阅读。</p>
+            <p role="note" className="cp-qref-exposure-note">
+              已读取参考或评分要点；该题族不再用于未辅助独立复测。此记录只表示材料已提供，不证明你已阅读。
+            </p>
           )}
           {answer.data.options?.length ? (
             <ol>
@@ -265,6 +268,112 @@ function QuestionReference({ question }: { question: Question }) {
           ) : null}
         </>
       )}
+    </div>
+  );
+}
+
+function QuestionReferenceModal({
+  question,
+  onClose,
+}: {
+  question: Question;
+  onClose: () => void;
+}) {
+  const copy = useCopy();
+  const titleId = useId();
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const closeBtnRef = useRef<HTMLButtonElement>(null);
+  const backdropDownRef = useRef(false);
+  const skipRestoreRef = useRef(true);
+
+  useDialogFocusTrap({
+    open: true,
+    containerRef: dialogRef,
+    initialFocusRef: closeBtnRef,
+    onClose,
+    skipRestoreRef,
+  });
+
+  useEffect(() => {
+    if (typeof document === "undefined" || !document.body) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, []);
+
+  const formatText = question.qtype ? formatLabel(canonicalFormat(question.qtype), copy) : "";
+  const companyText = bankSourcePresentation({
+    ...question,
+    company: question.company ?? "",
+  }).company;
+  const metaParts = [formatText, companyText].filter(Boolean);
+
+  return (
+    <div
+      className="cp-qref-backdrop"
+      role="presentation"
+      onMouseDown={(event) => {
+        backdropDownRef.current = event.target === event.currentTarget;
+      }}
+      onClick={(event) => {
+        if (backdropDownRef.current && event.target === event.currentTarget) {
+          onClose();
+        }
+        backdropDownRef.current = false;
+      }}
+    >
+      <div
+        ref={dialogRef}
+        className="cp-qref-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        data-testid="question-reference-modal"
+        tabIndex={-1}
+      >
+        <div className="cp-qref-drag-handle" aria-hidden="true" />
+        <header className="cp-qref-modal-head">
+          <div className="cp-qref-modal-head-copy">
+            <div className="cp-qref-modal-kicker">
+              <span>参考讲解</span>
+              <span className="cp-qref-level-pill" aria-label={`难度 ${question.difficulty} 级`}>
+                L{question.difficulty}
+              </span>
+              {metaParts.length > 0 && (
+                <span className="cp-qref-modal-meta">{metaParts.join(" · ")}</span>
+              )}
+            </div>
+            <h2 id={titleId}>{questionCaption(question.title)}</h2>
+          </div>
+          <button
+            ref={closeBtnRef}
+            type="button"
+            className="ial-button cp-qref-close-btn"
+            onClick={onClose}
+          >
+            <X size={15} aria-hidden="true" />
+            <span>关闭讲解</span>
+          </button>
+        </header>
+        <div className="cp-qref-modal-body">
+          <QuestionReference key={question.id} question={question} />
+        </div>
+        <footer className="cp-qref-modal-foot">
+          <div className="ial-actions">
+            <ButtonLink to={examLink(practiceTopic(question))} primary>
+              练习这个知识点
+            </ButtonLink>
+            {!question.review_only && (
+              <ButtonLink to={`/library/podcasts?questions=${question.id}`}>制作播客</ButtonLink>
+            )}
+          </div>
+          <span className="cp-qref-esc-hint" aria-hidden="true">
+            Esc 关闭
+          </span>
+        </footer>
+      </div>
     </div>
   );
 }
@@ -860,23 +969,6 @@ export default function Questions({ initialTab = "bank" }: { initialTab?: Questi
             ))}
           </ul>
         )}
-        {selected && expanded?.kind === "reference" && (
-          <section className="ial-open" ref={reveal} aria-label={questionCaption(selected.title)}>
-            <div className="ial-toolbar">
-              <h3>{questionCaption(selected.title)}</h3>
-              <button className="ial-button" onClick={closeDetail}>
-                关闭讲解
-              </button>
-            </div>
-            <QuestionReference key={selected.id} question={selected} />
-            <div className="ial-actions">
-              <ButtonLink to={examLink(practiceTopic(selected))}>练习这个知识点</ButtonLink>
-              {!selected.review_only && (
-                <ButtonLink to={`/library/podcasts?questions=${selected.id}`}>制作播客</ButtonLink>
-              )}
-            </div>
-          </section>
-        )}
         {selected && expanded?.kind === "edit" && (
           <QuestionEditor
             key={selected.id}
@@ -978,6 +1070,14 @@ export default function Questions({ initialTab = "bank" }: { initialTab?: Questi
         {batchNotice && <p role="status">{batchNotice}</p>}
         {!exactCount && <small>当前最多加载 5,000 道题。请缩小搜索范围以查看其余题目。</small>}
       </section>
+
+      {selected && expanded?.kind === "reference" && (
+        <QuestionReferenceModal
+          key={selected.id}
+          question={selected}
+          onClose={closeDetail}
+        />
+      )}
 
       {isMobile && (
         <MobileBottomSheet

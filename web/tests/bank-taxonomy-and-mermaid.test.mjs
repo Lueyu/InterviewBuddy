@@ -159,3 +159,35 @@ test("library.css prevents mobile 390px/360px question tag pill mid-word squeezi
   assert.match(css, /\.cp-q-sub-tag\s*\{[^}]*white-space:\s*nowrap/s);
   assert.match(css, /\.ial-questions\s+\.ial-row-trigger\s*\{[^}]*flex-wrap:\s*wrap/s);
 });
+
+test("library.css keeps desktop row actions single-line, aligned, and square while preserving mobile wrap", () => {
+  const css = fs.readFileSync(
+    path.resolve(import.meta.dirname, "../src/interview/library/library.css"),
+    "utf8",
+  );
+  assert.match(css, /\.ial-page\s+\.ial-icon-button\s*\{[^}]*min-width:\s*34px/s);
+  assert.match(css, /\.ial-page\s+\.ial-row-trigger\s*\{[^}]*flex:\s*1\s+1\s+0/s);
+  assert.match(css, /\.ial-page\s+\.ial-row\s*>\s*\.ial-actions\s*\{[^}]*flex:\s*0\s+0\s+auto[^}]*flex-wrap:\s*nowrap/s);
+  assert.match(css, /\.ial-page\s+\.ial-row-status\s*\{[^}]*flex-shrink:\s*0[^}]*font-variant-numeric:\s*tabular-nums/s);
+  assert.match(css, /@media\s*\(max-width:\s*560px\)[\s\S]*?\.ial-page\s+\.ial-row-trigger\s*\{[^}]*flex:\s*1\s+1\s+100%/s);
+  assert.match(css, /\.cp-qref-backdrop\s*\{[^}]*position:\s*fixed/s);
+  assert.match(css, /\.cp-qref-dialog\s*\{[^}]*display:\s*flex/s);
+});
+
+test("InterviewShell and editorial-v5.css omit the decorative corner stationery backdrop", () => {
+  const shell = fs.readFileSync(
+    path.resolve(import.meta.dirname, "../src/interview/InterviewShell.tsx"),
+    "utf8",
+  );
+  const artwork = fs.readFileSync(
+    path.resolve(import.meta.dirname, "../src/interview/kit/ConsoleArtwork.tsx"),
+    "utf8",
+  );
+  const editorialCss = fs.readFileSync(
+    path.resolve(import.meta.dirname, "../src/interview/styles/editorial-v5.css"),
+    "utf8",
+  );
+  assert.doesNotMatch(shell, /YunlongStationeryBackdrop/);
+  assert.doesNotMatch(artwork, /YunlongStationeryBackdrop/);
+  assert.doesNotMatch(editorialCss, /ib-v32-stationery-backdrop|ib-v32-stationery-corners/);
+});
