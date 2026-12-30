@@ -49,7 +49,27 @@ function curriculumAuthorPreview(proposal: ToolProposalBlock, english: boolean) 
     }
   };
 
-  add("讲义主题", "Lesson Topic", params.topic);
+  const rawNoteId = params.note_id;
+  const noteId =
+    typeof rawNoteId === "number" && Number.isFinite(rawNoteId) && rawNoteId > 0
+      ? Math.trunc(rawNoteId)
+      : null;
+  const rawTopic = typeof params.topic === "string" ? params.topic.trim() : "";
+  const rawExternalKey = typeof params.external_key === "string" ? params.external_key.trim() : "";
+  if (action === "update" || action === "patch_from_exam") {
+    const targetParts: string[] = [];
+    if (noteId !== null) targetParts.push(`#${noteId}`);
+    if (rawTopic) targetParts.push(rawTopic);
+    else if (rawExternalKey) targetParts.push(rawExternalKey);
+    if (targetParts.length > 0) {
+      rows.push({
+        label: label("目标讲义", "Target Lesson"),
+        value: targetParts.join(" · "),
+      });
+    }
+  } else {
+    add("讲义主题", "Lesson Topic", params.topic);
+  }
   const formatTxt = curriculumFormatLabel(params.content_format, english);
   if (formatTxt) {
     add("呈现形式", "Format", formatTxt);
