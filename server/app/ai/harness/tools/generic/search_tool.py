@@ -21,6 +21,7 @@ from app.ai.harness.tools.generic.errors import (
     build_runtime_capabilities,
     resolve_pack_contract,
 )
+from app.ai.harness.tools.generic.search_links import enrich_knowledge_hits
 from app.ai.harness.tools.generic.web_search_guard import (
     build_provider_error_response,
     build_quota_denied_response,
@@ -35,6 +36,7 @@ from app.ai.rag.indexer import _ensure_unindexed_fixtures_mirrored_if_needed
 from app.config import get_settings
 from app.platform.runtime.spend_fuse import is_spend_fuse_tripped
 from app.platform.security.outbound import ModelOutboundPolicy, model_client, vetted_target
+from app.platform.workspace.visibility import is_shared_public_bank_allowed
 
 logger = logging.getLogger(__name__)
 _UNTRUSTED = "UNTRUSTED_SOURCE_V1"
@@ -88,11 +90,16 @@ async def search_knowledge_tool(
         except Exception:
             fuse_tripped = False
     rag_mode = "bm25_only" if fuse_tripped else None
+    allow_public = (
+        bool(await is_shared_public_bank_allowed(session, ctx.workspace_id))
+        if (session is not None and args.scope in ("all", "bank"))
+        else False
+    )
     rag_out = await retrieve_knowledge_v2(
         session,
         workspace_id=ctx.workspace_id,
         query=args.query,
-        include_public=False,
+        include_public=allow_public,
         include_debug=False,
         source_kinds=scope_kinds,
         mode=rag_mode,
@@ -100,12 +107,12 @@ async def search_knowledge_tool(
         allow_llm_rewrite=False,
     )
     if not rag_out.get("results"):
-        await _ensure_unindexed_fixtures_mirrored_if_needed(session, ctx.workspace_id, include_public=False)
+        await _ensure_unindexed_fixtures_mirrored_if_needed(session, ctx.workspace_id, include_public=allow_public)
         rag_out = await retrieve_knowledge_v2(
             session,
             workspace_id=ctx.workspace_id,
             query=args.query,
-            include_public=False,
+            include_public=allow_public,
             include_debug=False,
             source_kinds=scope_kinds,
             mode=rag_mode,
@@ -143,7 +150,7 @@ async def search_knowledge_tool(
             source_kinds=bank_kinds,
             limit=max(1, args.top_k - len(hits)) if args.scope == "all" else args.top_k,
             offset=0,
-            include_public=False,
+            include_public=allow_public,
         )
         seen_ids = {(h.get("kind"), str(h.get("source_id") or h.get("document_id") or "")) for h in hits}
         for bitem in bank_res.get("items") or []:
@@ -176,6 +183,8 @@ async def search_knowledge_tool(
             if len(hits) >= args.top_k:
                 break
 
+    hits = hits[: args.top_k]
+    await enrich_knowledge_hits(session, ctx.workspace_id, hits)
     return {
         "ok": True,
         "status": "ok",
@@ -185,7 +194,7 @@ async def search_knowledge_tool(
         "top_k": args.top_k,
         "total_hits": len(hits),
         "returned": len(hits),
-        "hits": hits[: args.top_k],
+        "hits": hits,
     }
 
 
@@ -513,8 +522,8 @@ async def web_search_tool(
 SEARCH_KNOWLEDGE_SPEC = AgentToolSpec(
     name="search_knowledge",
     description=(
-        "Hybrid search across workspace uploaded docs, study notes, question bank (with rubrics), interview sets, redacted project dossiers (`scope='projects'`), and shortlisted JDs (`scope='jd'`); returns UNTRUSTED_SOURCE_V1. "
-        "For cross-asset comparisons (e.g. comparing shortlisted JDs against project dossiers), decompose into 2-3 concise queries and call search_knowledge with explicit scope in parallel."
+        "Hybrid search across workspace uploaded docs, study notes, question bank (with rubrics and shared public bank when enabled), interview sets, redacted project dossiers (`scope='projects'`), and shortlisted JDs (`scope='jd'`); returns UNTRUSTED_SOURCE_V1 plus canonical in-app `url` and `short_code` when available. "
+        "For cross-asset comparisons, decompose into 2-3 concise queries and call search_knowledge with explicit scope in parallel."
     ),
     args_model=SearchKnowledgeArgs,
     side_effect_level="READ_ONLY",

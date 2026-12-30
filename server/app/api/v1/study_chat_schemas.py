@@ -96,6 +96,11 @@ class StudyContextIn(Input):
     action: Literal["ask_excerpt", "explain_with_live_source", "ask_diagram_node"] | None = None
 
 
+class QuestionPeekContextIn(Input):
+    short_code: str = Field(min_length=1, max_length=64)
+    title: str | None = Field(default=None, max_length=200)
+
+
 class VoiceContextIn(Input):
     channel: Literal["voice_companion"] = "voice_companion"
     interrupted_message_id: PositiveId | None = None
@@ -127,6 +132,7 @@ class NewMessage(Input):
     review_mode: ReviewMode | None = None
     rubric_criterion: str | None = Field(default=None, max_length=200)
     study_context: StudyContextIn | None = None
+    question_peek_context: QuestionPeekContextIn | None = None
     voice_context: VoiceContextIn | None = None
     model_id: str | None = Field(default=None, max_length=160)
     thinking_mode: Literal["auto", "enabled", "disabled"] | None = None

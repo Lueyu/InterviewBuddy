@@ -14,6 +14,7 @@ import {
   type CurriculumLessonSummary,
   type CurriculumNoteDetail,
 } from "../../api/curriculum";
+import type { QuestionPeekMeta } from "../study-pane/QuestionPeekPane";
 import { loadSavedChatSplitRatio } from "../study-pane/SplitResizeHandle";
 import type { StudyPaneAskRequest } from "../study-pane/StudyCurriculumReader";
 import type { SrsFilterScope } from "../study-pane/StudySrsPanel";
@@ -46,11 +47,12 @@ export function useStudyPaneController({
   composerTextareaRef,
 }: UseStudyPaneControllerOptions) {
   const [mobileStudyTab, setMobileStudyTab] = useState<"chat" | "study">(
-    params.has("study_note") ? "study" : "chat",
+    params.has("study_note") || params.has("question") ? "study" : "chat",
   );
   const [chatSplitRatio, setChatSplitRatio] = useState<number>(() => loadSavedChatSplitRatio());
   const [draggingStudySplit, setDraggingStudySplit] = useState(false);
   const [loadedStudyNote, setLoadedStudyNote] = useState<CurriculumNoteDetail | null>(null);
+  const [loadedQuestionPeek, setLoadedQuestionPeek] = useState<QuestionPeekMeta | null>(null);
   const [pendingStudyQuote, setPendingStudyQuote] = useState<StudyPaneAskRequest | null>(null);
   const [masteryGateBusy, setMasteryGateBusy] = useState(false);
   const [cloudSourcePolicy, setCloudSourcePolicy] = useState<CloudSourcePolicyState | null>(null);
@@ -67,8 +69,12 @@ export function useStudyPaneController({
   const studySrsFilterParam: SrsFilterScope =
     rawSrsFilterParam === "due" || rawSrsFilterParam === "weak" ? rawSrsFilterParam : "lesson";
   const studyPatchExamParamId = positiveId(params.get("patch_exam") ?? undefined) ?? null;
+  const questionPeekCode = (params.get("question") || "").trim() || null;
   const wantsStudySplit = params.has("study_note");
+  const wantsQuestionPeek = Boolean(questionPeekCode);
   const isStudySplitOpen = wantsStudySplit && !isSplitExamOpen;
+  const isQuestionPeekOpen = wantsQuestionPeek && !isSplitExamOpen && !wantsStudySplit;
+  const isRightSplitOpen = isStudySplitOpen || isQuestionPeekOpen;
 
   useEffect(() => {
     if (!canRepoScan) {
@@ -93,16 +99,22 @@ export function useStudyPaneController({
   }, [canRepoScan]);
 
   useEffect(() => {
-    if (isStudySplitOpen && inspectorOpen) {
+    if (isRightSplitOpen && inspectorOpen) {
       setInspectorOpen(false);
     }
     window.dispatchEvent(
-      new CustomEvent("cp-study-split-changed", { detail: { open: isStudySplitOpen } }),
+      new CustomEvent("cp-study-split-changed", { detail: { open: isRightSplitOpen } }),
     );
     return () => {
       window.dispatchEvent(new CustomEvent("cp-study-split-changed", { detail: { open: false } }));
     };
-  }, [isStudySplitOpen, inspectorOpen, setInspectorOpen]);
+  }, [isRightSplitOpen, inspectorOpen, setInspectorOpen]);
+
+  useEffect(() => {
+    if (!isQuestionPeekOpen) {
+      setLoadedQuestionPeek(null);
+    }
+  }, [isQuestionPeekOpen]);
 
   const openStudyPane = useCallback(
     (opts?: {
@@ -130,6 +142,7 @@ export function useStudyPaneController({
       const merged = new URLSearchParams(params);
       merged.delete("report");
       merged.delete("focus");
+      merged.delete("question");
       merged.set("study_note", noteValue);
       merged.set("tab", targetTab);
       if (opts?.section) merged.set("section", opts.section);
@@ -143,6 +156,34 @@ export function useStudyPaneController({
     },
     [isMobileViewport, navigate, params, sessionId, setInspectorOpen, setParams],
   );
+
+  const openQuestionPeek = useCallback(
+    (shortCode: string) => {
+      const clean = shortCode.trim();
+      if (!clean) return;
+      setInspectorOpen(false);
+      setPendingStudyQuote(null);
+      setLoadedStudyNote(null);
+      if (isMobileViewport) setMobileStudyTab("study");
+      const merged = new URLSearchParams(params);
+      merged.delete("report");
+      merged.delete("focus");
+      merged.delete("study_note");
+      merged.delete("section");
+      merged.delete("tab");
+      merged.delete("srs_filter");
+      merged.set("question", clean);
+      setParams(merged, { replace: true });
+    },
+    [isMobileViewport, params, setInspectorOpen, setParams],
+  );
+
+  const closeQuestionPeek = useCallback(() => {
+    setLoadedQuestionPeek(null);
+    const next = new URLSearchParams(params);
+    next.delete("question");
+    setParams(next, { replace: true });
+  }, [params, setParams]);
 
   const closeStudyPane = useCallback(() => {
     setPendingStudyQuote(null);
@@ -230,6 +271,8 @@ export function useStudyPaneController({
     draggingStudySplit,
     setDraggingStudySplit,
     loadedStudyNote,
+    loadedQuestionPeek,
+    setLoadedQuestionPeek,
     pendingStudyQuote,
     setPendingStudyQuote,
     masteryGateBusy,
@@ -242,10 +285,16 @@ export function useStudyPaneController({
     studySrsFilterParam,
     studyPatchExamParamId,
     clearStudyPatchExamParam,
+    questionPeekCode,
     wantsStudySplit,
+    wantsQuestionPeek,
     isStudySplitOpen,
+    isQuestionPeekOpen,
+    isRightSplitOpen,
     openStudyPane,
     closeStudyPane,
+    openQuestionPeek,
+    closeQuestionPeek,
     toggleStudySplit,
     handleSelectStudyLesson,
     handleStudyTabChange,

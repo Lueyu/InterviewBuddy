@@ -158,6 +158,27 @@ async def _build_reply_coach_and_update_context(
                 "action": sc.action,
             }
 
+    qpeek_in = getattr(body, "question_peek_context", None)
+    if qpeek_in is not None:
+        from app.models import Question
+        from app.platform.workspace.visibility import visible_question_workspace_clause
+
+        clean_code = str(qpeek_in.short_code or "").strip()
+        if clean_code:
+            q_row = (
+                await session.execute(
+                    select(Question.short_code, Question.title).where(
+                        Question.short_code == clean_code,
+                        visible_question_workspace_clause(ws.id),
+                    )
+                )
+            ).one_or_none()
+            if q_row is not None:
+                coach["question_peek_context"] = {
+                    "short_code": str(q_row.short_code),
+                    "title": str(q_row.title or "")[:160],
+                }
+
     vc_in = getattr(body, "voice_context", None)
     if vc_in is not None:
         vc_payload = vc_in.model_dump(exclude_none=True)
