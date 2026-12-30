@@ -426,29 +426,18 @@ class LocalRepoSourceProvider:
             "slices": _slices_from_reader(validated, self._read_text, allow_excerpts=self.allow_excerpts),
         }
 
-    def search_text(
-        self,
-        *,
-        query: str,
-        path_prefix: str = "",
-        limit: int = 30,
-    ) -> dict[str, Any]:
+    def search_text(self, *, query: str, path_prefix: str = "", limit: int = 30, allowed: Callable[[Path], bool] | None = None) -> dict[str, Any]:
         q = (query or "").strip()
         if not q:
             raise ValueError("search_text 需要非空 query。")
-        prefix = _normalize_prefix(path_prefix)
-        cap = max(1, min(int(limit), 100))
-        from codekit.fast_repo import fast_grep_repo
+        prefix, cap = _normalize_prefix(path_prefix), max(1, min(int(limit), 100))
+        from codekit.fast_repo import DEFAULT_TOOL_TIMEOUT_S, fast_grep_repo
 
-        res = fast_grep_repo(self.root, q, path_prefix=prefix, is_regex=False, limit=cap, timeout=25.0)
+        res = fast_grep_repo(self.root, q, path_prefix=prefix, is_regex=False, limit=cap, timeout=DEFAULT_TOOL_TIMEOUT_S, allowed=allowed)
         if not res.get("ok", True):
             return {"ok": False, "error_code": res.get("error_code"), "message": res.get("message"), "matches": []}
         matches = [
-            {
-                "path": str(item.get("path") or ""),
-                "line": int(item.get("line") or 1),
-                "excerpt": str(item.get("snippet") or "")[:240] if self.allow_excerpts else "",
-            }
+            {"path": str(item.get("path") or ""), "line": int(item.get("line") or 1), "excerpt": str(item.get("snippet") or "")[:240] if self.allow_excerpts else ""}
             for item in (res.get("matches") or ())
             if item.get("path")
         ]

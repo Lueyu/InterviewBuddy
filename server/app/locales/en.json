@@ -366,6 +366,7 @@
   "errors.a_free_form_session_has_no_source_id": "A free-form session has no source ID.",
   "errors.question_not_found_362": "Question not found.",
   "errors.knowledge_point_not_found": "Knowledge point not found.",
+  "errors.exam_not_found": "Exam not found. It may have been deleted or belong to another workspace.",
   "errors.graded_exam_question_not_found": "Graded exam question not found.",
   "errors.this_study_session_has_no_complete_question_and_reply": "This study session has no complete question and reply yet.",
   "errors.the_conversation_is_too_long_to_organize_in_one": "The conversation is too long to organize in one pass. Start a shorter session on this topic.",

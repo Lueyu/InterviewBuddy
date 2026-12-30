@@ -24,6 +24,7 @@ from app.domains.assessment.expiration import (
 from app.domains.assessment.report_scores import feedback_failed
 from app.domains.bank.practice import is_bank_practice_snapshot
 from app.models import Exam, ExamQuestion, Workspace
+from app.platform.i18n.core import message as localized_message
 from app.platform.runtime.input_contracts import InputModel
 
 
@@ -201,7 +202,7 @@ async def _get_own_exam(session: AsyncSession, ws: Workspace, exam_id: int, *, l
         await session.execute(query)
     ).scalar_one_or_none()
     if exam is None:
-        raise HTTPException(status_code=404, detail="exam not found")
+        raise HTTPException(status_code=404, detail=localized_message("errors.exam_not_found"))
     return exam
 
 

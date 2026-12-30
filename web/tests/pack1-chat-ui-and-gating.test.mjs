@@ -42,6 +42,20 @@ test("chat.css aligns all user bubbles (short & long) to the right without doubl
     /justify-content\s*:\s*flex-end/,
     ".cp-user-attachments must right-align attachment chips",
   );
+
+  const userRowRule = /\.ia-chat-user\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
+  assert.match(
+    userRowRule,
+    /align-items\s*:\s*flex-end/,
+    ".ia-chat-user must bottom-align the avatar with the message bubble instead of floating at the upper-right corner",
+  );
+
+  const userAvatarRule = /\.ia-chat-user\s*>\s*span\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
+  assert.match(
+    userAvatarRule,
+    /margin-bottom\s*:\s*10px/,
+    ".ia-chat-user > span must vertically center the 30px avatar beside the single-line ~50px bubble",
+  );
 });
 
 test("parseCitationSource turns structured JSON sources into readable cards without raw JSON or internal scores", () => {

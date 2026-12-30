@@ -162,6 +162,7 @@ class OpSpec:
     readonly: bool = False
     idempotent: bool = False
     description: str = ""
+    prepare_proposal: Callable[[AsyncSession, Any, Any], Awaitable[dict[str, Any]]] | None = None
 
 
 @dataclass(frozen=True)

@@ -81,12 +81,16 @@ class DaemonSearchRpcMixin:
             return {"_rpc_error": True, "error_code": "INVALID_PARAMS", "message": "search_text requires a non-empty query"}
         limit = max(1, min(int(params.get("limit") or 30), 100))
 
+        def _is_allowed(p: Path) -> bool:
+            return bool(blocklist_fn(p, home_dir=self.home_dir).allowed)
+
         try:
             res = await asyncio.to_thread(
                 lambda: provider_cls(repo_root, allow_excerpts=True).search_text(
                     query=query,
                     path_prefix=path_prefix,
                     limit=limit,
+                    allowed=_is_allowed,
                 )
             )
         except ValueError as exc:

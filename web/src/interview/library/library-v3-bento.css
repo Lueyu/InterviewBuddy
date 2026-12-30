@@ -1264,6 +1264,123 @@
   flex-wrap: wrap;
 }
 
+/* ---------- 8b. Questions Hub CTA Hierarchy & Empty State ---------- */
+.interview-app .cp-subhub-head-right .ial-button.ial-primary,
+.interview-app .ial-questions .cp-q-draw-btn,
+.interview-app .cp-q-empty-btn.is-primary {
+  background: var(--bg-cta-primary, #1c1a17);
+  border-color: transparent;
+  color: var(--text-on-primary, #fffefa);
+}
+
+.interview-app .cp-subhub-head-right .ial-button.ial-primary:hover,
+.interview-app .ial-questions .cp-q-draw-btn:hover,
+.interview-app .cp-q-empty-btn.is-primary:hover {
+  opacity: 0.92;
+}
+
+.interview-app .ial-questions .cp-q-draw-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 34px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.2;
+  text-decoration: none;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.interview-app .cp-q-tab-history-link {
+  display: inline-flex;
+  align-items: center;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-accent, #2a5568);
+  text-decoration: none;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.interview-app .cp-q-tab-history-link:hover {
+  text-decoration: underline;
+}
+
+.interview-app .cp-q-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 36px 20px 32px;
+  text-align: center;
+  border-radius: 12px;
+  border: 1px dashed var(--cp-border-strong, #c5bda9);
+  background: var(--cp-surface-card, #fffefa);
+}
+
+.interview-app .cp-q-empty-doodle {
+  color: var(--cp-text-secondary, #57524a);
+  margin-bottom: 2px;
+  flex-shrink: 0;
+}
+
+.interview-app .cp-q-empty-title {
+  font-family: var(--cp-font-serif, "Noto Serif SC", Georgia, serif);
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--cp-text-primary, #1c1a17);
+}
+
+.interview-app .cp-q-empty-desc {
+  margin: 0;
+  max-width: 360px;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--cp-text-muted, #666057);
+}
+
+.interview-app .cp-q-empty-actions {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+
+.interview-app .cp-q-empty-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 36px;
+  padding: 0 16px;
+  border-radius: 8px;
+  border: 1px solid var(--cp-border-default, #ddd7c8);
+  background: var(--cp-surface-card, #fffefa);
+  color: var(--cp-text-primary, #1c1a17);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.2;
+  text-decoration: none;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.interview-app .cp-q-empty-btn:focus-visible,
+.interview-app .ial-questions .cp-q-draw-btn:focus-visible,
+.interview-app .cp-q-tab-history-link:focus-visible {
+  outline: 2px solid var(--cp-focus-ring, #2a5568);
+  outline-offset: 2px;
+}
+
 /* ---------- 9. Wrong-Book Swiss Editorial List ---------- */
 .interview-app .cp-wb-root {
   display: flex;
@@ -2072,6 +2189,10 @@
   }
 
   /* --- Shared Pillar Bar + Editorial Underline Sub-tabs (Eliminates Double Pill Boxes!) --- */
+  .interview-app .ial-page:has([data-testid="questions-hub-header"]) {
+    padding-top: 6px;
+  }
+
   .interview-app .cp-lib-pillar-bar {
     flex-wrap: nowrap;
     gap: 6px;
@@ -2086,6 +2207,10 @@
     align-items: center;
     white-space: nowrap;
     font-size: 12.5px;
+  }
+
+  .interview-app .cp-lib-pillar-back:not(.is-return-chat) {
+    display: none;
   }
 
   .interview-app .cp-lib-pillar-back.is-return-chat {
@@ -2115,18 +2240,27 @@
   .interview-app .cp-lib-pillar-switcher {
     flex: 1 1 auto;
     min-width: 0;
+    width: 100%;
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
     padding: 2px;
   }
 
   .interview-app .cp-lib-pillar-pill {
+    position: relative;
     min-width: 0;
-    min-height: 44px;
-    padding: 4px 2px;
+    height: 30px;
+    min-height: 30px;
+    padding: 0 4px;
     font-size: 12px;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    line-height: 1.2;
+  }
+
+  .interview-app .cp-lib-pillar-pill::after {
+    content: "";
+    position: absolute;
+    inset-block: -8px;
+    inset-inline: 0;
   }
 
   .interview-app .cp-subhub-head {
@@ -2134,9 +2268,60 @@
     gap: 8px;
   }
 
+  .interview-app .cp-subhub-head[data-testid="questions-hub-header"]:has(.cp-q-tab-history-link) {
+    margin-bottom: 8px;
+    gap: 0;
+  }
+
   .interview-app .cp-subhub-head-left {
     width: 100%;
     gap: 6px;
+  }
+
+  .interview-app .cp-subhub-head-left:has(.cp-q-tab-history-link) {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 8px;
+    border-bottom: 1px solid var(--cp-border-default, #ddd7c8);
+  }
+
+  .interview-app .cp-subhub-head-left:has(.cp-q-tab-history-link) > .cp-materials-tabs {
+    flex: 1 1 auto;
+    min-width: 0;
+    width: auto;
+    border-bottom: 0;
+    padding-block: 6px;
+    margin-block: -6px;
+  }
+
+  .interview-app .cp-subhub-head-left:has(.cp-q-tab-history-link) .cp-materials-tabs .cp-segment-tab {
+    position: relative;
+    flex: 0 0 auto;
+    height: 34px;
+    min-height: 34px;
+    padding: 0 7px;
+    font-size: 12.5px;
+  }
+
+  .interview-app .cp-subhub-head-left:has(.cp-q-tab-history-link) .cp-materials-tabs .cp-segment-tab::after {
+    content: "";
+    position: absolute;
+    inset-block: -6px;
+    inset-inline: 0;
+  }
+
+  .interview-app .cp-q-tab-history-link {
+    position: relative;
+    height: 34px;
+    padding-inline: 2px;
+  }
+
+  .interview-app .cp-q-tab-history-link::after {
+    content: "";
+    position: absolute;
+    inset-block: -5px;
+    inset-inline: 0;
   }
 
   .interview-app .cp-subhub-head-left > h1 {
@@ -2161,6 +2346,100 @@
     display: inline-flex;
     align-items: center;
     padding-inline: 2px;
+  }
+
+  /* --- Questions Mobile Compact Toolbar + Harmonized Scope Pills --- */
+  .interview-app .ial-page .ial-questions > .ial-toolbar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 14px 8px;
+    padding-bottom: 8px;
+    margin-bottom: 0;
+  }
+
+  .interview-app .ial-page .ial-questions > .ial-toolbar .ial-search {
+    position: relative;
+    height: 34px;
+    min-height: 34px;
+    padding: 0 8px;
+    border-radius: 8px;
+    box-sizing: border-box;
+  }
+
+  .interview-app .ial-page .ial-questions > .ial-toolbar .ial-search::after {
+    content: "";
+    position: absolute;
+    inset-block: -5px;
+    inset-inline: 0;
+  }
+
+  .interview-app .ial-page .ial-questions > .ial-toolbar .ial-search input {
+    height: 32px;
+    min-height: 32px;
+    font-size: 16px;
+    line-height: 1.2;
+  }
+
+  .interview-app .ial-questions .cp-q-draw-btn {
+    position: relative;
+    height: 34px;
+    padding: 0 11px;
+    border-radius: 8px;
+  }
+
+  .interview-app .ial-questions .cp-q-draw-btn::after {
+    content: "";
+    position: absolute;
+    inset-block: -5px;
+    inset-inline: 0;
+  }
+
+  .interview-app .ial-questions .cp-m-q-scope-pills {
+    gap: 6px;
+    grid-template-columns: 0.78fr 1.18fr 1fr 1.04fr;
+  }
+
+  .interview-app .ial-questions .cp-m-q-scope-pills button.cp-m-preset-pill {
+    position: relative;
+    height: 28px;
+    min-height: 28px;
+    padding: 0 6px;
+    border: 0;
+    border-radius: 9999px;
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1.2;
+    white-space: nowrap;
+    color: var(--cp-text-secondary, #57524a);
+    background: var(--cp-surface-card, #fffefa);
+    box-shadow: inset 0 0 0 1px var(--cp-border-default, #ddd7c8);
+  }
+
+  .interview-app .ial-questions .cp-m-q-scope-pills button.cp-m-preset-pill::after {
+    content: "";
+    position: absolute;
+    inset-block: -8px;
+    inset-inline: 0;
+  }
+
+  .interview-app .ial-questions .cp-m-q-scope-pills button.cp-m-preset-pill.is-active {
+    background: var(--cp-accent-tint, #e6eff2);
+    color: var(--cp-accent-text, #2a5568);
+    box-shadow: inset 0 0 0 1px var(--cp-accent-border, rgba(42, 85, 104, 0.34));
+    font-weight: 600;
+  }
+
+  .interview-app .cp-q-empty {
+    margin-top: 12px;
+    padding: 28px 16px 24px;
+  }
+
+  .interview-app .cp-q-empty-btn::after {
+    content: "";
+    position: absolute;
+    inset-block: -5px;
+    inset-inline: 0;
   }
 
   /* --- Wrong-Book Mobile: Single-Row Filters + 44px Tap Actions --- */

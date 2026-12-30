@@ -1823,10 +1823,14 @@
   .interview-app .cp-report-priority {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr);
-    padding: 9px 12px 2px;
+    padding: 10px 12px;
     background: var(--bg-surface);
     border-color: var(--border-hairline);
     gap: 0 6px;
+  }
+
+  .interview-app .cp-report-priority:has(> .cp-btn) {
+    padding-bottom: 2px;
   }
 
   .interview-app .cp-report-priority .cp-btn {

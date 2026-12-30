@@ -33,7 +33,7 @@ import {
   questionCaption,
   errorMessage,
   examHref,
-  formatLabel,
+  formatLabel, normalizeExamError,
   pendingStatuses,
   reportStatuses,
   useCopy,
@@ -154,7 +154,7 @@ function ReviewPane({
           timer = setTimeout(load, 1800);
         }
       } catch (failure) {
-        if (!ignore) setError(normalizeError(failure, errorMessage(failure)));
+        if (!ignore) setError(normalizeExamError(failure, english));
       }
     };
     void load();
@@ -162,7 +162,7 @@ function ReviewPane({
       ignore = true;
       clearTimeout(timer);
     };
-  }, [copy, examId, initialReport, revision]);
+  }, [copy, english, examId, initialReport, revision]);
 
   const status = report?.status ?? "";
   const loading = !report && !error;
@@ -455,7 +455,7 @@ function ReviewPane({
                     {report.overall.priority.advice.replace(`（${report.overall.priority.status}）`, "")}
                   </p>
                 </div>
-                {gapCount > 0 && (
+                {compact && gapCount > 0 && (
                   <button
                     type="button"
                     className="cp-btn cp-btn--primary cp-btn--sm"

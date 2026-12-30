@@ -139,8 +139,11 @@ _CHAT_JUDGE_SYSTEM = (
     "groundedness (faithfulness to ALL supplied context — check evidence_excerpts, tool_outputs, AND injected_context "
     "[pinned_profile_card, auto_recall, core_memories, project_dossiers, curriculum_summary] — with zero fabricated claims; "
     "penalize and tag 'hallucination' if the reply claims verbatim verification for lines omitted by truncated tool outputs "
-    "or attributes unseen/fabricated details not present in any supplied context or tool output), "
+    "or attributes unseen/fabricated details not present in any supplied context or tool output; "
+    "when a tool_outputs entry has placeholder_preview=true (legacy trace missing a real preview), NEVER tag 'hallucination' "
+    "or penalize groundedness solely because that legacy tool preview is absent), "
     "tool_efficiency (no redundant tool loops, avoided schema/parameter tool errors, called tools when needed, "
+    "check react.included_tool_outputs_count and react.omitted_tool_outputs_count before claiming missing tool calls, "
     "and consider elapsed_ms / truncated tool outputs — do NOT award 5 when slow redundant retries or truncated calls forced missing evidence; "
     "do NOT penalize expected policy/device-offline/auth guard blocks), "
     "instruction_following (followed mode/role/protocol constraints; do NOT tag 'format_broken' solely for trailing ellipsis "
@@ -151,16 +154,24 @@ _CHAT_JUDGE_SYSTEM = (
 
 _EXAM_GEN_JUDGE_SYSTEM = (
     "You are an independent strict exam quality auditor. Evaluate the generated exam snapshot "
-    "across 3 dimensions (1-5 integer scale): clarity (unambiguous stems & options), "
-    "depth (authentic engineering signal), rubric_rigor (objective, gradable scoring criteria). "
+    "across 3 dimensions (1-5 integer scale): clarity (unambiguous stems & options; check options_truncated=true, "
+    "omitted_questions_count, and truncated_fields first — NEVER penalize 'format_broken' or clipped option text "
+    "caused by snapshot capping), depth (authentic engineering signal), rubric_rigor (objective, gradable scoring criteria; "
+    "for deterministic MCQ/TF/fill_blank questions with rubric.has_answer_index=true, concise key-point rubrics are expected — "
+    "do NOT demand open-ended multi-tier point weights on deterministic objective questions). "
     "Keep rationale concise (<=300 chars). Return ONLY valid JSON matching the schema."
 )
 
 _EXAM_SCORING_JUDGE_SYSTEM = (
     "You are an independent strict grading calibration auditor. Review the official grading summary "
     "against question rubrics and evaluate evidence_alignment (scores justified by answer quotes) "
-    "and calibration_consistency (1-5 integer scale). Keep rationale concise (<=300 chars). "
-    "Return ONLY valid JSON matching the schema."
+    "and calibration_consistency (1-5 integer scale). Before checking arithmetic, reconcile "
+    "gained_points/total_points against total_steps_count, included_steps_count, omitted_steps_count, "
+    "and truncated_fields ('step_results' / 'step_details') — NEVER allege a total/step arithmetic mismatch "
+    "when steps or details were omitted by snapshot byte limits. When auditing single-criterion partial credit "
+    "against a whole-question verdict, apply InterviewBuddy's deterministic threshold: "
+    "PARTIAL (>= 0.4 score ratio) vs WRONG (< 0.4 score ratio). "
+    "Keep rationale concise (<=300 chars). Return ONLY valid JSON matching the schema."
 )
 
 _VOICE_REPORT_JUDGE_SYSTEM = (

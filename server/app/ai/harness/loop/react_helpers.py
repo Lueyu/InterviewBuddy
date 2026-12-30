@@ -15,7 +15,8 @@ from app.ai.harness.context import masking as _masking
 from app.ai.primitives.token_counter import DEFAULT_TOKEN_COUNTER
 from app.ai.primitives.untrusted_envelope import source_json
 from app.ai.harness.loop.evidence_sync import extract_tool_evidence_sources
-from app.ai.harness.loop.part_stream import build_observation_preview, summarize_tool_args, summarize_tool_result
+from app.ai.harness.loop.part_stream import build_observation_preview, summarize_tool_result
+from app.ai.harness.loop.telemetry_preview import format_tool_args_telemetry, format_tool_result_telemetry
 from app.ai.harness.loop.trajectory import build_tool_observation_entry
 from app.ai.harness.loop.turn_fuse import (
     DEFAULT_MAX_CONCURRENT_SUBAGENTS,
@@ -29,7 +30,7 @@ from app.ai.harness.tools.generic.errors import source_read_error
 from app.ai.harness.tools.generic.workflow_tool import resolve_effective_side_effect_level
 from app.ai.harness.tools.validation import extract_tool_target, extract_validation_fields
 from app.ai.llm.adapter.types import LLMCallResult
-from app.platform.security.chat_secret_guard import redact_telemetry_text, scrub_chat_secrets
+from app.platform.security.chat_secret_guard import scrub_chat_secrets
 
 PER_TOOL_OUTPUT_BUDGET = _masking.BASE_REACT_TOOL_BUDGET
 
@@ -66,6 +67,7 @@ class ReActStepRecord:
     idempotency_key: str | None = None
     arguments_preview: str = ""
     result_preview: str = ""
+    ui_result_summary: str = ""
     tool_target: str = ""
     validation_fields: list[str] = field(default_factory=list)
     memory_event: dict[str, Any] | None = None
@@ -136,33 +138,25 @@ async def execute_single_agent_tool(
 ) -> tuple[dict[str, Any], ReActStepRecord, dict[str, Any] | None]:
     """Validate and execute one agent tool call safely, returning `(wire_msg, step_record, proposal_block)`."""
     t0 = time.monotonic()
-    raw_arg_text = tc_arguments if isinstance(tc_arguments, str) else json.dumps(tc_arguments, ensure_ascii=False)
-    arg_preview = redact_telemetry_text(raw_arg_text, max_len=180)
+    arg_preview = format_tool_args_telemetry(tc_arguments)
     tool_target = extract_tool_target(tc_name, tc_arguments)
 
     spec = registry.get(tc_name)
     if spec is None:
         err_payload = {
-            "ok": False,
-            "status": "error",
-            "error_code": "unknown_or_forbidden_tool",
-            "tool": tc_name,
-            "allowed_tools": sorted(registry.keys()),
+            "ok": False, "status": "error", "error_code": "unknown_or_forbidden_tool",
+            "tool": tc_name, "allowed_tools": sorted(registry.keys()),
             "recovery_hint": "Only whitelisted tools in `allowed_tools` may be invoked.",
         }
         elapsed = round((time.monotonic() - t0) * 1000.0, 2)
         return (
             {"role": "tool", "tool_call_id": tc_id, "content": json.dumps(err_payload, ensure_ascii=False)},
             ReActStepRecord(
-                round_no=round_no,
-                tool_call_id=tc_id,
-                tool_name=tc_name, tool_target=tool_target,
-                side_effect_level="FORBIDDEN",
-                status="error",
-                elapsed_ms=elapsed,
-                error_code="unknown_or_forbidden_tool",
+                round_no=round_no, tool_call_id=tc_id, tool_name=tc_name, tool_target=tool_target,
+                side_effect_level="FORBIDDEN", status="error", elapsed_ms=elapsed, error_code="unknown_or_forbidden_tool",
                 arguments_preview=arg_preview,
-                result_preview=summarize_tool_result(tc_name, err_payload, status="error", error_code="unknown_or_forbidden_tool"),
+                result_preview=format_tool_result_telemetry(tc_name, err_payload, status="error", error_code="unknown_or_forbidden_tool"),
+                ui_result_summary=summarize_tool_result(tc_name, err_payload, status="error", error_code="unknown_or_forbidden_tool"),
             ),
             None,
         )
@@ -170,19 +164,16 @@ async def execute_single_agent_tool(
     parsed_args, val_error = validate_tool_arguments(spec, tc_arguments)
     if val_error is not None or parsed_args is None:
         elapsed = round((time.monotonic() - t0) * 1000.0, 2)
+        v_code = str((val_error or {}).get("error_code") or "invalid_tool_arguments")
         return (
             {"role": "tool", "tool_call_id": tc_id, "content": json.dumps(val_error, ensure_ascii=False)},
             ReActStepRecord(
-                round_no=round_no,
-                tool_call_id=tc_id,
-                tool_name=tc_name, tool_target=tool_target,
-                side_effect_level=spec.side_effect_level,
-                status="error",
-                elapsed_ms=elapsed,
-                error_code=str((val_error or {}).get("error_code") or "invalid_tool_arguments"),
+                round_no=round_no, tool_call_id=tc_id, tool_name=tc_name, tool_target=tool_target,
+                side_effect_level=spec.side_effect_level, status="error", elapsed_ms=elapsed, error_code=v_code,
                 validation_fields=extract_validation_fields(val_error),
-                arguments_preview=arg_preview,
-                result_preview=summarize_tool_result(tc_name, val_error, status="error", error_code=str((val_error or {}).get("error_code") or "invalid_tool_arguments")),
+                arguments_preview=format_tool_args_telemetry(tc_arguments, error_code=v_code),
+                result_preview=format_tool_result_telemetry(tc_name, val_error, status="error", error_code=v_code),
+                ui_result_summary=summarize_tool_result(tc_name, val_error, status="error", error_code=v_code),
             ),
             None,
         )
@@ -218,16 +209,12 @@ async def execute_single_agent_tool(
         return (
             {"role": "tool", "tool_call_id": tc_id, "content": json.dumps(timeout_obs, ensure_ascii=False)},
             ReActStepRecord(
-                round_no=round_no,
-                tool_call_id=tc_id,
-                tool_name=tc_name, tool_target=tool_target,
-                side_effect_level=spec.side_effect_level,
-                status="error",
-                elapsed_ms=elapsed,
-                error_code="tool_timeout",
-                idempotency_key=idem_key,
+                round_no=round_no, tool_call_id=tc_id, tool_name=tc_name, tool_target=tool_target,
+                side_effect_level=spec.side_effect_level, status="error", elapsed_ms=elapsed,
+                error_code="tool_timeout", idempotency_key=idem_key,
                 arguments_preview=arg_preview,
-                result_preview=summarize_tool_result(tc_name, timeout_obs, status="error", error_code="tool_timeout"),
+                result_preview=format_tool_result_telemetry(tc_name, timeout_obs, status="error", error_code="tool_timeout"),
+                ui_result_summary=summarize_tool_result(tc_name, timeout_obs, status="error", error_code="tool_timeout"),
             ),
             None,
         )
@@ -246,16 +233,12 @@ async def execute_single_agent_tool(
         return (
             {"role": "tool", "tool_call_id": tc_id, "content": json.dumps(err_obs, ensure_ascii=False)},
             ReActStepRecord(
-                round_no=round_no,
-                tool_call_id=tc_id,
-                tool_name=tc_name, tool_target=tool_target,
-                side_effect_level=spec.side_effect_level,
-                status="error",
-                elapsed_ms=elapsed,
-                error_code="tool_execution_failed",
-                idempotency_key=idem_key,
+                round_no=round_no, tool_call_id=tc_id, tool_name=tc_name, tool_target=tool_target,
+                side_effect_level=spec.side_effect_level, status="error", elapsed_ms=elapsed,
+                error_code="tool_execution_failed", idempotency_key=idem_key,
                 arguments_preview=arg_preview,
-                result_preview=summarize_tool_result(tc_name, err_obs, status="error", error_code="tool_execution_failed"),
+                result_preview=format_tool_result_telemetry(tc_name, err_obs, status="error", error_code="tool_execution_failed"),
+                ui_result_summary=summarize_tool_result(tc_name, err_obs, status="error", error_code="tool_execution_failed"),
             ),
             None,
         )
@@ -311,8 +294,9 @@ async def execute_single_agent_tool(
             truncated=bounded.truncated,
             error_code=error_code, validation_fields=extract_validation_fields(raw_out) if status == "error" else [],
             idempotency_key=idem_key,
-            arguments_preview=summarize_tool_args(tc_name, tc_arguments) or arg_preview,
-            result_preview=summarize_tool_result(tc_name, raw_out, status=status, error_code=error_code),
+            arguments_preview=format_tool_args_telemetry(tc_arguments, error_code=error_code),
+            result_preview=format_tool_result_telemetry(tc_name, raw_out, status=status, error_code=error_code),
+            ui_result_summary=summarize_tool_result(tc_name, raw_out, status=status, error_code=error_code),
             observation_preview=build_observation_preview(
                 tc_name, raw_out, status=status, error_code=error_code, total_bytes=len(serialized.encode("utf-8")),
             ),

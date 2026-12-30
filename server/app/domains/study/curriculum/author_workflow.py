@@ -18,6 +18,7 @@ from app.ai.eval.curriculum_validator import (
 )
 from app.ai.harness.contracts import OpSpec, WorkflowSpec
 from app.domains.study.curriculum.author_service import (
+    _load_existing_lesson_dict,
     claim_author_task,
     create_author_task,
     get_author_task,
@@ -226,6 +227,70 @@ async def _wf_create(db: AsyncSession, ctx: Any, params: Any) -> dict[str, Any]:
     return {**res, "client_effects": _refresh_curriculum_effect(res, action="create", phase="queued")}
 
 
+async def _prepare_update_proposal(db: AsyncSession, ctx: Any, params: Any) -> dict[str, Any]:
+    args = params if isinstance(params, AuthorUpdateArgs) else AuthorUpdateArgs.model_validate(params)
+    if args.note_id is None and not args.external_key:
+        return {
+            "ok": False,
+            "error_code": "MISSING_TARGET",
+            "message": "更新精讲必须提供 `note_id` 或 `external_key`。",
+            "suggestions": ["先通过 `query_resources(kind='note')` 确认目标讲义 `note_id`，或直接使用当前右侧打开讲义的 `note_id`。"],
+        }
+    existing_note, existing_lesson = await _load_existing_lesson_dict(
+        db,
+        int(ctx.workspace_id),
+        note_id=args.note_id,
+        external_key=args.external_key,
+    )
+    if existing_note is None:
+        return {
+            "ok": False,
+            "error_code": "NOTE_NOT_FOUND",
+            "message": f"未找到要更新的精讲讲义（note_id={args.note_id!r}, external_key={args.external_key!r}）。",
+            "suggestions": ["先通过 `query_resources(kind='note')` 确认当前工作区内的 `note_id` 后重试。"],
+        }
+    if args.runner_type == "cloud_concept" and existing_note.source_repo:
+        return {
+            "ok": False,
+            "error_code": "CLOUD_CONCEPT_INCOMPATIBLE_WITH_REPO_LESSON",
+            "message": (
+                f"讲义 #{existing_note.id}《{existing_note.title}》关联代码仓 `{existing_note.source_repo}`，"
+                "云端纯概念模式（cloud_concept）无法增量更新源码讲义；请改选 `builtin`、`cli_adapter`、`mcp_pull` 或 `task_pack` 后重新提交。"
+            ),
+            "suggestions": ["改传 runner_type='builtin', runner_id='builtin'（本机在线时）或 'mcp_pull' / 'task_pack'。"],
+        }
+    resolved_topic = (args.topic or existing_note.title or existing_note.external_key or f"note_{existing_note.id}").strip()[:240]
+    resolved_ek = (args.external_key or existing_note.external_key or None)
+    resolved_fmt = args.content_format or (
+        str(existing_lesson.get("content_format") or "markdown") if existing_lesson else "markdown"
+    )
+    resolved_repo = None if args.runner_type == "cloud_concept" else (args.source_repo or existing_note.source_repo or None)
+    enriched_params = {
+        **args.model_dump(mode="json"),
+        "note_id": existing_note.id,
+        "external_key": resolved_ek,
+        "topic": resolved_topic,
+        "content_format": resolved_fmt,
+        "source_repo": resolved_repo,
+    }
+    diff_fields = [{"label": "目标讲义", "before": "—", "after": f"#{existing_note.id} · {resolved_topic}"}]
+    if resolved_fmt:
+        diff_fields.append({"label": "呈现形式", "before": "—", "after": resolved_fmt})
+    if args.runner_type:
+        diff_fields.append({"label": "执行引擎", "before": "—", "after": args.runner_type})
+    if resolved_repo:
+        diff_fields.append({"label": "关联代码仓", "before": "—", "after": resolved_repo})
+    if args.user_instructions:
+        diff_fields.append({"label": "精修要点", "before": "—", "after": args.user_instructions[:400]})
+    return {
+        "ok": True,
+        "params": enriched_params,
+        "title": f"curriculum_author.update · #{existing_note.id}",
+        "diff_fields": diff_fields,
+        "extra_meta": {"target_note_id": existing_note.id, "target_note_title": resolved_topic},
+    }
+
+
 async def _wf_update(db: AsyncSession, ctx: Any, params: Any) -> dict[str, Any]:
     args = params if isinstance(params, AuthorUpdateArgs) else AuthorUpdateArgs.model_validate(params)
     if args.note_id is None and not args.external_key:
@@ -384,6 +449,7 @@ CURRICULUM_AUTHOR_WORKFLOW_SPEC = WorkflowSpec(
             risk="T2",
             quota_gated=True,
             handler=_wf_update,
+            prepare_proposal=_prepare_update_proposal,
             description="提议对已有精讲讲义做最小增量更新（保留原 SRS 进度与个人批注；需用户在网页卡片批准后执行）。",
         ),
         "patch_plan": OpSpec(

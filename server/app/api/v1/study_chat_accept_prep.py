@@ -146,10 +146,23 @@ async def _build_reply_coach_and_update_context(
                 row.title = note_row.title[:160]
             if note_row.mastery_status == "UNSTARTED":
                 note_row.mastery_status = "IN_PROGRESS"
+            content_format: str | None = None
+            if note_row.current_version_id is not None:
+                from app.models.study_notes import StudyNoteVersion
+
+                ver_fmt = await session.scalar(
+                    select(StudyNoteVersion.content_format).where(
+                        StudyNoteVersion.id == note_row.current_version_id
+                    )
+                )
+                if isinstance(ver_fmt, str) and ver_fmt.strip():
+                    content_format = ver_fmt.strip()
             coach["study_context"] = {
                 "note_id": note_row.id,
                 "note_title": note_row.title,
                 "topic_id": note_row.topic_id,
+                "external_key": note_row.external_key,
+                "content_format": content_format,
                 "source_repo": note_row.source_repo,
                 "active_section_id": sc.active_section_id,
                 "toc_outline": [{"id": t.id, "title": t.title} for t in sc.toc_outline[:24]],

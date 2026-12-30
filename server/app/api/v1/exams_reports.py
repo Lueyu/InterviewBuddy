@@ -85,7 +85,7 @@ async def create_shadow_review(
         await session.commit()
         return result
     except LookupError:
-        raise HTTPException(status_code=404, detail="exam not found") from None
+        raise HTTPException(status_code=404, detail=localized_message("errors.exam_not_found")) from None
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from None
     except AssessmentJudgeError as exc:
@@ -104,7 +104,7 @@ async def get_shadow_reviews(
     try:
         return await list_shadow_reviews(session, ws, exam_id)
     except LookupError:
-        raise HTTPException(status_code=404, detail="exam not found") from None
+        raise HTTPException(status_code=404, detail=localized_message("errors.exam_not_found")) from None
 
 
 def _skill_breakdown(eqs: list[ExamQuestion], *, succeeded: set[int] | None = None) -> list[dict]:
