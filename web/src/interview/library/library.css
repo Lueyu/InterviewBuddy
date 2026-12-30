@@ -3591,15 +3591,16 @@
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
+  overflow-wrap: anywhere;
   padding: 16px 24px 20px;
 }
 
 .interview-app .cp-qref-tags {
-  margin-bottom: 12px;
+  margin: 0;
 }
 
 .interview-app .cp-qref-exposure-note {
-  margin: 0 0 14px;
+  margin: 0;
   padding: 9px 12px;
   border-radius: 8px;
   border: 1px solid var(--cp-border-default, #ddd7c8);

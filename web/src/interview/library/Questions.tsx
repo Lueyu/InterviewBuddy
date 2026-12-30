@@ -969,13 +969,6 @@ export default function Questions({ initialTab = "bank" }: { initialTab?: Questi
             ))}
           </ul>
         )}
-        {selected && expanded?.kind === "reference" && (
-          <QuestionReferenceModal
-            key={selected.id}
-            question={selected}
-            onClose={closeDetail}
-          />
-        )}
         {selected && expanded?.kind === "edit" && (
           <QuestionEditor
             key={selected.id}
@@ -1077,6 +1070,14 @@ export default function Questions({ initialTab = "bank" }: { initialTab?: Questi
         {batchNotice && <p role="status">{batchNotice}</p>}
         {!exactCount && <small>当前最多加载 5,000 道题。请缩小搜索范围以查看其余题目。</small>}
       </section>
+
+      {selected && expanded?.kind === "reference" && (
+        <QuestionReferenceModal
+          key={selected.id}
+          question={selected}
+          onClose={closeDetail}
+        />
+      )}
 
       {isMobile && (
         <MobileBottomSheet

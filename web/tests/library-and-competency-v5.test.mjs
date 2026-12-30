@@ -161,6 +161,12 @@ test("Generated questions keep the real topic and authored tags but render reada
   assert.equal(modal.props.role, "dialog");
   assert.equal(modal.props["aria-modal"], "true");
   assert.equal(view.root.findAllByProps({ className: "ial-open" }).length, 0);
+  const questionsPanel = view.root.findByProps({ className: "ial-panel ial-questions" });
+  assert.equal(
+    questionsPanel.findAllByProps({ "data-testid": "question-reference-modal" }).length,
+    0,
+    "QuestionReferenceModal must mount outside container-queried section.ial-questions so its stacking context is not trapped behind topbar/mobile-nav",
+  );
   const practice = modal.findAllByType("a").find(a => collectText(a).includes("练习这个知识点"));
   assert.equal(new URL(practice.props.href, "http://localhost").searchParams.get("topic"), question.skill);
   await act(async () => modal.findAllByType("button").find(b => collectText(b).trim() === "关闭讲解").props.onClick());
