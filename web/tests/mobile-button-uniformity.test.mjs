@@ -140,3 +140,40 @@ test("composer toolbar reserves horizontal budget for model picker labels on 360
   )?.[1] ?? "";
   assert.match(split420Block, /\.ia-chat button\.cp-model-picker-btn\s*\{[\s\S]*max-width:\s*min\(176px,\s*100%\)/);
 });
+
+test("workspace, auth, and dev topbars unify desktop heights and preserve 44px touch targets with painted-vs-hit trim", async () => {
+  const [interviewCss, authCss, mobileAuthCss, devCss] = await Promise.all([
+    readFile(new URL("../src/interview/interview.css", import.meta.url), "utf8"),
+    readFile(new URL("../src/interview/auth/auth.css", import.meta.url), "utf8"),
+    readFile(new URL("../src/interview/mobile/mobile-auth.css", import.meta.url), "utf8"),
+    readFile(new URL("../src/interview/dev/devTelemetry.css", import.meta.url), "utf8"),
+  ]);
+
+  // Workspace desktop .ia-cmdk-trigger aligns to 32px alongside siblings
+  const cmdkRule = interviewCss.match(/\.ia-cmdk-trigger\s*\{([^}]*)\}/)?.[1] ?? "";
+  assert.match(cmdkRule, /height:\s*32px;/);
+
+  // Desktop/tablet touch topbar keeps 32px painted chrome inside 44px hit boxes (mutually exclusive with mobile shell)
+  assert.match(
+    interviewCss,
+    /@media \(pointer: coarse\) and \(min-width: 769px\) and \(min-height: 501px\),\s*\(pointer: coarse\) and \(min-width: 1121px\)\s*\{[\s\S]*?\.interview-app \.ia-topbar :is\(\.ib-v5-edge-capsule, \.ia-cmdk-trigger, \.ia-task-center-trigger\)\s*\{[^}]*justify-content:\s*center;[\s\S]*?\.interview-app \.ia-topbar \.ib-v5-theme-pill::before\s*\{[\s\S]*?inset:\s*6px 0;[\s\S]*?\.interview-app \.ia-topbar \.ib-v5-theme-seg\s*\{[\s\S]*?justify-content:\s*center;[\s\S]*?height:\s*44px;[\s\S]*?border:\s*0 solid transparent;[\s\S]*?border-block-width:\s*9px;/,
+  );
+  assert.match(
+    interviewCss,
+    /\.interview-app \.ia-topbar \.ib-v5-edge-capsule:is\(\.is-offline, \.is-online, \.is-demo, :hover\)\s*\{[^}]*border-color:\s*transparent;/,
+  );
+
+  // Auth desktop theme pill matches 34px util button and touch laptops share painted-vs-hit trim
+  const authThemeBtn = authCss.match(/\.cp-auth-theme-pill button\s*\{([^}]*)\}/)?.[1] ?? "";
+  assert.match(authThemeBtn, /min-height:\s*1\.625rem;/);
+  assert.match(
+    mobileAuthCss,
+    /@media \(max-width: 768px\), \(pointer: coarse\)\s*\{[\s\S]*?\.cp-auth-root \.cp-auth-util-btn\s*\{[\s\S]*?border:\s*0 solid transparent;[\s\S]*?\.cp-auth-root \.cp-auth-theme-pill::before\s*\{/,
+  );
+
+  // Mobile & touch DevTelemetry topbar trims segmented window group & controls to 34px painted / 44px hit
+  assert.match(
+    devCss,
+    /@media \(max-width: 740px\), \(pointer: coarse\)\s*\{[\s\S]*?\.cp-dev-topbar \.cp-dev-window-group::before\s*\{[\s\S]*?inset:\s*5px 0;[\s\S]*?\.cp-dev-topbar \.cp-dev-window-btn\s*\{[\s\S]*?height:\s*44px;[\s\S]*?border:\s*0 solid transparent;[\s\S]*?border-block-width:\s*8px;[\s\S]*?\.cp-dev-topbar-right \.cp-dev-select:focus\s*\{[^}]*box-shadow:\s*inset 0 0 0 2px var\(--dev-accent\);[\s\S]*?\.cp-dev-topbar :is\(\.cp-dev-btn, \.cp-dev-back-link\):hover:not\(:disabled\)\s*\{[^}]*background-clip:\s*padding-box;/,
+  );
+});
