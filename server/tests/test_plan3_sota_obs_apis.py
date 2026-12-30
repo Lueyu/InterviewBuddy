@@ -298,6 +298,24 @@ async def test_plan3_full_7_domain_apis_and_probes(db_session, test_workspace, m
             TraceSpan(
                 trace_id=tr.id,
                 otel_trace_id=otel_hex,
+                span_kind="INTERNAL",
+                name="context.rolling_summary",
+                status="OK",
+                duration_ms=140,
+                detail={},
+            ),
+            TraceSpan(
+                trace_id=tr.id,
+                otel_trace_id=otel_hex,
+                span_kind="INTERNAL",
+                name="context.rolling_summary",
+                status="OK",
+                duration_ms=160,
+                detail={},
+            ),
+            TraceSpan(
+                trace_id=tr.id,
+                otel_trace_id=otel_hex,
                 span_kind="RETRIEVAL",
                 name="rag.parallel_gather",
                 status="OK",
@@ -498,7 +516,9 @@ async def test_plan3_full_7_domain_apis_and_probes(db_session, test_workspace, m
             assert d2["memory"]["nli_summary"]["degraded_no_supersede"] == 2
             assert d2["memory"]["nli_summary"]["epoch_fail_open"] == 1
             nli_pipe = next(p for p in d2["memory"]["pipelines"] if p["name"] == "memory.nli_resolve")
-            assert nli_pipe["calls"] >= 1 and nli_pipe["sample_trace_ref"] == sc
+            assert nli_pipe["calls"] == 1 and nli_pipe["sample_trace_ref"] == sc
+            rolling_pipe = next(p for p in d2["memory"]["pipelines"] if p["name"] == "context.rolling_summary")
+            assert rolling_pipe["calls"] == 2 and rolling_pipe["sample_trace_ref"] == sc
             assert d2["rag"]["caches"]["l1"]["hits"] >= 1
             assert d2["rag"]["caches"]["combined_hit_rate_pct"] is not None
             assert d2["rag"]["index_coverage"]["total_chunks"] >= 1
@@ -510,6 +530,14 @@ async def test_plan3_full_7_domain_apis_and_probes(db_session, test_workspace, m
             assert miss0["trace_ref"] == sc
 
             # --- Tab 3: Fault-filtered Trace Stream & Enriched Trace Detail ---
+            # Also verify TR- prefix match, wildcard escaping, and correlated EXISTS span-name search
+            r3_prefix = await client.get("/ops/traces?q=TR-8F", headers=headers)
+            assert r3_prefix.status_code == 200 and len(r3_prefix.json()["items"]) == 1
+            r3_wild = await client.get("/ops/traces?q=TR-%25", headers=headers)
+            assert r3_wild.status_code == 200 and len(r3_wild.json()["items"]) == 0
+            r3_span = await client.get("/ops/traces?q=code_read_slices", headers=headers)
+            assert r3_span.status_code == 200 and len(r3_span.json()["items"]) == 1
+
             r3 = await client.get("/ops/traces?fault=judge_blindspot&q=TR-8F2A91", headers=headers)
             assert r3.status_code == 200, r3.text
             items3 = r3.json()["items"]

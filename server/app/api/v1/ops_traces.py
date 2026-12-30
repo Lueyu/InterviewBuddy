@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy import or_, select
+from sqlalchemy import exists, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.rsi.meta_eval import _parse_msg_id_from_trigger_ref, _parse_study_chat_target_msg_id
@@ -141,18 +141,21 @@ async def ops_traces_list(
     preds = [Trace.is_eval.is_(False), Workspace.is_eval.is_(False), Trace.started_at >= cutoff]
     if q_raw:
         # Push direct short_code / otel_trace_id / title / span-name filter into SQL so older traces aren't missed
+        escaped = q_raw.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
         if q_raw.upper().startswith("TR-") and len(q_raw) <= 32:
-            preds.append(Trace.short_code.ilike(q_raw, escape="\\"))
+            preds.append(Trace.short_code.ilike(f"{escaped}%", escape="\\"))
         else:
-            escaped = q_raw.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
             pat = f"%{escaped}%"
             preds.append(
                 or_(
                     Trace.short_code.ilike(pat, escape="\\"),
                     Trace.otel_trace_id.ilike(pat, escape="\\"),
                     Trace.title.ilike(pat, escape="\\"),
-                    Trace.id.in_(
-                        select(TraceSpan.trace_id).where(TraceSpan.name.ilike(pat, escape="\\")).limit(200)
+                    exists(
+                        select(1).where(
+                            TraceSpan.trace_id == Trace.id,
+                            TraceSpan.name.ilike(pat, escape="\\"),
+                        )
                     ),
                 )
             )
@@ -298,7 +301,7 @@ async def enrich_trace_detail(session: AsyncSession, t: Trace, trace_hex: str) -
                         context_flags["headroom_pruned"] = True
                 if coach_trace.get("context_shrink_retry"):
                     context_flags["shrink_applied"] = True
-                react_info = coach_trace.get("react")
+                react_info = coach_trace.get("agent_react") or coach_trace.get("react")
                 if isinstance(react_info, dict) and int(react_info.get("obs_masking_count") or 0) > 0:
                     context_flags["observation_masked"] = True
 

@@ -176,11 +176,12 @@ async def _collect_memory_health(session: AsyncSession, *, cutoff: datetime) -> 
             .limit(1000)
         )
     ).all()
+    metric_backed = {k for k, v in by_pipe.items() if v["calls"] > 0}
     span_trace_by_pipe: dict[str, str] = {}
     for name, st, dur, sc in span_rows:
         target = "memory.nli_resolve" if name == "memory.async_extract_nli" else str(name)
         b = by_pipe[target]
-        if name == "memory.async_extract_nli" or b["calls"] == 0:
+        if target not in metric_backed:
             b["calls"] += 1
             if isinstance(dur, int) and dur > 0:
                 b["durs"].append(dur)
