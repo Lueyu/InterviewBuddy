@@ -60,6 +60,8 @@ def _truncate_message_error(value):
 
 # SSE 流式推送: 数据库快照轮询间隔与心跳帧周期(秒)。
 STREAM_POLL_SECONDS = 0.5
+# 同进程活流期间中断/终态已通过内存通道即时唤醒，拉宽 DB 兜底轮询以减少 2C2G ECS 抖动。
+STREAM_LIVE_POLL_SECONDS = 5.0
 STREAM_HEARTBEAT_SECONDS = 15.0
 # 生成任务把 reasoning/content 增量推给同一事件循环里的 SSE 订阅者,
 # 只有订阅者存在时才推送; 数据库仍是持久化与断线恢复的唯一真相。

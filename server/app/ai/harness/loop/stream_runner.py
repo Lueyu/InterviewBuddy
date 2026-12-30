@@ -28,16 +28,17 @@ def _visible_stream_text(raw_body: str) -> str:
     if not raw_body:
         return ""
     text = strip_dsml_markup(raw_body)[0] if "DSML" in raw_body else raw_body
-    for _ in range(4):
-        match = _COMPLETE_STUDY_FENCE_RE.search(text)
-        if not match:
-            break
-        before = text[: match.start()].rstrip()
-        after = text[match.end() :].lstrip(" \t\r\n")
-        text = f"{before}\n\n{after}".rstrip() if (before and after) else (before or after.strip())
-    fence = _OPEN_STUDY_FENCE_RE.search(text)
-    if fence is not None:
-        text = text[: fence.start()].rstrip()
+    if "```study-blocks" in text:
+        for _ in range(4):
+            match = _COMPLETE_STUDY_FENCE_RE.search(text)
+            if not match:
+                break
+            before = text[: match.start()].rstrip()
+            after = text[match.end() :].lstrip(" \t\r\n")
+            text = f"{before}\n\n{after}".rstrip() if (before and after) else (before or after.strip())
+        fence = _OPEN_STUDY_FENCE_RE.search(text)
+        if fence is not None:
+            text = text[: fence.start()].rstrip()
     last_nl = text.rfind("\n")
     tail = text[(last_nl + 1 if last_nl >= 0 else 0) :].lstrip(" \t")
     if tail.startswith("`") and "```study-blocks".startswith(tail):
@@ -116,12 +117,17 @@ async def run_stream_attempt(
     flush_stopped = False
     flusher_interrupted = False
     operation: asyncio.Task | None = None
+    raw_accum = ""
+
+    def _stitch_live(round_vis: str) -> str:
+        if artifact:
+            return ""
+        if live_prefix:
+            return stitch_visual_prose_segments([live_prefix], round_vis) if round_vis else live_prefix
+        return round_vis
 
     def _merged_visible() -> str:
-        vis = "" if artifact else _visible_stream_text("".join(fragments))
-        if not artifact and live_prefix:
-            return stitch_visual_prose_segments([live_prefix], vis) if vis else live_prefix
-        return vis
+        return "" if artifact else _stitch_live(_visible_stream_text(raw_accum))
 
     use_delta_stream = timeline is not None and callable(getattr(ports, "publish_live_delta", None))
     round_emitted_text = [""]
@@ -129,10 +135,11 @@ async def run_stream_attempt(
     announced_tool_prep: str | None = None
     live_stage = ["generating"]
 
-    def _emit_round_text_delta() -> None:
+    def _emit_round_text_delta(round_vis: str | None = None) -> None:
         if timeline is None or artifact:
             return
-        round_vis = _visible_stream_text("".join(fragments))
+        if round_vis is None:
+            round_vis = _visible_stream_text(raw_accum)
         prev_txt = round_emitted_text[0]
         if round_vis == prev_txt:
             return
@@ -200,23 +207,25 @@ async def run_stream_attempt(
                 logging.getLogger(__name__).warning("study draft flush skipped for message %s", message_id)
 
     async def partial(text: str) -> None:
-        nonlocal last_publish, last_push, last_activity_at, thought_closed
+        nonlocal last_publish, last_push, last_activity_at, thought_closed, raw_accum
         last_activity_at = time.monotonic()
         cleaned_chunk = dsml_filter.feed(text)
         if not cleaned_chunk:
             return
         fragments.append(cleaned_chunk)
+        raw_accum += cleaned_chunk
         if artifact:
             return
         now = time.monotonic()
-        visible = _merged_visible()
-        if timeline is not None and not thought_closed and _visible_stream_text("".join(fragments)).strip():
+        round_vis = _visible_stream_text(raw_accum)
+        visible = _stitch_live(round_vis)
+        if timeline is not None and not thought_closed and round_vis.strip():
             timeline.finish_thought(timeline_round)
             thought_closed = True
         live_stage[0] = "generating"
         if timeline is not None:
             timeline.live_stage = "generating"
-        _emit_round_text_delta()
+        _emit_round_text_delta(round_vis)
         if "first_visible_body_ms" not in call and visible.strip():
             call["first_visible_body_ms"] = round((now - started) * 1000, 2)
             timing = trace["latency"]
@@ -380,6 +389,7 @@ async def run_stream_attempt(
         tail_chunk = dsml_filter.flush()
         if tail_chunk:
             fragments.append(tail_chunk)
+            raw_accum += tail_chunk
             _emit_round_text_delta()
         if timeline is not None:
             timeline.finish_thought(timeline_round)

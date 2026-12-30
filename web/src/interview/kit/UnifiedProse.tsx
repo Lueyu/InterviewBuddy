@@ -2,6 +2,7 @@ import {
   Children,
   cloneElement,
   isValidElement,
+  memo,
   useEffect,
   useMemo,
   useRef,
@@ -20,8 +21,34 @@ import { useLocale } from "../../i18n";
 import { Icon, type IconName } from "./Icon";
 import { isAllowedInternalEntityRoute, parseInternalEntityLink } from "./internalLinks";
 import { MermaidFigure } from "./MermaidFigure";
+import {
+  isLargeUnclosedCodeBlock,
+  rehypeStreamTokenFade,
+  splitMarkdownBlocks,
+  stabilizeStreamingMarkdown,
+} from "./streamingMarkdown";
 import { useDialogFocusTrap } from "./useDialogFocusTrap";
 import "./unifiedProse.css";
+
+export { splitMarkdownBlocks, stabilizeStreamingMarkdown };
+
+const REMARK_PLUGINS = [remarkGfm, remarkMath];
+const KATEX_OPTIONS = { trust: false, strict: "ignore", maxExpand: 100, maxSize: 12 } as const;
+const HIGHLIGHT_OPTIONS = { detect: false } as const;
+const REHYPE_PLUGINS_SETTLED = [
+  [rehypeKatex, KATEX_OPTIONS],
+  [rehypeHighlight, HIGHLIGHT_OPTIONS],
+];
+const REHYPE_PLUGINS_STREAMING_ACTIVE = [
+  [rehypeKatex, KATEX_OPTIONS],
+  [rehypeHighlight, HIGHLIGHT_OPTIONS],
+  rehypeStreamTokenFade,
+];
+const REHYPE_PLUGINS_STREAMING_DEFER_HIGHLIGHT = [
+  [rehypeKatex, KATEX_OPTIONS],
+  rehypeStreamTokenFade,
+];
+const REHYPE_PLUGINS_NO_HIGHLIGHT = [[rehypeKatex, KATEX_OPTIONS]];
 
 export type CalloutAlertKind = "tip" | "important" | "warning" | "note";
 
@@ -43,6 +70,8 @@ export interface FigureCanvasProps {
 export interface UnifiedProseProps {
   text: string;
   streaming?: boolean;
+  /** Enables soft per-token fade-in spans on the active streaming tail block (off in settled DOM). */
+  fadeTokens?: boolean;
   allowLinks?: boolean | "internal";
   onInternalLinkClick?: (href: string, event: MouseEvent<HTMLAnchorElement>) => void;
   activeQuestionCode?: string | null;
@@ -128,54 +157,6 @@ const LANGUAGE_LABELS: Record<string, string> = {
   text: "Text",
   plaintext: "Text",
 };
-
-/**
- * Stabilizes partial streaming Markdown so unclosed triple-backtick code fences
- * or unclosed $$ display math blocks do not flicker or break layout mid-stream.
- */
-export function stabilizeStreamingMarkdown(text: string): string {
-  if (!text) return text;
-  let out = text;
-
-  // 1. Track fenced code blocks line-by-line (``` fences)
-  const lines = out.split(/\r?\n/);
-  let inCodeFence = false;
-  const nonCodeLines: string[] = [];
-
-  for (const line of lines) {
-    if (/^[ \t]*```/.test(line)) {
-      inCodeFence = !inCodeFence;
-      continue;
-    }
-    if (!inCodeFence) {
-      nonCodeLines.push(line);
-    }
-  }
-
-  if (inCodeFence) {
-    return out.endsWith("\n") ? `${out}\`\`\`` : `${out}\n\`\`\``;
-  }
-
-  // 2. Count unescaped $$ display math delimiters outside code fences and inline code
-  const outsideCode = nonCodeLines.join("\n").replace(/`[^`\n]*`/g, "");
-  let mathDelimiterCount = 0;
-  for (let i = 0; i < outsideCode.length - 1; i++) {
-    if (outsideCode[i] === "\\" && outsideCode[i + 1] === "$") {
-      i += 1;
-      continue;
-    }
-    if (outsideCode[i] === "$" && outsideCode[i + 1] === "$") {
-      mathDelimiterCount += 1;
-      i += 1;
-    }
-  }
-
-  if (mathDelimiterCount % 2 === 1) {
-    out = out.endsWith("\n") ? `${out}$$` : `${out}\n$$`;
-  }
-
-  return out;
-}
 
 /**
  * Detects GFM alert prefixes ([!TIP], [!IMPORTANT], [!WARNING], [!NOTE]) at the start
@@ -563,9 +544,46 @@ function CodeBlock({ children, streaming }: { children?: ReactNode; streaming?: 
   );
 }
 
+interface MarkdownBlockProps {
+  content: string;
+  components: Components;
+  allowLinks: boolean | "internal";
+  fadeTokens?: boolean;
+  deferHighlight?: boolean;
+}
+
+const MemoMarkdownBlock = memo(function MemoMarkdownBlock({
+  content,
+  components,
+  allowLinks,
+  fadeTokens = false,
+  deferHighlight = false,
+}: MarkdownBlockProps) {
+  const rehypePlugins = fadeTokens
+    ? deferHighlight
+      ? REHYPE_PLUGINS_STREAMING_DEFER_HIGHLIGHT
+      : REHYPE_PLUGINS_STREAMING_ACTIVE
+    : deferHighlight
+      ? REHYPE_PLUGINS_NO_HIGHLIGHT
+      : REHYPE_PLUGINS_SETTLED;
+  return (
+    <Markdown
+      skipHtml
+      remarkPlugins={REMARK_PLUGINS}
+      rehypePlugins={rehypePlugins as never}
+      components={components}
+      disallowedElements={allowLinks ? undefined : ["a"]}
+      unwrapDisallowed={!allowLinks}
+    >
+      {content}
+    </Markdown>
+  );
+});
+
 export function UnifiedProse({
   text,
   streaming = false,
+  fadeTokens = false,
   allowLinks = true,
   onInternalLinkClick,
   activeQuestionCode,
@@ -574,15 +592,19 @@ export function UnifiedProse({
 }: UnifiedProseProps) {
   const english = useLocale() === "en";
 
-  const preparedText = useMemo(() => {
-    const sanitized = stripDsmlMarkup(text);
-    return streaming ? stabilizeStreamingMarkdown(sanitized) : sanitized;
-  }, [text, streaming]);
+  const sanitizedText = useMemo(() => stripDsmlMarkup(text), [text]);
 
   const segments = useMemo(
-    () => splitMarkdownWithFigures(preparedText, inlineFigures),
-    [preparedText, inlineFigures],
+    () => splitMarkdownWithFigures(sanitizedText, inlineFigures),
+    [sanitizedText, inlineFigures],
   );
+
+  const lastMarkdownSegIdx = useMemo(() => {
+    for (let i = segments.length - 1; i >= 0; i--) {
+      if (segments[i].kind === "markdown") return i;
+    }
+    return -1;
+  }, [segments]);
 
   const components = useMemo<Components>(
     () => ({
@@ -727,7 +749,7 @@ export function UnifiedProse({
       className={`cp-prose${streaming ? " is-streaming" : ""}${className ? ` ${className}` : ""}`}
       data-streaming={streaming ? "true" : undefined}
     >
-      {segments.map((segment) => {
+      {segments.map((segment, segIdx) => {
         if (segment.kind === "figure") {
           return (
             <div
@@ -739,22 +761,36 @@ export function UnifiedProse({
             </div>
           );
         }
-        return (
-          <Markdown
-            key={segment.key}
-            skipHtml
-            remarkPlugins={[remarkGfm, remarkMath]}
-            rehypePlugins={[
-              [rehypeKatex, { trust: false, strict: "ignore", maxExpand: 100, maxSize: 12 }],
-              [rehypeHighlight, { detect: false }],
-            ]}
-            components={components}
-            disallowedElements={allowLinks ? undefined : ["a"]}
-            unwrapDisallowed={!allowLinks}
-          >
-            {segment.content}
-          </Markdown>
-        );
+        const isActiveSeg = streaming && segIdx === lastMarkdownSegIdx;
+        if (!isActiveSeg) {
+          return (
+            <MemoMarkdownBlock
+              key={segment.key}
+              content={segment.content}
+              components={components}
+              allowLinks={allowLinks}
+            />
+          );
+        }
+        // Streaming block-level memoization: settled blocks [0..n-2] stay frozen in O(1);
+        // only the trailing active block stabilizes & fades in newly arrived tokens.
+        const blocks = splitMarkdownBlocks(segment.content);
+        if (blocks.length === 0) return null;
+        return blocks.map((blk, blkIdx) => {
+          const isTail = blkIdx === blocks.length - 1;
+          const content = isTail ? stabilizeStreamingMarkdown(blk) : blk;
+          const deferHighlight = isTail && isLargeUnclosedCodeBlock(blk);
+          return (
+            <MemoMarkdownBlock
+              key={`${segment.key}-b${blkIdx}`}
+              content={content}
+              components={components}
+              allowLinks={allowLinks}
+              fadeTokens={isTail && fadeTokens}
+              deferHighlight={deferHighlight}
+            />
+          );
+        });
       })}
     </div>
   );
