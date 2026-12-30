@@ -9,6 +9,8 @@ import { useDialogFocusTrap } from "../kit/useDialogFocusTrap";
 import { getPillarMeta, splitQuestionTaxonomy } from "./bankTaxonomy";
 import InterviewNotes from "./InterviewNotes";
 import { formatRubricMarkdown } from "./questionFormat";
+import QuestionsEmptyState from "./QuestionsEmptyState";
+import QuestionsMobileFilterSheet from "./QuestionsMobileFilterSheet";
 import WrongBookPanel from "./WrongBookPanel";
 import { useBankInventory } from "./useBankInventory";
 import {
@@ -24,7 +26,6 @@ import {
   useAction,
   useRead,
 } from "./ui";
-import { MobileBottomSheet } from "../mobile/MobileBottomSheet";
 import { useIsMobile } from "../mobile/useMobileViewport";
 
 type Question = BankData["items"][number];
@@ -488,6 +489,31 @@ export default function Questions({ initialTab = "bank" }: { initialTab?: Questi
   const filtered = !!difficulty || scope === "favorites";
   const count = source.data && (!filtered ? source.data.total : rows.length);
   const countScope = filtered && !exactCount ? "（已加载范围）" : "";
+  const hasFilterConstraint = Boolean(
+    query.trim() || topic || selectedTags.length > 0 || difficulty || scope !== "all",
+  );
+  const hasAnyFilterOrSort = hasFilterConstraint || sort !== "default";
+  const isEmptyResult = Boolean(
+    source.data && !source.loading && !source.error && !visible.length,
+  );
+  const isColdStartEmpty = isEmptyResult && !hasFilterConstraint && source.data?.total === 0;
+
+  function clearAllFilters() {
+    setQuery("");
+    setTopic("");
+    setSelectedTags([]);
+    setDifficulty("");
+    setScope("all");
+    setSort("default");
+    setOffset(0);
+    setExpanded(undefined);
+    setSelection(undefined);
+    if (searchParams.has("q")) {
+      const next = new URLSearchParams(searchParams);
+      next.delete("q");
+      setSearchParams(next, { replace: true });
+    }
+  }
 
   useEffect(() => {
     if (!urlCode) {
@@ -674,8 +700,18 @@ export default function Questions({ initialTab = "bank" }: { initialTab?: Questi
               <span>面经拆题</span>
             </button>
           </div>
+          {isMobile && activeTab === "bank" ? (
+            <Link
+              to="/library/history"
+              className="cp-q-tab-history-link"
+              data-testid="questions-history-link"
+              aria-label="查看全部测评历史"
+            >
+              测评历史 →
+            </Link>
+          ) : null}
         </div>
-        {activeTab !== "extract" ? (
+        {activeTab !== "extract" && !(isMobile && activeTab === "bank") ? (
           <div className="cp-subhub-head-right">
             <Link
               to="/library/history"
@@ -837,6 +873,13 @@ export default function Questions({ initialTab = "bank" }: { initialTab?: Questi
           />
           {isMobile ? (
             <>
+              <Link
+                to={examLink(topic)}
+                className="cp-q-draw-btn"
+                data-testid="mobile-questions-draw-btn"
+              >
+                从题库抽题
+              </Link>
               <div className="cp-m-q-scope-pills" role="group" aria-label="题目范围">
                 {(
                   [
@@ -1023,8 +1066,18 @@ export default function Questions({ initialTab = "bank" }: { initialTab?: Questi
         <QueryState
           {...source}
           retry={source.reload}
-          empty={source.data && !visible.length ? "没有符合条件的题目。" : undefined}
         />
+        {isEmptyResult && (
+          isColdStartEmpty ? (
+            <QuestionsEmptyState
+              kind="cold-start"
+              importHref="/library/notes?import=1"
+              drawHref={examLink(topic)}
+            />
+          ) : (
+            <QuestionsEmptyState kind="filtered" onClearFilters={clearAllFilters} />
+          )
+        )}
         {favoriteError && <p role="alert">{favoriteError}</p>}
         {table && visible.length > 0 ? (
           <div className="ial-table-wrap">
@@ -1141,45 +1194,29 @@ export default function Questions({ initialTab = "bank" }: { initialTab?: Questi
             onCancel={closeDetail}
           />
         )}
-        <div className="ial-footer">
-          {offset > 0 && (
-            <button
-              className="ial-button"
-              onClick={() => setOffset((value) => Math.max(0, value - pageSize))}
-            >
-              上一页
-            </button>
-          )}
-          {offset + pageSize < rows.length && (
-            <button className="ial-button" onClick={() => setOffset((value) => value + pageSize)}>
-              下一页
-            </button>
-          )}
-          <ButtonLink to="/library/notes?import=1">导入题目</ButtonLink>
-          {(query || topic || selectedTags.length > 0 || difficulty || scope !== "all" || sort !== "default") && (
-            <button
-              className="ial-button"
-              onClick={() => {
-                setQuery("");
-                setTopic("");
-                setSelectedTags([]);
-                setDifficulty("");
-                setScope("all");
-                setSort("default");
-                setOffset(0);
-                setExpanded(undefined);
-                setSelection(undefined);
-                if (searchParams.has("q")) {
-                  const next = new URLSearchParams(searchParams);
-                  next.delete("q");
-                  setSearchParams(next, { replace: true });
-                }
-              }}
-            >
-              清除筛选
-            </button>
-          )}
-        </div>
+        {(!isEmptyResult || offset > 0 || offset + pageSize < rows.length) && (
+          <div className="ial-footer">
+            {offset > 0 && (
+              <button
+                className="ial-button"
+                onClick={() => setOffset((value) => Math.max(0, value - pageSize))}
+              >
+                上一页
+              </button>
+            )}
+            {offset + pageSize < rows.length && (
+              <button className="ial-button" onClick={() => setOffset((value) => value + pageSize)}>
+                下一页
+              </button>
+            )}
+            {!isEmptyResult && <ButtonLink to="/library/notes?import=1">导入题目</ButtonLink>}
+            {!isEmptyResult && hasAnyFilterOrSort && (
+              <button className="ial-button" onClick={clearAllFilters}>
+                清除筛选
+              </button>
+            )}
+          </div>
+        )}
         {scope === "mine" && (
           <div className="ial-toolbar">
             {!selection ? (
@@ -1242,151 +1279,30 @@ export default function Questions({ initialTab = "bank" }: { initialTab?: Questi
       )}
 
       {isMobile && (
-        <MobileBottomSheet
+        <QuestionsMobileFilterSheet
           open={mobileFilterOpen}
           onClose={() => setMobileFilterOpen(false)}
-          title="多维筛选与排序"
-          testId="mobile-questions-filter-sheet"
-          footer={
-            <div className="cp-m-filter-sheet-foot">
-              <button
-                type="button"
-                className="ial-button"
-                onClick={() => {
-                  setTopic("");
-                  setSelectedTags([]);
-                  setDifficulty("");
-                  setSort("default");
-                  setOffset(0);
-                }}
-              >
-                重置
-              </button>
-              <button
-                type="button"
-                className="ial-button ial-primary"
-                onClick={() => setMobileFilterOpen(false)}
-              >
-                {count == null ? "查看结果" : `查看 ${count} 道匹配题目${countScope}`}
-              </button>
-            </div>
-          }
-        >
-          <div className="cp-m-filter-group">
-            <span className="cp-m-filter-group-label">知识点能力域</span>
-            <div className="cp-m-filter-pills">
-              <button
-                type="button"
-                aria-pressed={topic === ""}
-                className={`cp-m-preset-pill${topic === "" ? " is-active" : ""}`}
-                onClick={() => {
-                  setTopic("");
-                  setOffset(0);
-                }}
-              >
-                全部知识点
-              </button>
-              {[
-                ...new Set([
-                  ...(topic ? [topic] : []),
-                  ...(source.data?.facets?.topics ?? []).map((item) => item.name),
-                ]),
-              ].map((value) => (
-                <button
-                  key={value}
-                  type="button"
-                  aria-pressed={topic === value}
-                  className={`cp-m-preset-pill${topic === value ? " is-active" : ""}`}
-                  onClick={() => {
-                    setTopic(value);
-                    setOffset(0);
-                  }}
-                >
-                  {topicLabels.get(value) ?? value}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {subTagFacets.length > 0 && (
-            <div className="cp-m-filter-group">
-              <span className="cp-m-filter-group-label">专题子标签（可多选）</span>
-              <div className="cp-m-filter-pills">
-                {subTagFacets.slice(0, 24).map((facet) => {
-                  const active = selectedTags.includes(facet.name);
-                  return (
-                    <button
-                      key={facet.name}
-                      type="button"
-                      aria-pressed={active}
-                      className={`cp-m-preset-pill${active ? " is-active" : ""}`}
-                      onClick={() => toggleFilterTag(facet.name)}
-                    >
-                      {facet.name} · {facet.count}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
-          <div className="cp-m-filter-group">
-            <span className="cp-m-filter-group-label">难度分级</span>
-            <div className="cp-m-filter-pills">
-              <button
-                type="button"
-                aria-pressed={difficulty === ""}
-                className={`cp-m-preset-pill${difficulty === "" ? " is-active" : ""}`}
-                onClick={() => {
-                  setDifficulty("");
-                  setOffset(0);
-                }}
-              >
-                不限难度
-              </button>
-              {[1, 2, 3, 4, 5].map((value) => (
-                <button
-                  key={value}
-                  type="button"
-                  aria-pressed={difficulty === String(value)}
-                  className={`cp-m-preset-pill cp-tabular${difficulty === String(value) ? " is-active" : ""}`}
-                  onClick={() => {
-                    setDifficulty(String(value));
-                    setOffset(0);
-                  }}
-                >
-                  {`L${value}`}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="cp-m-filter-group">
-            <span className="cp-m-filter-group-label">排序方式</span>
-            <div className="cp-m-filter-pills">
-              {(
-                [
-                  { id: "default", label: "默认排序" },
-                  { id: "new", label: "最新加入" },
-                  { id: "difficulty", label: "难度从高到低" },
-                ] as const
-              ).map((opt) => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  aria-pressed={sort === opt.id}
-                  className={`cp-m-preset-pill${sort === opt.id ? " is-active" : ""}`}
-                  onClick={() => {
-                    setSort(opt.id);
-                    setOffset(0);
-                  }}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-          </div>
-        </MobileBottomSheet>
+          topic={topic}
+          setTopic={setTopic}
+          topicOptions={[
+            ...new Set([
+              ...(topic ? [topic] : []),
+              ...(source.data?.facets?.topics ?? []).map((item) => item.name),
+            ]),
+          ]}
+          topicLabels={topicLabels}
+          subTagFacets={subTagFacets}
+          selectedTags={selectedTags}
+          toggleFilterTag={toggleFilterTag}
+          clearTags={() => setSelectedTags([])}
+          difficulty={difficulty}
+          setDifficulty={setDifficulty}
+          sort={sort}
+          setSort={setSort}
+          resetOffset={() => setOffset(0)}
+          count={count}
+          countScope={countScope}
+        />
       )}
       </>
       )}
