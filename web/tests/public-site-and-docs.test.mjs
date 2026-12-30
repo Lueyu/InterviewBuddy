@@ -71,6 +71,7 @@ test('public.css, auth.css, and EditorialArtwork.tsx enforce Xuan-Paper/Pine-Soo
   assert.ok(touchTrimIdx > 0, 'expected painted-vs-hit touch trim block in public.css');
   const touchTrimEnd = publicCss.indexOf('@media (max-width: 480px)', touchTrimIdx);
   const touchTrimBlock = publicCss.slice(touchTrimIdx, touchTrimEnd > touchTrimIdx ? touchTrimEnd : undefined);
+  assert.match(touchTrimBlock, /\.ib-ed-root\[data-ib-theme='night'\] \.ib-ed-util-capsule,\s*:root\[data-ib-theme='night'\] \.ib-ed-util-capsule,\s*:root\[data-theme='dark'\] \.ib-ed-root:not\(\[data-ib-theme='day'\]\) \.ib-ed-util-capsule\s*\{[^}]*background-color:\s*transparent;/);
   assert.match(touchTrimBlock, /\.ib-ed-util-capsule::before\s*\{[\s\S]*?inset:\s*5px 0;/);
   assert.match(touchTrimBlock, /\.ib-ed-util-capsule \.ib-ed-theme-btn,\s*\.ib-ed-util-capsule \.ib-ed-util-lang-btn\s*\{[\s\S]*?min-height:\s*44px;[\s\S]*?border:\s*0 solid transparent;[\s\S]*?border-block-width:\s*9px;[\s\S]*?background-clip:\s*padding-box;/);
   assert.match(touchTrimBlock, /\.ib-ed-mobile-menu-btn\s*\{[\s\S]*?height:\s*44px;[\s\S]*?border:\s*5px solid transparent;[\s\S]*?background-clip:\s*padding-box;/);

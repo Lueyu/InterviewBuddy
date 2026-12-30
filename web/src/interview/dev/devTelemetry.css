@@ -1853,8 +1853,8 @@
 
   .cp-dev-topbar-right .cp-dev-select:focus {
     border-color: transparent;
+    outline: 2px solid transparent;
     box-shadow: inset 0 0 0 2px var(--dev-accent);
-    outline-offset: -5px;
   }
 
   .cp-dev-topbar :is(.cp-dev-btn, .cp-dev-back-link) {

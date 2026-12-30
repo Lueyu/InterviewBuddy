@@ -2602,6 +2602,11 @@ html:has(.ib-cmdk-scrim) {
     background: transparent;
     box-shadow: none;
   }
+  .ib-ed-root[data-ib-theme='night'] .ib-ed-util-capsule,
+  :root[data-ib-theme='night'] .ib-ed-util-capsule,
+  :root[data-theme='dark'] .ib-ed-root:not([data-ib-theme='day']) .ib-ed-util-capsule {
+    background-color: transparent;
+  }
   .ib-ed-util-capsule::before {
     content: "";
     position: absolute;
