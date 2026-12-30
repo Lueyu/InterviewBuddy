@@ -14,7 +14,7 @@ import { ExamReadyGate } from './ExamReadyGate';
 import { ExamReport } from './ExamReport';
 import { TimedExam } from './TimedExam';
 import { isStarterCode } from '../../lib/coreLoop';
-import { attemptRouteStatuses, chatHref, errorMessage, examHref, pendingStatuses, positiveId, reportStatuses, useCopy, type Attempt } from './examState';
+import { attemptRouteStatuses, chatHref, errorMessage, examHref, normalizeExamError, pendingStatuses, positiveId, reportStatuses, useCopy, type Attempt } from './examState';
 import './exam.css';
 
 export { ExamConfiguration } from './ExamConfiguration';
@@ -345,6 +345,7 @@ type LoadState = { kind: 'loading' } | { kind: 'error'; error: ErrorLike } | { k
 
 function AttemptPage({ id, reportRoute, session }: { id: number; reportRoute: boolean; session?: number }) {
   const copy = useCopy();
+  const english = useLocale() === 'en';
   const [load, setLoad] = useState<LoadState>({ kind: 'loading' });
   const [refreshError, setRefreshError] = useState<ErrorLike>(null);
   const [gradingExpired, setGradingExpired] = useState(false);
@@ -360,11 +361,11 @@ function AttemptPage({ id, reportRoute, session }: { id: number; reportRoute: bo
       return attempt;
     } catch (failure) {
       if (latest !== request.current) return;
-      const err = normalizeError(failure, errorMessage(failure));
+      const err = normalizeExamError(failure, english);
       setLoad(previous => previous.kind === 'ready' ? previous : { kind: 'error', error: err });
       setRefreshError(err);
     }
-  }, [id]);
+  }, [english, id]);
 
   const invalidateRequest = useCallback(() => {
     request.current += 1;

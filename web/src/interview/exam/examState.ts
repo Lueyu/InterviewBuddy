@@ -1,5 +1,5 @@
 import { useLocale } from "../../i18n";
-import type { ExamDetail, ExamReportData, StructuredExamAnswer } from "../../api/client";
+import { normalizeError, type ExamDetail, type ExamReportData, type StructuredError, type StructuredExamAnswer } from "../../api/client";
 import type { VoiceBattleReport } from "../voice/usePracticeSession";
 import { isStarterCode, type CodeTemplate, type ExamDraftValue } from "../../lib/coreLoop";
 
@@ -163,6 +163,21 @@ export function studyNoteHref(
 
 export function errorMessage(error: unknown) {
   return error instanceof Error ? error.message : String(error);
+}
+
+export function normalizeExamError(failure: unknown, english: boolean): StructuredError {
+  const err = normalizeError(failure, errorMessage(failure));
+  const msg = err.message.trim();
+  const isRawNotFound = /^exam not found\.?$/i.test(msg);
+  if (!(isRawNotFound || (err.status === 404 && !msg))) return err;
+  return {
+    ...err,
+    title: english ? "Exam not found" : "未找到这场测评",
+    message: english
+      ? "Exam not found. It may have been deleted or belong to another workspace."
+      : "未找到这场测评，可能已被删除或属于其他工作区。",
+    retryable: false,
+  };
 }
 
 export const attemptRouteStatuses = new Set(["CREATED", "ACTIVE"]);

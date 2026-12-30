@@ -366,6 +366,7 @@
   "errors.a_free_form_session_has_no_source_id": "自由会话没有来源 ID",
   "errors.question_not_found_362": "题目不存在",
   "errors.knowledge_point_not_found": "知识点不存在",
+  "errors.exam_not_found": "未找到这场测评，可能已被删除或属于其他工作区。",
   "errors.graded_exam_question_not_found": "已评阅的考试题不存在",
   "errors.this_study_session_has_no_complete_question_and_reply": "学习会话尚无完整的提问和回复",
   "errors.the_conversation_is_too_long_to_organize_in_one": "完整对话超出一次整理的范围，请另建短一些的主题会话",

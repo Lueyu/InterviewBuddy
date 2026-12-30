@@ -22,6 +22,7 @@ import { UnifiedProse } from "../kit/UnifiedProse";
 import { CurriculumAuthorModal } from "../library/CurriculumAuthorModal";
 import { MasteryAntiPeekVeil } from "./MasteryAntiPeekVeil";
 import { StudyMasteryLoopBar } from "./StudyMasteryLoopBar";
+import { StudyPaneEmptyState } from "./StudyPaneEmptyState";
 import { StudyCurriculumReader, type StudyPaneAskRequest } from "./StudyCurriculumReader";
 import { StudySrsPanel, type SrsFilterScope } from "./StudySrsPanel";
 import "./studyPane.css";
@@ -518,6 +519,7 @@ export function StudySplitPane({
     return note?.due_cards_count ?? 0;
   }, [lessonCards, note?.due_cards_count, tab]);
 
+  const isNoteNotFound = !note && Boolean(error && typeof error === "object" && "status" in error && error.status === 404);
   return (
     <aside
       className="cp-study-pane"
@@ -678,7 +680,7 @@ export function StudySplitPane({
         </div>
       </header>
 
-      <ErrorNotice error={error} />
+      {isNoteNotFound ? null : <ErrorNotice error={error} />}
 
       {pendingLessonSwitch ? (
         <div className="cp-study-unsaved-bar" data-testid="study-unsaved-switch-bar" role="alert">
@@ -733,22 +735,10 @@ export function StudySplitPane({
         </div>
       ) : null}
 
-      {!lessonsLoading && lessons.length === 0 && !note ? (
-        <div className="cp-study-empty" data-testid="study-pane-empty">
-          <div className="cp-study-empty-icon">
-            <Icon name="book" size={26} />
-          </div>
-          <h2>{copy("还没有导入精讲教材", "No curriculum lessons imported yet")}</h2>
-          <p>
-            {copy(
-              "在「资料库 → 笔记与精讲」上传课程 JSON，或用 CLI 运行 interviewbuddy curriculum import，即可在此边聊边精读、划词联动本机源码。",
-              "Import a curriculum JSON pack in Library or run interviewbuddy curriculum import to read side-by-side with live source walkthroughs.",
-            )}
-          </p>
-          <Link to="/library/materials?tab=notes" className="cp-study-empty-cta">
-            {copy("前往资料库导入精讲 →", "Go to Library to Import →")}
-          </Link>
-        </div>
+      {isNoteNotFound ? (
+        <StudyPaneEmptyState variant="not_found" english={english} onClose={onClose} />
+      ) : !lessonsLoading && lessons.length === 0 && !note && !error ? (
+        <StudyPaneEmptyState variant="empty" english={english} />
       ) : noteLoading && !note ? (
         <div className="cp-study-loading">
           <SkeletonArticle label={copy("正在展开精讲内容…", "Loading lesson…")} />
