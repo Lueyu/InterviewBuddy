@@ -1,4 +1,4 @@
-"""Agent 上下文窗口治理：4-Zone 装配、预算裁剪、Prompt Debug 快照、分词器与隔离信封。"""
+"""Agent 上下文窗口治理：4-Zone 装配、预算裁剪与 Prompt Debug 快照（基础原语见 app.ai.primitives）。"""
 from __future__ import annotations
 
 from app.ai.harness.context.assembler import ContextDomainHooks, compose_context_request, render_conversation_json

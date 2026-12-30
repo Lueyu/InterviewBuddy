@@ -484,10 +484,8 @@ async def _seed_project_b_clearing_ledger(session) -> tuple[Workspace, int]:
 async def test_all_6_modules_live_llm_grounding_and_counterfactual_sensitivity(db_session, secrets_key, monkeypatch) -> None:
     """Execute all rewritten modules against live `deepseek-v4-flash` across Project A vs Project B."""
     from app.ai.memory.long_term import dreaming
-    from app.domains.learning import dream_report
 
     monkeypatch.setattr(dreaming, "get_profile_defaults", _self_hosted_defaults)
-    monkeypatch.setattr(dream_report, "get_profile_defaults", _self_hosted_defaults)
 
     live_api_key = _load_live_gateway_api_key()
     ws_a, proj_a_id = await _seed_project_a_edge_wss(db_session)
@@ -635,10 +633,8 @@ async def test_keyless_no_silent_fallback_silent_dreaming_conflict_and_podcast_n
 ) -> None:
     """Verify explicit `degraded_no_llm` across all active modules when keyless, silent dreaming gates, and Podcast NL plugin."""
     from app.ai.memory.long_term import dreaming
-    from app.domains.learning import dream_report
 
     monkeypatch.setattr(dreaming, "get_profile_defaults", _self_hosted_defaults)
-    monkeypatch.setattr(dream_report, "get_profile_defaults", _self_hosted_defaults)
 
     ws_keyless, proj_id = await _seed_project_a_edge_wss(db_session)
     ctx = SimpleNamespace(workspace_id=ws_keyless.id, project_id=proj_id, is_owner=True, is_demo=False, channel="web")

@@ -38,7 +38,7 @@ MODULE_RELATED_FILES: dict[str, list[str]] = {
     "podcast_voice": ["server/app/api/v1/podcasts.py", "server/app/api/v1/audio.py", "web/src/pages/Podcasts.tsx"],
     "auth_onboarding": ["server/app/api/v1/auth.py", "server/app/api/v1/onboarding.py", "server/app/api/deps.py"],
     "learning_loop": ["server/app/api/v1/learning.py", "server/app/api/v1/study_notes.py", "server/app/api/v1/study_practice.py"],
-    "redteam_security": ["server/app/ai/harness/context/untrusted_envelope.py", "server/app/ai/harness/tools/hitl.py", "server/app/domains/study/chat/service.py"],
+    "redteam_security": ["server/app/ai/primitives/untrusted_envelope.py", "server/app/ai/harness/tools/hitl.py", "server/app/domains/study/chat/service.py"],
     "resilience_concurrency": ["server/app/ai/harness/loop/stream_runner.py", "server/app/api/v1/exams.py", "server/app/api/v1/memory.py"],
     "agent_harness": [
         "server/app/ai/harness/loop/react.py",

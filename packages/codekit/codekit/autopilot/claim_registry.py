@@ -2,14 +2,9 @@
 from __future__ import annotations
 
 from copy import deepcopy
-import json
 
 CONTRACT_VERSION = "source-registry-v1"
 SOURCE_FIELDS = ("source_id", "source_version", "path")
-
-
-def _json(value):
-    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
 
 
 def encode_claims(claims):
