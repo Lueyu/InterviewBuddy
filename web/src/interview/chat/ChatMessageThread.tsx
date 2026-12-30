@@ -214,7 +214,12 @@ interface ChatMessageThreadProps {
   onOpenStudyQuote?: (quote: StudyQuoteMeta) => void;
   onOpenContextAttachment?: (att: ContextAttachment) => void;
   onOpenQuestionPeek?: (shortCode: string) => void;
-  onOpenStudyLesson?: (noteId: number, tab?: "read" | "notes" | "srs", section?: string | null) => void;
+  onOpenStudyLesson?: (
+    noteId: number,
+    tab?: "read" | "notes" | "srs",
+    section?: string | null,
+    srsFilter?: "lesson" | "due" | "weak",
+  ) => void;
   activeQuestionCode?: string | null;
   navigate: NavigateFunction;
   refresh: () => Promise<unknown>;
@@ -300,7 +305,12 @@ export function ChatMessageThread({
       return;
     }
     if (parsed.kind === "lesson" && parsed.noteId && deps.onOpenStudyLesson) {
-      deps.onOpenStudyLesson(parsed.noteId, parsed.studyTab ?? "read", parsed.studySection ?? null);
+      deps.onOpenStudyLesson(
+        parsed.noteId,
+        parsed.studyTab ?? "read",
+        parsed.studySection ?? null,
+        parsed.studySrsFilter,
+      );
       return;
     }
     deps.navigate(appendFromChatParam(href, deps.sessionId));
@@ -667,7 +677,7 @@ export function ChatMessageThread({
                         <SmoothReplyProse
                           text={seg.text}
                           streaming={isLastProseSegment}
-                          streamKey={`msg:${effectiveMessage.id}:${effectiveMessage.attempt ?? 1}:tail`}
+                          streamKey={`msg:${effectiveMessage.id}:${effectiveMessage.attempt ?? 1}:${seg.key}`}
                           onInternalLinkClick={handleInternalEntityLinkClick}
                           activeQuestionCode={activeQuestionCode}
                         />

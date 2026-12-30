@@ -1,21 +1,33 @@
 import { useEffect, useRef, useState } from "react";
 
 /**
- * Pure, framework-agnostic adaptive stream pacer (EMA velocity + proportional catch-up).
- * Smooths bursty SSE arrival into steady 60/120fps grapheme-safe visual steps
- * targeting a Claude/Gemini-like silky feel (~75ms micro-buffer, ~180ms fast-drain).
+ * Pure, framework-agnostic second-order damped stream pacer.
+ * Smooths bursty SSE arrival into a steady, low-jerk Claude-desktop-like flow:
+ * - ~220ms elastic reservoir absorbs 150-350ms upstream LLM/TCP jitter without hard stops.
+ * - First-order velocity damping (tau=140ms) eliminates sudden acceleration spikes.
+ * - Soft low-backlog cushion glides smoothly into the next chunk instead of hitting a wall.
+ * - Word-atomic stepping for ASCII words prevents mid-word hard-pops and kerning snaps.
  */
 
-const TARGET_BUFFER_SECONDS = 0.075;
-const MIN_BUFFER_CHARS = 2;
-const MAX_BUFFER_CHARS = 24;
-const PROPORTIONAL_GAIN = 5.0;
-const EMA_ALPHA = 0.25;
-const DEFAULT_INITIAL_RATE = 48; // chars/sec warm start
-const MIN_ACTIVE_RATE = 18; // chars/sec gentle floor when buffer holds text
-const IDLE_GLIDE_WINDOW_SEC = 0.32;
-const DRAIN_TARGET_MS = 190;
-const DRAIN_HARD_CAP_MS = 260;
+const TARGET_BUFFER_SECONDS = 0.22;
+const MIN_BUFFER_CHARS = 4;
+const MAX_BUFFER_CHARS = 56;
+const PROPORTIONAL_GAIN = 2.0;
+const EMA_ALPHA = 0.2;
+const VELOCITY_TAU_SEC = 0.14;
+const DEFAULT_INITIAL_RATE = 32; // chars/sec comfortable reading cadence
+const CRUISE_FLOOR_RATE = 14; // chars/sec gentle cushion when reservoir runs low
+const COMFORT_MAX_RATE = 95; // chars/sec soft ceiling during normal streaming bursts
+const EXTREME_BACKLOG_CHARS = 240; // safety valve for very large bursts / resumed tabs
+const EXTREME_MAX_RATE = 360; // keeps even huge code-block bursts smooth (~5-6 chars/frame)
+const MAX_EMA_SAMPLE_RATE = 140;
+const MIN_EMA_SAMPLE_RATE = 12;
+const MAX_ATOMIC_WORD_LEN = 12;
+const WORD_COST_PER_CHAR = 0.55; // matches ~0.52em Latin width vs 1em CJK width
+const MIN_WORD_COST = 1.5;
+const WORD_TAIL_HOLD_SEC = 0.09; // max wait for a split ASCII word at live tail
+const DRAIN_TARGET_MS = 520;
+const DRAIN_HARD_CAP_MS = 720;
 
 type GraphemeSegmenter = {
   segment(input: string): Iterable<{ index: number; segment: string }>;
@@ -26,7 +38,11 @@ let cachedSegmenter: GraphemeSegmenter | null | undefined;
 function getGraphemeSegmenter(): GraphemeSegmenter | null {
   if (cachedSegmenter !== undefined) return cachedSegmenter;
   try {
-    const IntlObj = (globalThis as { Intl?: { Segmenter?: new (l?: string, o?: { granularity: string }) => GraphemeSegmenter } }).Intl;
+    const IntlObj = (
+      globalThis as {
+        Intl?: { Segmenter?: new (l?: string, o?: { granularity: string }) => GraphemeSegmenter };
+      }
+    ).Intl;
     cachedSegmenter = IntlObj?.Segmenter
       ? new IntlObj.Segmenter(undefined, { granularity: "grapheme" })
       : null;
@@ -34,6 +50,35 @@ function getGraphemeSegmenter(): GraphemeSegmenter | null {
     cachedSegmenter = null;
   }
   return cachedSegmenter;
+}
+
+function isAsciiWordChar(code: number): boolean {
+  return (
+    (code >= 48 && code <= 57) || // 0-9
+    (code >= 65 && code <= 90) || // A-Z
+    (code >= 97 && code <= 122) || // a-z
+    code === 95 // _
+  );
+}
+
+function isGraphemeExtendChar(code: number): boolean {
+  return (
+    (code >= 0x0300 && code <= 0x036f) || // Combining diacritics
+    code === 0x200d || // ZWJ
+    code === 0x20e3 || // Combining enclosing keycap (e.g. 1️⃣)
+    (code >= 0xfe00 && code <= 0xfe0f) // Variation selectors
+  );
+}
+
+function clampSafeIndex(text: string, index: number): number {
+  let len = Math.max(0, Math.min(index, text.length));
+  if (len > 0 && len < text.length) {
+    const prevCode = text.charCodeAt(len - 1);
+    if (prevCode >= 0xd800 && prevCode <= 0xdbff) {
+      len -= 1;
+    }
+  }
+  return len;
 }
 
 /**
@@ -50,9 +95,7 @@ export function advanceGraphemes(text: string, fromIndex: number, count: number)
     const code = text.charCodeAt(i);
     if (
       (code >= 0xd800 && code <= 0xdfff) || // UTF-16 surrogate
-      (code >= 0x0300 && code <= 0x036f) || // Combining diacritics
-      code === 0x200d || // ZWJ
-      (code >= 0xfe00 && code <= 0xfe0f) // Variation selectors
+      isGraphemeExtendChar(code)
     ) {
       needsSegmenter = true;
       break;
@@ -75,7 +118,7 @@ export function advanceGraphemes(text: string, fromIndex: number, count: number)
     return Math.min(len, fromIndex + Math.max(offset, 1));
   }
 
-  // Fallback: step by Unicode code points (Array.from / codePointAt)
+  // Fallback: step by Unicode code points (codePointAt)
   let pos = fromIndex;
   let seen = 0;
   while (pos < len && seen < count) {
@@ -105,22 +148,23 @@ export class SmoothPacerCore {
   private displayedLen = 0;
   private finished = false;
   private finishStartMs: number | null = null;
+  private finishElapsedSec = 0;
   private lastArrivalMs: number | null = null;
   private lastFrameMs: number | null = null;
   private emaRate = DEFAULT_INITIAL_RATE;
+  private currentRate = DEFAULT_INITIAL_RATE;
   private budget = 0;
+  private tailHoldSec = 0;
+  private firstReleasePending = true;
 
   constructor(initialText = "", initialDisplayedLen = 0) {
     this.target = initialText;
-    this.displayedLen = Math.max(0, Math.min(initialDisplayedLen, initialText.length));
+    this.displayedLen = clampSafeIndex(initialText, initialDisplayedLen);
+    this.firstReleasePending = this.displayedLen === 0;
   }
 
   get displayedLength(): number {
     return this.displayedLen;
-  }
-
-  get targetLength(): number {
-    return this.target.length;
   }
 
   get isCaughtUp(): boolean {
@@ -129,13 +173,17 @@ export class SmoothPacerCore {
 
   reset(text = "", displayedLen = 0, finished = false): void {
     this.target = text;
-    this.displayedLen = Math.max(0, Math.min(displayedLen, text.length));
+    this.displayedLen = clampSafeIndex(text, displayedLen);
     this.finished = finished;
     this.finishStartMs = null;
+    this.finishElapsedSec = 0;
     this.lastArrivalMs = null;
     this.lastFrameMs = null;
     this.emaRate = DEFAULT_INITIAL_RATE;
+    this.currentRate = DEFAULT_INITIAL_RATE;
     this.budget = 0;
+    this.tailHoldSec = 0;
+    this.firstReleasePending = this.displayedLen === 0;
   }
 
   setTarget(nextText: string, nowMs: number, finished: boolean): void {
@@ -148,9 +196,13 @@ export class SmoothPacerCore {
       }
       const deltaChars = nextText.length - prevTarget.length;
       if (deltaChars > 0) {
+        this.tailHoldSec = 0;
         if (this.lastArrivalMs !== null) {
-          const dtMs = Math.max(16, Math.min(1000, nowMs - this.lastArrivalMs));
-          const instRate = (deltaChars * 1000) / dtMs;
+          const dtMs = Math.max(24, Math.min(1200, nowMs - this.lastArrivalMs));
+          const instRate = Math.max(
+            MIN_EMA_SAMPLE_RATE,
+            Math.min(MAX_EMA_SAMPLE_RATE, (deltaChars * 1000) / dtMs),
+          );
           this.emaRate = this.emaRate * (1 - EMA_ALPHA) + instRate * EMA_ALPHA;
         }
         this.lastArrivalMs = nowMs;
@@ -163,10 +215,13 @@ export class SmoothPacerCore {
 
     if (finished && !this.finished) {
       this.finished = true;
-      this.finishStartMs = nowMs;
+      // Anchor in the rAF clock domain (reusing lastFrameMs if already stepping so tab-sleep wakes snap cleanly).
+      this.finishStartMs = this.lastFrameMs;
+      this.finishElapsedSec = 0;
     } else if (!finished && this.finished) {
       this.finished = false;
       this.finishStartMs = null;
+      this.finishElapsedSec = 0;
     }
   }
 
@@ -174,60 +229,135 @@ export class SmoothPacerCore {
     const totalLen = this.target.length;
     const backlog = totalLen - this.displayedLen;
 
-    if (backlog <= 0) {
-      this.lastFrameMs = nowMs;
-      this.budget = 0;
-      return { text: this.target, done: this.finished };
-    }
-
     const dtSec =
       this.lastFrameMs === null
         ? 1 / 60
         : Math.max(0.001, Math.min(0.05, (nowMs - this.lastFrameMs) / 1000));
     this.lastFrameMs = nowMs;
 
+    if (backlog <= 0) {
+      this.budget = 0;
+      this.tailHoldSec = 0;
+      // Gently relax velocity back toward calm baseline during upstream pauses.
+      const relax = 1 - Math.exp(-dtSec / (VELOCITY_TAU_SEC * 2));
+      this.currentRate += (DEFAULT_INITIAL_RATE * 0.8 - this.currentRate) * relax;
+      return { text: this.target, done: this.finished };
+    }
+
     if (this.finished) {
-      const start = this.finishStartMs ?? nowMs;
-      const elapsedMs = Math.max(0, nowMs - start);
-      if (elapsedMs >= DRAIN_HARD_CAP_MS || backlog <= 2) {
+      if (this.finishStartMs === null) {
+        this.finishStartMs = nowMs;
+      }
+      this.finishElapsedSec += dtSec;
+      const wallElapsedMs = nowMs >= this.finishStartMs ? nowMs - this.finishStartMs : 0;
+      const elapsedMs = Math.max(this.finishElapsedSec * 1000, wallElapsedMs);
+      if (elapsedMs >= DRAIN_HARD_CAP_MS || backlog <= 1) {
         this.displayedLen = totalLen;
         this.budget = 0;
+        this.firstReleasePending = false;
         return { text: this.target, done: true };
       }
-      const remSec = Math.max(0.04, (DRAIN_TARGET_MS - elapsedMs) / 1000);
-      const drainRate = Math.max(this.emaRate * 1.8, backlog / remSec);
-      this.budget += drainRate * dtSec;
+      const remSec = Math.max(0.06, (DRAIN_TARGET_MS - elapsedMs) / 1000);
+      const desiredDrain = Math.max(this.currentRate * 1.15, DEFAULT_INITIAL_RATE, backlog / remSec);
+      const alpha = 1 - Math.exp(-dtSec / (VELOCITY_TAU_SEC * 0.7));
+      this.currentRate += (desiredDrain - this.currentRate) * alpha;
+      this.budget += this.currentRate * dtSec;
     } else {
       const targetBuf = Math.max(
         MIN_BUFFER_CHARS,
         Math.min(MAX_BUFFER_CHARS, this.emaRate * TARGET_BUFFER_SECONDS),
       );
-      const excess = backlog - targetBuf;
-      const rate = Math.max(
-        MIN_ACTIVE_RATE,
-        backlog / IDLE_GLIDE_WINDOW_SEC,
-        this.emaRate + PROPORTIONAL_GAIN * excess,
+      const cruiseAnchor = Math.min(
+        COMFORT_MAX_RATE,
+        Math.max(DEFAULT_INITIAL_RATE * 0.85, this.emaRate),
       );
-      this.budget += rate * dtSec;
+      const excess = backlog - targetBuf;
+      let desiredRate: number;
+      if (excess >= 0) {
+        const dynamicCap =
+          backlog > EXTREME_BACKLOG_CHARS
+            ? Math.min(EXTREME_MAX_RATE, Math.max(COMFORT_MAX_RATE, backlog / 3.0))
+            : COMFORT_MAX_RATE;
+        desiredRate = Math.min(dynamicCap, cruiseAnchor + PROPORTIONAL_GAIN * excess);
+      } else {
+        // Low reservoir: smoothly cushion down toward CRUISE_FLOOR_RATE so we glide into the next chunk.
+        const fillRatio = Math.max(0, Math.min(1, backlog / targetBuf));
+        desiredRate = CRUISE_FLOOR_RATE + (cruiseAnchor - CRUISE_FLOOR_RATE) * fillRatio;
+      }
+
+      const alpha = 1 - Math.exp(-dtSec / VELOCITY_TAU_SEC);
+      this.currentRate += (desiredRate - this.currentRate) * alpha;
+      this.budget += this.currentRate * dtSec;
+
+      // Release the very first visible unit immediately on frame 1 (zero extra TTFB lag).
+      if (this.firstReleasePending && this.budget < 1) {
+        this.budget = 1;
+      }
     }
 
-    const wholeSteps = Math.floor(this.budget);
-    if (wholeSteps > 0) {
-      this.budget -= wholeSteps;
-      this.displayedLen = advanceGraphemes(this.target, this.displayedLen, wholeSteps);
-    }
+    this.consumeBudget(dtSec);
 
     const caughtUp = this.displayedLen >= totalLen;
+    if (caughtUp) {
+      this.budget = 0;
+      this.tailHoldSec = 0;
+    }
     return {
       text: caughtUp ? this.target : this.target.slice(0, this.displayedLen),
       done: caughtUp && this.finished,
     };
   }
 
-  snap(): string {
-    this.displayedLen = this.target.length;
-    this.budget = 0;
-    return this.target;
+  private consumeBudget(dtSec: number): void {
+    const len = this.target.length;
+    while (this.displayedLen < len && this.budget >= 1) {
+      const code = this.target.charCodeAt(this.displayedLen);
+      if (isAsciiWordChar(code)) {
+        let wordEnd = this.displayedLen + 1;
+        const capEnd = Math.min(len, this.displayedLen + MAX_ATOMIC_WORD_LEN);
+        while (wordEnd < capEnd && isAsciiWordChar(this.target.charCodeAt(wordEnd))) {
+          wordEnd += 1;
+        }
+        // Keep trailing combining marks / keycap / variation selectors attached to the grapheme (e.g. "1️⃣", "cafe\u0301").
+        if (wordEnd < len && isGraphemeExtendChar(this.target.charCodeAt(wordEnd))) {
+          if (wordEnd - this.displayedLen === 1) {
+            const nextIdx = advanceGraphemes(this.target, this.displayedLen, 1);
+            if (nextIdx <= this.displayedLen) break;
+            this.budget -= 1;
+            this.displayedLen = nextIdx;
+            this.tailHoldSec = 0;
+            this.firstReleasePending = false;
+            continue;
+          }
+          wordEnd = advanceGraphemes(this.target, wordEnd - 1, 1);
+        }
+        const wordLen = wordEnd - this.displayedLen;
+        const wordCost = this.firstReleasePending
+          ? 1
+          : Math.min(wordLen, Math.max(MIN_WORD_COST, wordLen * WORD_COST_PER_CHAR));
+        const touchesLiveEnd = wordEnd === len && wordLen < MAX_ATOMIC_WORD_LEN && !this.finished;
+        if (touchesLiveEnd && this.tailHoldSec < WORD_TAIL_HOLD_SEC) {
+          // Hold a split ASCII word briefly at live tail so it mounts atomically once complete.
+          this.tailHoldSec += dtSec;
+          this.budget = Math.min(this.budget, wordCost);
+          break;
+        }
+        if (this.budget < wordCost) {
+          break;
+        }
+        this.budget -= wordCost;
+        this.displayedLen = wordEnd;
+        this.tailHoldSec = 0;
+        this.firstReleasePending = false;
+      } else {
+        const nextIdx = advanceGraphemes(this.target, this.displayedLen, 1);
+        if (nextIdx <= this.displayedLen) break;
+        this.budget -= 1;
+        this.displayedLen = nextIdx;
+        this.tailHoldSec = 0;
+        this.firstReleasePending = false;
+      }
+    }
   }
 }
 
@@ -252,16 +382,24 @@ function supportsBrowserAnimation(): boolean {
 }
 
 // Preserves displayed cursor across live-to-settled transitions for the same message key
-// so post-terminal session refresh() never visually snaps away the final 150ms fast-drain.
-const recentCursorByKey = new Map<string, { len: number; active: boolean }>();
+// so post-terminal session refresh() never visually snaps away the graceful finish drain.
+// Expires after RESUME_CURSOR_TTL_MS so returning to a previously left session shows settled history directly.
+const recentCursorByKey = new Map<string, { len: number; active: boolean; updatedAt: number }>();
 const MAX_TRACKED_KEYS = 24;
+const RESUME_CURSOR_TTL_MS = 5000;
+
+function isFreshActiveCursor(
+  entry: { len: number; active: boolean; updatedAt: number } | undefined,
+): entry is { len: number; active: boolean; updatedAt: number } {
+  return Boolean(entry && entry.active && Date.now() - entry.updatedAt < RESUME_CURSOR_TTL_MS);
+}
 
 function rememberCursor(key: string, len: number, active: boolean): void {
   if (recentCursorByKey.size >= MAX_TRACKED_KEYS && !recentCursorByKey.has(key)) {
     const oldest = recentCursorByKey.keys().next().value;
     if (oldest !== undefined) recentCursorByKey.delete(oldest);
   }
-  recentCursorByKey.set(key, { len, active });
+  recentCursorByKey.set(key, { len, active, updatedAt: Date.now() });
 }
 
 export interface SmoothStreamState {
@@ -272,7 +410,7 @@ export interface SmoothStreamState {
 
 /**
  * React hook wrapping `SmoothPacerCore` with rAF scheduling, reduced-motion bypass,
- * and seamless fast-drain across `generating -> completed` handoff.
+ * and seamless graceful drain across `generating -> completed` handoff.
  */
 export function useSmoothStreamText(
   targetText: string,
@@ -281,8 +419,9 @@ export function useSmoothStreamText(
 ): SmoothStreamState {
   const canAnimate = supportsBrowserAnimation();
   const prevCursor = streamKey ? recentCursorByKey.get(streamKey) : undefined;
+  const freshCursor = isFreshActiveCursor(prevCursor) ? prevCursor : undefined;
   const shouldResumeDrain = Boolean(
-    canAnimate && !streaming && prevCursor?.active && prevCursor.len < targetText.length,
+    canAnimate && !streaming && freshCursor && freshCursor.len < targetText.length,
   );
   const needsPacer = canAnimate && (streaming || shouldResumeDrain);
 
@@ -294,19 +433,18 @@ export function useSmoothStreamText(
 
   const [displayed, setDisplayed] = useState<string>(() => {
     if (!needsPacer) return targetText;
-    const initLen = prevCursor ? Math.min(prevCursor.len, targetText.length) : 0;
+    const initLen = freshCursor ? clampSafeIndex(targetText, freshCursor.len) : 0;
     return targetText.slice(0, initLen);
   });
 
   if (pacerRef.current === null) {
     const initLen = needsPacer
-      ? Math.min(prevCursor?.len ?? 0, targetText.length)
+      ? clampSafeIndex(targetText, freshCursor?.len ?? 0)
       : targetText.length;
     pacerRef.current = new SmoothPacerCore(targetText, initLen);
   }
 
-  // Cancel any in-flight rAF only on unmount (or when animation becomes disabled),
-  // avoiding cancel/reschedule jitter on high-throughput <16ms/token SSE streams.
+  // Cancel any in-flight rAF only on unmount, avoiding cancel/reschedule jitter on <16ms/token SSE.
   useEffect(() => {
     return () => {
       if (rafRef.current !== null && typeof window !== "undefined") {
@@ -326,9 +464,10 @@ export function useSmoothStreamText(
         rafRef.current = null;
       }
       const saved = streamKey ? recentCursorByKey.get(streamKey) : undefined;
+      const freshSaved = isFreshActiveCursor(saved) ? saved : undefined;
       const initLen =
-        canAnimate && (streaming || (saved?.active && saved.len < targetText.length))
-          ? Math.min(saved?.len ?? 0, targetText.length)
+        canAnimate && (streaming || (freshSaved && freshSaved.len < targetText.length))
+          ? clampSafeIndex(targetText, freshSaved?.len ?? 0)
           : targetText.length;
       pacer.reset(targetText, initLen, !streaming);
       setDisplayed(initLen >= targetText.length ? targetText : targetText.slice(0, initLen));

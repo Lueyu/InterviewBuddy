@@ -340,12 +340,59 @@ export function fetchAudioCapabilities(
   asr_configured?: boolean;
   browser_fallback?: boolean;
   tts_streaming?: boolean;
+  tts_pcm_streaming?: boolean;
 }> {
   return api.get('/audio/capabilities', signal);
 }
 
+export interface SpeechAudioStreamHandle {
+  format: 'pcm' | 'mp3';
+  sampleRate: number;
+  response: Response;
+  stream: ReadableStream<Uint8Array> | null;
+}
+
+export async function openSpeechAudioStream(
+  payload: {
+    text: string;
+    speed?: number;
+    voice?: string;
+    stream?: boolean;
+    response_format?: 'mp3' | 'pcm';
+  },
+  signal?: AbortSignal,
+): Promise<SpeechAudioStreamHandle> {
+  const res = await localFetch(
+    '/audio/speech',
+    {
+      method: 'POST',
+      signal,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ stream: true, ...payload }),
+    },
+  );
+  if (!res.ok) {
+    throw await parseApiErrorResponse(res);
+  }
+  const formatHeader = (res.headers.get('x-audio-format') || '').trim().toLowerCase();
+  const contentType = (res.headers.get('content-type') || '').trim().toLowerCase();
+  const isPcm = formatHeader === 'pcm' || contentType.includes('audio/pcm');
+  let parsedRate = Number.parseInt(res.headers.get('x-audio-sample-rate') || '', 10);
+  if (!Number.isFinite(parsedRate) || parsedRate < 8000) {
+    const rateMatch = contentType.match(/(?:^|[;\s])rate\s*=\s*(\d{4,6})(?:$|[;\s])/i);
+    if (rateMatch) parsedRate = Number.parseInt(rateMatch[1], 10);
+  }
+  const sampleRate = Number.isFinite(parsedRate) && parsedRate >= 8000 ? parsedRate : 24000;
+  return {
+    format: isPcm ? 'pcm' : 'mp3',
+    sampleRate,
+    response: res,
+    stream: res.body ?? null,
+  };
+}
+
 export async function synthesizeSpeechAudio(
-  payload: { text: string; speed?: number; voice?: string; stream?: boolean },
+  payload: { text: string; speed?: number; voice?: string; stream?: boolean; response_format?: 'mp3' | 'pcm' },
   signal?: AbortSignal,
 ): Promise<Blob> {
   const res = await localFetch(

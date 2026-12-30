@@ -666,7 +666,7 @@ export function VoiceModelSection({
                 ttsDirtyRef.current = true;
                 setTtsModel(e.target.value);
               }}
-              placeholder="speech-2.6-hd"
+              placeholder="speech-2.8-turbo"
             />
           </div>
         </div>

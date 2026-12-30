@@ -12,8 +12,8 @@ tags: [plan, jd, benchmark]
 按 `mode`（`sprint` 默认备战排期 | `jd` 目标岗位与 JD 校准）执行；随用户语言回复，English → English；严禁编造分值、日历或经历。
 
 ## Mode 1: `mode=sprint` — 每日冲刺排期
-- **Round 1（并发查询）**：调 `query_resources(kind="plan_task")`、`get_settings(paths=["benchmark.study_plan_cadence"])` 与 `query_resources(kind="competency")`，仅引用工具真实返回值。
-- **Round 2（落盘同步）**：调用 `propose_settings_patch(path="benchmark.study_plan_cadence", value=...)` 与 `propose_resource_change(kind="plan_task", op="create", ...)`（或 `op="update"`），严格按用户声明预算落盘。
+- **Round 1（并发查询）**：调 `query_resources(kind="daily_plan", filters={"days": 7})`、`query_resources(kind="srs_card", filters={"scope": "due"}, limit=20)`、`get_settings(paths=["benchmark.study_plan_cadence"])` 与 `query_resources(kind="competency")`，仅引用工具真实返回值（`daily_plan` 已聚合已保存任务、冲刺日程、推荐精讲、到期复测与到期 SRS 分布；严禁仅凭 `plan_task` 空结果断言今天无安排）。
+- **Round 2（落盘同步）**：调用 `propose_settings_patch(path="benchmark.study_plan_cadence", value=...)` 与 `propose_resource_change(kind="plan_task", op="create"|"reschedule"|"delete", ...)`（或 `op="update"`），严格按用户声明预算落盘。若用户要求直接抽查到期闪卡，先出卡面提问，等作答后再调 `propose_resource_change(kind="srs_card", op="review", params={"card_id": ..., "rating": "again"|"hard"|"good"|"easy"})`；若要启动到期异题复测，调 `run_workflow(workflow="exam", action="start_retest", params={"task_id": ...})` 并附上工具返回的权威站内链接。
 - **清晰交付（放开总篇幅，确保讲透排期取舍与自检标准；人话短句、专业术语首次出现必白话释义、每段 ≤2–3 句并空行留白）**：① 现状快照与落盘确认 ② 逐日排期表（`日 | 聚焦子弱项 | 分钟拆分(=当日预算) | 自检产出与通过标准`，含每日开口复述槽，最后一天只模考+补漏）③ 取舍清单、验收标准与 2–3 个可调旋钮。
 
 ## Mode 2: `mode=jd` — 目标岗位与 JD 校准 (`/jd`)

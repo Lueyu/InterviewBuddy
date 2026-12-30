@@ -1,5 +1,5 @@
 import { createRequestId } from "../../lib/requestId";
-import { useLocalSpeech } from "../voice/useLocalSpeech";
+import { useCloudFirstSpeech } from "../voice/useSentenceTts";
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { Link, useInRouterContext } from "react-router-dom";
 import { api, getWorkspace, normalizeError } from "../../api/client";
@@ -1420,7 +1420,7 @@ function InterviewPlaybookView({ block, copy }: { block: InterviewPlaybookBlock;
   const [scheduleError, setScheduleError] = useState<string | null>(null);
   const [maskMode, setMaskMode] = useState(false);
   const [revealedPitch, setRevealedPitch] = useState(false);
-  const speech = useLocalSpeech(block.opening_pitch, isEn);
+  const speech = useCloudFirstSpeech(block.opening_pitch, isEn);
   const scheduleKeyRef = useRef<string | null>(null);
 
   const handleScheduleRetest = async () => {

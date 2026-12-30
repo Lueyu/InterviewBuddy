@@ -40,7 +40,7 @@ import { SplitResizeHandle } from "../study-pane/SplitResizeHandle";
 import { StudySplitPane } from "../study-pane/StudySplitPane";
 import { InlineExamTaskCard } from "../tasks/InlineExamTaskCard";
 import { useTaskCenter } from "../tasks/TaskCenterContext";
-import { useSentenceTts } from "../voice/useSentenceTts";
+import { CHAT_READ_ALOUD_TTS_OPTIONS, useSentenceTts } from "../voice/useSentenceTts";
 import "../voice/voice.css";
 import {
   authoredSkillToBuiltinSpec,
@@ -88,6 +88,7 @@ import { GrillProgressBar } from "./GrillProgressBar";
 import { InChatBankCommitCard } from "./InChatBankCommitCard";
 import { InlinePressureCard } from "./InlinePressureCard";
 import { useSessionNoteController } from "./MaterialCards";
+import { createSmoothAutoScroller, type SmoothAutoScroller } from "./smoothAutoScroll";
 import { mockInterviewProgress } from "./mockInterview";
 import MockInterviewGuide from "./MockInterviewGuide";
 import {
@@ -439,7 +440,10 @@ function Conversation({
   );
   const liveDeviceOnline = liveDevices.length > 0;
 
-  const chatTts = useSentenceTts({ speed: pressure === "stress" ? 1.12 : 1.0 });
+  const chatTts = useSentenceTts({
+    ...CHAT_READ_ALOUD_TTS_OPTIONS,
+    speed: pressure === "stress" ? 1.12 : 1.0,
+  });
   const speakingMessageId = chatTts.state.active ? audioMessageId : null;
   const stopSpeech = chatTts.bargeInStop;
   useEffect(() => {
@@ -957,11 +961,22 @@ function Conversation({
   });
 
   const contentRef = useRef<HTMLDivElement>(null);
-  const scrollRafRef = useRef<number | null>(null);
+  const autoScrollerRef = useRef<SmoothAutoScroller | null>(null);
   const lastScrollTopRef = useRef(0);
   const lastScrollHeightRef = useRef(0);
   const lastUpIntentMsRef = useRef(0);
   const touchStartYRef = useRef<number | null>(null);
+
+  if (!autoScrollerRef.current) {
+    autoScrollerRef.current = createSmoothAutoScroller({
+      getElement: () => scroll.current,
+      isPinned: () => stickToEnd.current,
+      onSync: (el) => {
+        lastScrollTopRef.current = el.scrollTop;
+        lastScrollHeightRef.current = el.scrollHeight;
+      },
+    });
+  }
 
   const canNestedContainerScrollUp = useCallback(
     (target: EventTarget | null, boundary: HTMLElement): boolean => {
@@ -980,55 +995,31 @@ function Conversation({
     [],
   );
 
-  const scheduleScrollToBottom = useCallback(() => {
-    if (!stickToEnd.current) return;
-    if (typeof window !== "undefined" && typeof window.requestAnimationFrame === "function") {
-      if (scrollRafRef.current !== null) return;
-      scrollRafRef.current = window.requestAnimationFrame(() => {
-        scrollRafRef.current = null;
-        const el = scroll.current;
-        if (!el || !stickToEnd.current) return;
-        el.scrollTop = el.scrollHeight;
-        lastScrollTopRef.current = el.scrollTop;
-        lastScrollHeightRef.current = el.scrollHeight;
-      });
-    } else {
-      const el = scroll.current;
-      if (el) {
-        el.scrollTop = el.scrollHeight;
-        lastScrollTopRef.current = el.scrollTop;
-        lastScrollHeightRef.current = el.scrollHeight;
-      }
-    }
-  }, []);
-
   useEffect(() => {
     const contentEl = contentRef.current;
     if (!contentEl || typeof ResizeObserver !== "function") return;
     const observer = new ResizeObserver(() => {
       if (stickToEnd.current) {
-        scheduleScrollToBottom();
+        autoScrollerRef.current?.follow();
       }
     });
     observer.observe(contentEl);
     return () => {
       observer.disconnect();
-      if (scrollRafRef.current !== null && typeof window !== "undefined") {
-        window.cancelAnimationFrame(scrollRafRef.current);
-        scrollRafRef.current = null;
-      }
+      autoScrollerRef.current?.cancel();
     };
-  }, [scheduleScrollToBottom]);
+  }, []);
 
   useEffect(() => {
     const element = scroll.current;
     if (!element) return;
     if (isMinimalEmpty) {
+      autoScrollerRef.current?.cancel();
       element.scrollTop = 0;
       lastScrollTopRef.current = 0;
       stickToEnd.current = true;
     } else if (stickToEnd.current) {
-      scheduleScrollToBottom();
+      autoScrollerRef.current?.snap();
     }
   }, [
     isMinimalEmpty,
@@ -1039,7 +1030,6 @@ function Conversation({
     run?.revision,
     question?.id,
     report,
-    scheduleScrollToBottom,
   ]);
 
   const MAX_CHAT_UPLOAD_FILES = 20;
@@ -1363,8 +1353,13 @@ function Conversation({
   ) : null;
 
   const handleOpenStudyLesson = useCallback(
-    (nid: number, tab?: "read" | "notes" | "srs", sec?: string | null) => {
-      openStudyPane({ noteId: nid, tab: tab ?? "read", section: sec ?? null });
+    (
+      nid: number,
+      tab?: "read" | "notes" | "srs",
+      sec?: string | null,
+      srsFilter?: "lesson" | "due" | "weak",
+    ) => {
+      openStudyPane({ noteId: nid, tab: tab ?? "read", section: sec ?? null, srsFilter });
     },
     [openStudyPane],
   );
@@ -1465,6 +1460,7 @@ function Conversation({
                 !canNestedContainerScrollUp(event.target, el)
               ) {
                 stickToEnd.current = false;
+                autoScrollerRef.current?.cancel();
                 lastUpIntentMsRef.current =
                   typeof performance !== "undefined" ? performance.now() : Date.now();
               }
@@ -1484,6 +1480,7 @@ function Conversation({
                 !canNestedContainerScrollUp(event.target, el)
               ) {
                 stickToEnd.current = false;
+                autoScrollerRef.current?.cancel();
                 lastUpIntentMsRef.current =
                   typeof performance !== "undefined" ? performance.now() : Date.now();
               }
@@ -1502,6 +1499,7 @@ function Conversation({
                 typeof performance !== "undefined" ? performance.now() : Date.now();
               if (!heightShrank && curTop < prevTop - 2 && distFromBottom > 24) {
                 stickToEnd.current = false;
+                autoScrollerRef.current?.cancel();
                 lastUpIntentMsRef.current = nowMs;
               } else if (distFromBottom < 48 && nowMs - lastUpIntentMsRef.current > 160) {
                 stickToEnd.current = true;

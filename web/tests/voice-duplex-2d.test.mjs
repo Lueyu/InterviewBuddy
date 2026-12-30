@@ -338,15 +338,15 @@ test("VoiceCallPod uses sentence-level streaming TTS (stream: true) and renders 
   // Hands-free mode toggle present
   assert.ok(view.root.findAllByProps({ "data-testid": "voice-pod-mode-handsfree-btn" }).length >= 1);
 
-  // Trigger replay -> fires sentence-level streaming TTS with stream: true and fast first clause split
+  // Trigger replay -> sends unbroken natural paragraph via streaming TTS without mid-sentence comma chopping
   await act(async () => {
     view.root.findByProps({ "data-testid": "voice-pod-play-btn" }).props.onClick();
     await new Promise((r) => setTimeout(r, 60));
   });
 
-  assert.ok(speechBodies.length >= 2, `Expected multi-clause streaming TTS, got ${speechBodies.length}`);
+  assert.equal(speechBodies.length, 1, `Expected unbroken single streaming request, got ${speechBodies.length}`);
   assert.equal(speechBodies[0].stream, true);
-  assert.ok(speechBodies[0].text.endsWith("，"), `Expected fast first clause split, got: ${speechBodies[0].text}`);
+  assert.equal(speechBodies[0].text, "先说说你项目里的 Edge WSS 通道设计，断网重连怎么保证幂等？");
 
   await act(async () => view.unmount());
 });

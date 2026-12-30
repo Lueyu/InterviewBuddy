@@ -1,9 +1,36 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ApiError, fetchAudioCapabilities, synthesizeSpeechAudio } from "../../api/client";
+import {
+  ApiError,
+  fetchAudioCapabilities,
+  openSpeechAudioStream,
+  synthesizeSpeechAudio,
+} from "../../api/client";
 import { LocalSpeech, prepareLocalSpeech } from "./useLocalSpeech";
+import { PcmChunkQueue, WebAudioStreamPlayer } from "./webAudioStreamPlayer";
 
 export const DEFAULT_TTS_TIMEOUT_MS = 8000;
 export const DEFAULT_TTS_PREFETCH_AHEAD = 2;
+const CAPABILITY_TRUE_CACHE_MS = 30_000;
+
+/**
+ * Paragraph-level true-streaming read-aloud preset for completed messages
+ * (Chat replies, spoken examples, coach scripts):
+ * - Keeps full 260–650 char paragraphs together in a single streaming PCM request so
+ *   CosyVoice2 / MiniMax maintain natural cross-sentence prosody instead of choppy breaks.
+ * - Starts audio on the first streamed PCM chunk (~250–400ms TTFA) without comma-chopping.
+ */
+export const CHAT_READ_ALOUD_TTS_OPTIONS: Omit<SentenceTtsControllerOptions, "onStateChange"> = {
+  timeoutMs: 18_000,
+  prefetchAhead: 2,
+  maxRetriesPerItem: 1,
+  consecutiveFailuresBeforeDegrade: 2,
+  mergeClauses: true,
+  mergeFirstSegment: true,
+  clauseMinChars: 260,
+  clauseMaxChars: 650,
+  fastFirstClauseMinChars: 0,
+  reuseAudioElement: true,
+};
 
 export interface SentenceTtsState {
   active: boolean;
@@ -38,9 +65,11 @@ export interface SentenceTtsControllerOptions {
   maxRetriesPerItem?: number;
   consecutiveFailuresBeforeDegrade?: number;
   mergeClauses?: boolean;
+  mergeFirstSegment?: boolean;
   clauseMinChars?: number;
   clauseMaxChars?: number;
   fastFirstClauseMinChars?: number;
+  maxInternalPauseMs?: number;
   reuseAudioElement?: boolean;
   synthesize?: SynthesizeFn;
   onStateChange?: (state: SentenceTtsState) => void;
@@ -49,7 +78,7 @@ export interface SentenceTtsControllerOptions {
 const FENCED_CODE_RE = /```[\s\S]*?(?:```|$)/g;
 const TAG_BLOCK_RE =
   /<(untrusted_[a-zA-Z0-9_-]*|system|context|tool_call|dsml[^>\s]*)[^>]*>[\s\S]*?<\/\1>/gi;
-const XML_TAG_RE = /<[^>]+>/g;
+const XML_TAG_RE = /<\/?[a-zA-Z][a-zA-Z0-9_-]*(?:\s[^<>]*)?\/?>/g;
 const MD_LINK_RE = /\[([^\]]+)\]\((?:https?:\/\/|\/)[^)]+\)/g;
 const URL_RE = /https?:\/\/[^\s<>()]+/g;
 const CITATION_RE = /\[\^?\d+(?:\s*,\s*\d+)*\]/g;
@@ -57,7 +86,41 @@ const INLINE_CODE_RE = /`([^`\n]{1,80})`/g;
 const TABLE_LINE_RE = /^\s*\|.*\|\s*$/;
 const TABLE_SEP_RE = /^\s*\|?\s*:?-{2,}:?\s*(?:\|\s*:?-{2,}:?\s*)+\|?\s*$/;
 const MD_LINE_PREFIX_RE = /^\s*(?:#{1,6}\s+|>\s+|[-*•]\s+)/;
+const MD_ORDERED_LIST_CJK_RE = /^\s*(\d{1,2})\.\s+(?=[\u3400-\u9fff])/;
 const MD_EMPHASIS_RE = /(?:\*\*|__|~~|\*)/g;
+const CJK_PUNCT_SPACE_RE = /[ \t]*([，。！？；：、])[ \t]*/g;
+const ELLIPSIS_OR_DASH_RE = /(?:…+|\.{3,}|—{2,})/g;
+const ARROW_CJK_MIXED_RE =
+  /(?:(?<=[\u3400-\u9fff])\s*(?:->|=>|→|↔)\s*(?=[\u3400-\u9fffA-Za-z0-9])|(?<=[A-Za-z0-9])\s*(?:->|=>|→|↔)\s*(?=[\u3400-\u9fff]))/g;
+const ARROW_LATIN_RE = /(?<=[A-Za-z0-9])\s*(?:->|=>|→|↔)\s*(?=[A-Za-z0-9])/g;
+const ARROW_ANY_RE = /\s*(?:->|=>|→|↔)\s*/g;
+const REPEAT_TERMINAL_RE = /([。！？])\1+/g;
+
+const CJK_END_OR_PUNCT_RE = /[\u3400-\u9fff。！？；：，、》）】”’]$/;
+const CJK_START_RE = /^[\u3400-\u9fff]/;
+const TERMINAL_PUNCT_RE = /[。！？；：，、.!?;:,][”’」』）)"]?$/;
+
+/**
+ * Join two adjacent speech segments without injecting ASCII spaces after Chinese periods
+ * (which trigger abnormally long pauses on BPE-based TTS models like CosyVoice2).
+ */
+export function joinSpeechSegments(left: string, right: string): string {
+  const a = left.trim();
+  const b = right.trim();
+  if (!a) return b;
+  if (!b) return a;
+  const cjkJoin = CJK_END_OR_PUNCT_RE.test(a) || CJK_START_RE.test(b);
+  if (cjkJoin) {
+    if (!TERMINAL_PUNCT_RE.test(a)) {
+      return `${a}。${b}`;
+    }
+    return `${a}${b}`;
+  }
+  if (!TERMINAL_PUNCT_RE.test(a)) {
+    return `${a}. ${b}`;
+  }
+  return `${a} ${b}`;
+}
 
 export function cleanTextForSpeech(raw: string): string {
   if (!raw) return "";
@@ -80,6 +143,13 @@ export function cleanTextForSpeech(raw: string): string {
       .replace(INLINE_CODE_RE, "$1")
       .replace(/`/g, "")
       .replace(MD_EMPHASIS_RE, "")
+      .replace(MD_ORDERED_LIST_CJK_RE, "$1、")
+      .replace(ARROW_CJK_MIXED_RE, "到")
+      .replace(ARROW_LATIN_RE, " to ")
+      .replace(ARROW_ANY_RE, "，")
+      .replace(ELLIPSIS_OR_DASH_RE, "，")
+      .replace(REPEAT_TERMINAL_RE, "$1")
+      .replace(CJK_PUNCT_SPACE_RE, "$1")
       .replace(/[ \t]{2,}/g, " ")
       .trim();
     if (line) keptLines.push(line);
@@ -137,6 +207,9 @@ export function splitCompletedSentences(
       if (ch === "." && /\d/.test(prev) && /\d/.test(next)) {
         continue;
       }
+      if (ch === "." && /^\d{1,2}\.$/.test(buf.trim())) {
+        continue;
+      }
       if (
         ch === "." &&
         /[A-Za-z0-9]/.test(prev) &&
@@ -163,6 +236,8 @@ interface QueueItem {
   text: string;
   status: "queued" | "fetching" | "ready" | "fallback" | "done";
   blob?: Blob;
+  pcmQueue?: PcmChunkQueue;
+  synthesizedSpeed?: number;
   retries?: number;
   controller?: AbortController;
   timer?: ReturnType<typeof setTimeout>;
@@ -201,9 +276,11 @@ export class SentenceTtsController {
   private readonly maxRetriesPerItem: number;
   private readonly consecutiveFailuresBeforeDegrade: number;
   private readonly mergeClauses: boolean;
+  private readonly mergeFirstSegment: boolean;
   private readonly clauseMinChars: number;
   private readonly clauseMaxChars: number;
   private readonly fastFirstClauseMinChars: number;
+  private readonly maxInternalPauseMs?: number;
   private readonly reuseAudioElement: boolean;
   private readonly usesDefaultServerTts: boolean;
   private readonly synthesize: SynthesizeFn;
@@ -222,11 +299,15 @@ export class SentenceTtsController {
   private consecutiveFailures = 0;
   private requestStartedAt: number | null = null;
   private readonly localSpeech = new LocalSpeech();
+  private readonly pcmPlayer = new WebAudioStreamPlayer();
   private serverAvailable?: Promise<boolean>;
+  private serverConfirmedTrueAt = 0;
   private english = false;
   private reusableAudio: HTMLAudioElement | null = null;
   private activeAudio: HTMLAudioElement | null = null;
   private activeObjectUrl: string | null = null;
+  private activePlayAbort: AbortController | null = null;
+  private activePcmPlaying = false;
   private audioCtx: AudioContext | null = null;
   private state: SentenceTtsState = { ...EMPTY_STATE };
 
@@ -238,9 +319,11 @@ export class SentenceTtsController {
     this.maxRetriesPerItem = Math.max(0, options.maxRetriesPerItem ?? 0);
     this.consecutiveFailuresBeforeDegrade = Math.max(1, options.consecutiveFailuresBeforeDegrade ?? 1);
     this.mergeClauses = Boolean(options.mergeClauses);
+    this.mergeFirstSegment = Boolean(options.mergeFirstSegment);
     this.clauseMinChars = Math.max(20, options.clauseMinChars ?? 70);
     this.clauseMaxChars = Math.max(this.clauseMinChars + 20, options.clauseMaxChars ?? 150);
     this.fastFirstClauseMinChars = Math.max(0, options.fastFirstClauseMinChars ?? 0);
+    this.maxInternalPauseMs = options.maxInternalPauseMs;
     this.reuseAudioElement = options.reuseAudioElement !== false;
     this.usesDefaultServerTts = !options.synthesize;
     this.synthesize =
@@ -269,26 +352,11 @@ export class SentenceTtsController {
   unlockAudio(): void {
     if (typeof window === "undefined") return;
     try {
-      const Ctor =
-        window.AudioContext ||
-        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-      if (Ctor) {
-        if (!this.audioCtx) {
-          this.audioCtx = new Ctor();
-        }
-        if (this.audioCtx.state === "suspended" && typeof this.audioCtx.resume === "function") {
-          void this.audioCtx.resume().catch(() => {});
-        }
-        if (
-          typeof this.audioCtx.createBuffer === "function" &&
-          typeof this.audioCtx.createBufferSource === "function"
-        ) {
-          const buf = this.audioCtx.createBuffer(1, 1, 22050);
-          const src = this.audioCtx.createBufferSource();
-          src.buffer = buf;
-          src.connect(this.audioCtx.destination);
-          src.start(0);
-        }
+      if (this.audioCtx) {
+        this.pcmPlayer.setContext(this.audioCtx);
+      }
+      if (this.pcmPlayer.unlock()) {
+        this.audioCtx = this.pcmPlayer.getContext();
       }
       if (this.reuseAudioElement && typeof Audio !== "undefined" && !this.isPlaying && !this.reusableAudio) {
         const el = new Audio();
@@ -306,29 +374,52 @@ export class SentenceTtsController {
     }
   }
 
-  private pushMergedSentence(sentence: string): void {
-    // Adaptive watermark: flush segment 0 immediately for minimum TTFA, and flush immediately when player buffer is dry.
+  private pushMergedSentence(sentence: string, final = false): void {
     if (!this.mergeClauses) {
       this.queue.push({ text: sentence, status: "queued" });
       return;
     }
-    const starved = this.queue.length <= this.playIndex;
-    if (this.queue.length === 0 && !this.pendingClause) {
-      this.queue.push({ text: sentence, status: "queued" });
+    // Live-streaming mode (mergeFirstSegment=false) flushes segment 0 immediately for fast TTFA;
+    // Completed-message read-aloud (mergeFirstSegment=true) merges from sentence 0 onward so
+    // an entire paragraph plays in one true-streaming PCM request with uninterrupted prosody.
+    if (!this.mergeFirstSegment) {
+      const starved = this.queue.length <= this.playIndex;
+      if (this.queue.length === 0 && !this.pendingClause) {
+        this.queue.push({ text: sentence, status: "queued" });
+        return;
+      }
+      const candidate = this.pendingClause ? joinSpeechSegments(this.pendingClause, sentence) : sentence;
+      if (this.pendingClause && candidate.length > this.clauseMaxChars) {
+        this.queue.push({ text: this.pendingClause, status: "queued" });
+        this.pendingClause = "";
+        if (sentence.length >= this.clauseMinChars || this.queue.length <= this.playIndex) {
+          this.queue.push({ text: sentence, status: "queued" });
+        } else {
+          this.pendingClause = sentence;
+        }
+        return;
+      }
+      if (candidate.length >= this.clauseMinChars || starved) {
+        this.queue.push({ text: candidate, status: "queued" });
+        this.pendingClause = "";
+      } else {
+        this.pendingClause = candidate;
+      }
       return;
     }
-    const candidate = this.pendingClause ? `${this.pendingClause} ${sentence}` : sentence;
+
+    const candidate = this.pendingClause ? joinSpeechSegments(this.pendingClause, sentence) : sentence;
     if (this.pendingClause && candidate.length > this.clauseMaxChars) {
       this.queue.push({ text: this.pendingClause, status: "queued" });
       this.pendingClause = "";
-      if (sentence.length >= this.clauseMinChars || this.queue.length <= this.playIndex) {
+      if (sentence.length >= this.clauseMaxChars) {
         this.queue.push({ text: sentence, status: "queued" });
       } else {
         this.pendingClause = sentence;
       }
       return;
     }
-    if (candidate.length >= this.clauseMinChars || starved) {
+    if (candidate.length >= this.clauseMaxChars || (!final && candidate.length >= this.clauseMinChars)) {
       this.queue.push({ text: candidate, status: "queued" });
       this.pendingClause = "";
     } else {
@@ -350,7 +441,7 @@ export class SentenceTtsController {
       prepareLocalSpeech();
     }
     for (let i = this.fedSentenceCount; i < sentences.length; i += 1) {
-      this.pushMergedSentence(sentences[i]);
+      this.pushMergedSentence(sentences[i], Boolean(opts.final));
     }
     this.fedSentenceCount = sentences.length;
     if (opts.final && this.pendingClause) {
@@ -380,7 +471,9 @@ export class SentenceTtsController {
   pause(): void {
     if (!this.state.active || this.isPaused) return;
     this.isPaused = true;
-    if (this.activeAudio) {
+    if (this.activePcmPlaying) {
+      this.pcmPlayer.pause();
+    } else if (this.activeAudio) {
       try {
         this.activeAudio.pause();
       } catch {
@@ -397,6 +490,18 @@ export class SentenceTtsController {
     if (!this.state.active || !this.isPaused) return;
     this.isPaused = false;
     this.updateState({ paused: false });
+    if (this.activePcmPlaying) {
+      const myEpoch = this.epoch;
+      const myToken = this.playbackToken;
+      void this.pcmPlayer.resume().then(() => {
+        if (myEpoch === this.epoch && myToken === this.playbackToken && !this.isPaused && this.activePcmPlaying) {
+          this.updateState({ speaking: true });
+        }
+      });
+      return;
+    }
+    // Clear any suspended state left on pcmPlayer if pause raced across a segment boundary.
+    void this.pcmPlayer.resume();
     const audio = this.activeAudio;
     const hasAudioSrc = Boolean(
       audio &&
@@ -445,7 +550,7 @@ export class SentenceTtsController {
     this.isPaused = false;
     this.playIndex = targetIdx;
     if (item.status === "done") {
-      item.status = item.blob ? "ready" : "queued";
+      item.status = item.pcmQueue || item.blob ? "ready" : "queued";
     }
     this.updateState({ active: true, paused: false, speaking: false, activeIndex: targetIdx, currentText: item.text });
     this.schedule();
@@ -512,21 +617,24 @@ export class SentenceTtsController {
       }
       this.reusableAudio = null;
     }
-    if (this.audioCtx) {
-      const ctx = this.audioCtx;
-      this.audioCtx = null;
+    this.pcmPlayer.destroy();
+    this.audioCtx = null;
+  }
+
+  private stopCurrentPlayback(preservePcmTimeline = false): void {
+    this.playbackToken += 1;
+    if (this.activePlayAbort) {
       try {
-        if (typeof ctx.close === "function") {
-          void ctx.close().catch(() => {});
-        }
+        this.activePlayAbort.abort();
       } catch {
         /* ignore */
       }
+      this.activePlayAbort = null;
     }
-  }
-
-  private stopCurrentPlayback(): void {
-    this.playbackToken += 1;
+    this.activePcmPlaying = false;
+    if (!preservePcmTimeline) {
+      this.pcmPlayer.stop();
+    }
     if (this.activeAudio) {
       try {
         this.activeAudio.onended = null;
@@ -622,15 +730,23 @@ export class SentenceTtsController {
   }
 
   private probeServerTtsAvailable(signal: AbortSignal): Promise<boolean> {
-    // Share a probe only with other sentences in the current playback; clear on rejection so retries aren't poisoned.
+    if (this.serverConfirmedTrueAt > 0 && Date.now() - this.serverConfirmedTrueAt < CAPABILITY_TRUE_CACHE_MS) {
+      return Promise.resolve(true);
+    }
+    // Share a probe only with other sentences in the current playback; treat probe failures as unavailable
+    // so demo/offline workspaces fall back cleanly without retry storms.
     if (!this.serverAvailable) {
       const probe = fetchAudioCapabilities(signal)
-        .then((cap) => cap?.tts_configured === true)
-        .catch((err) => {
+        .then((cap) => {
+          const ok = cap?.tts_configured === true;
+          if (ok) this.serverConfirmedTrueAt = Date.now();
+          return ok;
+        })
+        .catch(() => {
           if (this.serverAvailable === probe) {
             this.serverAvailable = undefined;
           }
-          throw err;
+          return false;
         });
       this.serverAvailable = probe;
     }
@@ -653,6 +769,9 @@ export class SentenceTtsController {
     }
     const isFatal =
       FATAL_TTS_DEGRADE_CODES.has(code) || status === 401 || status === 402 || status === 403;
+    if (isFatal) {
+      this.serverConfirmedTrueAt = 0;
+    }
     const retriesUsed = item.retries ?? 0;
     if (!isFatal && retriesUsed < this.maxRetriesPerItem) {
       item.retries = retriesUsed + 1;
@@ -687,6 +806,7 @@ export class SentenceTtsController {
       return;
     }
     item.status = "fetching";
+    item.synthesizedSpeed = this.speed;
     const ctrl = new AbortController();
     item.controller = ctrl;
     item.timer = setTimeout(() => {
@@ -695,28 +815,75 @@ export class SentenceTtsController {
       }
     }, this.timeoutMs);
 
-    const runSynthesis = async () => {
+    const runSynthesis = async (): Promise<{ blob?: Blob; pcmQueue?: PcmChunkQueue } | undefined> => {
       if (this.usesDefaultServerTts) {
         const available = await this.probeServerTtsAvailable(ctrl.signal);
-        if (ctrl.signal.aborted) return;
+        if (ctrl.signal.aborted) return undefined;
         if (!available) {
           this.degradeAllPendingToBrowser("TTS_UNAVAILABLE", myEpoch);
-          return;
+          return undefined;
+        }
+        if (this.pcmPlayer.isSupported()) {
+          const handle = await openSpeechAudioStream(
+            {
+              text: item.text,
+              speed: this.speed,
+              voice: this.voice,
+              stream: true,
+              response_format: "pcm",
+            },
+            ctrl.signal,
+          );
+          if (ctrl.signal.aborted) return undefined;
+          if (handle.format === "pcm" && handle.stream) {
+            const pcmQueue = new PcmChunkQueue(
+              handle.stream,
+              handle.sampleRate,
+              ctrl.signal,
+              undefined,
+              () => ctrl.abort(),
+            );
+            const hasFirst = await pcmQueue.firstChunkReady;
+            if (ctrl.signal.aborted) return undefined;
+            if (!hasFirst) {
+              throw new ApiError(502, "empty audio", {
+                code: "TTS_EMPTY_AUDIO",
+                category: "server",
+                title: "empty audio",
+                message: "empty audio",
+                hint: "",
+                action: null,
+                retryable: true,
+                retry_after: null,
+                status: 502,
+                details: {},
+                request_id: null,
+              });
+            }
+            return { pcmQueue };
+          }
+          const blob = await handle.response.blob();
+          return { blob };
         }
       }
-      return this.synthesize(item.text, { speed: this.speed, signal: ctrl.signal });
+      const blob = await this.synthesize(item.text, { speed: this.speed, signal: ctrl.signal });
+      return blob ? { blob } : undefined;
     };
 
     void runSynthesis()
-      .then((blob) => {
+      .then((result) => {
         if (item.timer) {
           clearTimeout(item.timer);
           item.timer = undefined;
         }
-        item.controller = undefined;
-        if (myEpoch !== this.epoch || item.status !== "fetching" || !blob) return;
+        // Keep item.controller alive while PCM stream is still pumping so bargeInStop aborts it.
+        if (!result?.pcmQueue) {
+          item.controller = undefined;
+        }
+        if (myEpoch !== this.epoch || item.status !== "fetching" || !result) return;
         this.consecutiveFailures = 0;
-        item.blob = blob;
+        item.blob = result.blob;
+        item.pcmQueue = result.pcmQueue;
         item.status = "ready";
         if (index === this.playIndex && !this.isPlaying && !this.isPaused) {
           void this.playCurrentItem(myEpoch);
@@ -748,14 +915,22 @@ export class SentenceTtsController {
         ttfaMs: this.state.ttfaMs ?? Math.max(0, performance.now() - this.requestStartedAt),
       });
     };
-    const advance = () => {
+    const advance = (preservePcmTimeline = false) => {
       if (!isCurrent()) return;
       item.status = "done";
       this.isPlaying = false;
-      this.stopCurrentPlayback();
+      this.stopCurrentPlayback(preservePcmTimeline);
       this.playIndex += 1;
+      // Release old PCM buffers beyond replayPrevious() window to bound memory on long sessions.
+      for (let pruneIdx = 0; pruneIdx < this.playIndex - 1; pruneIdx += 1) {
+        if (this.queue[pruneIdx]?.pcmQueue) {
+          this.queue[pruneIdx].pcmQueue = undefined;
+        }
+      }
       this.updateState({ speaking: false });
-      this.schedule();
+      if (!this.isPaused) {
+        this.schedule();
+      }
     };
 
     const speakLocally = () => {
@@ -774,6 +949,54 @@ export class SentenceTtsController {
         }
       });
     };
+
+    if (item.status === "ready" && item.pcmQueue) {
+      const playAbort = new AbortController();
+      this.activePlayAbort = playAbort;
+      this.activePcmPlaying = true;
+      let started = false;
+      try {
+        const completed = await this.pcmPlayer.playStream(item.pcmQueue.iterate(playAbort.signal), {
+          sampleRate: item.pcmQueue.sampleRate,
+          signal: playAbort.signal,
+          maxInternalPauseMs: this.maxInternalPauseMs,
+          onFirstAudio: () => {
+            started = true;
+            markPlaying();
+          },
+        });
+        if (!isCurrent()) return;
+        if (completed) {
+          advance(true);
+        }
+      } catch {
+        if (!isCurrent() || this.isPaused) return;
+        this.activePcmPlaying = false;
+        this.activePlayAbort = null;
+        if (item.controller) {
+          try {
+            item.controller.abort();
+          } catch {
+            /* ignore */
+          }
+          item.controller = undefined;
+        }
+        item.pcmQueue = undefined;
+        if (started) {
+          // Audio already played partially; advance cleanly instead of re-reading from scratch.
+          advance(false);
+          return;
+        }
+        item.status = "fallback";
+        this.stopCurrentPlayback();
+        this.updateState({ speaking: false, degradedToBrowser: true, degradeReason: "AUDIO_PLAY_ERROR" });
+        if (myEpoch === this.epoch && !this.isPaused) {
+          this.isPlaying = false;
+          void this.playCurrentItem(myEpoch);
+        }
+      }
+      return;
+    }
 
     if (item.status === "ready" && item.blob && typeof Audio !== "undefined") {
       const fallback = (reason: string) => {
@@ -795,9 +1018,13 @@ export class SentenceTtsController {
         audio.onended = null;
         audio.onerror = null;
         audio.src = srcUrl;
-        audio.playbackRate = this.speed;
+        // Cloud TTS already synthesized audio at `item.synthesizedSpeed`; apply only delta ratio
+        // so playback is never double-accelerated (e.g. 1.12x -> 1.2544x).
+        const speedRatio =
+          item.synthesizedSpeed && item.synthesizedSpeed > 0 ? this.speed / item.synthesizedSpeed : 1.0;
+        audio.playbackRate = Math.max(0.5, Math.min(2.0, speedRatio));
         this.activeAudio = audio;
-        audio.onended = advance;
+        audio.onended = () => advance(false);
         audio.onerror = () => fallback("AUDIO_PLAY_ERROR");
         await audio.play();
         if (!isCurrent() || this.activeAudio !== audio) return;
@@ -897,4 +1124,78 @@ export function useSentenceTts(options: Omit<SentenceTtsControllerOptions, "onSt
     getPlaybackProgress,
     resetDegraded,
   };
+}
+
+let activeCloudSpeechStop: (() => void) | null = null;
+
+/**
+ * Cloud-first spoken sample hook (drop-in upgrade over `useLocalSpeech` for authenticated pages):
+ * Uses true-streaming Cloud TTS when configured and seamlessly falls back to browser speech otherwise.
+ * Coordinates a single active speaker so clicking Play on another card stops the previous card cleanly.
+ */
+export function useCloudFirstSpeech(text: string, english: boolean) {
+  const tts = useSentenceTts(CHAT_READ_ALOUD_TTS_OPTIONS);
+  const stopRef = useRef(tts.bargeInStop);
+  stopRef.current = tts.bargeInStop;
+  const didMountRef = useRef(false);
+
+  const stopSelf = useCallback(() => {
+    if (activeCloudSpeechStop === stopSelf) {
+      activeCloudSpeechStop = null;
+    }
+    stopRef.current();
+  }, []);
+
+  useEffect(() => {
+    if (!didMountRef.current) {
+      didMountRef.current = true;
+      return;
+    }
+    stopSelf();
+  }, [text, english, stopSelf]);
+
+  useEffect(() => () => {
+    if (activeCloudSpeechStop === stopSelf) {
+      activeCloudSpeechStop = null;
+    }
+  }, [stopSelf]);
+
+  const active = tts.state.active;
+  const status: "idle" | "starting" | "speaking" | "busy" | "unavailable" =
+    tts.state.failure === "busy"
+      ? "busy"
+      : tts.state.failure === "unavailable"
+        ? "unavailable"
+        : tts.state.speaking
+          ? "speaking"
+          : tts.state.active
+            ? "starting"
+            : "idle";
+
+  const toggle = useCallback(() => {
+    if (tts.getState().active) {
+      stopSelf();
+      return;
+    }
+    if (!text.trim()) return;
+    if (activeCloudSpeechStop && activeCloudSpeechStop !== stopSelf) {
+      activeCloudSpeechStop();
+    }
+    activeCloudSpeechStop = stopSelf;
+    tts.unlockAudio();
+    void tts.speakOnce(text, english);
+  }, [english, stopSelf, text, tts]);
+
+  const notice =
+    status === "busy"
+      ? english
+        ? "Another voice is playing. Try again when it stops."
+        : "其他内容正在朗读，请稍后再试。"
+      : status === "unavailable"
+        ? english
+          ? "This device cannot read the sample aloud. See the text below."
+          : "当前设备无法朗读，请看示范文字。"
+        : null;
+
+  return { status, active, toggle, notice };
 }
