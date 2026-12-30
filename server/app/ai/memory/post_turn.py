@@ -18,11 +18,12 @@ _TURN_PIN_KEY_MAP: tuple[tuple[str, str], ...] = (
     ("pinned_pack_id_to_save", "pinned_pack_id"),
     ("pinned_core_memories_to_save", "pinned_core_memories"),
     ("pinned_skill_index_to_save", "pinned_skill_index"),
+    ("last_four_zone_fp_to_save", "last_four_zone_fp"),
 )
 _SESSION_CONTEXT_PIN_KEYS: tuple[str, ...] = (
     "authored_agent_md", "pinned_profile_card", "pinned_prompt_action", "pinned_pack_id",
     "pinned_core_memories", "pinned_skill_index", "toolset_pinned_flags",
-    "toolset_fingerprint", "auto_retake_cards_count",
+    "toolset_fingerprint", "auto_retake_cards_count", "last_four_zone_fp",
 )
 
 

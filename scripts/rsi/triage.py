@@ -199,6 +199,26 @@ class TriageEngine:
                 classify_ship_track(source="online_judge", domain=dom),
             )
 
+        for env in ingestion["envelopes"]:
+            if env.source != "cache_regression" or not env.actionable:
+                continue
+            if env.domain in self.domain_cooldowns:
+                continue
+            _append_item(
+                {
+                    "candidate_id": env.signal_id,
+                    "source": "cache_regression",
+                    "target_domain": env.domain,
+                    "recommended_tier": "tier1_config",
+                    "verdict_class": env.verdict_class,
+                    "priority_score": safe_float(env.priority_score),
+                    "occurrence_count": env.occurrence_count,
+                    "hypothesis": f"Restore 4-zone prefix stability ({env.verdict_class}): {env.summary}",
+                    "summary": env.summary,
+                },
+                classify_ship_track(source="online_judge", domain=env.domain),
+            )
+
         track_a.sort(key=lambda x: (-safe_float(x["priority_score"]), -safe_int(x["occurrence_count"], 1), str(x["candidate_id"])))
         track_b.sort(key=lambda x: (-safe_float(x["priority_score"]), -safe_int(x["occurrence_count"], 1), str(x["candidate_id"])))
         cap_k = max(1, safe_int(top_k, 5))

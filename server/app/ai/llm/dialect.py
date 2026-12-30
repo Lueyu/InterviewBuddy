@@ -49,9 +49,26 @@ def extract_usage_metrics(raw_usage: Mapping[str, Any] | None) -> tuple[dict[str
     Returns `(billing_usage, validated_usage, cache_info)`. Preserves exact key set when no
     cache metrics were reported so existing strict equality tests stay unchanged.
     """
-    empty_cache = {"cached_tokens": 0, "cache_creation_tokens": 0, "cache_hit_rate": None, "cache_reported": False}
+    empty_cache = {
+        "cached_tokens": 0,
+        "cache_creation_tokens": 0,
+        "cache_hit_rate": None,
+        "cache_reported": False,
+        "reasoning_tokens": None,
+    }
     if not isinstance(raw_usage, Mapping):
         return None, None, empty_cache
+
+    comp_details = raw_usage.get("completion_tokens_details")
+    if not isinstance(comp_details, Mapping):
+        comp_details = raw_usage.get("output_tokens_details")
+    reasoning_candidates = [
+        _non_neg_int(comp_details.get("reasoning_tokens")) if isinstance(comp_details, Mapping) else None,
+        _non_neg_int(raw_usage.get("reasoning_tokens")),
+        _non_neg_int(raw_usage.get("thoughts_token_count")),
+    ]
+    valid_reasoning = [v for v in reasoning_candidates if v is not None]
+    reasoning_tokens = max(valid_reasoning) if valid_reasoning else None
 
     details = raw_usage.get("prompt_tokens_details")
     if not isinstance(details, Mapping):
@@ -120,6 +137,7 @@ def extract_usage_metrics(raw_usage: Mapping[str, Any] | None) -> tuple[dict[str
         "cache_creation_tokens": cache_creation_tokens,
         "cache_hit_rate": hit_rate,
         "cache_reported": cache_reported,
+        "reasoning_tokens": reasoning_tokens,
     }
     return (billing_usage or None), (safe_usage or None), cache_info
 
