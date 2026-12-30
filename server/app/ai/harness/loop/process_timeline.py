@@ -383,10 +383,9 @@ class ProcessTimelineCollector:
         elapsed_raw = getattr(step_rec, "elapsed_ms", None)
         elapsed_ms = int(round(float(elapsed_raw))) if isinstance(elapsed_raw, (int, float)) else 0
         error_code = getattr(step_rec, "error_code", None)
-        summary = (
-            _ps.clean_line(result_summary, 200)
-            if result_summary
-            else _ps.clean_line(getattr(step_rec, "result_preview", ""), 200)
+        summary = _ps.clean_line(
+            result_summary or getattr(step_rec, "ui_result_summary", "") or getattr(step_rec, "result_preview", ""),
+            200,
         )
         if not summary:
             summary = summarize_tool_result(tool_name, None, status=raw_status, error_code=error_code)
