@@ -61,11 +61,15 @@ def resolve_llm_error_stop_reason(
     result: Any,
     wall_deadline: float | None,
 ) -> str:
-    """Preserve `wall_time_exhausted` instead of masking deadline expiry as `llm_error`."""
+    """Preserve `wall_time_exhausted` and `stream_idle_timeout` instead of masking them as `llm_error`."""
     if current_stop_reason == "wall_time_exhausted":
         return "wall_time_exhausted"
     err = getattr(result, "error", None)
     err_kind = str(err.get("kind") or "") if isinstance(err, Mapping) else ""
+    meta = getattr(result, "meta", None)
+    stream_err = str(meta.get("stream_error") or "") if isinstance(meta, Mapping) else ""
+    if err_kind == "stream_idle_timeout" or stream_err == "stream_idle_timeout":
+        return "stream_idle_timeout"
     if err_kind in {"timeout", "budget_or_deadline_exhausted"}:
         rem = remaining_wall_seconds(wall_deadline)
         if rem is not None and rem <= 0.0:

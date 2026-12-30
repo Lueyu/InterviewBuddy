@@ -306,13 +306,24 @@ async def ops_rsi_pull(
 ):
     """Owner-only incremental redacted pull bundle for local Antigravity RSI CLI."""
     from app.ai.rsi.bad_cases import build_rsi_pull_bundle
+    from app.ai.rsi.meta_eval import compute_agent_usability_slo
+    from app.api.v1.ops_metrics import _window_start
 
+    slo_snapshot: dict = {}
+    try:
+        async with session.begin_nested():
+            slo_snapshot = await compute_agent_usability_slo(
+                session, cutoff=_parent_attr("_window_start", _window_start)(days),
+            )
+    except Exception:
+        slo_snapshot = {}
     summary_snapshot = {
         "agent": await _parent_attr("_agent_block", _agent_block)(session, days),
         "quality": await _parent_attr("_quality_block", _quality_block)(session),
         "engine": await _parent_attr("_engine_block", _engine_block)(session),
         "trajectory": await _parent_attr("_trajectory_block", _trajectory_block)(session, days),
         "feedback": await _parent_attr("_feedback_block", _feedback_block)(session, days),
+        "slo": slo_snapshot,
     }
     return await build_rsi_pull_bundle(
         session,

@@ -79,7 +79,7 @@ async def run_bounded_react_loop(
     runtime_max_visual_blocks, visual_validator = get_visual_tools_runtime()
     max_visual_blocks = min(runtime_max_visual_blocks, max(0, int(budget.max_visual_blocks_per_turn)))
     masker = _masking.build_react_observation_masker(budget)
-    effective_tool_executor, initial_wall_budget = tool_executor or execute_single_agent_tool, _bg.remaining_wall_seconds(wall_deadline)
+    effective_tool_executor, initial_wall_budget, obs_masking_count = tool_executor or execute_single_agent_tool, _bg.remaining_wall_seconds(wall_deadline), 0
     sig_by_msg_index, masked_reread_counts = {}, {}
 
     if resume_state is not None:
@@ -103,7 +103,8 @@ async def run_bounded_react_loop(
             if resume_stop is not None:
                 current_result = LLMCallResult(ok=False, error={"kind": resume_stop})
             else:
-                resumed_masked, _ = _masking.apply_epoch_observation_masking(working_messages, masker=masker, keep_indices=plan_tracker.keep_indices(), sig_by_msg_index=sig_by_msg_index, seen_tool_signatures=seen_tool_signatures, reread_counts=masked_reread_counts)
+                resumed_masked, r_masked = _masking.apply_epoch_observation_masking(working_messages, masker=masker, keep_indices=plan_tracker.keep_indices(), sig_by_msg_index=sig_by_msg_index, seen_tool_signatures=seen_tool_signatures, reread_counts=masked_reread_counts)
+                obs_masking_count += int(r_masked or 0)
                 current_result = await llm_caller(resumed_masked, tools, "auto" if tools else None, rounds_used)
                 r_raw, r_bud, _ = _rh._estimate_round_budget_tokens(current_result, resumed_masked, tools, base_prompt_tokens=base_prompt_tokens)
                 total_tokens, budget_tokens = total_tokens + r_raw, budget_tokens + r_bud
@@ -466,7 +467,8 @@ async def run_bounded_react_loop(
         if (only_visual_calls or round_had_visual or round_recoverable_visual_retry) and clean_assistant_content.strip():
             visual_round_prose_parts.append(clean_assistant_content.strip())
 
-        masked_for_llm, _ = _masking.apply_epoch_observation_masking(working_messages, masker=masker, keep_indices=plan_tracker.keep_indices(recent_reads), sig_by_msg_index=sig_by_msg_index, seen_tool_signatures=seen_tool_signatures, reread_counts=masked_reread_counts)
+        masked_for_llm, n_masked = _masking.apply_epoch_observation_masking(working_messages, masker=masker, keep_indices=plan_tracker.keep_indices(recent_reads), sig_by_msg_index=sig_by_msg_index, seen_tool_signatures=seen_tool_signatures, reread_counts=masked_reread_counts)
+        obs_masking_count += int(n_masked or 0)
         next_tool_choice: str | None = "none" if (tools and (hard_budget_stop or visual_followup_exhausted)) else ("auto" if tools else None)
         next_result = await llm_caller(masked_for_llm, tools, next_tool_choice, rounds_used)
         current_step_index += 1
@@ -543,5 +545,5 @@ async def run_bounded_react_loop(
         project_import=project_import_payload, config_cards=config_cards, client_effects=client_effects,
         evidence_sources=evidence_sources, messages_history=_rh._strip_transient_reasoning(masker.mask_messages(working_messages, keep_indices=plan_tracker.keep_indices())),
         non_visual_tool_calls_executed=non_visual_tool_calls_executed, budget_tokens_used=budget_tokens,
-        active_plan=plan_tracker.active_plan,
+        active_plan=plan_tracker.active_plan, obs_masking_count=obs_masking_count,
     )

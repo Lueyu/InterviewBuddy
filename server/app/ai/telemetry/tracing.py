@@ -19,7 +19,7 @@ from app.models import Event, Trace, TraceSpan
 _HEX_32 = re.compile(r"^[0-9a-f]{32}$")
 _HEX_16 = re.compile(r"^[0-9a-f]{16}$")
 
-SPAN_KINDS = frozenset({"INTERNAL", "CLIENT", "SERVER", "LLM", "TOOL", "RETRIEVAL", "ROUTER"})
+SPAN_KINDS = frozenset({"INTERNAL", "CLIENT", "SERVER", "LLM", "TOOL", "RETRIEVAL", "ROUTER", "SUBAGENT_LLM", "SUBAGENT_TOOL"})
 OTLP_SERVICE_VERSION = "k5-v2"
 OTLP_SCOPE_VERSION = "k5-v2"
 
@@ -71,9 +71,9 @@ def _normalize_span_id(raw: str | None) -> str | None:
 def _infer_operation_name(name: str, span_kind: str) -> str:
     low = (name or "").lower()
     kind = (span_kind or "INTERNAL").upper()
-    if kind == "LLM" or low.startswith(("llm:", "gen_ai.")):
+    if kind in ("LLM", "SUBAGENT_LLM") or low.startswith(("llm:", "gen_ai.", "subagent.llm")):
         return "chat"
-    if kind == "TOOL" or low.startswith("tool."):
+    if kind in ("TOOL", "SUBAGENT_TOOL") or low.startswith(("tool.", "subagent.tool.")):
         return "execute_tool"
     if kind == "RETRIEVAL" or "rag" in low or "retriev" in low:
         return "retrieval"
@@ -467,7 +467,7 @@ def export_trace_otlp(trace: Trace, spans: Sequence[TraceSpan]) -> dict[str, Any
             for k, v in sorted(node_attrs.items())
             if (ov := _otlp_any_value(v)) is not None
         ]
-        kind_code = 3 if node.get("span_kind") in {"CLIENT", "LLM"} else 2 if node.get("span_kind") == "SERVER" else 1
+        kind_code = 3 if node.get("span_kind") in {"CLIENT", "LLM", "SUBAGENT_LLM"} else 2 if node.get("span_kind") == "SERVER" else 1
         raw_status = str(node.get("status") or "").upper()
         is_error_status = raw_status in {TraceSpan.STATUS_ERROR, "ERROR", "FAILED"}
         status_code = 2 if is_error_status else 1

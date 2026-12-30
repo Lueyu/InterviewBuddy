@@ -72,6 +72,28 @@ async def ops_summary(
     engine = await _engine_block(session)
     trajectory = await _trajectory_block(session, days)
     feedback = await _feedback_block(session, days)
+    slo: dict = {
+        "total_turns": 0,
+        "effective_successful_turns": 0,
+        "effective_turn_success_rate_pct": None,
+        "study_chat_cost_cny": 0.0,
+        "cost_per_successful_turn_cny": None,
+        "failure_breakdown": {
+            "failed_or_interrupted": 0,
+            "fuse_or_loop_truncated": 0,
+            "degraded_no_llm": 0,
+            "unhealed_tool_error": 0,
+            "user_thumbs_down": 0,
+            "low_judge_score": 0,
+        },
+    }
+    try:
+        from app.ai.rsi.meta_eval import compute_agent_usability_slo
+
+        async with session.begin_nested():
+            slo = await compute_agent_usability_slo(session, cutoff=_window_start(days))
+    except Exception:
+        record_failure(FailureCode.OPS_QUALITY)
     return {
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "window_days": days,
@@ -84,6 +106,7 @@ async def ops_summary(
         "engine": engine,
         "trajectory": trajectory,
         "feedback": feedback,
+        "slo": slo,
         "trend": await _trend_block(session, days),
         "failure_signals": failure_snapshot(),
     }
@@ -220,6 +243,14 @@ async def ops_health(
     except Exception:
         pass
 
+    observability_storage: dict = {"retention_days": 90, "total_mb": 0.0, "tables": {}}
+    try:
+        from app.platform.db.observability_retention import collect_observability_table_stats
+
+        observability_storage = await collect_observability_table_stats(session)
+    except Exception:
+        pass
+
     return {
         "ok": db_ok,
         "database": db_ok,
@@ -227,6 +258,7 @@ async def ops_health(
         "worker": worker,
         "edge_fleet": edge_fleet,
         "rsi_judge": rsi_judge,
+        "observability_storage": observability_storage,
         "failure_signals": failure_snapshot(),
     }
 

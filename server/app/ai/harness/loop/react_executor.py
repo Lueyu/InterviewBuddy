@@ -419,6 +419,7 @@ async def execute_react_turn(
         "rounds_used": react_outcome.rounds_used, "tool_calls_executed": react_outcome.tool_calls_executed,
         "non_visual_tool_calls_executed": react_outcome.non_visual_tool_calls_executed,
         "total_tokens_used": react_outcome.total_tokens_used, "stop_reason": react_outcome.stop_reason,
+        "obs_masking_count": int(getattr(react_outcome, "obs_masking_count", 0) or 0),
         **({"active_plan": react_outcome.active_plan} if react_outcome.active_plan else {}),
         "steps": [
             {
@@ -428,6 +429,7 @@ async def execute_react_turn(
                 "truncated": s.truncated, "error_code": s.error_code,
                 "validation_fields": list(s.validation_fields or ()),
                 "arguments_preview": s.arguments_preview, "result_preview": s.result_preview,
+                **({"subagent_meta": s.subagent_meta} if getattr(s, "subagent_meta", None) else {}),
             }
             for s in react_outcome.steps
         ],
