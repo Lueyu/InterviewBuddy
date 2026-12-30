@@ -38,14 +38,6 @@ NEXT_STEP = {
 }
 
 
-def _standard_note(standard: JobStandard, tenant: bool) -> str:
-    if standard.is_seed:
-        return "种子假设 · 非统计结论"
-    if tenant:
-        return f"参考 {standard.jd_sample_count} 份 JD · 权重仍为种子假设"
-    return f"基于 {standard.jd_sample_count} 份 JD 提炼 · 可回退种子"
-
-
 def _summarize_jd(raw_text: str, parsed: dict | None) -> str:
     reqs = list((parsed or {}).get("requirements") or [])
     if reqs:

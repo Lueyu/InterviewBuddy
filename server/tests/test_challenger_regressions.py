@@ -25,12 +25,12 @@ from app.ai.harness.subagents.project_deep_dive import (
     use_subagent_session_factory,
     use_tree_budget,
 )
+from app.ai.harness.loop.replay_executor import FrozenToolExecutor
+from app.ai.harness.loop.replay_service import compute_trajectory_diff
 from app.ai.harness.tools.registry import AgentToolContext, AgentToolSpec, StrictToolArgs
 from app.ai.llm.adapter.client import AgentAdapter
 from app.ai.llm.adapter.replay_transport import (
-    FrozenToolExecutor,
     ReplayTransport,
-    compute_trajectory_diff,
     use_replay_transport,
 )
 from app.ai.llm.adapter.types import LLMCallResult, ToolCallItem

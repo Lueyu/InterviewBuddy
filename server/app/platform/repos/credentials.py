@@ -22,6 +22,14 @@ async def _stored_token(session: AsyncSession, key: str) -> str:
     return token.strip() if isinstance(token, str) else ''
 
 
+async def get_gitcode_token() -> str:
+    """Global persisted GitCode token first; storage errors never enable an env fallback."""
+    from app.db import SessionLocal
+
+    async with SessionLocal() as session:
+        return await _stored_token(session, "gitcode") or (get_settings().gitcode_token or "").strip()
+
+
 async def repository_credentials(session: AsyncSession, workspace_id: int) -> dict[str, str]:
     settings = get_settings()
     slug = await session.scalar(select(Workspace.slug).where(Workspace.id == workspace_id))

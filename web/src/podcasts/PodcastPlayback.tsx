@@ -8,7 +8,7 @@ import {
   type PlaybackLibrary, type PlaybackScope, type StartPodcastPlayback,
 } from './podcastQueue';
 import {
-  clearPodcastResume, podcastLibraryChanged, readPodcastResume, rememberPodcastResume,
+  clearPodcastResume, parsePositiveEpisodeId, podcastLibraryChanged, readPodcastResume, rememberPodcastResume,
   type EpisodePatch, type Resume,
 } from './podcastStore';
 import { usePodcastAudio } from './usePodcastAudio';
@@ -37,18 +37,44 @@ type WorkspaceAccess = {
   update: (id: number, patch: EpisodePatch, signal: AbortSignal) => Promise<unknown>;
 };
 
-export function PodcastPlaybackProvider({ children, workspace, access }: {
-  children: ReactNode; workspace: string; access: WorkspaceAccess;
+export function PodcastPlaybackProvider({
+  children,
+  workspace,
+  access,
+  pendingEpisodeId,
+  onPendingHandled,
+}: {
+  children?: ReactNode;
+  workspace: string;
+  access: WorkspaceAccess;
+  pendingEpisodeId?: number | null;
+  onPendingHandled?: () => void;
 }) {
   return (
-    <ScopedPlayer key={workspace} workspace={workspace} access={access}>
+    <ScopedPlayer
+      key={workspace}
+      workspace={workspace}
+      access={access}
+      pendingEpisodeId={pendingEpisodeId}
+      onPendingHandled={onPendingHandled}
+    >
       {children}
     </ScopedPlayer>
   );
 }
 
-function ScopedPlayer({ workspace, access, children }: {
-  workspace: string; access: WorkspaceAccess; children: ReactNode;
+function ScopedPlayer({
+  workspace,
+  access,
+  children,
+  pendingEpisodeId,
+  onPendingHandled,
+}: {
+  workspace: string;
+  access: WorkspaceAccess;
+  children?: ReactNode;
+  pendingEpisodeId?: number | null;
+  onPendingHandled?: () => void;
 }) {
   const [library, setLibrary] = useState<PlaybackLibrary>();
   const [fallback, setFallback] = useState<PlaybackLibrary>(emptyLibrary);
@@ -203,6 +229,45 @@ function ScopedPlayer({ workspace, access, children }: {
     }
   }
 
+  const playInlineById = async (targetId: number) => {
+    const validId = parsePositiveEpisodeId(targetId);
+    if (!isCurrent() || validId === null) return;
+    const signal = lifetime.current?.signal;
+    const request = ++refreshId.current;
+    try {
+      const data = await access.library();
+      if (signal?.aborted || !isCurrent() || request !== refreshId.current) return;
+      setLibrary(data);
+      const target = data.episodes.find(item => item.id === validId);
+      if (!target) {
+        setStatus('未找到指定的播客期数。');
+        setVisible(true);
+        return;
+      }
+      if (target.status !== 'ready' || target.audio_expired) {
+        setStatus(target.audio_expired ? '该期播客音频已过期，请前往播客库重新生成。' : '该期播客尚未就绪，暂无法播放。');
+        setVisible(true);
+        return;
+      }
+      setSelection(undefined);
+      setScope(allScope);
+      setOrder('ordered');
+      setShuffled([]);
+      setRepeat(false);
+      // Keep the full modal collapsed so chat remains unobstructed while the bottom mini bar opens.
+      pick(target, true);
+    } catch {
+      if (!signal?.aborted && isCurrent()) {
+        setStatus('无法加载播客列表，请稍后重试。');
+        setVisible(true);
+      }
+    }
+  };
+  const playInlineByIdRef = useRef(playInlineById);
+  playInlineByIdRef.current = playInlineById;
+  const pendingEpisodeIdRef = useRef(pendingEpisodeId);
+  pendingEpisodeIdRef.current = pendingEpisodeId;
+
   const refreshRef = useRef(refresh);
   refreshRef.current = refresh;
 
@@ -216,7 +281,8 @@ function ScopedPlayer({ workspace, access, children }: {
       }
     };
     window.addEventListener(podcastLibraryChanged, libraryChanged);
-    if (readPodcastResume(workspace)) {
+    // Defer/skip resume restore when an explicit play request is already pending on mount so it never cancels playInlineById.
+    if (readPodcastResume(workspace) && parsePositiveEpisodeId(pendingEpisodeIdRef.current) === null && !picked.current) {
       void refreshRef.current(true);
     }
     return () => {
@@ -226,6 +292,13 @@ function ScopedPlayer({ workspace, access, children }: {
       window.removeEventListener(podcastLibraryChanged, libraryChanged);
     };
   }, [workspace]);
+
+  useEffect(() => {
+    const id = parsePositiveEpisodeId(pendingEpisodeId);
+    if (id === null) return;
+    onPendingHandled?.();
+    void playInlineByIdRef.current(id);
+  }, [onPendingHandled, pendingEpisodeId]);
 
   function pick(item: PodcastEpisode, autoplay: boolean) {
     picked.current = true;
@@ -422,7 +495,7 @@ function ScopedPlayer({ workspace, access, children }: {
     <audio ref={audio.element} preload="auto" hidden />
     {episode && <aside className="podcast-mini podcast-mini-online" aria-label="播客迷你播放器">
       <button type="button" className="podcast-mini-title" onClick={open} aria-label={'打开播放器，' + episode.title}>
-        <span aria-hidden="true">♫</span><span><strong>{episode.title}</strong><small>{podcastTime(audio.position)} / {podcastTime(audio.duration)}</small></span>
+        <span aria-hidden="true">♫</span><span><strong>{episode.title}</strong><small>{audio.error || `${podcastTime(audio.position)} / ${podcastTime(audio.duration)}`}</small></span>
       </button>
       <button type="button" className="podcast-icon" onClick={toggle} disabled={audio.loading}
         aria-label={audio.playing ? '暂停' : '播放'}>{audio.playing ? '❚❚' : '▶'}</button>

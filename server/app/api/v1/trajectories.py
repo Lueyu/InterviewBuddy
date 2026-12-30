@@ -8,11 +8,11 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.ai.harness.loop.trajectory import redact_trajectory_value
-from app.ai.llm.adapter.replay_transport import (
+from app.ai.harness.loop.replay_service import (
     fork_trajectory_at_step,
     replay_trajectory,
 )
+from app.ai.harness.loop.trajectory import redact_trajectory_value
 from app.api.deps import require_local_owner
 from app.db import get_session
 from app.models.trajectory import AgentTrajectory, AgentTrajectoryStep

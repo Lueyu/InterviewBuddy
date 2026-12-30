@@ -8,7 +8,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from app.ai.harness.context.token_counter import DEFAULT_TOKEN_COUNTER
+from app.ai.primitives.token_counter import DEFAULT_TOKEN_COUNTER
 from app.ai.llm.adapter import AgentAdapter
 from app.ai.llm.billing import BillingScope
 from app.domains.study.note_compiler.grounding import finalize_compiled_markdown

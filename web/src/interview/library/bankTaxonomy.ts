@@ -28,7 +28,7 @@ export const PILLAR_LIST: readonly PillarMeta[] = [
   { key: "九、算法与数据结构", shortLabel: "算法与手撕", tone: "algo", order: 9 },
 ] as const;
 
-export const PILLAR_BY_KEY: ReadonlyMap<string, PillarMeta> = new Map(
+const PILLAR_BY_KEY: ReadonlyMap<string, PillarMeta> = new Map(
   PILLAR_LIST.map((item) => [item.key, item]),
 );
 

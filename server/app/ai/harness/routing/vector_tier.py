@@ -256,13 +256,6 @@ def _score_with_query_vec(
     return sorted(scores.items(), key=lambda kv: kv[1], reverse=True)
 
 
-def _score_semantic_prototypes(question: str) -> list[tuple[tuple[str, str, str | None], float]]:
-    embedder = get_embedding_provider()
-    proto_vecs = _prototype_vectors(embedder)
-    q_vec = embedder.embed_query_sync(question)
-    return _score_with_query_vec(question, q_vec, proto_vecs)
-
-
 async def _prototype_vectors_async(
     embedder: EmbeddingProvider,
 ) -> list[tuple[tuple[str, str, str | None], list[list[float]]]]:

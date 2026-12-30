@@ -21,6 +21,7 @@ from app.ai.harness.loop.stream_runner import (
 from app.ai.harness.loop.turn_fuse import DEFAULT_STREAM_IDLE_TIMEOUT_SECONDS, TurnFuse
 from app.ai.harness.loop.visual_parts import stitch_visual_prose_segments
 from app.ai.harness.tools import AgentToolContext
+from app.ai.harness.tools.generic.search_links import parse_positive_int
 from app.ai.llm.adapter import LLMCallResult, is_context_length_result
 from app.ai.llm.stream import strip_dsml_markup
 from app.ai.memory.short_term import compact_react_messages_for_retry
@@ -35,6 +36,8 @@ def _is_in_place_live_effect(effect: Mapping[str, Any], *, session_id: int | Non
     etype = str(effect.get("type") or "").strip().lower()
     if etype == "highlight":
         return True
+    if etype == "play_podcast":
+        return parse_positive_int(effect.get("episode_id")) is not None
     if etype != "navigate":
         return False
     raw_target = effect.get("target") or effect.get("route") or effect.get("path") or ""

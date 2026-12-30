@@ -17,7 +17,7 @@ from app.ai.memory.long_term.taxonomy import (
 from app.api.deps import get_workspace
 from app.api.v1.memory_schemas import CleanupAutoReq, CleanupNoiseReq
 from app.db import get_session
-from app.domains.project.memory import lock_project_memories
+from app.ai.memory.long_term.consolidator import lock_project_memories
 from app.models import MemoryItem, Workspace
 
 router = APIRouter()

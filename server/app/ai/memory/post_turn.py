@@ -47,10 +47,6 @@ def _extract_prefix_pin_patch(turn: dict[str, Any]) -> dict[str, Any]:
     return pins
 
 
-def _has_dirty_prefix_pins(turn: dict[str, Any]) -> bool:
-    return bool(_extract_prefix_pin_patch(turn))
-
-
 def _clear_dirty_prefix_pins(turn: dict[str, Any]) -> None:
     sess_ctx = turn.get("session_context")
     if isinstance(sess_ctx, dict) and sess_ctx.get("_prefix_pins_dirty"):

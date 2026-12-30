@@ -89,7 +89,7 @@ async def main():
     try:
         await refused(llm.get_llm_config())
         await refused(github_publish.get_github_token())
-        from app.platform.repos.gitcode_read import get_gitcode_token
+        from app.platform.repos.credentials import get_gitcode_token
         await refused(get_gitcode_token())
     finally:
         async with SessionLocal.begin() as session:

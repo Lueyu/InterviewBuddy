@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.ai.harness.context.untrusted_envelope import source_json
+from app.ai.primitives.untrusted_envelope import source_json
 from app.ai.llm.adapter import AgentAdapter, get_workspace_llm_config, prompt_messages
 from app.ai.llm.billing import BillingScope, BudgetPolicyError
 from app.ai.memory.long_term import persist_extracted_candidates

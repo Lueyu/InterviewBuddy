@@ -7,9 +7,9 @@ from collections.abc import Callable, Mapping
 from typing import Any
 
 from app.ai.harness.context.debug_snapshot import _message_text, build_prompt_debug_payload
-from app.ai.harness.context.token_counter import DEFAULT_TOKEN_COUNTER
+from app.ai.primitives.token_counter import DEFAULT_TOKEN_COUNTER
 from app.ai.harness.context.tool_gating import LAYER2_PULL_TOOL_NAMES, classify_turn_profile
-from app.ai.harness.context.untrusted_envelope import source_json
+from app.ai.primitives.untrusted_envelope import source_json
 from app.ai.harness.contracts.specs import RuntimeCapabilities
 from app.platform.i18n.core import Locale
 from app.platform.i18n.generation import generation_message

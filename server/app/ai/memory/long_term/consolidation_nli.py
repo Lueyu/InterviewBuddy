@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.ai.harness.context.untrusted_envelope import SOURCE_AUTHORITY_CONTRACT
+from app.ai.primitives.untrusted_envelope import SOURCE_AUTHORITY_CONTRACT
 from app.ai.llm.adapter import AgentAdapter
 from app.ai.llm.billing import BillingScope, BudgetPolicyError
 from app.ai.memory.long_term.nli_resolver import (

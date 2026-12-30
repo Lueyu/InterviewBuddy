@@ -18,7 +18,6 @@ from app.ai.llm.model_registry import (
     _extract_slot_tuple,
     _seal_context_key,
     get_llm_registry,
-    mask_llm_registry_for_api,
     normalize_llm_registry_payload,
     resolve_effective_llm_config,
     save_llm_registry,

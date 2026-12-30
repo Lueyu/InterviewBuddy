@@ -21,7 +21,7 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.ai.harness.context.untrusted_envelope import SOURCE_AUTHORITY_CONTRACT, source_json
+from app.ai.primitives.untrusted_envelope import SOURCE_AUTHORITY_CONTRACT, source_json
 from app.ai.llm.adapter import AgentAdapter, prompt_messages
 from app.ai.llm.billing import BillingScope, BudgetPolicyError
 from app.ai.telemetry.tracing import emit_event

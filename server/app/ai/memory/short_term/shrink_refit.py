@@ -7,7 +7,7 @@ from typing import Any
 
 from app.ai.memory.short_term.pinned_facts import load_pinned_facts
 from app.ai.memory.short_term.rolling_summary import load_rolling_summary, summarize_turns_deterministic
-from app.ai.harness.context.untrusted_envelope import source_json
+from app.ai.primitives.untrusted_envelope import source_json
 
 def fit_c2_messages(
     data: Mapping[str, Any],

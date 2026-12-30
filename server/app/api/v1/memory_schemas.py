@@ -5,7 +5,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
-from app.ai.harness.context.untrusted_envelope import SOURCE_AUTHORITY_CONTRACT
+from app.ai.primitives.untrusted_envelope import SOURCE_AUTHORITY_CONTRACT
 from app.ai.memory.long_term.taxonomy import (
     MAX_MANUAL_MEMORY_CHARS,
     classify_high_value_memory_group,

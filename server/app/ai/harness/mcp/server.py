@@ -1,7 +1,6 @@
 """Standard MCP Server exposing InterviewBuddy's 5 read-only evidence tools (R3, zero domain imports)."""
 from __future__ import annotations
 
-import asyncio
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace

@@ -11,12 +11,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import get_workspace
 from app.db import get_session
 from app.domains.study.chat.turn_memory import _load_project_dossier_summary
-from app.domains.study.voice_companion import (
+from app.domains.study.voice.companion import (
     VOICE_COMPANION_CHANNEL,
     load_active_workspace_jd,
     load_voice_companion_project_cards,
 )
-from app.domains.study.voice_companion_notes import (
+from app.domains.study.voice.companion_notes import (
     VoiceCompanionNoteError,
     finish_voice_companion_note,
 )

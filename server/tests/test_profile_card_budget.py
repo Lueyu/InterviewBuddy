@@ -6,7 +6,7 @@ from uuid import uuid4
 
 import pytest
 
-from app.ai.harness.context.token_counter import DEFAULT_TOKEN_COUNTER
+from app.ai.primitives.token_counter import DEFAULT_TOKEN_COUNTER
 from app.domains.learning.delivery_habits import record_habit_turn_observation
 from app.domains.learning.profile_card import (
     EMPTY_BLOCK_FALLBACK,

@@ -4,6 +4,7 @@ import { getWorkspace } from "../../api/client";
 import { useWorkspaceSession } from "../../components/WorkspaceLogin";
 import { useLocale } from "../../i18n";
 import { Icon } from "../kit/Icon";
+import { resolveReturnToChatTarget } from "../kit/internalLinks";
 import { UnifiedProse } from "../kit/UnifiedProse";
 import { DuplexInkHalo, type DuplexHaloState } from "./DuplexInkHalo";
 import { useBedsideVoiceSession } from "./useBedsideVoiceSession";
@@ -28,12 +29,15 @@ export default function BedsideVoicePage() {
   const rawSid = Number(params.get("session") || 0);
   const initialProjectId = Number.isInteger(rawProj) && rawProj > 0 ? rawProj : undefined;
   const initialSessionId = Number.isInteger(rawSid) && rawSid > 0 ? rawSid : undefined;
+  const initialTopic = (params.get("topic") || "").trim().slice(0, 120) || undefined;
+  const backTarget = resolveReturnToChatTarget(params.get("from")) || "/chat";
 
   const vc = useBedsideVoiceSession({
     english,
     isDemo,
     initialProjectId,
     initialSessionId,
+    initialTopic,
   });
 
   const [blackoutMode, setBlackoutMode] = useState(false);
@@ -86,6 +90,7 @@ export default function BedsideVoicePage() {
   const groundingJd = vc.sessionMeta?.grounding.active_jd_title ?? null;
   const groundingSummary = (() => {
     const parts: string[] = [];
+    if (initialTopic) parts.push(initialTopic);
     if (groundingProjects.length > 0) {
       parts.push(
         groundingProjects.length === 1
@@ -210,7 +215,7 @@ export default function BedsideVoicePage() {
     >
       <header className="bv-topbar">
         <div className="bv-top-left">
-          <Link to="/chat" className="bv-top-btn bv-back-btn" data-testid="bedside-back-link">
+          <Link to={backTarget} className="bv-top-btn bv-back-btn" data-testid="bedside-back-link">
             <Icon name="arrow-left" size={15} />
             <span className="bv-top-btn-label">{label("返回伴学", "Back")}</span>
           </Link>
@@ -302,7 +307,7 @@ export default function BedsideVoicePage() {
             )}
           </p>
           <div className="bv-demo-actions">
-            <Link to="/chat" className="bv-pill-btn is-primary">
+            <Link to={backTarget} className="bv-pill-btn is-primary">
               <Icon name="arrow-left" size={15} />
               <span>{label("回到伴学对话", "Return to Chat")}</span>
             </Link>

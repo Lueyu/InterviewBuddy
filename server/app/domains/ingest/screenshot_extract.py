@@ -15,7 +15,7 @@ from typing import Any
 from PIL import Image
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.ai.harness.context.untrusted_envelope import SOURCE_AUTHORITY_CONTRACT
+from app.ai.primitives.untrusted_envelope import SOURCE_AUTHORITY_CONTRACT
 from app.ai.llm.adapter import AgentAdapter
 from app.ai.llm.adapter.types import model_supports_vision
 from app.ai.llm.billing import BillingScope

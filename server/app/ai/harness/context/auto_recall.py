@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any
 
-from app.ai.harness.context.token_counter import DEFAULT_TOKEN_COUNTER
+from app.ai.primitives.token_counter import DEFAULT_TOKEN_COUNTER
 from app.ai.harness.contracts.ports import AutoRecallStorePort
 from app.ai.memory.recall_gate import (
     MEMORY_MAX_PER_SESSION,

@@ -17,11 +17,11 @@ from app.domains.study.plugin import (
     resolve_voice_daily_mock_policy,
     run_guarded_voice_mock_action,
 )
-from app.domains.study import voice_mock_workflow as _vmw
-from app.domains.study.voice_mock_workflow import (
+from app.domains.study.voice import mock_workflow as _vmw
+from app.domains.study.voice.mock_workflow import (
     build_voice_mock_battle_report,
 )
-from app.domains.study.voice_session import VoiceConflict, current_query
+from app.domains.study.voice.session import VoiceConflict, current_query
 from app.models import Exam, StudySession, Workspace
 
 Db = Annotated[AsyncSession, Depends(get_session)]

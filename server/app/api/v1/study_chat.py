@@ -208,6 +208,7 @@ __all__ = [
     "submit_message_feedback",
     "teaching_guide_for",
     "ticket",
+    "tool_call_output",
     "visible_question",
     "workspace_lock",
 ]

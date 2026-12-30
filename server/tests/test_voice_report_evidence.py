@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.domains.study import voice_mock_report as reports
+from app.domains.study.voice import mock_report as reports
 
 
 def _turn(text, **kwargs):

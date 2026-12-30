@@ -800,7 +800,7 @@ async def test_db_note_jobs_and_voice_notes_block_overwriting_html_explorable(db
 
     from app.domains.study import notes as study_notes_domain
     from app.domains.study.curriculum.importer import CurriculumLessonIn, import_curriculum_items
-    from app.domains.study.voice_companion_notes import VoiceCompanionNoteError, finish_voice_companion_note
+    from app.domains.study.voice.companion_notes import VoiceCompanionNoteError, finish_voice_companion_note
     from app.models import StudyMessage, StudySession, Workspace
 
     ws = Workspace(slug="html-readonly-guard-ws", name="HTML Readonly Guard WS")

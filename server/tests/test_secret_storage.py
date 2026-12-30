@@ -24,7 +24,7 @@ from app.models import AppSetting
 from app.domains.podcast import content as podcast_content
 from app.domains.project import runtime_cfg as project_autopilot_config
 from app.ai.llm import adapter as llm
-from app.platform.repos import gitcode_read as gitcode_repo
+from app.platform.repos import credentials as repo_credentials
 from app.platform.repos import github_write as github_publish
 from app.platform.repos.credentials import repository_credentials
 from app.platform.auth.secret_storage import SecretStorageError, open_setting, seal_setting
@@ -223,7 +223,7 @@ async def test_actual_callers_fail_closed_before_network(storage, test_workspace
         elif caller.startswith("repository"):
             await repository_credentials(session, ws.id)
         elif caller == "gitcode":
-            await gitcode_repo.get_gitcode_token()
+            await repo_credentials.get_gitcode_token()
         else:
             await api.get_gitcode_read_settings(ws, session)
     assert caught.value.status_code == 503
@@ -383,7 +383,7 @@ async def test_migration_covers_every_persisted_family(storage, test_workspace, 
             assert open_setting(key, (await check.get(AppSetting, key)).value) == value
         assert "synthetic-legacy" not in raw and CONFIG["api_key"] not in raw
     assert await github_publish.get_github_token() == values["github"]["token"]
-    assert await gitcode_repo.get_gitcode_token() == values["gitcode"]["token"]
+    assert await repo_credentials.get_gitcode_token() == values["gitcode"]["token"]
     assert (await llm.get_llm_config())["api_key"] == CONFIG["api_key"]
     # Use a fresh session because earlier migration changed this session's identity-map data.
     async with factory() as check:

@@ -15,7 +15,7 @@ import re
 from pathlib import Path
 from typing import Any
 
-from app.ai.harness.context.untrusted_envelope import SOURCE_AUTHORITY_CONTRACT, source_json
+from app.ai.primitives.untrusted_envelope import SOURCE_AUTHORITY_CONTRACT, source_json
 from app.ai.llm.adapter import AgentAdapter
 from app.ai.llm.billing import BillingScope
 from app.domains.bank.import_text import extract_structured_questions, split_interview_noise
@@ -79,23 +79,6 @@ def guess_image_mime(filename: str) -> str:
     if ext == ".gif":
         return "image/gif"
     return "image/png"
-
-
-def validate_image_bytes(data: bytes) -> tuple[bool, tuple[int, int] | None, str]:
-    if not data or len(data) > MAX_VISION_IMAGE_BYTES:
-        return False, None, "image_size_exceeded"
-    try:
-        from PIL import Image
-
-        with Image.open(io.BytesIO(data)) as img:
-            w, h = img.size
-            if w <= 0 or h <= 0 or w * h > MAX_VISION_PIXELS:
-                return False, (w, h), "image_pixels_exceeded"
-            return True, (w, h), ""
-    except Exception:
-        if data.startswith(b"\x89PNG\r\n\x1a\n") or data.startswith(b"\xff\xd8\xff"):
-            return True, None, ""
-        return False, None, "invalid_image"
 
 
 def _encode_rgb_jpeg(img: Any, *, quality: int = 85) -> bytes:

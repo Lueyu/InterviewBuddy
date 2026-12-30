@@ -29,6 +29,12 @@ from app.ai.harness.loop.react import (
     run_bounded_react_loop,
 )
 from app.ai.harness.loop.react_executor import execute_react_turn
+from app.ai.harness.loop.replay_executor import FrozenToolExecutor
+from app.ai.harness.loop.replay_service import (
+    compute_trajectory_diff,
+    fork_trajectory_at_step,
+    replay_trajectory,
+)
 from app.ai.harness.loop.stream_runner import (
     record_call_telemetry,
     run_stream_attempt,
@@ -70,6 +76,7 @@ __all__ = [
     "DEFAULT_REACT_BUDGET",
     "DEFAULT_STREAM_IDLE_TIMEOUT_SECONDS",
     "DEFAULT_SUBAGENT_RESERVE_RATIO",
+    "FrozenToolExecutor",
     "LLMCaller",
     "PER_TOOL_OUTPUT_BUDGET",
     "ReActStepRecord",
@@ -80,10 +87,12 @@ __all__ = [
     "classify_attempt_outcome",
     "compute_checkpoint_diff",
     "compute_checkpoint_sha256",
+    "compute_trajectory_diff",
     "execute_react_turn",
     "execute_single_agent_tool",
     "extract_tool_evidence_sources",
     "finalize_study_trajectory",
+    "fork_trajectory_at_step",
     "new_checkpoint_id",
     "sanitize_checkpoint_state",
     "sanitize_checkpoint_value",
@@ -96,6 +105,7 @@ __all__ = [
     "record_call_telemetry",
     "record_study_step0",
     "remap_block_source_indices",
+    "replay_trajectory",
     "run_bounded_react_loop",
     "run_stream_attempt",
     "run_turn",

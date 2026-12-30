@@ -17,10 +17,8 @@ from pathlib import Path
 from typing import Any
 
 from interviewbuddy_cli.privacy_guard import (
-    PRIVACY_BLOCKLIST_ERROR_CODE,
     PrivacyBlocklistError,
     check_privacy_blocklist,
-    scan_arguments_for_blocked_paths,
     scrub_outbound_payload,
 )
 from interviewbuddy_cli.state_db import ensure_ib_layout

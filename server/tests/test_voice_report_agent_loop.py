@@ -14,9 +14,9 @@ from app.ai.llm.adapter import AgentAdapter, LLMCallResult
 from app.domains.assessment.competency import recompute_skill_states
 from app.domains.bank.taxonomy import sync_workspace_skills_from_profile
 from app.domains.learning.profile_card import build_profile_card
-from app.domains.study import voice_mock_workflow as vmw
+from app.domains.study.voice import mock_workflow as vmw
 from app.domains.study.exam_context import load_exam_review_sources, resolve_fallback_exam_review_id
-from app.domains.study.voice_mock_grounding import load_voice_grounding_bundle, personalize_agenda_prompt
+from app.domains.study.voice.mock_grounding import load_voice_grounding_bundle, personalize_agenda_prompt
 from app.models import (
     Evidence,
     Exam,
@@ -236,8 +236,8 @@ async def test_voice_mock_report_evidence_controls_agent_sync(db_session, test_w
 
     with (
         patch.object(vmw, "_resolve_llm_cfg_for_ws", AsyncMock(return_value=_FAKE_CFG)),
-        patch("app.domains.study.voice_mock_report.AgentAdapter", return_value=fake_adapter),
-        patch("app.domains.study.voice_mock_report.retrieve_knowledge_v2", fake_rag),
+        patch("app.domains.study.voice.mock_report.AgentAdapter", return_value=fake_adapter),
+        patch("app.domains.study.voice.mock_report.retrieve_knowledge_v2", fake_rag),
     ):
         confirmed = await vmw.run_voice_mock_action(
             "confirm_transcript",
@@ -325,8 +325,8 @@ async def test_voice_mock_report_evidence_controls_agent_sync(db_session, test_w
     task_count_before = await db_session.scalar(select(func.count(LearningTask.id)).where(LearningTask.workspace_id == test_workspace.id))
     with (
         patch.object(vmw, "_resolve_llm_cfg_for_ws", AsyncMock(return_value=_FAKE_CFG)),
-        patch("app.domains.study.voice_mock_report.AgentAdapter", return_value=fake_adapter),
-        patch("app.domains.study.voice_mock_report.retrieve_knowledge_v2", fake_rag),
+        patch("app.domains.study.voice.mock_report.AgentAdapter", return_value=fake_adapter),
+        patch("app.domains.study.voice.mock_report.retrieve_knowledge_v2", fake_rag),
     ):
         regen = await vmw.run_voice_mock_action("regenerate_report", db_session, ctx, {"session_id": sess.id})
     assert regen["battle_report"]["overall_score"] == 76
@@ -341,8 +341,8 @@ async def test_voice_mock_report_evidence_controls_agent_sync(db_session, test_w
     )
     with (
         patch.object(vmw, "_resolve_llm_cfg_for_ws", AsyncMock(return_value=_FAKE_CFG)),
-        patch("app.domains.study.voice_mock_report.AgentAdapter", return_value=fake_adapter),
-        patch("app.domains.study.voice_mock_report.retrieve_knowledge_v2", fake_rag),
+        patch("app.domains.study.voice.mock_report.AgentAdapter", return_value=fake_adapter),
+        patch("app.domains.study.voice.mock_report.retrieve_knowledge_v2", fake_rag),
     ):
         failed = await vmw.run_voice_mock_action("regenerate_report", db_session, ctx, {"session_id": sess.id})
     assert failed["ok"] is False and failed["degraded_reason"] == "truncated"

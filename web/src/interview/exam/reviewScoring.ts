@@ -53,7 +53,7 @@ export function formatPoints(
   return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
 }
 
-export function optionLetter(index: number): string {
+function optionLetter(index: number): string {
   return index >= 0 && index < 26 ? String.fromCharCode(65 + index) : String(index + 1);
 }
 
@@ -183,7 +183,7 @@ export function verdictTier(verdict: string): "PASS" | "PARTIAL" | "WRONG" | "UN
   return "UNKNOWN";
 }
 
-export function pickedOptionIndices(item: ReportQuestion): number[] {
+function pickedOptionIndices(item: ReportQuestion): number[] {
   const fmt = canonicalFormat(item.answer_format ?? item.qtype);
   const ans = item.answer;
   if (!ans) return [];
@@ -203,7 +203,7 @@ export function pickedOptionIndices(item: ReportQuestion): number[] {
   return [];
 }
 
-export function correctOptionIndices(item: ReportQuestion): number[] {
+function correctOptionIndices(item: ReportQuestion): number[] {
   const fmt = canonicalFormat(item.answer_format ?? item.qtype);
   if (fmt === "multi_choice") {
     const list = item.correct_choice_indices ?? [];

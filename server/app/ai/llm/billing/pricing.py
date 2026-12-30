@@ -206,7 +206,7 @@ def messages_input_ceiling(
             _validate_multimodal_content(content)
         else:
             raise BudgetPolicyError("BILLING_CONFIGURATION", status=503)
-    from app.ai.harness.context.token_counter import DEFAULT_TOKEN_COUNTER
+    from app.ai.primitives.token_counter import DEFAULT_TOKEN_COUNTER
 
     try:
         return DEFAULT_TOKEN_COUNTER.billing_ceiling(messages, tools=tools, provider=provider, model=model)

@@ -8,7 +8,6 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from functools import lru_cache
-import os
 import re
 import time
 from typing import Any
@@ -270,20 +269,6 @@ class AsrError(RuntimeError):
         self.code = code
         self.message = message
         self.status_code = status_code
-
-
-def _env_asr_config() -> dict[str, Any]:
-    api_key = (os.environ.get("ASR_API_KEY") or os.environ.get("SILICONFLOW_API_KEY") or "").strip()
-    base_url = (os.environ.get("ASR_BASE_URL") or DEFAULT_ASR_BASE_URL).strip()
-    model = (os.environ.get("ASR_MODEL") or DEFAULT_ASR_MODEL).strip()
-    provider = (os.environ.get("ASR_PROVIDER") or DEFAULT_ASR_PROVIDER).strip()
-    return {
-        "provider": provider or DEFAULT_ASR_PROVIDER,
-        "base_url": base_url or DEFAULT_ASR_BASE_URL,
-        "model": model or DEFAULT_ASR_MODEL,
-        "api_key": api_key,
-        "source": "env" if api_key else "none",
-    }
 
 
 def _mask_key(key: str) -> str:

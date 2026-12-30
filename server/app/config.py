@@ -36,7 +36,6 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
     # 应用
-    app_name: str = "InterviewBuddy API"
     debug: bool = False
 
     # Deployment credentials have no shared fallback.
@@ -161,7 +160,6 @@ class Settings(BaseSettings):
     rsi_judge_base_url: str = ""
     rsi_judge_api_key: str = ""
     rsi_judge_hourly_max_calls: int = Field(default=500, ge=1, le=50000)
-    rsi_judge_daily_max_cny: float = Field(default=100.0, ge=0.1, le=5000.0)
     rsi_judge_daily_max_tokens: int = Field(default=5_000_000, ge=10_000, le=500_000_000)
     rsi_judge_output_limit: int = Field(default=4096, ge=256, le=16384)
 

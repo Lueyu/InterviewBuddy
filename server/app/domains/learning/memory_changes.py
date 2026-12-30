@@ -15,7 +15,7 @@ from app.ai.memory.long_term import (
     rollback_memory_item,
 )
 from app.ai.memory.long_term.taxonomy import MAX_MANUAL_MEMORY_CHARS
-from app.domains.project.memory import lock_project_memories
+from app.ai.memory.long_term.consolidator import lock_project_memories
 from app.domains.study.plugin_resources import undo_create_plan_task
 from app.domains.learning.memory import LEARNING_TYPES, invalidate_memory_dependents
 from app.models import MemoryItem

@@ -33,8 +33,8 @@ if str(SERVER_ROOT) not in sys.path:
 os.environ.setdefault("DATABASE_URL", "postgresql+asyncpg://bench:bench@127.0.0.1:5432/bench")
 os.environ.setdefault("API_TOKEN", "c9_live_bench_placeholder_token_1234567890")
 
-from app.ai.harness.context.token_counter import DEFAULT_TOKEN_COUNTER  # noqa: E402
-from app.ai.harness.context.untrusted_envelope import source_json  # noqa: E402
+from app.ai.primitives.token_counter import DEFAULT_TOKEN_COUNTER  # noqa: E402
+from app.ai.primitives.untrusted_envelope import source_json  # noqa: E402
 from app.ai.llm.adapter.transport import build_transport_hooks, execute_transport_call  # noqa: E402
 from app.ai.llm.adapter.types import LLMCallResult, normalize_messages  # noqa: E402
 from app.ai.llm.dialect import resolve_dialect  # noqa: E402

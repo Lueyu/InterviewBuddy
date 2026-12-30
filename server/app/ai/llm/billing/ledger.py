@@ -11,7 +11,6 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.ai.llm.billing.pricing import (
-    BILLING_SETTING_KEY,
     CHINA,
     BillingOverride,
     BillingScope,
@@ -20,16 +19,11 @@ from app.ai.llm.billing.pricing import (
     messages_input_ceiling,
     usage_tokens,
 )
-from app.models.app_setting import AppSetting
 from app.models.private_model import PrivateModelCall
 from app.platform.runtime.recovery_control import RecoveryBlocked, require_normal
 
 def _pkg():
     return sys.modules[__package__]
-
-async def _load_ui_billing(db) -> dict[str, Any] | None:
-    row = await db.get(AppSetting, BILLING_SETTING_KEY)
-    return row.value if row and isinstance(row.value, dict) else None
 
 
 async def billing_today_spent_cny(db) -> float:

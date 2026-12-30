@@ -58,50 +58,6 @@ class EdgeAgentDiagnoseArgs(BaseModel):
     include_server_probe: bool = Field(default=True)
 
 
-class EdgeAgentSelfHealArgs(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    problem: str = Field(min_length=2, max_length=800, description="Observed error or symptom to diagnose and repair locally.")
-    device_id: int | None = Field(default=None, gt=0)
-    allow_repair: bool = Field(default=True)
-    allow_shell: bool = Field(default=True)
-    max_steps: int = Field(default=8, ge=2, le=12)
-
-
-class EdgeAgentUpgradeArgs(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    device_id: int | None = Field(default=None, gt=0)
-    force: bool = Field(default=False)
-
-
-class EdgeAgentRepairArgs(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    tool: Literal["self_upgrade_cli", "restart_daemon", "repair_local_state", "register_local_repo"]
-    arguments: dict[str, Any] = Field(default_factory=dict)
-    device_id: int | None = Field(default=None, gt=0)
-
-
-class EdgeAgentRunCommandArgs(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    argv: list[str] = Field(min_length=1, max_length=24)
-    reason: str = Field(min_length=2, max_length=200)
-    cwd: str | None = Field(default=None, max_length=320)
-    timeout_seconds: int = Field(default=20, ge=1, le=45)
-    device_id: int | None = Field(default=None, gt=0)
-
-
-class EdgeAgentDeepResearchArgs(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    repo: str | None = Field(default=None, max_length=200)
-    deep: bool = Field(default=True)
-    allow_excerpts: bool = Field(default=True)
-    device_id: int | None = Field(default=None, gt=0)
-
-
 def _ws_id(ctx: Any) -> int:
     return int(ctx.workspace_id)
 
@@ -285,10 +241,5 @@ __all__ = [
     "DeviceTaskCancelArgs",
     "DeviceTaskCreateArgs",
     "DeviceTaskItemModel",
-    "EdgeAgentDeepResearchArgs",
     "EdgeAgentDiagnoseArgs",
-    "EdgeAgentRepairArgs",
-    "EdgeAgentRunCommandArgs",
-    "EdgeAgentSelfHealArgs",
-    "EdgeAgentUpgradeArgs",
 ]

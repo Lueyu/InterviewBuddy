@@ -39,7 +39,7 @@ export interface SessionActivityDetail {
 }
 
 export const sessionDeleteRequestEvent = "study-session-delete-request";
-export const sessionDeletedEvent = "study-session-deleted";
+const sessionDeletedEvent = "study-session-deleted";
 
 export interface SessionDeleteRequestDetail {
   sessionId: number;
@@ -54,7 +54,7 @@ export function markSessionDeleting(sessionId: number, active: boolean) {
   else deletingSessionIds.delete(sessionId);
 }
 
-export function isSessionDeleting(sessionId: number): boolean {
+function isSessionDeleting(sessionId: number): boolean {
   return deletingSessionIds.has(sessionId);
 }
 

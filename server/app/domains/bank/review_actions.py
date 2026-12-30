@@ -15,7 +15,7 @@ from app.platform.i18n.core import request_language
 from app.models import ImportItem, QuestionGeneration, Skill
 from app.domains.bank import question_generation as protocol
 from app.domains.bank.answer_gen import build_rubric, render_html
-from app.ai.harness.context.untrusted_envelope import source_json
+from app.ai.primitives.untrusted_envelope import source_json
 
 REWRITE_TIMEOUT = 150
 LEASE_SECONDS = REWRITE_TIMEOUT + 30

@@ -358,6 +358,15 @@ def _serialize_mem(m: MemoryItem) -> dict[str, Any]:
 
 async def list_memories_res(session: AsyncSession, ctx: Any, filters: dict[str, Any] | None = None, **_kw: Any) -> list[dict[str, Any]]:
     f = filters or {}
+    view = str(f.get("view") or "").strip().lower()
+    if view == "dream_report":
+        from app.domains.learning.dream_cleanup_ops import list_dream_reports_res
+
+        return await list_dream_reports_res(session, ctx, filters=f)
+    if view == "noise_preview":
+        from app.domains.learning.dream_cleanup_ops import preview_noise_memories_res
+
+        return await preview_noise_memories_res(session, ctx, include_auto=bool(f.get("include_auto", False)))
     stmt = select(MemoryItem).where(MemoryItem.workspace_id == _ws_id(ctx), MemoryItem.status == MemoryItem.STATUS_ACTIVE)
     if f.get("tier"):
         stmt = stmt.where(MemoryItem.tier == str(f["tier"]))

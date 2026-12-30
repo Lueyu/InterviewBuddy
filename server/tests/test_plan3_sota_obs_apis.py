@@ -10,7 +10,7 @@ from credential_fixtures import enroll_token
 from sqlalchemy import update
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
-from app.ai.harness.context.zone_fingerprint import FourZoneTelemetry
+from app.ai.primitives.zone_fingerprint import FourZoneTelemetry
 from app.ai.harness.mcp.gateway import McpCircuitBreaker
 from app.ai.rag.context_cache import invalidate_rag_caches, l1_get_query_embedding, l1_set_query_embedding
 from app.ai.telemetry.metrics import render_prometheus_metrics
@@ -57,6 +57,9 @@ async def _setup(db_session, monkeypatch):
 
 async def _clear_global_ops_tables(db) -> None:
     await db.execute(update(DecisionRecord).values(trace_id=None))
+    await db.execute(
+        update(StudyMessage).where(StudyMessage.status == "generating").values(status="interrupted")
+    )
     for model in (
         RsiOnlineEval,
         RsiEvalJob,

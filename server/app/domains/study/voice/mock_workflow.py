@@ -4,25 +4,26 @@ from app.platform.runtime.product_boundary import require_new_pack
 
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.harness.contracts import OpSpec, WorkflowSpec
+from app.ai.harness.tools.generic.search_links import parse_positive_int
 from app.ai.llm.model_registry import resolve_effective_llm_config
 from app.ai.packs import load_pack_dir, resolve_pack_id_for_workspace, resolve_packs_root
 from app.domains.assessment.versions import ensure_revision, question_snapshot, save_revision
 from app.domains.bank.taxonomy import ensure_workspace_skills
-from app.domains.study import voice_session as practice
-from app.domains.study.voice_mock_grounding import (
+from app.domains.study.voice import session as practice
+from app.domains.study.voice.mock_grounding import (
     VoiceGroundingBundle,
     load_voice_grounding_bundle,
     personalize_agenda_prompt,
 )
-from app.domains.study.voice_mock_report import generate_voice_mock_battle_report
-from app.domains.study.voice_mock_sync import sync_voice_mock_to_agent
+from app.domains.study.voice.mock_report import generate_voice_mock_battle_report
+from app.domains.study.voice.mock_sync import sync_voice_mock_to_agent
 from app.models import Exam, ExamQuestion, Question, StudyMessage, StudySession, Workspace
 from app.platform.runtime.profile import get_profile_defaults
 
@@ -30,9 +31,18 @@ LOCAL_TZ = timezone(timedelta(hours=8))
 DEFAULT_VOICE_DAILY_MOCK_LIMIT = 2
 
 
+def _validate_session_id(val: Any) -> int | None:
+    if val is None:
+        return None
+    parsed = parse_positive_int(val)
+    if parsed is None:
+        raise ValueError("session_id must be a positive integer")
+    return parsed
+
+
 class VoiceMockActionArgs(BaseModel):
     model_config = ConfigDict(extra="allow")
-    session_id: int | None = None
+    session_id: Annotated[int | None, BeforeValidator(_validate_session_id)] = None
     duration_minutes: int | None = Field(default=None, ge=10, le=60)
     turn_id: str | None = Field(default=None, min_length=1, max_length=96)
     expected_version: int | None = Field(default=None, ge=0)
@@ -299,10 +309,6 @@ async def build_voice_mock_battle_report(
         "cost_summary": {"total_cost_cny": None, "llm_cost_cny": None, "asr_cost_cny": None,
             "tts_cost_cny": None, "asr_seconds": vm.get("asr_seconds"), "tts_chars": vm.get("tts_chars"),
             "status": "UNKNOWN", "reason": "缺少按本场调用关联的完整计费账本。"}}
-
-async def build_retest_batch_proposal(session: AsyncSession, ctx: Any, sess_row: StudySession, exam_row: Exam, report: dict[str, Any]) -> dict[str, Any]:
-    raise ValueError("语音练习未发布正式评分，不能生成正式复测计划。")
-
 
 async def _commit_voice_mock_retest_batch(session: AsyncSession, invocation: Any, now: datetime) -> dict[str, Any]:
     raise ValueError("语音练习复测发布已冻结，旧提案不能执行。")

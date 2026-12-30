@@ -116,7 +116,7 @@ async def _gather_sources(session, turn, timeout, save):
             return await _load_project_dossier_summary(sub, row.workspace_id, project_id=project_id)
 
     async def _fetch_jd():
-        from app.domains.study.voice_companion import load_active_workspace_jd
+        from app.domains.study.voice.companion import load_active_workspace_jd
 
         async with _readonly_gather_session(session, force_independent=use_parallel) as sub:
             if is_voice_companion:
@@ -125,7 +125,7 @@ async def _gather_sources(session, turn, timeout, save):
             return await sub.scalar(stmt.order_by(JdSource.created_at.desc(), JdSource.id.desc()).limit(1))
 
     async def _fetch_voice_cards():
-        from app.domains.study.voice_companion import load_voice_companion_project_cards
+        from app.domains.study.voice.companion import load_voice_companion_project_cards
 
         async with _readonly_gather_session(session, force_independent=use_parallel) as sub:
             return await load_voice_companion_project_cards(sub, row.workspace_id, project_id=project_id)

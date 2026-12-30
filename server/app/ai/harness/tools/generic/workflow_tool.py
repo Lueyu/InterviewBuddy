@@ -156,6 +156,7 @@ async def run_workflow_tool(
     )
 
     audit_id: int | None = None
+    can_undo = op.undo is not None and res_dict.get("undo_supported") is not False
     if op.undo is not None and raw_ok and not is_error:
         before_data = res_dict.get("before") if isinstance(res_dict.get("before"), dict) else dumped_params
         after_data = res_dict.get("after") if isinstance(res_dict.get("after"), dict) else dumped_params
@@ -174,7 +175,7 @@ async def run_workflow_tool(
                 "before": before_data,
             },
             after=after_data,
-            undo_supported=True,
+            undo_supported=can_undo,
         )
         audit_id = audit_row.id
 
@@ -194,7 +195,7 @@ async def run_workflow_tool(
         out["detail"] = raw_status
     if audit_id is not None:
         out["audit_id"] = audit_id
-        out["undo_supported"] = True
+        out["undo_supported"] = can_undo
     if client_effects:
         out["_client_effects"] = client_effects
     return out

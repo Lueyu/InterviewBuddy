@@ -9,7 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domains.project.card_schema import ProjectCardV1, parse_project_card_v1
-from app.domains.project.memory import lock_project_memories
+from app.ai.memory.long_term.consolidator import lock_project_memories
 from app.models import MemoryItem, Project, ProjectCard, Workspace
 from app.platform.security.chat_secret_guard import scrub_chat_secrets
 

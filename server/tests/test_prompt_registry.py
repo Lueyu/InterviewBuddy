@@ -42,7 +42,7 @@ from app.domains.study.teaching_strategy import teaching_prompt
 from app.domains.study.teaching_tools import TEACHING_VISUAL_TOOLS
 from app.domains.study.seven_step_teaching import HELP_SYSTEM, TEACH_SYSTEM
 from app.ai.telemetry.tracing import start_trace
-from app.ai.harness.context.untrusted_envelope import SOURCE_AUTHORITY_CONTRACT
+from app.ai.primitives.untrusted_envelope import SOURCE_AUTHORITY_CONTRACT
 
 HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
 REPO_ROOT = Path(__file__).resolve().parents[2]

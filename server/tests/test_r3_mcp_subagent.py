@@ -17,7 +17,7 @@ from mcp.client.stdio import stdio_client
 from mcp.shared.memory import create_connected_server_and_client_session
 
 from app import db as app_db
-from app.ai.harness.context.token_counter import DEFAULT_TOKEN_COUNTER
+from app.ai.primitives.token_counter import DEFAULT_TOKEN_COUNTER
 from app.ai.harness.loop.react_helpers import BoundedReActBudget, execute_single_agent_tool
 from app.ai.harness.mcp import (
     MCP_EVIDENCE_TOOL_NAMES,

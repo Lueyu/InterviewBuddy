@@ -70,17 +70,6 @@ def _default_onboarding_prefs(*, force_wizard: bool = True) -> dict:
     }
 
 
-def _ensure_onboarding_marked_pending(workspace: Workspace) -> None:
-    prefs = dict(workspace.preferences or {})
-    existing = prefs.get("onboarding")
-    focus = list(existing.get("focus_domains") or []) if isinstance(existing, dict) else []
-    prefs["onboarding"] = {
-        **_default_onboarding_prefs(force_wizard=True),
-        "focus_domains": focus,
-    }
-    workspace.preferences = prefs
-
-
 async def _allocate_unique_slug(session: AsyncSession, base_username: str) -> str:
     clean = re.sub(r"[^a-z0-9-]", "-", base_username.lower()).strip("-") or "user"
     candidate = f"u-{clean}"[:54]

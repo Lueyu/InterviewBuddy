@@ -7,7 +7,7 @@ import re
 import sys
 from typing import Any
 
-from app.ai.harness.context.untrusted_envelope import SOURCE_AUTHORITY_CONTRACT, source_json
+from app.ai.primitives.untrusted_envelope import SOURCE_AUTHORITY_CONTRACT, source_json
 from app.ai.llm.adapter import prompt_messages
 from app.ai.llm.billing import BillingScope
 from app.domains.bank.answer_gen.templates import (

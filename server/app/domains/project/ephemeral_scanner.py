@@ -6,21 +6,17 @@ and closed in `finally`. Zero raw user files are ever written to disk or DB.
 from __future__ import annotations
 
 import hashlib
-import html
 import io
-import ipaddress
 import json
 import logging
 import re
 import zipfile
 from pathlib import PurePosixPath
 from typing import Any
-from urllib.parse import urlsplit
 from xml.etree import ElementTree
 
 import httpx
 
-from app.platform.security.outbound import ModelOutboundPolicy, OutboundPolicyError, parse_endpoint, vetted_target
 
 logger = logging.getLogger(__name__)
 
@@ -360,13 +356,6 @@ def validate_external_project_url(url: str) -> dict[str, Any]:
     from app.domains.project.source_ingest import classify_project_source_url
 
     return classify_project_source_url(url)
-
-
-def _strip_html_to_text(raw_html: str) -> str:
-    from app.domains.project.source_ingest import extract_structured_html
-
-    _, text = extract_structured_html(raw_html)
-    return text[:MAX_EXTRACTED_CHARS]
 
 
 async def scan_external_project_url(

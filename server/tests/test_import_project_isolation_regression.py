@@ -238,8 +238,8 @@ async def test_gather_sources_isolates_pure_new_import_but_preserves_normal_qa_a
     monkeypatch.setattr("app.domains.study.project_evidence.collect_project_evidence", _fake_collect_project)
     monkeypatch.setattr("app.ai.memory.long_term.build_layered_memory_context", _fake_build_layered)
     monkeypatch.setattr("app.domains.study.coach_contract.load_twin_turn_tail_context", _fake_load_tail)
-    monkeypatch.setattr("app.domains.study.voice_companion.load_voice_companion_project_cards", _fake_load_voice_cards)
-    monkeypatch.setattr("app.domains.study.voice_companion.load_active_workspace_jd", _async_none)
+    monkeypatch.setattr("app.domains.study.voice.companion.load_voice_companion_project_cards", _fake_load_voice_cards)
+    monkeypatch.setattr("app.domains.study.voice.companion.load_active_workspace_jd", _async_none)
 
     row = SimpleNamespace(id=10, workspace_id=1, context={"skill_ids": [], "project_id": 1}, created_at=datetime.now(timezone.utc))
     prior = SimpleNamespace(

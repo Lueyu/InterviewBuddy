@@ -8,7 +8,7 @@ from typing import Any
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.ai.harness.context.token_counter import DEFAULT_TOKEN_COUNTER
+from app.ai.primitives.token_counter import DEFAULT_TOKEN_COUNTER
 from app.domains.assessment.competency import compute_skill_retrievability, has_assistance_conflict, is_skill_estimate_calibrated
 from app.domains.learning.delivery_habits import STATUS_PINNED_ACTIVE, list_delivery_habits
 from app.models import (
