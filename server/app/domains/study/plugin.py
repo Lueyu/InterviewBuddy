@@ -32,6 +32,18 @@ from app.domains.study.coach_contract import (
 )
 from app.domains.study.curriculum.author_workflow import CURRICULUM_AUTHOR_WORKFLOW_SPEC
 from app.domains.study.curriculum.mastery_gate import STUDY_MASTERY_WORKFLOW_SPEC
+from app.ai.harness.tools.generic import resource_tools as _resource_tools
+from app.domains.study.knowledge_doc_ops import (
+    KnowledgeDocIdArgs,
+    delete_knowledge_doc_op,
+    prepare_knowledge_doc_proposal,
+    retry_knowledge_doc_op,
+)
+from app.domains.study.voice_mock_ops import (
+    undo_voice_mock_retest_batch_wf,
+    voice_mock_report_wf,
+    voice_mock_retest_batch_wf,
+)
 from app.domains.study.knowledge_doc_resource import (
     KnowledgeDocItemModel,
     get_knowledge_doc_res,
@@ -343,6 +355,9 @@ async def set_voice_daily_mock_limit(session: Any, ctx: Any, value: Any) -> dict
     }
 
 
+_resource_tools.register_resource_proposal_preparer("knowledge_doc", prepare_knowledge_doc_proposal)
+
+
 def _build_guarded_voice_mock_workflow_spec() -> WorkflowSpec:
     actions = dict(VOICE_MOCK_WORKFLOW_SPEC.actions)
     for act_name in ("start", "status"):
@@ -353,6 +368,9 @@ def _build_guarded_voice_mock_workflow_spec() -> WorkflowSpec:
                     return await run_guarded_voice_mock_action(a_name, s, c, p)
                 return _h
             actions[act_name] = dc_replace(orig, handler=_make_h(act_name))
+    vm_args = _vmw.VoiceMockActionArgs
+    actions["report"] = OpSpec(name="report", args_model=vm_args, risk="T0", readonly=True, handler=voice_mock_report_wf, ui_navigate="/twin", description="读取指定或最近一次语音模拟面试完整复盘报告与链接。")
+    actions["retest_batch"] = OpSpec(name="retest_batch", args_model=vm_args, risk="T1", handler=voice_mock_retest_batch_wf, undo=undo_voice_mock_retest_batch_wf, ui_navigate="/twin", description="基于真实 LLM 语音模拟失分生成巩固练习任务（练习态/未评分严格 fail-closed）。")
     return dc_replace(VOICE_MOCK_WORKFLOW_SPEC, actions=actions)
 
 
@@ -480,12 +498,14 @@ STUDY_PLUGIN = CapabilityPlugin(
         ),
         ResourceKind(
             kind="knowledge_doc",
-            description="工作区知识库文档渐进式探索（只读：目录大纲、按章节精读 #p0/#p1-p3、文档内检索 ?grep=词）。",
+            description="工作区知识库文档探索与治理（大纲、#p0 精读、?grep=检索、?diagnostics=1 诊断、retry 重试索引、delete 审批删除）。",
             item_model=KnowledgeDocItemModel,
             list_handler=list_knowledge_docs_res,
             get_handler=get_knowledge_doc_res,
-            ops={},
-            readonly=True,
+            ops={
+                "retry": OpSpec(name="retry", args_model=KnowledgeDocIdArgs, risk="T1", handler=retry_knowledge_doc_op, ui_navigate="/library/materials", description="重跑已有解析文本的上传文档切片与索引。"),
+                "delete": OpSpec(name="delete", args_model=KnowledgeDocIdArgs, risk="T2", handler=delete_knowledge_doc_op, ui_navigate="/library/materials", description="永久删除指定上传文档及其索引（T2 审批确认，不可撤销）。"),
+            },
         ),
     ),
     workflows=(

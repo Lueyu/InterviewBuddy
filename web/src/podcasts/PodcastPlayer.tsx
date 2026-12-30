@@ -3,23 +3,55 @@ import { useLocation } from 'react-router-dom';
 import { getWorkspace } from '../api/client';
 import { podcastApi } from '../api/podcasts';
 import { PodcastPlaybackProvider } from './PodcastPlayback';
+import { podcastPlayRequested } from './podcastStore';
 
 export function WorkspacePodcastPlayer({ children }: { children: ReactNode }) {
   const { pathname } = useLocation();
   const onPodcasts = /^\/(?:library\/)?podcasts\/?$/.test(pathname);
   const [opened, setOpened] = useState(onPodcasts);
+  const [pendingEpisodeId, setPendingEpisodeId] = useState<number | null>(null);
   useEffect(() => {
     if (onPodcasts) setOpened(true);
   }, [onPodcasts]);
-  if (!opened && !onPodcasts) return <>{children}</>;
-  return <PodcastPlayerProvider>{children}</PodcastPlayerProvider>;
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onPlayRequest = (event: Event) => {
+      const raw = (event as CustomEvent<{ episodeId?: unknown }>).detail?.episodeId;
+      const eid = Number(raw);
+      if (!Number.isSafeInteger(eid) || eid <= 0) return;
+      setOpened(true);
+      setPendingEpisodeId(eid);
+    };
+    window.addEventListener(podcastPlayRequested, onPlayRequest);
+    return () => window.removeEventListener(podcastPlayRequested, onPlayRequest);
+  }, []);
+  // Keep children permanently in fragment slot 0 so activating the player from /chat never remounts ChatWorkspace.
+  return (
+    <>
+      {children}
+      {(opened || onPodcasts) && (
+        <PodcastPlayerProvider
+          pendingEpisodeId={pendingEpisodeId}
+          onPendingHandled={() => setPendingEpisodeId(null)}
+        />
+      )}
+    </>
+  );
 }
 
-function PodcastPlayerProvider({ children }: { children: ReactNode }) {
+function PodcastPlayerProvider({
+  pendingEpisodeId,
+  onPendingHandled,
+}: {
+  pendingEpisodeId: number | null;
+  onPendingHandled: () => void;
+}) {
   const workspace = getWorkspace();
   return (
     <PodcastPlaybackProvider
       workspace={workspace}
+      pendingEpisodeId={pendingEpisodeId}
+      onPendingHandled={onPendingHandled}
       access={{
         isCurrent: () => getWorkspace() === workspace,
         library: podcastApi.library,
@@ -27,8 +59,6 @@ function PodcastPlayerProvider({ children }: { children: ReactNode }) {
         audio: podcastApi.audio,
         update: podcastApi.update,
       }}
-    >
-      {children}
-    </PodcastPlaybackProvider>
+    />
   );
 }

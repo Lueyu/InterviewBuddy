@@ -1,5 +1,6 @@
 import { workspaceStorageKey } from "../../api/client";
 import type { Locale } from "../../i18n";
+import { podcastPlayRequested } from "../../podcasts/podcastStore";
 import type { ClientEffect, InterviewerPressure, Message } from "./model";
 
 export interface ClientEffectHandlers {
@@ -12,6 +13,7 @@ export interface ClientEffectHandlers {
   refreshSession?: () => void | Promise<void>;
   navigate?: (target: string, highlight?: string | null) => void;
   highlight?: (target: string) => void;
+  playPodcast?: (episodeId: number) => void;
 }
 
 export function isSafeInternalRoute(route: string | null | undefined): route is string {
@@ -21,6 +23,18 @@ export function isSafeInternalRoute(route: string | null | undefined): route is 
     if (code < 32 || code === 127) return false;
   }
   return true;
+}
+
+function parsePositiveEpisodeId(raw: unknown): number | null {
+  if (typeof raw === "boolean" || raw === null || raw === undefined) return null;
+  if (typeof raw === "number") return Number.isSafeInteger(raw) && raw > 0 ? raw : null;
+  if (typeof raw === "string") {
+    const trimmed = raw.trim();
+    if (!/^\d+$/.test(trimmed)) return null;
+    const n = Number(trimmed);
+    return Number.isSafeInteger(n) && n > 0 ? n : null;
+  }
+  return null;
 }
 
 /**
@@ -35,6 +49,9 @@ export function isInPlaceLiveClientEffect(
 ): boolean {
   if (!eff || typeof eff !== "object") return false;
   if (eff.type === "highlight") return true;
+  if (eff.type === "play_podcast") {
+    return parsePositiveEpisodeId(eff.episode_id ?? eff.value) !== null;
+  }
   if (eff.type !== "navigate") return false;
   const rawTarget = eff.target ?? eff.route ?? eff.path ?? eff.to ?? (typeof eff.value === "string" ? eff.value : "");
   const target = String(rawTarget || "").trim();
@@ -60,7 +77,8 @@ export function clientEffectDedupKey(
 ): string {
   const rawTarget = eff.target ?? eff.route ?? eff.path ?? eff.to ?? (typeof eff.value === "string" ? eff.value : "");
   const hl = eff.highlight ?? eff.section ?? eff.scroll_to ?? "";
-  return `msg:${messageId}:${attempt}:eff:${eff.type}:${String(rawTarget || "").trim()}:${String(hl || "").trim()}`;
+  const ep = eff.episode_id ?? "";
+  return `msg:${messageId}:${attempt}:eff:${eff.type}:${String(rawTarget || "").trim()}:${String(hl || "").trim()}:${String(ep)}`;
 }
 
 // The first send moves /chat to /chat/:id and remounts Conversation. Keep the
@@ -263,6 +281,18 @@ export function applyClientEffects(
         if (section) {
           triggerHighlightElement(section);
           handlers.highlight?.(section);
+          applied += 1;
+        }
+        break;
+      }
+      case "play_podcast": {
+        const eid = parsePositiveEpisodeId(eff.episode_id ?? eff.value);
+        if (eid !== null) {
+          if (handlers.playPodcast) {
+            handlers.playPodcast(eid);
+          } else if (typeof window !== "undefined" && typeof window.dispatchEvent === "function") {
+            window.dispatchEvent(new CustomEvent(podcastPlayRequested, { detail: { episodeId: eid } }));
+          }
           applied += 1;
         }
         break;

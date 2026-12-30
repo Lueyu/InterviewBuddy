@@ -37,18 +37,44 @@ type WorkspaceAccess = {
   update: (id: number, patch: EpisodePatch, signal: AbortSignal) => Promise<unknown>;
 };
 
-export function PodcastPlaybackProvider({ children, workspace, access }: {
-  children: ReactNode; workspace: string; access: WorkspaceAccess;
+export function PodcastPlaybackProvider({
+  children,
+  workspace,
+  access,
+  pendingEpisodeId,
+  onPendingHandled,
+}: {
+  children?: ReactNode;
+  workspace: string;
+  access: WorkspaceAccess;
+  pendingEpisodeId?: number | null;
+  onPendingHandled?: () => void;
 }) {
   return (
-    <ScopedPlayer key={workspace} workspace={workspace} access={access}>
+    <ScopedPlayer
+      key={workspace}
+      workspace={workspace}
+      access={access}
+      pendingEpisodeId={pendingEpisodeId}
+      onPendingHandled={onPendingHandled}
+    >
       {children}
     </ScopedPlayer>
   );
 }
 
-function ScopedPlayer({ workspace, access, children }: {
-  workspace: string; access: WorkspaceAccess; children: ReactNode;
+function ScopedPlayer({
+  workspace,
+  access,
+  children,
+  pendingEpisodeId,
+  onPendingHandled,
+}: {
+  workspace: string;
+  access: WorkspaceAccess;
+  children?: ReactNode;
+  pendingEpisodeId?: number | null;
+  onPendingHandled?: () => void;
 }) {
   const [library, setLibrary] = useState<PlaybackLibrary>();
   const [fallback, setFallback] = useState<PlaybackLibrary>(emptyLibrary);
@@ -202,6 +228,49 @@ function ScopedPlayer({ workspace, access, children }: {
       // Online library fetch failure leaves current playback uninterrupted.
     }
   }
+
+  const playInlineById = async (targetId: number) => {
+    if (!isCurrent() || !Number.isSafeInteger(targetId) || targetId <= 0) return;
+    const signal = lifetime.current?.signal;
+    const request = ++refreshId.current;
+    try {
+      const data = await access.library();
+      if (signal?.aborted || !isCurrent() || request !== refreshId.current) return;
+      setLibrary(data);
+      const target = data.episodes.find(item => item.id === targetId);
+      if (!target) {
+        setStatus('未找到指定的播客期数。');
+        setVisible(true);
+        return;
+      }
+      if (target.status !== 'ready' || target.audio_expired) {
+        setStatus(target.audio_expired ? '该期播客音频已过期，请前往播客库重新生成。' : '该期播客尚未就绪，暂无法播放。');
+        setVisible(true);
+        return;
+      }
+      setSelection(undefined);
+      setScope(allScope);
+      setOrder('ordered');
+      setShuffled([]);
+      setRepeat(false);
+      // Keep the full modal collapsed so chat remains unobstructed while the bottom mini bar opens.
+      pick(target, true);
+    } catch {
+      if (!signal?.aborted && isCurrent()) {
+        setStatus('无法加载播客列表，请稍后重试。');
+        setVisible(true);
+      }
+    }
+  };
+  const playInlineByIdRef = useRef(playInlineById);
+  playInlineByIdRef.current = playInlineById;
+
+  useEffect(() => {
+    if (!pendingEpisodeId || !Number.isSafeInteger(pendingEpisodeId) || pendingEpisodeId <= 0) return;
+    const id = pendingEpisodeId;
+    onPendingHandled?.();
+    void playInlineByIdRef.current(id);
+  }, [onPendingHandled, pendingEpisodeId]);
 
   const refreshRef = useRef(refresh);
   refreshRef.current = refresh;

@@ -5,6 +5,7 @@ export type Resume = { id: number; position: number };
 export type ResumeCheckpoint = Resume & { updatedAt: number };
 
 export const podcastLibraryChanged = 'careerpilot-podcast-library-changed';
+export const podcastPlayRequested = 'careerpilot-podcast-play-requested';
 
 function resumeKey(workspace: string) {
   return 'careerpilot-podcast-resume:' + workspace;

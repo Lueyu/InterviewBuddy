@@ -53,6 +53,7 @@ interface UseBedsideVoiceOptions {
   isDemo?: boolean;
   initialProjectId?: number;
   initialSessionId?: number;
+  initialTopic?: string;
 }
 
 function stageCopy(stage: string | null | undefined, english: boolean): string {
@@ -78,6 +79,7 @@ export function useBedsideVoiceSession({
   isDemo = false,
   initialProjectId,
   initialSessionId,
+  initialTopic,
 }: UseBedsideVoiceOptions) {
   const vadSupported = isLocalVadSupported();
   const [phase, setPhase] = useState<BedsidePhase>(isDemo ? "demo_readonly" : "booting");
@@ -161,10 +163,12 @@ export function useBedsideVoiceSession({
       setMicDenied(false);
       finishRequestIdRef.current = null;
       try {
+        const shouldResume = initialTopic ? false : (opts.resumeLatest ?? true);
         const res = await voiceCompanionApi.startOrResume({
-          session_id: opts.resumeLatest === false ? undefined : initialSessionId,
+          session_id: shouldResume ? initialSessionId : undefined,
           project_id: initialProjectId,
-          resume_latest: opts.resumeLatest ?? true,
+          ...(initialTopic ? { title: initialTopic } : {}),
+          resume_latest: shouldResume,
         });
         if (!mountedRef.current) return null;
         asrConfiguredRef.current = Boolean(res.audio.asr_configured);
@@ -196,7 +200,7 @@ export function useBedsideVoiceSession({
         return null;
       }
     },
-    [english, initialProjectId, initialSessionId, isDemo],
+    [english, initialProjectId, initialSessionId, initialTopic, isDemo],
   );
 
   useEffect(() => {

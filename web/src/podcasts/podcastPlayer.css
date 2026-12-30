@@ -193,6 +193,13 @@
 .podcast-transcript { background: #131b32; border: 1px solid var(--podcast-line); border-radius: 12px; margin-bottom: 10px; padding: 10px 13px; }
 .podcast-transcript p { color: var(--podcast-ink); line-height: 1.65; margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
 .podcast-status, .podcast-empty { color: var(--podcast-muted); font-size: .86rem; margin: 9px 0 0; }
+@media (min-width: 761px) {
+  html[data-podcast-mini="open"] .interview-app .ia-stage[data-page="chat"] {
+    box-sizing: border-box;
+    padding-bottom: 96px;
+  }
+}
+
 @media (max-width: 760px) {
   .podcast-mini-online {
     bottom: calc(10px + env(safe-area-inset-bottom, 0px) + var(--ia-mobile-nav-height, var(--tabbar-h, 58px)));

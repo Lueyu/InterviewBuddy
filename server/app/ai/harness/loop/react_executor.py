@@ -35,6 +35,15 @@ def _is_in_place_live_effect(effect: Mapping[str, Any], *, session_id: int | Non
     etype = str(effect.get("type") or "").strip().lower()
     if etype == "highlight":
         return True
+    if etype == "play_podcast":
+        eid = effect.get("episode_id")
+        if isinstance(eid, bool) or eid is None:
+            return False
+        if isinstance(eid, int):
+            return eid > 0
+        if isinstance(eid, str) and eid.strip().isdigit():
+            return int(eid.strip()) > 0
+        return False
     if etype != "navigate":
         return False
     raw_target = effect.get("target") or effect.get("route") or effect.get("path") or ""

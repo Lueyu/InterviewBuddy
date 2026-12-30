@@ -194,15 +194,16 @@ async def list_knowledge_docs_res(
     ]
 
 
-def _parse_doc_resource_id(resource_id: Any) -> tuple[int | None, str | None, str | None]:
-    """Parse `<doc_id>`, `<doc_id>#<selector>`, or `<doc_id>?grep=<term>` safely."""
+def _parse_doc_resource_id(resource_id: Any) -> tuple[int | None, str | None, str | None, bool]:
+    """Parse `<doc_id>`, `<doc_id>#<selector>`, `<doc_id>?grep=<term>`, or `<doc_id>?diagnostics=1`."""
     if isinstance(resource_id, bool):
-        return None, None, None
+        return None, None, None, False
     raw = str(resource_id or "").strip()
     if not raw:
-        return None, None, None
+        return None, None, None, False
     grep_term: str | None = None
     selector: str | None = None
+    want_diagnostics = False
     q_pos = raw.find("?")
     h_pos = raw.find("#")
     # If `#` appears before `?` (e.g. `42#Why? Because`), treat the whole fragment as selector.
@@ -215,8 +216,11 @@ def _parse_doc_resource_id(resource_id: Any) -> tuple[int | None, str | None, st
         vals = parsed.get("grep") or parsed.get("q") or []
         if vals and vals[0].strip():
             grep_term = vals[0].strip()[:120]
+        diag_vals = parsed.get("diagnostics") or []
+        if diag_vals and diag_vals[0].strip().lower() in ("1", "true", "yes"):
+            want_diagnostics = True
     doc_id = _parse_positive_int64(raw.strip())
-    return doc_id, selector, grep_term
+    return doc_id, selector, grep_term, want_diagnostics
 
 
 async def get_knowledge_doc_res(
@@ -224,10 +228,14 @@ async def get_knowledge_doc_res(
     ctx: Any,
     resource_id: Any,
 ) -> dict[str, Any] | None:
-    """Progressive document reader: outline TOC, bounded section/parent range, or in-doc grep."""
-    doc_id, selector, grep_term = _parse_doc_resource_id(resource_id)
+    """Progressive document reader: outline TOC, bounded section/parent range, in-doc grep, or diagnostics."""
+    doc_id, selector, grep_term, want_diagnostics = _parse_doc_resource_id(resource_id)
     if doc_id is None:
         return None
+    if want_diagnostics:
+        from app.domains.study.knowledge_doc_ops import get_knowledge_doc_diagnostics
+
+        return await get_knowledge_doc_diagnostics(session, ctx, doc_id)
     ws_id = _ctx_ws(ctx)
     allow_public = await is_shared_public_bank_allowed(session, ws_id)
     doc = await session.scalar(

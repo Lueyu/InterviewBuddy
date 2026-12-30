@@ -39,6 +39,40 @@ def build_exam_url(exam_id: Any) -> str | None:
     return f"/exam/{eid}" if eid else None
 
 
+def build_podcast_url(episode_id: Any) -> str:
+    """Return authoritative relative route for a commute podcast episode."""
+    eid = _positive_int(episode_id)
+    return f"/library/podcasts?episode={eid}" if eid else "/library/podcasts"
+
+
+def build_knowledge_doc_url(document_id: Any) -> str:
+    """Return authoritative relative route for an uploaded knowledge document."""
+    did = _positive_int(document_id)
+    return f"/library/materials?doc={did}" if did else "/library/materials"
+
+
+def build_voice_companion_url(
+    topic: str | None = None,
+    *,
+    from_session_id: Any = None,
+) -> str:
+    """Return authoritative relative route for launching the bedside voice companion."""
+    parts: list[str] = []
+    clean_topic = str(topic or "").strip()[:120]
+    if clean_topic:
+        parts.append(f"topic={quote(clean_topic, safe='')}")
+    sid = _positive_int(from_session_id)
+    if sid:
+        parts.append(f"from={quote(f'/chat/{sid}', safe='/')}")
+    return f"/voice?{'&'.join(parts)}" if parts else "/voice"
+
+
+def build_voice_mock_report_url(session_id: Any) -> str:
+    """Return authoritative relative route for reviewing a voice mock session."""
+    sid = _positive_int(session_id)
+    return f"/chat/{sid}" if sid else "/twin"
+
+
 def build_plan_item_url(
     kind: str,
     *,
@@ -142,8 +176,12 @@ async def enrich_knowledge_hits(
 
 __all__ = [
     "build_exam_url",
+    "build_knowledge_doc_url",
     "build_knowledge_hit_url",
     "build_plan_item_url",
+    "build_podcast_url",
     "build_srs_card_url",
+    "build_voice_companion_url",
+    "build_voice_mock_report_url",
     "enrich_knowledge_hits",
 ]
