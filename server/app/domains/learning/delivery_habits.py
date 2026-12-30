@@ -237,6 +237,7 @@ async def dismiss_habit_observation(
     principal: PolicyPrincipal,
     runtime: RuntimeCapabilities,
     pack_id: str = "ai-engineering",
+    record_audit: bool = True,
 ) -> dict[str, Any]:
     """Handle '这条不准' dismissal through PolicyEngine (T1) and ConfigAuditLog."""
     decision = PolicyEngine().decide(
@@ -249,10 +250,13 @@ async def dismiss_habit_observation(
         raise PermissionError(f"Policy denied dismissing habit observation: {decision.message}")
 
     row = await session.scalar(
-        select(MemoryItem).where(
+        select(MemoryItem)
+        .where(
             MemoryItem.id == memory_id,
             MemoryItem.workspace_id == workspace_id,
         )
+        .with_for_update()
+        .execution_options(populate_existing=True)
     )
     if row is None or (row.meta or {}).get("category") != "delivery_habit":
         raise ValueError(f"Delivery habit memory {memory_id} not found in workspace {workspace_id}")
@@ -280,19 +284,20 @@ async def dismiss_habit_observation(
     row.revision = int(row.revision or 1) + 1
     await session.flush()
 
-    await record_config_audit(
-        session,
-        workspace_id=workspace_id,
-        domain="twin",
-        action="twin.habit.dismiss",
-        summary=f"标记表达习惯观察「{meta.get('label') or meta.get('habit_id')}」不准确 ({prev_habit_status} -> {next_habit_status})",
-        risk_tier="T1",
-        target_ref=f"memory:{row.id}",
-        before=before_snapshot,
-        after={"status": next_status, "meta": dict(meta)},
-        undo_supported=True,
-        actor_account_id=principal.account_id,
-    )
+    if record_audit:
+        await record_config_audit(
+            session,
+            workspace_id=workspace_id,
+            domain="twin",
+            action="twin.habit.dismiss",
+            summary=f"标记表达习惯观察「{meta.get('label') or meta.get('habit_id')}」不准确 ({prev_habit_status} -> {next_habit_status})",
+            risk_tier="T1",
+            target_ref=f"memory:{row.id}",
+            before=before_snapshot,
+            after={"status": next_status, "meta": dict(meta)},
+            undo_supported=True,
+            actor_account_id=principal.account_id,
+        )
     return {
         "memory_id": row.id,
         "habit_id": meta.get("habit_id"),

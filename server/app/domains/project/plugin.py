@@ -105,12 +105,35 @@ async def list_projects_res(session: AsyncSession, ctx: Any, filters: dict[str, 
 
 async def get_project_res(session: AsyncSession, ctx: Any, resource_id: Any) -> dict[str, Any] | None:
     ws_id = _ws_id(ctx)
+    raw_id = str(resource_id or "").strip()
+    want_narratives = False
+    if "?" in raw_id:
+        from urllib.parse import parse_qs
+
+        raw_id, qs = raw_id.split("?", 1)
+        vals = parse_qs(qs, keep_blank_values=False).get("narratives") or []
+        want_narratives = bool(vals and vals[0].strip().lower() in ("1", "true", "yes"))
+    raw_id = raw_id.strip()
+    from app.ai.harness.tools.generic.search_links import parse_positive_int
+
+    if isinstance(resource_id, bool):
+        return None
     stmt = select(Project).where(Project.workspace_id == ws_id, Project.archived_at.is_(None))
-    if isinstance(resource_id, int) or (isinstance(resource_id, str) and resource_id.isdigit()):
-        row = await session.scalar(stmt.where(Project.id == int(resource_id)))
+    pid = parse_positive_int(resource_id) if isinstance(resource_id, int) else parse_positive_int(raw_id)
+    if pid is not None:
+        row = await session.scalar(stmt.where(Project.id == pid))
+    elif isinstance(resource_id, int) or (raw_id.isascii() and raw_id.isdigit()):
+        return None
     else:
-        row = await session.scalar(stmt.where(Project.name == str(resource_id).strip()))
-    return _serialize_project(row) if row is not None else None
+        row = await session.scalar(stmt.where(Project.name == raw_id))
+    if row is None:
+        return None
+    payload = _serialize_project(row)
+    if want_narratives:
+        from app.domains.project.narratives import generate_project_narratives
+
+        payload["narratives"] = await generate_project_narratives(session, ws_id, int(row.id))
+    return payload
 
 
 async def import_url_op(session: AsyncSession, ctx: Any, params: Any, *, commit: bool = True) -> dict[str, Any]:

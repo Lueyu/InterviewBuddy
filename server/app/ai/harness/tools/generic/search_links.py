@@ -11,15 +11,24 @@ from app.models import Question
 from app.platform.workspace.visibility import visible_question_workspace_clause
 
 
-def _positive_int(val: Any) -> int | None:
+_MAX_PG_BIGINT = (1 << 63) - 1
+
+
+def parse_positive_int(val: Any) -> int | None:
     if isinstance(val, bool) or val is None:
         return None
-    if isinstance(val, int) and val > 0:
-        return val
-    if isinstance(val, str) and val.strip().isdigit():
-        parsed = int(val.strip())
-        return parsed if parsed > 0 else None
+    if isinstance(val, int):
+        return val if 1 <= val <= _MAX_PG_BIGINT else None
+    if isinstance(val, str):
+        s = val.strip()
+        if s.isascii() and s.isdigit():
+            parsed = int(s)
+            return parsed if 1 <= parsed <= _MAX_PG_BIGINT else None
     return None
+
+
+def _positive_int(val: Any) -> int | None:
+    return parse_positive_int(val)
 
 
 def build_srs_card_url(note_id: Any, *, srs_filter: str = "due") -> str | None:
@@ -37,6 +46,40 @@ def build_exam_url(exam_id: Any) -> str | None:
     """Return authoritative relative route for opening an exam or retest session."""
     eid = _positive_int(exam_id)
     return f"/exam/{eid}" if eid else None
+
+
+def build_podcast_url(episode_id: Any) -> str:
+    """Return authoritative relative route for a commute podcast episode."""
+    eid = _positive_int(episode_id)
+    return f"/library/podcasts?episode={eid}" if eid else "/library/podcasts"
+
+
+def build_knowledge_doc_url(document_id: Any) -> str:
+    """Return authoritative relative route for an uploaded knowledge document."""
+    did = _positive_int(document_id)
+    return f"/library/materials?doc={did}" if did else "/library/materials"
+
+
+def build_voice_companion_url(
+    topic: str | None = None,
+    *,
+    from_session_id: Any = None,
+) -> str:
+    """Return authoritative relative route for launching the bedside voice companion."""
+    parts: list[str] = []
+    clean_topic = str(topic or "").strip()[:120]
+    if clean_topic:
+        parts.append(f"topic={quote(clean_topic, safe='')}")
+    sid = _positive_int(from_session_id)
+    if sid:
+        parts.append(f"from={quote(f'/chat/{sid}', safe='/')}")
+    return f"/voice?{'&'.join(parts)}" if parts else "/voice"
+
+
+def build_voice_mock_report_url(session_id: Any) -> str:
+    """Return authoritative relative route for reviewing a voice mock session."""
+    sid = _positive_int(session_id)
+    return f"/chat/{sid}" if sid else "/twin"
 
 
 def build_plan_item_url(
@@ -142,8 +185,13 @@ async def enrich_knowledge_hits(
 
 __all__ = [
     "build_exam_url",
+    "parse_positive_int",
+    "build_knowledge_doc_url",
     "build_knowledge_hit_url",
     "build_plan_item_url",
+    "build_podcast_url",
     "build_srs_card_url",
+    "build_voice_companion_url",
+    "build_voice_mock_report_url",
     "enrich_knowledge_hits",
 ]

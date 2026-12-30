@@ -11,7 +11,16 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.harness.contracts import CapabilityPlugin, OpSpec, ResourceKind, WorkflowSpec
+from app.ai.harness.tools.generic import resource_tools as _resource_tools
 from app.domains.podcast.library import episode_payload, episode_rows, lock_workspace
+from app.domains.podcast.plugin_ops import (
+    CommutePodcastEpisodeIdArgs,
+    CommutePodcastStatusArgs,
+    delete_commute_podcast_handler,
+    play_commute_podcast_handler,
+    prepare_podcast_proposal,
+    status_commute_podcast_handler,
+)
 from app.domains.podcast.preview import (
     CommutePodcastSynthesizeArgs,
     CommutePreview,
@@ -408,6 +417,38 @@ async def _get_podcast_resource(session: AsyncSession, ctx: Any, item_id: str | 
     return out
 
 
+_resource_tools.register_resource_proposal_preparer("commute_podcast", prepare_podcast_proposal)
+
+_PODCAST_READ_OPS: dict[str, OpSpec] = {
+    "status": OpSpec(
+        name="status",
+        args_model=CommutePodcastStatusArgs,
+        risk="T0",
+        readonly=True,
+        handler=status_commute_podcast_handler,
+        ui_navigate="/library/podcasts",
+        description="查询通勤播客异步合成进度、音频就绪/过期状态与播放链接。",
+    ),
+    "play": OpSpec(
+        name="play",
+        args_model=CommutePodcastEpisodeIdArgs,
+        risk="T0",
+        readonly=True,
+        handler=play_commute_podcast_handler,
+        ui_navigate="/library/podcasts",
+        description="校验播客音频已就绪后，在当前聊天页底部全局播放器原地直放指定期数。",
+    ),
+}
+
+_PODCAST_DELETE_OP = OpSpec(
+    name="delete",
+    args_model=CommutePodcastEpisodeIdArgs,
+    risk="T2",
+    handler=delete_commute_podcast_handler,
+    ui_navigate="/library/podcasts",
+    description="永久删除指定通勤播客期数及音频（T2 审批确认，不可撤销）。",
+)
+
 COMMUTE_PODCAST_RESOURCE = ResourceKind(
     kind="commute_podcast",
     item_model=CommutePodcastItemModel,
@@ -423,12 +464,14 @@ COMMUTE_PODCAST_RESOURCE = ResourceKind(
             ui_navigate="/library",
             description="基于薄弱知识点或错题生成单人/双人通勤复盘播客讲稿并刷新播客列表。",
         ),
+        **_PODCAST_READ_OPS,
+        "delete": _PODCAST_DELETE_OP,
     },
 )
 
 COMMUTE_PODCAST_WORKFLOW_SPEC = WorkflowSpec(
     name="commute_podcast",
-    description="通勤单人/双人对谈播客工作流：支持按薄弱专题或错题自然语言一键生成通勤复盘播客并查询节目列表。",
+    description="通勤单人/双人对谈播客工作流：支持合成讲稿、查询进度/节目单与聊天原地直放（删除请走资源审批 propose_resource_change）。",
     actions={
         "synthesize": OpSpec(
             name="synthesize",
@@ -447,6 +490,7 @@ COMMUTE_PODCAST_WORKFLOW_SPEC = WorkflowSpec(
             ui_navigate="/library",
             description="列出当前工作区已生成的通勤播客节目单。",
         ),
+        **_PODCAST_READ_OPS,
     },
 )
 

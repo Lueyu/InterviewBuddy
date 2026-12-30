@@ -10,6 +10,26 @@ from app.ai.harness.contracts import (
     RuntimeCapabilities,
     SettingSpec,
 )
+from app.ai.harness.tools.generic import resource_tools as _resource_tools
+from app.domains.learning.dream_cleanup_ops import (
+    CleanupNoiseArgs,
+    DreamReportItemModel,
+    RunDreamArgs,
+    cleanup_noise_op,
+    get_dream_report_res,
+    list_dream_reports_res,
+    prepare_memory_proposal,
+    run_dream_op,
+    undo_cleanup_noise_op,
+)
+from app.domains.learning.twin_memory_ops import (
+    CorrectFactArgs,
+    DismissHabitArgs,
+    correct_fact_op,
+    dismiss_habit_op,
+    undo_correct_fact_op,
+    undo_dismiss_habit_op,
+)
 from app.domains.learning.dream_report import (
     get_dreaming_enabled,
     get_dreaming_nightly_token_budget,
@@ -51,6 +71,9 @@ from app.domains.learning.plugin_helpers import (
     undo_update_memory,
     update_memory_op,
 )
+
+
+_resource_tools.register_resource_proposal_preparer("memory", prepare_memory_proposal)
 
 
 def _memory_dynamic_risk(runtime: RuntimeCapabilities, _payload: Any = None) -> Literal["T1", "T2"]:
@@ -213,7 +236,51 @@ LEARNING_PLUGIN = CapabilityPlugin(
                     undo=undo_memory_import_diff,
                     description="批量应用 Markdown 记忆差异导入（受 memory.edit_approval 控制）。",
                 ),
+                "run_dream": OpSpec(
+                    name="run_dream",
+                    args_model=RunDreamArgs,
+                    risk="T2",
+                    handler=run_dream_op,
+                    ui_navigate="/library/memory",
+                    description="运行夜间记忆整理（Dreaming，T2 审批确认；严格校验 BYOK/本地部署与冻结门禁）。",
+                ),
+                "cleanup_noise": OpSpec(
+                    name="cleanup_noise",
+                    args_model=CleanupNoiseArgs,
+                    risk="T2",
+                    handler=cleanup_noise_op,
+                    undo=undo_cleanup_noise_op,
+                    ui_navigate="/library/memory",
+                    description="预览并软归档噪声记忆（T2 审批确认且支持撤销，保护用户手动与系统实证记忆）。",
+                ),
+                "correct_fact": OpSpec(
+                    name="correct_fact",
+                    args_model=CorrectFactArgs,
+                    risk="T1",
+                    handler=correct_fact_op,
+                    undo=undo_correct_fact_op,
+                    ui_navigate="/twin",
+                    description="纠偏指定事实/实证记忆并留存 user_statement 来源链路（支持撤销）。",
+                ),
+                "dismiss_habit": OpSpec(
+                    name="dismiss_habit",
+                    args_model=DismissHabitArgs,
+                    risk="T1",
+                    handler=dismiss_habit_op,
+                    undo=undo_dismiss_habit_op,
+                    ui_navigate="/twin",
+                    description="忽略指定的表达习惯提醒（标记这条不准，支持撤销）。",
+                ),
             },
+        ),
+        ResourceKind(
+            kind="dream_report",
+            description="最新夜间记忆整理（Dreaming）晨报与门禁配置状态（只读）。",
+            item_model=DreamReportItemModel,
+            list_handler=list_dream_reports_res,
+            get_handler=get_dream_report_res,
+            ops={},
+            readonly=True,
         ),
     ),
 )

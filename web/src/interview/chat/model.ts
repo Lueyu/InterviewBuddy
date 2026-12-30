@@ -520,9 +520,11 @@ export interface ClientEffect {
     | "toggle_question_favorite"
     | "navigate"
     | "highlight"
+    | "play_podcast"
     | string;
   value?: unknown;
   enabled?: boolean;
+  episode_id?: number;
   model_id?: string;
   mode?: InterviewerPressure | "normal";
   interrupt_enabled?: boolean;
