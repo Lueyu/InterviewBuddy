@@ -254,7 +254,9 @@ async def get_bank_question_detail(
             ws = await session.get(Workspace, ws_id)
             if ws is not None:
                 await record_reference_exposure(session, ws, q, source="agent_get_question")
-                session.info["commit_audit_events"] = True
+                sess_info = getattr(session, "info", None)
+                if isinstance(sess_info, dict):
+                    sess_info["commit_audit_events"] = True
 
     payload = serialize_question(q, mistake=mistake)
     payload.update(

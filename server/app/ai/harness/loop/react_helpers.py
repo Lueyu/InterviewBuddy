@@ -199,9 +199,10 @@ async def execute_single_agent_tool(
                         raw_out = await spec.handler(tool_session, call_ctx, parsed_args)
                 else:
                     raw_out = await spec.handler(tool_session, call_ctx, parsed_args)
+                sess_info = getattr(tool_session, "info", None)
                 should_commit = not _is_tool_error(raw_out) and (
                     eff_side_effect in ("PROPOSAL_WRITE", "AUTONOMOUS_MEMORY_WRITE")
-                    or bool(tool_session.info.get("commit_audit_events"))
+                    or (isinstance(sess_info, Mapping) and bool(sess_info.get("commit_audit_events")))
                 )
                 await (tool_session.commit() if should_commit else tool_session.rollback())
     except TimeoutError:
