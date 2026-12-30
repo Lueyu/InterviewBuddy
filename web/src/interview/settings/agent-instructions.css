@@ -562,7 +562,7 @@
     display: none;
   }
 
-  .ia-web-search-desc {
+  .interview-app .ia-settings-card.ia-web-search-card p.ia-web-search-desc {
     grid-column: 1 / -1;
     grid-row: 2;
     font-size: 12.5px;
@@ -586,8 +586,8 @@
     display: inline;
   }
 
-  .ia-web-search-meta,
-  .ia-web-search-meta-stats {
+  .interview-app .ia-settings-card.ia-web-search-card p.ia-web-search-meta,
+  .interview-app .ia-settings-card.ia-web-search-card .ia-web-search-meta-stats {
     font-size: 11.5px;
   }
 }
