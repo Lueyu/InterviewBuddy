@@ -471,7 +471,12 @@ async def message_stream(message_id, *, last_event_id: int | None = None, is_dev
                 durable = stream_snapshot(row)
                 if prev_attempt is not None and durable["attempt"] != prev_attempt:
                     cursor_seq = 0
-                next_poll = time.monotonic() + _pkg().STREAM_POLL_SECONDS
+                poll_interval = (
+                    max(_pkg().STREAM_POLL_SECONDS, _pkg().STREAM_LIVE_POLL_SECONDS)
+                    if channel.worker_attempt == durable["attempt"]
+                    else _pkg().STREAM_POLL_SECONDS
+                )
+                next_poll = time.monotonic() + poll_interval
 
             if durable["status"] != "generating":
                 yield format_sse_frame({**durable, "type": "done", "seq": max(channel.seq, cursor_seq + 1)}, is_developer=is_developer)

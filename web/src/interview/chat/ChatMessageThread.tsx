@@ -60,9 +60,50 @@ import { AgentPartsRail } from "./AgentPartsRail";
 import { ProjectImportCard } from "./ProjectImportCard";
 import { ReplyMoreMenu } from "./ReplyMoreMenu";
 import type { useReplyPresentation } from "./replyPresentation";
+import { useSmoothStreamText } from "./smoothStreamPacer";
+import { useStreamLiveSnapshot, type StreamLiveStore } from "./streamLiveStore";
+import { mergeStreamIntoMessage, type StreamTelemetry } from "./useConversation";
 import { UserStudyQuoteCard } from "./UserStudyQuoteCard";
 
 const ReplyProse = memo(UnifiedProse);
+
+function SmoothReplyProse({
+  text,
+  streaming,
+  streamKey,
+}: {
+  text: string;
+  streaming: boolean;
+  streamKey: string;
+}) {
+  const { text: displayText, isAnimating, canAnimate } = useSmoothStreamText(
+    text,
+    streaming,
+    streamKey,
+  );
+  return (
+    <ReplyProse
+      text={displayText}
+      streaming={isAnimating}
+      fadeTokens={isAnimating && canAnimate}
+      allowLinks={false}
+    />
+  );
+}
+
+function LiveAssistantSlot({
+  message,
+  liveStreamStore,
+  renderAssistant,
+}: {
+  message: Message;
+  liveStreamStore?: StreamLiveStore<StreamTelemetry>;
+  renderAssistant: (effectiveMessage: Message) => ReactNode;
+}) {
+  const live = useStreamLiveSnapshot(liveStreamStore);
+  const effectiveMessage = mergeStreamIntoMessage(message, live);
+  return <>{renderAssistant(effectiveMessage)}</>;
+}
 
 export interface UserMountedSkillChip {
   id: string;
@@ -122,6 +163,7 @@ export function resolveUserMessageMountedSkills(
 
 interface ChatMessageThreadProps {
   messages: Message[];
+  liveStreamStore?: StreamLiveStore<StreamTelemetry>;
   availableSkills?: readonly BuiltinSkillSpec[];
   sessionId?: number;
   session: Session | undefined;
@@ -170,6 +212,7 @@ interface ChatMessageThreadProps {
 
 export function ChatMessageThread({
   messages,
+  liveStreamStore,
   availableSkills = BUILTIN_SKILLS,
   sessionId,
   session,
@@ -383,617 +426,650 @@ export function ChatMessageThread({
           index > 0 && messages[index - 1].request_id === message.request_id
             ? messages[index - 1]
             : undefined;
-        const intent =
-          !user?.workflow && user?.agent_role && parsePrompt(user.content, user.agent_role).intent;
-        const role = roles.find((item) => item.id === message.agent_role);
-        const roleTitle = message.voice_generation
-          ? message.voice_generation === "llm"
-            ? label("口述练习 · 面试官", "Practice interviewer")
-            : label("口述练习 · 题单", "Practice questions")
-          : ((role && t("interview.role." + role.id)) ?? t("interview.assistant"));
-        const inventory = message.library_inventory;
-        const { citations, text } = presentMessage(message, index);
-        const renderPlan = buildMessageRenderPlan(
-          message,
-          (segment) => formatReplySegment(segment, message, citations, english),
-          POST_PROSE_BLOCK_TYPES,
-        );
-        const primaryVisualBlocks = renderPlan.preProseBlocks;
-        const postProseBlocks = renderPlan.postProseBlocks;
-        const hasRenderedBody =
-          renderPlan.segments.length > 0 || primaryVisualBlocks.length > 0 || Boolean(text);
-        const modelName = message.model || message.trace?.model || "";
-        const durationLabel = formatTrustDuration(
-          message.trace?.duration_ms ?? message.trace?.totalMs,
-        );
-        const cacheHitRate = message.trace?.prefix_cache?.cache_hit_rate;
-        const cacheHitBadge =
-          typeof cacheHitRate === "number" && cacheHitRate > 0
-            ? ` · ${Math.round(cacheHitRate * 100)}% cached`
-            : "";
-        const matchedUserPressure = user ? matchPressureIntent(user.content) : null;
-        const showInlinePressure =
-          message.status !== "generating" &&
-          (Boolean(message.pressure_control?.open_widget) ||
-            Boolean(matchedUserPressure?.open_widget));
-        const showInlineReference = isQuestionLinkedReply(message, user);
-        const untrustedUrlSources = (message.sources ?? []).filter(
-          (src) =>
-            Boolean(src.untrusted) ||
-            src.source_authority === "UNTRUSTED_SOURCE_V1" ||
-            src.kind === "inline_url_context" ||
-            src.provenance === "inline_url",
-        );
-        const hasMoreActions = Boolean(
-          !isStudySplitOpen &&
-            text &&
-            !message.workflow &&
-            !isActionReply(message) &&
-            message.status === "completed" &&
-            sessionId,
-        );
-        const copyLabel =
-          copiedMessageId === message.id
-            ? label("已复制", "Copied")
-            : copyFailedMessageId === message.id
-              ? label("请手动复制", "Copy failed")
-              : label("复制", "Copy");
-        const listenLabel = label("朗读", "Read aloud");
-        const voiceSource = speakingMessageId === message.id && ttsState.degradedToBrowser && (
-          <span className="cp-chat-tts-badge">{label("浏览器语音", "Browser TTS")}</span>
-        );
+        const renderAssistant = (effectiveMessage: Message) => {
+          const intent =
+            !user?.workflow && user?.agent_role && parsePrompt(user.content, user.agent_role).intent;
+          const role = roles.find((item) => item.id === effectiveMessage.agent_role);
+          const roleTitle = effectiveMessage.voice_generation
+            ? effectiveMessage.voice_generation === "llm"
+              ? label("口述练习 · 面试官", "Practice interviewer")
+              : label("口述练习 · 题单", "Practice questions")
+            : ((role && t("interview.role." + role.id)) ?? t("interview.assistant"));
+          const inventory = effectiveMessage.library_inventory;
+          const { citations, text } = presentMessage(effectiveMessage, index);
+          const renderPlan = buildMessageRenderPlan(
+            effectiveMessage,
+            (segment) => formatReplySegment(segment, effectiveMessage, citations, english),
+            POST_PROSE_BLOCK_TYPES,
+          );
+          const primaryVisualBlocks = renderPlan.preProseBlocks;
+          const postProseBlocks = renderPlan.postProseBlocks;
+          const hasRenderedBody =
+            renderPlan.segments.length > 0 || primaryVisualBlocks.length > 0 || Boolean(text);
+          const modelName = effectiveMessage.model || effectiveMessage.trace?.model || "";
+          const durationLabel = formatTrustDuration(
+            effectiveMessage.trace?.duration_ms ?? effectiveMessage.trace?.totalMs,
+          );
+          const cacheHitRate = effectiveMessage.trace?.prefix_cache?.cache_hit_rate;
+          const cacheHitBadge =
+            typeof cacheHitRate === "number" && cacheHitRate > 0
+              ? ` · ${Math.round(cacheHitRate * 100)}% cached`
+              : "";
+          const matchedUserPressure = user ? matchPressureIntent(user.content) : null;
+          const showInlinePressure =
+            effectiveMessage.status !== "generating" &&
+            (Boolean(effectiveMessage.pressure_control?.open_widget) ||
+              Boolean(matchedUserPressure?.open_widget));
+          const showInlineReference = isQuestionLinkedReply(effectiveMessage, user);
+          const untrustedUrlSources = (effectiveMessage.sources ?? []).filter(
+            (src) =>
+              Boolean(src.untrusted) ||
+              src.source_authority === "UNTRUSTED_SOURCE_V1" ||
+              src.kind === "inline_url_context" ||
+              src.provenance === "inline_url",
+          );
+          const hasMoreActions = Boolean(
+            !isStudySplitOpen &&
+              text &&
+              !effectiveMessage.workflow &&
+              !isActionReply(effectiveMessage) &&
+              effectiveMessage.status === "completed" &&
+              sessionId,
+          );
+          const copyLabel =
+            copiedMessageId === effectiveMessage.id
+              ? label("已复制", "Copied")
+              : copyFailedMessageId === effectiveMessage.id
+                ? label("请手动复制", "Copy failed")
+                : label("复制", "Copy");
+          const listenLabel = label("朗读", "Read aloud");
+          const voiceSource = speakingMessageId === effectiveMessage.id && ttsState.degradedToBrowser && (
+            <span className="cp-chat-tts-badge">{label("浏览器语音", "Browser TTS")}</span>
+          );
 
-        return (
-          <article
-            id={"study-message-" + message.id}
-            className="ia-chat-assistant"
-            key={message.id}
-            aria-label={roleTitle}
-          >
-            <header>
-              <span className="ia-chat-card-icon">
-                <KitIcon name="target" size={16} />
-              </span>
-              <strong>{roleTitle}</strong>
-              {message.status !== "generating" && (
-                <small className="ia-chat-message-ref cp-tabular" data-status={message.status}>
-                  {message.status === "completed"
-                    ? label("已回复", "Answered")
-                    : message.status === "interrupted"
-                      ? label("已中断", "Interrupted")
-                      : label("生成失败", "Failed")}
-                </small>
-              )}
-            </header>
-
-            <AgentPartsRail
-              message={message}
-              sessionId={sessionId}
-              english={english}
-              isDeveloper={isDeveloper}
-              fallbackStageLabel={
-                message.status === "generating"
-                  ? replyProgress(message.trace?.stage, english, t("interview.message.preparing"))
-                  : undefined
-              }
-              onNavigateSettings={() => navigate("/settings?tab=devices")}
-            />
-
-            {message.status !== "generating" && message.nl_bound_project && (
-              <div
-                className="cp-live-tools-strip"
-                data-testid={`nl-bound-project-chip-${message.id}`}
-              >
-                <span className="cp-live-tool-pill is-done">
-                  <Link2 size={12} aria-hidden="true" />
-                  <span>
-                    {label(
-                      `已自动关联项目：${message.nl_bound_project.name}`,
-                      `Auto-linked project: ${message.nl_bound_project.name}`,
-                    )}
-                  </span>
+          return (
+            <article
+              id={"study-message-" + effectiveMessage.id}
+              className="ia-chat-assistant"
+              key={effectiveMessage.id}
+              aria-label={roleTitle}
+            >
+              <header>
+                <span className="ia-chat-card-icon">
+                  <KitIcon name="target" size={16} />
                 </span>
-                {user?.content && !message.workflow && (
-                  <button
-                    type="button"
-                    className="ial-button"
-                    data-testid={`nl-unbind-retry-${message.id}`}
-                    disabled={busy || unavailable || Boolean(generating)}
-                    onClick={() =>
-                      void sendMessage(user.content, message.agent_role || "coach", {
-                        disableNlProjectBind: true,
-                        modelId: selectedModel?.id,
-                      })
-                    }
-                  >
-                    {label("不关联项目重新回答", "Retry without project")}
-                  </button>
+                <strong>{roleTitle}</strong>
+                {effectiveMessage.status !== "generating" && (
+                  <small className="ia-chat-message-ref cp-tabular" data-status={effectiveMessage.status}>
+                    {effectiveMessage.status === "completed"
+                      ? label("已回复", "Answered")
+                      : effectiveMessage.status === "interrupted"
+                        ? label("已中断", "Interrupted")
+                        : label("生成失败", "Failed")}
+                  </small>
                 )}
-              </div>
-            )}
+              </header>
 
-            {message.status !== "generating" && untrustedUrlSources.length > 0 && (
-              <div
-                className="cp-live-tools-strip"
-                data-testid={`untrusted-url-strip-${message.id}`}
-              >
-                <span className="cp-live-tool-pill" data-testid="untrusted-external-source-badge">
-                  {label("外部网页·未验证", "External Web · Unverified")}
-                </span>
-                {untrustedUrlSources.map((src, uIdx) => (
-                  <span key={`${src.id}:${uIdx}`} className="cp-live-tools-label">
-                    {src.label}
+              <AgentPartsRail
+                message={effectiveMessage}
+                sessionId={sessionId}
+                english={english}
+                isDeveloper={isDeveloper}
+                fallbackStageLabel={
+                  effectiveMessage.status === "generating"
+                    ? replyProgress(effectiveMessage.trace?.stage, english, t("interview.message.preparing"))
+                    : undefined
+                }
+                onNavigateSettings={() => navigate("/settings?tab=devices")}
+              />
+
+              {effectiveMessage.status !== "generating" && effectiveMessage.nl_bound_project && (
+                <div
+                  className="cp-live-tools-strip"
+                  data-testid={`nl-bound-project-chip-${effectiveMessage.id}`}
+                >
+                  <span className="cp-live-tool-pill is-done">
+                    <Link2 size={12} aria-hidden="true" />
+                    <span>
+                      {label(
+                        `已自动关联项目：${effectiveMessage.nl_bound_project.name}`,
+                        `Auto-linked project: ${effectiveMessage.nl_bound_project.name}`,
+                      )}
+                    </span>
                   </span>
-                ))}
-              </div>
-            )}
-
-            {message.status === "completed" && primaryVisualBlocks.length > 0 ? (
-              <TeachingLayoutComposer
-                messageId={message.id}
-                blocks={primaryVisualBlocks}
-                sources={message.sources ?? []}
-                isDeveloper={isDeveloper}
-                onRetest={(topic) => open("exam", topic)}
-                sessionId={sessionId}
-                onStartMock={(dur) => handleStartBattlegroundMock(dur)}
-              />
-            ) : null}
-
-            {renderPlan.segments.map((seg, segIdx) => {
-              if (seg.kind === "visual") {
-                return (
-                  <TeachingLayoutComposer
-                    key={seg.key}
-                    messageId={message.id}
-                    blocks={seg.blocks}
-                    sources={message.sources ?? []}
-                    isDeveloper={isDeveloper}
-                    onRetest={(topic) => open("exam", topic)}
-                    sessionId={sessionId}
-                    onStartMock={(dur) => handleStartBattlegroundMock(dur)}
-                    preserveOrder
-                  />
-                );
-              }
-              const isLastProseSegment =
-                message.status === "generating" &&
-                segIdx === renderPlan.segments.length - 1;
-              return (
-                <div className="ia-chat-prose" key={seg.key}>
-                  <ReplyProse
-                    text={seg.text}
-                    streaming={isLastProseSegment}
-                    allowLinks={false}
-                  />
-                </div>
-              );
-            })}
-
-            {showInlinePressure && (
-              <InlinePressureCard
-                pressure={pressure}
-                onPressureChange={updatePressure}
-                interruptEnabled={interruptEnabled}
-                onInterruptEnabledChange={updateInterruptEnabled}
-                requestedMode={
-                  message.pressure_control?.requested_mode ?? matchedUserPressure?.requested_mode
-                }
-                messageId={message.id}
-              />
-            )}
-
-            {message.secret_redacted ? (
-              <div className="cp-cfg-secret-alert" role="status">
-                {label(
-                  "安全提示：检测到你在消息中粘贴了敏感密钥，服务端已在入库前自动脱敏拦截。请使用下方加密安全卡片填写。",
-                  "Security notice: raw credentials were automatically scrubbed before storage. Please use the masked secret card below.",
-                )}
-              </div>
-            ) : null}
-
-            {message.status !== "generating" && message.project_import ? (
-              <ProjectImportCard
-                payload={message.project_import}
-                onImported={() => void refresh().catch(() => {})}
-              />
-            ) : null}
-
-            {message.status !== "generating" && message.policy_cards?.length ? (
-              <div className="cp-cfg-stack">
-                {message.policy_cards.map((pCard, pIdx) => (
-                  <PolicyDecisionCard
-                    key={`${message.id}-pdc-${pIdx}`}
-                    card={pCard}
-                    disabled={unavailable}
-                    onClientEffects={(effs) => dispatchChatClientEffects(effs)}
-                    onMutated={() => void refresh().catch(() => {})}
-                  />
-                ))}
-              </div>
-            ) : null}
-            {message.status !== "generating" && message.config_cards?.length ? (
-              <div className="cp-cfg-stack">
-                {message.config_cards.map((cfgCard, cfgIdx) => (
-                  <PolicyDecisionCard
-                    key={`${message.id}-cfg-${cfgIdx}`}
-                    card={cfgCard}
-                    disabled={unavailable}
-                    onClientEffects={(effs) => dispatchChatClientEffects(effs)}
-                    onMutated={() => void refresh().catch(() => {})}
-                  />
-                ))}
-              </div>
-            ) : null}
-
-            {showInlineReference && (
-              <InlineReferenceCard message={message} isDeveloper={isDeveloper} />
-            )}
-
-            {inventory && (
-              <LibraryInventoryCard
-                inventory={inventory}
-                select={pickQuestion}
-                disabled={unavailable || busy || !!generating}
-              />
-            )}
-
-            {message.status === "completed" &&
-              !hasRenderedBody &&
-              !message.tool_proposals?.length &&
-              !message.config_cards?.length && (
-                <p>{message.blocks?.[0]?.summary || t("interview.message.empty")}</p>
-              )}
-
-            {message.status === "completed" && postProseBlocks.length > 0 ? (
-              <TeachingLayoutComposer
-                messageId={message.id}
-                blocks={postProseBlocks}
-                sources={message.sources ?? []}
-                isDeveloper={isDeveloper}
-                onRetest={(topic) => open("exam", topic)}
-                sessionId={sessionId}
-                onStartMock={(dur) => handleStartBattlegroundMock(dur)}
-              />
-            ) : null}
-
-            {message.status === "completed" && message.tool_proposals?.length ? (
-              <div className="cp-hitl-stack">
-                {message.tool_proposals.map((prop) => (
-                  <PolicyDecisionCard
-                    key={prop.invocation_id}
-                    proposal={prop}
-                    disabled={unavailable}
-                    onClientEffects={(effs) => dispatchChatClientEffects(effs)}
-                    onUpdated={() => void refresh().catch(() => {})}
-                  />
-                ))}
-              </div>
-            ) : null}
-
-            {message.status === "completed" && message.memory_events?.length ? (
-              <MemoryWritePill
-                events={message.memory_events}
-                onOpenMemory={() =>
-                  canInspectPrompt
-                    ? openInspector("prompt", message.id)
-                    : navigate("/library/memory")
-                }
-                onMutated={() => void refresh().catch(() => {})}
-              />
-            ) : null}
-
-            {(message.status === "failed" || message.status === "interrupted") &&
-              (() => {
-                const importParseFailure = isImportParseFailure(message);
-                const isLatestFailed = index === messages.length - 1;
-                const canRetryReply =
-                  isLatestFailed && !busy && !unavailable && !importParseFailure;
-                const showUploadRecovery =
-                  isLatestFailed &&
-                  importParseFailure &&
-                  canRetryFailedUpload &&
-                  Boolean(onRetryFailedUpload);
-                const errTextForModelCheck =
-                  message.error_detail?.message || message.error || "";
-                const needsModelLink =
-                  isLatestFailed &&
-                  message.error_detail?.action?.type !== "open_model_settings" &&
-                  (message.trace?.error_kind === "vision_model_required" ||
-                    /未配置|模型|model|unavailable|api\s*key|vision|视觉/i.test(
-                      errTextForModelCheck,
-                    ));
-                return (
-                  <div role="status">
-                    {message.error_detail ? (
-                      <>
-                        <ErrorNotice
-                          error={message.error_detail}
-                          compact
-                          onRetry={
-                            canRetryReply ? () => void changeReply(message, "retry") : undefined
-                          }
-                        />
-                        {(showUploadRecovery || needsModelLink) && (
-                          <div
-                            style={{
-                              display: "flex",
-                              flexWrap: "wrap",
-                              alignItems: "center",
-                              gap: 8,
-                              marginTop: 8,
-                            }}
-                          >
-                            {showUploadRecovery && (
-                              <>
-                                <button
-                                  type="button"
-                                  className="ia-chat-primary"
-                                  data-testid="chat-retry-failed-upload-btn"
-                                  disabled={busy || unavailable}
-                                  onClick={() => void onRetryFailedUpload?.()}
-                                >
-                                  {label("保留原附件重试", "Retry with original files")}
-                                </button>
-                                {onRestoreFailedUpload && (
-                                  <button
-                                    type="button"
-                                    className="ia-secondary"
-                                    data-testid="chat-restore-failed-upload-btn"
-                                    disabled={busy || unavailable}
-                                    onClick={() => onRestoreFailedUpload()}
-                                  >
-                                    {label("恢复附件到输入框", "Restore files to input")}
-                                  </button>
-                                )}
-                              </>
-                            )}
-                            {needsModelLink && (
-                              <Link
-                                to="/settings?tab=models"
-                                className="ia-secondary"
-                                data-testid="chat-error-models-settings-link"
-                                style={{
-                                  display: "inline-flex",
-                                  alignItems: "center",
-                                  padding: "6px 12px",
-                                  borderRadius: 8,
-                                  textDecoration: "none",
-                                  fontSize: 13,
-                                }}
-                              >
-                                {label("前往模型设置 →", "Configure Model →")}
-                              </Link>
-                            )}
-                          </div>
-                        )}
-                      </>
-                    ) : (
-                      <>
-                        <p>
-                          {message.error ||
-                            (message.status === "interrupted"
-                              ? t("interview.message.stopped")
-                              : t("interview.message.failed"))}
-                        </p>
-                        {isLatestFailed && (
-                          <div
-                            style={{
-                              display: "flex",
-                              flexWrap: "wrap",
-                              alignItems: "center",
-                              gap: 8,
-                            }}
-                          >
-                            {!importParseFailure && (
-                              <button
-                                type="button"
-                                disabled={busy || unavailable}
-                                onClick={() => void changeReply(message, "retry")}
-                              >
-                                {t("interview.message.retry")}
-                              </button>
-                            )}
-                            {showUploadRecovery && (
-                              <>
-                                <button
-                                  type="button"
-                                  className="ia-chat-primary"
-                                  data-testid="chat-retry-failed-upload-btn"
-                                  disabled={busy || unavailable}
-                                  onClick={() => void onRetryFailedUpload?.()}
-                                >
-                                  {label("保留原附件重试", "Retry with original files")}
-                                </button>
-                                {onRestoreFailedUpload && (
-                                  <button
-                                    type="button"
-                                    className="ia-secondary"
-                                    data-testid="chat-restore-failed-upload-btn"
-                                    disabled={busy || unavailable}
-                                    onClick={() => onRestoreFailedUpload()}
-                                  >
-                                    {label("恢复附件到输入框", "Restore files to input")}
-                                  </button>
-                                )}
-                              </>
-                            )}
-                            {needsModelLink && (
-                              <Link
-                                to="/settings?tab=models"
-                                className="ia-secondary"
-                                data-testid="chat-error-models-settings-link"
-                                style={{
-                                  display: "inline-flex",
-                                  alignItems: "center",
-                                  padding: "6px 12px",
-                                  borderRadius: 8,
-                                  textDecoration: "none",
-                                  fontSize: 13,
-                                }}
-                              >
-                                {label("前往模型设置 →", "Configure Model →")}
-                              </Link>
-                            )}
-                          </div>
-                        )}
-                      </>
-                    )}
-                  </div>
-                );
-              })()}
-
-            {!!citations?.length && (
-              <details className="ia-chat-sources ib-v32-chat-sources">
-                <summary className="ib-v32-evidence-pill">
-                  {label(
-                    `参考资料与范围说明 · ${citations.length} 条 ▾`,
-                    `References · ${citations.length} ▾`,
-                  )}
-                </summary>
-                <ul>
-                  {citations.map((source, sourceIndex) => (
-                    <li key={source.kind + ":" + source.id + ":" + sourceIndex}>
-                      <CitationSourceItem source={source} isDeveloper={isDeveloper} />
-                    </li>
-                  ))}
-                </ul>
-              </details>
-            )}
-
-            {intent && !(inventory && intent === "questions") && user && message.status !== "generating" && (
-              <div className="ia-chat-tools">
-                {renderPanel(
-                  { intent, topic: user.content },
-                  message.status === "completed" ? message : undefined,
-                )}
-              </div>
-            )}
-
-            {message.status !== "generating" && (
-              <footer
-                className="ia-minimal-reply-footer"
-                data-mobile={isMobileViewport || undefined}
-              >
-                <div className="ia-minimal-reply-actions">
-                  {text && (
+                  {user?.content && !effectiveMessage.workflow && (
                     <button
                       type="button"
-                      className="ia-minimal-action-btn"
-                      aria-label={copyLabel}
-                      title={copyLabel}
-                      onClick={() => void copyReplyText(message.id, text)}
+                      className="ial-button"
+                      data-testid={`nl-unbind-retry-${effectiveMessage.id}`}
+                      disabled={busy || unavailable || Boolean(generating)}
+                      onClick={() =>
+                        void sendMessage(user.content, effectiveMessage.agent_role || "coach", {
+                          disableNlProjectBind: true,
+                          modelId: selectedModel?.id,
+                        })
+                      }
                     >
-                      <KitIcon
-                        name={copiedMessageId === message.id ? "check" : "clipboard"}
-                        size={isMobileViewport ? 16 : 13}
-                      />
-                      <span className="ia-copy-label">{copyLabel}</span>
+                      {label("不关联项目重新回答", "Retry without project")}
                     </button>
                   )}
-                  {text && message.status === "completed" && (
-                    <button
-                      type="button"
-                      className={`ia-minimal-action-btn cp-chat-tts-btn${speakingMessageId === message.id ? " is-speaking" : ""}`}
-                      data-testid={`message-tts-toggle-${message.id}`}
-                      aria-label={speakingMessageId === message.id ? label("停止朗读", "Stop reading") : listenLabel}
-                      aria-pressed={speakingMessageId === message.id}
-                      onClick={() => handleToggleMessageTts(message.id, text)}
-                    >
-                      {speakingMessageId === message.id ? (
+                </div>
+              )}
+
+              {effectiveMessage.status !== "generating" && untrustedUrlSources.length > 0 && (
+                <div
+                  className="cp-live-tools-strip"
+                  data-testid={`untrusted-url-strip-${effectiveMessage.id}`}
+                >
+                  <span className="cp-live-tool-pill" data-testid="untrusted-external-source-badge">
+                    {label("外部网页·未验证", "External Web · Unverified")}
+                  </span>
+                  {untrustedUrlSources.map((src, uIdx) => (
+                    <span key={`${src.id}:${uIdx}`} className="cp-live-tools-label">
+                      {src.label}
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              {effectiveMessage.status === "completed" && primaryVisualBlocks.length > 0 ? (
+                <TeachingLayoutComposer
+                  messageId={effectiveMessage.id}
+                  blocks={primaryVisualBlocks}
+                  sources={effectiveMessage.sources ?? []}
+                  isDeveloper={isDeveloper}
+                  onRetest={(topic) => open("exam", topic)}
+                  sessionId={sessionId}
+                  onStartMock={(dur) => handleStartBattlegroundMock(dur)}
+                />
+              ) : null}
+
+              {(() => {
+                let lastProseIdx = -1;
+                for (let i = renderPlan.segments.length - 1; i >= 0; i--) {
+                  if (renderPlan.segments[i].kind === "prose") {
+                    lastProseIdx = i;
+                    break;
+                  }
+                }
+                return renderPlan.segments.map((seg, segIdx) => {
+                  if (seg.kind === "visual") {
+                    return (
+                      <TeachingLayoutComposer
+                        key={seg.key}
+                        messageId={effectiveMessage.id}
+                        blocks={seg.blocks}
+                        sources={effectiveMessage.sources ?? []}
+                        isDeveloper={isDeveloper}
+                        onRetest={(topic) => open("exam", topic)}
+                        sessionId={sessionId}
+                        onStartMock={(dur) => handleStartBattlegroundMock(dur)}
+                        preserveOrder
+                      />
+                    );
+                  }
+                  const isTailProse = segIdx === lastProseIdx;
+                  const isLastProseSegment =
+                    effectiveMessage.status === "generating" &&
+                    segIdx === renderPlan.segments.length - 1;
+                  return (
+                    <div className="ia-chat-prose" key={seg.key}>
+                      {isTailProse ? (
+                        <SmoothReplyProse
+                          text={seg.text}
+                          streaming={isLastProseSegment}
+                          streamKey={`msg:${effectiveMessage.id}:${effectiveMessage.attempt ?? 1}:tail`}
+                        />
+                      ) : (
+                        <ReplyProse
+                          text={seg.text}
+                          streaming={false}
+                          allowLinks={false}
+                        />
+                      )}
+                    </div>
+                  );
+                });
+              })()}
+
+              {showInlinePressure && (
+                <InlinePressureCard
+                  pressure={pressure}
+                  onPressureChange={updatePressure}
+                  interruptEnabled={interruptEnabled}
+                  onInterruptEnabledChange={updateInterruptEnabled}
+                  requestedMode={
+                    effectiveMessage.pressure_control?.requested_mode ?? matchedUserPressure?.requested_mode
+                  }
+                  messageId={effectiveMessage.id}
+                />
+              )}
+
+              {effectiveMessage.secret_redacted ? (
+                <div className="cp-cfg-secret-alert" role="status">
+                  {label(
+                    "安全提示：检测到你在消息中粘贴了敏感密钥，服务端已在入库前自动脱敏拦截。请使用下方加密安全卡片填写。",
+                    "Security notice: raw credentials were automatically scrubbed before storage. Please use the masked secret card below.",
+                  )}
+                </div>
+              ) : null}
+
+              {effectiveMessage.status !== "generating" && effectiveMessage.project_import ? (
+                <ProjectImportCard
+                  payload={effectiveMessage.project_import}
+                  onImported={() => void refresh().catch(() => {})}
+                />
+              ) : null}
+
+              {effectiveMessage.status !== "generating" && effectiveMessage.policy_cards?.length ? (
+                <div className="cp-cfg-stack">
+                  {effectiveMessage.policy_cards.map((pCard, pIdx) => (
+                    <PolicyDecisionCard
+                      key={`${effectiveMessage.id}-pdc-${pIdx}`}
+                      card={pCard}
+                      disabled={unavailable}
+                      onClientEffects={(effs) => dispatchChatClientEffects(effs)}
+                      onMutated={() => void refresh().catch(() => {})}
+                    />
+                  ))}
+                </div>
+              ) : null}
+              {effectiveMessage.status !== "generating" && effectiveMessage.config_cards?.length ? (
+                <div className="cp-cfg-stack">
+                  {effectiveMessage.config_cards.map((cfgCard, cfgIdx) => (
+                    <PolicyDecisionCard
+                      key={`${effectiveMessage.id}-cfg-${cfgIdx}`}
+                      card={cfgCard}
+                      disabled={unavailable}
+                      onClientEffects={(effs) => dispatchChatClientEffects(effs)}
+                      onMutated={() => void refresh().catch(() => {})}
+                    />
+                  ))}
+                </div>
+              ) : null}
+
+              {showInlineReference && (
+                <InlineReferenceCard message={effectiveMessage} isDeveloper={isDeveloper} />
+              )}
+
+              {inventory && (
+                <LibraryInventoryCard
+                  inventory={inventory}
+                  select={pickQuestion}
+                  disabled={unavailable || busy || !!generating}
+                />
+              )}
+
+              {effectiveMessage.status === "completed" &&
+                !hasRenderedBody &&
+                !effectiveMessage.tool_proposals?.length &&
+                !effectiveMessage.config_cards?.length && (
+                  <p>{effectiveMessage.blocks?.[0]?.summary || t("interview.message.empty")}</p>
+                )}
+
+              {effectiveMessage.status === "completed" && postProseBlocks.length > 0 ? (
+                <TeachingLayoutComposer
+                  messageId={effectiveMessage.id}
+                  blocks={postProseBlocks}
+                  sources={effectiveMessage.sources ?? []}
+                  isDeveloper={isDeveloper}
+                  onRetest={(topic) => open("exam", topic)}
+                  sessionId={sessionId}
+                  onStartMock={(dur) => handleStartBattlegroundMock(dur)}
+                />
+              ) : null}
+
+              {effectiveMessage.status === "completed" && effectiveMessage.tool_proposals?.length ? (
+                <div className="cp-hitl-stack">
+                  {effectiveMessage.tool_proposals.map((prop) => (
+                    <PolicyDecisionCard
+                      key={prop.invocation_id}
+                      proposal={prop}
+                      disabled={unavailable}
+                      onClientEffects={(effs) => dispatchChatClientEffects(effs)}
+                      onUpdated={() => void refresh().catch(() => {})}
+                    />
+                  ))}
+                </div>
+              ) : null}
+
+              {effectiveMessage.status === "completed" && effectiveMessage.memory_events?.length ? (
+                <MemoryWritePill
+                  events={effectiveMessage.memory_events}
+                  onOpenMemory={() =>
+                    canInspectPrompt
+                      ? openInspector("prompt", effectiveMessage.id)
+                      : navigate("/library/memory")
+                  }
+                  onMutated={() => void refresh().catch(() => {})}
+                />
+              ) : null}
+
+              {(effectiveMessage.status === "failed" || effectiveMessage.status === "interrupted") &&
+                (() => {
+                  const importParseFailure = isImportParseFailure(effectiveMessage);
+                  const isLatestFailed = index === messages.length - 1;
+                  const canRetryReply =
+                    isLatestFailed && !busy && !unavailable && !importParseFailure;
+                  const showUploadRecovery =
+                    isLatestFailed &&
+                    importParseFailure &&
+                    canRetryFailedUpload &&
+                    Boolean(onRetryFailedUpload);
+                  const errTextForModelCheck =
+                    effectiveMessage.error_detail?.message || effectiveMessage.error || "";
+                  const needsModelLink =
+                    isLatestFailed &&
+                    effectiveMessage.error_detail?.action?.type !== "open_model_settings" &&
+                    (effectiveMessage.trace?.error_kind === "vision_model_required" ||
+                      /未配置|模型|model|unavailable|api\s*key|vision|视觉/i.test(
+                        errTextForModelCheck,
+                      ));
+                  return (
+                    <div role="status">
+                      {effectiveMessage.error_detail ? (
                         <>
-                          <KitIcon name="pause" size={isMobileViewport ? 15 : 13} />
-                          <span>
-                            {ttsState.speaking || ttsState.ttfaMs !== null
-                              ? label("停止朗读", "Stop")
-                              : label("取消朗读", "Cancel")}
-                          </span>
+                          <ErrorNotice
+                            error={effectiveMessage.error_detail}
+                            compact
+                            onRetry={
+                              canRetryReply ? () => void changeReply(effectiveMessage, "retry") : undefined
+                            }
+                          />
+                          {(showUploadRecovery || needsModelLink) && (
+                            <div
+                              style={{
+                                display: "flex",
+                                flexWrap: "wrap",
+                                alignItems: "center",
+                                gap: 8,
+                                marginTop: 8,
+                              }}
+                            >
+                              {showUploadRecovery && (
+                                <>
+                                  <button
+                                    type="button"
+                                    className="ia-chat-primary"
+                                    data-testid="chat-retry-failed-upload-btn"
+                                    disabled={busy || unavailable}
+                                    onClick={() => void onRetryFailedUpload?.()}
+                                  >
+                                    {label("保留原附件重试", "Retry with original files")}
+                                  </button>
+                                  {onRestoreFailedUpload && (
+                                    <button
+                                      type="button"
+                                      className="ia-secondary"
+                                      data-testid="chat-restore-failed-upload-btn"
+                                      disabled={busy || unavailable}
+                                      onClick={() => onRestoreFailedUpload()}
+                                    >
+                                      {label("恢复附件到输入框", "Restore files to input")}
+                                    </button>
+                                  )}
+                                </>
+                              )}
+                              {needsModelLink && (
+                                <Link
+                                  to="/settings?tab=models"
+                                  className="ia-secondary"
+                                  data-testid="chat-error-models-settings-link"
+                                  style={{
+                                    display: "inline-flex",
+                                    alignItems: "center",
+                                    padding: "6px 12px",
+                                    borderRadius: 8,
+                                    textDecoration: "none",
+                                    fontSize: 13,
+                                  }}
+                                >
+                                  {label("前往模型设置 →", "Configure Model →")}
+                                </Link>
+                              )}
+                            </div>
+                          )}
                         </>
                       ) : (
                         <>
-                          <KitIcon name="volume" size={isMobileViewport ? 15 : 13} />
-                          <span className="ia-action-full">{listenLabel}</span>
-                          <span className="ia-action-short">{listenLabel}</span>
+                          <p>
+                            {effectiveMessage.error ||
+                              (effectiveMessage.status === "interrupted"
+                                ? t("interview.message.stopped")
+                                : t("interview.message.failed"))}
+                          </p>
+                          {isLatestFailed && (
+                            <div
+                              style={{
+                                display: "flex",
+                                flexWrap: "wrap",
+                                alignItems: "center",
+                                gap: 8,
+                              }}
+                            >
+                              {!importParseFailure && (
+                                <button
+                                  type="button"
+                                  disabled={busy || unavailable}
+                                  onClick={() => void changeReply(effectiveMessage, "retry")}
+                                >
+                                  {t("interview.message.retry")}
+                                </button>
+                              )}
+                              {showUploadRecovery && (
+                                <>
+                                  <button
+                                    type="button"
+                                    className="ia-chat-primary"
+                                    data-testid="chat-retry-failed-upload-btn"
+                                    disabled={busy || unavailable}
+                                    onClick={() => void onRetryFailedUpload?.()}
+                                  >
+                                    {label("保留原附件重试", "Retry with original files")}
+                                  </button>
+                                  {onRestoreFailedUpload && (
+                                    <button
+                                      type="button"
+                                      className="ia-secondary"
+                                      data-testid="chat-restore-failed-upload-btn"
+                                      disabled={busy || unavailable}
+                                      onClick={() => onRestoreFailedUpload()}
+                                    >
+                                      {label("恢复附件到输入框", "Restore files to input")}
+                                    </button>
+                                  )}
+                                </>
+                              )}
+                              {needsModelLink && (
+                                <Link
+                                  to="/settings?tab=models"
+                                  className="ia-secondary"
+                                  data-testid="chat-error-models-settings-link"
+                                  style={{
+                                    display: "inline-flex",
+                                    alignItems: "center",
+                                    padding: "6px 12px",
+                                    borderRadius: 8,
+                                    textDecoration: "none",
+                                    fontSize: 13,
+                                  }}
+                                >
+                                  {label("前往模型设置 →", "Configure Model →")}
+                                </Link>
+                              )}
+                            </div>
+                          )}
                         </>
                       )}
-                      {!isMobileViewport && voiceSource}
-                    </button>
-                  )}
-                  {audioMessageId === message.id && ttsState.failure && (
-                    <span role="status" className="cp-chat-tts-notice">
-                      {ttsState.failure === "busy"
-                        ? label("其他内容正在朗读，请稍后再试。", "Another voice is playing. Try again shortly.")
-                        : ttsState.failure === "empty"
-                          ? label("这条消息没有可朗读的文字。", "No text to read in this message.")
-                          : label("语音不可用，请阅读文字或检查语音设置。", "Audio unavailable. Read the text or check your voice settings.")}
-                    </span>
-                  )}
-                  {message.status === "completed" && sessionId && (
-                    <MessageFeedbackBar
-                      sessionId={sessionId}
-                      messageId={message.id}
-                      initial={message.feedback ?? null}
-                      traceId={
-                        message.trace?.otel_trace_id ??
-                        (typeof message.trace?.correlation_id === "string"
-                          ? message.trace.correlation_id
-                          : null) ??
-                        message.trace?.trace_short_code ??
-                        null
-                      }
-                      contextSummary={{
-                        active_mode: session?.active_mode ?? "free",
-                        model: modelName || null,
-                        prompt_bundle_version: message.trace?.prompt_debug?.version ?? null,
-                        tool_count: Array.isArray(
-                          (message.trace?.agent_react as { steps?: unknown[] } | undefined)?.steps,
-                        )
-                          ? (message.trace?.agent_react as { steps: unknown[] }).steps.length
-                          : 0,
-                      }}
-                      english={english}
-                      renderVoiceTrigger={(onText) => (
-                        <HoldToTalkButton
-                          variant="compact"
-                          english={english}
-                          onTranscript={onText}
-                          testId={`feedback-voice-${message.id}`}
-                        />
-                      )}
-                    />
-                  )}
-                  {hasMoreActions && (
-                    <ReplyMoreMenu
-                      onSelect={(action) => open(action, undefined, message.id)}
-                    />
+                    </div>
+                  );
+                })()}
+
+              {!!citations?.length && (
+                <details className="ia-chat-sources ib-v32-chat-sources">
+                  <summary className="ib-v32-evidence-pill">
+                    {label(
+                      `参考资料与范围说明 · ${citations.length} 条 ▾`,
+                      `References · ${citations.length} ▾`,
+                    )}
+                  </summary>
+                  <ul>
+                    {citations.map((source, sourceIndex) => (
+                      <li key={source.kind + ":" + source.id + ":" + sourceIndex}>
+                        <CitationSourceItem source={source} isDeveloper={isDeveloper} />
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              )}
+
+              {intent && !(inventory && intent === "questions") && user && effectiveMessage.status !== "generating" && (
+                <div className="ia-chat-tools">
+                  {renderPanel(
+                    { intent, topic: user.content },
+                    effectiveMessage.status === "completed" ? effectiveMessage : undefined,
                   )}
                 </div>
-                {isMobileViewport && voiceSource}
-                {canInspectPrompt ? (
-                  <button
-                    type="button"
-                    className="ia-minimal-reply-meta cp-tabular"
-                    data-testid={`reply-prompt-meta-${message.id}`}
-                    onClick={() => openInspector("prompt", message.id)}
-                    title={label("查看当轮 Prompt 拼装明细", "Inspect turn Prompt Assembly")}
-                  >
-                    {modelName || roleTitle}
-                    {durationLabel ? ` · ${durationLabel}` : ""}
-                    {cacheHitBadge}
-                    {" · "}
-                    {label("查看当轮 Prompt ↗", "View turn Prompt ↗")}
-                  </button>
-                ) : modelName || durationLabel ? (
-                  <span className="ia-minimal-reply-meta cp-tabular">
-                    {modelName}
-                    {modelName && durationLabel ? " · " : ""}
-                    {durationLabel}
-                  </span>
-                ) : null}
-              </footer>
-            )}
-          </article>
-        );
+              )}
+
+              {effectiveMessage.status !== "generating" && (
+                <footer
+                  className="ia-minimal-reply-footer"
+                  data-mobile={isMobileViewport || undefined}
+                >
+                  <div className="ia-minimal-reply-actions">
+                    {text && (
+                      <button
+                        type="button"
+                        className="ia-minimal-action-btn"
+                        aria-label={copyLabel}
+                        title={copyLabel}
+                        onClick={() => void copyReplyText(effectiveMessage.id, text)}
+                      >
+                        <KitIcon
+                          name={copiedMessageId === effectiveMessage.id ? "check" : "clipboard"}
+                          size={isMobileViewport ? 16 : 13}
+                        />
+                        <span className="ia-copy-label">{copyLabel}</span>
+                      </button>
+                    )}
+                    {text && effectiveMessage.status === "completed" && (
+                      <button
+                        type="button"
+                        className={`ia-minimal-action-btn cp-chat-tts-btn${speakingMessageId === effectiveMessage.id ? " is-speaking" : ""}`}
+                        data-testid={`message-tts-toggle-${effectiveMessage.id}`}
+                        aria-label={speakingMessageId === effectiveMessage.id ? label("停止朗读", "Stop reading") : listenLabel}
+                        aria-pressed={speakingMessageId === effectiveMessage.id}
+                        onClick={() => handleToggleMessageTts(effectiveMessage.id, text)}
+                      >
+                        {speakingMessageId === effectiveMessage.id ? (
+                          <>
+                            <KitIcon name="pause" size={isMobileViewport ? 15 : 13} />
+                            <span>
+                              {ttsState.speaking || ttsState.ttfaMs !== null
+                                ? label("停止朗读", "Stop")
+                                : label("取消朗读", "Cancel")}
+                            </span>
+                          </>
+                        ) : (
+                          <>
+                            <KitIcon name="volume" size={isMobileViewport ? 15 : 13} />
+                            <span className="ia-action-full">{listenLabel}</span>
+                            <span className="ia-action-short">{listenLabel}</span>
+                          </>
+                        )}
+                        {!isMobileViewport && voiceSource}
+                      </button>
+                    )}
+                    {audioMessageId === effectiveMessage.id && ttsState.failure && (
+                      <span role="status" className="cp-chat-tts-notice">
+                        {ttsState.failure === "busy"
+                          ? label("其他内容正在朗读，请稍后再试。", "Another voice is playing. Try again shortly.")
+                          : ttsState.failure === "empty"
+                            ? label("这条消息没有可朗读的文字。", "No text to read in this message.")
+                            : label("语音不可用，请阅读文字或检查语音设置。", "Audio unavailable. Read the text or check your voice settings.")}
+                      </span>
+                    )}
+                    {effectiveMessage.status === "completed" && sessionId && (
+                      <MessageFeedbackBar
+                        sessionId={sessionId}
+                        messageId={effectiveMessage.id}
+                        initial={effectiveMessage.feedback ?? null}
+                        traceId={
+                          effectiveMessage.trace?.otel_trace_id ??
+                          (typeof effectiveMessage.trace?.correlation_id === "string"
+                            ? effectiveMessage.trace.correlation_id
+                            : null) ??
+                          effectiveMessage.trace?.trace_short_code ??
+                          null
+                        }
+                        contextSummary={{
+                          active_mode: session?.active_mode ?? "free",
+                          model: modelName || null,
+                          prompt_bundle_version: effectiveMessage.trace?.prompt_debug?.version ?? null,
+                          tool_count: Array.isArray(
+                            (effectiveMessage.trace?.agent_react as { steps?: unknown[] } | undefined)?.steps,
+                          )
+                            ? (effectiveMessage.trace?.agent_react as { steps: unknown[] }).steps.length
+                            : 0,
+                        }}
+                        english={english}
+                        renderVoiceTrigger={(onText) => (
+                          <HoldToTalkButton
+                            variant="compact"
+                            english={english}
+                            onTranscript={onText}
+                            testId={`feedback-voice-${effectiveMessage.id}`}
+                          />
+                        )}
+                      />
+                    )}
+                    {hasMoreActions && (
+                      <ReplyMoreMenu
+                        onSelect={(action) => open(action, undefined, effectiveMessage.id)}
+                      />
+                    )}
+                  </div>
+                  {isMobileViewport && voiceSource}
+                  {canInspectPrompt ? (
+                    <button
+                      type="button"
+                      className="ia-minimal-reply-meta cp-tabular"
+                      data-testid={`reply-prompt-meta-${effectiveMessage.id}`}
+                      onClick={() => openInspector("prompt", effectiveMessage.id)}
+                      title={label("查看当轮 Prompt 拼装明细", "Inspect turn Prompt Assembly")}
+                    >
+                      {modelName || roleTitle}
+                      {durationLabel ? ` · ${durationLabel}` : ""}
+                      {cacheHitBadge}
+                      {" · "}
+                      {label("查看当轮 Prompt ↗", "View turn Prompt ↗")}
+                    </button>
+                  ) : modelName || durationLabel ? (
+                    <span className="ia-minimal-reply-meta cp-tabular">
+                      {modelName}
+                      {modelName && durationLabel ? " · " : ""}
+                      {durationLabel}
+                    </span>
+                  ) : null}
+                </footer>
+              )}
+            </article>
+          );
+        };
+
+        if (message.status === "generating") {
+          return (
+            <LiveAssistantSlot
+              key={message.id}
+              message={message}
+              liveStreamStore={liveStreamStore}
+              renderAssistant={renderAssistant}
+            />
+          );
+        }
+
+        return renderAssistant(message);
       })}
     </>
   );

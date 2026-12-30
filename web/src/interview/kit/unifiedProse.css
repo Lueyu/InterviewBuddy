@@ -911,3 +911,53 @@
 .cp-question-ref .cp-prose .cp-prose-table tbody tr:hover td {
   background: color-mix(in srgb, var(--text-accent-bg, #E6EFF2) 38%, transparent);
 }
+
+/* Claude/Gemini-grade soft streaming token fade-in & gentle breathing caret */
+@keyframes cp-stream-tok-in {
+  from {
+    opacity: 0.16;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes cp-prose-caret-breathe {
+  0%, 100% {
+    opacity: 0.86;
+    transform: scaleY(1);
+  }
+  50% {
+    opacity: 0.22;
+    transform: scaleY(0.92);
+  }
+}
+
+.cp-prose.is-streaming .cp-stream-tok {
+  animation: cp-stream-tok-in 150ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.ia-chat-prose .cp-prose.is-streaming > :is(p, li, h1, h2, h3, h4):last-child::after,
+.ia-chat-prose .cp-prose.is-streaming > :is(ul, ol):last-child > li:last-child::after,
+.ia-chat-prose .cp-prose.is-streaming > blockquote:last-child p:last-child::after,
+.ia-chat-prose .cp-prose.is-streaming > aside:last-child .cp-prose-callout-body p:last-child::after {
+  content: "";
+  display: inline-block;
+  width: 2px;
+  height: 1em;
+  margin-left: 3px;
+  vertical-align: -0.14em;
+  border-radius: 999px;
+  background: var(--cp-accent-text, #2A5568);
+  animation: cp-prose-caret-breathe 1.05s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cp-prose.is-streaming .cp-stream-tok,
+  .ia-chat-prose .cp-prose.is-streaming > :is(p, li, h1, h2, h3, h4):last-child::after,
+  .ia-chat-prose .cp-prose.is-streaming > :is(ul, ol):last-child > li:last-child::after,
+  .ia-chat-prose .cp-prose.is-streaming > blockquote:last-child p:last-child::after,
+  .ia-chat-prose .cp-prose.is-streaming > aside:last-child .cp-prose-callout-body p:last-child::after {
+    animation: none;
+  }
+}

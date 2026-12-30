@@ -30,6 +30,7 @@ import {
 } from "../../api/client";
 import { UnifiedProse } from "../kit/UnifiedProse";
 import type { Message } from "./model";
+import { useSmoothStreamText } from "./smoothStreamPacer";
 import {
   buildActivityTree,
   extractThoughtTitleClient,
@@ -153,16 +154,18 @@ function ThoughtPartRow({
     anchorRef.current.maxMs = Math.max(anchorRef.current.maxMs, candidateMs);
   }
   const effectiveElapsedMs = streaming ? anchorRef.current.maxMs : part.elapsed_ms;
+  const { text: displayThoughtText, isAnimating: thoughtAnimating, canAnimate: canAnimateThought } =
+    useSmoothStreamText(part.text || "", streaming, `thought:${anchorKey}`);
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const pinnedToBottomRef = useRef<boolean>(true);
   useEffect(() => {
     pinnedToBottomRef.current = true;
   }, [part.id, streaming]);
   useEffect(() => {
-    if (!streaming || !expanded || !pinnedToBottomRef.current) return;
+    if (!thoughtAnimating || !expanded || !pinnedToBottomRef.current) return;
     const el = bodyRef.current;
     if (el) el.scrollTop = el.scrollHeight;
-  }, [part.text, streaming, expanded]);
+  }, [displayThoughtText, thoughtAnimating, expanded]);
   const handleBodyScroll = useCallback(() => {
     const el = bodyRef.current;
     if (!el) return;
@@ -218,7 +221,12 @@ function ThoughtPartRow({
           onScroll={handleBodyScroll}
         >
           <div className="cp-apr-thought-prose">
-            <UnifiedProse text={part.text} streaming={streaming} allowLinks={false} />
+            <UnifiedProse
+              text={displayThoughtText}
+              streaming={thoughtAnimating}
+              fadeTokens={thoughtAnimating && canAnimateThought}
+              allowLinks={false}
+            />
           </div>
         </div>
       )}

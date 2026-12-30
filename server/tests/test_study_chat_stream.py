@@ -326,4 +326,59 @@ def test_attempt_deadline_uses_full_outer_remaining_budget():
     assert worker.attempt_deadline(8, 1, settings) == 8
     assert worker.attempt_deadline(0, 2, settings) == 0
 
+
+def test_visible_stream_text_fast_path_and_study_blocks_stripping():
+    """Fast path skips regex when no study-blocks fence exists while still stripping fences and anchors."""
+    from app.ai.harness.loop.stream_runner import _visible_stream_text
+
+    assert _visible_stream_text("普通正文内容，无代码块。") == "普通正文内容，无代码块。"
+    assert _visible_stream_text("前文\n```study-blocks\n{\"a\":1}\n```\n后文") == "前文\n\n后文"
+    assert _visible_stream_text("前文\n```study-blo") == "前文"
+    assert _visible_stream_text("前文\n[[visual:b1") == "前文"
+
+
+@pytest.mark.asyncio
+async def test_live_worker_stream_uses_relaxed_db_poll_interval(
+    monkeypatch, worker_session, db_session, test_workspace,
+):
+    """In-process active worker streams must relax DB polling to STREAM_LIVE_POLL_SECONDS."""
+    db, ws = db_session, test_workspace
+    monkeypatch.setattr(worker, "STREAM_POLL_SECONDS", 0.03)
+    monkeypatch.setattr(worker, "STREAM_LIVE_POLL_SECONDS", 5.0)
+    sid = (await api.create(api.StartSession(topic="活流降频"), db, ws))["id"]
+    sent = await api.send(sid, api.NewMessage(request_id="live-poll-relax", content="测试活流轮询"), BackgroundTasks(), db, ws)
+    rid = sent["assistant_message_id"]
+
+    orig_session_local = worker.SessionLocal
+    poll_opens = 0
+
+    def counting_session_local():
+        nonlocal poll_opens
+        poll_opens += 1
+        return orig_session_local()
+
+    monkeypatch.setattr(worker, "SessionLocal", counting_session_local)
+    stream = (await api.stream(sid, rid, db, ws)).body_iterator
+    try:
+        init = _parse_sse_data(await asyncio.wait_for(anext(stream), 3))
+        assert init["status"] == "generating"
+        worker._STREAMS[rid].worker_attempt = 1
+        for idx in range(4):
+            await asyncio.sleep(0.04)
+            worker._publish_delta(rid, 1, {
+                "type": "part_delta" if idx > 0 else "part_start",
+                **({"part": {"id": "text:r0", "kind": "text", "round": 0, "status": "streaming", "text": "a"}}
+                   if idx == 0 else {"part_id": "text:r0", "delta": "b"}),
+            })
+            ev = _parse_sse_data(await asyncio.wait_for(anext(stream), 3))
+            assert ev["id"] == rid
+        # Over ~160ms with STREAM_POLL_SECONDS=0.03, unrelaxed polling would hit DB >= 4 times;
+        # live worker channel should only have opened DB on initial snapshot (1) + at most 1 pre-worker tick.
+        assert poll_opens <= 2, f"Expected relaxed DB polling during live worker stream, got {poll_opens} opens"
+    finally:
+        if rid in worker._STREAMS:
+            worker._STREAMS[rid].worker_attempt = None
+        await stream.aclose()
+
+
 pytestmark = pytest.mark.usefixtures("mock_private_billing")

@@ -153,6 +153,7 @@ function Conversation({
     session,
     generating,
     messages,
+    liveStreamStore,
     error: readError,
     errorDetail: readErrorDetail,
     refresh,
@@ -944,28 +945,70 @@ function Conversation({
     put,
   });
 
-  const latestMsg = messages[messages.length - 1];
-  const lastReplyText = latestMsg?.content;
-  const lastTimelineTick = `${latestMsg?.process_timeline?.length ?? 0}:${latestMsg?.trace?.reasoning?.length ?? 0}:${latestMsg?.trace?.stage ?? ""}`;
+  const contentRef = useRef<HTMLDivElement>(null);
+  const scrollRafRef = useRef<number | null>(null);
+  const lastScrollTopRef = useRef(0);
+  const lastUpIntentMsRef = useRef(0);
+  const touchStartYRef = useRef<number | null>(null);
+
+  const scheduleScrollToBottom = useCallback(() => {
+    if (!stickToEnd.current) return;
+    if (typeof window !== "undefined" && typeof window.requestAnimationFrame === "function") {
+      if (scrollRafRef.current !== null) return;
+      scrollRafRef.current = window.requestAnimationFrame(() => {
+        scrollRafRef.current = null;
+        const el = scroll.current;
+        if (!el || !stickToEnd.current) return;
+        el.scrollTop = el.scrollHeight;
+        lastScrollTopRef.current = el.scrollTop;
+      });
+    } else {
+      const el = scroll.current;
+      if (el) {
+        el.scrollTop = el.scrollHeight;
+        lastScrollTopRef.current = el.scrollTop;
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    const contentEl = contentRef.current;
+    if (!contentEl || typeof ResizeObserver !== "function") return;
+    const observer = new ResizeObserver(() => {
+      if (stickToEnd.current) {
+        scheduleScrollToBottom();
+      }
+    });
+    observer.observe(contentEl);
+    return () => {
+      observer.disconnect();
+      if (scrollRafRef.current !== null && typeof window !== "undefined") {
+        window.cancelAnimationFrame(scrollRafRef.current);
+        scrollRafRef.current = null;
+      }
+    };
+  }, [scheduleScrollToBottom]);
+
   useEffect(() => {
     const element = scroll.current;
     if (!element) return;
     if (isMinimalEmpty) {
       element.scrollTop = 0;
+      lastScrollTopRef.current = 0;
       stickToEnd.current = true;
     } else if (stickToEnd.current) {
-      element.scrollTop = element.scrollHeight;
+      scheduleScrollToBottom();
     }
   }, [
     isMinimalEmpty,
     messages.length,
-    lastReplyText,
-    lastTimelineTick,
+    generating?.id,
     visiblePanel?.intent,
     visiblePanel?.focus,
     run?.revision,
     question?.id,
     report,
+    scheduleScrollToBottom,
   ]);
 
   const MAX_CHAT_UPLOAD_FILES = 20;
@@ -1358,13 +1401,43 @@ function Conversation({
           <div
             className={`ia-chat-scroll${isMinimalEmpty ? " is-minimal-empty" : ""}`}
             ref={scroll}
+            onWheel={(event) => {
+              if (event.deltaY < 0) {
+                stickToEnd.current = false;
+                lastUpIntentMsRef.current =
+                  typeof performance !== "undefined" ? performance.now() : Date.now();
+              }
+            }}
+            onTouchStart={(event) => {
+              touchStartYRef.current = event.touches[0]?.clientY ?? null;
+            }}
+            onTouchMove={(event) => {
+              const startY = touchStartYRef.current;
+              const curY = event.touches[0]?.clientY;
+              if (startY !== null && curY !== undefined && curY - startY > 6) {
+                stickToEnd.current = false;
+                lastUpIntentMsRef.current =
+                  typeof performance !== "undefined" ? performance.now() : Date.now();
+              }
+            }}
             onScroll={(event) => {
               const element = event.currentTarget;
-              stickToEnd.current =
-                element.scrollHeight - element.clientHeight - element.scrollTop < 96;
+              const prevTop = lastScrollTopRef.current;
+              const curTop = element.scrollTop;
+              lastScrollTopRef.current = curTop;
+              const distFromBottom =
+                element.scrollHeight - element.clientHeight - curTop;
+              const nowMs =
+                typeof performance !== "undefined" ? performance.now() : Date.now();
+              if (curTop < prevTop - 2) {
+                stickToEnd.current = false;
+                lastUpIntentMsRef.current = nowMs;
+              } else if (distFromBottom < 48 && nowMs - lastUpIntentMsRef.current > 160) {
+                stickToEnd.current = true;
+              }
             }}
           >
-            <div className="ia-chat-content">
+            <div className="ia-chat-content" ref={contentRef}>
               {session?.context?.archived_message_count ? (
                 <p className="ia-archive-notice" role="status" data-testid="archived-chat-notice">
                   <KitIcon name="history" size={16} />
@@ -1554,6 +1627,7 @@ function Conversation({
 
               <ChatMessageThread
                 messages={messages}
+                liveStreamStore={liveStreamStore}
                 availableSkills={availableSkills}
                 sessionId={sessionId}
                 session={session}
