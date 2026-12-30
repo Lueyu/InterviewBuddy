@@ -170,24 +170,6 @@ async def get_session_write_mode(session: AsyncSession, ctx: Any) -> str:
     return "readonly" if raw == "readonly" else "normal"
 
 
-async def set_session_write_mode(session: AsyncSession, ctx: Any, value: Any) -> dict[str, Any]:
-    srow = await _require_study_session(session, ctx)
-    prev = await get_session_write_mode(session, ctx)
-    norm = "normal" if value is None else str(value).strip().lower()
-    if norm not in ("normal", "readonly"):
-        raise ValueError("session.write_mode 仅支持 'normal' 或 'readonly'。")
-    srow.context = {**(srow.context or {}), "write_mode": norm}
-    await session.flush()
-    return {
-        "ok": True,
-        "before": prev,
-        "after": norm,
-        "value": norm,
-        "summary": f"已将当前会话写入模式设为 {norm}",
-        "client_effects": [{"type": "refresh_session"}],
-    }
-
-
 async def get_interviewer_pressure(session: AsyncSession, ctx: Any) -> dict[str, Any]:
     sid = _ctx_sid(ctx)
     default_val = {"mode": "normal", "allow_interrupt": True}

@@ -21,8 +21,6 @@ from interviewbuddy_cli.byok_sync import (
     sync_cloud_byok,
 )
 from interviewbuddy_cli.curriculum import (
-    load_curriculum_items_from_path,
-    push_curriculum_items,
     run_curriculum_cli_command,
 )
 from interviewbuddy_cli.daemon_ws import (

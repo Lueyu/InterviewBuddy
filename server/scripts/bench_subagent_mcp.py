@@ -38,7 +38,7 @@ if str(_SERVER_DIR) not in sys.path:
 os.environ.setdefault("DATABASE_URL", "postgresql+asyncpg://bench:bench@127.0.0.1:5432/bench_unused")
 
 from app.ai.harness.context.masking import derive_tool_output_budget  # noqa: E402
-from app.ai.harness.context.token_counter import DEFAULT_TOKEN_COUNTER  # noqa: E402
+from app.ai.primitives.token_counter import DEFAULT_TOKEN_COUNTER  # noqa: E402
 from app.ai.harness.loop.react import run_bounded_react_loop  # noqa: E402
 from app.ai.harness.loop.react_helpers import BoundedReActBudget  # noqa: E402
 from app.ai.harness.mcp import MCP_EVIDENCE_TOOL_NAMES, McpEvidenceClient  # noqa: E402

@@ -1,9 +1,6 @@
 """Versioned project observations, kept separate from personal performance."""
-from copy import deepcopy
-
 from sqlalchemy import or_, select
 
-from app.ai.memory.long_term.consolidator import lock_project_memories
 from app.models import MemoryItem, Project, ProjectAnalysis
 
 PROJECT_TYPES = ('ProjectUnderstanding', 'ProjectIssue')
@@ -35,42 +32,6 @@ def source_excerpts(run, citations):
         excerpts.append({**citation, 'excerpt': excerpt[:10000],
                          'excerpt_truncated': excerpt_end < end or len(excerpt) > 10000})
     return excerpts
-
-
-async def publish_project_memories(session, run):
-    await lock_project_memories(session, run.workspace_id)
-    existing = (await session.scalars(select(MemoryItem).where(
-        MemoryItem.workspace_id == run.workspace_id,
-        MemoryItem.meta['analysis_id'].as_integer() == run.id,
-        MemoryItem.mtype.in_(PROJECT_TYPES),
-    ))).all()
-    if existing:
-        return existing
-    report = run.report
-    base = {'project_id': run.project_id, 'analysis_id': run.id, 'source_revision': run.source_revision,
-            'scope': 'repository_observation', 'legacy_auto_activated': True,
-            'note': '历史分析候选；项目观察不代表个人贡献或个人能力。'}
-    entries = [("ProjectUnderstanding", report['summary'], {**base, 'kind': 'summary', 'citations': []})]
-    for section in report['architecture']:
-        entries.append(('ProjectUnderstanding', section['title'] + '\n' + section['detail'],
-                        {**base, 'kind': 'architecture', 'citations': deepcopy(section['citations'])}))
-    for issue in report['issues']:
-        content = '\n'.join([issue['title'], issue['detail'], '影响：' + issue['impact'],
-                             '建议：' + issue['recommendation'], '判断性质：' + issue['status']])
-        entries.append(('ProjectIssue', content, {**base, 'kind': 'issue', 'issue_id': issue['id'],
-                        'citations': deepcopy(issue['citations']), 'issue': deepcopy(issue)}))
-    if report['unknowns']:
-        entries.append(('ProjectUnderstanding', '尚未验证：\n' + '\n'.join(report['unknowns']),
-                        {**base, 'kind': 'unknowns', 'citations': []}))
-    created = []
-    for mtype, content, meta in entries:
-        meta['excerpts'] = source_excerpts(run, meta['citations'])
-        row = MemoryItem(workspace_id=run.workspace_id, mtype=mtype, content=content,
-                         source='SYSTEM', source_ref=f'project-analysis:{run.id}', status='PENDING_REVIEW', meta=meta)
-        session.add(row)
-        created.append(row)
-    await session.flush()
-    return created
 
 
 def memory_fact(row):

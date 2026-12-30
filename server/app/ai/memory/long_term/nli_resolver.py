@@ -11,7 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.ai.harness.context.untrusted_envelope import SOURCE_AUTHORITY_CONTRACT, source_json
+from app.ai.primitives.untrusted_envelope import SOURCE_AUTHORITY_CONTRACT, source_json
 from app.ai.llm.adapter import AgentAdapter, prompt_messages
 from app.ai.llm.billing import BillingScope, BudgetPolicyError
 from app.ai.llm.structured_output import run_structured_completion

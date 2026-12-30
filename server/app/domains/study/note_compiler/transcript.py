@@ -5,7 +5,7 @@ import re
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from app.ai.harness.context.token_counter import DEFAULT_TOKEN_COUNTER
+from app.ai.primitives.token_counter import DEFAULT_TOKEN_COUNTER
 from app.platform.i18n.core import Locale
 
 _MD_NOISE_RE = re.compile(r"[`*_~#>]+")

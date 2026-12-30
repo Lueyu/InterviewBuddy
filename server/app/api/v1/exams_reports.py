@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.ai.harness.context.untrusted_envelope import SOURCE_AUTHORITY_CONTRACT, source_json
+from app.ai.primitives.untrusted_envelope import SOURCE_AUTHORITY_CONTRACT, source_json
 from app.ai.llm.adapter import adapter as llm_adapter
 from app.ai.llm.adapter import prompt_messages
 from app.ai.telemetry.tracing import emit_event, finish_trace, start_trace

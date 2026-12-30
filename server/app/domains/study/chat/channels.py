@@ -2,41 +2,19 @@
 from __future__ import annotations
 import sys
 import asyncio
-import json
-import logging
 import re
-import time
 from collections.abc import Callable
-from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import case, func, literal, select, update
 from sqlalchemy.dialects.postgresql import JSONB, array
-from sqlalchemy.exc import SQLAlchemyError
-from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
-from app.config import MAX_STUDY_TIMEOUT_SECONDS, get_settings
-from app.db import SessionLocal
-from app.platform.i18n.generation import generation_message, saved_language
-from app.platform.i18n.core import Locale, using_language
+from app.platform.i18n.core import Locale
 from app.platform.i18n.core import message as localized_message
-from app.models.jd import JdSource
-from app.models.study_chat import StudyMessage, StudySession
-from app.ai.telemetry.http_middleware import bind_correlation_context, current_correlation_id, current_trace_id, get_logger
-from app.platform.errors import build_error_object, classify_llm_error
+from app.models.study_chat import StudyMessage
 from app.ai.harness.context import fit_context_messages, messages_tokens, render_conversation_json
-from app.ai.llm.adapter import AgentAdapter, LLMCallResult, get_llm_config, is_context_length_result
-from app.platform.security.outbound import OutboundPolicyError
-from app.ai.llm.billing import BillingScope, BudgetPolicyError
-from app.domains.study.chat.capacity import generation_event, interrupted_coach
-from app.domains.study.routing_policy import (
-    POLICY_VERSION,
-    STREAM_CAPABILITIES,
-    transient_failure,
-    tutoring_intent,
-    tutoring_profiles,
-)
+from app.domains.study.chat.capacity import interrupted_coach
 
 
 def _pkg():

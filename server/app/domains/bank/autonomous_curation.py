@@ -20,7 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app import db as app_db
 from app.ai.llm.adapter import adapter as default_llm_adapter, prompt_messages
 from app.domains.assessment.live_tasks.state import _ACTIVE_TASKS, _publish, serialize_background_task
-from app.ai.harness.context.untrusted_envelope import SOURCE_AUTHORITY_CONTRACT, source_json
+from app.ai.primitives.untrusted_envelope import SOURCE_AUTHORITY_CONTRACT, source_json
 from app.ai.llm.billing import BillingScope
 from app.ai.llm.model_registry import resolve_effective_llm_config
 from app.domains.bank.curation_inputs import IMAGE_TYPES, CurationError, read_sources

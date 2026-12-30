@@ -5,7 +5,7 @@ import time
 
 from fastapi import APIRouter
 
-from app.ai.harness.context.untrusted_envelope import SOURCE_AUTHORITY_CONTRACT, source_json, source_review
+from app.ai.primitives.untrusted_envelope import SOURCE_AUTHORITY_CONTRACT, source_json, source_review
 from app.ai.llm.adapter import AgentAdapter, prompt_messages
 from app.api.v1.bank_browse import (
     SKILL_TOPIC,

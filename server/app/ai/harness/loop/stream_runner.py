@@ -291,7 +291,7 @@ async def run_stream_attempt(
     sess_prev_fp = row_ctx.get("last_four_zone_fp") if isinstance(row_ctx, dict) else None
     same_turn_fz = isinstance(intra_prev_fp, dict)
     try:
-        from app.ai.harness.context.zone_fingerprint import compute_four_zone_telemetry
+        from app.ai.primitives.zone_fingerprint import compute_four_zone_telemetry
 
         fz = compute_four_zone_telemetry(
             messages,

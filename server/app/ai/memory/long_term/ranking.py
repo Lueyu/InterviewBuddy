@@ -316,10 +316,6 @@ async def _memory_vec512_type(session: AsyncSession) -> str | None:
     return str(udt) if udt in ("halfvec", "vector") else None
 
 
-async def _has_memory_vec512(session: AsyncSession) -> bool:
-    return (await _memory_vec512_type(session)) is not None
-
-
 async def ensure_memory_embeddings(session: AsyncSession, items: Sequence[MemoryItem]) -> int:
     """Persist 512-d embeddings (`embedding_json` + `embedding_512` HNSW) for unindexed `MemoryItem` rows.
 

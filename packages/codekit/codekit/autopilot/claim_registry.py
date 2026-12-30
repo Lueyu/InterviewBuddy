@@ -60,20 +60,3 @@ def decode_claims(value):
     except (KeyError, TypeError, AttributeError):
         raise ValueError("Missing or invalid claim source alias") from None
     return output
-
-
-def group_claims(claims, budget):
-    """Count the entire actual wire object, including source registry overhead."""
-    groups, current = [], []
-    for claim in claims:
-        if len(_json(encode_claims([claim]))) > budget:
-            raise ValueError("One lossless claim input exceeds the material budget")
-        proposed = current + [claim]
-        if current and len(_json(encode_claims(proposed))) > budget:
-            groups.append(current)
-            current = [claim]
-        else:
-            current = proposed
-    if current:
-        groups.append(current)
-    return groups

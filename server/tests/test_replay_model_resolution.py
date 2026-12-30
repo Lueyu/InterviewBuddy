@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.ai.llm.adapter import replay_service as replay
+from app.ai.harness.loop import replay_service as replay
 from app.platform.runtime.local_byok import bind_local_byok, parse_local_byok_header
 
 

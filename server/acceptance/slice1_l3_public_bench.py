@@ -51,7 +51,7 @@ from acceptance.slice1_l2_pareto_bench import (  # noqa: E402
     _run_candidate_d_async_compaction,
     _run_legacy_sync_compaction,
 )
-from app.ai.harness.context.untrusted_envelope import source_json  # noqa: E402
+from app.ai.primitives.untrusted_envelope import source_json  # noqa: E402
 from app.ai.memory.short_term import fit_c2_messages  # noqa: E402
 
 ENC = tiktoken.get_encoding("cl100k_base")

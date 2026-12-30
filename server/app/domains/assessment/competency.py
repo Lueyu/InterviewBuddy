@@ -80,13 +80,6 @@ def is_skill_estimate_calibrated(evidences: list[Evidence]) -> bool:
     return len(calibrated) >= MIN_INDEPENDENT_OBSERVATIONS
 
 
-def calibration_label(calibrated: bool, language: str = "zh-CN") -> str:
-    """Honest user-facing label separating calibrated verified mastery from uncalibrated estimates."""
-    if language == "en":
-        return "Verified strengths" if calibrated else "Recent estimate (uncalibrated)"
-    return "已验证强项" if calibrated else "近期估计"
-
-
 def assessed_observations(evidences: list[Evidence], *, include_assisted: bool = False) -> list[Evidence]:
     """Keep the latest assessed attempt per canonical question.
 

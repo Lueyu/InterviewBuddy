@@ -14,7 +14,7 @@ from pydantic import Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.ai.harness.context.untrusted_envelope import source_review
+from app.ai.primitives.untrusted_envelope import source_review
 from app.ai.llm.billing import BillingScope
 from app.ai.telemetry.tracing import add_span, emit_event, finish_trace, start_trace
 from app.api.deps import get_workspace

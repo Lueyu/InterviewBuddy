@@ -24,7 +24,7 @@ from app.ai.harness.context.tool_gating import (
     new_fit_meta,
     resolve_turn_tool_gating,
 )
-from app.ai.harness.context.zone_fingerprint import (
+from app.ai.primitives.zone_fingerprint import (
     PREFIX_BREAK_ZONES,
     FourZoneTelemetry,
     compute_four_zone_telemetry,
@@ -58,9 +58,6 @@ __all__ = [
     "refresh_prompt_assembly_snapshot",
     "render_conversation_json",
     "resolve_turn_tool_gating",
-    "token_counter",
     "tool_fit",
     "tool_gating",
-    "untrusted_envelope",
-    "zone_fingerprint",
 ]

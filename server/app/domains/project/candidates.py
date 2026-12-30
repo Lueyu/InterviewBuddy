@@ -6,7 +6,8 @@ from sqlalchemy import select
 from app.models import MemoryItem, Project
 from app.domains.bank.review_memory import BANK_REVIEW_FEEDBACK_TYPE
 from app.domains.project.jobs import fingerprint, utcnow
-from app.domains.project.memory import PROJECT_TYPES, lock_project_memories, source_excerpts
+from app.ai.memory.long_term.consolidator import lock_project_memories
+from app.domains.project.memory import PROJECT_TYPES, source_excerpts
 from app.domains.learning.task_memory import TASK_COMPLETION_TYPE
 from app.ai.telemetry.tracing import emit_event
 

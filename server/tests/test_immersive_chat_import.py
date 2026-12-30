@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from test_llm_stream_transport import CONFIG, DONE, Body, frame, install
 
-from app.ai.harness.context.token_counter import DEFAULT_TOKEN_COUNTER, IMAGE_PART_FIXED_TOKENS
+from app.ai.primitives.token_counter import DEFAULT_TOKEN_COUNTER, IMAGE_PART_FIXED_TOKENS
 from app.ai.harness.tools import get_agent_tool_registry
 from app.ai.llm.adapter.types import model_supports_vision, normalize_messages
 from app.api.v1 import study_chat as chat_api

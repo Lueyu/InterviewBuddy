@@ -23,8 +23,8 @@ if str(SERVER_ROOT) not in sys.path:
 
 from app.platform.i18n.generation import generation_message  # noqa: E402
 from app.ai.memory.short_term import EPOCH_CHUNK_SIZE, compact_session_memory_epoch, fit_c2_messages
-from app.ai.harness.context.token_counter import DEFAULT_TOKEN_COUNTER  # noqa: E402
-from app.ai.harness.context.untrusted_envelope import source_json  # noqa: E402
+from app.ai.primitives.token_counter import DEFAULT_TOKEN_COUNTER  # noqa: E402
+from app.ai.primitives.untrusted_envelope import source_json  # noqa: E402
 
 
 PLANTED_CONSTRAINTS: list[dict[str, Any]] = [

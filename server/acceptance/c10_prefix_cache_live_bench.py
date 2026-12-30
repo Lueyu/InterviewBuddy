@@ -41,7 +41,7 @@ if str(SERVER_ROOT) not in sys.path:
     sys.path.insert(0, str(SERVER_ROOT))
 
 from app.ai.eval.rubric_judge import judge_frozen_answer  # noqa: E402
-from app.ai.harness.context.token_counter import DEFAULT_TOKEN_COUNTER  # noqa: E402
+from app.ai.primitives.token_counter import DEFAULT_TOKEN_COUNTER  # noqa: E402
 from app.ai.llm.adapter.transport import build_transport_hooks, execute_transport_call  # noqa: E402
 from app.ai.llm.adapter.types import LLMCallResult, normalize_messages  # noqa: E402
 from app.ai.llm.billing.pricing import NANO_CNY, BillingScope, cost, cost_with_cache, money  # noqa: E402

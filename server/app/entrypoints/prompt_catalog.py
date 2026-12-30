@@ -238,7 +238,7 @@ def _resolve_question_draft_prompts() -> dict[str, Any]:
 # 11. answer.reference_gen
 def _resolve_answer_reference_prompts() -> dict[str, Any]:
     from app.domains.bank.answer_gen import LLM_SYSTEM
-    from app.ai.harness.context.untrusted_envelope import SOURCE_AUTHORITY_CONTRACT
+    from app.ai.primitives.untrusted_envelope import SOURCE_AUTHORITY_CONTRACT
 
     base = LLM_SYSTEM + "\n" + SOURCE_AUTHORITY_CONTRACT
     out: dict[str, Any] = {"raw": LLM_SYSTEM}
@@ -248,7 +248,7 @@ def _resolve_answer_reference_prompts() -> dict[str, Any]:
 
 def _answer_reference_prefixes() -> list[str]:
     from app.domains.bank.answer_gen import LLM_SYSTEM
-    from app.ai.harness.context.untrusted_envelope import SOURCE_AUTHORITY_CONTRACT
+    from app.ai.primitives.untrusted_envelope import SOURCE_AUTHORITY_CONTRACT
 
     return [LLM_SYSTEM + "\n" + SOURCE_AUTHORITY_CONTRACT]
 
@@ -507,7 +507,3 @@ def register_default_prompts(registry: PromptRegistry) -> PromptRegistry:
 
     register_wave6_prompt_bundles(registry)
     return registry
-
-
-def _create_default_registry() -> PromptRegistry:
-    return register_default_prompts(PromptRegistry())

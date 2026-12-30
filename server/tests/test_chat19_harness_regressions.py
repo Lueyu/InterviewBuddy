@@ -21,7 +21,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 from test_llm_stream_transport import CONFIG, DONE, Body, event, frame, install
 
 from app.ai.harness.context import attach_prompt_debug
-from app.ai.harness.context.token_counter import DEFAULT_TOKEN_COUNTER
+from app.ai.primitives.token_counter import DEFAULT_TOKEN_COUNTER
 from app.ai.harness.loop.react import BoundedReActBudget, run_bounded_react_loop
 from app.ai.harness.routing.router import clear_route_decision_cache, route_hybrid_intent
 from app.ai.harness.tools import AgentToolContext, agent_tools_prompt, get_study_chat_native_tools

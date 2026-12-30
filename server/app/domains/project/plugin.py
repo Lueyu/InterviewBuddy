@@ -9,8 +9,6 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.harness.contracts import CapabilityPlugin, OpSpec, ResourceKind, WorkflowSpec
-from app.domains.devices.ws_hub import get_edge_ws_hub
-from app.domains.project.card_import import import_project_card
 from app.domains.project.code_bridge import ProjectCodeSourceBridge
 from app.domains.project.context import project_kind, project_profile
 from app.domains.project.ephemeral_scanner import scan_external_project_url
@@ -21,7 +19,6 @@ from app.domains.project.source_ingest import (
     normalize_project_url_or_repo,
 )
 from app.models import Project, StudySession, Workspace
-from app.platform.runtime.capabilities import resolve_runtime_capabilities
 
 logger = logging.getLogger(__name__)
 

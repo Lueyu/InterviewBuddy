@@ -23,7 +23,6 @@ from app.ai.memory.long_term.dreaming import (
 )
 from app.models import ConfigAuditLog, Event, MemoryItem, Skill, ToolInvocation, Workspace
 from app.models.rsi import MessageFeedback
-from app.platform.runtime.profile import get_profile_defaults
 
 
 def _resolve_ws_id(ctx: Any) -> int:

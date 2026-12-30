@@ -6,10 +6,10 @@ from __future__ import annotations
 
 import socket
 
-from app.ai.harness.context import token_counter as tc_mod
+from app.ai.primitives import token_counter as tc_mod
 from app.ai.llm.adapter import ToolCallItem, prompt_messages
 from app.domains.study.chat import fit_messages
-from app.ai.harness.context.token_counter import TokenCounter
+from app.ai.primitives.token_counter import TokenCounter
 
 
 def test_token_counter_eliminates_chinese_utf8_overestimate_and_reports_honest_method():

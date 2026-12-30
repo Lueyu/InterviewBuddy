@@ -10,7 +10,7 @@ import json
 import re
 from typing import Any
 
-from app.ai.harness.context.token_counter import DEFAULT_TOKEN_COUNTER
+from app.ai.primitives.token_counter import DEFAULT_TOKEN_COUNTER
 
 PROMPT_DEBUG_VERSION = "prompt_debug_v2"
 MAX_PROMPT_DEBUG_BYTES = 122_880  # 120 KiB hard ceiling

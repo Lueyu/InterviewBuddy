@@ -10,7 +10,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.ai.harness.context.token_counter import DEFAULT_TOKEN_COUNTER
+from app.ai.primitives.token_counter import DEFAULT_TOKEN_COUNTER
 from app.ai.memory.long_term import conflict as _conflict_mod
 from app.ai.memory.long_term.conflict import _default_rank_memories
 from app.ai.memory.long_term.multihop import rank_memories_with_multihop

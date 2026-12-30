@@ -1,13 +1,9 @@
 """统一错误目录数据结构与脱敏正则常量。"""
 from __future__ import annotations
 
-import json
 import re
-from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any
 
-from fastapi import HTTPException
 
 _HTML_TAG_RE = re.compile(r"<[^>]{1,160}>")
 _CTRL_RE = re.compile(r"[\x00-\x1f\x7f]+")

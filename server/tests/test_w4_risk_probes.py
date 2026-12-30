@@ -20,7 +20,7 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
-from app.ai.harness.context.untrusted_envelope import (
+from app.ai.primitives.untrusted_envelope import (
     SOURCE_AUTHORITY_CONTRACT,
     source_json,
     source_review,

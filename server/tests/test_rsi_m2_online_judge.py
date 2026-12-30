@@ -161,7 +161,6 @@ async def test_m2_enqueue_is_idempotent_redacted_and_evaluates_all_three_surface
 async def test_m2_runaway_safety_fuse_trips_and_skips_job(db_session, test_workspace, monkeypatch):
     cfg = get_settings()
     monkeypatch.setattr(cfg, "rsi_judge_hourly_max_calls", 1)
-    monkeypatch.setattr(cfg, "rsi_judge_daily_max_cny", 30.0)
 
     uid = uuid4().hex[:8]
     # Seed one completed eval in the last hour to hit cap=1
@@ -284,7 +283,6 @@ async def test_m5_token_fuse_and_structured_cost_accumulation(db_session, test_w
     # Token-budget safety fuse trips even when cost_cny is 0 (unpriced relay)
     cfg = get_settings()
     monkeypatch.setattr(cfg, "rsi_judge_hourly_max_calls", 9999)
-    monkeypatch.setattr(cfg, "rsi_judge_daily_max_cny", 9999.0)
     monkeypatch.setattr(cfg, "rsi_judge_daily_max_tokens", 10_000)
 
     uid = uuid4().hex[:8]

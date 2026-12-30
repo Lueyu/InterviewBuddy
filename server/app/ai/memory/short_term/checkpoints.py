@@ -8,7 +8,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field, model_validator
 
-from app.ai.harness.context.token_counter import DEFAULT_TOKEN_COUNTER
+from app.ai.primitives.token_counter import DEFAULT_TOKEN_COUNTER
 from app.ai.llm.adapter import AgentAdapter
 from app.ai.llm.billing import BillingScope
 from app.ai.llm.structured_output import run_structured_completion

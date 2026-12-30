@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domains.project import jobs as project_jobs
 from app.domains.project.context import project_profile
-from app.domains.project.memory import lock_project_memories
+from app.ai.memory.long_term.consolidator import lock_project_memories
 from app.models import AnalysisStep, MemoryItem, Project, ProjectAnalysis, Workspace
 
 

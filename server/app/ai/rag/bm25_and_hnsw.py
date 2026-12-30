@@ -220,10 +220,6 @@ async def _search_vec_col_type(session: AsyncSession, col_name: str) -> str | No
     return None
 
 
-async def _has_search_vec_col(session: AsyncSession, col_name: str) -> bool:
-    return (await _search_vec_col_type(session, col_name)) is not None
-
-
 async def _stage1b_pgvector_hnsw(
     session: AsyncSession,
     *,

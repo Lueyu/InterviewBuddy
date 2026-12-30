@@ -18,7 +18,7 @@ from app.ai.harness.context.masking import (
     format_provenance_ref,
     resolve_tool_output_budget,
 )
-from app.ai.harness.context.untrusted_envelope import source_json
+from app.ai.primitives.untrusted_envelope import source_json
 from app.ai.harness.loop import (
     DEFAULT_MAX_SCALED_OUTER_TOKENS,
     DEFAULT_OUTER_MAX_TOTAL_TOKENS,

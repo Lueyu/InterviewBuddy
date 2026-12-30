@@ -40,7 +40,7 @@ if str(SERVER_ROOT) not in sys.path:
     sys.path.insert(0, str(SERVER_ROOT))
 
 from app.ai.harness.context.masking import ObservationMasker  # noqa: E402
-from app.ai.harness.context.untrusted_envelope import source_json  # noqa: E402
+from app.ai.primitives.untrusted_envelope import source_json  # noqa: E402
 from app.ai.harness.contracts.specs import RuntimeCapabilities  # noqa: E402
 from app.ai.harness.tools import ToolsetComposer, filter_non_visual_tools  # noqa: E402
 from app.ai.llm.adapter import LLMCallResult  # noqa: E402

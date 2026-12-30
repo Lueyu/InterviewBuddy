@@ -337,9 +337,14 @@ def test_no_cue_gating_regexes_in_study_capacity() -> None:
         APP_ROOT / "domains" / "study" / "chat" / "post_turn.py",
         APP_ROOT / "domains" / "study" / "chat" / "otel_persistence.py",
         APP_ROOT / "domains" / "study" / "chat" / "visual_dedup.py",
+        APP_ROOT / "platform" / "repos" / "gitcode_read.py",
+        APP_ROOT / "platform" / "repos" / "transport.py",
+        APP_ROOT / "ai" / "llm" / "adapter" / "replay_service.py",
     )
     still_present = [str(p.relative_to(APP_ROOT)) for p in removed_modules if p.exists()]
     assert not still_present, f"Legacy tool/trigger modules must be removed: {still_present}"
+    cli_removed = SERVER_ROOT.parent / "packages" / "cli" / "interviewbuddy_cli" / "research_declarations.py"
+    assert not cli_removed.exists(), "Retired CLI text-shredder research_declarations.py must remain removed"
 
 
 def _collect_forbidden_imports(targets: list[Path], banned: tuple[str, ...], *, allowlist: frozenset[Path] = frozenset()) -> list[str]:
@@ -367,9 +372,11 @@ def _collect_forbidden_imports(targets: list[Path], banned: tuple[str, ...], *, 
 
 
 def test_harness_context_and_memory_post_turn_have_no_orm_imports() -> None:
-    """Zero-ORM modules in ai/harness/{context,contracts,tools,loop}, ai/memory, and ai/telemetry/chat_* (zero exemptions)."""
+    """Zero-ORM modules in ai/primitives, ai/harness/{context,contracts,tools,loop}, ai/memory, and ai/telemetry/chat_* (zero exemptions)."""
+    primitives_targets = sorted((APP_ROOT / "ai" / "primitives").rglob("*.py"))
     context_targets = sorted((APP_ROOT / "ai" / "harness" / "context").rglob("*.py"))
     targets = [
+        *primitives_targets,
         *context_targets,
         APP_ROOT / "ai" / "memory" / "ports.py",
         APP_ROOT / "ai" / "memory" / "post_turn.py",
@@ -391,6 +398,7 @@ def test_harness_context_and_memory_post_turn_have_no_orm_imports() -> None:
     assert not violations, "Wave 1/2 zero-ORM boundary violations:\n" + "\n".join(violations)
     sqlalchemy_violations = _collect_forbidden_imports(
         [
+            *primitives_targets,
             *context_targets,
             APP_ROOT / "ai" / "harness" / "contracts" / "ports.py",
             APP_ROOT / "ai" / "harness" / "loop" / "turn_fuse.py",
@@ -411,6 +419,30 @@ def test_telemetry_chat_modules_have_no_upward_ai_imports() -> None:
     ]
     violations = _collect_forbidden_imports(targets, ("app.ai.rag", "app.ai.harness"))
     assert not violations, "Telemetry upward AI import violations:\n" + "\n".join(violations)
+
+
+def test_ai_internal_subpackage_dag() -> None:
+    """Enforce acyclic internal boundaries inside app/ai: pure leaf primitives, llm !-> harness, memory core !-> harness."""
+    primitives_files = sorted((APP_ROOT / "ai" / "primitives").rglob("*.py"))
+    assert primitives_files, "app/ai/primitives must exist"
+    prim_violations = _collect_forbidden_imports(
+        primitives_files,
+        ("app.ai.harness", "app.ai.llm", "app.ai.memory", "app.ai.rag", "app.ai.packs", "app.ai.rsi", "app.ai.telemetry", "app.ai.eval"),
+    )
+    assert not prim_violations, "app/ai/primitives must stay a pure leaf package:\n" + "\n".join(prim_violations)
+
+    llm_files = sorted((APP_ROOT / "ai" / "llm").rglob("*.py"))
+    llm_violations = _collect_forbidden_imports(llm_files, ("app.ai.harness",))
+    assert not llm_violations, "app/ai/llm must never upward-import app.ai.harness:\n" + "\n".join(llm_violations)
+
+    dreaming_hitl_allowlist = frozenset({
+        Path("ai/memory/long_term/dreaming.py"),
+        Path("ai/memory/long_term/dream_batch.py"),
+        Path("ai/memory/long_term/dream_induction.py"),
+    })
+    memory_files = sorted((APP_ROOT / "ai" / "memory").rglob("*.py"))
+    mem_violations = _collect_forbidden_imports(memory_files, ("app.ai.harness",), allowlist=dreaming_hitl_allowlist)
+    assert not mem_violations, "app/ai/memory core must never upward-import app.ai.harness:\n" + "\n".join(mem_violations)
 
 
 def test_domains_use_harness_context_facade() -> None:

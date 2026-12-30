@@ -21,7 +21,7 @@ from typing import Any, Literal
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.ai.harness.context.untrusted_envelope import source_json
+from app.ai.primitives.untrusted_envelope import source_json
 from app.ai.llm.adapter import AgentAdapter, prompt_messages
 from app.ai.llm.billing import BudgetPolicyError
 from app.ai.memory.long_term.conflict import (
