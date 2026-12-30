@@ -222,7 +222,8 @@ async def ops_traces_list(
     items: list[dict[str, Any]] = []
     for t in traces:
         b_zones = breaks_by_tid.get(t.otel_trace_id or "", []) + breaks_by_tid.get(t.short_code or "", [])
-        mid = _resolve_msg_id(t.trigger_ref)
+        trigger_ref = getattr(t, "trigger_ref", None)
+        mid = _resolve_msg_id(trigger_ref)
         j_score = judge_by_msg.get(mid) if mid is not None else None
         u_rating = fb_by_msg.get(mid) if mid is not None else None
         tags, span_model, rounds = _extract_trace_faults(t, break_zones=b_zones, judge_score=j_score, user_rating=u_rating)
@@ -284,7 +285,8 @@ async def enrich_trace_detail(session: AsyncSession, t: Trace, trace_hex: str) -
         if det.get("headroom_tool_pruned") or det.get("headroom_guard_triggered"):
             context_flags["headroom_pruned"] = True
 
-    mid = _resolve_msg_id(t.trigger_ref)
+    trigger_ref = getattr(t, "trigger_ref", None)
+    mid = _resolve_msg_id(trigger_ref)
     if mid is not None:
         msg = (await session.execute(select(StudyMessage).where(StudyMessage.id == mid))).scalar_one_or_none()
         if msg and isinstance(msg.coach, dict):
@@ -359,14 +361,13 @@ async def enrich_trace_detail(session: AsyncSession, t: Trace, trace_hex: str) -
             }
 
     if not four_zone_rounds:
-        metric_rows = (
-            await session.execute(
-                select(AgentMetric)
-                .where(or_(AgentMetric.trace_id == trace_hex, AgentMetric.trace_id == t.short_code))
-                .order_by(AgentMetric.id.asc())
-                .limit(20)
-            )
-        ).scalars().all()
+        metric_res = await session.execute(
+            select(AgentMetric)
+            .where(or_(AgentMetric.trace_id == trace_hex, AgentMetric.trace_id == t.short_code))
+            .order_by(AgentMetric.id.asc())
+            .limit(20)
+        )
+        metric_rows = metric_res.scalars().all() if hasattr(metric_res, "scalars") else []
         for idx, m in enumerate(metric_rows, start=1):
             four_zone_rounds.append(
                 {
@@ -390,12 +391,12 @@ async def enrich_trace_detail(session: AsyncSession, t: Trace, trace_hex: str) -
             select(AgentTrajectory.id).where(or_(*traj_preds)).order_by(AgentTrajectory.id.desc()).limit(1)
         )
     ).scalar_one_or_none()
-    if traj_row is not None:
-        linked_trajectory_id = int(traj_row)
+    if isinstance(traj_row, int) and not isinstance(traj_row, bool):
+        linked_trajectory_id = traj_row
 
     return {
-        "cost_cny": round(float(t.cost_cny or 0.0), 6),
-        "trigger_ref": t.trigger_ref,
+        "cost_cny": round(float(getattr(t, "cost_cny", None) or 0.0), 6),
+        "trigger_ref": trigger_ref,
         "prompt_assembly_snapshot": prompt_assembly_snapshot,
         "four_zone_rounds": four_zone_rounds,
         "context_flags": context_flags,
