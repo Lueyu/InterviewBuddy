@@ -3,16 +3,17 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
-from datetime import datetime
+from datetime import datetime, timedelta
 import math
+import re
 from typing import Any
 
-from sqlalchemy import String, cast, func, select
+from sqlalchemy import String, cast, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.rsi.tool_error_taxonomy import classify_tool_error_code
 from app.ai.telemetry.trajectory_metrics import is_fuse_interruption
-from app.models import AgentMetric, Exam, StudyMessage, StudySession, TelemetryEvent, Trace, TraceSpan, Workspace
+from app.models import Exam, StudyMessage, StudySession, TelemetryEvent, Trace, TraceSpan, Workspace
 from app.models.rsi import MessageFeedback, RsiOnlineEval
 
 POSITIVE_ADOPTION_EVENTS: tuple[str, ...] = (
@@ -24,6 +25,8 @@ POSITIVE_ADOPTION_EVENTS: tuple[str, ...] = (
 
 _NON_ERROR_FALSE_OK = frozenset({"pending_approval", "queued", "deferred", "degraded_no_llm"})
 _OK_TOOL_STATUSES = frozenset({"ok", "rendered", "pending_approval", "applied"})
+_SAFE_VARIANT_RE = re.compile(r"^[A-Za-z0-9_-]{1,16}$")
+_MAX_IMPLICIT_VARIANTS = 32
 
 
 def _rate_pct(num: int, den: int) -> float | None:
@@ -55,29 +58,59 @@ def _parse_msg_id_from_trigger_ref(ref: str | None) -> int | None:
     return int(tail) if tail.isdigit() else None
 
 
+def _parse_study_chat_target_msg_id(target_id: str | None) -> int | None:
+    """Parse production `msg:<id>` and legacy bare `<id>` target IDs for `study_chat` evals."""
+    raw = str(target_id or "").strip()
+    if raw.startswith("msg:"):
+        raw = raw[4:].strip()
+    return int(raw) if raw.isdigit() else None
+
+
+def _parse_safe_exp_variant(props: Mapping[str, Any]) -> str | None:
+    raw_exp = props.get("experiment_id")
+    if isinstance(raw_exp, bool):
+        return None
+    if isinstance(raw_exp, int) and 0 < raw_exp <= 2_147_483_647:
+        exp_int = raw_exp
+    elif isinstance(raw_exp, str) and raw_exp.isdigit() and 0 < int(raw_exp) <= 2_147_483_647:
+        exp_int = int(raw_exp)
+    else:
+        return None
+    raw_var = props.get("variant")
+    if not isinstance(raw_var, str):
+        return None
+    var = raw_var.strip()
+    if not _SAFE_VARIANT_RE.fullmatch(var):
+        return None
+    return f"exp:{exp_int}:{var}"
+
+
 async def compute_implicit_feedback_rates(
     session: AsyncSession,
     *,
     cutoff: datetime,
     implicit_counts: Mapping[str, int],
 ) -> dict[str, Any]:
-    """Compute denominator-normalized implicit negative rates, positive adoption & variant attribution."""
-    completed_turns = int(
-        (
-            await session.scalar(
-                select(func.count(StudyMessage.id))
-                .join(StudySession, StudyMessage.session_id == StudySession.id)
-                .join(Workspace, StudySession.workspace_id == Workspace.id)
-                .where(
-                    Workspace.is_eval.is_(False),
-                    StudyMessage.role == "assistant",
-                    StudyMessage.status == "completed",
-                    StudyMessage.created_at >= cutoff,
-                )
+    """Compute denominator-normalized implicit negative rates, positive adoption & bounded variant attribution."""
+    status_rows = (
+        await session.execute(
+            select(StudyMessage.status, func.count(StudyMessage.id))
+            .join(StudySession, StudyMessage.session_id == StudySession.id)
+            .join(Workspace, StudySession.workspace_id == Workspace.id)
+            .where(
+                Workspace.is_eval.is_(False),
+                StudyMessage.role == "assistant",
+                StudyMessage.status.in_(("completed", "interrupted", "failed")),
+                StudyMessage.created_at >= cutoff,
             )
+            .group_by(StudyMessage.status)
         )
-        or 0
-    )
+    ).all()
+    by_msg_status = {str(st): int(cnt) for st, cnt in status_rows}
+    completed_turns = by_msg_status.get("completed", 0)
+    interrupted_turns = by_msg_status.get("interrupted", 0)
+    early_stop_den = completed_turns + interrupted_turns
+
     exams_in_window = int(
         (
             await session.scalar(
@@ -124,11 +157,11 @@ async def compute_implicit_feedback_rates(
         for ev, props in prop_rows:
             if not isinstance(props, Mapping):
                 continue
-            exp_id = props.get("experiment_id")
-            variant = str(props.get("variant") or "").strip()
-            if exp_id is not None and variant:
-                key = f"exp:{exp_id}:{variant}"
+            key = _parse_safe_exp_variant(props)
+            if key is not None:
                 by_variant[key][str(ev)] += 1
+
+    ranked_variants = sorted(by_variant.items(), key=lambda kv: (-sum(kv[1].values()), kv[0]))[:_MAX_IMPLICIT_VARIANTS]
 
     regen = int(implicit_counts.get("chat.regenerate") or 0)
     early_stop = int(implicit_counts.get("chat.stop_stream") or 0)
@@ -139,11 +172,12 @@ async def compute_implicit_feedback_rates(
     return {
         "denominators": {
             "completed_assistant_turns": completed_turns,
+            "interrupted_assistant_turns": interrupted_turns,
             "exams_in_window": exams_in_window,
         },
         "implicit_rates_pct": {
             "regenerate_rate_pct": _rate_pct(regen, completed_turns),
-            "early_stop_rate_pct": _rate_pct(early_stop, completed_turns),
+            "early_stop_rate_pct": _rate_pct(early_stop, early_stop_den),
             "quick_reask_rate_pct": _rate_pct(quick_reask, completed_turns),
             "mock_abandon_rate_pct": _rate_pct(mock_abandon, exams_in_window),
         },
@@ -152,7 +186,7 @@ async def compute_implicit_feedback_rates(
             "adoption_rate_pct": _rate_pct(pos_total, completed_turns),
             "by_event": pos_counts,
         },
-        "implicit_by_variant": {k: dict(v) for k, v in sorted(by_variant.items())},
+        "implicit_by_variant": {k: dict(v) for k, v in ranked_variants},
     }
 
 
@@ -239,7 +273,8 @@ async def compute_agent_usability_slo(
 
     msg_ids = [int(mid) for mid, _sid, _st in msg_rows]
     msg_id_set = set(msg_ids)
-    str_msg_ids = [str(mid) for mid in msg_ids]
+    eval_target_ids = [f"msg:{mid}" for mid in msg_ids] + [str(mid) for mid in msg_ids]
+    trigger_refs = [f"session:{int(sid)}:msg:{int(mid)}" for mid, sid, _st in msg_rows]
 
     failed_status_ids = {int(mid) for mid, _sid, st in msg_rows if st != "completed"}
 
@@ -256,40 +291,45 @@ async def compute_agent_usability_slo(
         ).all()
     }
 
-    low_judge_ids = {
-        int(tid)
-        for tid in (
-            await session.scalars(
-                select(RsiOnlineEval.target_id).where(
-                    RsiOnlineEval.is_eval.is_(False),
-                    RsiOnlineEval.target_kind == "study_chat",
-                    RsiOnlineEval.overall_score <= 3.0,
-                    RsiOnlineEval.target_id.in_(str_msg_ids),
-                )
+    low_judge_ids: set[int] = set()
+    for tid in (
+        await session.scalars(
+            select(RsiOnlineEval.target_id).where(
+                RsiOnlineEval.is_eval.is_(False),
+                RsiOnlineEval.target_kind == "study_chat",
+                RsiOnlineEval.overall_score <= 3.0,
+                RsiOnlineEval.target_id.in_(eval_target_ids),
             )
-        ).all()
-        if str(tid).isdigit()
-    }
+        )
+    ).all():
+        parsed_mid = _parse_study_chat_target_msg_id(tid)
+        if parsed_mid is not None and parsed_mid in msg_id_set:
+            low_judge_ids.add(parsed_mid)
 
+    # Match traces directly by `trigger_ref` (with a 15-min lookback buffer for backdated `started_at`).
     trace_rows = (
         await session.execute(
-            select(Trace.id, Trace.status, Trace.trigger_ref)
+            select(Trace.id, Trace.status, Trace.trigger_ref, Trace.cost_cny)
             .join(Workspace, Trace.workspace_id == Workspace.id)
             .where(
                 Trace.is_eval.is_(False),
                 Workspace.is_eval.is_(False),
                 Trace.trigger == "study_chat",
-                Trace.started_at >= cutoff,
+                Trace.started_at >= cutoff - timedelta(minutes=15),
+                Trace.trigger_ref.in_(trigger_refs),
             )
             .order_by(Trace.id.desc())
-            .limit(max(1, int(max_turns)) * 2)
         )
     ).all()
     trace_to_msg: dict[int, int] = {}
     seen_mids: set[int] = set()
-    for tid, _tst, tref in trace_rows:
+    chat_cost = 0.0
+    for tid, _tst, tref, t_cost in trace_rows:
         mid = _parse_msg_id_from_trigger_ref(tref)
-        if mid is not None and mid in msg_id_set and mid not in seen_mids:
+        if mid is None or mid not in msg_id_set:
+            continue
+        chat_cost += max(0.0, float(t_cost or 0.0))
+        if mid not in seen_mids:
             seen_mids.add(mid)
             trace_to_msg[int(tid)] = mid
 
@@ -326,19 +366,6 @@ async def compute_agent_usability_slo(
     total_turns = len(msg_ids)
     effective_ok = max(0, total_turns - len(unsuccessful))
 
-    chat_cost = float(
-        (
-            await session.scalar(
-                select(func.coalesce(func.sum(AgentMetric.cost_cny), 0.0)).where(
-                    AgentMetric.is_eval.is_(False),
-                    AgentMetric.created_at >= cutoff,
-                    AgentMetric.kind.like("study_chat%"),
-                )
-            )
-        )
-        or 0.0
-    )
-
     out["total_turns"] = total_turns
     out["effective_successful_turns"] = effective_ok
     out["effective_turn_success_rate_pct"] = _rate_pct(effective_ok, total_turns)
@@ -362,12 +389,16 @@ async def compute_judge_meta_eval(
     evals: Sequence[RsiOnlineEval] | None = None,
 ) -> dict[str, Any]:
     """Compute Judge-vs-Human agreement, blindspot rate, false alarm rate & Judge score drift."""
+    msg_id_str = cast(MessageFeedback.message_id, String)
     pair_rows = (
         await session.execute(
             select(RsiOnlineEval.overall_score, MessageFeedback.rating)
             .join(
                 MessageFeedback,
-                RsiOnlineEval.target_id == cast(MessageFeedback.message_id, String),
+                or_(
+                    RsiOnlineEval.target_id == func.concat("msg:", msg_id_str),
+                    RsiOnlineEval.target_id == msg_id_str,
+                ),
             )
             .where(
                 RsiOnlineEval.is_eval.is_(False),

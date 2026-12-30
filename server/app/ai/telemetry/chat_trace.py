@@ -91,8 +91,12 @@ def _build_tool_span_detail(
 
 def _has_headroom_tool_prune(trace: Mapping[str, Any]) -> bool:
     p_dbg = trace.get("prompt_debug")
-    if isinstance(p_dbg, Mapping) and p_dbg.get("headroom_guard_triggered"):
-        return True
+    if isinstance(p_dbg, Mapping):
+        if p_dbg.get("headroom_guard_triggered"):
+            return True
+        cs = p_dbg.get("call_summary")
+        if isinstance(cs, Mapping) and cs.get("headroom_guard_triggered"):
+            return True
     p_snap = trace.get("prompt_assembly_snapshot")
     if isinstance(p_snap, Mapping):
         skipped = p_snap.get("skipped_blocks")

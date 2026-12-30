@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import logging
+import threading
+import weakref
 
 from prometheus_client import CollectorRegistry, Gauge
 from sqlalchemy import func, select, text
@@ -21,42 +23,43 @@ _RSI_QUEUE_STATUSES: tuple[str, ...] = (
     "SKIPPED_NO_KEY",
 )
 
-_REGISTERED: dict[int, dict[str, Gauge]] = {}
+_REGISTERED_LOCK = threading.Lock()
+_REGISTERED: weakref.WeakKeyDictionary[CollectorRegistry, dict[str, Gauge]] = weakref.WeakKeyDictionary()
 
 
 def _ensure_extra_gauges(registry: CollectorRegistry) -> dict[str, Gauge]:
-    key = id(registry)
-    cached = _REGISTERED.get(key)
-    if cached is not None:
-        return cached
-    gauges = {
-        "rag_entries": Gauge(
-            "interviewbuddy_rag_cache_entries",
-            "Current live entry count in in-process RAG L1/L2 TTL-LRU caches",
-            ["tier"],
-            registry=registry,
-        ),
-        "rag_lookups": Gauge(
-            "interviewbuddy_rag_cache_lookups_total",
-            "Cumulative lookup outcomes in in-process RAG L1/L2 TTL-LRU caches",
-            ["tier", "outcome"],
-            registry=registry,
-        ),
-        "rag_hit_rate": Gauge(
-            "interviewbuddy_rag_cache_hit_rate",
-            "Cumulative hit rate (0.0-1.0) for in-process RAG L1/L2 TTL-LRU caches",
-            ["tier"],
-            registry=registry,
-        ),
-        "failure_signals": Gauge(
-            "interviewbuddy_internal_failure_signals_total",
-            "Process-local internal FailureCode counts since worker startup",
-            ["code"],
-            registry=registry,
-        ),
-    }
-    _REGISTERED[key] = gauges
-    return gauges
+    with _REGISTERED_LOCK:
+        cached = _REGISTERED.get(registry)
+        if cached is not None:
+            return cached
+        gauges = {
+            "rag_entries": Gauge(
+                "interviewbuddy_rag_cache_entries",
+                "Current live entry count in in-process RAG L1/L2 TTL-LRU caches",
+                ["tier"],
+                registry=registry,
+            ),
+            "rag_lookups": Gauge(
+                "interviewbuddy_rag_cache_lookups_total",
+                "Cumulative lookup outcomes in in-process RAG L1/L2 TTL-LRU caches",
+                ["tier", "outcome"],
+                registry=registry,
+            ),
+            "rag_hit_rate": Gauge(
+                "interviewbuddy_rag_cache_hit_rate",
+                "Cumulative hit rate (0.0-1.0) for in-process RAG L1/L2 TTL-LRU caches",
+                ["tier"],
+                registry=registry,
+            ),
+            "failure_signals": Gauge(
+                "interviewbuddy_internal_failure_signals_total",
+                "Process-local internal FailureCode counts since worker startup",
+                ["code"],
+                registry=registry,
+            ),
+        }
+        _REGISTERED[registry] = gauges
+        return gauges
 
 
 def refresh_in_memory_extra_metrics(registry: CollectorRegistry) -> None:
@@ -103,7 +106,10 @@ async def refresh_rsi_queue_metrics(
             rows = (
                 await session.execute(
                     select(RsiEvalJob.status, func.count())
-                    .where(RsiEvalJob.status.in_(_RSI_QUEUE_STATUSES))
+                    .where(
+                        RsiEvalJob.is_eval.is_(False),
+                        RsiEvalJob.status.in_(_RSI_QUEUE_STATUSES),
+                    )
                     .group_by(RsiEvalJob.status)
                 )
             ).all()
@@ -112,7 +118,8 @@ async def refresh_rsi_queue_metrics(
                     depths[str(st)] = float(cnt)
             raw_age = await session.scalar(
                 select(func.extract("epoch", func.now() - func.min(RsiEvalJob.created_at))).where(
-                    RsiEvalJob.status.in_(("QUEUED", "RUNNING"))
+                    RsiEvalJob.is_eval.is_(False),
+                    RsiEvalJob.status.in_(("QUEUED", "RUNNING")),
                 )
             )
             oldest_age = max(0.0, float(raw_age)) if raw_age is not None else 0.0

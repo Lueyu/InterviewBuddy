@@ -424,28 +424,30 @@ async def prune_observability_tables(
 
 
 async def collect_observability_table_stats(session: AsyncSession) -> dict[str, Any]:
-    """Read lightweight PostgreSQL table row estimates and on-disk relation size (MB) with zero full scans."""
+    """Read lightweight PostgreSQL table row estimates and on-disk relation size (MB) with lock_timeout."""
     tables_out: dict[str, dict[str, Any]] = {}
     total_mb = 0.0
     try:
-        rows = (
-            await session.execute(
-                text(
-                    "SELECT relname, COALESCE(n_live_tup, 0)::bigint, "
-                    "COALESCE(pg_total_relation_size(relid), 0)::bigint "
-                    "FROM pg_stat_user_tables "
-                    "WHERE relname = ANY(:names)"
-                ),
-                {"names": list(OBSERVABILITY_STAT_TABLES)},
-            )
-        ).all()
-        for name, live_tup, total_bytes in rows:
-            mb = round(max(0, int(total_bytes or 0)) / (1024.0 * 1024.0), 3)
-            tables_out[str(name)] = {
-                "rows_est": max(0, int(live_tup or 0)),
-                "total_mb": mb,
-            }
-            total_mb += mb
+        async with session.begin_nested():
+            await session.execute(text("SET LOCAL lock_timeout = '1s'"))
+            rows = (
+                await session.execute(
+                    text(
+                        "SELECT relname, COALESCE(n_live_tup, 0)::bigint, "
+                        "COALESCE(pg_total_relation_size(relid), 0)::bigint "
+                        "FROM pg_stat_user_tables "
+                        "WHERE relname = ANY(:names)"
+                    ),
+                    {"names": list(OBSERVABILITY_STAT_TABLES)},
+                )
+            ).all()
+            for name, live_tup, total_bytes in rows:
+                mb = round(max(0, int(total_bytes or 0)) / (1024.0 * 1024.0), 3)
+                tables_out[str(name)] = {
+                    "rows_est": max(0, int(live_tup or 0)),
+                    "total_mb": mb,
+                }
+                total_mb += mb
     except Exception:
         tables_out = {}
     for name in OBSERVABILITY_STAT_TABLES:

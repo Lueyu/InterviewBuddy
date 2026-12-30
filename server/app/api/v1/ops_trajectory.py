@@ -30,6 +30,10 @@ async def _trajectory_block(session: AsyncSession, days: int = 14) -> dict:
             "budget_hit_rate": None, "fuse_interruption_rate": None,
             "stop_reasons": {}, "stop_reason_buckets": {},
         },
+        "turn_outcomes": {
+            "turns": 0, "fuse_interruption_rate": None,
+            "stop_reasons": {}, "stop_reason_buckets": {},
+        },
         "tools": [],
         "tool_efficiency": {
             "total_calls": 0, "duplicate_calls": 0, "duplicate_call_rate": None,
@@ -105,7 +109,11 @@ async def _feedback_block(session: AsyncSession, days: int = 14) -> dict:
             "chat.quick_reask": 0,
             "mock.abandon": 0,
         },
-        "denominators": {"completed_assistant_turns": 0, "exams_in_window": 0},
+        "denominators": {
+            "completed_assistant_turns": 0,
+            "interrupted_assistant_turns": 0,
+            "exams_in_window": 0,
+        },
         "implicit_rates_pct": {
             "regenerate_rate_pct": None,
             "early_stop_rate_pct": None,

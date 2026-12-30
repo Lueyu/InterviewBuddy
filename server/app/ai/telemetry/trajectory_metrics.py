@@ -137,6 +137,8 @@ def aggregate_trajectory_spans(
 
     react_stops: Counter[str] = Counter()
     stop_buckets: Counter[str] = Counter()
+    turn_stops: Counter[str] = Counter()
+    turn_stop_buckets: Counter[str] = Counter()
     react_rounds: list[int] = []
     react_tool_counts: list[int] = []
 
@@ -202,6 +204,11 @@ def aggregate_trajectory_spans(
                 sr_str = str(sr)
                 react_stops[sr_str] += 1
                 stop_buckets[classify_stop_reason_bucket(sr_str)] += 1
+            eff_turn_sr = sr or det.get("turn_stop_reason")
+            if eff_turn_sr:
+                tsr_str = str(eff_turn_sr)
+                turn_stops[tsr_str] += 1
+                turn_stop_buckets[classify_stop_reason_bucket(tsr_str)] += 1
             if det.get("react_rounds_used") is not None:
                 react_rounds.append(int(det["react_rounds_used"]))
             if det.get("react_tool_calls") is not None:
@@ -246,8 +253,10 @@ def aggregate_trajectory_spans(
     rag_calls = len(rag_durations)
     react_turns = sum(react_stops.values())
     fuse_hits = sum(cnt for bkt, cnt in stop_buckets.items() if bkt in FUSE_BUDGET_BUCKETS)
+    all_stop_turns = sum(turn_stops.values())
+    all_turn_fuse_hits = sum(cnt for bkt, cnt in turn_stop_buckets.items() if bkt in FUSE_BUDGET_BUCKETS)
     turn_count = len(turn_trace_ids)
-    degraded_den = turn_count if turn_count > 0 else len(degraded_trace_ids)
+    degraded_den = len(turn_trace_ids | degraded_trace_ids)
     degraded_count = len(degraded_trace_ids)
     retry_waste_tokens = _estimate_retry_waste_tokens(spans)
 
@@ -287,6 +296,12 @@ def aggregate_trajectory_spans(
             "fuse_interruption_rate": _pct_rate(fuse_hits, react_turns),
             "stop_reasons": dict(react_stops),
             "stop_reason_buckets": dict(stop_buckets),
+        },
+        "turn_outcomes": {
+            "turns": all_stop_turns,
+            "fuse_interruption_rate": _pct_rate(all_turn_fuse_hits, all_stop_turns),
+            "stop_reasons": dict(turn_stops),
+            "stop_reason_buckets": dict(turn_stop_buckets),
         },
         "tools": tools_list,
         "tool_efficiency": {

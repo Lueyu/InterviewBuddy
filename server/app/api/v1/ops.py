@@ -247,8 +247,7 @@ async def ops_health(
     try:
         from app.platform.db.observability_retention import collect_observability_table_stats
 
-        async with session.begin_nested():
-            observability_storage = await collect_observability_table_stats(session)
+        observability_storage = await collect_observability_table_stats(session)
     except Exception:
         pass
 

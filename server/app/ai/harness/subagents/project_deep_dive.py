@@ -372,7 +372,15 @@ async def run_project_deep_dive_subagent(
                 telemetry.queue_wait_ms = wait_ms_out[0]
             wall_budget_ok = True
             try:
-                child_budget.wall_deadline = active_parent.compute_child_wall_deadline(cap_wall_seconds=cap_wall)
+                t_start_wall = time.monotonic()
+                child_budget.wall_deadline = active_parent.compute_child_wall_deadline(cap_wall_seconds=cap_wall, now=t_start_wall)
+                rem_parent_wall = (float(active_parent.wall_deadline) - t_start_wall) if active_parent.wall_deadline is not None else None
+                parent_res_ratio = min(0.5, max(0.0, float(active_parent.parent_reserve_ratio)))
+                child_budget._reserve_clamped_wall = (
+                    rem_parent_wall is not None
+                    and parent_res_ratio > 0.0
+                    and (cap_wall is None or rem_parent_wall * (1.0 - parent_res_ratio) < float(cap_wall))
+                )
             except SubagentBudgetError as exc:
                 wall_budget_ok = False
                 telemetry.reserve_triggered = exc.error_code == "parent_budget_exhausted"
@@ -458,7 +466,10 @@ async def run_project_deep_dive_subagent(
                         child_budget.used_tool_calls = int(outcome.non_visual_tool_calls_executed)
                         final_text = outcome.final_text
                         telemetry.stop_reason = str(outcome.stop_reason or "completed")
-                        if outcome.stop_reason in ("token_budget_exhausted", "wall_time_exhausted", "tool_budget_exhausted"):
+                        if (
+                            (outcome.stop_reason == "token_budget_exhausted" and child_budget._reserve_clamped_tokens)
+                            or (outcome.stop_reason == "wall_time_exhausted" and child_budget._reserve_clamped_wall)
+                        ):
                             telemetry.reserve_triggered = True
                         if outcome.stop_reason != "completed":
                             default_status = "partial"

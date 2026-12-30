@@ -11,6 +11,7 @@ import pytest
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
+from app.ai.harness.loop.budget_guard import resolve_llm_error_stop_reason
 from app.ai.harness.loop.react_helpers import BoundedReActBudget, execute_single_agent_tool
 from app.ai.harness.subagents.project_deep_dive import (
     PROJECT_DEEP_DIVE_TOOL_SPEC,
@@ -170,7 +171,7 @@ async def test_slice2_subagent_nested_spans_backpressure_and_wire_hygiene(db_ses
         "stop_reason": "completed",
         "generation_mode": "llm",
         "context_shrink_retry": {"react_round": 1},
-        "prompt_debug": {"headroom_guard_triggered": True},
+        "prompt_debug": {"call_summary": {"headroom_guard_triggered": True}},
         "calls": [
             {
                 "provider": "deepseek",
@@ -241,6 +242,14 @@ async def test_slice2_ops_summary_slo_trajectory_metajudge_and_prometheus(
     assert classify_stop_reason_bucket("wall_time_exhausted") == "fuse_wall_timeout"
     assert classify_stop_reason_bucket("stream_idle_timeout") == "fuse_idle_timeout"
     assert classify_stop_reason_bucket("tool_repeat_cap_reached") == "zero_progress_loop"
+    assert (
+        resolve_llm_error_stop_reason(
+            "completed",
+            LLMCallResult(ok=False, error={"kind": "timeout"}, meta={"stream_error": "stream_idle_timeout"}),
+            wall_deadline=None,
+        )
+        == "stream_idle_timeout"
+    )
 
     cfg = get_settings()
     owner_token = secrets.token_urlsafe(32)
@@ -252,42 +261,49 @@ async def test_slice2_ops_summary_slo_trajectory_metajudge_and_prometheus(
     await db_session.flush()
 
     now = datetime.now(timezone.utc)
-    # 5 assistant turns:
+    # 6 assistant turns:
     # m1: completed + up + judge 4.5 (effective success, judge-human agreed; also has old failed attempt trace)
     # m2: completed + down + judge 4.4 (unsuccessful thumbs down, JUDGE BLINDSPOT)
     # m3: completed + up + judge 2.0 (unsuccessful low judge, JUDGE FALSE ALARM)
     # m4: completed + wall_time_exhausted + unhealed tool error (unsuccessful fuse + unhealed tool)
     # m5: failed (unsuccessful failed_or_interrupted)
+    # m6: interrupted (unsuccessful failed_or_interrupted; counts in early_stop_rate_pct denominator)
     m1 = StudyMessage(session_id=sess.id, request_id=f"r1-{secrets.token_hex(3)}", action="explain", role="assistant", content="great", status="completed", created_at=now)
     m2 = StudyMessage(session_id=sess.id, request_id=f"r2-{secrets.token_hex(3)}", action="explain", role="assistant", content="bad", status="completed", created_at=now)
     m3 = StudyMessage(session_id=sess.id, request_id=f"r3-{secrets.token_hex(3)}", action="explain", role="assistant", content="liked", status="completed", created_at=now)
     m4 = StudyMessage(session_id=sess.id, request_id=f"r4-{secrets.token_hex(3)}", action="explain", role="assistant", content="partial", status="completed", created_at=now)
     m5 = StudyMessage(session_id=sess.id, request_id=f"r5-{secrets.token_hex(3)}", action="explain", role="assistant", content="", status="failed", created_at=now)
-    db_session.add_all([m1, m2, m3, m4, m5])
+    m6 = StudyMessage(session_id=sess.id, request_id=f"r6-{secrets.token_hex(3)}", action="explain", role="assistant", content="cut", status="interrupted", created_at=now)
+    db_session.add_all([m1, m2, m3, m4, m5, m6])
     await db_session.flush()
 
-    # Traces: m1 has older failed trace + newer clean trace (verifies latest-trace dedup)
+    # Traces: m1 has older failed trace (cost 0.01) + newer clean trace (cost 0.02); m4 has cost 0.01 -> total study_chat_cost_cny = 0.04
     t_m1_old = Trace(
         short_code=f"TR-{secrets.token_hex(4)}", workspace_id=test_workspace.id, kind="study_chat",
         title="m1 attempt1", trigger="study_chat", trigger_ref=f"session:{sess.id}:msg:{m1.id}",
-        status="FAILED", started_at=now - timedelta(minutes=2), finished_at=now - timedelta(minutes=2),
+        status="FAILED", cost_cny=0.01, started_at=now - timedelta(minutes=2), finished_at=now - timedelta(minutes=2),
     )
     t_m1_new = Trace(
         short_code=f"TR-{secrets.token_hex(4)}", workspace_id=test_workspace.id, kind="study_chat",
         title="m1 attempt2", trigger="study_chat", trigger_ref=f"session:{sess.id}:msg:{m1.id}",
-        status="SUCCESS", started_at=now - timedelta(minutes=1), finished_at=now - timedelta(minutes=1),
+        status="SUCCESS", cost_cny=0.02, started_at=now - timedelta(minutes=1), finished_at=now - timedelta(minutes=1),
     )
     t_m4 = Trace(
         short_code=f"TR-{secrets.token_hex(4)}", workspace_id=test_workspace.id, kind="study_chat",
         title="m4 fuse", trigger="study_chat", trigger_ref=f"session:{sess.id}:msg:{m4.id}",
-        status="SUCCESS", started_at=now, finished_at=now,
+        status="SUCCESS", cost_cny=0.01, started_at=now, finished_at=now,
     )
     t_cancel = Trace(
         short_code=f"TR-{secrets.token_hex(4)}", workspace_id=test_workspace.id, kind="study_chat",
         title="cancelled turn", trigger="study_chat", trigger_ref="session:0:msg:999999",
-        status="FAILED", started_at=now, finished_at=now,
+        status="FAILED", cost_cny=0.05, started_at=now, finished_at=now,
     )
-    db_session.add_all([t_m1_old, t_m1_new, t_m4, t_cancel])
+    t_non_react = Trace(
+        short_code=f"TR-{secrets.token_hex(4)}", workspace_id=test_workspace.id, kind="study_chat",
+        title="non react salvaged", trigger="study_chat", trigger_ref="session:0:msg:999998",
+        status="SUCCESS", cost_cny=0.0, started_at=now, finished_at=now,
+    )
+    db_session.add_all([t_m1_old, t_m1_new, t_m4, t_cancel, t_non_react])
     await db_session.flush()
 
     db_session.add_all([
@@ -367,32 +383,41 @@ async def test_slice2_ops_summary_slo_trajectory_metajudge_and_prometheus(
             trace_id=t_cancel.id, name="turn.study_chat", span_kind="SERVER", status="ERROR",
             duration_ms=50, detail={"react_stop_reason": "cancelled"},
         ),
+        # Non-ReAct turn with turn_stop_reason only (`stream_salvaged`) captured in `turn_outcomes`
+        TraceSpan(
+            trace_id=t_non_react.id, name="turn.study_chat", span_kind="SERVER", status="OK",
+            duration_ms=80, detail={"turn_stop_reason": "stream_salvaged"},
+        ),
     ])
 
-    # Feedback & Online Judge pairs
+    # Feedback & Online Judge pairs (production `msg:<id>` format + legacy bare `<id>` compat)
     db_session.add_all([
         MessageFeedback(workspace_id=test_workspace.id, session_id=sess.id, message_id=m1.id, rating="up"),
         MessageFeedback(workspace_id=test_workspace.id, session_id=sess.id, message_id=m2.id, rating="down", reason_tag="inaccurate"),
         MessageFeedback(workspace_id=test_workspace.id, session_id=sess.id, message_id=m3.id, rating="up"),
     ])
 
-    j1 = RsiEvalJob(target_kind="study_chat", target_id=str(m1.id), workspace_id=test_workspace.id, status="COMPLETED")
-    j2 = RsiEvalJob(target_kind="study_chat", target_id=str(m2.id), workspace_id=test_workspace.id, status="COMPLETED")
+    j1 = RsiEvalJob(target_kind="study_chat", target_id=f"msg:{m1.id}", workspace_id=test_workspace.id, status="COMPLETED")
+    j2 = RsiEvalJob(target_kind="study_chat", target_id=f"msg:{m2.id}", workspace_id=test_workspace.id, status="COMPLETED")
     j3 = RsiEvalJob(target_kind="study_chat", target_id=str(m3.id), workspace_id=test_workspace.id, status="COMPLETED")
     j_q = RsiEvalJob(
         target_kind="study_chat", target_id="queued-job-s2", workspace_id=test_workspace.id,
         status="QUEUED", created_at=now - timedelta(seconds=90),
     )
-    db_session.add_all([j1, j2, j3, j_q])
+    j_eval_q = RsiEvalJob(
+        target_kind="study_chat", target_id="eval-queued-job-s2", workspace_id=test_workspace.id,
+        status="QUEUED", is_eval=True, created_at=now - timedelta(hours=5),
+    )
+    db_session.add_all([j1, j2, j3, j_q, j_eval_q])
     await db_session.flush()
 
     db_session.add_all([
         RsiOnlineEval(
-            job_id=j1.id, target_kind="study_chat", target_id=str(m1.id), workspace_id=test_workspace.id,
+            job_id=j1.id, target_kind="study_chat", target_id=f"msg:{m1.id}", workspace_id=test_workspace.id,
             judge_model="judge-v1", rubric_version="v1", overall_score=4.5,
         ),
         RsiOnlineEval(
-            job_id=j2.id, target_kind="study_chat", target_id=str(m2.id), workspace_id=test_workspace.id,
+            job_id=j2.id, target_kind="study_chat", target_id=f"msg:{m2.id}", workspace_id=test_workspace.id,
             judge_model="judge-v1", rubric_version="v1", overall_score=4.4,
         ),
         RsiOnlineEval(
@@ -401,18 +426,22 @@ async def test_slice2_ops_summary_slo_trajectory_metajudge_and_prometheus(
         ),
     ])
 
-    # Implicit feedback + positive adoption + exams + AgentMetric cost
+    # Implicit feedback (including spoofed unsafe props that MUST be rejected) + positive adoption + exams
     db_session.add_all([
         TelemetryEvent(
             client_id="client_s2_01", event="chat.regenerate",
             props={"experiment_id": 7, "variant": "canary"}, created_at=now,
+        ),
+        TelemetryEvent(
+            client_id="client_s2_02", event="chat.stop_stream",
+            props={"experiment_id": "bad;drop", "variant": "evil spaces!"}, created_at=now,
         ),
         TelemetryEvent(client_id="client_s2_01", event="chat.copy", created_at=now),
         TelemetryEvent(client_id="client_s2_01", event="mock.abandon", created_at=now),
         Exam(workspace_id=test_workspace.id, title="Mock 1", kind=Exam.KIND_DIAGNOSIS, status=Exam.STATUS_COMPLETED, created_at=now),
         Exam(workspace_id=test_workspace.id, title="Mock 2", kind=Exam.KIND_DIAGNOSIS, status=Exam.STATUS_COMPLETED, created_at=now),
         AgentMetric(
-            kind="study_chat.generate", provider="deepseek", model="deepseek-chat",
+            kind="llm", provider="deepseek", model="deepseek-chat",
             duration_ms=200, total_tokens=500, prompt_tokens=400, completion_tokens=100,
             cost_cny=0.04, ok=True, created_at=now,
         ),
@@ -451,6 +480,8 @@ async def test_slice2_ops_summary_slo_trajectory_metajudge_and_prometheus(
         assert traj["react"]["stop_reason_buckets"]["user_cancelled"] == 1
         assert traj["react"]["stop_reason_buckets"]["fuse_wall_timeout"] == 2
         assert traj["react"]["budget_hit_rate"] == 50.0
+        assert traj["turn_outcomes"]["turns"] == 5
+        assert traj["turn_outcomes"]["stop_reason_buckets"]["output_truncated"] == 1
         assert traj["tool_efficiency"]["duplicate_calls"] == 1
         assert traj["tool_efficiency"]["estimated_retry_waste_tokens"] == 250
         assert any(t["tool"] == "code_read_slices" and t["p95_ms"] == 120 for t in traj["tools"])
@@ -462,28 +493,34 @@ async def test_slice2_ops_summary_slo_trajectory_metajudge_and_prometheus(
         assert traj["context_self_heal"]["obs_masking_turns"] == 1
         assert traj["context_self_heal"]["headroom_tool_prune_count"] == 1
         assert traj["degradation"]["degraded_no_llm_count"] == 1
+        assert traj["degradation"]["degraded_no_llm_rate"] <= 100.0
         assert traj["rag"]["cache"]["l1_query_embed"]["hits"] >= 1
 
         fb = data["feedback"]
         assert fb["denominators"]["completed_assistant_turns"] == 4
+        assert fb["denominators"]["interrupted_assistant_turns"] == 1
         assert fb["denominators"]["exams_in_window"] == 2
         assert fb["implicit_rates_pct"]["regenerate_rate_pct"] == 25.0
+        # 1 chat.stop_stream / (4 completed + 1 interrupted) = 20.0%
+        assert fb["implicit_rates_pct"]["early_stop_rate_pct"] == 20.0
         assert fb["implicit_rates_pct"]["mock_abandon_rate_pct"] == 50.0
         assert fb["positive_adoption"]["total"] == 1
-        assert fb["implicit_by_variant"]["exp:7:canary"]["chat.regenerate"] == 1
+        assert fb["implicit_by_variant"] == {"exp:7:canary": {"chat.regenerate": 1}}
 
         slo = data["slo"]
-        assert slo["total_turns"] == 5
+        assert slo["total_turns"] == 6
         assert slo["effective_successful_turns"] == 1
-        assert slo["effective_turn_success_rate_pct"] == 20.0
+        assert slo["effective_turn_success_rate_pct"] == 16.7
+        # 0.01 (m1 attempt1) + 0.02 (m1 attempt2) + 0.01 (m4) = 0.04; t_cancel (unmatched msg 999999) excluded!
+        assert slo["study_chat_cost_cny"] == 0.04
         assert slo["cost_per_successful_turn_cny"] == 0.04
-        assert slo["failure_breakdown"]["failed_or_interrupted"] == 1
+        assert slo["failure_breakdown"]["failed_or_interrupted"] == 2
         assert slo["failure_breakdown"]["fuse_or_loop_truncated"] == 1
         assert slo["failure_breakdown"]["unhealed_tool_error"] == 1
         assert slo["failure_breakdown"]["user_thumbs_down"] == 1
         assert slo["failure_breakdown"]["low_judge_score"] == 1
 
-        # 2. /ops/rsi/overview (Judge Meta-Monitoring)
+        # 2. /ops/rsi/overview (Judge Meta-Monitoring with production `msg:<id>` + bare `<id>`)
         ov_resp = await client.get("/api/v1/ops/rsi/overview?days=14", headers=headers)
         assert ov_resp.status_code == 200, ov_resp.text
         meta = ov_resp.json()["meta_eval"]
@@ -500,7 +537,7 @@ async def test_slice2_ops_summary_slo_trajectory_metajudge_and_prometheus(
         pull_resp = await client.get("/api/v1/ops/rsi/pull?days=14", headers=headers)
         assert pull_resp.status_code == 200, pull_resp.text
         pull_data = pull_resp.json()
-        assert pull_data["summary"]["slo"]["effective_turn_success_rate_pct"] == 20.0
+        assert pull_data["summary"]["slo"]["effective_turn_success_rate_pct"] == 16.7
         assert pull_data["rsi_overview"]["meta_eval"]["judge_blindspot_count"] == 1
 
         # 4. /ops/health exposes observability_storage
@@ -570,6 +607,13 @@ async def test_slice2_observability_retention_prunes_new_tables_and_preserves_ac
         created_at=fresh_ts,
     )
     db_session.add_all([old_tel, fresh_tel, old_done_job, old_queued_job, fresh_done_job, old_diag, fresh_diag])
+    await db_session.flush()
+    old_online_eval = RsiOnlineEval(
+        job_id=old_done_job.id, target_kind="study_chat", target_id="msg:999001",
+        workspace_id=test_workspace.id, judge_model="judge-v1", rubric_version="v1",
+        overall_score=4.2, created_at=old_ts,
+    )
+    db_session.add(old_online_eval)
     await db_session.commit()
 
     res = await prune_observability_tables(
@@ -590,6 +634,9 @@ async def test_slice2_observability_retention_prunes_new_tables_and_preserves_ac
     assert await db_session.get(TelemetryEvent, old_tel.id) is None
     assert await db_session.get(TelemetryEvent, fresh_tel.id) is not None
     assert await db_session.get(RsiEvalJob, old_done_job.id) is None
+    assert (
+        await db_session.scalar(select(func.count(RsiOnlineEval.id)).where(RsiOnlineEval.id == old_online_eval.id))
+    ) == 0  # DB-side ON DELETE CASCADE verified!
     assert await db_session.get(RsiEvalJob, old_queued_job.id) is not None  # Active QUEUED job preserved!
     assert await db_session.get(RsiEvalJob, fresh_done_job.id) is not None
     assert await db_session.get(SystemDiagnostic, old_diag.id) is None
