@@ -1897,7 +1897,12 @@
 .cp-dev-equal-card {
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
+  justify-content: flex-start;
+}
+
+.cp-dev-equal-card .cp-dev-card-foot,
+.cp-dev-equal-card .cp-dev-inline-foot {
+  margin-top: auto;
 }
 
 .cp-dev-kv-rows {
@@ -2511,8 +2516,9 @@
   }
 
   .cp-dev-win-btn {
-    padding: 4px 6px;
+    padding: 4px 5px;
     font-size: 11px;
+    min-width: 28px;
     min-height: 34px;
   }
 
@@ -2590,7 +2596,7 @@
   }
 
   .cp-dev-shell .cp-dev-win-btn {
-    min-width: 36px;
+    min-width: 30px;
     min-height: 40px;
   }
 }

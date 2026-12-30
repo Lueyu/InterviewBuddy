@@ -389,7 +389,9 @@ export default function DevTelemetryPage() {
           <Link to="/chat" className="cp-dev-back-btn" data-testid="dev-back-to-workspace">
             ← <span className="cp-dev-desktop-only">工作台</span>
           </Link>
-          <h1 className="cp-dev-brand-title">观测与排障台</h1>
+          <h1 className="cp-dev-brand-title">
+            观测<span className="cp-dev-desktop-only">与排障</span>台
+          </h1>
 
           <nav className="cp-dev-nav-tabs cp-dev-desktop-nav" role="tablist" aria-label="观测排障主视图">
             {DEV_TAB_META.map((t) => (
