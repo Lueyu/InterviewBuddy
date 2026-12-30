@@ -2,12 +2,12 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable, Callable, Mapping
-from dataclasses import dataclass, field
 import json
-from pathlib import PurePosixPath
 import re
 import time
+from collections.abc import Awaitable, Callable, Mapping
+from dataclasses import dataclass, field
+from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Any, Literal
 
 from sqlalchemy import select
@@ -338,6 +338,7 @@ class McpCircuitBreaker:
     failure_threshold: int = 3
     recovery_timeout_seconds: float = 30.0
     clock: Callable[[], float] = time.monotonic
+    name: str = "mcp_default"
     _state: CircuitState = field(default="CLOSED", init=False)
     _failure_count: int = field(default=0, init=False)
     _opened_at: float | None = field(default=None, init=False)
@@ -346,6 +347,9 @@ class McpCircuitBreaker:
     def __post_init__(self) -> None:
         self.failure_threshold = max(1, int(self.failure_threshold))
         self.recovery_timeout_seconds = max(0.01, float(self.recovery_timeout_seconds))
+        from app.platform.runtime.runtime_probes import register_mcp_breaker
+
+        register_mcp_breaker(self.name, self)
 
     @property
     def state(self) -> CircuitState:

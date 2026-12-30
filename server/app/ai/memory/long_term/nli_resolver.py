@@ -271,6 +271,9 @@ async def find_similar_active_memories_pgvector(
                 "fallback_reason": pgvector_attempted_error or "embedding_model_mismatch",
                 "rows_returned": min(limit, len(lex_scored)),
             }
+        from app.platform.runtime.runtime_probes import record_memory_event
+
+        record_memory_event("nli_lexical_fallback")
         return lex_scored[:limit]
 
     scored.sort(key=lambda pair: (pair[1], pair[0].id or 0), reverse=True)
@@ -307,6 +310,9 @@ def _offline_resolve(
         return _verdict_dict("NOOP", top_item.id, "high_embedding_similarity_duplicate", min(0.99, top_sim), top_sim, "offline_embedding")
 
     if not allow_supersede:
+        from app.platform.runtime.runtime_probes import record_memory_event
+
+        record_memory_event("nli_degraded_no_supersede")
         return _verdict_dict("ADD", None, "nli_unavailable_no_auto_supersede", 0.5, top_sim, "degraded_nli_no_supersede")
 
     same_topic_match = (

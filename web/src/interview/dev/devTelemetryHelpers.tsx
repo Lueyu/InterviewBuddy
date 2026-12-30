@@ -1,47 +1,18 @@
-import type { ExportTemplateId } from "../../api/devTelemetry";
-
-export type DevTab = "overview" | "rsi" | "repro" | "trajectory" | "eval";
-export type ReproLayerTab = "all" | "input" | "raw_output" | "validation" | "context";
+export type DevTab = "harness" | "cognitive" | "traces" | "stability" | "rsi";
 
 export const WINDOW_OPTIONS = [1, 7, 14, 30] as const;
 
-export const BATCH_SLICE_OPTIONS = [
-  { key: "kpi", label: "性能 KPI (TTFT/P95/KV-Cache)" },
-  { key: "trajectory", label: "Agent 轨迹 (ReAct/RAG/HITL)" },
-  { key: "feedback", label: "用户显式与隐式反馈" },
-  { key: "funnel", label: "出卷质量漏斗" },
-  { key: "errors", label: "高频报错与失败字段" },
-  { key: "repairs", label: "规范化自动修复" },
-  { key: "models", label: "分模型 / Transport 矩阵" },
-  { key: "samples", label: "代表性脱敏样本" },
-] as const;
-
-export const PROMPT_TEMPLATES: { id: ExportTemplateId; label: string }[] = [
-  { id: "optimize_prompt", label: "优化 Prompt" },
-  { id: "fix_bug", label: "定位 Bug" },
-  { id: "perf_review", label: "性能调优" },
+export const DEV_TAB_META: ReadonlyArray<{
+  id: DevTab;
+  label: string;
+  mobileLabel: string;
+}> = [
+  { id: "harness", label: "Harness 排障", mobileLabel: "Harness" },
+  { id: "cognitive", label: "记忆与检索", mobileLabel: "记忆检索" },
+  { id: "traces", label: "Trace 现场", mobileLabel: "Trace" },
+  { id: "stability", label: "系统与并发", mobileLabel: "稳定并发" },
+  { id: "rsi", label: "RSI 进化", mobileLabel: "RSI" },
 ];
-
-export const REPRO_LAYER_OPTIONS = [
-  { key: "input", label: "L1 脱敏入参" },
-  { key: "raw_output", label: "L2 原始输出 (64KB)" },
-  { key: "validation", label: "L3 校验与修复 Diff" },
-  { key: "context", label: "L4 阶段/日志上下文" },
-] as const;
-
-export const TRANSPORT_LABELS: Record<string, string> = {
-  browser_local: "浏览器本地 BYOK",
-  edge_daemon: "Edge Daemon WSS",
-  self_hosted_db: "自部署库内密钥",
-  server_env: "服务端环境兜底",
-};
-
-export const FEEDBACK_SOURCE_LABELS: Record<string, string> = {
-  global_feedback: "全局反馈",
-  exam_ambiguity: "题目歧义",
-  chat_dislike: "伴学点踩",
-  chat_like: "伴学点赞",
-};
 
 export function fmtMs(val: number | null | undefined): string {
   if (val === null || val === undefined || !Number.isFinite(val)) return "--";
@@ -52,6 +23,11 @@ export function fmtMs(val: number | null | undefined): string {
 export function fmtPct(val: number | null | undefined): string {
   if (val === null || val === undefined || !Number.isFinite(val)) return "--";
   return `${val.toFixed(1)}%`;
+}
+
+export function fmtRatioPct(val: number | null | undefined): string {
+  if (val === null || val === undefined || !Number.isFinite(val)) return "--";
+  return `${(val * 100).toFixed(1)}%`;
 }
 
 export function fmtNum(val: number | null | undefined): string {
@@ -66,6 +42,13 @@ export function fmtTokens(val: number | null | undefined): string {
   return String(Math.round(val));
 }
 
+export function fmtCny(val: number | null | undefined): string {
+  if (val === null || val === undefined || !Number.isFinite(val)) return "--";
+  if (val === 0) return "¥0.00";
+  if (val < 0.01) return `¥${val.toFixed(4)}`;
+  return `¥${val.toFixed(2)}`;
+}
+
 export function fmtShortTime(iso: string | null | undefined): string {
   if (!iso) return "--";
   const d = new Date(iso);
@@ -77,33 +60,35 @@ export function fmtShortTime(iso: string | null | undefined): string {
   return `${mm}-${dd} ${hh}:${mi}`;
 }
 
-export function userActionLabel(action: string | null): string | null {
-  switch (action) {
-    case "cleared":
-      return "用户已清空 · 仅后台留存";
-    case "retried":
-      return "用户已重试替换 · 仅后台留存";
-    case "deleted":
-      return "用户已删除 · 仅后台留存";
-    default:
-      return null;
-  }
-}
-
-export function outcomeBadgeClass(outcome: string): string {
-  if (outcome === "ai_first_pass" || outcome === "ai_repaired_pass" || outcome === "ai_repair_pass") {
-    return "is-ok";
-  }
-  if (outcome === "bank_fallback_pass" || outcome === "overrun") return "is-warn";
-  return "is-err";
-}
-
-export function feedbackStatusClass(status: string): string {
-  const s = status.toUpperCase();
-  if (s === "RESOLVED" || s === "PROMOTED") return "is-ok";
-  if (s === "DISMISSED") return "";
-  if (s === "IN_PROGRESS" || s === "TRIAGED") return "is-cyan";
-  return "is-warn";
+export function formatSnapshotBlocks(
+  blocks: ReadonlyArray<string | Record<string, unknown>> | null | undefined,
+  fallback: string,
+): string {
+  if (!blocks || blocks.length === 0) return fallback;
+  const parts = blocks
+    .map((item) => {
+      if (typeof item === "string") return item.trim();
+      if (!item || typeof item !== "object") return "";
+      const label = typeof item.label === "string" && item.label.trim() ? item.label.trim() : "";
+      const tool = typeof item.tool === "string" && item.tool.trim() ? item.tool.trim() : "";
+      const tokens = typeof item.tokens === "number" && Number.isFinite(item.tokens) ? item.tokens : null;
+      const saved = typeof item.saved_tokens === "number" && Number.isFinite(item.saved_tokens) ? item.saved_tokens : null;
+      const elapsed = typeof item.elapsed_ms === "number" && Number.isFinite(item.elapsed_ms) ? item.elapsed_ms : null;
+      const status = typeof item.status === "string" ? item.status.toLowerCase() : "";
+      if (tool) {
+        const stText = status === "error" || status === "failed" ? "失败" : status === "ok" || status === "success" ? "成功" : "";
+        const meta = [stText, elapsed != null ? fmtMs(elapsed) : ""].filter(Boolean).join(" · ");
+        return meta ? `${tool} (${meta})` : tool;
+      }
+      if (label) {
+        if (saved != null && saved > 0) return `${label} (省 ${fmtTokens(saved)})`;
+        if (tokens != null && tokens > 0) return `${label} (${fmtTokens(tokens)})`;
+        return label;
+      }
+      return "";
+    })
+    .filter(Boolean);
+  return parts.length > 0 ? parts.join(" · ") : fallback;
 }
 
 export function triggerBlobDownload(blob: Blob, filename: string): void {
@@ -128,33 +113,4 @@ export async function copyText(text: string): Promise<boolean> {
     /* Clipboard unavailable in headless test environments */
   }
   return false;
-}
-
-export function CalibrationCompassDoodle() {
-  return (
-    <svg
-      className="cp-dev-masthead-doodle"
-      width="84"
-      height="54"
-      viewBox="0 0 84 54"
-      fill="none"
-      aria-hidden="true"
-    >
-      <path
-        d="M12 42 C 26 18, 58 18, 72 42"
-        stroke="currentColor"
-        strokeWidth="1.35"
-        strokeLinecap="round"
-        strokeDasharray="3 3"
-      />
-      <circle cx="42" cy="36" r="11" stroke="currentColor" strokeWidth="1.35" />
-      <path
-        d="M42 14 L42 25 M42 36 L55 24 M34 45 L50 45"
-        stroke="currentColor"
-        strokeWidth="1.35"
-        strokeLinecap="round"
-      />
-      <circle cx="42" cy="36" r="2.2" fill="currentColor" />
-    </svg>
-  );
 }

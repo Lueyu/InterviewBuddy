@@ -106,6 +106,7 @@ from app.platform.runtime import ensure_oss_local_bootstrap
 from app.platform.runtime.capabilities import set_device_lookup_hook
 from app.platform.runtime.readiness import readiness_response
 from app.platform.runtime.recovery_control import RecoveryBlocked, require_normal
+from app.platform.runtime.runtime_probes import run_event_loop_lag_sampler
 from app.platform.security.outbound import close_model_clients
 
 
@@ -134,6 +135,7 @@ async def lifespan(app: FastAPI):
     rsi_override_refresher = None
     rag_warmup_task = None
     device_mailbox_wakeup_task = None
+    event_loop_lag_task = None
     try:
         register_runtime_hooks()
         bootstrapped_reg = ensure_plugins_bootstrapped()
@@ -176,6 +178,8 @@ async def lifespan(app: FastAPI):
             podcast_worker = asyncio.create_task(run_podcast_worker())
             rsi_override_refresher = asyncio.create_task(run_tier1_override_refresher(SessionLocal))
             device_mailbox_wakeup_task = asyncio.create_task(run_device_mailbox_wakeup_loop(SessionLocal))
+            if not os.environ.get("PYTEST_CURRENT_TEST"):
+                event_loop_lag_task = asyncio.create_task(run_event_loop_lag_sampler(2.0))
 
             async def _warm_library_indexes() -> None:
                 import os as _os
@@ -221,6 +225,7 @@ async def lifespan(app: FastAPI):
             ("shutdown_rsi_refresher", rsi_override_refresher),
             ("shutdown_rag_warmup", rag_warmup_task),
             ("shutdown_device_mailbox_wakeup", device_mailbox_wakeup_task),
+            ("shutdown_event_loop_lag_sampler", event_loop_lag_task),
         ):
             if bg_task is not None:
                 bg_task.cancel()

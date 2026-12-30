@@ -395,4 +395,7 @@ async def compact_session_memory_epoch_v2(
 
     # Fail-open: never advance cursor or pollute state with regex fallback on transient upstream failure
     telemetry["compaction_mode"] = "llm_fail_open"
+    from app.platform.runtime.runtime_probes import record_memory_event
+
+    record_memory_event("epoch_llm_fail_open")
     return pinned_facts, prior_summary, telemetry

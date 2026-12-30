@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.telemetry.agent_metrics import percentile, summarize_agent
 from app.api.deps import require_local_owner
+from app.api.v1.ops_cognitive import router as _cognitive_router
 from app.api.v1.ops_diagnostics import (
     ops_diagnostic_detail,
     ops_diagnostic_single_export,
@@ -27,6 +28,7 @@ from app.api.v1.ops_diagnostics import (
     ops_diagnostics_list,
 )
 from app.api.v1.ops_diagnostics import router as _diagnostics_router
+from app.api.v1.ops_harness import router as _harness_router
 from app.api.v1.ops_metrics import (
     _DAY,
     _agent_block,
@@ -51,6 +53,8 @@ from app.api.v1.ops_rsi import (
     ops_trace_detail,
 )
 from app.api.v1.ops_rsi import router as _rsi_router
+from app.api.v1.ops_stability import router as _stability_router
+from app.api.v1.ops_traces import router as _traces_router
 from app.api.v1.ops_trajectory import _feedback_block, _trajectory_block
 from app.db import get_session
 from app.platform.runtime.failure_signals import FailureCode, failure_snapshot, record_failure
@@ -287,6 +291,10 @@ async def alert_status(
 
 router.include_router(_diagnostics_router)
 router.include_router(_rsi_router)
+router.include_router(_harness_router)
+router.include_router(_cognitive_router)
+router.include_router(_stability_router)
+router.include_router(_traces_router)
 
 __all__ = [
     "router",

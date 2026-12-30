@@ -3,7 +3,7 @@ import type {
   RsiExperimentItem,
   RsiExperimentStatus,
 } from "../../api/devTelemetry";
-import { statusLabel } from "./consoleLabels";
+import { rollbackReasonLabel, statusLabel } from "./consoleLabels";
 import {
   domainLabel,
   fmtMs,
@@ -150,7 +150,7 @@ export function RsiExperimentCard({
       <p className="cp-dev-rsi-exp-hyp">{exp.hypothesis}</p>
 
       {exp.rollback_reason && (
-        <div className="cp-dev-rsi-rollback-banner">回滚原因：{exp.rollback_reason}</div>
+        <div className="cp-dev-rsi-rollback-banner">回滚原因：{rollbackReasonLabel(exp.rollback_reason)}</div>
       )}
 
       {comp && (

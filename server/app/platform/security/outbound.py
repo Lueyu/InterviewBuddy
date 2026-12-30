@@ -38,6 +38,9 @@ class OutboundPolicyError(HTTPException):
 
     def __init__(self, reason_code: str = "MODEL_OUTBOUND_POLICY"):
         self.reason_code = reason_code
+        from app.platform.runtime.runtime_probes import record_security_event
+
+        record_security_event("outbound_blocked")
         super().__init__(422, {"code": self.code, "message": SAFE_MESSAGE})
 
     def __str__(self):

@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import ApiRatePolicy
 from app.models.api_rate_limit import ApiRateBucket
+from app.platform.runtime.runtime_probes import record_concurrency_event
 
 Category = Literal["read", "write", "llm"]
 DAY_ZONE = timezone(timedelta(hours=8))
@@ -47,6 +48,8 @@ async def admit(session: AsyncSession, subject: str, categories: tuple[Category,
                 cat for cat, _row, b, cnt, q in changes
                 if b < 1 or cnt >= q.daily
             ]
+            for cat in blocked_categories or list(dict.fromkeys(categories)):
+                record_concurrency_event(f"rate_limit_{cat}_429")
             exc = HTTPException(
                 429,
                 {"code": "API_RATE_LIMITED", "message": "API quota exceeded. Try again later."},

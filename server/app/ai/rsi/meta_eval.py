@@ -392,7 +392,14 @@ async def compute_judge_meta_eval(
     msg_id_str = cast(MessageFeedback.message_id, String)
     pair_rows = (
         await session.execute(
-            select(RsiOnlineEval.overall_score, MessageFeedback.rating)
+            select(
+                RsiOnlineEval.overall_score,
+                MessageFeedback.rating,
+                MessageFeedback.message_id,
+                MessageFeedback.session_id,
+                MessageFeedback.reason_tag,
+                RsiOnlineEval.judge_model,
+            )
             .join(
                 MessageFeedback,
                 or_(
@@ -406,6 +413,7 @@ async def compute_judge_meta_eval(
                 RsiOnlineEval.target_kind == "study_chat",
                 RsiOnlineEval.created_at >= cutoff,
             )
+            .order_by(RsiOnlineEval.id.desc())
         )
     ).all()
 
@@ -416,7 +424,8 @@ async def compute_judge_meta_eval(
     borderline = 0
     human_down_total = 0
     human_up_total = 0
-    for score_raw, rating in pair_rows:
+    raw_blindspots: list[tuple[int, int | None, str | None, float, str | None]] = []
+    for score_raw, rating, mid, sid, reason_tag, j_model in pair_rows:
         score = float(score_raw)
         if rating == "down":
             human_down_total += 1
@@ -424,6 +433,8 @@ async def compute_judge_meta_eval(
                 agreed += 1
             elif score >= 4.0:
                 blindspots += 1
+                if len(raw_blindspots) < 8:
+                    raw_blindspots.append((int(mid), int(sid) if sid is not None else None, reason_tag, round(score, 2), j_model))
             else:
                 borderline += 1
         elif rating == "up":
@@ -450,12 +461,47 @@ async def compute_judge_meta_eval(
     for e in eval_rows:
         by_model[str(e.judge_model or "unknown")[:120]].append(float(e.overall_score))
 
+    blindspot_samples: list[dict[str, Any]] = []
+    if raw_blindspots:
+        exact_refs: list[str] = []
+        for mid, sid, _, _, _ in raw_blindspots:
+            exact_refs.append(f"msg:{mid}")
+            if sid is not None:
+                exact_refs.append(f"session:{sid}:msg:{mid}")
+        tr_rows = (
+            await session.execute(
+                select(Trace.trigger_ref, Trace.short_code)
+                .where(
+                    Trace.is_eval.is_(False),
+                    Trace.started_at >= cutoff - timedelta(minutes=15),
+                    Trace.trigger_ref.in_(exact_refs),
+                )
+                .order_by(Trace.id.desc())
+            )
+        ).all()
+        mid_to_sc: dict[int, str] = {}
+        for tref, sc in tr_rows:
+            parsed_mid = _parse_msg_id_from_trigger_ref(tref) or _parse_study_chat_target_msg_id(tref)
+            if parsed_mid is not None and parsed_mid not in mid_to_sc:
+                mid_to_sc[parsed_mid] = str(sc)
+        for mid, _sid, rtag, sc_val, jm in raw_blindspots:
+            blindspot_samples.append(
+                {
+                    "message_id": mid,
+                    "reason_tag": rtag,
+                    "judge_score": sc_val,
+                    "judge_model": jm,
+                    "trace_ref": mid_to_sc.get(mid),
+                }
+            )
+
     return {
         "matched_pairs": matched,
         "agreed_count": agreed,
         "agreement_rate_pct": _rate_pct(agreed, matched),
         "judge_blindspot_count": blindspots,
         "judge_blindspot_rate_pct": _rate_pct(blindspots, human_down_total),
+        "blindspot_samples": blindspot_samples,
         "false_alarm_count": false_alarms,
         "false_alarm_rate_pct": _rate_pct(false_alarms, human_up_total),
         "borderline_count": borderline,

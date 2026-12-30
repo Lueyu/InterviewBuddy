@@ -140,6 +140,7 @@ export interface OpsSummaryData {
     positive_rate: number | null;
     top_reason_tags: { tag: string; count: number }[];
     implicit_negative: Record<string, number>;
+    implicit_rates_pct?: RsiImplicitFeedbackData;
   };
   trend: {
     date: string;
@@ -376,46 +377,6 @@ function buildQuery(params: Record<string, string | number | boolean | null | un
 export const devTelemetryApi = {
   summary: (days: number, signal?: AbortSignal, model?: string) =>
     api.get<OpsSummaryData>(`/ops/metrics/summary${buildQuery({ days, model })}`, signal),
-  recentCalls: (limit = 60, signal?: AbortSignal, scope: { days?: number; model?: string } = {}) =>
-    api.get<{ items: OpsRecentCall[] }>(`/ops/metrics/recent${buildQuery({ limit, ...scope })}`, signal),
-  health: (signal?: AbortSignal) => api.get<OpsHealthData>('/ops/health', signal),
-  httpErrors: (signal?: AbortSignal) => api.get<OpsHttpErrorsData>('/ops/http-errors', signal),
-  alerts: (signal?: AbortSignal) => api.get<OpsAlertsData>('/ops/alerts', signal),
-  analytics: (
-    params: { days: number; model?: string; category?: string },
-    signal?: AbortSignal,
-  ) =>
-    api.get<DiagnosticsAnalyticsData>(`/ops/diagnostics/analytics${buildQuery(params)}`, signal),
-  listDiagnostics: (
-    params: {
-      days: number;
-      category?: string;
-      outcome?: string;
-      error_code?: string;
-      model?: string;
-      search?: string;
-      limit?: number;
-      offset?: number;
-    },
-    signal?: AbortSignal,
-  ) =>
-    api.get<{ total: number; limit: number; offset: number; items: DiagnosticListItem[] }>(
-      `/ops/diagnostics${buildQuery(params)}`,
-      signal,
-    ),
-  getDiagnosticDetail: (id: number, signal?: AbortSignal) =>
-    api.get<DiagnosticDetailData>(`/ops/diagnostics/${id}`, signal),
-  exportBundleText: async (params: {
-    format: 'markdown' | 'json';
-    days: number;
-    include?: string;
-    template?: ExportTemplateId;
-    model?: string;
-    category?: string;
-  }): Promise<string> => {
-    const blob = await downloadNativeBlob(`/ops/diagnostics/export${buildQuery(params)}`);
-    return blob.text();
-  },
   exportBundleBlob: (params: {
     format: 'markdown' | 'json';
     days: number;
@@ -425,30 +386,6 @@ export const devTelemetryApi = {
     category?: string;
   }): Promise<Blob> =>
     downloadNativeBlob(`/ops/diagnostics/export${buildQuery({ ...params, download: true })}`),
-  exportSingleText: async (
-    id: number,
-    params: {
-      format: 'markdown' | 'json' | 'pytest';
-      layers?: string;
-      include_similar?: boolean;
-      include_prompt?: boolean;
-    },
-  ): Promise<string> => {
-    const blob = await downloadNativeBlob(`/ops/diagnostics/${id}/export${buildQuery(params)}`);
-    return blob.text();
-  },
-  exportSingleBlob: (
-    id: number,
-    params: {
-      format: 'markdown' | 'json' | 'pytest';
-      layers?: string;
-      include_similar?: boolean;
-      include_prompt?: boolean;
-    },
-  ): Promise<Blob> =>
-    downloadNativeBlob(
-      `/ops/diagnostics/${id}/export${buildQuery({ ...params, download: true })}`,
-    ),
   rsiOverview: (days = 14, signal?: AbortSignal) =>
     api.get<RsiOverviewData>(`/ops/rsi/overview?days=${days}`, signal),
   rsiLedger: (limit = 30, signal?: AbortSignal) =>
@@ -473,24 +410,19 @@ export const devTelemetryApi = {
     },
   ) => api.post<RsiExperimentItem>(`/ops/rsi/experiments/${id}/transition`, body),
   getTraceDetail: (traceRef: string | number, signal?: AbortSignal) =>
-    api.get<{
-      id: number;
-      short_code?: string;
-      otel_trace_id?: string | null;
-      duration_ms?: number | null;
-      spans?: Array<{
-        id?: number;
-        name: string;
-        status: string;
-        duration_ms: number;
-        offset_ms?: number;
-        depth?: number;
-        otel_span_id?: string | null;
-        parent_span_id?: string | null;
-        attributes?: Record<string, unknown> | null;
-        detail?: Record<string, unknown> | null;
-      }>;
-    }>(`/ops/traces/${encodeURIComponent(String(traceRef))}`, signal),
+    api.get<OpsTraceDetailData>(`/ops/traces/${encodeURIComponent(String(traceRef))}`, signal),
+  harnessTriage: (
+    params: { days?: number; model?: string; release_sha?: string; include_expected_guard?: boolean } = {},
+    signal?: AbortSignal,
+  ) => api.get<HarnessTriageData>(`/ops/harness/triage${buildQuery(params)}`, signal),
+  cognitiveHealth: (days = 14, signal?: AbortSignal) =>
+    api.get<CognitiveHealthData>(`/ops/cognitive/health?days=${days}`, signal),
+  systemStability: (days = 14, signal?: AbortSignal) =>
+    api.get<SystemStabilityData>(`/ops/system/stability?days=${days}`, signal),
+  listTraces: (
+    params: { days?: number; q?: string; fault?: string; model?: string; limit?: number } = {},
+    signal?: AbortSignal,
+  ) => api.get<{ items: OpsTraceListItem[]; total_scanned: number }>(`/ops/traces${buildQuery(params)}`, signal),
 };
 
 interface RsiLedgerDomainCooldown {
@@ -707,4 +639,441 @@ export interface RsiOverviewData {
   experiments: RsiExperimentItem[];
   low_score_evals: RsiLowScoreEval[];
   flywheel_stages?: RsiFlywheelStagesData | null;
+  meta_eval?: RsiMetaEvalData | null;
+  implicit_feedback?: RsiImplicitFeedbackData | null;
+}
+
+export interface RsiBlindspotSample {
+  message_id: number;
+  reason_tag: string | null;
+  judge_score: number;
+  judge_model: string | null;
+  trace_ref: string | null;
+}
+
+export interface RsiMetaEvalData {
+  matched_pairs: number;
+  agreed_count: number;
+  agreement_rate_pct: number | null;
+  judge_blindspot_count: number;
+  judge_blindspot_rate_pct: number | null;
+  blindspot_samples?: RsiBlindspotSample[];
+  false_alarm_count: number;
+  false_alarm_rate_pct: number | null;
+  borderline_count?: number;
+  score_distribution?: {
+    sample_count: number;
+    mean: number | null;
+    stddev: number | null;
+    p10: number | null;
+    p50: number | null;
+    p90: number | null;
+  };
+  by_judge_model?: Record<string, { count: number; mean: number | null; stddev: number | null }>;
+}
+
+export interface RsiImplicitFeedbackData {
+  study_turns?: number;
+  regenerate_rate_pct?: number | null;
+  early_stop_rate_pct?: number | null;
+  quick_reask_rate_pct?: number | null;
+  mock_abandon_rate_pct?: number | null;
+  exam_abandon_rate_pct?: number | null;
+  counts?: Record<string, number>;
+}
+
+export interface OpsTraceSpanItem {
+  id?: number;
+  span_kind?: string | null;
+  name: string;
+  status: string;
+  duration_ms: number;
+  offset_ms?: number;
+  depth?: number;
+  cost_cny?: number | null;
+  otel_span_id?: string | null;
+  parent_span_id?: string | null;
+  attributes?: Record<string, unknown> | null;
+  detail?: Record<string, unknown> | null;
+}
+
+export interface FourZoneRoundItem {
+  round: number;
+  model?: string | null;
+  prefix_break_zone?: string | null;
+  z1_sha?: string | null;
+  z2_sha?: string | null;
+  z3_sha?: string | null;
+  z1_tokens?: number | null;
+  z2_tokens?: number | null;
+  z3_tokens?: number | null;
+  z4_tokens?: number | null;
+  expected_cacheable_tokens?: number | null;
+  cached_tokens?: number | null;
+  cache_hit_rate?: number | null;
+}
+
+export type PromptSnapshotBlock =
+  | string
+  | {
+      kind?: string;
+      label?: string;
+      tokens?: number;
+      tool?: string;
+      status?: string;
+      round?: number;
+      elapsed_ms?: number;
+      reason?: string;
+      saved_tokens?: number;
+      [key: string]: unknown;
+    };
+
+export interface OpsTraceDetailData {
+  id: number;
+  short_code?: string;
+  otel_trace_id?: string | null;
+  kind?: string;
+  title?: string;
+  status?: string;
+  duration_ms?: number | null;
+  cost_cny?: number | null;
+  started_at?: string | null;
+  finished_at?: string | null;
+  trigger_ref?: string | null;
+  spans?: OpsTraceSpanItem[];
+  prompt_assembly_snapshot?: {
+    layer0_blocks?: PromptSnapshotBlock[];
+    layer1_injected?: PromptSnapshotBlock[];
+    layer2_tool_pulls?: PromptSnapshotBlock[];
+    skipped_blocks?: PromptSnapshotBlock[];
+    [key: string]: unknown;
+  } | null;
+  four_zone_rounds?: FourZoneRoundItem[];
+  context_flags?: {
+    shrink_applied?: boolean;
+    observation_masked?: boolean;
+    headroom_pruned?: boolean;
+  };
+  linked_trajectory_id?: number | null;
+  judge_eval?: {
+    overall_score: number | null;
+    judge_model: string | null;
+    failure_tags: string[];
+    user_rating: string | null;
+    user_reason: string | null;
+    is_blindspot: boolean;
+  } | null;
+}
+
+export interface OpsTraceListItem {
+  id: number;
+  short_code: string;
+  otel_trace_id: string | null;
+  kind: string;
+  title: string;
+  status: string;
+  duration_ms: number;
+  cost_cny: number;
+  model: string | null;
+  rounds: number;
+  fault_tags: string[];
+  judge_score: number | null;
+  user_rating: string | null;
+  started_at: string | null;
+}
+
+export interface ToolClusterModelStat {
+  model: string;
+  cluster_errors: number;
+  target_calls: number;
+  target_errors?: number;
+  target_actionable_errors?: number;
+  target_first_pass_rate?: number | null;
+}
+
+export interface ToolClusterItem {
+  fingerprint: string;
+  tool_target: string;
+  error_code: string;
+  error_family: string;
+  occurrence_count: number;
+  affected_workspace_count?: number;
+  affected_trace_count?: number;
+  self_healed_count?: number;
+  self_heal_rate?: number | null;
+  avg_elapsed_ms?: number | null;
+  p95_elapsed_ms?: number | null;
+  validation_fields?: string[];
+  models?: ToolClusterModelStat[];
+  sample_trace_codes?: string[];
+  sample_arguments_preview?: string | null;
+  sample_result_preview?: string | null;
+  last_seen_at?: string | null;
+}
+
+export interface HarnessTriageData {
+  generated_at: string;
+  window_days: number;
+  health_bar: {
+    db_ok: boolean;
+    worker: { alive: boolean; age_seconds: number | null };
+    edge_fleet: { online_devices: number; avg_rtt_ms: number | null; pending_rpcs: number };
+    judge: { configured: boolean; tripped: boolean; model: string | null };
+    storage: { total_mb: number; top_table: string | null; top_table_pct: number };
+    active_alerts: number;
+    process_rss_mb: number | null;
+  };
+  north_star: {
+    slo: {
+      total_turns: number;
+      effective_successful_turns: number;
+      effective_turn_success_rate_pct: number | null;
+      study_chat_cost_cny: number;
+      cost_per_successful_turn_cny: number | null;
+      failure_breakdown: Record<string, number>;
+    };
+    cache: {
+      effective_cache_hit_rate: number | null;
+      raw_cache_hit_rate: number | null;
+      cache_savings_cny: number;
+      prefix_break_zones: Record<string, number>;
+      warm_cache_calls: number;
+    };
+    stream: {
+      ttft_p50_ms: number | null;
+      ttft_p95_ms: number | null;
+      avg_output_tps: number | null;
+      reasoning_token_share_pct: number | null;
+    };
+    tools: {
+      total_calls: number;
+      actionable_errors: number;
+      expected_guard_blocks: number;
+      self_healed_errors: number;
+      duplicate_call_rate: number | null;
+      retry_waste_tokens: number;
+    };
+    zero_progress_loop_rate_pct: number | null;
+  };
+  tool_triage: {
+    stats: Record<string, unknown>;
+    expected_guard_hidden_count: number;
+    clusters: ToolClusterItem[];
+    mcp_breakers: Array<{ name: string; state: string; failure_count: number; failure_threshold: number }>;
+  };
+  context_and_routing: {
+    cache: {
+      effective_cache_hit_rate: number | null;
+      prefix_break_zones: Record<string, number>;
+      cache_savings_cny: number;
+    };
+    break_samples: Array<{
+      metric_id: number;
+      zone: string;
+      model: string | null;
+      expected_cacheable_tokens: number;
+      cached_tokens: number;
+      lost_cache_tokens: number;
+      cache_hit_rate: number | null;
+      trace_ref: string | null;
+      created_at: string | null;
+    }>;
+    self_heal: {
+      context_shrink_rate_pct: number | null;
+      observation_mask_rate_pct: number | null;
+      tool_headroom_prune_rate_pct: number | null;
+    };
+    routing: {
+      total_calls: number;
+      fast_rule_calls: number;
+      prototype_calls?: number;
+      llm_fallback_calls: number;
+      clarification_calls?: number;
+      p95_ms: number | null;
+      low_conf_count: number;
+      low_conf_samples: Array<{
+        id: number;
+        headline: string;
+        confidence: number | null;
+        chosen_route: string | null;
+        trace_ref: string | null;
+        created_at: string | null;
+      }>;
+    };
+  };
+  turn_fuse_and_subagents: {
+    trajectory: {
+      turn_outcomes?: {
+        turns?: number;
+        fuse_interruption_rate?: number | null;
+        stop_reason_buckets?: Record<string, number>;
+      };
+      subagents?: {
+        calls?: number;
+        p95_queue_wait_ms?: number | null;
+        reserve_trigger_rate?: number | null;
+        avg_cache_hit_rate?: number | null;
+      };
+    };
+    samples: Array<{
+      trace_ref: string;
+      title: string;
+      stop_reason: string;
+      duration_ms: number;
+      started_at: string | null;
+    }>;
+    checkpoints: Record<string, number>;
+  };
+}
+
+export interface CognitiveHealthData {
+  generated_at: string;
+  window_days: number;
+  memory: {
+    total_items: number;
+    active_items: number;
+    accessed_active_in_window: number;
+    active_recall_pct: number | null;
+    tiers: Record<string, Record<string, number>>;
+    embedding_alignment: {
+      active_model: string | null;
+      embedded_active_items: number;
+      mismatch_count: number;
+      by_model: Record<string, number>;
+    };
+    nli_summary: {
+      total_resolutions: number;
+      degraded_no_supersede: number;
+      lexical_fallback: number;
+      epoch_fail_open: number;
+      events: Record<string, number>;
+    };
+    pipelines: Array<{
+      name: string;
+      calls: number;
+      errors: number;
+      degraded_fallbacks: number;
+      p95_ms: number | null;
+      sample_trace_ref: string | null;
+    }>;
+  };
+  rag: {
+    caches: {
+      l1: { hits?: number; misses?: number; size?: number };
+      l2: { hits?: number; misses?: number; size?: number };
+      combined_hit_rate_pct: number | null;
+    };
+    retrieval: { calls: number; errors: number; p95_ms: number | null };
+    rerank: {
+      counts: Record<string, number>;
+      total: number;
+      degraded_rate_pct: number | null;
+      refused_rate_pct: number | null;
+    };
+    index_coverage: {
+      total_chunks: number;
+      embedded_chunks: number;
+      vector_coverage_pct: number | null;
+      documents_by_status: Record<string, number>;
+      pending_index_docs: number;
+      failed_index_docs: number;
+    };
+    miss_count: number;
+    miss_samples: Array<{
+      id: number;
+      query_preview: string;
+      domain: string;
+      rerank_mode: string;
+      chunks_returned: number;
+      coverage_or_score: number | null;
+      duration_ms: number | null;
+      reason: string;
+      trace_ref: string | null;
+      created_at: string | null;
+    }>;
+  };
+}
+
+export interface SystemStabilityData {
+  generated_at: string;
+  window_days: number;
+  http: {
+    total_requests: number;
+    count_4xx: number;
+    count_5xx: number;
+    count_403: number;
+    count_429: number;
+    availability_pct: number | null;
+    p95_ms: number | null;
+    p99_ms: number | null;
+    slowest_routes: Array<{ route: string; requests: number; p95_ms: number }>;
+  };
+  concurrency: {
+    active_study_turns: number;
+    global_limit: number;
+    workspace_limit: number;
+    peak_active_study_turns: number;
+    study_capacity_429: number;
+    rate_limit_429: { read: number; write: number; llm: number };
+    active_rate_buckets: number;
+  };
+  database: {
+    pool_size: number | null;
+    checked_out: number | null;
+    checked_in: number | null;
+    overflow: number | null;
+    pg_active_conns: number | null;
+    pg_idle_conns: number | null;
+    lock_waits: number;
+  };
+  host: {
+    process_rss_mb: number | null;
+    host_ram_budget_mb: number;
+    uptime_seconds: number | null;
+    event_loop_lag: { samples: number; p50_ms: number | null; p95_ms: number | null; max_ms: number | null };
+  };
+  queues_and_alerts: {
+    queues: Record<string, { counts: Record<string, number>; oldest_pending_seconds: number }>;
+    worker: { alive: boolean; age_seconds: number | null; last_seen: string | null };
+    alerts: {
+      active_firing: number;
+      total_monitors: number;
+      monitors: Array<{ monitor: string; observation: string; incident_state: string; reason: string }>;
+    };
+  };
+  edge_fleet: {
+    online_devices: number;
+    avg_rtt_ms: number | null;
+    pending_rpcs: number;
+    recent_error_count?: number;
+    recent_errors?: Array<{ id: number; error_code: string | null; headline: string; created_at: string | null }>;
+  };
+  providers: Array<{
+    provider: string;
+    top_models: string[];
+    calls: number;
+    success_rate_pct: number | null;
+    ttft_p95_ms: number | null;
+    errors: Record<string, number>;
+    sample_trace_ref: string | null;
+  }>;
+  mcp_breakers: Array<{ name: string; state: string; failure_count: number; failure_threshold: number }>;
+  storage: { retention_days: number; total_mb: number; tables: Record<string, { total_mb?: number; rows_est?: number }> };
+  spend_fuse: {
+    spent_cny?: number;
+    daily_limit_cny?: number | null;
+    today_cny?: number;
+    limit_cny?: number | null;
+    day?: string;
+    reason?: string | null;
+    tripped?: boolean;
+    degraded_features?: string[];
+  };
+  security_guardrails: {
+    degraded_no_llm_count: number;
+    secret_redacted_count: number;
+    outbound_blocked_count: number;
+    budget_blocked_count: number;
+    http_403_count: number;
+  };
 }

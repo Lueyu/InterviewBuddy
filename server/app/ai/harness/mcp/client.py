@@ -2,18 +2,18 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Mapping
 import json
 import os
-from pathlib import Path
 import sys
+from collections.abc import Mapping
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
+import mcp.types as mcp_types
 from mcp import ClientSession
 from mcp.client.stdio import StdioServerParameters, stdio_client
 from mcp.shared.exceptions import McpError
 from mcp.shared.memory import create_connected_server_and_client_session
-import mcp.types as mcp_types
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -80,6 +80,7 @@ class McpEvidenceClient:
         self.circuit_breaker = circuit_breaker or McpCircuitBreaker(
             failure_threshold=cfg_threshold,
             recovery_timeout_seconds=cfg_recovery,
+            name="mcp_evidence",
         )
         self.default_timeout_seconds = (
             float(default_timeout_seconds) if default_timeout_seconds is not None else cfg_timeout

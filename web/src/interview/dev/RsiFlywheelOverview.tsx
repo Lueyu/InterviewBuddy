@@ -3,7 +3,7 @@ import type {
   RsiLedgerData,
   RsiOverviewData,
 } from "../../api/devTelemetry";
-import { statusLabel } from "./consoleLabels";
+import { rollbackReasonLabel, statusLabel, watchdogActionLabel } from "./consoleLabels";
 import { ACTIVE_STATUSES, fmtPct } from "./rsiHelpers";
 
 type StageKey = "signals" | "triage" | "holdout_gate" | "watchdog";
@@ -145,13 +145,13 @@ function resolveStagesFromContract(
 
   let s4Detail = "24h 看门狗守卫中，异常自动回滚";
   if (rollout.watchdog_reasons?.length > 0) {
-    s4Detail = `阻断：${rollout.watchdog_reasons[0]}`;
+    s4Detail = `阻断：${rollbackReasonLabel(rollout.watchdog_reasons[0])}`;
   } else if (rollout.watchdog_warnings?.length > 0) {
-    s4Detail = `预警：${rollout.watchdog_warnings[0]}`;
+    s4Detail = `预警：${rollbackReasonLabel(rollout.watchdog_warnings[0])}`;
   } else if (rollout.latest_watchdog_event) {
     const ev = rollout.latest_watchdog_event;
     const toLabel = ev.to_status ? ` → ${statusLabel(ev.to_status)}` : "";
-    s4Detail = `最近巡检：实验 #${ev.experiment_id} ${ev.action}${toLabel}`;
+    s4Detail = `最近巡检：实验 #${ev.experiment_id} ${watchdogActionLabel(ev.action)}${toLabel}`;
   }
 
   return [
