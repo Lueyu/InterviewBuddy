@@ -667,7 +667,7 @@ export function ChatMessageThread({
                         <SmoothReplyProse
                           text={seg.text}
                           streaming={isLastProseSegment}
-                          streamKey={`msg:${effectiveMessage.id}:${effectiveMessage.attempt ?? 1}:tail`}
+                          streamKey={`msg:${effectiveMessage.id}:${effectiveMessage.attempt ?? 1}:${seg.key}`}
                           onInternalLinkClick={handleInternalEntityLinkClick}
                           activeQuestionCode={activeQuestionCode}
                         />

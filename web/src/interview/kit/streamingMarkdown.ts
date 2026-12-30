@@ -210,7 +210,7 @@ export function splitMarkdownBlocks(markdown: string): string[] {
  * Returns true when an active streaming block is an unclosed fenced code block
  * exceeding `lineThreshold` lines, allowing syntax highlighting to wait until fence close.
  */
-export function isLargeUnclosedCodeBlock(block: string, lineThreshold = 40): boolean {
+export function isLargeUnclosedCodeBlock(block: string, lineThreshold = 20): boolean {
   if (!block) return false;
   const lines = block.split(/\r?\n/);
   if (lines.length < lineThreshold) return false;
@@ -443,54 +443,74 @@ const SKIP_FADE_TAGS = new Set([
   "kbd",
 ]);
 
-// Token-sized segmentation: 3 CJK chars, or an ASCII word/number, or punctuation/whitespace.
-const STREAM_TOKEN_RE = /[\u4e00-\u9fff\u3400-\u4dbf\uf900-\ufaff]{1,3}|[A-Za-z0-9_]+|[^\S\r\n]+|\r?\n|./gu;
+// Single CJK char, whole ASCII word/number, or punctuation/whitespace (grapheme-safe when modifiers/surrogates exist).
+const STREAM_TOKEN_RE = /[\u4e00-\u9fff\u3400-\u4dbf\uf900-\ufaff]|[A-Za-z0-9_]+|[^\S\r\n]+|\r?\n|./gu;
+let fadeSegmenter: { segment(s: string): Iterable<{ segment: string }> } | null | undefined;
 
-function hasSkippedClass(props?: Record<string, unknown>): boolean {
-  const cls = props?.className;
-  if (Array.isArray(cls)) {
-    return cls.some((c) => c === "katex" || c === "katex-display" || c === "cp-stream-tok");
-  }
-  if (typeof cls === "string") {
-    return /\b(?:katex|cp-stream-tok)\b/.test(cls);
+function hasComplexGrapheme(value: string): boolean {
+  for (let i = 0; i < value.length; i++) {
+    const c = value.charCodeAt(i);
+    if ((c >= 0xd800 && c <= 0xdfff) || (c >= 0x0300 && c <= 0x036f) || c === 0x200d || c === 0x20e3 || (c >= 0xfe00 && c <= 0xfe0f)) return true;
   }
   return false;
 }
 
-function splitTextToFadeSpans(value: string): HastNode[] {
-  const matches = value.match(STREAM_TOKEN_RE);
-  if (!matches || matches.length === 0) {
-    return [{ type: "text", value }];
+function tokenizeForFade(value: string): string[] {
+  if (!hasComplexGrapheme(value)) return value.match(STREAM_TOKEN_RE) ?? [value];
+  if (fadeSegmenter === undefined) {
+    const IntlObj = (globalThis as { Intl?: { Segmenter?: new (l?: string, o?: { granularity: string }) => { segment(s: string): Iterable<{ segment: string }> } } }).Intl;
+    fadeSegmenter = IntlObj?.Segmenter ? new IntlObj.Segmenter(undefined, { granularity: "grapheme" }) : null;
   }
-  const nodes: HastNode[] = [];
-  for (const chunk of matches) {
-    if (/^\s+$/.test(chunk)) {
-      nodes.push({ type: "text", value: chunk });
-    } else {
-      nodes.push({
-        type: "element",
-        tagName: "span",
-        properties: { className: ["cp-stream-tok"] },
-        children: [{ type: "text", value: chunk }],
-      });
+  if (!fadeSegmenter) return value.match(STREAM_TOKEN_RE) ?? [value];
+  const out: string[] = [];
+  let asciiWord = "";
+  for (const { segment } of fadeSegmenter.segment(value)) {
+    if (/^[A-Za-z0-9_]$/.test(segment) || (asciiWord && /^[A-Za-z0-9_][\u0300-\u036f]+$/.test(segment))) {
+      asciiWord += segment;
+      continue;
     }
+    if (asciiWord) { out.push(asciiWord); asciiWord = ""; }
+    if (/^\s+$/.test(segment) && out.length > 0 && /^\s+$/.test(out[out.length - 1])) out[out.length - 1] += segment;
+    else out.push(segment);
   }
-  return nodes;
+  if (asciiWord) out.push(asciiWord);
+  return out;
+}
+
+function hasSkippedClass(props?: Record<string, unknown>): boolean {
+  const cls = props?.className;
+  if (Array.isArray(cls)) return cls.some((c) => c === "katex" || c === "katex-display" || c === "cp-stream-tok");
+  return typeof cls === "string" && /\b(?:katex|cp-stream-tok)\b/.test(cls);
+}
+
+function splitTextToFadeSpans(value: string): HastNode[] {
+  const chunks = tokenizeForFade(value);
+  return chunks.map((chunk) =>
+    /^\s+$/.test(chunk)
+      ? { type: "text", value: chunk }
+      : { type: "element", tagName: "span", properties: { className: ["cp-stream-tok"] }, children: [{ type: "text", value: chunk }] },
+  );
 }
 
 function walkHastForFade(node: HastNode, preserveCalloutLead = false): void {
   if (!node.children || node.children.length === 0) return;
-  if (
-    node.type === "element" &&
-    ((node.tagName && SKIP_FADE_TAGS.has(node.tagName)) || hasSkippedClass(node.properties))
-  ) {
+  if (node.type === "element" && ((node.tagName && SKIP_FADE_TAGS.has(node.tagName)) || hasSkippedClass(node.properties))) {
     return;
   }
-
+  // Scope multi-item lists and table bodies to only the active trailing item/row (O(1) active spans, stable indices).
+  if (node.type === "element" && (node.tagName === "ul" || node.tagName === "ol" || node.tagName === "tbody")) {
+    const targetTag = node.tagName === "tbody" ? "tr" : "li";
+    for (let i = node.children.length - 1; i >= 0; i--) {
+      if (node.children[i].type === "element" && node.children[i].tagName === targetTag) {
+        walkHastForFade(node.children[i], false);
+        break;
+      }
+    }
+    return;
+  }
   const isBlockquote = node.type === "element" && node.tagName === "blockquote";
   let seenFirstBlockquoteChild = false;
   let handledLead = false;
-
   const nextChildren: HastNode[] = [];
   for (const child of node.children) {
     if (child.type === "text" && typeof child.value === "string" && child.value.length > 0) {
@@ -498,8 +518,7 @@ function walkHastForFade(node: HastNode, preserveCalloutLead = false): void {
         handledLead = true;
         const m = CALLOUT_LEAD_RE.exec(child.value);
         if (m) {
-          // Keep `[!TIP]` / `[!IMPORTANT]` prefix as a raw text node so UnifiedProse's
-          // `extractCalloutFromBlockquote` renders the styled <aside> even mid-stream.
+          // Keep `[!TIP]` / `[!IMPORTANT]` prefix raw so extractCalloutFromBlockquote renders <aside> mid-stream.
           nextChildren.push({ type: "text", value: m[1] });
           if (m[2]) nextChildren.push(...splitTextToFadeSpans(m[2]));
           continue;
