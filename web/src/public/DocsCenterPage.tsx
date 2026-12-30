@@ -198,10 +198,12 @@ export default function DocsCenterPage() {
   };
 
   const handleCopyAnchor = async (sectionId: string) => {
+    const clipboard = globalThis.navigator?.clipboard;
+    if (!clipboard?.writeText) return;
     const origin = globalThis.window?.location?.origin ?? 'https://www.interview-buddy.com';
     const url = `${origin}/docs/${activeGuide.slug}#${sectionId}`;
     try {
-      await globalThis.navigator?.clipboard?.writeText(url);
+      await clipboard.writeText(url);
       setCopiedAnchorId(sectionId);
       setTimeout(() => setCopiedAnchorId((cur) => (cur === sectionId ? null : cur)), 1600);
     } catch {

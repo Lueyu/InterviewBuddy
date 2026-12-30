@@ -40,7 +40,7 @@ export const GETTING_STARTED_GUIDES: ReadonlyArray<DocGuide> = [
               zh: '系统设计、代码沙箱、9 支柱题库与本机代码实证。',
               en: 'System design, coding sandbox, 9-pillar bank, and local code checks.',
             },
-            to: '/docs/study-and-skills#track-skills',
+            to: '/docs/study-and-skills?track=ai-engineering#track-skills',
           },
           {
             id: 'path-consulting',
@@ -50,7 +50,7 @@ export const GETTING_STARTED_GUIDES: ReadonlyArray<DocGuide> = [
               zh: 'Case 四阶段推演、PEI 深挖与方案评测，零终端门槛。',
               en: 'Four-stage case drills, PEI probes, and proposal exams with zero CLI setup.',
             },
-            to: '/docs/study-and-skills#track-skills',
+            to: '/docs/study-and-skills?track=management-consulting#track-skills',
           },
           {
             id: 'path-models-voice',
@@ -234,8 +234,8 @@ export const GETTING_STARTED_GUIDES: ReadonlyArray<DocGuide> = [
       {
         id: 'llm-presets',
         heading: {
-          zh: '接入聊天与推理模型（10 家预设 + 自定义兼容接口）',
-          en: 'Connect chat and reasoning models (10 presets + custom OpenAI-compatible)',
+          zh: '接入聊天与推理模型（9 家主流预设 + 自定义兼容接口）',
+          en: 'Connect chat and reasoning models (9 named presets + custom OpenAI-compatible)',
         },
         paragraphs: [
           {
@@ -303,7 +303,7 @@ export const GETTING_STARTED_GUIDES: ReadonlyArray<DocGuide> = [
             ],
             [
               { zh: 'TTS 文字转语音', en: 'TTS (Text-to-Speech)' },
-              { zh: 'MiniMax Speech 2.6、硅基流动 CosyVoice2、OpenAI TTS、自定义 TTS', en: 'MiniMax Speech 2.6, SiliconFlow CosyVoice2, OpenAI TTS, Custom TTS' },
+              { zh: 'MiniMax Speech 2.8、硅基流动 CosyVoice2、OpenAI TTS、自定义 TTS', en: 'MiniMax Speech 2.8, SiliconFlow CosyVoice2, OpenAI TTS, Custom TTS' },
               { zh: '/voice 流式分句播报（支持插话打断）、通勤播客节目合成', en: '/voice streaming sentence playback with barge-in, and commute podcast synthesis.' },
             ],
           ],

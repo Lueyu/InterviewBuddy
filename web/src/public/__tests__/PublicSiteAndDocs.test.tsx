@@ -624,21 +624,21 @@ export function runPublicSiteAndDocsSuite({ test, assert }: TestHarness): void {
         act(() => renderer.unmount());
       }
 
-      // Dual-track switcher on /docs/study-and-skills
+      // Dual-track switcher on /docs/study-and-skills (including ?track= deep link)
       let studyRenderer!: ReactTestRenderer;
       await act(async () => {
         studyRenderer = create(
-          <MemoryRouter initialEntries={['/docs/study-and-skills']}>
+          <MemoryRouter initialEntries={['/docs/study-and-skills?track=management-consulting']}>
             <App />
           </MemoryRouter>,
         );
       });
-      assert.ok(studyRenderer.root.findByProps({ 'data-testid': 'ib-docs-track-panel-ai-engineering' }));
+      const mcDeepPanel = studyRenderer.root.findByProps({ 'data-testid': 'ib-docs-track-panel-management-consulting' });
+      assert.match(collectText(mcDeepPanel.children), /\/case.*\/pei/);
       act(() => {
-        studyRenderer.root.findByProps({ 'data-testid': 'ib-docs-track-tab-management-consulting' }).props.onClick();
+        studyRenderer.root.findByProps({ 'data-testid': 'ib-docs-track-tab-ai-engineering' }).props.onClick();
       });
-      const mcPanel = studyRenderer.root.findByProps({ 'data-testid': 'ib-docs-track-panel-management-consulting' });
-      assert.match(collectText(mcPanel.children), /\/case.*\/pei/);
+      assert.ok(studyRenderer.root.findByProps({ 'data-testid': 'ib-docs-track-panel-ai-engineering' }));
       act(() => studyRenderer.unmount());
 
       // Copyable static code block on /docs/selfhost-and-mcp

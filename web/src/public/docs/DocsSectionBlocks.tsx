@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Link } from 'react-router-dom';
+import React, { useEffect, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { CheckIcon, CopyIcon } from '../EditorialArtwork';
 import { ArrowRightIcon, CalloutToneIcon, ChevronDownIcon, DocCardIcon } from './DocsVisuals';
 import type {
@@ -107,9 +107,34 @@ export function TrackSwitcher({
   pick: PickFn;
   english: boolean;
 }) {
-  const [activeId, setActiveId] = useState<DocTrackView['id']>(tracks[0]?.id ?? 'ai-engineering');
+  const [searchParams] = useSearchParams();
+  const requestedTrack = searchParams.get('track');
+  const [activeId, setActiveId] = useState<DocTrackView['id']>(() => {
+    const matched = tracks.find((t) => t.id === requestedTrack);
+    return matched?.id ?? tracks[0]?.id ?? 'ai-engineering';
+  });
+
+  useEffect(() => {
+    if (!requestedTrack) return;
+    const matched = tracks.find((t) => t.id === requestedTrack);
+    if (matched) setActiveId(matched.id);
+  }, [requestedTrack, tracks]);
+
   const active = tracks.find((t) => t.id === activeId) ?? tracks[0];
   if (!active) return null;
+
+  const handleTabKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>, idx: number) => {
+    if (tracks.length < 2) return;
+    let nextIdx = -1;
+    if (event.key === 'ArrowRight') nextIdx = (idx + 1) % tracks.length;
+    else if (event.key === 'ArrowLeft') nextIdx = (idx - 1 + tracks.length) % tracks.length;
+    else if (event.key === 'Home') nextIdx = 0;
+    else if (event.key === 'End') nextIdx = tracks.length - 1;
+    if (nextIdx >= 0) {
+      event.preventDefault();
+      setActiveId(tracks[nextIdx].id);
+    }
+  };
 
   return (
     <div className="ib-docs-track-wrap" data-testid="ib-docs-track-switcher">
@@ -118,17 +143,21 @@ export function TrackSwitcher({
         role="tablist"
         aria-label={english ? 'Select career track' : '切换求职方向'}
       >
-        {tracks.map((tr) => {
+        {tracks.map((tr, idx) => {
           const isAct = tr.id === active.id;
           return (
             <button
               key={tr.id}
+              id={`ib-docs-track-tab-${tr.id}`}
               type="button"
               role="tab"
+              tabIndex={isAct ? 0 : -1}
               aria-selected={isAct}
+              aria-controls={`ib-docs-track-panel-${tr.id}`}
               data-testid={`ib-docs-track-tab-${tr.id}`}
               className={`ib-docs-track-tab ${isAct ? 'is-active' : ''}`}
               onClick={() => setActiveId(tr.id)}
+              onKeyDown={(e) => handleTabKeyDown(e, idx)}
             >
               {pick(tr.label)}
             </button>
@@ -137,8 +166,10 @@ export function TrackSwitcher({
       </div>
 
       <div
+        id={`ib-docs-track-panel-${active.id}`}
         className="ib-docs-track-panel"
         role="tabpanel"
+        aria-labelledby={`ib-docs-track-tab-${active.id}`}
         data-testid={`ib-docs-track-panel-${active.id}`}
       >
         <p className="ib-docs-track-summary">{pick(active.summary)}</p>

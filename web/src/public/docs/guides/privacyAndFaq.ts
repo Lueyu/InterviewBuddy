@@ -46,9 +46,9 @@ export const PRIVACY_AND_FAQ_GUIDES: ReadonlyArray<DocGuide> = [
           ],
           rows: [
             [
-              { zh: '身份与云凭据目录', en: 'Identity & cloud credentials' },
-              { zh: '~/.ssh、~/.aws、credentials.json、service-account.json', en: '~/.ssh, ~/.aws, credentials.json, service-account.json' },
-              { zh: '物理拒绝读取，零字节出站', en: 'Read denied locally, 0 bytes sent' },
+              { zh: '身份与云凭据文件', en: 'Identity & cloud credential paths' },
+              { zh: '~/.ssh、~/.aws、~/.aliyun、~/.kube、.netrc、.npmrc、.git-credentials、.credentials', en: '~/.ssh, ~/.aws, ~/.aliyun, ~/.kube, .netrc, .npmrc, .git-credentials, .credentials' },
+              { zh: 'CLI 端侧物理拒绝读取，零字节出站（网页文件夹上传另行过滤 credentials.json / service-account.json）', en: 'Denied locally by CLI privacy_guard (browser folder picker additionally filters credentials.json / service-account.json)' },
             ],
             [
               { zh: '环境变量与私钥证书', en: 'Env files & private keys' },

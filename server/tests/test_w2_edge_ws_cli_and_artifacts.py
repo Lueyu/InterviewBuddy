@@ -488,7 +488,7 @@ async def test_ib11_prebuilt_readonly_artifacts_served_with_verified_sha256_with
 
 def test_ib12_clean_shell_installer_explicit_path_and_cli_docs_alignment(tmp_path: Path) -> None:
     from app.domains.devices.install_scripts import build_pairing_commands, render_install_ps1, render_install_sh
-    from interviewbuddy_cli.main import build_parser
+    from interviewbuddy_cli.main import _normalize_legacy_argv, build_parser
 
     origin = "https://interview-buddy.example"
     cmds = build_pairing_commands(pairing_code="654321", server_origin=origin)
@@ -558,7 +558,8 @@ def test_ib12_clean_shell_installer_explicit_path_and_cli_docs_alignment(tmp_pat
                 line = raw_line.strip()
                 if not line.startswith("interviewbuddy "):
                     continue
-                argv = shlex.split(line)[1:]
+                argv, legacy_mode = _normalize_legacy_argv(shlex.split(line)[1:])
+                assert legacy_mode is None, f"Unexpected legacy CLI command in {rel_doc}: {line}"
                 parsed = parser.parse_args(argv)
                 assert parsed.command in {
                     "pair",
@@ -567,6 +568,7 @@ def test_ib12_clean_shell_installer_explicit_path_and_cli_docs_alignment(tmp_pat
                     "agent",
                     "policy",
                     "research",
+                    "curriculum",
                     "plugin",
                     "byok",
                     "mcp",

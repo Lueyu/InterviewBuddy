@@ -185,8 +185,8 @@ export const CORE_LOOP_GUIDES: ReadonlyArray<DocGuide> = [
           tone: 'tip',
           title: { zh: '语音服务 1 分钟就绪', en: 'Enable voice in one minute' },
           body: {
-            zh: '打开 /settings?tab=models&voice=1，选择 ASR（推荐硅基流动 Qwen3-ASR 或 OpenAI Whisper）与 TTS（MiniMax Speech 2.6 / CosyVoice2 / OpenAI TTS）并测试通过即可。',
-            en: 'Open /settings?tab=models&voice=1, configure an ASR provider (SiliconFlow Qwen3-ASR or OpenAI Whisper) and TTS provider (MiniMax Speech 2.6, CosyVoice2, or OpenAI TTS), and run the test.',
+            zh: '打开 /settings?tab=models&voice=1，选择 ASR（推荐硅基流动 Qwen3-ASR 或 OpenAI Whisper）与 TTS（MiniMax Speech 2.8 / CosyVoice2 / OpenAI TTS）并测试通过即可。',
+            en: 'Open /settings?tab=models&voice=1, configure an ASR provider (SiliconFlow Qwen3-ASR or OpenAI Whisper) and TTS provider (MiniMax Speech 2.8, CosyVoice2, or OpenAI TTS), and run the test.',
           },
         },
         keywords: ['voice', 'duplex', 'vad', 'barge-in', 'voicecallpod', 'asr', 'tts', '免按住', '插话打断'],
@@ -301,7 +301,7 @@ export const CORE_LOOP_GUIDES: ReadonlyArray<DocGuide> = [
             [
               { zh: '语音模拟面试（Voice Mock）', en: 'Voice Mock Interview' },
               { zh: '双方向', en: 'Both tracks' },
-              { zh: '10/15/25 分钟真实口述模拟，考后生成逐轮复盘与表达建议。', en: '10/15/25-minute spoken interview simulation with full turn-by-turn review.' },
+              { zh: '10 / 15 / 25 / 30 / 45 分钟多档真实口述模拟，考后生成逐轮复盘与表达建议。', en: 'Timed spoken interview simulations (10–45 min presets) with full turn-by-turn review.' },
             ],
           ],
         },
