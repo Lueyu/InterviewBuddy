@@ -2922,7 +2922,6 @@
     scroll-snap-type: x mandatory;
     gap: 10px;
     padding-bottom: 6px;
-    scrollbar-width: thin;
   }
   .interview-app .cp-plan-grid > * {
     flex: 0 0 min(265px, 82vw);

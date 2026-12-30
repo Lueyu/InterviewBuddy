@@ -8,6 +8,108 @@ html {
   scrollbar-gutter: stable;
 }
 
+/* Lock root document scroll on full-viewport /chat so .ia-chat-scroll sits flush at the viewport right edge
+   instead of leaving a dead outer html scrollbar-gutter strip. */
+html:has(.ia-stage[data-page="chat"]),
+body:has(.ia-stage[data-page="chat"]) {
+  overflow: hidden;
+  scrollbar-gutter: auto;
+}
+
+/* Unified Editorial Scrollbar (Chromium / WebKit): sleek floating ink pill, zero Win32 arrows.
+   Firefox fallback stays strictly inside @supports not selector(::-webkit-scrollbar) so Chrome 121+
+   does not let standard scrollbar-width override ::-webkit-scrollbar styling. */
+*::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+html::-webkit-scrollbar,
+body::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+html::-webkit-scrollbar-track,
+body::-webkit-scrollbar-track {
+  background: var(--sb-track, var(--bg-paper, #F6F3EC));
+}
+
+*::-webkit-scrollbar-thumb {
+  background-color: var(--sb-thumb, rgba(87, 82, 74, 0.24));
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+  min-height: 32px;
+}
+
+html::-webkit-scrollbar-thumb,
+body::-webkit-scrollbar-thumb {
+  border-width: 3px;
+  min-height: 44px;
+}
+
+*::-webkit-scrollbar-thumb:hover,
+html::-webkit-scrollbar-thumb:hover,
+body::-webkit-scrollbar-thumb:hover {
+  background-color: var(--sb-thumb-hover, rgba(87, 82, 74, 0.44));
+}
+
+*::-webkit-scrollbar-thumb:active,
+html::-webkit-scrollbar-thumb:active,
+body::-webkit-scrollbar-thumb:active {
+  background-color: var(--sb-thumb-active, rgba(28, 26, 23, 0.58));
+}
+
+*::-webkit-scrollbar-button,
+html::-webkit-scrollbar-button,
+body::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+*::-webkit-scrollbar-corner,
+html::-webkit-scrollbar-corner,
+body::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+@supports not selector(::-webkit-scrollbar) {
+  html,
+  body,
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--sb-thumb, rgba(87, 82, 74, 0.24)) transparent;
+  }
+}
+
+@media (max-width: 768px), (pointer: coarse) and (max-width: 1120px) and (max-height: 500px) {
+  html {
+    scrollbar-gutter: auto;
+  }
+
+  html::-webkit-scrollbar,
+  body::-webkit-scrollbar,
+  .cp-auth-root::-webkit-scrollbar {
+    display: none;
+    width: 0;
+    height: 0;
+  }
+
+  @supports not selector(::-webkit-scrollbar) {
+    html,
+    body,
+    .cp-auth-root {
+      scrollbar-width: none;
+    }
+  }
+}
+
 html,
 body,
 #root {
