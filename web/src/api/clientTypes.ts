@@ -268,6 +268,7 @@ export interface QuestionDetail {
   teaching_guide?: TeachingGuide | null;
   beginner_example?: string | null;
   related_lesson?: RelatedInteractiveLesson | null;
+  review_only?: boolean;
   study_session_id?: number | null;
   id: number; short_code: string; title: string; qtype: string; topic: string;
   skill?: string | null; difficulty: number; options?: string[] | null;

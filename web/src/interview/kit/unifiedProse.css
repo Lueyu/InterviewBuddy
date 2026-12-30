@@ -912,6 +912,82 @@
   background: color-mix(in srgb, var(--text-accent-bg, #E6EFF2) 38%, transparent);
 }
 
+/* ---------- Slice 1: Controlled In-App Entity Link Chips ---------- */
+.cp-prose a.cp-prose-entity-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  padding: 2px 8px;
+  margin: 0 2px;
+  border-radius: 6px;
+  border: 1px solid var(--cp-border-default, #ddd7c8);
+  background: var(--cp-accent-tint, #e6eff2);
+  color: var(--cp-accent-text, #2a5568);
+  font-size: 0.87em;
+  font-weight: 500;
+  line-height: 1.45;
+  text-decoration: none;
+  vertical-align: baseline;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.cp-prose a.cp-prose-entity-chip:hover {
+  border-color: var(--cp-accent-border, #2a5568);
+  background: color-mix(in srgb, var(--cp-accent-tint, #e6eff2) 82%, var(--cp-accent-border, #2a5568));
+}
+
+.cp-prose a.cp-prose-entity-chip:focus-visible {
+  outline: 2px solid var(--cp-focus-ring, #2a5568);
+  outline-offset: 2px;
+}
+
+.cp-prose a.cp-prose-entity-chip.is-active {
+  border-color: var(--cp-accent-border, #2a5568);
+  box-shadow: 0 0 0 1px var(--cp-accent-border, #2a5568);
+  font-weight: 600;
+}
+
+.cp-prose a.cp-prose-entity-chip--doc,
+.cp-prose a.cp-prose-entity-chip--project,
+.cp-prose a.cp-prose-entity-chip--internal {
+  background: var(--cp-bg-surface, #fffefa);
+  color: var(--cp-text-secondary, #57524a);
+}
+
+.cp-prose a.cp-prose-entity-chip--doc:hover,
+.cp-prose a.cp-prose-entity-chip--project:hover,
+.cp-prose a.cp-prose-entity-chip--internal:hover {
+  color: var(--cp-text-primary, #1c1a17);
+  border-color: var(--cp-accent-border, #2a5568);
+}
+
+.cp-prose-entity-chip-icon {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  opacity: 0.85;
+}
+
+.cp-prose-entity-chip-label {
+  overflow-wrap: anywhere;
+}
+
+.cp-prose-entity-chip-code {
+  font-family: var(--cp-font-mono, "JetBrains Mono", monospace);
+  font-size: 0.86em;
+  color: var(--cp-text-muted, #787166);
+  white-space: nowrap;
+}
+
+@media (max-width: 768px) {
+  .cp-prose a.cp-prose-entity-chip {
+    padding: 5px 10px;
+    margin: 2px 3px 2px 0;
+  }
+}
+
 /* Claude/Gemini-grade soft streaming token fade-in & gentle breathing caret */
 @keyframes cp-stream-tok-in {
   from {

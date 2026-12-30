@@ -179,7 +179,7 @@ export function useRetestAndClientEffects({
               const qIdx = target.indexOf("?");
               const qs = qIdx >= 0 ? target.slice(qIdx + 1) : "";
               const sp = new URLSearchParams(qs);
-              if (sp.has("study_note")) {
+              if (sp.has("study_note") || sp.has("question")) {
                 resolvedTarget = `/chat/${h.sessionId}?${sp.toString()}`;
               }
             }

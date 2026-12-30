@@ -9,6 +9,7 @@ export function ChatMobileSplitTabs({
   mobileSplitTab,
   setMobileSplitTab,
   isStudySplitOpen,
+  isQuestionPeekOpen = false,
   mobileStudyTab,
   setMobileStudyTab,
   english,
@@ -17,6 +18,7 @@ export function ChatMobileSplitTabs({
   mobileSplitTab: "report" | "chat";
   setMobileSplitTab: (tab: "report" | "chat") => void;
   isStudySplitOpen: boolean;
+  isQuestionPeekOpen?: boolean;
   mobileStudyTab: "chat" | "study";
   setMobileStudyTab: (tab: "chat" | "study") => void;
   english: boolean;
@@ -74,7 +76,9 @@ export function ChatMobileSplitTabs({
             className={`cp-study-mobile-tab${mobileStudyTab === "study" ? " is-active" : ""}`}
             onClick={() => setMobileStudyTab("study")}
           >
-            {label("教材精读", "Curriculum")}
+            {isQuestionPeekOpen
+              ? label("题目预览", "Question Peek")
+              : label("教材精读", "Curriculum")}
           </button>
         </div>
       )}

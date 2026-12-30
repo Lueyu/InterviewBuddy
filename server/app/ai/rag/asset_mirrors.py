@@ -2,10 +2,11 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Mapping
 import logging
 import re
+from collections.abc import Mapping
 from typing import Any
+from urllib.parse import quote
 
 from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -332,6 +333,8 @@ def build_question_mirror(q: Question) -> tuple[str, str, dict[str, Any]]:
     md_body = "\n\n".join(p for p in body_lines if p.strip()).strip()
     parser_meta: dict[str, Any] = {
         "id": int(q.id),
+        "short_code": q.short_code,
+        "url": f"/library/questions?code={quote(q.short_code.strip(), safe='-_.')}" if q.short_code and q.short_code.strip() else None,
         "title": q.title,
         "qtype": q.qtype,
         "difficulty": q.difficulty,
@@ -343,6 +346,38 @@ def build_question_mirror(q: Question) -> tuple[str, str, dict[str, Any]]:
         "rubric_count": len(rubric_points),
     }
     return q.title or q.short_code, md_body, parser_meta
+
+
+def extract_rag_asset_meta(source_kind: str, pmeta: Mapping[str, Any]) -> dict[str, Any] | None:
+    """Project compact structured metadata for RAG search hits without leaking private blobs."""
+    if source_kind == "jd_source":
+        return {
+            "company": pmeta.get("company") or "",
+            "role": pmeta.get("role") or "",
+            "level": pmeta.get("level") or "",
+            "collection_state": pmeta.get("collection_state") or "SHORTLISTED",
+        }
+    if source_kind == "project_dossier":
+        return {
+            "project_id": pmeta.get("project_id"),
+            "stack": list(pmeta.get("stack") or [])[:8],
+        }
+    if source_kind == "library_question":
+        code = str(pmeta.get("short_code") or "").strip() or None
+        url = pmeta.get("url") or (f"/library/questions?code={code}" if code else None)
+        out: dict[str, Any] = {}
+        if pmeta.get("id") is not None:
+            out["id"] = pmeta.get("id")
+        if code:
+            out["short_code"] = code
+        if url:
+            out["url"] = url
+        if pmeta.get("topic"):
+            out["topic"] = pmeta.get("topic")
+        if pmeta.get("difficulty") is not None:
+            out["difficulty"] = pmeta.get("difficulty")
+        return out or None
+    return None
 
 
 def mark_workspace_asset_sync_dirty(workspace_id: int) -> None:

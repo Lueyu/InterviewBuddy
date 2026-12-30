@@ -35,6 +35,7 @@ import {
 } from "../layout/ActiveSessionBarContext";
 import { useIsMobile } from "../mobile/useMobileViewport";
 import { usePackCapabilities } from "../packCapabilities";
+import { QuestionPeekPane } from "../study-pane/QuestionPeekPane";
 import { SplitResizeHandle } from "../study-pane/SplitResizeHandle";
 import { StudySplitPane } from "../study-pane/StudySplitPane";
 import { InlineExamTaskCard } from "../tasks/InlineExamTaskCard";
@@ -546,6 +547,8 @@ function Conversation({
     draggingStudySplit,
     setDraggingStudySplit,
     loadedStudyNote,
+    loadedQuestionPeek,
+    setLoadedQuestionPeek,
     pendingStudyQuote,
     setPendingStudyQuote,
     masteryGateBusy,
@@ -558,10 +561,16 @@ function Conversation({
     studySrsFilterParam,
     studyPatchExamParamId,
     clearStudyPatchExamParam,
+    questionPeekCode,
     wantsStudySplit,
+    wantsQuestionPeek,
     isStudySplitOpen,
+    isQuestionPeekOpen,
+    isRightSplitOpen,
     openStudyPane,
     closeStudyPane,
+    openQuestionPeek,
+    closeQuestionPeek,
     toggleStudySplit,
     handleSelectStudyLesson,
     handleStudyTabChange,
@@ -700,6 +709,8 @@ function Conversation({
     wantsStudySplit,
     loadedStudyNote,
     studySectionParam,
+    wantsQuestionPeek,
+    loadedQuestionPeek,
     activeReportId,
     report,
     externalTopic,
@@ -1332,7 +1343,31 @@ function Conversation({
       english={english}
       onClear={() => setPendingStudyQuote(null)}
     />
+  ) : isQuestionPeekOpen && loadedQuestionPeek ? (
+    <div
+      className="cp-qpeek-composer-pill"
+      data-testid="question-peek-composer-context"
+    >
+      <span>
+        {label("附带当前查看题目：", "Peeking question: ")}
+        {loadedQuestionPeek.short_code} · {loadedQuestionPeek.title}
+      </span>
+      <button
+        type="button"
+        aria-label={label("关闭题目预览", "Close question preview")}
+        onClick={closeQuestionPeek}
+      >
+        <KitIcon name="close" size={12} />
+      </button>
+    </div>
   ) : null;
+
+  const handleOpenStudyLesson = useCallback(
+    (nid: number, tab?: "read" | "notes" | "srs", sec?: string | null) => {
+      openStudyPane({ noteId: nid, tab: tab ?? "read", section: sec ?? null });
+    },
+    [openStudyPane],
+  );
 
   return (
     <section className="ia-chat" aria-label={t("interview.workspace")}>
@@ -1340,7 +1375,8 @@ function Conversation({
         isSplitExamOpen={isSplitExamOpen}
         mobileSplitTab={mobileSplitTab}
         setMobileSplitTab={setMobileSplitTab}
-        isStudySplitOpen={isStudySplitOpen}
+        isStudySplitOpen={isRightSplitOpen}
+        isQuestionPeekOpen={isQuestionPeekOpen}
         mobileStudyTab={mobileStudyTab}
         setMobileStudyTab={setMobileStudyTab}
         english={english}
@@ -1350,12 +1386,12 @@ function Conversation({
         className="ia-chat-workspace"
         data-inspector-open={inspectorOpen ? "true" : "false"}
         data-split-exam={isSplitExamOpen ? "true" : "false"}
-        data-split-study={isStudySplitOpen ? "true" : "false"}
+        data-split-study={isRightSplitOpen ? "true" : "false"}
         data-dragging-split={draggingStudySplit ? "true" : undefined}
         data-mobile-split-tab={mobileSplitTab}
         data-mobile-study-tab={mobileStudyTab}
         style={
-          isStudySplitOpen
+          isRightSplitOpen
             ? ({ "--ia-study-chat-w": `${(chatSplitRatio * 100).toFixed(2)}%` } as CSSProperties)
             : undefined
         }
@@ -1668,7 +1704,7 @@ function Conversation({
                 session={session}
                 english={english}
                 isMobileViewport={isMobileViewport}
-                isStudySplitOpen={isStudySplitOpen}
+                isStudySplitOpen={isRightSplitOpen}
                 isDeveloper={isDeveloper}
                 canInspectPrompt={canInspectPrompt}
                 busy={busy}
@@ -1701,6 +1737,9 @@ function Conversation({
                 openInspector={openInspector}
                 onOpenStudyQuote={handleOpenStudyQuote}
                 onOpenContextAttachment={handleOpenContextAttachment}
+                onOpenQuestionPeek={openQuestionPeek}
+                onOpenStudyLesson={handleOpenStudyLesson}
+                activeQuestionCode={isQuestionPeekOpen ? questionPeekCode : null}
                 navigate={navigate}
                 refresh={refresh}
               />
@@ -2028,6 +2067,32 @@ function Conversation({
               canSynthesizeFromChat={canSynthesizeStudyNote}
               onRequestSynthesizeNote={() => void handleSynthesizeStudyNote()}
               onClearNoteDraft={clearPendingNoteDraft}
+            />
+          </>
+        )}
+
+        {isQuestionPeekOpen && questionPeekCode && (
+          <>
+            <SplitResizeHandle
+              containerRef={workspaceSplitRef}
+              ratio={chatSplitRatio}
+              onRatioChange={setChatSplitRatio}
+              onDraggingChange={setDraggingStudySplit}
+              english={english}
+            />
+            <QuestionPeekPane
+              shortCode={questionPeekCode}
+              sessionId={sessionId}
+              english={english}
+              onClose={closeQuestionPeek}
+              onAnswerInChat={(title, id) => {
+                pickQuestion(title, id);
+                if (isMobileViewport) setMobileStudyTab("chat");
+                window.requestAnimationFrame(() => composerTextareaRef.current?.focus?.());
+              }}
+              onOpenLesson={(noteId) => openStudyPane({ noteId, tab: "read" })}
+              onRetest={(topic) => open("exam", topic)}
+              onLoadedMeta={setLoadedQuestionPeek}
             />
           </>
         )}

@@ -1,13 +1,13 @@
 """Stage 4 Context Packing (dedup, recency preference, token cap) & dual-tier bounded TTL LRU caches."""
 from __future__ import annotations
 
-from collections import OrderedDict
-from collections.abc import Mapping, Sequence
 import copy
-from datetime import datetime, timezone
 import re
 import threading
 import time
+from collections import OrderedDict
+from collections.abc import Mapping, Sequence
+from datetime import datetime, timezone
 from typing import Any
 
 from sqlalchemy import text
@@ -170,7 +170,11 @@ async def compute_corpus_fingerprint(
     """Read-only fast corpus version fingerprint invalidating L2 cache on any doc/model change."""
     if not hasattr(session, "execute"):
         return "no-session"
-    ws_clause = "(workspace_id = :ws_id OR workspace_id IS NULL)" if include_public else "workspace_id = :ws_id"
+    ws_clause = (
+        "(workspace_id = :ws_id OR (workspace_id IS NULL AND source_kind IN ('library_question', 'library_interview_set')))"
+        if include_public
+        else "workspace_id = :ws_id"
+    )
     doc_row = (
         await session.execute(
             text(

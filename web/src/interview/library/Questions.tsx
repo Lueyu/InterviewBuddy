@@ -1,13 +1,14 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Maximize2, Minimize2, X } from "lucide-react";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
-import { api, workspaceStorageKey, type BankData, type QuestionDetail } from "../../api/client";
+import { api, ApiError, workspaceStorageKey, type BankData, type QuestionDetail } from "../../api/client";
 import { bankSourcePresentation } from "../../lib/bankSource";
 import { canonicalFormat, formatLabel, questionCaption, useCopy } from "../exam/examState";
 import { UnifiedProse } from "../kit/UnifiedProse";
 import { useDialogFocusTrap } from "../kit/useDialogFocusTrap";
 import { getPillarMeta, splitQuestionTaxonomy } from "./bankTaxonomy";
 import InterviewNotes from "./InterviewNotes";
+import { formatRubricMarkdown } from "./questionFormat";
 import WrongBookPanel from "./WrongBookPanel";
 import { useBankInventory } from "./useBankInventory";
 import {
@@ -158,55 +159,23 @@ function QuestionEditor({
   );
 }
 
-function formatRubricMarkdown(rubric: unknown): string {
-  if (!rubric) return "";
-  if (typeof rubric === "string") return rubric.trim();
-  if (Array.isArray(rubric)) {
-    return rubric
-      .map((entry) => {
-        if (typeof entry === "string") return `- ${entry.trim()}`;
-        if (entry && typeof entry === "object") {
-          const item = entry as Record<string, unknown>;
-          const heading = String(item.title ?? item.criterion ?? item.name ?? "").trim();
-          const detail = String(item.detail ?? item.description ?? item.expected ?? "").trim();
-          const weight = item.weight ?? item.score ?? item.points;
-          const weightSuffix = weight != null ? `（权重 ${weight}）` : "";
-          if (heading && detail) return `- **${heading}**${weightSuffix}：${detail}`;
-          if (heading) return `- **${heading}**${weightSuffix}`;
-          if (detail) return `- ${detail}`;
-        }
-        return "";
-      })
-      .filter(Boolean)
-      .join("\n");
-  }
-  if (typeof rubric === "object") {
-    const obj = rubric as Record<string, unknown>;
-    const parts: string[] = [];
-    if (typeof obj.summary === "string" && obj.summary.trim()) {
-      parts.push(obj.summary.trim());
-    }
-    const list = obj.points ?? obj.criteria ?? obj.items ?? obj.dimensions;
-    if (Array.isArray(list)) {
-      const rendered = formatRubricMarkdown(list);
-      if (rendered) parts.push(rendered);
-    }
-    if (typeof obj.markdown === "string" && obj.markdown.trim()) {
-      parts.push(obj.markdown.trim());
-    }
-    return parts.join("\n\n");
-  }
-  return "";
-}
-
-function QuestionReference({ question }: { question: Question }) {
-  const answer = useRead<QuestionDetail>("/bank/" + encodeURIComponent(question.short_code));
-  const rubricMarkdown = formatRubricMarkdown(answer.data?.rubric);
-  const tax = splitQuestionTaxonomy(
-    answer.data?.topic ?? question.topic,
-    answer.data?.tags ?? question.tags,
+function QuestionReference({
+  question,
+  preloadedDetail,
+}: {
+  question: Question;
+  preloadedDetail?: QuestionDetail | null;
+}) {
+  const fetched = useRead<QuestionDetail>(
+    preloadedDetail ? "" : "/bank/" + encodeURIComponent(question.short_code),
   );
-  const lesson = answer.data?.related_lesson;
+  const detail = preloadedDetail ?? fetched.data;
+  const rubricMarkdown = formatRubricMarkdown(detail?.rubric);
+  const tax = splitQuestionTaxonomy(
+    detail?.topic ?? question.topic,
+    detail?.tags ?? question.tags,
+  );
+  const lesson = detail?.related_lesson;
   const lessonHref = lesson
     ? lesson.study_session_id
       ? `/chat/${lesson.study_session_id}?study_note=${lesson.note_id}&tab=read`
@@ -214,8 +183,8 @@ function QuestionReference({ question }: { question: Question }) {
     : null;
   return (
     <div className="cp-question-ref">
-      <QueryState {...answer} retry={answer.reload} />
-      {answer.data && (
+      {!preloadedDetail && <QueryState {...fetched} retry={fetched.reload} />}
+      {detail && (
         <>
           {(tax.pillars.length > 0 || tax.subTags.length > 0) && (
             <div className="cp-qref-tags">
@@ -243,20 +212,20 @@ function QuestionReference({ question }: { question: Question }) {
               <span className="cp-lesson-bridge-cta">打开互动沙盒 →</span>
             </Link>
           )}
-          {(answer.data.answer_html || answer.data.rubric) && (
+          {(detail.answer_html || detail.rubric) && (
             <p role="note" className="cp-qref-exposure-note">
               已读取参考或评分要点；该题族不再用于未辅助独立复测。此记录只表示材料已提供，不证明你已阅读。
             </p>
           )}
-          {answer.data.options?.length ? (
+          {detail.options?.length ? (
             <ol>
-              {answer.data.options.map((value, index) => (
+              {detail.options.map((value, index) => (
                 <li key={index}>{value}</li>
               ))}
             </ol>
           ) : null}
-          {answer.data.answer_html ? (
-            <Reference html={answer.data.answer_html} />
+          {detail.answer_html ? (
+            <Reference html={detail.answer_html} />
           ) : (
             <p>暂无参考讲解。</p>
           )}
@@ -427,7 +396,12 @@ export default function Questions({ initialTab = "bank" }: { initialTab?: Questi
   }
 
   const urlQuery = searchParams.get("q") ?? "";
+  const urlCode = (searchParams.get("code") ?? "").trim();
   const [query, setQuery] = useState(urlQuery);
+  const [deepLinkDetail, setDeepLinkDetail] = useState<QuestionDetail | null>(null);
+  const [deepLinkLoading, setDeepLinkLoading] = useState(false);
+  const [deepLinkNotFound, setDeepLinkNotFound] = useState(false);
+  const [deepLinkError, setDeepLinkError] = useState<string | null>(null);
   const lastSyncRef = useRef({ key: location.key, urlQuery });
   const [topic, setTopic] = useState("");
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
@@ -514,6 +488,54 @@ export default function Questions({ initialTab = "bank" }: { initialTab?: Questi
   const filtered = !!difficulty || scope === "favorites";
   const count = source.data && (!filtered ? source.data.total : rows.length);
   const countScope = filtered && !exactCount ? "（已加载范围）" : "";
+
+  useEffect(() => {
+    if (!urlCode) {
+      setDeepLinkDetail(null);
+      setDeepLinkLoading(false);
+      setDeepLinkNotFound(false);
+      setDeepLinkError(null);
+      return;
+    }
+    if (activeTab !== "bank") {
+      setActiveTab("bank");
+    }
+    let cancelled = false;
+    setDeepLinkLoading(true);
+    setDeepLinkNotFound(false);
+    setDeepLinkError(null);
+    setDeepLinkDetail(null);
+    api
+      .get<QuestionDetail>(`/bank/${encodeURIComponent(urlCode)}`)
+      .then((res) => {
+        if (!cancelled) setDeepLinkDetail(res);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        if (err instanceof ApiError && err.status === 404) {
+          setDeepLinkNotFound(true);
+        } else {
+          setDeepLinkError(err instanceof Error ? err.message : "题目加载失败。");
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setDeepLinkLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [urlCode]);
+
+  function clearDeepLinkCode() {
+    setDeepLinkDetail(null);
+    setDeepLinkNotFound(false);
+    setDeepLinkError(null);
+    if (searchParams.has("code")) {
+      const next = new URLSearchParams(searchParams);
+      next.delete("code");
+      setSearchParams(next, { replace: true });
+    }
+  }
 
   function closeDetail() {
     setExpanded(undefined);
@@ -685,6 +707,123 @@ export default function Questions({ initialTab = "bank" }: { initialTab?: Questi
         <InterviewNotes embedded />
       ) : (
       <>
+      {urlCode && deepLinkLoading ? (
+        <section
+          className="ial-open cp-deeplink-question"
+          data-testid="deeplink-question-loading"
+          aria-busy="true"
+        >
+          <div className="cp-deeplink-meta">
+            <span className="cp-deeplink-code">{urlCode}</span>
+            <small>正在定位展开题目…</small>
+          </div>
+        </section>
+      ) : null}
+      {urlCode && deepLinkNotFound ? (
+        <div
+          className="cp-deeplink-not-found"
+          data-testid="deeplink-question-not-found"
+          role="status"
+        >
+          <div>
+            <strong>未找到编号 {urlCode} 对应的题目</strong>
+            <p>可能已被合并、归档或无访问权限，可按关键词搜索题库。</p>
+          </div>
+          <div className="ial-actions">
+            <button
+              type="button"
+              className="ial-button"
+              data-testid="deeplink-fallback-search-btn"
+              onClick={() => {
+                setQuery(urlCode);
+                setOffset(0);
+                const next = new URLSearchParams(searchParams);
+                next.delete("code");
+                next.set("q", urlCode);
+                setSearchParams(next, { replace: true });
+              }}
+            >
+              按关键词搜索
+            </button>
+            <button type="button" className="ial-button" onClick={clearDeepLinkCode}>
+              关闭提示
+            </button>
+          </div>
+        </div>
+      ) : null}
+      {urlCode && deepLinkError ? (
+        <div className="cp-deeplink-not-found" role="alert">
+          <div>
+            <strong>题目加载失败</strong>
+            <p>{deepLinkError}</p>
+          </div>
+          <button type="button" className="ial-button" onClick={clearDeepLinkCode}>
+            关闭提示
+          </button>
+        </div>
+      ) : null}
+      {urlCode && deepLinkDetail ? (
+        <section
+          className="ial-open cp-deeplink-question"
+          data-testid="deeplink-question-panel"
+          ref={reveal}
+          aria-label={questionCaption(deepLinkDetail.title)}
+        >
+          <div className="cp-deeplink-meta">
+            <div className="cp-deeplink-meta-left">
+              <span className="cp-deeplink-code">{deepLinkDetail.short_code}</span>
+              <small>
+                已从链接定位展开 · L{deepLinkDetail.difficulty}
+                {deepLinkDetail.qtype
+                  ? ` ${formatLabel(canonicalFormat(deepLinkDetail.qtype), copy)}`
+                  : ""}
+              </small>
+            </div>
+            <button
+              type="button"
+              className="ial-button"
+              data-testid="deeplink-close-btn"
+              onClick={clearDeepLinkCode}
+            >
+              关闭讲解
+            </button>
+          </div>
+          <h3 className="cp-deeplink-title">{questionCaption(deepLinkDetail.title)}</h3>
+          <QuestionReference
+            key={`deeplink-${deepLinkDetail.id}`}
+            question={{
+              id: deepLinkDetail.id,
+              short_code: deepLinkDetail.short_code,
+              title: deepLinkDetail.title,
+              qtype: deepLinkDetail.qtype,
+              topic: deepLinkDetail.topic,
+              skill: deepLinkDetail.skill ?? null,
+              difficulty: deepLinkDetail.difficulty,
+              company: deepLinkDetail.company ?? null,
+              source_type: deepLinkDetail.source_type,
+              tags: deepLinkDetail.tags,
+            }}
+            preloadedDetail={deepLinkDetail}
+          />
+          <div className="ial-actions">
+            <ButtonLink
+              to={examLink(
+                deepLinkDetail.source_type === "GENERATED" && deepLinkDetail.skill
+                  ? deepLinkDetail.skill
+                  : deepLinkDetail.topic,
+              )}
+              primary
+            >
+              练习这个知识点
+            </ButtonLink>
+            {!deepLinkDetail.review_only && (
+              <ButtonLink to={`/library/podcasts?questions=${deepLinkDetail.id}`}>
+                制作播客
+              </ButtonLink>
+            )}
+          </div>
+        </section>
+      ) : null}
       <section className="ial-panel ial-questions">
         <div className="ial-toolbar">
           <Search

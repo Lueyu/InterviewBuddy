@@ -1,4 +1,4 @@
-import { memo, type ReactNode } from "react";
+import { memo, useCallback, useRef, type ReactNode } from "react";
 import {
   ArrowUpRight,
   BookOpen,
@@ -15,6 +15,7 @@ import { Link, type NavigateFunction } from "react-router-dom";
 import { useT } from "../../i18n";
 import { ErrorNotice } from "../kit/ErrorNotice";
 import { Icon as KitIcon } from "../kit/Icon";
+import { appendFromChatParam, parseInternalEntityLink } from "../kit/internalLinks";
 import { UnifiedProse } from "../kit/UnifiedProse";
 import { TeachingLayoutComposer } from "../teaching/TeachingLayoutComposer";
 import { HoldToTalkButton } from "../voice/HoldToTalkButton";
@@ -71,10 +72,14 @@ function SmoothReplyProse({
   text,
   streaming,
   streamKey,
+  onInternalLinkClick,
+  activeQuestionCode,
 }: {
   text: string;
   streaming: boolean;
   streamKey: string;
+  onInternalLinkClick?: (href: string) => void;
+  activeQuestionCode?: string | null;
 }) {
   const { text: displayText, isAnimating, canAnimate } = useSmoothStreamText(
     text,
@@ -86,7 +91,9 @@ function SmoothReplyProse({
       text={displayText}
       streaming={isAnimating}
       fadeTokens={isAnimating && canAnimate}
-      allowLinks={false}
+      allowLinks="internal"
+      onInternalLinkClick={onInternalLinkClick}
+      activeQuestionCode={activeQuestionCode}
     />
   );
 }
@@ -206,6 +213,9 @@ interface ChatMessageThreadProps {
   openInspector: (tab: InspectorTab, messageId?: number) => void;
   onOpenStudyQuote?: (quote: StudyQuoteMeta) => void;
   onOpenContextAttachment?: (att: ContextAttachment) => void;
+  onOpenQuestionPeek?: (shortCode: string) => void;
+  onOpenStudyLesson?: (noteId: number, tab?: "read" | "notes" | "srs", section?: string | null) => void;
+  activeQuestionCode?: string | null;
   navigate: NavigateFunction;
   refresh: () => Promise<unknown>;
 }
@@ -251,11 +261,50 @@ export function ChatMessageThread({
   openInspector,
   onOpenStudyQuote,
   onOpenContextAttachment,
+  onOpenQuestionPeek,
+  onOpenStudyLesson,
+  activeQuestionCode,
   navigate,
   refresh,
 }: ChatMessageThreadProps) {
   const t = useT();
   const label = (zh: string, en: string) => (english ? en : zh);
+  const entityLinkDepsRef = useRef({
+    isMobileViewport,
+    onOpenQuestionPeek,
+    onOpenStudyLesson,
+    navigate,
+    sessionId,
+  });
+  entityLinkDepsRef.current = {
+    isMobileViewport,
+    onOpenQuestionPeek,
+    onOpenStudyLesson,
+    navigate,
+    sessionId,
+  };
+  const handleInternalEntityLinkClick = useCallback((href: string) => {
+    const deps = entityLinkDepsRef.current;
+    const parsed = parseInternalEntityLink(href);
+    if (parsed.kind === "question" && parsed.shortCode) {
+      if (!deps.isMobileViewport && deps.onOpenQuestionPeek) {
+        deps.onOpenQuestionPeek(parsed.shortCode);
+        return;
+      }
+      deps.navigate(
+        appendFromChatParam(
+          `/library/questions?code=${encodeURIComponent(parsed.shortCode)}`,
+          deps.sessionId,
+        ),
+      );
+      return;
+    }
+    if (parsed.kind === "lesson" && parsed.noteId && deps.onOpenStudyLesson) {
+      deps.onOpenStudyLesson(parsed.noteId, parsed.studyTab ?? "read", parsed.studySection ?? null);
+      return;
+    }
+    deps.navigate(appendFromChatParam(href, deps.sessionId));
+  }, []);
 
   function renderContextCapsuleIcon(kind: ContextAttachment["kind"]) {
     switch (kind) {
@@ -619,12 +668,16 @@ export function ChatMessageThread({
                           text={seg.text}
                           streaming={isLastProseSegment}
                           streamKey={`msg:${effectiveMessage.id}:${effectiveMessage.attempt ?? 1}:tail`}
+                          onInternalLinkClick={handleInternalEntityLinkClick}
+                          activeQuestionCode={activeQuestionCode}
                         />
                       ) : (
                         <ReplyProse
                           text={seg.text}
                           streaming={false}
-                          allowLinks={false}
+                          allowLinks="internal"
+                          onInternalLinkClick={handleInternalEntityLinkClick}
+                          activeQuestionCode={activeQuestionCode}
                         />
                       )}
                     </div>

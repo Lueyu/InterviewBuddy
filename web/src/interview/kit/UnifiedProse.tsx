@@ -7,6 +7,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type MouseEvent,
   type ReactElement,
   type ReactNode,
 } from "react";
@@ -18,6 +19,7 @@ import remarkMath from "remark-math";
 import "katex/dist/katex.min.css";
 import { useLocale } from "../../i18n";
 import { Icon, type IconName } from "./Icon";
+import { isAllowedInternalEntityRoute, parseInternalEntityLink } from "./internalLinks";
 import { MermaidFigure } from "./MermaidFigure";
 import {
   isLargeUnclosedCodeBlock,
@@ -70,7 +72,9 @@ export interface UnifiedProseProps {
   streaming?: boolean;
   /** Enables soft per-token fade-in spans on the active streaming tail block (off in settled DOM). */
   fadeTokens?: boolean;
-  allowLinks?: boolean;
+  allowLinks?: boolean | "internal";
+  onInternalLinkClick?: (href: string, event: MouseEvent<HTMLAnchorElement>) => void;
+  activeQuestionCode?: string | null;
   inlineFigures?: Record<string, ReactNode>;
   className?: string;
 }
@@ -543,7 +547,7 @@ function CodeBlock({ children, streaming }: { children?: ReactNode; streaming?: 
 interface MarkdownBlockProps {
   content: string;
   components: Components;
-  allowLinks: boolean;
+  allowLinks: boolean | "internal";
   fadeTokens?: boolean;
   deferHighlight?: boolean;
 }
@@ -581,6 +585,8 @@ export function UnifiedProse({
   streaming = false,
   fadeTokens = false,
   allowLinks = true,
+  onInternalLinkClick,
+  activeQuestionCode,
   inlineFigures,
   className,
 }: UnifiedProseProps) {
@@ -665,6 +671,61 @@ export function UnifiedProse({
         return <blockquote className="cp-prose-quote">{children}</blockquote>;
       },
       a: ({ href, children }) => {
+        if (allowLinks === "internal") {
+          if (!isAllowedInternalEntityRoute(href)) {
+            return <span>{children}</span>;
+          }
+          const parsed = parseInternalEntityLink(href);
+          const chipIcon: IconName =
+            parsed.kind === "question"
+              ? "book"
+              : parsed.kind === "lesson"
+                ? "sparkles"
+                : parsed.kind === "project"
+                  ? "folder"
+                  : parsed.kind === "exam"
+                    ? "target"
+                    : "file";
+          const isActive =
+            Boolean(activeQuestionCode) &&
+            parsed.kind === "question" &&
+            parsed.shortCode === activeQuestionCode;
+          return (
+            <a
+              href={href}
+              className={`cp-prose-entity-chip cp-prose-entity-chip--${parsed.kind}${isActive ? " is-active" : ""}`}
+              data-entity-kind={parsed.kind}
+              data-question-code={parsed.shortCode}
+              data-testid={
+                parsed.kind === "question" && parsed.shortCode
+                  ? `chat-entity-link-${parsed.shortCode}`
+                  : "chat-entity-link"
+              }
+              onClick={(event) => {
+                if (
+                  !onInternalLinkClick ||
+                  event.metaKey ||
+                  event.ctrlKey ||
+                  event.shiftKey ||
+                  event.altKey ||
+                  event.button !== 0
+                ) {
+                  return;
+                }
+                event.preventDefault();
+                onInternalLinkClick(href, event);
+              }}
+            >
+              <span className="cp-prose-entity-chip-icon" aria-hidden="true">
+                <Icon name={chipIcon} size={12} />
+              </span>
+              <span className="cp-prose-entity-chip-label">{children}</span>
+              {parsed.shortCode ? (
+                <span className="cp-prose-entity-chip-code">{parsed.shortCode}</span>
+              ) : null}
+            </a>
+          );
+        }
         if (!allowLinks || !isSafeLinkHref(href)) {
           return <span>{children}</span>;
         }
@@ -680,7 +741,7 @@ export function UnifiedProse({
         );
       },
     }),
-    [allowLinks, english, streaming],
+    [activeQuestionCode, allowLinks, english, onInternalLinkClick, streaming],
   );
 
   return (

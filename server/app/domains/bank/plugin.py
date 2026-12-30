@@ -9,6 +9,11 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.harness.contracts import CapabilityPlugin, OpSpec, ResourceKind
+from app.domains.bank.plugin_queries import (
+    get_bank_question_detail,
+    query_bank_questions,
+)
+from app.domains.bank.plugin_queries import serialize_question as _serialize_question
 from app.domains.bank.practice import visible_question_workspace_clause
 from app.models import ExamQuestion, Question, Skill
 from app.models.question import SOURCE_PRIVATE
@@ -54,46 +59,21 @@ def _ws_id(ctx: Any) -> int:
     return int(ctx.workspace_id)
 
 
-def _serialize_question(q: Question) -> dict[str, Any]:
-    return {
-        "id": q.id,
-        "short_code": q.short_code,
-        "workspace_id": q.workspace_id,
-        "title": q.title,
-        "qtype": q.qtype,
-        "topic": q.topic,
-        "skill_key": q.skill.key if q.skill else None,
-        "difficulty": q.difficulty,
-        "company": q.company,
-        "source_type": q.source_type,
-        "tags": q.tags or [],
-        "canonical_question_id": q.canonical_question_id,
-    }
-
-
-async def list_questions_res(session: AsyncSession, ctx: Any, filters: dict[str, Any] | None = None, **_kw: Any) -> list[dict[str, Any]]:
-    f = filters or {}
-    ws_id = _ws_id(ctx)
-    stmt = select(Question).where(visible_question_workspace_clause(ws_id))
-    if f.get("topic"):
-        stmt = stmt.where(Question.topic == str(f["topic"]).strip().lower())
-    if f.get("query") or f.get("q"):
-        term = str(f.get("query") or f.get("q")).strip()
-        stmt = stmt.where(Question.title.icontains(term, autoescape=True))
-    limit = max(1, min(int(f.get("limit") or 30), 100))
-    rows = (await session.scalars(stmt.order_by(Question.id.desc()).limit(limit))).all()
-    return [_serialize_question(q) for q in rows]
+async def list_questions_res(
+    session: AsyncSession,
+    ctx: Any,
+    filters: dict[str, Any] | None = None,
+    limit: int | None = None,
+    **_kw: Any,
+) -> dict[str, Any]:
+    merged_filters = dict(filters or {})
+    if limit is not None and "limit" not in merged_filters:
+        merged_filters["limit"] = limit
+    return await query_bank_questions(session, _ws_id(ctx), merged_filters)
 
 
 async def get_question_res(session: AsyncSession, ctx: Any, resource_id: Any) -> dict[str, Any] | None:
-    ws_id = _ws_id(ctx)
-    stmt = select(Question).where(visible_question_workspace_clause(ws_id))
-    if isinstance(resource_id, int) or (isinstance(resource_id, str) and resource_id.isdigit()):
-        stmt = stmt.where(Question.id == int(resource_id))
-    else:
-        stmt = stmt.where(Question.short_code == str(resource_id).strip())
-    q = await session.scalar(stmt)
-    return _serialize_question(q) if q is not None else None
+    return await get_bank_question_detail(session, _ws_id(ctx), resource_id)
 
 
 async def propose_question_op(session: AsyncSession, ctx: Any, params: Any) -> dict[str, Any]:
@@ -224,7 +204,7 @@ BANK_PLUGIN = CapabilityPlugin(
     resources=(
         ResourceKind(
             kind="question",
-            description="工作区与公共题库题目（支持检索、T2 提案出题与重复题合并）。",
+            description="工作区与公共题库题目（支持 scope='all'|'mine'|'wrong' 错题本、9 柱与多标签交/并过滤、难度/题型/公司/关键词检索、完整详情与 T2 提案出题/合并）。",
             item_model=QuestionItemModel,
             list_handler=list_questions_res,
             get_handler=get_question_res,

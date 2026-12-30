@@ -1,6 +1,7 @@
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { useLocale } from "../../i18n";
 import { prefetchRoute } from "../../query/prefetch";
+import { resolveReturnToChatTarget } from "../kit/internalLinks";
 import { usePackCapabilities } from "../packCapabilities";
 import { Icon } from "./ui";
 
@@ -32,23 +33,37 @@ export default function LibraryPillarBar({ activePillar }: { activePillar: Libra
   const english = useLocale() === "en";
   const caps = usePackCapabilities();
   const consulting = caps.isConsulting;
+  const [searchParams] = useSearchParams();
+  const returnToChat = resolveReturnToChatTarget(searchParams.get("from"));
+
   return (
     <div className="cp-lib-pillar-bar" data-testid="library-pillar-bar">
-      <Link className="ial-back cp-lib-pillar-back" to="/library">
-        <Icon name="chevron" />
-        <span>
-          {english ? "Back" : "返回"}
-          <span className="cp-lib-pillar-back-suffix">
-            {consulting
-              ? english
-                ? " to Cases & Docs"
-                : "案例库与资料"
-              : english
-                ? " to Library"
-                : "题库与资料"}
+      {returnToChat ? (
+        <Link
+          className="ial-back cp-lib-pillar-back is-return-chat"
+          to={returnToChat}
+          data-testid="library-return-to-chat"
+        >
+          <Icon name="chevron" />
+          <span>{english ? "Back to Chat" : "返回原对话"}</span>
+        </Link>
+      ) : (
+        <Link className="ial-back cp-lib-pillar-back" to="/library">
+          <Icon name="chevron" />
+          <span>
+            {english ? "Back" : "返回"}
+            <span className="cp-lib-pillar-back-suffix">
+              {consulting
+                ? english
+                  ? " to Cases & Docs"
+                  : "案例库与资料"
+                : english
+                  ? " to Library"
+                  : "题库与资料"}
+            </span>
           </span>
-        </span>
-      </Link>
+        </Link>
+      )}
       <nav
         className="cp-lib-pillar-switcher"
         aria-label={english ? "Library pillar switcher" : "资料库大类快捷切换"}
