@@ -93,205 +93,121 @@ function setupBrowserGlobals() {
   };
 }
 
-test("DevTelemetryPage renders KPIs, exam funnel, Zero-LLM insights, 4-layer Repro Inspector, and External Agent exports", async () => {
+test("DevTelemetryPage renders 5-Tab SOTA Harness, Cognitive, Stability views, 1-click export, and Global Trace Drawer", async () => {
   const env = setupBrowserGlobals();
   const exportCalls = [];
 
   globalThis.fetch = async (url) => {
     const u = new URL(String(url), "http://localhost");
-    if (u.pathname.endsWith("/ops/metrics/summary")) {
+    if (u.pathname.endsWith("/ops/harness/triage")) {
       return Response.json({
-        generated_at: "2026-12-02T10:00:00Z",
+        generated_at: "2026-12-30T10:00:00Z",
         window_days: 14,
-        sample_count: 18,
-        business: { active_users: { dau: 3, wau: 7, mau: 15 }, events: { total: 42, last_24h: 12 }, top_pages: [], top_events: [], regions: [], devices: [], languages: [] },
-        agent: {
-          calls: 18,
-          ok_rate: 94.4,
-          errors: { timeout: 1 },
-          latency_ms: { p50: 1400, p95: 4250, p99: 6100, avg: 1890 },
-          ttft_ms: { p50: 410, p95: 920 },
-          tokens: { prompt: 12000, completion: 8400, total: 20400 },
-          configured_cost_cny: 0.1234,
-          unknown_cost_calls: 2,
-          cost_basis: "unknown",
-          cost_estimate_cny: null,
-          finish_reasons: [{ name: "stop", count: 16 }, { name: "length", count: 2 }],
-          stream_share: 88.9,
-          by_model: [],
+        health_bar: {
+          db_ok: true,
+          worker: { alive: true, age_seconds: 5 },
+          edge_fleet: { online_devices: 1, avg_rtt_ms: 28, pending_rpcs: 0 },
+          judge: { configured: true, tripped: false, model: "deepseek-chat" },
+          storage: { total_mb: 18.2, top_table: "trace_spans", top_table_pct: 52.0 },
+          active_alerts: 0,
+          process_rss_mb: 295.0,
         },
-        quality: { sessions: 6, messages: 24, assistant: { completed: 11, failed: 1, interrupted: 0, generating: 0 }, failure_rate: 8.3, retry_rate: 0 },
-        engine: { traces: 12, success_rate: 91.7, spans: 40, span_error_rate: 2.5 },
-        trend: [],
-        failure_signals: {},
-      });
-    }
-    if (u.pathname.endsWith("/ops/diagnostics/analytics")) {
-      return Response.json({
-        generated_at: "2026-12-02T10:00:00Z",
-        window_days: 14,
-        total_diagnostics: 5,
-        categories: { exam_generation: 4, billing_overrun: 1 },
-        user_actions: { cleared: 1, active: 4 },
-        available_models: ["deepseek-chat", "deepseek-reasoner"],
-        exam_funnel: {
-          total: 4,
-          ai_first_pass: 2,
-          ai_repair_pass: 1,
-          bank_fallback_pass: 1,
-          failed: 0,
-          first_pass_rate: 50.0,
-          effective_success_rate: 100.0,
-          bank_fallback_rate: 25.0,
-          total_ai_questions: 14,
-          total_bank_questions: 2,
-          bank_levels: { L1: 1, L2: 1, L3: 0 },
-          daily_trend: [
-            { date: "2026-12-02", total: 4, ai_first_pass: 2, ai_repair_pass: 1, bank_fallback_pass: 1, failed: 0 },
+        north_star: {
+          slo: { total_turns: 20, effective_successful_turns: 19, effective_turn_success_rate_pct: 95.0, study_chat_cost_cny: 0.85, cost_per_successful_turn_cny: 0.044, failure_breakdown: {} },
+          cache: { effective_cache_hit_rate: 0.812, raw_cache_hit_rate: 0.65, cache_savings_cny: 0.35, prefix_break_zones: { z1_system_or_tools: 1 }, warm_cache_calls: 16 },
+          stream: { ttft_p50_ms: 410, ttft_p95_ms: 920, avg_output_tps: 44.0, reasoning_token_share_pct: 12.5 },
+          tools: { total_calls: 42, actionable_errors: 1, expected_guard_blocks: 2, self_healed_errors: 1, duplicate_call_rate: 2.4, retry_waste_tokens: 900 },
+          zero_progress_loop_rate_pct: 0.0,
+        },
+        tool_triage: {
+          stats: {},
+          expected_guard_hidden_count: 2,
+          clusters: [
+            {
+              fingerprint: "c1",
+              tool_target: "code_search_text",
+              error_code: "REGEX_INVALID",
+              error_family: "contract_friction",
+              occurrence_count: 1,
+              self_heal_rate: 100.0,
+              p95_elapsed_ms: 95,
+              validation_fields: ["pattern"],
+              models: [{ model: "deepseek-chat", cluster_errors: 1, target_calls: 10, target_first_pass_rate: 90.0 }],
+              sample_trace_codes: ["TR-100001"],
+              sample_result_preview: "unterminated subpattern",
+            },
           ],
+          mcp_breakers: [],
         },
-        top_error_codes: [{ code: "AI_LIVE_GENERATION_INVALID", count: 1, pct: 100, latest_at: "2026-12-02T09:50:00Z" }],
-        top_failing_fields: [{ field: "fill_blank:placeholder_mismatch", count: 3, pct: 100 }],
-        top_repairs_applied: [{ repair: "strip_extra:explanation", count: 5, pct: 100 }],
-        finish_reasons: [{ name: "length", count: 2 }],
-        by_model: [
-          {
-            model: "deepseek-reasoner",
-            total: 3,
-            exam_total: 2,
-            ai_first_pass: 1,
-            ai_repair_pass: 0,
-            bank_fallback_pass: 1,
-            failed: 0,
-            first_pass_rate: 50.0,
-            bank_fallback_rate: 50.0,
-            avg_duration_ms: 4800,
-            avg_ttft_ms: 920,
-            top_error_code: "AI_LIVE_GENERATION_INVALID",
-          },
-        ],
-        by_prompt_version: [],
-        billing_overruns: { count: 1, total_overrun_cny: 0.0125, max_overrun_cny: 0.0125, recent: [] },
-        auto_insights: [
-          {
-            id: "truncation_detected",
-            severity: "critical",
-            badge: "CRITICAL",
-            impact: "2 次截断",
-            headline: "检测到模型输出被 length / max_tokens 截断",
-            detail: "建议提高 output_limit 上限。",
-            evidence_tag: "finish_reason=length (2)",
-            filter_hint: { category: "exam_generation" },
-            related_files: ["server/app/services/live_exam_tasks.py"],
-          },
-          {
-            id: "baseline_healthy",
-            severity: "healthy",
-            badge: "HEALTHY",
-            impact: "0 条诊断记录",
-            headline: "诊断库已就绪，等待采集新运行数据",
-            detail: "后台自动留存。",
-            evidence_tag: "window=14d",
-            filter_hint: {},
-            related_files: [],
-          },
-        ],
+        context_and_routing: {
+          cache: { effective_cache_hit_rate: 0.812, prefix_break_zones: { z1_system_or_tools: 1 }, cache_savings_cny: 0.35 },
+          break_samples: [],
+          self_heal: { context_shrink_rate_pct: 5.0, observation_mask_rate_pct: 10.0, tool_headroom_prune_rate_pct: 0.0 },
+          routing: { total_calls: 20, fast_rule_calls: 18, llm_fallback_calls: 2, p95_ms: 14, low_conf_count: 0, low_conf_samples: [] },
+        },
+        turn_fuse_and_subagents: {
+          trajectory: { turn_outcomes: { turns: 20, fuse_interruption_rate: 0, stop_reason_buckets: { completed: 20 } }, subagents: { calls: 2, p95_queue_wait_ms: 80, reserve_trigger_rate: 0, avg_cache_hit_rate: 0.8 } },
+          samples: [],
+          checkpoints: { COMPLETED: 20 },
+        },
       });
     }
-    if (u.pathname.endsWith("/ops/health")) {
-      return Response.json({ ok: true, database: true, llm: { configured: true, model: "deepseek-chat" }, worker: { alive: true, age_seconds: 5, last_seen: "2026-12-02T10:00:00Z" }, failure_signals: {} });
+    if (u.pathname.endsWith("/ops/cognitive/health")) {
+      return Response.json({
+        generated_at: "2026-12-30T10:00:00Z",
+        window_days: 14,
+        memory: {
+          total_items: 42,
+          active_items: 36,
+          accessed_active_in_window: 24,
+          active_recall_pct: 66.7,
+          tiers: { core: { total: 5, ACTIVE: 5 }, long_term: { total: 25, ACTIVE: 21 }, short_term: { total: 12, ACTIVE: 10 } },
+          embedding_alignment: { active_model: "text-embedding-v3", embedded_active_items: 36, mismatch_count: 0, by_model: { "text-embedding-v3": 36 } },
+          nli_summary: { total_resolutions: 8, degraded_no_supersede: 0, lexical_fallback: 1, epoch_fail_open: 0, events: {} },
+          pipelines: [{ name: "memory.nli_resolve", calls: 8, errors: 0, degraded_fallbacks: 1, p95_ms: 420, sample_trace_ref: "TR-100001" }],
+        },
+        rag: {
+          caches: { l1: { hits: 14, misses: 6 }, l2: { hits: 9, misses: 11 }, combined_hit_rate_pct: 57.5 },
+          retrieval: { calls: 20, errors: 0, p95_ms: 185 },
+          rerank: { counts: { cross_encoder: 18, degraded_bm25: 2 }, total: 20, degraded_rate_pct: 10.0, refused_rate_pct: 0.0 },
+          index_coverage: { total_chunks: 1280, embedded_chunks: 1280, vector_coverage_pct: 100.0, documents_by_status: { READY: 14 }, pending_index_docs: 0, failed_index_docs: 0 },
+          miss_count: 1,
+          miss_samples: [{ id: 1, query_preview: "MVCC 幻读", domain: "library_note", rerank_mode: "degraded_bm25", chunks_returned: 0, coverage_or_score: 0.0, duration_ms: 210, reason: "空召回", trace_ref: "TR-100001", created_at: "2026-12-30T10:00:00Z" }],
+        },
+      });
     }
-    if (u.pathname.endsWith("/ops/http-errors")) {
-      return Response.json({ total: 0 });
+    if (u.pathname.endsWith("/ops/system/stability")) {
+      return Response.json({
+        generated_at: "2026-12-30T10:00:00Z",
+        window_days: 14,
+        http: { total_requests: 1200, count_4xx: 6, count_5xx: 0, count_403: 1, count_429: 2, availability_pct: 100.0, p95_ms: 145, p99_ms: 320, slowest_routes: [] },
+        concurrency: { active_study_turns: 2, global_limit: 12, workspace_limit: 4, peak_active_study_turns: 5, study_capacity_429: 0, rate_limit_429: { read: 1, write: 0, llm: 1 }, active_rate_buckets: 3 },
+        database: { pool_size: 10, checked_out: 2, checked_in: 8, overflow: 0, pg_active_conns: 2, pg_idle_conns: 6, lock_waits: 0 },
+        host: { process_rss_mb: 318.4, host_ram_budget_mb: 2048, uptime_seconds: 86400, event_loop_lag: { samples: 60, p50_ms: 1.2, p95_ms: 4.5, max_ms: 12.1 } },
+        queues_and_alerts: { queues: { rsi_eval: { counts: { QUEUED: 1, RUNNING: 0, FAILED: 0 }, oldest_pending_seconds: 12 } }, worker: { alive: true, age_seconds: 4, last_seen: "2026-12-30T10:00:00Z" }, alerts: { active_firing: 0, total_monitors: 1, monitors: [{ monitor: "heartbeat", observation: "OK", incident_state: "NORMAL", reason: "ok" }] } },
+        edge_fleet: { online_devices: 1, avg_rtt_ms: 28, pending_rpcs: 0, recent_error_count: 0 },
+        providers: [{ provider: "deepseek", top_models: ["deepseek-chat"], calls: 42, success_rate_pct: 97.6, ttft_p95_ms: 920, errors: {}, sample_trace_ref: "TR-100001" }],
+        mcp_breakers: [],
+        storage: { retention_days: 90, total_mb: 18.2, tables: { trace_spans: { total_mb: 9.4, rows_est: 1200 } } },
+        spend_fuse: { spent_cny: 12.34, daily_limit_cny: 40, tripped: false, degraded_features: [] },
+        security_guardrails: { degraded_no_llm_count: 0, secret_redacted_count: 3, outbound_blocked_count: 1, budget_blocked_count: 0, http_403_count: 1 },
+      });
     }
-    if (u.pathname.endsWith("/ops/alerts")) {
-      return Response.json({ health: "HEALTHY", notification_readiness: "READY", monitors: [] });
-    }
-    if (u.pathname.endsWith("/ops/metrics/recent")) {
-      return Response.json({ items: [] });
+    if (u.pathname.endsWith("/ops/traces/TR-100001")) {
+      return Response.json({
+        id: 101,
+        short_code: "TR-100001",
+        otel_trace_id: "0123456789abcdef0123456789abcdef",
+        title: "索引排查",
+        duration_ms: 950,
+        spans: [{ id: 1, name: "tool.code_search_text", status: "ERROR", duration_ms: 95, offset_ms: 0, depth: 0, attributes: {} }],
+      });
     }
     if (u.pathname.endsWith("/ops/diagnostics/export")) {
       exportCalls.push(u.pathname + u.search);
-      return new Response("# InterviewBuddy 开发者遥测诊断导出包\n- TTFT P95: 920ms\n", {
+      return new Response('{"window_days":14}', {
         status: 200,
-        headers: { "Content-Type": "text/markdown; charset=utf-8" },
-      });
-    }
-    if (u.pathname.endsWith("/ops/diagnostics/42/export")) {
-      exportCalls.push(u.pathname + u.search);
-      return new Response("# Diagnostic #42 Repro Bundle\n", {
-        status: 200,
-        headers: { "Content-Type": "text/markdown; charset=utf-8" },
-      });
-    }
-    if (u.pathname.endsWith("/ops/diagnostics/42")) {
-      return Response.json({
-        id: 42,
-        created_at: "2026-12-02T09:50:00Z",
-        category: "exam_generation",
-        outcome: "bank_fallback_pass",
-        severity: "warning",
-        correlation_id: "corr-42",
-        workspace_id: 1,
-        source_task_id: "task_live_42",
-        error_code: "AI_LIVE_GENERATION_INVALID",
-        provider: "deepseek",
-        model: "deepseek-reasoner",
-        base_url: "api.deepseek.com",
-        prompt_bundle_version: "live-exam-prompts-v5",
-        prompt_sha256: "abc123",
-        duration_ms: 8100,
-        ttft_ms: 920,
-        user_action: "cleared",
-        user_action_at: "2026-12-02T09:55:00Z",
-        has_repro_payload: true,
-        similar_count_14d: 3,
-        estimated_tokens: 450,
-        summary: { bank_filled_count: 2, bank_fill_levels: { L1: 1, L2: 1, L3: 0 } },
-        attribution: {
-          rule_id: "output_truncated_length",
-          severity: "critical",
-          headline: "模型输出因 max_tokens / length 被截断",
-          cause: "reasoning 模型思考消耗过多输出预算。",
-          suggestion: "提高 output_limit 上限。",
-          related_files: ["server/app/services/live_exam_tasks.py"],
-        },
-        repro_payload: {
-          input: { messages: [{ role: "user", content: "prompt" }] },
-          llm_rounds: [{ round: 0, batch: 1, finish_reason: "length", raw_content: "{...}" }],
-          validation: [{ round: 0, batch: 1, passed: false, error_detail: "placeholder mismatch", repairs_applied: ["shift:fill_blank_1based"] }],
-          bank_backfill: { used: true, count: 2, levels: { L1: 1, L2: 1, L3: 0 } },
-        },
-      });
-    }
-    if (u.pathname.endsWith("/ops/diagnostics")) {
-      return Response.json({
-        total: 1,
-        limit: 80,
-        offset: 0,
-        items: [
-          {
-            id: 42,
-            created_at: "2026-12-02T09:50:00Z",
-            category: "exam_generation",
-            outcome: "bank_fallback_pass",
-            severity: "warning",
-            correlation_id: "corr-42",
-            workspace_id: 1,
-            source_task_id: "task_live_42",
-            error_code: "AI_LIVE_GENERATION_INVALID",
-            provider: "deepseek",
-            model: "deepseek-reasoner",
-            prompt_bundle_version: "live-exam-prompts-v5",
-            prompt_sha256: "abc123",
-            duration_ms: 8100,
-            ttft_ms: 920,
-            summary: {},
-            user_action: "cleared",
-            user_action_at: "2026-12-02T09:55:00Z",
-            has_repro_payload: true,
-          },
-        ],
+        headers: { "Content-Type": "application/json" },
       });
     }
     return Response.json({});
@@ -312,49 +228,60 @@ test("DevTelemetryPage renders KPIs, exam funnel, Zero-LLM insights, 4-layer Rep
       await new Promise((r) => setTimeout(r, 30));
     });
 
-    // Overview KPIs & Zero-LLM Auto-Insights render cleanly
-    assert.match(textContent(view.root.findByProps({ "data-testid": "kpi-ttft" })), /920ms/);
-    assert.match(textContent(view.root.findByProps({ "data-testid": "kpi-latency" })), /4\.25s/);
-    assert.match(textContent(view.root.findByProps({ "data-testid": "kpi-first-pass" })), /50\.0%/);
-    assert.match(textContent(view.root.findByProps({ "data-testid": "kpi-bank-backfill" })), /25\.0%/);
-    const insightsText = textContent(view.root.findByProps({ "data-testid": "dev-auto-insights" }));
-    assert.match(insightsText, /length \/ max_tokens/);
-    assert.match(insightsText, /严重/);
-    assert.match(insightsText, /输出截断 · 2 次/);
-    assert.match(insightsText, /运行健康/);
-    assert.match(insightsText, /近 14 天/);
-    assert.doesNotMatch(insightsText, /\b(HEALTHY|CRITICAL|WARN|WARNING|DEGRADED)\b/);
-    assert.doesNotMatch(insightsText, /window=\d+[dhm]/i);
-    assert.doesNotMatch(insightsText, /finish_reason=/i);
+    // Tab 1 Harness North Star KPIs & 3-way sub-tabs
+    const harnessText = textContent(view.root.findByProps({ "data-testid": "dev-view-overview" }));
+    assert.match(harnessText, /95\.0%/);
+    assert.match(harnessText, /81\.2%/);
+    assert.match(harnessText, /920ms/);
+    assert.match(harnessText, /code_search_text/);
+    assert.match(harnessText, /契约摩擦/);
 
-    // Batch Agent Prompt Markdown copy
     await act(async () => {
-      await view.root.findByProps({ "data-testid": "dev-copy-batch-md" }).props.onClick();
+      view.root.findByProps({ "data-testid": "harness-sub-context" }).props.onClick();
+    });
+    assert.ok(view.root.findByProps({ "data-testid": "harness-context-breaks-card" }));
+
+    await act(async () => {
+      view.root.findByProps({ "data-testid": "harness-sub-fuse" }).props.onClick();
+    });
+    assert.ok(view.root.findByProps({ "data-testid": "harness-fuse-samples-card" }));
+
+    // 1-click redacted diagnostics bundle export
+    await act(async () => {
+      await view.root.findByProps({ "data-testid": "btn-export-redacted-bundle" }).props.onClick();
       await new Promise((r) => setTimeout(r, 20));
     });
     assert.equal(exportCalls.length, 1);
     assert.match(exportCalls[0], /\/ops\/diagnostics\/export/);
-    assert.match(env.copiedTexts[0], /InterviewBuddy 开发者遥测诊断导出包/);
 
-    // Switch to View 2: 4-Layer Repro Inspector + User Disposal Tag + Agent Repro Bundle Builder
+    // Tab 2 Cognitive (Memory & RAG) + click rag_miss row -> opens Global Slide-Over Drawer
     await act(async () => {
-      view.root.findByProps({ "data-testid": "dev-tab-repro" }).props.onClick();
+      view.root.findByProps({ "data-testid": "dev-tab-cognitive" }).props.onClick();
       await new Promise((r) => setTimeout(r, 30));
     });
-    const streamText = textContent(view.root.findByProps({ "data-testid": "dev-diag-stream" }));
-    assert.match(streamText, /用户已清空 · 仅后台留存/);
-    const inspectorText = textContent(view.root.findByProps({ "data-testid": "dev-repro-inspector" }));
-    assert.match(inspectorText, /诊断详情/);
-    assert.doesNotMatch(streamText + inspectorText, /#\s*42|ai_first_pass|bank_fallback_pass/);
-    assert.match(inspectorText, /placeholder mismatch/);
+    const cogText = textContent(view.root.findByProps({ "data-testid": "dev-view-cognitive" }));
+    assert.match(cogText, /66\.7%/);
+    assert.match(cogText, /57\.5%/);
+    assert.match(cogText, /MVCC 幻读/);
 
+    const missRow = view.root.findByProps({ "data-testid": "cognitive-rag-card" }).findAllByType("tr").find((r) => String(r.props.className || "").includes("is-clickable"));
     await act(async () => {
-      await view.root.findByProps({ "data-testid": "dev-copy-single-md" }).props.onClick();
+      missRow.props.onClick();
       await new Promise((r) => setTimeout(r, 20));
     });
-    assert.equal(exportCalls.length, 2);
-    assert.match(exportCalls[1], /\/ops\/diagnostics\/42\/export/);
-    assert.match(env.copiedTexts[1], /Diagnostic #42 Repro Bundle/);
+    assert.ok(view.root.findByProps({ "data-testid": "dev-inline-otel-drawer" }));
+
+    // Tab 4 System Stability & Concurrency
+    await act(async () => {
+      view.root.findByProps({ "data-testid": "dev-tab-stability" }).props.onClick();
+      await new Promise((r) => setTimeout(r, 30));
+    });
+    const stabText = textContent(view.root.findByProps({ "data-testid": "dev-view-stability" }));
+    assert.match(stabText, /2\s+\/\s+12\s+槽/);
+    assert.match(stabText, /318 MB/);
+    assert.match(stabText, /¥12\.34/);
+    assert.match(stabText, /4\.5ms/);
+    assert.match(stabText, /0\s+次无模型降级回复/);
   } finally {
     if (view) await act(async () => view.unmount());
     router.dispose();

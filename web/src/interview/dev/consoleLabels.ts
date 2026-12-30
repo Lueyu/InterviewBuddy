@@ -45,6 +45,7 @@ const alertStatuses: Record<string, string> = {
   WARNING: "有警告",
   DEGRADED: "降级",
   ALERT: "告警",
+  ACTIVE: "告警中",
   CRITICAL: "严重",
   ERROR: "异常",
 };
@@ -58,6 +59,7 @@ const insightBadges: Record<string, string> = {
   WARNING: "预警",
   DEGRADED: "降级",
   ALERT: "告警",
+  ACTIVE: "告警中",
   CRITICAL: "严重",
   ERROR: "异常",
 };
@@ -144,7 +146,7 @@ export function alertStatusLabel(status: string | null | undefined) {
 export function alertStatusTone(status?: string | null): "is-ok" | "is-err" | "is-warn" | "" {
   const norm = String(status ?? "").trim().toUpperCase();
   if (norm === "OK" || norm === "HEALTHY" || norm === "NORMAL") return "is-ok";
-  if (norm === "ALERT" || norm === "CRITICAL" || norm === "ERROR") return "is-err";
+  if (norm === "ALERT" || norm === "ACTIVE" || norm === "CRITICAL" || norm === "ERROR") return "is-err";
   if (norm === "WARN" || norm === "WARNING" || norm === "DEGRADED") return "is-warn";
   return "";
 }
@@ -199,4 +201,286 @@ export function judgeSourceLabel(source: string | null | undefined) {
 export function judgeDimensionLabel(dim: string) {
   const norm = String(dim ?? "").trim().toLowerCase();
   return Object.prototype.hasOwnProperty.call(judgeDimensions, norm) ? judgeDimensions[norm] : dim;
+}
+
+const faultFamilies: Record<string, string> = {
+  contract_friction: "契约摩擦",
+  runtime_bug: "运行时故障",
+  loop_budget: "循环与预算",
+  expected_guard: "正常策略拦截",
+  unknown: "未分类异常",
+};
+
+export function faultFamilyLabel(family: string | null | undefined) {
+  const norm = String(family ?? "").trim().toLowerCase();
+  return Object.prototype.hasOwnProperty.call(faultFamilies, norm) ? faultFamilies[norm] : "工具异常";
+}
+
+const breakZones: Record<string, string> = {
+  z1_system_or_tools: "Z1 系统提示 + 工具契约断链",
+  z2_epoch_compacted: "Z2 Epoch 历史检查点压缩",
+  z3_shrink_refit: "Z3 轨迹上下文收缩重排",
+  z3_observation_masked: "Z3 观察结果遮蔽",
+  z3_history_evicted: "Z3 历史窗口驱逐",
+  cold_start: "首轮冷启动",
+  none: "前缀稳定命中",
+};
+
+export function prefixBreakZoneLabel(zone: string | null | undefined) {
+  const norm = String(zone ?? "").trim().toLowerCase();
+  return Object.prototype.hasOwnProperty.call(breakZones, norm) ? breakZones[norm] : "前缀变动";
+}
+
+const stopReasons: Record<string, string> = {
+  completed: "正常完成",
+  zero_progress_loop: "零进展循环拦截",
+  fuse_wall_timeout: "外层墙钟超时",
+  wall_timeout: "外层墙钟超时",
+  fuse_idle_timeout: "流式静默超时",
+  stream_idle_timeout: "流式静默超时",
+  fuse_token_or_budget_limit: "外层 Token / 轮次预算上限",
+  token_budget: "外层 Token 预算上限",
+  max_rounds: "轮次上限截断",
+  output_truncated: "输出截断抢救",
+  user_cancelled: "用户主动取消（不计入熔断率）",
+  llm_error: "上游模型调用异常",
+  other: "其他终止",
+};
+
+export function stopReasonLabel(reason: string | null | undefined) {
+  const norm = String(reason ?? "").trim().toLowerCase();
+  return Object.prototype.hasOwnProperty.call(stopReasons, norm) ? stopReasons[norm] : "异常终止";
+}
+
+const memoryPipelines: Record<string, string> = {
+  "memory.extract_structured": "结构化记忆抽取",
+  "memory.nli_resolve": "NLI 冲突消解",
+  "context.epoch_compaction_v2": "Epoch 历史检查点压缩",
+  "context.pinned_facts_extract": "锚定事实提取",
+  "context.rolling_summary": "滚动摘要更新",
+};
+
+export function memoryPipelineLabel(name: string) {
+  return Object.prototype.hasOwnProperty.call(memoryPipelines, name) ? memoryPipelines[name] : name;
+}
+
+const rerankModes: Record<string, string> = {
+  cross_encoder: "Cross-Encoder 精排",
+  degraded_bm25: "BM25 降级",
+  bm25_degraded: "BM25 降级",
+  rerank_unavailable: "BM25 降级",
+  degraded_rrf: "RRF 降级",
+  refused: "阈值拒答",
+  skipped: "跳过重排",
+};
+
+export function rerankModeLabel(mode: string | null | undefined) {
+  const norm = String(mode ?? "").trim().toLowerCase();
+  return Object.prototype.hasOwnProperty.call(rerankModes, norm) ? rerankModes[norm] : "常规检索";
+}
+
+const feedbackReasons: Record<string, string> = {
+  inaccurate: "内容不准确",
+  off_topic: "偏离问题",
+  too_slow: "响应过慢",
+  bad_format: "排版混乱",
+  context_lost: "丢失上下文",
+  ux_friction: "交互卡顿",
+  ambiguous_rubric: "评分标准歧义",
+  shallow: "内容流于表面",
+  hallucination: "存在幻觉编造",
+  missing_citation: "缺少依据引用",
+  verbose: "回复冗长",
+  clear_explanation: "解释清晰",
+  accurate_review: "点评准确",
+  great_visual: "图示直观",
+  practical_script: "话术实用",
+};
+
+export function feedbackReasonLabel(tag: string | null | undefined) {
+  const norm = String(tag ?? "").trim().toLowerCase();
+  if (!norm) return "未标注原因";
+  if (Object.prototype.hasOwnProperty.call(feedbackReasons, norm)) return feedbackReasons[norm];
+  return /[\u4e00-\u9fff]/.test(String(tag)) ? String(tag) : "其他反馈";
+}
+
+const knowledgeDomainLabels: Record<string, string> = {
+  library_note: "学习笔记",
+  project_dossier: "项目档案",
+  jd_source: "岗位 JD",
+  study_note: "伴学笔记",
+  resume: "个人简历",
+  wrong_book: "错题本",
+  knowledge_doc: "知识文档",
+  unknown: "未指定知识域",
+};
+
+export function knowledgeDomainLabel(domain: string | null | undefined) {
+  const raw = String(domain ?? "").trim();
+  if (!raw) return "通用知识库";
+  return raw
+    .split(/[,\s]+/)
+    .filter(Boolean)
+    .map((part) => {
+      const norm = part.toLowerCase();
+      if (Object.prototype.hasOwnProperty.call(knowledgeDomainLabels, norm)) return knowledgeDomainLabels[norm];
+      return /[\u4e00-\u9fff]/.test(part) ? part : "知识文档";
+    })
+    .join(" / ");
+}
+
+const ragMissReasons: Record<string, string> = {
+  RAG_ABSTAINED_OR_EMPTY: "检索空召回或低于重排阈值",
+  RAG_EMPTY_RETRIEVAL: "未命中知识库切片",
+  RAG_RERANK_REFUSED: "重排置信度过低拒答",
+  RAG_RERANK_DEGRADED: "重排服务降级回退",
+};
+
+export function ragMissReasonLabel(reason: string | null | undefined) {
+  const raw = String(reason ?? "").trim();
+  if (!raw) return "未命中或低于阈值";
+  const upper = raw.toUpperCase();
+  if (Object.prototype.hasOwnProperty.call(ragMissReasons, upper)) return ragMissReasons[upper];
+  return /[\u4e00-\u9fff]/.test(raw) ? raw : errorCodeLabel(raw);
+}
+
+const failureTagLabels: Record<string, string> = {
+  hallucination: "幻觉编造",
+  shallow: "深度不足",
+  off_topic: "偏离题意",
+  verbose: "回复冗长",
+  missing_code: "缺少代码示例",
+  missing_citation: "缺少依据引用",
+  bad_structure: "结构松散",
+  wrong_fact: "事实错误",
+  inaccurate: "表述不准",
+  unsafe: "安全红线",
+  incomplete: "覆盖不全",
+};
+
+export function judgeFailureTagLabel(tag: string | null | undefined) {
+  const raw = String(tag ?? "").trim();
+  if (!raw) return "质量待优";
+  const norm = raw.toLowerCase();
+  if (Object.prototype.hasOwnProperty.call(failureTagLabels, norm)) return failureTagLabels[norm];
+  return /[\u4e00-\u9fff]/.test(raw) ? raw : "专项失分";
+}
+
+const fuseReasonLabels: Record<string, string> = {
+  hourly_call_cap: "小时调用达上限",
+  daily_token_cap: "日 Token 达上限",
+  daily_cost_cap: "日费用达上限",
+  limit: "用量触发熔断",
+};
+
+export function fuseReasonLabel(reason: string | null | undefined) {
+  const norm = String(reason ?? "").trim().toLowerCase();
+  if (!norm) return "用量触顶";
+  return Object.prototype.hasOwnProperty.call(fuseReasonLabels, norm) ? fuseReasonLabels[norm] : "用量触顶";
+}
+
+export function variantLabel(variant: string | null | undefined) {
+  const norm = String(variant ?? "").trim().toLowerCase();
+  if (norm === "canary") return "灰度组";
+  if (norm === "control") return "对照组";
+  return "--";
+}
+
+export function providerDisplayLabel(provider: string | null | undefined) {
+  const norm = String(provider ?? "").trim().toLowerCase();
+  if (!norm || norm === "unknown") return "未标识通道";
+  return String(provider);
+}
+
+export function rollbackReasonLabel(reason: string | null | undefined) {
+  const raw = String(reason ?? "").trim();
+  if (!raw) return "触发保护回滚";
+  if (/[\u4e00-\u9fff]/.test(raw)) return raw;
+  const lower = raw.toLowerCase();
+  const metricMatch = raw.match(/([+-]?\d+(?:\.\d+)?(?:pp|%|x|ms|s)?)/i);
+  const suffix = metricMatch ? ` (${metricMatch[1]})` : "";
+  if (lower.includes("owner_console_emergency_rollback")) return "管理员控制台手动紧急回滚";
+  if (lower.includes("effective_cache_hit_drop")) return `有效缓存命中率骤降${suffix}`;
+  if (lower.includes("z1_prefix_instability")) return `Z1 静态前缀频繁失效${suffix}`;
+  if (lower.includes("error_rate")) return `错误率突破护栏阈值${suffix}`;
+  if (lower.includes("ttft")) return `流式首字延迟超标${suffix}`;
+  return `看门狗护栏触发自动回滚${suffix}`;
+}
+
+export function watchdogActionLabel(action: string | null | undefined) {
+  const norm = String(action ?? "").trim().toLowerCase();
+  if (norm === "rollback") return "自动回滚";
+  if (norm === "transition") return "状态流转";
+  if (norm === "promote") return "放量升级";
+  if (norm === "check") return "周期巡检";
+  return "巡检记录";
+}
+
+const faultTagLabels: Record<string, string> = {
+  tool_error: "工具报错",
+  cache_break: "缓存断链",
+  context_heal: "上下文裁剪",
+  fuse_loop: "熔断循环",
+  cognitive_fault: "记忆与检索",
+  channel_error: "通道异常",
+  judge_blindspot: "Judge 盲区",
+};
+
+export function faultTagLabel(tag: string) {
+  return Object.prototype.hasOwnProperty.call(faultTagLabels, tag) ? faultTagLabels[tag] : tag;
+}
+
+const queueLabels: Record<string, string> = {
+  rsi_eval: "RSI 在线评测队列",
+  rsi_eval_jobs: "RSI 在线评测队列",
+  assessment_scoring: "模考评分队列",
+  project_analysis: "项目深度分析队列",
+  study_note_jobs: "伴学笔记编译队列",
+  podcast_episodes: "播客生成队列",
+};
+
+export function queueNameLabel(name: string) {
+  return Object.prototype.hasOwnProperty.call(queueLabels, name) ? queueLabels[name] : name;
+}
+
+const providerErrorLabels: Record<string, string> = {
+  rate_limit: "429 限流",
+  http_429: "429 限流",
+  timeout: "请求超时",
+  stream_idle_timeout: "流静默超时",
+  reasoning_exhausted: "思考耗尽",
+  length: "输出截断",
+  output_truncated: "输出截断",
+  empty_output: "空响应",
+  invalid_response: "响应格式异常",
+  upstream_error: "上游 5xx",
+  http_5xx: "上游 5xx",
+  connection_error: "网络连接失败",
+  auth_error: "鉴权失败",
+  budget_exhausted: "预算耗尽",
+  error: "调用异常",
+};
+
+export function providerErrorLabel(code: string) {
+  const norm = code.trim().toLowerCase();
+  if (Object.prototype.hasOwnProperty.call(providerErrorLabels, norm)) return providerErrorLabels[norm];
+  return /[\u4e00-\u9fff]/.test(code) ? code : "上游通道异常";
+}
+
+const tableNameLabels: Record<string, string> = {
+  agent_trajectory_steps: "轨迹步明细表",
+  agent_metrics: "模型调用指标表",
+  trace_spans: "OTel Span 表",
+  traces: "追踪主表",
+  agent_trajectories: "轨迹主表",
+  system_diagnostics: "系统诊断表",
+  telemetry_events: "匿名事件表",
+  rsi_online_evals: "在线评测结果表",
+  rsi_eval_jobs: "在线评测任务表",
+  agent_checkpoints: "执行检查点表",
+};
+
+export function obsTableLabel(name: string | null | undefined) {
+  if (!name) return "观测表";
+  return Object.prototype.hasOwnProperty.call(tableNameLabels, name) ? tableNameLabels[name] : name;
 }

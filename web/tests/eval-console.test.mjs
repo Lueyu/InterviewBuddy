@@ -647,11 +647,17 @@ test('DevTelemetryPage renders 5th eval tab and EvalConsoleTab handles redlines,
     await flushMicrotasks();
   });
 
-  // Switch to the 5th `eval` tab
-  const evalTabBtn = renderer.root.findByProps({ 'data-testid': 'dev-tab-eval' });
-  assert.ok(evalTabBtn);
+  // Switch to Tab 5 `rsi` and its `offline` sub-tab hosting EvalConsoleTab
+  const rsiTabBtn = renderer.root.findByProps({ 'data-testid': 'dev-tab-rsi' });
+  assert.ok(rsiTabBtn);
   await act(async () => {
-    evalTabBtn.props.onClick();
+    rsiTabBtn.props.onClick();
+    await flushMicrotasks();
+  });
+  const offlineSubBtn = renderer.root.findByProps({ 'data-testid': 'rsi-sub-offline' });
+  assert.ok(offlineSubBtn);
+  await act(async () => {
+    offlineSubBtn.props.onClick();
     await flushMicrotasks();
   });
 
@@ -1039,9 +1045,9 @@ test('console uses five visible tabs and two KPI columns at 390px without maskin
   const mobile = fs.readFileSync(new URL('../src/interview/mobile/mobile-native.css', import.meta.url), 'utf8');
   const compact = css.slice(css.indexOf('@media (max-width: 768px)'));
   assert.match(compact, /max-height:\s*500px/);
-  assert.match(compact, /\.cp-dev-tabs\s*\{[^}]*overflow-x:\s*visible;[^}]*max-width:\s*100%;[^}]*grid-template-columns:\s*repeat\(5,\s*minmax\(0,\s*1fr\)\)/s);
-  assert.match(compact, /\.cp-dev-topbar-left,\s*\.cp-dev-topbar-right\s*\{[^}]*min-width:\s*0;[^}]*max-width:\s*100%/s);
-  assert.match(compact, /\.cp-dev-topbar-right .cp-dev-select\s*\{[^}]*width:\s*100%/s);
+  assert.match(compact, /\.cp-dev-mobile-tabs\s*\{[^}]*grid-template-columns:\s*repeat\(5,\s*minmax\(0,\s*1fr\)\)/s);
+  assert.match(compact, /\.cp-dev-kpi-strip\s*\{[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/s);
+  assert.match(compact, /\.cp-dev-topbar-left,\s*\.cp-dev-topbar-right\s*\{[^}]*min-width:\s*0/s);
   assert.doesNotMatch(compact, /overflow-x:\s*(?:clip|hidden)/);
   assert.match(compact, /\.cp-dev-eval-manifest-controls\s+\.cp-dev-select\s*\{[^}]*width:\s*100%/s);
   assert.match(compact, /max-width:\s*590px[\s\S]+\.cp-dev-kpi-grid,[^{]+\{[^}]*repeat\(2,\s*minmax\(0,\s*1fr\)\)/);

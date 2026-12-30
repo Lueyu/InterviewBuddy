@@ -1,11 +1,22 @@
 import { useState } from "react";
 import type {
   RsiExperimentStatus,
+  RsiImplicitFeedbackData,
   RsiLedgerData,
   RsiOverviewData,
 } from "../../api/devTelemetry";
-import { SkeletonRows } from "../kit/MotionFeedback";
-import { judgeDimensionLabel, sourceLabel, statusLabel } from "./consoleLabels";
+import type { EvalFeedbackSnapshot } from "../../api/evalTelemetry";
+import { SkeletonGrid, SkeletonRows } from "../kit/MotionFeedback";
+import {
+  feedbackReasonLabel,
+  fuseReasonLabel,
+  judgeDimensionLabel,
+  judgeFailureTagLabel,
+  sourceLabel,
+  statusLabel,
+  variantLabel,
+} from "./consoleLabels";
+import { EvalConsoleTab } from "./EvalConsoleTab";
 import { RsiExperimentCard } from "./RsiExperimentCard";
 import { RsiExperimentCreateForm } from "./RsiExperimentCreateForm";
 import { RsiFlywheelOverview } from "./RsiFlywheelOverview";
@@ -25,7 +36,19 @@ export type { RsiCreatePayload };
 interface RsiLabTabProps {
   overview: RsiOverviewData | null;
   ledger?: RsiLedgerData | null;
+  implicitFeedback?: RsiImplicitFeedbackData | null;
   loading: boolean;
+  days?: number;
+  feedbackItems?: EvalFeedbackSnapshot[];
+  feedbackStatusFilter?: string;
+  onFeedbackStatusFilterChange?: (status: string) => void;
+  onRefreshFeedback?: () => void;
+  feedbackLoading?: boolean;
+  feedbackError?: string | null;
+  busyFeedbackIds?: Set<number>;
+  onUpdateFeedbackStatus?: (id: number, status: "RESOLVED" | "DISMISSED") => Promise<void>;
+  onOpenTrace?: (traceRef: string) => void;
+  onToast?: (msg: string) => void;
   onTransition: (
     expId: number,
     targetStatus: RsiExperimentStatus,
@@ -39,21 +62,41 @@ interface RsiLabTabProps {
 export function RsiLabTab({
   overview,
   ledger,
+  implicitFeedback,
   loading,
+  days = 14,
+  feedbackItems = [],
+  feedbackStatusFilter = "NEW",
+  onFeedbackStatusFilterChange,
+  onRefreshFeedback,
+  feedbackLoading = false,
+  feedbackError = null,
+  busyFeedbackIds,
+  onUpdateFeedbackStatus,
+  onOpenTrace,
+  onToast,
   onTransition,
   onCreateExperiment,
   onRefresh,
   onCopyPullCommand,
 }: RsiLabTabProps) {
+  const [subTab, setSubTab] = useState<"online" | "offline">("online");
   const [busyExpId, setBusyExpId] = useState<number | null>(null);
   const [confirmRollbackId, setConfirmRollbackId] = useState<number | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
 
   const judge = overview?.online_judge;
   const fuse = judge?.safety_fuse;
+  const metaEval = overview?.meta_eval;
+  const implicitFb = implicitFeedback ?? overview?.implicit_feedback;
+  const abandonRatePct = implicitFb?.mock_abandon_rate_pct ?? implicitFb?.exam_abandon_rate_pct;
   const experiments = overview?.experiments ?? [];
   const activeExperiments = experiments.filter((e) => ACTIVE_STATUSES.has(e.status));
   const lowEvals = overview?.low_score_evals ?? [];
+  const visibleFeedbacks =
+    feedbackStatusFilter === "NEW"
+      ? feedbackItems.filter((f) => f.status !== "RESOLVED" && f.status !== "DISMISSED")
+      : feedbackItems;
 
   const queue = judge?.queue_by_status ?? {};
   const pendingCount =
@@ -87,10 +130,230 @@ export function RsiLabTab({
 
   return (
     <div className="cp-dev-main-col cp-dev-rsi-root" data-testid="dev-view-rsi">
-      {/* 4-Stage SOTA RSI Flywheel Status Strip */}
-      <RsiFlywheelOverview overview={overview} ledger={ledger} />
+      {/* Sub-view Switcher: Online Flywheel + Meta-Eval vs Offline Benchmark Redlines */}
+      <div className="cp-dev-toolbar-row">
+        <div className="cp-dev-seg-group" role="tablist" aria-label="RSI 视图切换">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={subTab === "online"}
+            className={`cp-dev-seg-btn ${subTab === "online" ? "is-active" : ""}`}
+            data-testid="rsi-sub-online"
+            onClick={() => setSubTab("online")}
+          >
+            在线进化飞轮与 Judge 元监控
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={subTab === "offline"}
+            className={`cp-dev-seg-btn ${subTab === "offline" ? "is-active" : ""}`}
+            data-testid="rsi-sub-offline"
+            onClick={() => setSubTab("offline")}
+          >
+            离线基准与红线评测
+          </button>
+        </div>
 
-      {/* Top 4 KPI strip */}
+        {subTab === "online" && (
+          <div className="cp-dev-action-row">
+            <button type="button" className="cp-dev-btn" onClick={onCopyPullCommand}>
+              复制 rsi_cli pull 命令
+            </button>
+            {onCreateExperiment && (
+              <button
+                type="button"
+                className="cp-dev-btn is-primary"
+                data-testid="rsi-open-create-btn"
+                onClick={() => setCreateOpen((v) => !v)}
+              >
+                {createOpen ? "收起表单" : "+ 新建 Tier 1 实验"}
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+
+      {subTab === "offline" ? (
+        <EvalConsoleTab
+          days={days}
+          onToast={(msg) => onToast?.(msg)}
+          onOpenFeedbackTriage={() => setSubTab("online")}
+        />
+      ) : loading && !overview ? (
+        <div className="cp-dev-page-stack">
+          <SkeletonGrid cards={4} />
+          <SkeletonRows rows={6} />
+        </div>
+      ) : (
+        <>
+          {/* 4-Stage SOTA RSI Flywheel Status Strip */}
+          <RsiFlywheelOverview overview={overview} ledger={ledger} />
+
+          {/* Judge Meta-Eval & Implicit/Explicit User Feedback Triage */}
+          <div className="cp-dev-two-col">
+            <section className="cp-dev-card cp-dev-equal-card" data-testid="rsi-meta-eval-card">
+              <div className="cp-dev-card-head">
+                <h3 className="cp-dev-card-title">Online Judge 元监控（防裁判漂移与盲区）</h3>
+                {(metaEval?.judge_blindspot_count ?? 0) > 0 && (
+                  <span className="cp-dev-pill is-err cp-dev-tabular">
+                    发现 {metaEval?.judge_blindspot_count} 例 Judge 盲区
+                  </span>
+                )}
+              </div>
+              <div className="cp-dev-mini-kpi-grid cp-dev-tabular">
+                <div>
+                  <span className="cp-dev-kpi-label">人机一致率</span>
+                  <strong>
+                    {metaEval?.agreement_rate_pct != null ? `${metaEval.agreement_rate_pct.toFixed(1)}%` : "--"}
+                    {metaEval?.matched_pairs ? ` (${metaEval.agreed_count}/${metaEval.matched_pairs})` : ""}
+                  </strong>
+                </div>
+                <div>
+                  <span className="cp-dev-kpi-label">Judge 盲区率</span>
+                  <strong className={(metaEval?.judge_blindspot_count ?? 0) > 0 ? "is-err-text" : ""}>
+                    {metaEval?.judge_blindspot_rate_pct != null ? `${metaEval.judge_blindspot_rate_pct.toFixed(1)}%` : "--"}
+                  </strong>
+                </div>
+                <div>
+                  <span className="cp-dev-kpi-label">误报率</span>
+                  <strong>
+                    {metaEval?.false_alarm_rate_pct != null ? `${metaEval.false_alarm_rate_pct.toFixed(1)}%` : "--"}
+                  </strong>
+                </div>
+                <div>
+                  <span className="cp-dev-kpi-label">分数分布</span>
+                  <strong>
+                    {metaEval?.score_distribution?.mean != null
+                      ? `${metaEval.score_distribution.mean.toFixed(2)}${
+                          metaEval.score_distribution.stddev != null
+                            ? ` ± ${metaEval.score_distribution.stddev.toFixed(2)}`
+                            : ""
+                        }`
+                      : "--"}
+                  </strong>
+                </div>
+              </div>
+              {(metaEval?.blindspot_samples?.length ?? 0) > 0 ? (
+                <div className="cp-dev-blindspot-list">
+                  {(metaEval?.blindspot_samples ?? []).slice(0, 3).map((bs) => (
+                    <button
+                      key={bs.message_id}
+                      type="button"
+                      className="cp-dev-blindspot-row"
+                      disabled={!bs.trace_ref || !onOpenTrace}
+                      data-testid={`rsi-blindspot-${bs.message_id}`}
+                      onClick={() => bs.trace_ref && onOpenTrace?.(bs.trace_ref)}
+                    >
+                      <span>
+                        盲区样本 #{bs.message_id} · 用户点踩「{feedbackReasonLabel(bs.reason_tag)}」，但 Judge 打分{" "}
+                        {bs.judge_score.toFixed(1)} / 5.0
+                      </span>
+                      {bs.trace_ref && <strong className="cp-dev-tabular">打开 Trace 现场 →</strong>}
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <p className="cp-dev-card-foot">当前窗口内无用户点踩与 Judge 高分冲突的盲区样本。</p>
+              )}
+            </section>
+
+            <section className="cp-dev-card cp-dev-equal-card" data-testid="dev-feedback-triage">
+              <div className="cp-dev-card-head">
+                <h3 className="cp-dev-card-title">用户隐式负反馈比率与待处理反馈队列</h3>
+                <div className="cp-dev-row-right">
+                  {onFeedbackStatusFilterChange && (
+                    <select
+                      className="cp-dev-select"
+                      aria-label="筛选反馈状态"
+                      value={feedbackStatusFilter}
+                      onChange={(e) => onFeedbackStatusFilterChange(e.target.value)}
+                    >
+                      <option value="NEW">待处理</option>
+                      <option value="RESOLVED">已处理</option>
+                      <option value="DISMISSED">已忽略</option>
+                      <option value="all">全部状态</option>
+                    </select>
+                  )}
+                  {onRefreshFeedback && (
+                    <button
+                      type="button"
+                      className="cp-dev-btn is-sm"
+                      onClick={onRefreshFeedback}
+                    >
+                      刷新反馈
+                    </button>
+                  )}
+                  <span className="cp-dev-card-meta cp-dev-tabular">{visibleFeedbacks.length} 条</span>
+                </div>
+              </div>
+              <div className="cp-dev-mini-kpi-grid cp-dev-tabular">
+                <div>
+                  <span className="cp-dev-kpi-label">重生成率</span>
+                  <strong>{fmtPct(implicitFb?.regenerate_rate_pct)}</strong>
+                </div>
+                <div>
+                  <span className="cp-dev-kpi-label">早停率</span>
+                  <strong>{fmtPct(implicitFb?.early_stop_rate_pct)}</strong>
+                </div>
+                <div>
+                  <span className="cp-dev-kpi-label">快速追问率</span>
+                  <strong>{fmtPct(implicitFb?.quick_reask_rate_pct)}</strong>
+                </div>
+                <div>
+                  <span className="cp-dev-kpi-label">模考放弃率</span>
+                  <strong>{fmtPct(abandonRatePct)}</strong>
+                </div>
+              </div>
+              {feedbackError ? (
+                <p className="cp-dev-card-foot is-err-text">{feedbackError}</p>
+              ) : feedbackLoading && visibleFeedbacks.length === 0 ? (
+                <SkeletonRows rows={2} compact />
+              ) : visibleFeedbacks.length === 0 ? (
+                <p className="cp-dev-card-foot">暂无用户反馈。</p>
+              ) : (
+                <div className="cp-dev-kv-rows">
+                  {visibleFeedbacks.map((fb) => {
+                    const busy = busyFeedbackIds?.has(fb.id) ?? false;
+                    return (
+                      <div key={fb.id} className="cp-dev-list-row" data-testid={`rsi-feedback-row-${fb.id}`}>
+                        <div>
+                          <div className="cp-dev-row-title">
+                            {sourceLabel(fb.source_kind)} · {feedbackReasonLabel(fb.reason_tag)}
+                          </div>
+                          <div className="cp-dev-cell-sub">{fb.note || fb.route || "用户反馈快照"}</div>
+                        </div>
+                        {onUpdateFeedbackStatus && fb.status !== "RESOLVED" && fb.status !== "DISMISSED" && (
+                          <div className="cp-dev-row-right">
+                            <button
+                              type="button"
+                              className="cp-dev-link-btn"
+                              disabled={busy}
+                              data-testid={`dev-feedback-resolve-${fb.id}`}
+                              onClick={() => void onUpdateFeedbackStatus(fb.id, "RESOLVED")}
+                            >
+                              标记已处理
+                            </button>
+                            <button
+                              type="button"
+                              className="cp-dev-link-btn is-muted"
+                              disabled={busy}
+                              data-testid={`dev-feedback-dismiss-${fb.id}`}
+                              onClick={() => void onUpdateFeedbackStatus(fb.id, "DISMISSED")}
+                            >
+                              忽略
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+          </div>
+
+          {/* Top 4 KPI strip */}
       <div className="cp-dev-kpi-grid cp-dev-rsi-kpi-grid">
         <article className="cp-dev-kpi-card" data-testid="rsi-kpi-judge">
           <span className="cp-dev-kpi-label">在线评委综合评分</span>
@@ -114,7 +377,7 @@ export function RsiLabTab({
             >
               <span className="cp-dev-dot" />
               {fuse?.tripped
-                ? `已熔断 (${fuse.reason || "limit"})`
+                ? `已熔断（${fuseReasonLabel(fuse.reason)}）`
                 : !judgeConfigured
                   ? "未配置 Judge Key"
                   : "运行正常"}
@@ -157,19 +420,6 @@ export function RsiLabTab({
             </span>
           </div>
           <div className="cp-dev-action-row">
-            {onCreateExperiment && (
-              <button
-                type="button"
-                className="cp-dev-btn is-primary"
-                data-testid="rsi-open-create-btn"
-                onClick={() => setCreateOpen((v) => !v)}
-              >
-                {createOpen ? "收起表单" : "+ 新建 Tier 1 实验"}
-              </button>
-            )}
-            <button type="button" className="cp-dev-btn" onClick={onCopyPullCommand}>
-              复制 rsi_cli pull 命令
-            </button>
             <button type="button" className="cp-dev-btn" disabled={loading} onClick={onRefresh}>
               刷新实验台
             </button>
@@ -202,7 +452,7 @@ export function RsiLabTab({
           <div className="cp-dev-pill-row">
             {judge!.top_failure_tags.map((item) => (
               <span key={item.tag} className="cp-dev-tag-chip cp-dev-tabular">
-                {item.tag} × {item.count}
+                {judgeFailureTagLabel(item.tag)} × {item.count}
               </span>
             ))}
           </div>
@@ -348,7 +598,7 @@ export function RsiLabTab({
       <section className="cp-dev-card" data-testid="rsi-low-score-section">
         <div className="cp-dev-card-head">
           <div>
-            <h3>低分待优化样本队列（Overall Score &lt; 3.0）</h3>
+            <h3>低分待优化样本队列（综合评分 &le; 3.0）</h3>
             <span className="cp-dev-card-sub">
               直接作为下一轮 RSI 飞轮的输入证据（脱敏，不含用户原文）
             </span>
@@ -364,7 +614,6 @@ export function RsiLabTab({
                 <tr>
                   <th>时间</th>
                   <th>场景</th>
-                  <th>目标</th>
                   <th>评分</th>
                   <th>失分标签</th>
                   <th>评委理由</th>
@@ -376,7 +625,6 @@ export function RsiLabTab({
                   <tr key={ev.id}>
                     <td className="cp-dev-tabular">{fmtShortTime(ev.created_at)}</td>
                     <td>{sourceLabel(ev.target_kind)}</td>
-                    <td className="cp-dev-tabular">{ev.target_id}</td>
                     <td className="cp-dev-tabular">
                       <span className="cp-dev-status-pill is-err">
                         {ev.overall_score.toFixed(1)}
@@ -386,13 +634,13 @@ export function RsiLabTab({
                       <div className="cp-dev-pill-row">
                         {ev.failure_tags.map((t) => (
                           <span key={t} className="cp-dev-tag-chip">
-                            {t}
+                            {judgeFailureTagLabel(t)}
                           </span>
                         ))}
                       </div>
                     </td>
                     <td>{ev.rationale}</td>
-                    <td className="cp-dev-tabular">{ev.variant || "--"}</td>
+                    <td className="cp-dev-tabular">{variantLabel(ev.variant)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -400,6 +648,8 @@ export function RsiLabTab({
           </div>
         )}
       </section>
+        </>
+      )}
     </div>
   );
 }

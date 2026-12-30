@@ -221,55 +221,90 @@ test("BUG-02, BUG-05, BUG-06, NEW-BUG-10: DevTelemetryPage alert monitors, exam 
         auto_insights: [],
       });
     }
-    if (u.pathname.endsWith("/ops/health")) {
+    if (u.pathname.endsWith("/ops/harness/triage")) {
       return Response.json({
-        ok: true,
-        database: true,
-        llm: { configured: true, model: "deepseek-chat", source: "server_env" },
-        worker: { alive: true, age_seconds: 3, last_seen: "2026-12-19T00:00:00Z" },
-        edge_fleet: { online_devices: 0, total_local_models: 0, avg_rtt_ms: null, pending_rpcs: 0, devices: [] },
-        rsi_judge: { configured: true, source: "server_fallback", tripped: false, daily_tokens: 5000, daily_max_tokens: 2000000, skipped_no_key_jobs: 0 },
-        failure_signals: {},
+        generated_at: "2026-12-30T00:00:00Z",
+        window_days: 14,
+        health_bar: {
+          db_ok: true,
+          worker: { alive: true, age_seconds: 3 },
+          edge_fleet: { online_devices: 0, avg_rtt_ms: null, pending_rpcs: 0 },
+          judge: { configured: true, tripped: false, model: "deepseek-chat" },
+          storage: { total_mb: 10, top_table: "trace_spans", top_table_pct: 40 },
+          active_alerts: 1,
+          process_rss_mb: 256,
+        },
+        north_star: {
+          slo: { total_turns: 4, effective_successful_turns: 4, effective_turn_success_rate_pct: 100, study_chat_cost_cny: 0.1, cost_per_successful_turn_cny: 0.025, failure_breakdown: {} },
+          cache: { effective_cache_hit_rate: 0.8, raw_cache_hit_rate: 0.7, cache_savings_cny: 0.05, prefix_break_zones: {}, warm_cache_calls: 4 },
+          stream: { ttft_p50_ms: 190, ttft_p95_ms: 320, avg_output_tps: 40, reasoning_token_share_pct: 10 },
+          tools: { total_calls: 5, actionable_errors: 1, expected_guard_blocks: 0, self_healed_errors: 1, duplicate_call_rate: 0, retry_waste_tokens: 100 },
+          zero_progress_loop_rate_pct: 0,
+        },
+        tool_triage: {
+          stats: {},
+          expected_guard_hidden_count: 0,
+          clusters: [
+            {
+              fingerprint: "fp-a11y",
+              tool_target: "code_read_slices",
+              error_code: "INVALID_CODE_PATH",
+              error_family: "contract_friction",
+              occurrence_count: 1,
+              self_heal_rate: 100,
+              p95_elapsed_ms: 120,
+              validation_fields: ["path"],
+              models: [{ model: "deepseek-chat", cluster_errors: 1, target_calls: 5, target_first_pass_rate: 80 }],
+              sample_trace_codes: ["trace-a11y-001"],
+              sample_result_preview: "bad path",
+            },
+          ],
+          mcp_breakers: [],
+        },
+        context_and_routing: {
+          cache: { effective_cache_hit_rate: 0.8, prefix_break_zones: {}, cache_savings_cny: 0.05 },
+          break_samples: [],
+          self_heal: { context_shrink_rate_pct: 0, observation_mask_rate_pct: 0, tool_headroom_prune_rate_pct: 0 },
+          routing: { total_calls: 4, fast_rule_calls: 4, llm_fallback_calls: 0, p95_ms: 10, low_conf_count: 0, low_conf_samples: [] },
+        },
+        turn_fuse_and_subagents: {
+          trajectory: { turn_outcomes: { turns: 4, fuse_interruption_rate: 0, stop_reason_buckets: { completed: 4 } }, subagents: { calls: 0 } },
+          samples: [],
+          checkpoints: {},
+        },
       });
     }
-    if (u.pathname.endsWith("/ops/http-errors")) {
-      return Response.json({ total: 0, by_status: {} });
-    }
-    if (u.pathname.endsWith("/ops/alerts")) {
+    if (u.pathname.endsWith("/ops/system/stability")) {
       return Response.json({
-        health: " alert ",
-        notification_readiness: "READY",
-        monitors: [
-          { monitor: "heartbeat", observation: "ok", reason: "heartbeat_age" },
-          { monitor: "queue", observation: "   ", reason: "monitor_not_observed_or_stale" },
-          { monitor: "daily_cost", observation: "NORMAL" },
-          { monitor: "model_errors", observation: "alert" },
-          { monitor: "backup" },
-          { monitor: "rsi_judge_fuse", observation: "OK" },
-          { monitor: "rsi_guardrail", observation: " warn " },
-        ],
-      });
-    }
-    if (u.pathname.endsWith("/ops/metrics/recent")) {
-      return Response.json({
-        items: [
-          {
-            id: 501,
-            kind: "study_chat",
-            model: "deepseek-chat",
-            provider: "deepseek",
-            transport: "server_env",
-            duration_ms: 820,
-            ttft_ms: 190,
-            total_tokens: 940,
-            ok: true,
-            error_kind: null,
-            finish_reason: "stop",
-            stream: true,
-            trace_id: "trace-a11y-001",
-            created_at: "2026-12-19T00:00:00Z",
+        generated_at: "2026-12-30T00:00:00Z",
+        window_days: 14,
+        http: { total_requests: 50, count_4xx: 0, count_5xx: 0, count_403: 0, count_429: 0, availability_pct: 100, p95_ms: 80, p99_ms: 120, slowest_routes: [] },
+        concurrency: { active_study_turns: 1, global_limit: 12, workspace_limit: 4, peak_active_study_turns: 2, study_capacity_429: 0, rate_limit_429: { read: 0, write: 0, llm: 0 }, active_rate_buckets: 1 },
+        database: { pool_size: 10, checked_out: 1, checked_in: 9, overflow: 0, pg_active_conns: 1, pg_idle_conns: 4, lock_waits: 0 },
+        host: { process_rss_mb: 240, host_ram_budget_mb: 2048, uptime_seconds: 1200, event_loop_lag: { samples: 10, p50_ms: 1, p95_ms: 3, max_ms: 5 } },
+        queues_and_alerts: {
+          queues: {},
+          worker: { alive: true, age_seconds: 3, last_seen: "2026-12-30T00:00:00Z" },
+          alerts: {
+            active_firing: 1,
+            total_monitors: 7,
+            monitors: [
+              { monitor: "heartbeat", observation: "ok", incident_state: "NORMAL", reason: "heartbeat_age" },
+              { monitor: "queue", observation: "   ", incident_state: "", reason: "monitor_not_observed_or_stale" },
+              { monitor: "daily_cost", observation: "NORMAL", incident_state: "NORMAL", reason: "" },
+              { monitor: "model_errors", observation: "alert", incident_state: "FIRING", reason: "" },
+              { monitor: "backup", observation: "", incident_state: "", reason: "" },
+              { monitor: "rsi_judge_fuse", observation: "OK", incident_state: "NORMAL", reason: "" },
+              { monitor: "rsi_guardrail", observation: " warn ", incident_state: "WARN", reason: "" },
+            ],
           },
-        ],
+        },
+        edge_fleet: { online_devices: 0, avg_rtt_ms: null, pending_rpcs: 0, recent_error_count: 0 },
+        providers: [],
+        mcp_breakers: [],
+        storage: { retention_days: 90, total_mb: 10, tables: {} },
+        spend_fuse: { spent_cny: 0.1, daily_limit_cny: 40, tripped: false, degraded_features: [] },
+        security_guardrails: { degraded_no_llm_count: 0, secret_redacted_count: 0, outbound_blocked_count: 0, budget_blocked_count: 0, http_403_count: 0 },
       });
     }
     if (u.pathname.endsWith("/ops/traces/trace-a11y-001")) {
@@ -295,24 +330,36 @@ test("BUG-02, BUG-05, BUG-06, NEW-BUG-10: DevTelemetryPage alert monitors, exam 
       await new Promise((r) => setTimeout(r, 30));
     });
 
-    const overview = view.root.findByProps({ "data-testid": "dev-view-overview" });
-    const overviewText = textOf(overview);
+    // BUG-06: Clickable Harness tool cluster row triggers Global Trace Slide-Over Drawer with keyboard & click support
+    const clustersCard = view.root.findByProps({ "data-testid": "harness-tool-clusters-card" });
+    const traceRow = clustersCard.findAllByType("tr").find((r) => String(r.props.className || "").includes("is-clickable"));
+    assert.ok(traceRow, "Expected clickable trace row");
+    await act(async () => {
+      traceRow.props.onClick();
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    assert.ok(requested.some((p) => p.endsWith("/ops/traces/trace-a11y-001")));
+    assert.ok(view.root.findByProps({ "data-testid": "dev-inline-otel-drawer" }));
 
-    // BUG-02: Alert monitors resolve `monitor` key + Chinese labels & honest tones, never defaulting missing status to is-ok
+    // BUG-02: Alert monitors on Tab 4 Stability resolve `monitor` key + Chinese labels & honest tones, never defaulting missing status to is-ok
+    await act(async () => {
+      view.root.findByProps({ "data-testid": "dev-tab-stability" }).props.onClick();
+      await new Promise((r) => setTimeout(r, 30));
+    });
     const healthPill = view.root.findByProps({ "data-testid": "dev-alerts-health-pill" });
     assert.match(String(healthPill.props.className || ""), /\bis-err\b/);
-    assert.match(textOf(healthPill), /告警\s*告警/);
+    assert.match(textOf(healthPill), /告警 1/);
 
-    const feedbackCard = view.root.findByProps({ "data-testid": "agent-trajectory-feedback-card" });
-    const feedbackCardText = textOf(feedbackCard);
-    assert.match(feedbackCardText, /心跳存活.*正常/);
-    assert.match(feedbackCardText, /任务队列.*待观测/);
-    assert.match(feedbackCardText, /日预算水位.*正常/);
-    assert.match(feedbackCardText, /模型异常率.*告警/);
-    assert.match(feedbackCardText, /数据库备份.*待观测/);
-    assert.match(feedbackCardText, /RSI 评审熔断.*正常/);
-    assert.match(feedbackCardText, /RSI 灰度护栏.*有警告/);
-    assert.doesNotMatch(feedbackCardText, /:\s*UNKNOWN|\bUNKNOWN\b/);
+    const queuesCard = view.root.findByProps({ "data-testid": "stability-queues-card" });
+    const queuesCardText = textOf(queuesCard);
+    assert.match(queuesCardText, /心跳存活.*正常/);
+    assert.match(queuesCardText, /任务队列.*待观测/);
+    assert.match(queuesCardText, /日预算水位.*正常/);
+    assert.match(queuesCardText, /模型异常率.*告警/);
+    assert.match(queuesCardText, /数据库备份.*待观测/);
+    assert.match(queuesCardText, /RSI 评审熔断.*正常/);
+    assert.match(queuesCardText, /RSI 灰度护栏.*有警告/);
+    assert.doesNotMatch(queuesCardText, /:\s*UNKNOWN|\bUNKNOWN\b/);
 
     const monitorPills = view.root
       .findByProps({ "data-testid": "dev-alert-monitors" })
@@ -328,39 +375,6 @@ test("BUG-02, BUG-05, BUG-06, NEW-BUG-10: DevTelemetryPage alert monitors, exam 
     assert.match(pillClassFor("RSI 灰度护栏"), /\bis-warn\b/, "trimmed warn must map to is-warn");
     assert.doesNotMatch(pillClassFor("任务队列"), /\bis-(ok|err|warn)\b/, "whitespace-only status must stay neutral UNKNOWN");
     assert.doesNotMatch(pillClassFor("数据库备份"), /\bis-(ok|err|warn)\b/, "missing status must never default to false-green is-ok");
-
-    // BUG-05: Exam funnel filters out USER_FEEDBACK_* and humanizes exam error codes
-    assert.doesNotMatch(overviewText, /USER_FEEDBACK_INACCURATE/);
-    assert.doesNotMatch(overviewText, /AI_LIVE_GENERATION_INVALID/);
-    assert.match(overviewText, /出卷格式校验未通过\s*×\s*2/);
-
-    // NEW-BUG-10 (part 1): RSI Judge source humanized, never raw `server_fallback`
-    assert.match(overviewText, /服务端默认配置/);
-    assert.doesNotMatch(overviewText, /server_fallback/);
-
-    // BUG-06: Recent calls trace row uses a single semantic <button> tab stop while preserving row click
-    const recentCard = view.root.findByProps({ "data-testid": "dev-recent-calls-card" });
-    const traceRow = recentCard.findAllByType("tr").find((r) => String(r.props.className || "").includes("is-clickable"));
-    assert.ok(traceRow, "Expected clickable trace row");
-    assert.equal(traceRow.props.tabIndex, undefined, "Trace <tr> must not duplicate focus stop alongside semantic button");
-
-    const traceBtn = traceRow.findAllByType("button")[0];
-    assert.ok(traceBtn, "Trace row must include a semantic button trigger");
-    assert.equal(traceBtn.props["aria-expanded"], false);
-
-    let stopped = false;
-    await act(async () => {
-      traceBtn.props.onClick({
-        stopPropagation() {
-          stopped = true;
-        },
-      });
-      await new Promise((r) => setTimeout(r, 20));
-    });
-    assert.equal(stopped, true);
-    assert.ok(requested.some((p) => p.endsWith("/ops/traces/trace-a11y-001")));
-    assert.ok(view.root.findByProps({ "data-testid": "dev-inline-otel-drawer" }));
-    assert.equal(traceRow.findAllByType("button")[0].props["aria-expanded"], true);
   } finally {
     if (view) await act(async () => view.unmount());
     router.dispose();

@@ -70,17 +70,15 @@ export async function runJourney08({ browser, env, screenshotDir }) {
         assert.equal(obsStatus.tracesOk, true, "Expected /api/v1/observatory/traces 200");
         assert.ok(obsStatus.tracesCount >= 1, `Expected >= 1 seeded trace, got ${obsStatus.tracesCount}`);
 
-        // Click a recent call row with trace_id inside DevTelemetryPage to open GenAISpanTree drawer
-        const recentCard = page.locator('[data-testid="dev-recent-calls-card"]');
-        await recentCard.waitFor({ state: "visible", timeout: 12_000 });
-        const traceRow = recentCard.locator("tbody tr.is-clickable").first();
-        await traceRow.waitFor({ state: "visible", timeout: 10_000 });
-        await traceRow.click();
-
-        const drawer = page.locator('[data-testid="dev-inline-otel-drawer"]');
-        await drawer.waitFor({ state: "visible", timeout: 12_000 });
-        await drawer.locator('[data-testid="genai-span-tree"]').waitFor({ state: "visible", timeout: 12_000 });
-        await drawer.scrollIntoViewIfNeeded();
+        // Verify Plan 3 5-Tab SOTA Observability tabs & Tab 3 Trace Inspector with GenAISpanTree
+        await page.locator('[data-testid="harness-northstar-strip"]').waitFor({ state: "visible", timeout: 12_000 });
+        await page.locator('[data-testid="dev-tab-cognitive"]').click();
+        await page.locator('[data-testid="dev-view-cognitive"]').waitFor({ state: "visible", timeout: 12_000 });
+        await page.locator('[data-testid="dev-tab-stability"]').click();
+        await page.locator('[data-testid="dev-view-stability"]').waitFor({ state: "visible", timeout: 12_000 });
+        await page.locator('[data-testid="dev-tab-traces"]').click();
+        await page.locator('[data-testid="dev-view-traces"]').waitFor({ state: "visible", timeout: 12_000 });
+        await page.locator('[data-testid="genai-span-tree"]').waitFor({ state: "visible", timeout: 12_000 });
         await saveAuditScreenshot(page, screenshotDir, "j08_dev_telemetry_genai_span_tree.png");
       },
       { page, screenshotDir },

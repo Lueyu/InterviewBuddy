@@ -1,57 +1,31 @@
-import {
-  alertMonitorLabel,
-  alertStatusLabel,
-  alertStatusTone,
-  errorCodeLabel,
-  insightBadgeLabel,
-  insightEvidenceLabel,
-  judgeSourceLabel,
-  sourceLabel,
-  statusLabel,
-} from "./consoleLabels";
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   devTelemetryApi,
-  type DiagnosticDetailData,
-  type DiagnosticListItem,
-  type DiagnosticsAnalyticsData,
-  type ExportTemplateId,
-  type OpsAlertsData,
-  type OpsHealthData,
-  type OpsHttpErrorsData,
-  type OpsRecentCall,
-  type OpsSummaryData,
+  type CognitiveHealthData,
+  type HarnessTriageData,
+  type OpsTraceDetailData,
   type RsiExperimentStatus,
+  type RsiImplicitFeedbackData,
   type RsiLedgerData,
   type RsiOverviewData,
+  type SystemStabilityData,
 } from "../../api/devTelemetry";
 import { evalTelemetryApi, type EvalFeedbackSnapshot } from "../../api/evalTelemetry";
-import GenAISpanTree, { type OTelSpanNode } from "../../components/observability/GenAISpanTree";
 import { useOptionalInterviewAppearance } from "../appearance";
-import { BrandEmblem } from "../kit/BrandEmblem";
-import { SkeletonGrid, SkeletonRows } from "../kit/MotionFeedback";
-import { DevReproTab } from "./DevReproTab";
+import { CognitiveMemoryRagTab } from "./CognitiveMemoryRagTab";
 import {
-  BATCH_SLICE_OPTIONS,
-  CalibrationCompassDoodle,
-  PROMPT_TEMPLATES,
-  REPRO_LAYER_OPTIONS,
-  TRANSPORT_LABELS,
-  WINDOW_OPTIONS,
   copyText,
-  fmtMs,
-  fmtNum,
-  fmtPct,
-  fmtShortTime,
-  fmtTokens,
+  DEV_TAB_META,
   triggerBlobDownload,
+  WINDOW_OPTIONS,
   type DevTab,
-  type ReproLayerTab,
 } from "./devTelemetryHelpers";
-import { EvalConsoleTab } from "./EvalConsoleTab";
+import { HarnessTriageTab } from "./HarnessTriageTab";
 import { RsiLabTab, type RsiCreatePayload } from "./RsiLabTab";
-import { TrajectoryReplayTab } from "./TrajectoryReplayTab";
+import { SystemStabilityTab } from "./SystemStabilityTab";
+import { TraceInspectorTab, type TraceSubView } from "./TraceInspectorTab";
+import { TraceSlideOverDrawer } from "./TraceSlideOverDrawer";
 import "./devTelemetry.css";
 
 export default function DevTelemetryPage() {
@@ -72,77 +46,58 @@ export default function DevTelemetryPage() {
     }
   }, [appearance, isDark]);
 
-  const [tab, setTab] = useState<DevTab>("overview");
+  const [tab, setTab] = useState<DevTab>("harness");
   const [days, setDays] = useState<number>(14);
   const [modelFilter, setModelFilter] = useState<string>("all");
+  const [includeExpectedGuard, setIncludeExpectedGuard] = useState<boolean>(false);
+  const [modelOptions, setModelOptions] = useState<string[]>([]);
 
-  // Overview & Health data
-  const [summary, setSummary] = useState<OpsSummaryData | null>(null);
-  const [analytics, setAnalytics] = useState<DiagnosticsAnalyticsData | null>(null);
-  const [health, setHealth] = useState<OpsHealthData | null>(null);
-  const [httpErrors, setHttpErrors] = useState<OpsHttpErrorsData | null>(null);
-  const [alerts, setAlerts] = useState<OpsAlertsData | null>(null);
-  const [recentCalls, setRecentCalls] = useState<OpsRecentCall[]>([]);
-  const [loading, setLoading] = useState<boolean>(false);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  // Tab 1: Harness Triage
+  const [harnessData, setHarnessData] = useState<HarnessTriageData | null>(null);
+  const [harnessLoading, setHarnessLoading] = useState<boolean>(false);
+  const [harnessError, setHarnessError] = useState<string | null>(null);
 
-  // Inline OTel Span Drawer for clicked recent call
-  const [activeTraceId, setActiveTraceId] = useState<string | null>(null);
-  const [traceLoading, setTraceLoading] = useState<boolean>(false);
-  const [traceDetail, setTraceDetail] = useState<{
-    shortCode?: string;
-    otelTraceId?: string | null;
-    durationMs?: number | null;
-    spans: OTelSpanNode[];
-  } | null>(null);
-  const [subTabRefreshNonce, setSubTabRefreshNonce] = useState<number>(0);
+  // Tab 2: Cognitive Health (Memory & RAG)
+  const [cognitiveData, setCognitiveData] = useState<CognitiveHealthData | null>(null);
+  const [cognitiveLoading, setCognitiveLoading] = useState<boolean>(false);
+  const [cognitiveError, setCognitiveError] = useState<string | null>(null);
 
-  // Lazy RSI tab state
+  // Tab 3: Trace Inspector handoff state
+  const [traceInitialRef, setTraceInitialRef] = useState<string | null>(null);
+  const [traceInitialSubView, setTraceInitialSubView] = useState<TraceSubView>("waterfall");
+  const [traceInitialTrajectoryId, setTraceInitialTrajectoryId] = useState<number | null>(null);
+
+  // Tab 4: System Stability & Concurrency
+  const [stabilityData, setStabilityData] = useState<SystemStabilityData | null>(null);
+  const [stabilityLoading, setStabilityLoading] = useState<boolean>(false);
+  const [stabilityError, setStabilityError] = useState<string | null>(null);
+
+  // Tab 5: RSI Evolution & Absorbed Feedback Queue
   const [rsiOverview, setRsiOverview] = useState<RsiOverviewData | null>(null);
   const [rsiLedger, setRsiLedger] = useState<RsiLedgerData | null>(null);
+  const [implicitFeedback, setImplicitFeedback] = useState<RsiImplicitFeedbackData | null>(null);
   const [rsiLoading, setRsiLoading] = useState<boolean>(false);
-
-  // Eval badge count (updated when Eval tab mounts)
-  const [evalBadgeCount, setEvalBadgeCount] = useState<number>(0);
-
-  // Batch Agent Export Workbench state
-  const [selectedSlices, setSelectedSlices] = useState<string[]>(() =>
-    BATCH_SLICE_OPTIONS.map((o) => o.key),
-  );
-  const [exportTemplate, setExportTemplate] = useState<ExportTemplateId>("optimize_prompt");
-  const [batchPreview, setBatchPreview] = useState<string | null>(null);
-  const [exportBusy, setExportBusy] = useState<boolean>(false);
-
-  // Diagnostics & User Feedback Triage tab state
-  const [diagCategory, setDiagCategory] = useState<string>("all");
-  const [diagOutcome, setDiagOutcome] = useState<string>("all");
-  const [diagSearch, setDiagSearch] = useState<string>("");
-  const [diagList, setDiagList] = useState<DiagnosticListItem[]>([]);
-  const [diagTotal, setDiagTotal] = useState<number>(0);
-  const [diagLoading, setDiagLoading] = useState<boolean>(false);
-  const [selectedDiagId, setSelectedDiagId] = useState<number | null>(null);
-  const [selectedDetail, setSelectedDetail] = useState<DiagnosticDetailData | null>(null);
-  const [detailLoading, setDetailLoading] = useState<boolean>(false);
-  const [activeLayerTab, setActiveLayerTab] = useState<ReproLayerTab>("validation");
-
-  const [feedbackStatusFilter, setFeedbackStatusFilter] = useState<string>("all");
   const [feedbackRows, setFeedbackRows] = useState<EvalFeedbackSnapshot[]>([]);
-  const [feedbackRevision, refreshFeedback] = useReducer((n: number) => n + 1, 0);
-  const [feedbackState, setFeedbackState] = useState<"loading" | "ready" | "failed">("loading");
+  const [feedbackStatusFilter, setFeedbackStatusFilter] = useState<string>("NEW");
+  const [feedbackLoading, setFeedbackLoading] = useState<boolean>(false);
+  const [feedbackError, setFeedbackError] = useState<string | null>(null);
   const [busyFeedbackIds, setBusyFeedbackIds] = useState<Set<number>>(new Set());
-  const feedbackItems = useMemo(
-    () => feedbackRows.filter((item) => feedbackStatusFilter === "all" || item.status === feedbackStatusFilter),
-    [feedbackRows, feedbackStatusFilter],
-  );
+  const feedbackReqSeqRef = useRef<number>(0);
 
-  // Single-incident Agent Repro Bundle Builder state
-  const [exportLayers, setExportLayers] = useState<string[]>(() =>
-    REPRO_LAYER_OPTIONS.map((o) => o.key),
-  );
-  const [includeSimilar, setIncludeSimilar] = useState<boolean>(true);
-  const [includePrompt, setIncludePrompt] = useState<boolean>(true);
-  const [singlePreview, setSinglePreview] = useState<string | null>(null);
+  // Per-tab AbortControllers to eliminate stale-response race overwrites
+  const harnessCtrl = useRef<AbortController | null>(null);
+  const cognitiveCtrl = useRef<AbortController | null>(null);
+  const stabilityCtrl = useRef<AbortController | null>(null);
+  const rsiCtrl = useRef<AbortController | null>(null);
 
+  // Global Slide-Over Trace Drawer
+  const [drawerTraceRef, setDrawerTraceRef] = useState<string | null>(null);
+  const [drawerDetail, setDrawerDetail] = useState<OpsTraceDetailData | null>(null);
+  const [drawerLoading, setDrawerLoading] = useState<boolean>(false);
+  const [drawerError, setDrawerError] = useState<string | null>(null);
+  const drawerCtrl = useRef<AbortController | null>(null);
+
+  const [exportBusy, setExportBusy] = useState<boolean>(false);
   const [toast, setToast] = useState<string | null>(null);
 
   const showToast = useCallback((msg: string) => {
@@ -152,474 +107,341 @@ export default function DevTelemetryPage() {
     }, 2600);
   }, []);
 
-  const [modelOptions, setModelOptions] = useState<string[]>([]);
-  const overviewRequest = useRef<AbortController | null>(null);
-  // 1. Overview & Health loader (runs on Overview tab or window/model change)
-  const loadOverview = useCallback(async () => {
-    overviewRequest.current?.abort();
-    const controller = new AbortController();
-    overviewRequest.current = controller;
-    const { signal } = controller;
-    const scope = { days, model: modelFilter === "all" ? undefined : modelFilter };
-    setLoading(true);
-    setLoadError(null);
+  // Load Tab 1 Harness Triage (abort-guarded)
+  const loadHarness = useCallback(async () => {
+    harnessCtrl.current?.abort();
+    const ctrl = new AbortController();
+    harnessCtrl.current = ctrl;
+    setHarnessLoading(true);
+    setHarnessError(null);
     try {
-      const [sumRes, anaRes, healthRes, errRes, alertRes, recentRes] = await Promise.all([
-        devTelemetryApi.summary(days, signal, scope.model),
-        devTelemetryApi.analytics(scope, signal),
-        devTelemetryApi.health(signal),
-        devTelemetryApi.httpErrors(signal),
-        devTelemetryApi.alerts(signal),
-        devTelemetryApi.recentCalls(40, signal, scope),
-      ]);
-      if (signal.aborted) return;
-      if (sumRes.agent?.unavailable) throw new Error("暂时无法读取模型调用统计，请刷新重试。");
-      if (!scope.model) {
-        setModelOptions([
-          ...(anaRes?.available_models ?? []),
-          ...(sumRes.agent?.by_model ?? []).map((row) => row.model),
-        ]);
+      const res = await devTelemetryApi.harnessTriage(
+        {
+          days,
+          model: modelFilter !== "all" ? modelFilter : undefined,
+          include_expected_guard: includeExpectedGuard,
+        },
+        ctrl.signal,
+      );
+      if (ctrl.signal.aborted) return;
+      setHarnessData(res);
+      const discovered = new Set<string>();
+      for (const cl of res.tool_triage?.clusters ?? []) {
+        for (const m of cl.models ?? []) {
+          if (m.model) discovered.add(m.model);
+        }
       }
-      setSummary(sumRes);
-      setAnalytics(anaRes);
-      setHealth(healthRes);
-      setHttpErrors(errRes);
-      setAlerts(alertRes);
-      setRecentCalls(recentRes.items ?? []);
+      for (const b of res.context_and_routing?.break_samples ?? []) {
+        if (b.model) discovered.add(b.model);
+      }
+      if (discovered.size > 0) {
+        setModelOptions((prev) => Array.from(new Set([...prev, ...discovered])).sort());
+      }
     } catch (err) {
-      if (signal.aborted) return;
-      setLoadError(err instanceof Error ? err.message : "加载开发者遥测失败，请确认管理员会话状态。");
+      if (ctrl.signal.aborted || (err as Error)?.name === "AbortError") return;
+      setHarnessError(err instanceof Error ? err.message : "加载 Harness 排障数据失败");
     } finally {
-      if (!signal.aborted) setLoading(false);
+      if (!ctrl.signal.aborted) setHarnessLoading(false);
     }
-  }, [days, modelFilter]);
+  }, [days, modelFilter, includeExpectedGuard]);
 
-  useEffect(() => {
-    if (tab === "overview") {
-      void loadOverview();
-      return () => overviewRequest.current?.abort();
+  // Load Tab 2 Cognitive Health (abort-guarded)
+  const loadCognitive = useCallback(async () => {
+    cognitiveCtrl.current?.abort();
+    const ctrl = new AbortController();
+    cognitiveCtrl.current = ctrl;
+    setCognitiveLoading(true);
+    setCognitiveError(null);
+    try {
+      const res = await devTelemetryApi.cognitiveHealth(days, ctrl.signal);
+      if (ctrl.signal.aborted) return;
+      setCognitiveData(res);
+    } catch (err) {
+      if (ctrl.signal.aborted || (err as Error)?.name === "AbortError") return;
+      setCognitiveError(err instanceof Error ? err.message : "加载记忆与检索数据失败");
+    } finally {
+      if (!ctrl.signal.aborted) setCognitiveLoading(false);
     }
-    setLoading(false);
-    setLoadError(null);
-  }, [tab, loadOverview]);
+  }, [days]);
 
-  // 2. Lazy RSI Flywheel loader
+  // Load Tab 4 System Stability (abort-guarded)
+  const loadStability = useCallback(async () => {
+    stabilityCtrl.current?.abort();
+    const ctrl = new AbortController();
+    stabilityCtrl.current = ctrl;
+    setStabilityLoading(true);
+    setStabilityError(null);
+    try {
+      const res = await devTelemetryApi.systemStability(days, ctrl.signal);
+      if (ctrl.signal.aborted) return;
+      setStabilityData(res);
+      const models = (res.providers ?? []).flatMap((p) => p.top_models ?? []).filter(Boolean);
+      if (models.length > 0) {
+        setModelOptions((prev) => Array.from(new Set([...prev, ...models])).sort());
+      }
+    } catch (err) {
+      if (ctrl.signal.aborted || (err as Error)?.name === "AbortError") return;
+      setStabilityError(err instanceof Error ? err.message : "加载系统稳定性与并发数据失败");
+    } finally {
+      if (!ctrl.signal.aborted) setStabilityLoading(false);
+    }
+  }, [days]);
+
+  // Load Feedback Snapshots independently (race-safe sequence guard)
+  const loadFeedbackOnly = useCallback(async (statusVal: string) => {
+    const seq = ++feedbackReqSeqRef.current;
+    setFeedbackLoading(true);
+    setFeedbackError(null);
+    try {
+      const res = await evalTelemetryApi.listFeedbackSnapshots({
+        status: statusVal,
+        limit: 50,
+      });
+      if (seq !== feedbackReqSeqRef.current) return;
+      setFeedbackRows(res.items ?? []);
+    } catch (err) {
+      if (seq !== feedbackReqSeqRef.current) return;
+      setFeedbackRows([]);
+      setFeedbackError(err instanceof Error ? `反馈加载失败：${err.message}` : "反馈加载失败");
+    } finally {
+      if (seq === feedbackReqSeqRef.current) {
+        setFeedbackLoading(false);
+      }
+    }
+  }, []);
+
+  // Load Tab 5 RSI Evolution (overview + ledger + summary implicit feedback rates, abort-guarded)
   const loadRsi = useCallback(async () => {
+    rsiCtrl.current?.abort();
+    const ctrl = new AbortController();
+    rsiCtrl.current = ctrl;
     setRsiLoading(true);
     try {
-      const [ov, lg] = await Promise.all([
-        devTelemetryApi.rsiOverview(days),
-        devTelemetryApi.rsiLedger(30).catch(() => null),
+      const [ovRes, ledRes, sumRes] = await Promise.allSettled([
+        devTelemetryApi.rsiOverview(days, ctrl.signal),
+        devTelemetryApi.rsiLedger(30, ctrl.signal),
+        devTelemetryApi.summary(days, ctrl.signal),
       ]);
-      setRsiOverview(ov);
-      if (lg) setRsiLedger(lg);
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : "加载 RSI 闭环数据失败");
+      if (ctrl.signal.aborted) return;
+      if (ovRes.status === "fulfilled") setRsiOverview(ovRes.value);
+      if (ledRes.status === "fulfilled") setRsiLedger(ledRes.value);
+      if (sumRes.status === "fulfilled" && sumRes.value.feedback?.implicit_rates_pct) {
+        setImplicitFeedback(sumRes.value.feedback.implicit_rates_pct);
+      } else if (ovRes.status === "fulfilled" && ovRes.value.implicit_feedback) {
+        setImplicitFeedback(ovRes.value.implicit_feedback);
+      }
     } finally {
-      setRsiLoading(false);
+      if (!ctrl.signal.aborted) setRsiLoading(false);
     }
-  }, [days, showToast]);
+  }, [days]);
 
   useEffect(() => {
-    if (tab === "rsi") {
-      void loadRsi();
-    }
+    return () => {
+      harnessCtrl.current?.abort();
+      cognitiveCtrl.current?.abort();
+      stabilityCtrl.current?.abort();
+      rsiCtrl.current?.abort();
+      drawerCtrl.current?.abort();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (tab === "harness") void loadHarness();
+  }, [tab, loadHarness]);
+
+  useEffect(() => {
+    if (tab === "cognitive") void loadCognitive();
+  }, [tab, loadCognitive]);
+
+  useEffect(() => {
+    if (tab === "stability") void loadStability();
+  }, [tab, loadStability]);
+
+  useEffect(() => {
+    if (tab === "rsi") void loadRsi();
   }, [tab, loadRsi]);
 
-  // 3. Lazy Diagnostics + User Feedback Triage loader
-  const loadDiagnostics = useCallback(async () => {
-    setDiagLoading(true);
-    try {
-      const res = await devTelemetryApi.listDiagnostics({
-        days,
-        category: diagCategory === "all" ? undefined : diagCategory,
-        outcome: diagOutcome === "all" ? undefined : diagOutcome,
-        model: modelFilter === "all" ? undefined : modelFilter,
-        search: diagSearch.trim() || undefined,
-        limit: 80,
-      });
-      setDiagList(res.items ?? []);
-      setDiagTotal(res.total ?? 0);
-      setSelectedDiagId((cur) => {
-        if (cur && res.items?.some((it) => it.id === cur)) return cur;
-        return res.items?.[0]?.id ?? null;
-      });
-    } catch {
-      /* non-fatal */
-    } finally {
-      setDiagLoading(false);
-    }
-  }, [days, diagCategory, diagOutcome, modelFilter, diagSearch]);
-
   useEffect(() => {
-    if (tab === "repro") void loadDiagnostics();
-  }, [tab, loadDiagnostics]);
+    if (tab === "rsi") void loadFeedbackOnly(feedbackStatusFilter);
+  }, [tab, feedbackStatusFilter, loadFeedbackOnly]);
 
-  useEffect(() => {
-    if (tab !== "repro") return;
-    const controller = new AbortController();
-    const { signal } = controller;
-    setFeedbackState("loading");
-    void evalTelemetryApi
-      .listFeedbackSnapshots({ status: feedbackStatusFilter, limit: 40 }, signal)
-      .then((res) => {
-        if (signal.aborted) return;
-        setFeedbackRows(res.items ?? []);
-        setFeedbackState("ready");
-      })
-      .catch(() => {
-        if (signal.aborted) return;
-        setFeedbackRows([]);
-        setFeedbackState("failed");
-      });
-    return () => controller.abort();
-  }, [tab, feedbackStatusFilter, feedbackRevision]);
-
-  // Load selected diagnostic detail
-  useEffect(() => {
-    if (tab !== "repro" || !selectedDiagId) {
-      setSelectedDetail(null);
-      return;
-    }
-    let active = true;
-    setDetailLoading(true);
-    setSinglePreview(null);
+  // Global Slide-Over Trace Drawer loader
+  const openTraceDrawer = useCallback((traceRef: string) => {
+    drawerCtrl.current?.abort();
+    const ctrl = new AbortController();
+    drawerCtrl.current = ctrl;
+    setDrawerTraceRef(traceRef);
+    setDrawerDetail(null);
+    setDrawerError(null);
+    setDrawerLoading(true);
     void devTelemetryApi
-      .getDiagnosticDetail(selectedDiagId)
+      .getTraceDetail(traceRef, ctrl.signal)
       .then((res) => {
-        if (active) setSelectedDetail(res);
+        if (!ctrl.signal.aborted) setDrawerDetail(res);
       })
-      .catch(() => {
-        if (active) setSelectedDetail(null);
+      .catch((err) => {
+        if ((err as Error)?.name === "AbortError") return;
+        setDrawerError(err instanceof Error ? err.message : "加载 Trace 详情失败");
       })
       .finally(() => {
-        if (active) setDetailLoading(false);
+        if (!ctrl.signal.aborted) setDrawerLoading(false);
       });
-    return () => {
-      active = false;
-    };
-  }, [tab, selectedDiagId]);
+  }, []);
 
-  // Open inline OTel Span Tree for a recent call
-  const handleInspectCallTrace = useCallback(
-    async (traceRef: string) => {
-      if (activeTraceId === traceRef) {
-        setActiveTraceId(null);
-        setTraceDetail(null);
-        return;
-      }
-      setActiveTraceId(traceRef);
-      setTraceLoading(true);
-      try {
-        const res = await devTelemetryApi.getTraceDetail(traceRef);
-        setTraceDetail({
-          shortCode: res.short_code,
-          otelTraceId: res.otel_trace_id,
-          durationMs: res.duration_ms,
-          spans: (res.spans ?? []) as OTelSpanNode[],
-        });
-      } catch (err) {
-        setTraceDetail(null);
-        showToast(err instanceof Error ? err.message : "加载 OTel 追踪树失败");
-      } finally {
-        setTraceLoading(false);
-      }
+  const closeTraceDrawer = useCallback(() => {
+    drawerCtrl.current?.abort();
+    setDrawerTraceRef(null);
+    setDrawerDetail(null);
+    setDrawerError(null);
+  }, []);
+
+  const handleOpenFullTrace = useCallback(
+    (traceRef: string, subView: TraceSubView = "waterfall", trajectoryId: number | null = null) => {
+      closeTraceDrawer();
+      setTraceInitialRef(traceRef);
+      setTraceInitialSubView(subView);
+      setTraceInitialTrajectoryId(trajectoryId);
+      setTab("traces");
     },
-    [activeTraceId, showToast],
+    [closeTraceDrawer],
   );
 
-  // RSI Experiment mutations
-  const handleRsiTransition = useCallback(
-    async (expId: number, targetStatus: RsiExperimentStatus, reason?: string) => {
-      try {
-        await devTelemetryApi.transitionRsiExperiment(expId, {
-          target_status: targetStatus,
-          reason,
-        });
-        showToast(`实验状态已更新为${statusLabel(targetStatus)}`);
-        await loadRsi();
-      } catch (err) {
-        showToast(err instanceof Error ? err.message : "实验状态流转失败");
-      }
-    },
-    [loadRsi, showToast],
-  );
-
-  const handleRsiCreate = useCallback(
-    async (payload: RsiCreatePayload) => {
-      await devTelemetryApi.createRsiExperiment(payload);
-      showToast(`已创建实验草稿：${payload.slug}`);
-      await loadRsi();
-    },
-    [loadRsi, showToast],
-  );
-
-  const handleCopyRsiPullCommand = useCallback(async () => {
-    const cmd = `python scripts/rsi/rsi_cli.py pull --days ${days}`;
-    const ok = await copyText(cmd);
-    showToast(ok ? "已复制 rsi_cli pull 命令" : cmd);
-  }, [days, showToast]);
-
-  // Feedback triage mutations
-  const handleResolveFeedback = useCallback(
-    async (snapshotId: number, nextStatus: "RESOLVED" | "DISMISSED") => {
-      setBusyFeedbackIds((ids) => new Set(ids).add(snapshotId));
-      try {
-        const updated = await evalTelemetryApi.patchFeedbackSnapshot(snapshotId, {
-          status: nextStatus,
-          resolved_note:
-            nextStatus === "RESOLVED"
-              ? "Marked resolved from Developer Console"
-              : "Dismissed from Developer Console",
-        });
-        setFeedbackRows((prev) =>
-          prev.map((item) => (item.id === snapshotId ? { ...item, ...updated } : item)),
-        );
-        refreshFeedback();
-        showToast(nextStatus === "RESOLVED" ? "已标记处理" : "已忽略");
-      } catch (err) {
-        showToast(err instanceof Error ? err.message : "更新反馈状态失败");
-      } finally {
-        setBusyFeedbackIds((ids) => {
-          const remaining = new Set(ids);
-          remaining.delete(snapshotId);
-          return remaining;
-        });
-      }
-    },
-    [showToast],
-  );
-
-  // Batch & Single Agent Export handlers
-  const toggleSlice = (key: string) => {
-    setSelectedSlices((prev) =>
-      prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key],
-    );
-  };
-
-  const toggleLayer = (key: string) => {
-    setExportLayers((prev) =>
-      prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key],
-    );
-  };
-
-  const handleCopyBatchMd = async () => {
-    setExportBusy(true);
-    try {
-      const text = await devTelemetryApi.exportBundleText({
-        format: "markdown",
-        days,
-        include: selectedSlices.join(","),
-        template: exportTemplate,
-        model: modelFilter === "all" ? undefined : modelFilter,
-      });
-      setBatchPreview(text);
-      const ok = await copyText(text);
-      showToast(ok ? "已复制批量 Agent 诊断 Prompt (Markdown)" : "已生成 Markdown 预览");
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : "导出失败");
-    } finally {
-      setExportBusy(false);
-    }
-  };
-
-  const handleDownloadBatchJson = async () => {
+  // Single-click Redacted Diagnostics Bundle Export
+  const handleQuickExport = useCallback(async () => {
     setExportBusy(true);
     try {
       const blob = await devTelemetryApi.exportBundleBlob({
         format: "json",
         days,
-        include: selectedSlices.join(","),
-        template: exportTemplate,
-        model: modelFilter === "all" ? undefined : modelFilter,
+        model: modelFilter !== "all" ? modelFilter : undefined,
       });
-      triggerBlobDownload(blob, `interviewbuddy-telemetry-${days}d.json`);
-      showToast("已下载结构化遥测 JSON");
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : "下载 JSON 失败");
+      triggerBlobDownload(blob, `interviewbuddy-triage-${days}d.json`);
+      showToast("已导出脱敏排障包");
+    } catch {
+      showToast("导出脱敏排障包失败");
     } finally {
       setExportBusy(false);
     }
-  };
+  }, [days, modelFilter, showToast]);
 
-  const handleCopySingleExport = async (format: "markdown" | "pytest") => {
-    if (!selectedDiagId) return;
-    setExportBusy(true);
-    try {
-      const text = await devTelemetryApi.exportSingleText(selectedDiagId, {
-        format,
-        layers: exportLayers.join(","),
-        include_similar: includeSimilar,
-        include_prompt: includePrompt,
-      });
-      setSinglePreview(text);
-      const ok = await copyText(text);
-      showToast(
-        ok
-          ? format === "pytest"
-            ? "已复制 Pytest 复现骨架"
-            : "已复制诊断复现包"
-          : "已生成复现预览",
-      );
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : "单条导出失败");
-    } finally {
-      setExportBusy(false);
-    }
-  };
-
-  const handleDownloadSingleJson = async () => {
-    if (!selectedDiagId) return;
-    setExportBusy(true);
-    try {
-      const blob = await devTelemetryApi.exportSingleBlob(selectedDiagId, {
-        format: "json",
-        layers: exportLayers.join(","),
-        include_similar: includeSimilar,
-        include_prompt: includePrompt,
-      });
-      triggerBlobDownload(blob, `diagnostic-${selectedDiagId}-repro.json`);
-      showToast("已下载诊断 JSON");
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : "下载失败");
-    } finally {
-      setExportBusy(false);
-    }
-  };
-
-  // Normalized Business Active Users (FIX BUG-1: support both `users.{active_1d,...}` and legacy `active_users.{dau,...}`)
-  const activeUsers = useMemo(() => {
-    const u = summary?.business?.users;
-    const legacy = summary?.business?.active_users;
-    return {
-      dau: u?.active_1d ?? legacy?.dau ?? 0,
-      wau: u?.active_7d ?? legacy?.wau ?? 0,
-      mau: u?.active_30d ?? legacy?.mau ?? 0,
-      total: u?.total ?? 0,
-    };
-  }, [summary]);
-
-  // Normalized HTTP Error Total (FIX BUG-2: support `total`, backend `counts`, and legacy `by_status`)
-  const httpErrorTotal = useMemo(() => {
-    if (!httpErrors) return 0;
-    if (typeof httpErrors.total === "number" && Number.isFinite(httpErrors.total)) {
-      return httpErrors.total;
-    }
-    const buckets =
-      httpErrors.counts && typeof httpErrors.counts === "object"
-        ? httpErrors.counts
-        : httpErrors.by_status && typeof httpErrors.by_status === "object"
-          ? httpErrors.by_status
-          : null;
-    if (buckets) {
-      return Object.values(buckets).reduce(
-        (acc, v) => acc + (typeof v === "number" && Number.isFinite(v) ? v : 0),
-        0,
-      );
-    }
-    return 0;
-  }, [httpErrors]);
-
-  const availableModels = useMemo(() => {
-    const set = new Set<string>(modelOptions);
-    if (modelFilter !== "all") set.add(modelFilter);
-    for (const m of analytics?.available_models ?? []) set.add(m);
-    for (const row of summary?.agent?.by_model ?? []) set.add(row.model);
-    return Array.from(set).sort();
-  }, [analytics, summary, modelOptions, modelFilter]);
-
-  const newFeedbackCount = useMemo(
-    () => feedbackItems.filter((f) => f.status === "NEW").length,
-    [feedbackItems],
+  const handleTransitionExperiment = useCallback(
+    async (expId: number, targetStatus: RsiExperimentStatus, reason?: string) => {
+      await devTelemetryApi.transitionRsiExperiment(expId, { target_status: targetStatus, reason });
+      showToast(`实验 #${expId} 状态已更新`);
+      await loadRsi();
+    },
+    [loadRsi, showToast],
   );
 
-  const funnel = analytics?.exam_funnel;
-  const funnelTotal = Math.max(1, funnel?.total ?? 0);
-  const examFunnelErrorCodes = useMemo(
-    () =>
-      (analytics?.top_error_codes ?? []).filter(
-        (ec) => !String(ec.code || "").trim().toUpperCase().startsWith("USER_FEEDBACK_"),
-      ),
-    [analytics],
+  const handleCreateExperiment = useCallback(
+    async (payload: RsiCreatePayload) => {
+      await devTelemetryApi.createRsiExperiment({
+        slug: payload.slug,
+        tier: payload.tier,
+        target_domain: payload.target_domain,
+        hypothesis: payload.hypothesis,
+        override_payload: payload.override_payload,
+      });
+      showToast(`已创建灰度实验 ${payload.slug}`);
+      await loadRsi();
+    },
+    [loadRsi, showToast],
   );
-  const edgeFleet = health?.edge_fleet;
-  const rsiJudgeHealth = health?.rsi_judge;
+
+  const handleCopyPullCommand = useCallback(() => {
+    const cmd = `python scripts/rsi/rsi_cli.py pull --days ${days}`;
+    void copyText(cmd).then((ok) => showToast(ok ? "已复制 rsi_cli pull 命令" : cmd));
+  }, [days, showToast]);
+
+  const handleUpdateFeedbackStatus = useCallback(
+    async (id: number, status: "RESOLVED" | "DISMISSED") => {
+      setBusyFeedbackIds((prev) => new Set(prev).add(id));
+      try {
+        await evalTelemetryApi.patchFeedbackSnapshot(id, { status });
+        setFeedbackRows((prev) =>
+          feedbackStatusFilter === "NEW"
+            ? prev.filter((r) => r.id !== id)
+            : prev.map((r) => (r.id === id ? { ...r, status } : r)),
+        );
+        showToast(status === "RESOLVED" ? "反馈已标记为已处理" : "反馈已忽略");
+      } catch {
+        showToast("更新反馈状态失败");
+      } finally {
+        setBusyFeedbackIds((prev) => {
+          const next = new Set(prev);
+          next.delete(id);
+          return next;
+        });
+      }
+    },
+    [feedbackStatusFilter, showToast],
+  );
 
   return (
     <div
       className="cp-dev-shell"
-      data-testid="dev-telemetry-page"
       data-dev-theme={isDark ? "dark" : "light"}
+      data-testid="dev-telemetry-page"
     >
-      {/* 52px Editorial Topbar */}
+      {/* Unified 52px Editorial Topbar */}
       <header className="cp-dev-topbar">
         <div className="cp-dev-topbar-left">
-          <Link to="/chat" className="cp-dev-back-link" data-testid="dev-back-to-workbench">
-            ← 工作台
+          <Link to="/chat" className="cp-dev-back-btn" data-testid="dev-back-to-workspace">
+            ← <span className="cp-dev-desktop-only">工作台</span>
           </Link>
-          <div className="cp-dev-brand">
-            <BrandEmblem size={22} />
-            <h1 className="cp-dev-brand-title">开发者控制台</h1>
-          </div>
-          <span className="cp-dev-owner-badge">管理员</span>
+          <h1 className="cp-dev-brand-title">观测与排障台</h1>
+
+          <nav className="cp-dev-nav-tabs cp-dev-desktop-nav" role="tablist" aria-label="观测排障主视图">
+            {DEV_TAB_META.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                role="tab"
+                aria-selected={tab === t.id}
+                className={`cp-dev-nav-tab ${tab === t.id ? "is-active" : ""}`}
+                data-testid={`dev-tab-${t.id}`}
+                onClick={() => setTab(t.id)}
+              >
+                {t.label}
+              </button>
+            ))}
+          </nav>
         </div>
 
         <div className="cp-dev-topbar-right">
-          {tab !== "trajectory" && (
-            <div className="cp-dev-window-group" role="group" aria-label="统计窗口">
-              {WINDOW_OPTIONS.map((w) => (
-                <button
-                  key={w}
-                  type="button"
-                  className={`cp-dev-window-btn cp-dev-tabular${days === w ? " is-active" : ""}`}
-                  onClick={() => setDays(w)}
-                >
-                  {w === 1 ? "24h" : `${w}d`}
-                </button>
-              ))}
-            </div>
-          )}
+          <div className="cp-dev-win-group" role="group" aria-label="时间窗口">
+            {WINDOW_OPTIONS.map((w) => (
+              <button
+                key={w}
+                type="button"
+                className={`cp-dev-win-btn cp-dev-tabular ${days === w ? "is-active" : ""}`}
+                data-testid={`dev-window-${w}d`}
+                onClick={() => setDays(w)}
+              >
+                {w === 1 ? "24h" : `${w}d`}
+              </button>
+            ))}
+          </div>
 
-          {(tab === "overview" || tab === "repro") && availableModels.length > 0 && (
-            <select
-              className="cp-dev-select"
-              aria-label="按模型筛选"
-              title={modelFilter === "all" ? "全部模型" : modelFilter}
-              value={modelFilter}
-              onChange={(e) => setModelFilter(e.target.value)}
-            >
-              <option value="all">全部模型</option>
-              {availableModels.map((m) => (
-                <option key={m} value={m}>
-                  {m}
-                </option>
-              ))}
-            </select>
-          )}
-
-          <button
-            type="button"
-            className="cp-dev-btn"
-            disabled={loading || rsiLoading}
-            onClick={() => {
-              if (tab === "overview") void loadOverview();
-              else if (tab === "rsi") void loadRsi();
-              else if (tab === "repro") {
-                void loadDiagnostics();
-                refreshFeedback();
-              } else {
-                setSubTabRefreshNonce((n) => n + 1);
-              }
-            }}
+          <select
+            className="cp-dev-model-select cp-dev-desktop-only"
+            aria-label="按模型筛选"
+            value={modelFilter}
+            data-testid="dev-model-filter"
+            onChange={(e) => setModelFilter(e.target.value)}
           >
-            {loading || rsiLoading ? "刷新中…" : "刷新"}
-          </button>
+            <option value="all">全部模型</option>
+            {modelOptions.map((m) => (
+              <option key={m} value={m}>
+                {m}
+              </option>
+            ))}
+          </select>
 
           <button
             type="button"
-            className="cp-dev-btn"
+            className="cp-dev-btn cp-dev-theme-btn"
             data-testid="dev-theme-toggle"
-            aria-label={isDark ? "切换日间宣纸主题" : "切换夜间松烟主题"}
             onClick={toggleDevTheme}
           >
             {isDark ? "日间" : "夜间"}
@@ -627,768 +449,109 @@ export default function DevTelemetryPage() {
         </div>
       </header>
 
-      <main className="cp-dev-body">
-        {/* Editorial Masthead */}
-        <section className="cp-dev-masthead">
-          <div className="cp-dev-masthead-copy">
-            <h2>运行指标与质量分析</h2>
-            <p>
-              <span className="cp-dev-wide-label">自带密钥的调用量与延迟在此统计，</span>费用以模型服务商账单为准。
-            </p>
-          </div>
-          <CalibrationCompassDoodle />
-        </section>
+      {/* Mobile 5-Tab Bar (<= 768px) */}
+      <nav className="cp-dev-mobile-tabs" role="tablist" aria-label="移动端观测导航">
+        {DEV_TAB_META.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            role="tab"
+            aria-selected={tab === t.id}
+            className={`cp-dev-mobile-tab ${tab === t.id ? "is-active" : ""}`}
+            data-testid={`dev-mobile-tab-${t.id}`}
+            onClick={() => setTab(t.id)}
+          >
+            {t.mobileLabel}
+          </button>
+        ))}
+      </nav>
 
-        {/* Primary 5-Tab Navigation */}
-        <nav className="cp-dev-tabs cp-dev-nav-tabs" role="tablist" aria-label="开发者控制台视图">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === "overview"}
-            className={`cp-dev-tab${tab === "overview" ? " is-active" : ""}`}
-            data-testid="dev-tab-overview"
-            onClick={() => setTab("overview")}
-          >
-            <span className="cp-dev-wide-label">总览与健康</span>
-            <span className="cp-dev-compact-label">总览</span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === "rsi"}
-            className={`cp-dev-tab${tab === "rsi" ? " is-active" : ""}`}
-            data-testid="dev-tab-rsi"
-            onClick={() => setTab("rsi")}
-          >
-            <span className="cp-dev-wide-label">RSI 自进化闭环</span>
-            <span className="cp-dev-compact-label">实验</span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === "repro"}
-            className={`cp-dev-tab${tab === "repro" ? " is-active" : ""}`}
-            data-testid="dev-tab-repro"
-            onClick={() => setTab("repro")}
-          >
-            <span className="cp-dev-wide-label">诊断与反馈</span>
-            <span className="cp-dev-compact-label">诊断</span>
-            {newFeedbackCount > 0 && (
-              <span className="cp-dev-tab-badge cp-dev-tabular">{newFeedbackCount}</span>
-            )}
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === "trajectory"}
-            className={`cp-dev-tab${tab === "trajectory" ? " is-active" : ""}`}
-            data-testid="dev-tab-trajectory"
-            onClick={() => setTab("trajectory")}
-          >
-            <span className="cp-dev-wide-label">轨迹回放</span>
-            <span className="cp-dev-compact-label">回放</span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === "eval"}
-            className={`cp-dev-tab${tab === "eval" ? " is-active" : ""}`}
-            data-testid="dev-tab-eval"
-            onClick={() => setTab("eval")}
-          >
-            <span className="cp-dev-wide-label">自动化评测</span>
-            <span className="cp-dev-compact-label">评测</span>
-            {evalBadgeCount > 0 && (
-              <span className="cp-dev-tab-badge cp-dev-tabular">{evalBadgeCount}</span>
-            )}
-          </button>
-        </nav>
-
-        {loadError && (
-          <div className="cp-dev-error-banner" role="alert">
-            {loadError}
-          </div>
+      {/* Main Content Container */}
+      <main className="cp-dev-content">
+        {tab === "harness" && (
+          <HarnessTriageTab
+            data={harnessData}
+            loading={harnessLoading}
+            error={harnessError}
+            includeExpectedGuard={includeExpectedGuard}
+            onToggleExpectedGuard={() => setIncludeExpectedGuard((v) => !v)}
+            onRetry={() => void loadHarness()}
+            onExportBundle={() => void handleQuickExport()}
+            exportBusy={exportBusy}
+            onOpenTrace={openTraceDrawer}
+          />
         )}
 
-        {/* ==================== TAB 1: OVERVIEW & HEALTH ==================== */}
-        {tab === "overview" && loading && (
-          <div className="cp-dev-main-col" data-testid="dev-overview-loading">
-            <SkeletonGrid cards={6} columns={3} label="正在读取运行指标…" />
-            <SkeletonRows rows={4} compact label="正在读取调用明细…" />
-          </div>
-        )}
-        {tab === "overview" && !loading && !loadError && summary && (
-          <div className="cp-dev-split-overview" data-testid="dev-view-overview">
-            <div className="cp-dev-main-col">
-              {/* Real-Time System Health, Edge WSS Fleet & RSI Judge Strip */}
-              <section className="cp-dev-health-strip" data-testid="dev-health-fleet-strip">
-                <div className="cp-dev-health-pills">
-                  <span className={`cp-dev-status-pill ${health?.database ? "is-ok" : "is-err"}`}>
-                    <span className="cp-dev-dot" />
-                    DB {health?.database == null ? "未知" : health.database ? "正常" : "异常"}
-                  </span>
-                  <span
-                    className={`cp-dev-status-pill ${
-                      health?.llm?.configured ? "is-ok" : "is-cyan"
-                    }`}
-                  >
-                    <span className="cp-dev-dot" />
-                    {health?.llm?.byok_mode === "local_only"
-                      ? health?.llm?.configured
-                        ? `本地 BYOK (${health.llm.model || "服务端兜底就绪"})`
-                        : "浏览器提供模型配置"
-                      : health?.llm?.configured
-                        ? `LLM ${health.llm.model || "已配置"}`
-                        : "LLM 未配置"}
-                  </span>
-                  <span className={`cp-dev-status-pill ${health?.worker?.alive ? "is-ok" : "is-warn"}`}>
-                    <span className="cp-dev-dot" />
-                    Worker{" "}
-                    {health?.worker?.alive
-                      ? `在线 (${health.worker.age_seconds ?? 0}s)`
-                      : "未检出心跳"}
-                  </span>
-                  <span
-                    className={`cp-dev-status-pill ${
-                      (edgeFleet?.online_devices ?? 0) > 0 ? "is-ok" : ""
-                    }`}
-                    data-testid="dev-edge-fleet-pill"
-                  >
-                    <span className="cp-dev-dot" />
-                    Edge WSS {edgeFleet?.online_devices ?? 0} 台在线
-                    {(edgeFleet?.total_local_models ?? 0) > 0
-                      ? ` · ${edgeFleet!.total_local_models} 本地模型`
-                      : ""}
-                    {edgeFleet?.avg_rtt_ms != null ? ` · ${edgeFleet.avg_rtt_ms}ms` : ""}
-                  </span>
-                  <span
-                    className={`cp-dev-status-pill ${
-                      rsiJudgeHealth?.tripped
-                        ? "is-err"
-                        : rsiJudgeHealth?.configured
-                          ? "is-ok"
-                          : "is-warn"
-                    }`}
-                  >
-                    <span className="cp-dev-dot" />
-                    RSI Judge{" "}
-                    {rsiJudgeHealth?.tripped
-                      ? "已熔断"
-                      : rsiJudgeHealth?.configured
-                        ? `就绪 (${judgeSourceLabel(rsiJudgeHealth.source)})`
-                        : "待配置 Key"}
-                  </span>
-                </div>
-                <span
-                  className={`cp-dev-status-pill ${alertStatusTone(alerts?.health)}`}
-                  data-testid="dev-alerts-health-pill"
-                >
-                  告警 {alerts?.health ? alertStatusLabel(alerts.health) : "暂无数据"}
-                </span>
-              </section>
-
-              {/* Core 6 KPIs (Zero CNY, Fixed DAU/WAU/MAU & HTTP Error Total) */}
-              <div className="cp-dev-kpi-grid cp-dev-overview-metrics">
-                <article className="cp-dev-kpi-card" data-testid="kpi-ttft">
-                  <span className="cp-dev-kpi-label">流式首个输出 P95</span>
-                  <strong className="cp-dev-kpi-value cp-dev-tabular">
-                    {fmtMs(summary?.agent?.ttft_ms?.p95)}
-                  </strong>
-                  <span className="cp-dev-kpi-sub cp-dev-tabular">
-                    <span>P50 {fmtMs(summary.agent.ttft_ms?.p50)}</span>{" "}
-                    <span>流式 {fmtPct(summary.agent.stream_share)}</span>
-                    {summary.agent.ttft_ms?.count != null && <span>有效样本 {summary.agent.ttft_ms.count} 次</span>}
-                  </span>
-                </article>
-
-                <article className="cp-dev-kpi-card" data-testid="kpi-latency">
-                  <span className="cp-dev-kpi-label">总耗时 P95</span>
-                  <strong className="cp-dev-kpi-value cp-dev-tabular">
-                    {fmtMs(summary?.agent?.latency_ms?.p95)}
-                  </strong>
-                  <span className="cp-dev-kpi-sub cp-dev-tabular">
-                    <span>均值 {fmtMs(summary?.agent?.latency_ms?.avg)}</span>{" "}
-                    <span>P99 {fmtMs(summary?.agent?.latency_ms?.p99)}</span>
-                  </span>
-                </article>
-
-                <article className="cp-dev-kpi-card" data-testid="kpi-ok-rate">
-                  <span className="cp-dev-kpi-label">调用成功率</span>
-                  <strong className="cp-dev-kpi-value cp-dev-tabular">
-                    {fmtPct(summary?.agent?.ok_rate)}
-                  </strong>
-                  <span className="cp-dev-kpi-sub cp-dev-tabular">
-                    <span>{summary.agent.truncated ? "最近" : "总调用"} {fmtNum(summary.agent.calls)}</span>{" "}
-                    <span>进程 HTTP 错 {fmtNum(httpErrorTotal)}</span>
-                  </span>
-                </article>
-
-                <article className="cp-dev-kpi-card" data-testid="kpi-first-pass">
-                  <span className="cp-dev-kpi-label">出卷首轮通过率</span>
-                  <strong className="cp-dev-kpi-value cp-dev-tabular">
-                    {fmtPct(funnel?.first_pass_rate)}
-                  </strong>
-                  <span className="cp-dev-kpi-sub cp-dev-tabular">
-                    <span>有效成功率 {fmtPct(funnel?.effective_success_rate)}</span>{" "}
-                    <span>总计 {fmtNum(funnel?.total)} 次</span>
-                  </span>
-                </article>
-
-                <article className="cp-dev-kpi-card" data-testid="kpi-bank-backfill">
-                  <span className="cp-dev-kpi-label">题库兜底占比</span>
-                  <strong className="cp-dev-kpi-value cp-dev-tabular">
-                    {fmtPct(funnel?.bank_fallback_rate)}
-                  </strong>
-                  <span className="cp-dev-kpi-sub cp-dev-tabular">
-                    <span>AI 题 {fmtNum(funnel?.total_ai_questions)}</span>{" "}
-                    <span>兜底题 {fmtNum(funnel?.total_bank_questions)}</span>
-                  </span>
-                </article>
-
-                <article className="cp-dev-kpi-card" data-testid="kpi-tokens-cost">
-                  <span className="cp-dev-kpi-label">调用总词元</span>
-                  <strong className="cp-dev-kpi-value cp-dev-tabular">
-                    {fmtTokens(summary?.agent?.tokens?.total)} tok
-                  </strong>
-                  <span className="cp-dev-kpi-sub cp-dev-tabular">
-                    <span>DAU {activeUsers.dau}</span> <span>WAU {activeUsers.wau}</span> <span>MAU {activeUsers.mau}</span>
-                    <span>输入缓存命中{" "}
-                    {summary?.agent?.cache_hit_rate != null
-                      ? `${(summary.agent.cache_hit_rate * 100).toFixed(1)}%`
-                      : "--"}</span>
-                  </span>
-                </article>
-              </div>
-
-              {/* Local Transport & Model Matrix (Zero CNY) */}
-              <section className="cp-dev-card" data-testid="dev-transport-model-card">
-                <div className="cp-dev-card-head">
-                  <div>
-                    <h3>各通道和模型表现</h3>
-                    <span className="cp-dev-card-sub">
-                      耗时覆盖全部调用。TTFT 只统计流式首段正文或工具调用。缓存命中率按输入词元加权。
-                    </span>
-                  </div>
-                </div>
-
-                {(summary?.agent?.by_transport?.length ?? 0) > 0 && (
-                  <div className="cp-dev-pill-row" data-testid="dev-transport-pills">
-                    {summary!.agent.by_transport!.map((tr) => (
-                      <span key={tr.transport} className="cp-dev-tag-chip cp-dev-tabular">
-                        <strong>{TRANSPORT_LABELS[tr.transport] || tr.transport}</strong> ·{" "}
-                        {tr.calls} 次 · 成功 {fmtPct(tr.ok_rate)} · TTFT P95 {fmtMs(tr.p95_ttft_ms)} ·{" "}
-                        {fmtTokens(tr.tokens)} tok
-                      </span>
-                    ))}
-                  </div>
-                )}
-
-                {(summary?.agent?.by_model?.length ?? 0) === 0 ? (
-                  <p className="cp-dev-empty">当前窗口内暂无模型调用统计。</p>
-                ) : (
-                  <div className="cp-dev-table-wrap">
-                    <table className="cp-dev-table">
-                      <thead>
-                        <tr>
-                          <th>模型</th>
-                          <th>主通道</th>
-                          <th>调用 / 失败</th>
-                          <th>均值耗时</th>
-                          <th>P95 TTFT</th>
-                          <th>单次 Token</th>
-                          <th>缓存命中</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {summary!.agent.by_model.map((row) => (
-                          <tr key={row.model}>
-                            <td className="cp-dev-mono">{row.model}</td>
-                            <td>
-                              <span className="cp-dev-tag-chip">
-                                {TRANSPORT_LABELS[row.primary_transport || ""] ||
-                                  row.primary_transport ||
-                                  "server_env"}
-                              </span>
-                            </td>
-                            <td className="cp-dev-tabular">
-                              {row.calls} /{" "}
-                              <span style={{ color: row.errors > 0 ? "var(--dev-err)" : undefined }}>
-                                {row.errors}
-                              </span>
-                            </td>
-                            <td className="cp-dev-tabular">{fmtMs(row.avg_ms)}</td>
-                            <td className="cp-dev-tabular">{fmtMs(row.p95_ttft_ms)}</td>
-                            <td className="cp-dev-tabular">
-                              {fmtTokens(row.avg_tokens ?? (row.calls ? row.tokens / row.calls : 0))}
-                            </td>
-                            <td className="cp-dev-tabular">
-                              {row.cache_hit_rate != null
-                                ? `${(row.cache_hit_rate * 100).toFixed(1)}%`
-                                : "--"}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </section>
-
-              {/* Exam Funnel + Agent Trajectory & Feedback Summary */}
-              <div className="cp-dev-two-col">
-                <section className="cp-dev-card">
-                  <div className="cp-dev-card-head">
-                    <div>
-                      <h3>出卷质量漏斗</h3>
-                      <span className="cp-dev-card-sub">
-                        首轮通过 / 规范化自愈 / 题库兜底 / 失败分布
-                      </span>
-                    </div>
-                  </div>
-                  <div className="cp-dev-funnel-bar" aria-label="出卷漏斗比例">
-                    <div
-                      className="cp-dev-funnel-seg is-first"
-                      style={{ width: `${((funnel?.ai_first_pass ?? 0) / funnelTotal) * 100}%` }}
-                    />
-                    <div
-                      className="cp-dev-funnel-seg is-repair"
-                      style={{ width: `${((funnel?.ai_repair_pass ?? 0) / funnelTotal) * 100}%` }}
-                    />
-                    <div
-                      className="cp-dev-funnel-seg is-bank"
-                      style={{
-                        width: `${((funnel?.bank_fallback_pass ?? 0) / funnelTotal) * 100}%`,
-                      }}
-                    />
-                    <div
-                      className="cp-dev-funnel-seg is-fail"
-                      style={{ width: `${((funnel?.failed ?? 0) / funnelTotal) * 100}%` }}
-                    />
-                  </div>
-                  <div className="cp-dev-legend-row cp-dev-tabular">
-                    <span>首轮通过 {funnel?.ai_first_pass ?? 0}</span>
-                    <span>自愈通过 {funnel?.ai_repair_pass ?? 0}</span>
-                    <span>题库兜底 {funnel?.bank_fallback_pass ?? 0}</span>
-                    <span>失败 {funnel?.failed ?? 0}</span>
-                  </div>
-                  {examFunnelErrorCodes.length > 0 && (
-                    <div className="cp-dev-pill-row">
-                      {examFunnelErrorCodes.slice(0, 5).map((ec) => (
-                        <span
-                          key={ec.code}
-                          className="cp-dev-tag-chip cp-dev-tabular"
-                          title={ec.code}
-                        >
-                          {errorCodeLabel(ec.code)} × {ec.count}
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                </section>
-
-                <section className="cp-dev-card" data-testid="agent-trajectory-feedback-card">
-                  <div className="cp-dev-card-head">
-                    <div>
-                      <h3>Agent 轨迹与反馈健康</h3>
-                      <span className="cp-dev-card-sub">
-                        RAG 召回 · ReAct 轮次 · HITL 审批 · 用户显式反馈
-                      </span>
-                    </div>
-                  </div>
-                  <div className="cp-dev-pill-row cp-dev-tabular">
-                    <span className="cp-dev-tag-chip">
-                      RAG 调用 {summary?.trajectory?.rag?.calls ?? 0} · 空召回{" "}
-                      {fmtPct(summary?.trajectory?.rag?.empty_rate)}
-                    </span>
-                    <span className="cp-dev-tag-chip">
-                      ReAct 轮次均 {summary?.trajectory?.react?.avg_rounds?.toFixed(1) ?? "--"} ·
-                      超限 {fmtPct(summary?.trajectory?.react?.budget_hit_rate)}
-                    </span>
-                    <span className="cp-dev-tag-chip">
-                      自愈 {summary?.trajectory?.self_heal_count ?? 0} 次 · 压缩{" "}
-                      {summary?.trajectory?.compactions ?? 0} 次
-                    </span>
-                    <span className="cp-dev-tag-chip">
-                      显式好评率 {fmtPct(summary?.feedback?.positive_rate)} (赞{" "}
-                      {summary?.feedback?.up ?? 0} / 踩 {summary?.feedback?.down ?? 0})
-                    </span>
-                  </div>
-                  {(alerts?.monitors?.length ?? 0) > 0 && (
-                    <div className="cp-dev-pill-row" data-testid="dev-alert-monitors">
-                      {alerts!.monitors.map((mon, idx) => {
-                        const rawKey = mon.monitor || mon.name || mon.key || "";
-                        const rawObs =
-                          typeof mon.observation === "string" && mon.observation.trim()
-                            ? mon.observation
-                            : typeof mon.status === "string" && mon.status.trim()
-                              ? mon.status
-                              : "UNKNOWN";
-                        const obs = rawObs.trim().toUpperCase();
-                        const tone = alertStatusTone(obs);
-                        const isAlert = tone === "is-err" || tone === "is-warn";
-                        return (
-                          <span
-                            key={`${rawKey || "monitor"}-${idx}`}
-                            className={
-                              isAlert
-                                ? `cp-dev-status-pill ${tone}`
-                                : `cp-dev-tag-chip${tone ? ` ${tone}` : ""}`
-                            }
-                            title={
-                              rawKey
-                                ? `${rawKey}: ${obs}${mon.reason ? ` (${String(mon.reason)})` : ""}`
-                                : undefined
-                            }
-                          >
-                            {alertMonitorLabel(rawKey)}：{alertStatusLabel(obs)}
-                          </span>
-                        );
-                      })}
-                    </div>
-                  )}
-                </section>
-              </div>
-
-              {/* Recent LLM Calls with Inline GenAISpanTree OTel Drawer */}
-              <section className="cp-dev-card" data-testid="dev-recent-calls-card">
-                <div className="cp-dev-card-head">
-                  <div>
-                    <h3>最近调用流（点击带 Trace 行展开 OTel 瀑布树）</h3>
-                    <span className="cp-dev-card-sub">
-                      覆盖 Chat / Exam / Voice Battle Report / Edge Daemon 调用
-                    </span>
-                  </div>
-                </div>
-
-                {recentCalls.length === 0 ? (
-                  <p className="cp-dev-empty">暂无最近调用记录。</p>
-                ) : (
-                  <div className="cp-dev-table-wrap">
-                    <table className="cp-dev-table">
-                      <thead>
-                        <tr>
-                          <th>时间</th>
-                          <th>场景</th>
-                          <th>模型</th>
-                          <th>通道</th>
-                          <th>TTFT / 耗时</th>
-                          <th>Tokens</th>
-                          <th>状态</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {recentCalls.slice(0, 20).map((call) => {
-                          const traceRef =
-                            call.trace_id !== null && call.trace_id !== undefined
-                              ? String(call.trace_id).trim()
-                              : "";
-                          const hasTrace = traceRef.length > 0;
-                          const isSelected = hasTrace && activeTraceId === traceRef;
-                          return (
-                            <tr
-                              key={call.id}
-                              className={`${hasTrace ? "is-clickable" : ""}${isSelected ? " is-selected" : ""}`}
-                              onClick={() => {
-                                if (hasTrace) void handleInspectCallTrace(traceRef);
-                              }}
-                            >
-                              <td className="cp-dev-tabular">{fmtShortTime(call.created_at)}</td>
-                              <td>
-                                {hasTrace ? (
-                                  <button
-                                    type="button"
-                                    className="cp-dev-trace-row-btn"
-                                    aria-expanded={isSelected}
-                                    aria-label={`查看 ${sourceLabel(call.kind)} 调用的 OTel 瀑布树`}
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      void handleInspectCallTrace(traceRef);
-                                    }}
-                                  >
-                                    {sourceLabel(call.kind)}
-                                  </button>
-                                ) : (
-                                  sourceLabel(call.kind)
-                                )}
-                              </td>
-                              <td className="cp-dev-mono">{call.model || "--"}</td>
-                              <td>
-                                <span className="cp-dev-tag-chip">
-                                  {TRANSPORT_LABELS[call.transport || ""] ||
-                                    call.transport ||
-                                    "server_env"}
-                                </span>
-                              </td>
-                              <td className="cp-dev-tabular">
-                                {fmtMs(call.ttft_ms)} / {fmtMs(call.duration_ms)}
-                              </td>
-                              <td className="cp-dev-tabular">{fmtTokens(call.total_tokens)}</td>
-                              <td>
-                                {call.ok ? (
-                                  <span className="cp-dev-tag-chip">正常</span>
-                                ) : (
-                                  <span className="cp-dev-status-pill is-err">
-                                    {call.error_kind || "ERR"}
-                                  </span>
-                                )}
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-
-                {activeTraceId !== null && (
-                  <div className="cp-dev-trace-drawer" data-testid="dev-inline-otel-drawer">
-                    <div className="cp-dev-card-head">
-                      <div>
-                        <h3>调用追踪 {traceDetail?.shortCode} · OTel 时间线</h3>
-                      </div>
-                      <button
-                        type="button"
-                        className="cp-dev-btn is-sm"
-                        onClick={() => {
-                          setActiveTraceId(null);
-                          setTraceDetail(null);
-                        }}
-                      >
-                        收起追踪树
-                      </button>
-                    </div>
-                    {traceLoading ? (
-                      <SkeletonRows rows={3} compact label="正在加载 OTel Span 明细…" />
-                    ) : traceDetail ? (
-                      <GenAISpanTree
-                        shortCode={traceDetail.shortCode}
-                        otelTraceId={traceDetail.otelTraceId}
-                        totalDurationMs={traceDetail.durationMs}
-                        spans={traceDetail.spans}
-                      />
-                    ) : (
-                      <p className="cp-dev-empty">未找到该 Trace 的 Span 记录。</p>
-                    )}
-                  </div>
-                )}
-              </section>
-            </div>
-
-            {/* Right Rail: Zero-LLM Auto-Insights & External Agent Export Workbench */}
-            <aside className="cp-dev-export-rail" data-testid="dev-agent-export-workbench">
-              <section className="cp-dev-card">
-                <div className="cp-dev-card-head">
-                  <div>
-                    <h3>零模型自动归因 (Auto-Insights)</h3>
-                    <span className="cp-dev-card-sub">确定性规则引擎扫描</span>
-                  </div>
-                </div>
-                <div className="cp-dev-insight-list" data-testid="dev-auto-insights">
-                  {(analytics?.auto_insights?.length ?? 0) === 0 ? (
-                    <p className="cp-dev-empty">当前窗口未检出异常模式。</p>
-                  ) : (
-                    analytics!.auto_insights.map((ins) => {
-                      const hintCategory = ins.filter_hint?.category;
-                      const evidenceLabel = insightEvidenceLabel(ins.evidence_tag);
-                      const evidenceHasCjk = /[\u4e00-\u9fff]/.test(evidenceLabel);
-                      const openInsight = () => {
-                        if (!hintCategory) return;
-                        setDiagCategory(hintCategory || "all");
-                        setTab("repro");
-                      };
-                      return (
-                        <article
-                          key={ins.id}
-                          className={`cp-dev-insight-card is-${ins.severity}${hintCategory ? " is-clickable" : ""}`}
-                          role={hintCategory ? "button" : undefined}
-                          tabIndex={hintCategory ? 0 : undefined}
-                          onClick={hintCategory ? openInsight : undefined}
-                          onKeyDown={
-                            hintCategory
-                              ? (e) => {
-                                  if (e.key === "Enter" || e.key === " ") {
-                                    e.preventDefault();
-                                    openInsight();
-                                  }
-                                }
-                              : undefined
-                          }
-                        >
-                          <div className="cp-dev-insight-head">
-                            <span
-                              data-insight-badge={ins.badge}
-                              className={
-                                ins.severity === "critical"
-                                  ? "cp-dev-status-pill is-err"
-                                  : ins.severity === "warning"
-                                    ? "cp-dev-status-pill is-warn"
-                                    : "cp-dev-tag-chip"
-                              }
-                            >
-                              {insightBadgeLabel(ins.badge, ins.severity)}
-                            </span>
-                            <span className="cp-dev-card-sub cp-dev-tabular">{ins.impact}</span>
-                          </div>
-                          <h4>{ins.headline}</h4>
-                          <p>{ins.detail}</p>
-                          <div className="cp-dev-pill-row">
-                            <span
-                              data-evidence-tag={ins.evidence_tag}
-                              className={evidenceHasCjk ? "cp-dev-tag-chip cp-dev-tabular" : "cp-dev-tag-chip cp-dev-mono"}
-                            >
-                              {evidenceLabel}
-                            </span>
-                            {hintCategory && (
-                              <span className="cp-dev-btn is-sm" aria-hidden="true">
-                                查看样本 →
-                              </span>
-                            )}
-                          </div>
-                        </article>
-                      );
-                    })
-                  )}
-                </div>
-              </section>
-
-              <section className="cp-dev-card">
-                <div className="cp-dev-card-head">
-                  <div>
-                    <h3>外部 Agent 诊断包导出</h3>
-                    <span className="cp-dev-card-sub">脱敏切片，直接喂给编码代理</span>
-                  </div>
-                </div>
-                <label className="cp-dev-traj-field">
-                  <span>导出模板</span>
-                  <select
-                    className="cp-dev-select"
-                    value={exportTemplate}
-                    onChange={(e) => setExportTemplate(e.target.value as ExportTemplateId)}
-                  >
-                    {PROMPT_TEMPLATES.map((tpl) => (
-                      <option key={tpl.id} value={tpl.id}>
-                        {tpl.label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-
-                <div className="cp-dev-check-list">
-                  {BATCH_SLICE_OPTIONS.map((opt) => (
-                    <label key={opt.key} className="cp-dev-check-item">
-                      <input
-                        type="checkbox"
-                        checked={selectedSlices.includes(opt.key)}
-                        onChange={() => toggleSlice(opt.key)}
-                      />
-                      <span>{opt.label}</span>
-                    </label>
-                  ))}
-                </div>
-
-                <div className="cp-dev-action-row">
-                  <button
-                    type="button"
-                    className="cp-dev-btn is-primary"
-                    disabled={exportBusy}
-                    data-testid="dev-copy-batch-md"
-                    onClick={() => void handleCopyBatchMd()}
-                  >
-                    复制 Markdown Prompt
-                  </button>
-                  <button
-                    type="button"
-                    className="cp-dev-btn"
-                    disabled={exportBusy}
-                    data-testid="dev-download-batch-json"
-                    onClick={() => void handleDownloadBatchJson()}
-                  >
-                    下载 JSON
-                  </button>
-                </div>
-
-                {batchPreview && (
-                  <pre className="cp-dev-pre">{batchPreview.slice(0, 1400)}</pre>
-                )}
-              </section>
-            </aside>
-          </div>
+        {tab === "cognitive" && (
+          <CognitiveMemoryRagTab
+            data={cognitiveData}
+            loading={cognitiveLoading}
+            error={cognitiveError}
+            onRetry={() => void loadCognitive()}
+            onOpenTrace={openTraceDrawer}
+          />
         )}
 
-        {/* ==================== TAB 2: RSI FLYWHEEL ==================== */}
+        {tab === "traces" && (
+          <TraceInspectorTab
+            days={days}
+            modelFilter={modelFilter}
+            availableModels={modelOptions}
+            initialTraceRef={traceInitialRef}
+            initialSubView={traceInitialSubView}
+            initialTrajectoryId={traceInitialTrajectoryId}
+            onToast={showToast}
+          />
+        )}
+
+        {tab === "stability" && (
+          <SystemStabilityTab
+            data={stabilityData}
+            loading={stabilityLoading}
+            error={stabilityError}
+            onRetry={() => void loadStability()}
+            onOpenTrace={openTraceDrawer}
+          />
+        )}
+
         {tab === "rsi" && (
           <RsiLabTab
             overview={rsiOverview}
             ledger={rsiLedger}
+            implicitFeedback={implicitFeedback}
             loading={rsiLoading}
-            onTransition={handleRsiTransition}
-            onCreateExperiment={handleRsiCreate}
-            onRefresh={() => void loadRsi()}
-            onCopyPullCommand={() => void handleCopyRsiPullCommand()}
-          />
-        )}
-
-        {/* ==================== TAB 3: DIAGNOSTICS & FEEDBACK TRIAGE ==================== */}
-        {tab === "repro" && (
-          <DevReproTab
-            feedbackStatusFilter={feedbackStatusFilter}
-            onChangeFeedbackStatusFilter={setFeedbackStatusFilter}
-            feedbackState={feedbackState}
-            onRefreshFeedback={refreshFeedback}
-            feedbackItems={feedbackItems}
-            busyFeedbackIds={busyFeedbackIds}
-            onResolveFeedback={handleResolveFeedback}
-            diagTotal={diagTotal}
-            diagCategory={diagCategory}
-            onChangeDiagCategory={setDiagCategory}
-            diagOutcome={diagOutcome}
-            onChangeDiagOutcome={setDiagOutcome}
-            diagSearch={diagSearch}
-            onChangeDiagSearch={setDiagSearch}
-            diagList={diagList}
-            diagLoading={diagLoading}
-            selectedDiagId={selectedDiagId}
-            onSelectDiagId={setSelectedDiagId}
-            detailLoading={detailLoading}
-            selectedDetail={selectedDetail}
-            activeLayerTab={activeLayerTab}
-            onChangeLayerTab={setActiveLayerTab}
-            exportLayers={exportLayers}
-            onToggleLayer={toggleLayer}
-            includeSimilar={includeSimilar}
-            onChangeIncludeSimilar={setIncludeSimilar}
-            includePrompt={includePrompt}
-            onChangeIncludePrompt={setIncludePrompt}
-            exportBusy={exportBusy}
-            onCopySingleExport={handleCopySingleExport}
-            onDownloadSingleJson={handleDownloadSingleJson}
-            singlePreview={singlePreview}
-          />
-        )}
-
-        {/* ==================== TAB 4: TRAJECTORY REPLAY ==================== */}
-        {tab === "trajectory" && (
-          <TrajectoryReplayTab
-            key={`traj-${subTabRefreshNonce}`}
-            availableModels={availableModels}
-            onToast={showToast}
-          />
-        )}
-
-        {/* ==================== TAB 5: AUTOMATED EVAL CONSOLE ==================== */}
-        {tab === "eval" && (
-          <EvalConsoleTab
-            key={`eval-${subTabRefreshNonce}`}
             days={days}
+            feedbackItems={feedbackRows}
+            feedbackStatusFilter={feedbackStatusFilter}
+            onFeedbackStatusFilterChange={setFeedbackStatusFilter}
+            onRefreshFeedback={() => void loadFeedbackOnly(feedbackStatusFilter)}
+            feedbackLoading={feedbackLoading}
+            feedbackError={feedbackError}
+            busyFeedbackIds={busyFeedbackIds}
+            onUpdateFeedbackStatus={handleUpdateFeedbackStatus}
+            onOpenTrace={openTraceDrawer}
             onToast={showToast}
-            onBadgeCountChange={setEvalBadgeCount}
-            onOpenFeedbackTriage={() => setTab("repro")}
+            onTransition={handleTransitionExperiment}
+            onCreateExperiment={handleCreateExperiment}
+            onRefresh={() => void loadRsi()}
+            onCopyPullCommand={handleCopyPullCommand}
           />
         )}
       </main>
 
+      {/* Global Opaque Slide-Over Trace Drawer */}
+      <TraceSlideOverDrawer
+        traceRef={drawerTraceRef}
+        detail={drawerDetail}
+        loading={drawerLoading}
+        error={drawerError}
+        onClose={closeTraceDrawer}
+        onRetry={() => drawerTraceRef && openTraceDrawer(drawerTraceRef)}
+        onOpenFullTrace={handleOpenFullTrace}
+      />
+
       {toast && (
-        <div className="cp-dev-toast" role="status">
+        <div className="cp-dev-toast" role="status" aria-live="polite">
           {toast}
         </div>
       )}

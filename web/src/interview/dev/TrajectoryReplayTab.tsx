@@ -1,5 +1,5 @@
-import { sourceLabel, statusLabel } from "./consoleLabels";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { sourceLabel, statusLabel, stopReasonLabel } from "./consoleLabels";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   trajectoriesApi,
   type ToolReplayPolicy,
@@ -15,6 +15,7 @@ import { SkeletonArticle, SkeletonRows } from "../kit/MotionFeedback";
 interface TrajectoryReplayTabProps {
   availableModels: string[];
   onToast: (msg: string) => void;
+  initialTrajectoryId?: number | null;
 }
 
 function fmtShortTime(iso: string | null | undefined): string {
@@ -76,6 +77,7 @@ function formatMessageContent(content: unknown): string {
 export function TrajectoryReplayTab({
   availableModels,
   onToast,
+  initialTrajectoryId,
 }: TrajectoryReplayTabProps) {
   const [kindFilter, setKindFilter] = useState<string>("all");
   const [modelFilter, setModelFilter] = useState<string>("all");
@@ -101,8 +103,10 @@ export function TrajectoryReplayTab({
   const [actionError, setActionError] = useState<string | null>(null);
   const [latestDiff, setLatestDiff] = useState<TrajectoryDiff | null>(null);
   const [latestChildSummary, setLatestChildSummary] = useState<TrajectorySummary | null>(null);
+  const listReqSeqRef = useRef<number>(0);
 
   const loadList = useCallback(async (preferredId?: number) => {
+    const seq = ++listReqSeqRef.current;
     setListLoading(true);
     setListError(null);
     try {
@@ -113,6 +117,7 @@ export function TrajectoryReplayTab({
         limit: 50,
         offset: 0,
       });
+      if (seq !== listReqSeqRef.current) return;
       const nextItems = res.items ?? [];
       setItems(nextItems);
       setTotal(res.total ?? nextItems.length);
@@ -122,15 +127,22 @@ export function TrajectoryReplayTab({
         return nextItems[0]?.id ?? null;
       });
     } catch (err) {
+      if (seq !== listReqSeqRef.current) return;
       setListError(err instanceof Error ? err.message : "加载轨迹列表失败");
     } finally {
-      setListLoading(false);
+      if (seq === listReqSeqRef.current) setListLoading(false);
     }
   }, [kindFilter, modelFilter, includeEval]);
 
   useEffect(() => {
-    void loadList();
-  }, [loadList]);
+    void loadList(initialTrajectoryId ?? undefined);
+  }, [loadList, initialTrajectoryId]);
+
+  useEffect(() => {
+    if (initialTrajectoryId) {
+      setSelectedId(initialTrajectoryId);
+    }
+  }, [initialTrajectoryId]);
 
   useEffect(() => {
     if (!selectedId) {
@@ -363,7 +375,7 @@ export function TrajectoryReplayTab({
                     {detail.trajectory.prompt_bundle_version || "-"} · sha256{" "}
                     {detail.trajectory.prompt_sha256?.slice(0, 12) || "-"} ·{" "}
                     {detail.trajectory.total_steps} steps · {fmtNum(detail.trajectory.total_tokens)} tokens · 结束原因{" "}
-                    {statusLabel(detail.trajectory.stop_reason)}
+                    {stopReasonLabel(detail.trajectory.stop_reason)}
                   </span>
                 </div>
                 {detail.parent && (
