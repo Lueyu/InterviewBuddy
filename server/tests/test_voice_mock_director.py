@@ -157,8 +157,8 @@ async def test_consulting_voice_mock_exhibit_stuck_assisted_vs_independent_skill
 ) -> None:
     from app.ai.eval import rubric_judge
     from app.ai.harness.workflow.voice_interviewer import VoiceReply
-    from app.domains.study import voice_mock_workflow as vmw
-    from app.domains.study import voice_session
+    from app.domains.study.voice import mock_workflow as vmw
+    from app.domains.study.voice import session as voice_session
 
     ws = Workspace(
         slug="test-mc-" + uuid4().hex[:8],
@@ -414,7 +414,7 @@ async def test_consulting_voice_mock_exhibit_stuck_assisted_vs_independent_skill
 @pytest.mark.asyncio
 async def test_assisted_only_calibration_never_updates_skill_state(monkeypatch, db_session, test_workspace) -> None:
     from app.domains.bank.taxonomy import ensure_workspace_skills
-    from app.domains.study import voice_mock_workflow as vmw
+    from app.domains.study.voice import mock_workflow as vmw
 
     ws_skills = await ensure_workspace_skills(db_session, test_workspace)
     sk = ws_skills[0].skill
@@ -554,7 +554,7 @@ async def test_assisted_only_calibration_never_updates_skill_state(monkeypatch, 
 async def test_daily_mock_limit_blocks_third_run_and_allows_byok_and_24h_pause_requires_confirmation(
     monkeypatch, db_session, test_workspace
 ) -> None:
-    from app.domains.study import voice_mock_workflow as vmw
+    from app.domains.study.voice import mock_workflow as vmw
     from app.platform.runtime import profile as profile_mod
 
     ctx = SimpleNamespace(workspace_id=test_workspace.id, is_owner=False, is_demo=False, channel="web")
@@ -651,7 +651,7 @@ async def test_voice_mock_owner_byok_frozen_snapshot_and_idempotent_confirmation
     from app.api.deps import get_workspace
     from app.api.v1.voice_mock import router as vm_router
     from app.db import get_session
-    from app.domains.study import voice_mock_workflow as vmw
+    from app.domains.study.voice import mock_workflow as vmw
     from app.models import AuthAccount, User
     from app.platform.auth.secret_storage import KEY_ENV, seal_setting
 

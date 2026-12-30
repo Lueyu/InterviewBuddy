@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock
 import pytest
 from sqlalchemy import func, select
 
-from app.domains.study import voice_mock_workflow as vmw
+from app.domains.study.voice import mock_workflow as vmw
 from app.models import AnswerRevision, Evidence, Exam, ExamQuestion, Question, StudySession
 
 

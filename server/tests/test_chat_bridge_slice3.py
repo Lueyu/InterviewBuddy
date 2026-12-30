@@ -59,8 +59,8 @@ from app.domains.study.knowledge_doc_ops import (
     delete_knowledge_doc_op,
     retry_knowledge_doc_op,
 )
-from app.domains.study.voice_mock_ops import undo_voice_mock_retest_batch_wf
-from app.domains.study.voice_mock_workflow import VoiceMockActionArgs
+from app.domains.study.voice.mock_ops import undo_voice_mock_retest_batch_wf
+from app.domains.study.voice.mock_workflow import VoiceMockActionArgs
 from pydantic import ValidationError
 from app.models import (
     ConfigAuditLog,
