@@ -1,32 +1,21 @@
 """Declarative Tier-A CapabilityPlugin registration for the Assessment domain (`ASSESSMENT_PLUGIN`)."""
 from __future__ import annotations
 
-import time
-from typing import Any, Literal
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.harness.contracts import CapabilityPlugin, OpSpec, ResourceKind, WorkflowSpec
-from app.ai.telemetry.tracing import add_span, emit_event, finish_trace, start_trace
+from app.domains.assessment.create_workflow import ExamCreateArgs, create_exam_wf
 from app.domains.assessment.retest_workflow import ExamStartRetestArgs, start_retest_exam_wf
-from app.domains.assessment.versions import question_snapshot
-from app.domains.bank.selection import select_questions_for_exam
-from app.domains.project.assessment_freeze import freeze_assessment
 from app.domains.study.exam_context import (
     build_exam_overview_dict,
     build_question_detail_dict,
     load_exam_with_questions,
 )
-from app.models import Exam, ExamQuestion, JobStandard, JobStandardTarget, Workspace
-
-_EXAM_TITLES: dict[str, str] = {
-    Exam.KIND_DIAGNOSIS: "独立诊断",
-    Exam.KIND_FOCUSED: "专项考试",
-    Exam.KIND_BANK: "面经考试",
-    Exam.KIND_PROJECT: "项目面试",
-}
+from app.models import Exam
 
 
 class ExamItemModel(BaseModel):
@@ -36,14 +25,6 @@ class ExamItemModel(BaseModel):
     kind: str
     status: str
     score: float | None = None
-
-
-class ExamCreateArgs(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    kind: Literal["diagnosis", "focused", "bank", "project"] = Exam.KIND_DIAGNOSIS
-    question_count: int = Field(default=3, ge=1, le=20)
-    duration_minutes: int = Field(default=30, ge=1, le=240)
-    skill_key: str | None = Field(default=None, max_length=64)
 
 
 class ExamStatusArgs(BaseModel):
@@ -139,91 +120,6 @@ async def get_exam_res(session: AsyncSession, ctx: Any, resource_id: Any) -> dic
     return overview
 
 
-async def create_exam_wf(session: AsyncSession, ctx: Any, params: Any) -> dict[str, Any]:
-    args = params if isinstance(params, ExamCreateArgs) else ExamCreateArgs.model_validate(params or {})
-    ws = await session.get(Workspace, _ws_id(ctx))
-    if ws is None:
-        raise ValueError("工作区不存在。")
-    title = _EXAM_TITLES.get(args.kind, "独立诊断")
-    exam = Exam(
-        workspace_id=ws.id,
-        title=title,
-        kind=args.kind,
-        status=Exam.STATUS_CREATED,
-        duration_minutes=args.duration_minutes,
-        started_at=None,
-    )
-    session.add(exam)
-    await session.flush()
-
-    t0 = time.perf_counter()
-    trace = await start_trace(session, ws.id, "exam_creation", f"创建考试: {title}", short_code=f"TR-E{exam.id}")
-    questions, reason = await select_questions_for_exam(
-        session, ws.id, exam, args.question_count, skill_key=args.skill_key
-    )
-    if not questions:
-        raise ValueError("当前能力域暂无可用于正式出卷的题目，请先补充题库或更换能力域。")
-    exam.project_assessment = await freeze_assessment(session, ws.id, questions, None)
-    standard = await session.scalar(
-        select(JobStandard)
-        .where(JobStandard.role == (ws.target_role or "AI Agent 应用开发工程师"), JobStandard.is_seed.is_(True))
-        .order_by(JobStandard.id.desc())
-        .limit(1)
-    )
-    if standard:
-        targets = (
-            await session.scalars(
-                select(JobStandardTarget)
-                .where(JobStandardTarget.standard_id == standard.id)
-                .order_by(JobStandardTarget.skill_id, JobStandardTarget.id)
-            )
-        ).all()
-        standard_snapshot: dict[str, Any] = {
-            "id": standard.id,
-            "role": standard.role,
-            "level": standard.level,
-            "version": str(standard.version),
-            "status": "CONFIGURED" if targets else "INCOMPLETE",
-            "is_seed": standard.is_seed,
-            "calibration_status": "SEED_ASSUMPTION",
-            "scope_note": "冻结的岗位目标是种子假设，尚未人工校准。",
-            "targets": [
-                {"skill_id": t.skill_id, "skill_key": t.skill.key, "skill_name": t.skill.name, "target_level": t.target_level, "weight_pct": t.weight_pct}
-                for t in targets
-            ],
-        }
-    else:
-        standard_snapshot = {
-            "id": None,
-            "role": ws.target_role or "AI Agent 应用开发工程师",
-            "level": None,
-            "version": None,
-            "status": "NOT_CONFIGURED",
-            "calibration_status": "UNCALIBRATED",
-            "targets": [],
-            "scope_note": "未配置岗位目标标准；仅记录独立作答表现。",
-        }
-    snapshots = [question_snapshot(q, standard_snapshot) for q in questions]
-    add_span(session, trace, "select_questions", int((time.perf_counter() - t0) * 1000), detail={"count": len(questions), "reason": reason})
-    await finish_trace(session, trace, "SUCCESS", int((time.perf_counter() - t0) * 1000))
-    exam.selection_reason = reason
-    for idx, (q, snap) in enumerate(zip(questions, snapshots), start=1):
-        session.add(ExamQuestion(exam_id=exam.id, question_id=q.id, order_no=idx, creation_snapshot=snap))
-    await emit_event(session, ws.id, "exam.created", {"exam_id": exam.id, "kind": exam.kind}, "exam", exam.id)
-    await session.flush()
-    return {
-        "ok": True,
-        "exam_id": exam.id,
-        "title": exam.title,
-        "kind": exam.kind,
-        "status": exam.status,
-        "duration_minutes": exam.duration_minutes,
-        "question_count": len(questions),
-        "navigate_url": f"/exam/{exam.id}",
-        "client_effects": [{"type": "refresh_context"}],
-    }
-
-
 async def status_exam_wf(session: AsyncSession, ctx: Any, params: Any) -> dict[str, Any]:
     args = params if isinstance(params, ExamStatusArgs) else ExamStatusArgs.model_validate(params or {})
     ws_id = _ws_id(ctx)
@@ -276,7 +172,10 @@ ASSESSMENT_PLUGIN = CapabilityPlugin(
                     handler=create_exam_wf,
                     quota_gated=True,
                     ui_navigate="/exam",
-                    description="创建一场新的独立诊断或专项考试。",
+                    description=(
+                        "创建一场新的独立诊断或专项考试。针对某讲义/今日学习切片出后测时，请传入 note_id、topic、tags 或 question_ids；"
+                        "若题库未命中切片，会诚实返回 NO_SCOPED_QUESTIONS 与 selection_scope，绝不静默改用通用题冒充。"
+                    ),
                 ),
                 "status": OpSpec(
                     name="status",
@@ -299,3 +198,5 @@ ASSESSMENT_PLUGIN = CapabilityPlugin(
         ),
     ),
 )
+
+__all__ = ["ASSESSMENT_PLUGIN", "ExamCreateArgs", "create_exam_wf"]
