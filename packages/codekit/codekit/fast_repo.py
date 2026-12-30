@@ -17,6 +17,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 
 from codekit.fast_repo_files import (
+    _ALL_SKIP_DIRS,
     DEFAULT_TOOL_TIMEOUT_S,
     MAX_REPO_FILES,
     _is_git_repo,
@@ -216,18 +217,97 @@ def _verify_line_without_redaction_oracle(raw_line: str, redacted_line: str) -> 
     return redacted_line.replace('"[REDACTED]"', "\x00").replace("[REDACTED]", "\x00")
 
 
-def _load_file_lines_for_verify(res: Path) -> tuple[list[str], list[str]] | None:
+_GIT_EXCLUDE_PATHSPECS: tuple[str, ...] = tuple(
+    f":(top,exclude,glob,icase)**/{d}/**" for d in (*sorted(_ALL_SKIP_DIRS), "pytest-of-*")
+)
+_PEM_MARKER_RE = re.compile(r"-----(BEGIN|END) [^-]*PRIVATE KEY-----")
+_PEM_END_RE = re.compile(r"-----END [^-]*PRIVATE KEY-----")
+_GREP_LINE_RE = re.compile(r"^([^:\r\n]+):(\d+):(.*)$")
+
+
+def _grep_timeout_result(timeout: float) -> dict[str, Any]:
+    return {
+        "ok": False,
+        "error_code": "GREP_TIMEOUT",
+        "message": f"搜索超时（>{timeout:.0f}s），请通过 path_prefix 缩小目录范围或细化关键词。",
+        "matches": [],
+    }
+
+
+def _update_pem_state(line: str, pem_start: int | None, idx: int) -> tuple[int | None, int | None]:
+    """Track enclosing PEM private-key block boundaries on a single line."""
+    hit_pem_start: int | None = None
+    if "PRIVATE KEY-----" in line:
+        for m in _PEM_MARKER_RE.finditer(line):
+            if m.group(1) == "BEGIN" and pem_start is None:
+                pem_start = idx
+            elif m.group(1) == "END" and pem_start is not None:
+                hit_pem_start = pem_start
+                pem_start = None
+    return pem_start, hit_pem_start
+
+
+def _read_raw_lines_up_to(res: Path, max_line: int) -> tuple[list[str], bool] | None:
+    """Stream raw lines up to `max_line` (extending through any unclosed PEM block), rejecting oversized/binary files."""
     try:
         if res.stat().st_size > MAX_FILE_READ_BYTES:
             return None
-        raw = res.read_bytes()
+        lines: list[str] = []
+        total_bytes = 0
+        pem_start: int | None = None
+        has_pem = False
+        with res.open("rb") as fh:
+            while len(lines) < max_line or pem_start is not None:
+                remaining = MAX_FILE_READ_BYTES + 1 - total_bytes
+                if remaining <= 0:
+                    return None
+                raw_b = fh.readline(remaining)
+                if not raw_b:
+                    break
+                if b"\x00" in raw_b:
+                    return None
+                total_bytes += len(raw_b)
+                if total_bytes > MAX_FILE_READ_BYTES:
+                    return None
+                line = raw_b.decode("utf-8", errors="replace").rstrip("\r\n")
+                idx = len(lines)
+                if "PRIVATE KEY-----" in line:
+                    has_pem = True
+                pem_start, _ = _update_pem_state(line, pem_start, idx)
+                lines.append(line)
     except OSError:
         return None
-    if b"\x00" in raw:
-        return None
-    source = raw.decode("utf-8", errors="replace")
-    redacted = redact_source(source)
-    return source.splitlines(), redacted.splitlines()
+    return lines, has_pem
+
+
+def _verify_line_in_window(raw_lines: list[str], ln: int, *, has_pem: bool) -> tuple[str, str]:
+    """Redact only the matched line plus any enclosing multi-line secret context (PEM, YAML, blank-gap assign, Bearer)."""
+    idx = ln - 1
+    win_start = max(0, idx - 1)
+    while win_start > 0 and not raw_lines[win_start - 1].strip():
+        win_start -= 1
+    if win_start > 0 and not raw_lines[win_start].strip():
+        win_start -= 1
+    win_end = idx + 1
+    if has_pem:
+        pem_start: int | None = None
+        hit_pem_start: int | None = None
+        for i in range(idx + 1):
+            pem_start, closed_start = _update_pem_state(raw_lines[i], pem_start, i)
+            if i == idx and closed_start is not None:
+                hit_pem_start = closed_start
+        if hit_pem_start is not None:
+            win_start = min(win_start, hit_pem_start)
+        if pem_start is not None:
+            for j in range(idx + 1, len(raw_lines)):
+                if "PRIVATE KEY-----" in raw_lines[j] and _PEM_END_RE.search(raw_lines[j]):
+                    win_start = min(win_start, pem_start)
+                    win_end = j + 1
+                    break
+    redacted_window = redact_source("\n".join(raw_lines[win_start:win_end])).split("\n")
+    rel_idx = idx - win_start
+    redacted_line = redacted_window[rel_idx] if rel_idx < len(redacted_window) else ""
+    return raw_lines[idx], redacted_line
 
 
 def _parse_grep_lines(
@@ -239,36 +319,47 @@ def _parse_grep_lines(
     allowed: Callable[[Path], bool] | None,
     literal_cf: str | None = None,
     regex_pat: re.Pattern[str] | None = None,
-) -> list[dict[str, Any]]:
+    deadline: float | None = None,
+) -> tuple[list[dict[str, Any]], bool]:
     matches: list[dict[str, Any]] = []
     seen: set[tuple[str, int]] = set()
-    file_cache: dict[str, tuple[list[str], list[str]] | None] = {}
+    file_cache: dict[str, tuple[list[str], bool] | None] = {}
+    parsed_hits: list[tuple[str, int]] = []
+    max_ln_by_rel: dict[str, int] = {}
     for line in raw_bytes.decode("utf-8", errors="replace").splitlines():
         # Format: relative/path.py:123:matched text
-        m = re.match(r"^([^:\r\n]+):(\d+):(.*)$", line)
+        m = _GREP_LINE_RE.match(line)
         if not m:
             continue
         rel = m.group(1).replace("\\", "/").lstrip("/")
         if path_prefix and not within_prefix(rel, path_prefix):
             continue
+        ln = int(m.group(2))
+        parsed_hits.append((rel, ln))
+        if ln > max_ln_by_rel.get(rel, 0):
+            max_ln_by_rel[rel] = ln
+
+    for rel, ln in parsed_hits:
+        if deadline is not None and time.monotonic() > deadline:
+            return matches, True
         res = _safe_resolved_file(resolved_root, rel)
         if res is None:
             continue
         if allowed is not None and not allowed(res):
             continue
-        ln = int(m.group(2))
+        if deadline is not None and time.monotonic() > deadline:
+            return matches, True
         if (rel, ln) in seen:
             continue
         if rel not in file_cache:
-            file_cache[rel] = _load_file_lines_for_verify(res)
+            file_cache[rel] = _read_raw_lines_up_to(res, max_ln_by_rel.get(rel, ln))
         cached = file_cache[rel]
         if cached is None:
             continue
-        raw_lines, redacted_lines = cached
-        if ln < 1 or ln > len(redacted_lines) or ln > len(raw_lines):
+        raw_lines, has_pem = cached
+        if ln < 1 or ln > len(raw_lines):
             continue
-        raw_line = raw_lines[ln - 1]
-        redacted_line = redacted_lines[ln - 1]
+        raw_line, redacted_line = _verify_line_in_window(raw_lines, ln, has_pem=has_pem)
         verify_line = _verify_line_without_redaction_oracle(raw_line, redacted_line)
         if literal_cf is not None and literal_cf not in verify_line.casefold():
             continue
@@ -279,7 +370,7 @@ def _parse_grep_lines(
         matches.append({"path": rel, "line": ln, "snippet": snippet})
         if len(matches) >= limit:
             break
-    return matches
+    return matches, False
 
 
 def fast_grep_repo(
@@ -329,12 +420,15 @@ def fast_grep_repo(
             "-e",
             clean_q,
         ]
-        if clean_prefix:
-            cmd.extend(["--", clean_prefix])
+        pathspecs = ([clean_prefix] if clean_prefix else []) + list(_GIT_EXCLUDE_PATHSPECS)
+        cmd.extend(["--", *pathspecs])
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return _grep_timeout_result(timeout)
         try:
-            proc = subprocess.run(cmd, check=False, **_subproc_kwargs(timeout=timeout, repo_root=resolved_root))
+            proc = subprocess.run(cmd, check=False, **_subproc_kwargs(timeout=remaining, repo_root=resolved_root))
             if proc.returncode in (0, 1):
-                matches = _parse_grep_lines(
+                matches, timed_out = _parse_grep_lines(
                     proc.stdout or b"",
                     resolved_root,
                     path_prefix=clean_prefix,
@@ -342,7 +436,10 @@ def fast_grep_repo(
                     allowed=allowed,
                     literal_cf=None if is_regex else needle_cf,
                     regex_pat=compiled,
+                    deadline=deadline,
                 )
+                if timed_out:
+                    return _grep_timeout_result(timeout)
                 return {
                     "ok": True,
                     "query": clean_q,
@@ -351,17 +448,20 @@ def fast_grep_repo(
                     "engine": "git_grep",
                 }
         except subprocess.TimeoutExpired:
-            return {
-                "ok": False,
-                "error_code": "GREP_TIMEOUT",
-                "message": f"搜索超时（>{timeout:.0f}s），请通过 path_prefix 缩小目录范围或细化关键词。",
-                "matches": [],
-            }
+            return _grep_timeout_result(timeout)
         except OSError:
             pass
 
     # Engine 2: bounded streaming Python search over safe files (for non-Git repos)
-    entries, _ = list_repo_safe_files(resolved_root, path_prefix=clean_prefix, max_files=MAX_REPO_FILES, timeout=min(8.0, timeout))
+    remaining_py = deadline - time.monotonic()
+    if remaining_py <= 0:
+        return _grep_timeout_result(timeout)
+    entries, _ = list_repo_safe_files(
+        resolved_root,
+        path_prefix=clean_prefix,
+        max_files=MAX_REPO_FILES,
+        timeout=min(8.0, remaining_py),
+    )
     matches_py: list[dict[str, Any]] = []
     timed_out = False
     for rel, fpath, sz in entries:
@@ -393,11 +493,14 @@ def fast_grep_repo(
         if len(matches_py) >= cap:
             break
 
+    if timed_out:
+        return _grep_timeout_result(timeout)
+
     return {
         "ok": True,
         "query": clean_q,
         "matches": matches_py,
-        "truncated": timed_out or len(matches_py) >= cap,
+        "truncated": len(matches_py) >= cap,
         "engine": "python_scan",
     }
 
