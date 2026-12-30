@@ -143,24 +143,36 @@ export function HarnessTriageTab({
       {/* 4 De-Boxed Swiss Hairline North Star Metrics */}
       <section className="cp-dev-kpi-strip" data-testid="harness-northstar-strip">
         <article className="cp-dev-kpi-cell">
-          <span className="cp-dev-kpi-label">有效回合成功率（北极星 SLO）</span>
+          <span className="cp-dev-kpi-label">
+            <span>有效回合成功率</span>
+            <span className="cp-dev-kpi-tag">（北极星 SLO）</span>
+          </span>
           <strong className="cp-dev-kpi-value cp-dev-tabular">
             {fmtPct(slo?.effective_turn_success_rate_pct)}
           </strong>
           <span className="cp-dev-kpi-sub cp-dev-tabular">
-            {slo?.effective_successful_turns ?? 0} / {slo?.total_turns ?? 0} 轮 · 失败 {fb.failed_or_interrupted ?? 0} ·
-            熔断 {fb.fuse_or_loop_truncated ?? 0} · 工具未愈 {fb.unhealed_tool_error ?? 0} · 低分{" "}
-            {fb.low_judge_score ?? 0}
+            <span>
+              {slo?.effective_successful_turns ?? 0} / {slo?.total_turns ?? 0} 轮
+            </span>
+            <span>失败 {fb.failed_or_interrupted ?? 0}</span>
+            <span>熔断 {fb.fuse_or_loop_truncated ?? 0}</span>
+            <span>工具未愈 {fb.unhealed_tool_error ?? 0}</span>
+            <span>低分 {fb.low_judge_score ?? 0}</span>
           </span>
         </article>
 
         <article className="cp-dev-kpi-cell">
-          <span className="cp-dev-kpi-label">有效缓存命中率（4-Zone 温调用）</span>
+          <span className="cp-dev-kpi-label">
+            <span>有效缓存命中率</span>
+            <span className="cp-dev-kpi-tag">（4-Zone 温调用）</span>
+          </span>
           <strong className="cp-dev-kpi-value is-accent cp-dev-tabular">
             {fmtRatioPct(cache?.effective_cache_hit_rate)}
           </strong>
           <span className="cp-dev-kpi-sub cp-dev-tabular">
-            Z1 断链 {z1Breaks} 次 · Z2 压缩 {z2Compacts} 次 · 省 {fmtCny(cache?.cache_savings_cny)}
+            <span>Z1 断链 {z1Breaks} 次</span>
+            <span>Z2 压缩 {z2Compacts} 次</span>
+            <span>省 {fmtCny(cache?.cache_savings_cny)}</span>
           </span>
         </article>
 
@@ -172,7 +184,9 @@ export function HarnessTriageTab({
             {fmtNum(tools?.actionable_errors)} 次 · {fmtTokens(tools?.retry_waste_tokens)}
           </strong>
           <span className="cp-dev-kpi-sub cp-dev-tabular">
-            总调用 {fmtNum(tools?.total_calls)} 次 · 重复 {fmtPct(tools?.duplicate_call_rate)} · 已剥离正常拦截
+            <span>总调用 {fmtNum(tools?.total_calls)} 次</span>
+            <span>重复 {fmtPct(tools?.duplicate_call_rate)}</span>
+            <span>已剥离正常拦截</span>
           </span>
         </article>
 
@@ -182,9 +196,9 @@ export function HarnessTriageTab({
             {fmtMs(stream?.ttft_p95_ms)} · {fmtPct(stream?.reasoning_token_share_pct)}
           </strong>
           <span className="cp-dev-kpi-sub cp-dev-tabular">
-            P50 {fmtMs(stream?.ttft_p50_ms)} ·{" "}
-            {stream?.avg_output_tps != null ? `${Math.round(stream.avg_output_tps)} tok/s` : "-- tok/s"} · 零进展循环{" "}
-            {fmtPct(ns?.zero_progress_loop_rate_pct)}
+            <span>P50 {fmtMs(stream?.ttft_p50_ms)}</span>
+            <span>{stream?.avg_output_tps != null ? `${Math.round(stream.avg_output_tps)} tok/s` : "-- tok/s"}</span>
+            <span>零进展循环 {fmtPct(ns?.zero_progress_loop_rate_pct)}</span>
           </span>
         </article>
       </section>

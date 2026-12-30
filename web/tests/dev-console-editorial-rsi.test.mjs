@@ -504,3 +504,27 @@ test("feedback triage removes handled rows from the open filter and ignores late
     router.dispose();
   }
 });
+
+test("devTelemetry.css gives mobile cp-dev-chip-toggle a 44px ::after hit extender and keeps sub-tabs single-line scrollable", async () => {
+  const css = await readFile(DEV_CSS_PATH, "utf8");
+  const mobileIdx = css.indexOf("@media (max-width: 768px)");
+  assert.ok(mobileIdx >= 0, "expected @media (max-width: 768px) block");
+  const compact = css.slice(mobileIdx);
+
+  // Chip toggle must stay position: relative with a >= 44px vertical ::after extender and safe inline inset
+  assert.match(css, /\.cp-dev-chip-toggle\s*\{[^}]*position:\s*relative/s);
+  assert.match(compact, /\.cp-dev-chip-toggle::after\s*\{[^}]*content:\s*""[^}]*position:\s*absolute[^}]*min-height:\s*44px/s);
+  assert.match(compact, /\.cp-dev-chip-toggle::after\s*\{[^}]*inset-inline:\s*0/s);
+
+  // Harness sub-tab strip must stay single-line horizontally scrollable with nowrap buttons
+  assert.match(
+    compact,
+    /\.cp-dev-seg-group\s*\{[^}]*flex-wrap:\s*nowrap[^}]*overflow-x:\s*auto[^}]*scrollbar-width:\s*none/s,
+  );
+  assert.match(compact, /\.cp-dev-seg-btn\s*\{[^}]*flex:\s*0\s+0\s+auto[^}]*white-space:\s*nowrap/s);
+
+  // Harness KPI cells must expose atomic sub-metric flex wrapping and tag inline-block rules
+  assert.match(css, /\.cp-dev-kpi-tag\s*\{[^}]*display:\s*inline-block/s);
+  assert.match(css, /\.cp-dev-kpi-cell\s+\.cp-dev-kpi-sub\s*\{[^}]*flex-wrap:\s*wrap/s);
+});
+
