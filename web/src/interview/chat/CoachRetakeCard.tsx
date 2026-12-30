@@ -1,5 +1,5 @@
 import { createRequestId } from "../../lib/requestId";
-import { useLocalSpeech } from "../voice/useLocalSpeech";
+import { useCloudFirstSpeech } from "../voice/useSentenceTts";
 import { useRef, useState } from "react";
 import { Link, useInRouterContext } from "react-router-dom";
 import { api, normalizeError } from "../../api/client";
@@ -115,7 +115,7 @@ export function CoachRetakeCard({
   const script = anchors.length && typeof block.script_90s === "string" ? block.script_90s.trim() : "";
   const canCover = Boolean(script) && block.covered_mode_available !== false;
   const coveredMode = canCover && coverRequested;
-  const speech = useLocalSpeech(coveredMode ? "" : script, isEn);
+  const speech = useCloudFirstSpeech(coveredMode ? "" : script, isEn);
   const issue = !habitDismissed && block.delivery_issue ? block.delivery_issue : null;
 
   function editRetake(text: string) {

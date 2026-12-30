@@ -305,3 +305,260 @@ async def test_open_speech_stream_lifecycle_and_cancellation_cleanup(monkeypatch
     with pytest.raises(asyncio.CancelledError):
         await tts_mod.open_speech_stream("打断取消", cfg=cfg)
     assert events_cancel == ["client_enter", "stream_enter", "stream_exit", "client_exit"]
+
+
+def test_strip_for_speech_normalizes_cjk_punctuation_lists_and_arrows() -> None:
+    from app.api.v1.audio import strip_for_speech
+
+    raw = (
+        "1. **先看队列** 。 2. 再看客户端 -> Redis -> 云端……\n"
+        "原因如下 —— 延迟 < 100ms -> 40ms。。\n"
+        "1. Keep English list A -> B -> C intact."
+    )
+    cleaned = strip_for_speech(raw)
+    assert "。 " not in cleaned
+    assert " 。" not in cleaned
+    assert "1、先看队列。" in cleaned
+    assert "客户端到Redis到云端，" in cleaned
+    assert "延迟 < 100ms to 40ms" in cleaned
+    assert "……" not in cleaned
+    assert "——" not in cleaned
+    assert "。。" not in cleaned
+    assert "1. Keep English list A to B to C intact." in cleaned
+
+
+@pytest.mark.asyncio
+async def test_pcm_streaming_for_siliconflow_and_minimax_sse_dedup(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verify SiliconFlow PCM 24kHz params and MiniMax true SSE streaming with status=2 aggregation dedup."""
+    import json
+    from contextlib import asynccontextmanager
+
+    from app.platform import tts as tts_mod
+
+    async def _allow_url(url: str):
+        return url
+
+    monkeypatch.setattr(tts_mod, "validate_model_url", _allow_url)
+
+    # 1. SiliconFlow PCM 24kHz request passes sample_rate=24000, response_format=pcm, stream=True
+    sf_bodies: list[dict] = []
+
+    class _FakePcmResp:
+        status_code = 200
+        headers = {"content-type": "application/octet-stream"}
+
+        async def aiter_bytes(self, chunk_size=4096):
+            yield b"\x01\x00\x02\x00"
+            yield b"\x03\x00\x04\x00"
+
+    class _FakeSfClient:
+        @asynccontextmanager
+        async def stream(self, method, url, headers=None, json=None):
+            sf_bodies.append(dict(json or {}))
+            yield _FakePcmResp()
+
+    @asynccontextmanager
+    async def _sf_client(url, timeout=60.0):
+        yield _FakeSfClient()
+
+    monkeypatch.setattr(tts_mod, "model_client", _sf_client)
+    sf_stream = await tts_mod.open_speech_stream(
+        "测试硅基流动流式 PCM。",
+        cfg={
+            "provider": "siliconflow",
+            "base_url": "https://api.siliconflow.cn/v1",
+            "api_key": "sk-sf-pcm-key",
+            "model": "FunAudioLLM/CosyVoice2-0.5B",
+            "voice": "FunAudioLLM/CosyVoice2-0.5B:alex",
+        },
+        response_format="pcm",
+    )
+    assert sf_stream.audio_format == "pcm"
+    assert sf_stream.sample_rate == 24000
+    assert "audio/pcm" in sf_stream.media_type
+    assert sf_bodies[0]["response_format"] == "pcm"
+    assert sf_bodies[0]["sample_rate"] == 24000
+    assert sf_bodies[0]["stream"] is True
+    assert b"".join([c async for c in sf_stream]) == b"\x01\x00\x02\x00\x03\x00\x04\x00"
+
+    # 2. MiniMax SSE true streaming decodes status=1 hex incrementally and skips status=2 duplicate reflection
+    mm_bodies: list[dict] = []
+    chunk1 = b"\x10\x00\x20\x00"
+    chunk2 = b"\x30\x00\x40\x00"
+    duplicated_full = chunk1 + chunk2
+
+    class _FakeMmResp:
+        status_code = 200
+        headers = {"content-type": "text/event-stream"}
+
+        async def aiter_lines(self):
+            yield "event: message"
+            yield "id: 1"
+            yield "retry: 3000"
+            yield f"data: {json.dumps({'data': {'audio': chunk1.hex(), 'status': 1}, 'base_resp': {'status_code': 0}})}"
+            yield ""
+            yield f"data: {json.dumps({'data': {'audio': chunk2.hex(), 'status': 1}, 'base_resp': {'status_code': 0}})}"
+            yield f"data: {json.dumps({'data': {'audio': duplicated_full.hex(), 'status': 2}, 'base_resp': {'status_code': 0}})}"
+
+    class _FakeMmClient:
+        @asynccontextmanager
+        async def stream(self, method, url, headers=None, json=None):
+            mm_bodies.append(dict(json or {}))
+            yield _FakeMmResp()
+
+    @asynccontextmanager
+    async def _mm_client(url, timeout=60.0):
+        yield _FakeMmClient()
+
+    monkeypatch.setattr(tts_mod, "model_client", _mm_client)
+    mm_stream = await tts_mod.open_speech_stream(
+        "测试 MiniMax 真正流式 SSE。",
+        cfg={
+            "provider": "minimax",
+            "base_url": "https://api.minimaxi.com/v1/t2a_v2",
+            "api_key": "mm-stream-key",
+            "model": "speech-2.8-turbo",
+            "voice": "male-qn-jingying",
+        },
+        response_format="pcm",
+    )
+    assert mm_stream.audio_format == "pcm"
+    assert mm_bodies[0]["stream"] is True
+    assert mm_bodies[0]["stream_options"] == {"exclude_aggregated_audio": True}
+    assert mm_bodies[0]["audio_setting"] == {"sample_rate": 24000, "format": "pcm", "channel": 1}
+    mm_got = [c async for c in mm_stream]
+    assert mm_got == [chunk1, chunk2]
+
+    # 3. HTTP 200 application/json error body must be rejected (never streamed as PCM static!)
+    class _FakeJson200Resp:
+        status_code = 200
+        headers = {"content-type": "application/json"}
+
+        async def aiter_bytes(self, chunk_size=4096):
+            yield b'{"error":{"message":"invalid voice"}}'
+
+    class _FakeJsonClient:
+        @asynccontextmanager
+        async def stream(self, method, url, headers=None, json=None):
+            yield _FakeJson200Resp()
+
+    @asynccontextmanager
+    async def _json_client(url, timeout=60.0):
+        yield _FakeJsonClient()
+
+    monkeypatch.setattr(tts_mod, "model_client", _json_client)
+    with pytest.raises(tts_mod.TtsError) as exc_json:
+        await tts_mod.open_speech_stream(
+            "测试误返 JSON。",
+            cfg={
+                "provider": "siliconflow",
+                "base_url": "https://api.siliconflow.cn/v1",
+                "api_key": "sk-sf-pcm-key",
+                "model": "FunAudioLLM/CosyVoice2-0.5B",
+            },
+            response_format="pcm",
+        )
+    assert exc_json.value.code == "TTS_UPSTREAM_ERROR"
+
+    # 4. Upstream RIFF/WAVE PCM strips 44-byte header and adopts header sample_rate
+    import struct
+
+    pcm_payload = b"\x05\x00\x06\x00\x07\x00\x08\x00"
+    wav_header = (
+        b"RIFF"
+        + struct.pack("<I", 36 + len(pcm_payload))
+        + b"WAVEfmt "
+        + struct.pack("<IHHIIHH", 16, 1, 1, 32000, 64000, 2, 16)
+        + b"data"
+        + struct.pack("<I", len(pcm_payload))
+    )
+
+    class _FakeWavResp:
+        status_code = 200
+        headers = {"content-type": "audio/wav"}
+
+        async def aiter_bytes(self, chunk_size=4096):
+            yield wav_header + pcm_payload
+
+    class _FakeWavClient:
+        @asynccontextmanager
+        async def stream(self, method, url, headers=None, json=None):
+            yield _FakeWavResp()
+
+    @asynccontextmanager
+    async def _wav_client(url, timeout=60.0):
+        yield _FakeWavClient()
+
+    monkeypatch.setattr(tts_mod, "model_client", _wav_client)
+    wav_stream = await tts_mod.open_speech_stream(
+        "测试 WAV 剥头。",
+        cfg={
+            "provider": "siliconflow",
+            "base_url": "https://api.siliconflow.cn/v1",
+            "api_key": "sk-sf-pcm-key",
+            "model": "FunAudioLLM/CosyVoice2-0.5B",
+        },
+        response_format="pcm",
+    )
+    assert wav_stream.audio_format == "pcm"
+    assert wav_stream.sample_rate == 32000
+    assert b"".join([c async for c in wav_stream]) == pcm_payload
+
+
+@pytest.mark.asyncio
+async def test_audio_speech_endpoint_streams_pcm_headers(
+    db_session, enrolled_default_owner, secrets_key, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.api.v1 import audio as audio_api
+    from app.platform.auth.secret_storage import seal_setting
+    from app.platform.tts_stream import SpeechAudioStream
+
+    monkeypatch.setenv("DEPLOYMENT_PROFILE", "self_hosted")
+    ws = Workspace(slug=f"pcm-tts-{uuid4().hex[:8]}", name="PCM WS", is_demo=False)
+    db_session.add(ws)
+    await db_session.commit()
+
+    async def _override_session():
+        yield db_session
+
+    app.dependency_overrides[get_session] = _override_session
+    key = f"tts:{ws.id}"
+    db_session.add(AppSetting(key=key, value=seal_setting(key, {"api_key": "sk-pcm-key"})))
+    await db_session.commit()
+
+    captured_fmt: list[str] = []
+
+    async def _fake_pcm_stream(text: str, *, cfg=None, voice=None, speed: float = 1.0, response_format: str = "mp3"):
+        captured_fmt.append(response_format)
+
+        async def _gen():
+            yield b"\x11\x00\x22\x00"
+            yield b"\x33\x00\x44\x00"
+
+        return SpeechAudioStream(_gen(), audio_format="pcm", sample_rate=24000)
+
+    monkeypatch.setattr(audio_api, "open_speech_stream", _fake_pcm_stream)
+    headers = {"Authorization": f"Bearer {enrolled_default_owner}", "X-Workspace": ws.slug}
+    try:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            r_cap = await client.get("/api/v1/audio/capabilities", headers=headers)
+            assert r_cap.status_code == 200
+            assert r_cap.json()["tts_pcm_streaming"] is True
+
+            r = await client.post(
+                "/api/v1/audio/speech",
+                json={"text": "测试 PCM 流式头。", "stream": True, "response_format": "pcm"},
+                headers=headers,
+            )
+            assert r.status_code == 200
+            assert captured_fmt == ["pcm"]
+            assert r.headers["content-type"].startswith("audio/pcm")
+            assert r.headers["x-audio-format"] == "pcm"
+            assert r.headers["x-audio-sample-rate"] == "24000"
+            assert r.headers["x-accel-buffering"] == "no"
+            assert r.content == b"\x11\x00\x22\x00\x33\x00\x44\x00"
+    finally:
+        app.dependency_overrides.pop(get_session, None)
+        await db_session.rollback()
+        await db_session.execute(__import__("sqlalchemy").delete(AppSetting).where(AppSetting.key == key))
+        await db_session.commit()

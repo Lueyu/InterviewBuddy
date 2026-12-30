@@ -40,7 +40,7 @@ import { SplitResizeHandle } from "../study-pane/SplitResizeHandle";
 import { StudySplitPane } from "../study-pane/StudySplitPane";
 import { InlineExamTaskCard } from "../tasks/InlineExamTaskCard";
 import { useTaskCenter } from "../tasks/TaskCenterContext";
-import { useSentenceTts } from "../voice/useSentenceTts";
+import { CHAT_READ_ALOUD_TTS_OPTIONS, useSentenceTts } from "../voice/useSentenceTts";
 import "../voice/voice.css";
 import {
   authoredSkillToBuiltinSpec,
@@ -439,7 +439,10 @@ function Conversation({
   );
   const liveDeviceOnline = liveDevices.length > 0;
 
-  const chatTts = useSentenceTts({ speed: pressure === "stress" ? 1.12 : 1.0 });
+  const chatTts = useSentenceTts({
+    ...CHAT_READ_ALOUD_TTS_OPTIONS,
+    speed: pressure === "stress" ? 1.12 : 1.0,
+  });
   const speakingMessageId = chatTts.state.active ? audioMessageId : null;
   const stopSpeech = chatTts.bargeInStop;
   useEffect(() => {

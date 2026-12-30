@@ -4,9 +4,18 @@ import { Link, useInRouterContext } from "react-router-dom";
 import type { InterviewerPressure } from "../chat/model";
 import { Icon } from "../kit/Icon";
 import { DuplexInkHalo, type DuplexHaloState } from "./DuplexInkHalo";
-import { cleanTextForSpeech, splitCompletedSentences } from "./useSentenceTts";
+import { cleanTextForSpeech, joinSpeechSegments, splitCompletedSentences } from "./useSentenceTts";
 import { isLocalVadSupported, useVoiceActivityDetector } from "./useVoiceActivityDetector";
-import { VoiceMediaError, VoicePlayer, VoiceRecorder, speakText, transcribeClip, voiceErrorMessage } from "./voiceMedia";
+import {
+  VoiceMediaError,
+  VoicePlayer,
+  VoiceRecorder,
+  speakText,
+  speakTextStream,
+  transcribeClip,
+  voiceErrorMessage,
+} from "./voiceMedia";
+import { PcmChunkQueue, WebAudioStreamPlayer } from "./webAudioStreamPlayer";
 import { emptyAnswer, usePracticeSession, type Answer, type Check, type Practice } from "./usePracticeSession";
 import { VoiceBattleReportView } from "./VoiceBattleReportView";
 import "./voice.css";
@@ -126,7 +135,10 @@ export function VoiceCallPod({ sessionId, defaultDurationMinutes = 30, pressure,
   const [pendingConfirm, setPendingConfirm] = useState<"exit" | "finish" | null>(null);
   const [checks, setChecks] = useState<Check[]>([]);
   const [player] = useState(() => new VoicePlayer());
+  const [pcmPlayer] = useState(() => new WebAudioStreamPlayer());
   const [recorder] = useState(() => new VoiceRecorder());
+
+  useEffect(() => () => pcmPlayer.destroy(), [pcmPlayer]);
   const dialog = useRef<HTMLDialogElement>(null);
   const question = useRef<HTMLElement>(null);
   const upload = useRef<AbortController | null>(null);
@@ -153,8 +165,9 @@ export function VoiceCallPod({ sessionId, defaultDurationMinutes = 30, pressure,
     playId.current += 1;
     for (const c of prefetchAborts.current) c.abort();
     prefetchAborts.current = [];
+    pcmPlayer.stop();
     player.stop();
-  }, [player]);
+  }, [pcmPlayer, player]);
 
   const stop = useCallback(() => {
     cancelPlayback();
@@ -162,8 +175,9 @@ export function VoiceCallPod({ sessionId, defaultDurationMinutes = 30, pressure,
   }, [cancelPlayback]);
 
   /**
-   * Stream interviewer prompt sentence-by-sentence (fast first clause at >=14 chars + 2-ahead prefetch)
-   * over /api/v1/audio/speech (stream: true) without silently falling back to browser dictation on 429/budget errors.
+   * Stream interviewer prompt in natural paragraph segments over true-streaming PCM
+   * (`/api/v1/audio/speech` with `stream: true, response_format: "pcm"`), falling back cleanly
+   * to MP3 playback when Web Audio PCM is unavailable. Never silently degrades on 429/budget errors.
    */
   const play = useCallback(
     async (targetRoom: Practice, gesture = false) => {
@@ -171,10 +185,24 @@ export function VoiceCallPod({ sessionId, defaultDurationMinutes = 30, pressure,
       const cleaned = cleanTextForSpeech(targetRoom.interviewer_text);
       const { sentences } = splitCompletedSentences(cleaned, {
         final: true,
-        fastFirstClauseMinChars: 14,
+        fastFirstClauseMinChars: 0,
       });
-      const segments = sentences.length > 0 ? sentences : [targetRoom.interviewer_text];
+      const segments: string[] = [];
+      let pending = "";
+      for (const sentence of sentences) {
+        const candidate = pending ? joinSpeechSegments(pending, sentence) : sentence;
+        if (pending && candidate.length > 500) {
+          segments.push(pending);
+          pending = sentence;
+        } else {
+          pending = candidate;
+        }
+      }
+      if (pending) segments.push(pending);
+      if (segments.length === 0) segments.push(targetRoom.interviewer_text);
+
       const id = ++playId.current;
+      pcmPlayer.stop();
       player.stop();
       for (const c of prefetchAborts.current) c.abort();
       prefetchAborts.current = [];
@@ -182,8 +210,65 @@ export function VoiceCallPod({ sessionId, defaultDurationMinutes = 30, pressure,
       setError("");
 
       try {
-        if (gesture && !(await player.unlock())) throw new VoiceMediaError("blocked");
+        if (gesture) {
+          const pcmUnlocked = pcmPlayer.unlock();
+          const audioUnlocked = await player.unlock().catch(() => false);
+          if (!pcmUnlocked && !audioUnlocked) throw new VoiceMediaError("blocked");
+        }
         if (playId.current !== id) return;
+
+        if (pcmPlayer.isSupported()) {
+          type PreparedSegment =
+            | { kind: "pcm"; queue: PcmChunkQueue; ctrl: AbortController }
+            | { kind: "mp3"; blob: Blob };
+          const prefetched = new Map<number, Promise<PreparedSegment>>();
+          const fetchPrepared = (idx: number): Promise<PreparedSegment> => {
+            const existing = prefetched.get(idx);
+            if (existing) return existing;
+            const ctrl = new AbortController();
+            prefetchAborts.current.push(ctrl);
+            const p = speakTextStream(segments[idx], ctrl.signal).then(async (handle) => {
+              if (handle.format === "pcm" && handle.stream) {
+                const queue = new PcmChunkQueue(
+                  handle.stream,
+                  handle.sampleRate,
+                  ctrl.signal,
+                  undefined,
+                  () => ctrl.abort(),
+                );
+                return { kind: "pcm" as const, queue, ctrl };
+              }
+              const blob = await handle.response.blob();
+              return { kind: "mp3" as const, blob };
+            });
+            p.catch(() => {});
+            prefetched.set(idx, p);
+            return p;
+          };
+
+          for (let i = 0; i < segments.length; i += 1) {
+            if (playId.current !== id) return;
+            for (let look = i; look < Math.min(segments.length, i + 2); look += 1) {
+              void fetchPrepared(look);
+            }
+            const prepared = await fetchPrepared(i);
+            if (playId.current !== id) return;
+            if (prepared.kind === "pcm") {
+              const hasData = await prepared.queue.firstChunkReady;
+              if (playId.current !== id) return;
+              if (hasData) {
+                await pcmPlayer.playStream(prepared.queue.iterate(prepared.ctrl.signal), {
+                  sampleRate: prepared.queue.sampleRate,
+                  signal: prepared.ctrl.signal,
+                });
+              }
+            } else {
+              const cacheKey = `${targetRoom.session_id}/${targetRoom.state.version}/${i}/${segments[i]}`;
+              await player.play(async () => prepared.blob, cacheKey);
+            }
+          }
+          return;
+        }
 
         const prefetched = new Map<number, Promise<Blob>>();
         const fetchSegment = (idx: number): Promise<Blob> => {
@@ -200,8 +285,7 @@ export function VoiceCallPod({ sessionId, defaultDurationMinutes = 30, pressure,
 
         for (let i = 0; i < segments.length; i += 1) {
           if (playId.current !== id) return;
-          // Prefetch current + next 2 clauses concurrently for seamless gapless playback
-          for (let look = i; look < Math.min(segments.length, i + 3); look += 1) {
+          for (let look = i; look < Math.min(segments.length, i + 2); look += 1) {
             void fetchSegment(look);
           }
           const cacheKey = `${targetRoom.session_id}/${targetRoom.state.version}/${i}/${segments[i]}`;
@@ -209,6 +293,8 @@ export function VoiceCallPod({ sessionId, defaultDurationMinutes = 30, pressure,
         }
       } catch (e) {
         if (playId.current === id) {
+          pcmPlayer.stop();
+          player.stop();
           setError(voiceErrorMessage(e, english));
           setAutoPlay(false);
           setHidden(false);
@@ -221,7 +307,7 @@ export function VoiceCallPod({ sessionId, defaultDurationMinutes = 30, pressure,
         }
       }
     },
-    [english, player, setError],
+    [english, pcmPlayer, player, setError],
   );
 
   const submit = useCallback(
@@ -459,8 +545,9 @@ export function VoiceCallPod({ sessionId, defaultDurationMinutes = 30, pressure,
       autoArmedForRoomRef.current = null;
     }
     if ((op === "start" || op === "resume") && caps?.tts_configured && !autoPlay) {
-      const unlocked = await player.unlock().catch(() => false);
-      if (unlocked) {
+      const pcmUnlocked = pcmPlayer.unlock();
+      const audioUnlocked = await player.unlock().catch(() => false);
+      if (pcmUnlocked || audioUnlocked) {
         setAutoPlay(true);
         shouldSpeak = true;
       }
@@ -498,14 +585,15 @@ export function VoiceCallPod({ sessionId, defaultDurationMinutes = 30, pressure,
       setHandsFreeArmed(true);
     }
     if (caps.tts_configured && !autoPlay) {
+      const pcmUnlocked = pcmPlayer.unlock();
       void player.unlock().then((ok) => {
-        if (ok) {
+        if (pcmUnlocked || ok) {
           setAutoPlay(true);
           if (room.interviewer_text) void play(room);
         }
       });
     }
-  }, [active, autoPlay, caps, handsFreeArmed, isHandsFree, muted, play, player, room, vadSupported]);
+  }, [active, autoPlay, caps, handsFreeArmed, isHandsFree, muted, pcmPlayer, play, player, room, vadSupported]);
 
   function exit() {
     if (capture !== "idle" || session.busy) return;
@@ -981,8 +1069,9 @@ export function VoiceCallPod({ sessionId, defaultDurationMinutes = 30, pressure,
                               stop();
                               setAutoPlay(false);
                             } else {
+                              const pcmUnlocked = pcmPlayer.unlock();
                               void player.unlock().then((ok) => {
-                                if (ok) setAutoPlay(true);
+                                if (pcmUnlocked || ok) setAutoPlay(true);
                                 else setError(voiceErrorMessage(new VoiceMediaError("blocked"), english));
                               });
                             }

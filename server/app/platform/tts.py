@@ -6,7 +6,6 @@ Per-workspace API keys are stored encrypted via `app.platform.auth.secret_storag
 from __future__ import annotations
 
 import base64
-import contextlib
 import os
 import time
 from typing import Any
@@ -18,77 +17,24 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models import AppSetting
 from app.platform.auth.secret_storage import open_setting, seal_setting
 from app.platform.security.outbound import OutboundPolicyError, model_client, validate_model_url
+from app.platform.tts_stream import (
+    DEFAULT_PCM_SAMPLE_RATE,
+    DEFAULT_TTS_BASE_URL,
+    DEFAULT_TTS_MODEL,
+    DEFAULT_TTS_VOICE,
+    DEFAULT_TTS_VOICE_SECONDARY,
+    TTS_PRESETS,
+    AudioFormat,
+    SpeechAudioStream,
+    open_minimax_sse_stream,
+    open_raw_speech_stream,
+)
 
 DEFAULT_TTS_PROVIDER = "siliconflow"
-DEFAULT_TTS_BASE_URL = "https://api.siliconflow.cn/v1"
-DEFAULT_TTS_MODEL = "FunAudioLLM/CosyVoice2-0.5B"
-DEFAULT_TTS_VOICE = "FunAudioLLM/CosyVoice2-0.5B:alex"
-DEFAULT_TTS_VOICE_SECONDARY = "FunAudioLLM/CosyVoice2-0.5B:anna"
 DEFAULT_OPENAI_INSTRUCTIONS = (
     "Speak naturally like a warm, articulate technical podcast host with conversational pacing and brief pauses."
 )
 TTS_REQUEST_TIMEOUT_SECONDS = 60.0
-
-TTS_PRESETS: tuple[dict[str, Any], ...] = (
-    {
-        "id": "minimax",
-        "label_zh": "MiniMax Speech-2.6（真人播客推荐）",
-        "label_en": "MiniMax Speech-2.6 (Recommended)",
-        "base_url": "https://api.minimaxi.com/v1/t2a_v2",
-        "model": "speech-2.6-hd",
-        "voice": "male-qn-jingying",
-        "voice_secondary": "female-shaonv",
-        "voices": [
-            {"id": "male-qn-jingying", "label_zh": "精英男声 · 沉稳面试官", "label_en": "Warm Male Host"},
-            {"id": "female-shaonv", "label_zh": "温柔女声 · 自然伴学", "label_en": "Warm Female Co-Host"},
-            {"id": "female-yujie", "label_zh": "知性女声 · 深度架构", "label_en": "Articulate Female"},
-            {"id": "male-qn-qingse", "label_zh": "清朗男声 · 对谈搭档", "label_en": "Clear Male"},
-            {"id": "presenter_male", "label_zh": "播客男主播", "label_en": "Male Presenter"},
-            {"id": "presenter_female", "label_zh": "播客女主播", "label_en": "Female Presenter"},
-        ],
-    },
-    {
-        "id": "openai",
-        "label_zh": "OpenAI gpt-4o-mini-tts（自然口语）",
-        "label_en": "OpenAI gpt-4o-mini-tts",
-        "base_url": "https://api.openai.com/v1",
-        "model": "gpt-4o-mini-tts",
-        "voice": "coral",
-        "voice_secondary": "ash",
-        "voices": [
-            {"id": "coral", "label_zh": "Coral · 温暖自然女声", "label_en": "Coral (Warm Female)"},
-            {"id": "ash", "label_zh": "Ash · 沉稳技术男声", "label_en": "Ash (Calm Male)"},
-            {"id": "sage", "label_zh": "Sage · 清澈播客声", "label_en": "Sage (Clear Host)"},
-            {"id": "alloy", "label_zh": "Alloy · 均衡中性", "label_en": "Alloy (Balanced)"},
-            {"id": "nova", "label_zh": "Nova · 轻快明朗", "label_en": "Nova (Bright)"},
-        ],
-    },
-    {
-        "id": "siliconflow",
-        "label_zh": "硅基流动 CosyVoice2（高性价比）",
-        "label_en": "SiliconFlow CosyVoice2",
-        "base_url": DEFAULT_TTS_BASE_URL,
-        "model": DEFAULT_TTS_MODEL,
-        "voice": DEFAULT_TTS_VOICE,
-        "voice_secondary": DEFAULT_TTS_VOICE_SECONDARY,
-        "voices": [
-            {"id": "FunAudioLLM/CosyVoice2-0.5B:alex", "label_zh": "Alex · 沉稳男声", "label_en": "Alex (Male)"},
-            {"id": "FunAudioLLM/CosyVoice2-0.5B:anna", "label_zh": "Anna · 清晰女声", "label_en": "Anna (Female)"},
-            {"id": "FunAudioLLM/CosyVoice2-0.5B:benjamin", "label_zh": "Benjamin · 低沉男声", "label_en": "Benjamin (Deep)"},
-            {"id": "FunAudioLLM/CosyVoice2-0.5B:claire", "label_zh": "Claire · 柔和女声", "label_en": "Claire (Soft)"},
-        ],
-    },
-    {
-        "id": "custom",
-        "label_zh": "自定义 OpenAI 兼容 / MiniMax",
-        "label_en": "Custom OpenAI-Compatible",
-        "base_url": "",
-        "model": DEFAULT_TTS_MODEL,
-        "voice": DEFAULT_TTS_VOICE,
-        "voice_secondary": DEFAULT_TTS_VOICE_SECONDARY,
-        "voices": [],
-    },
-)
 
 _PRESET_BY_ID = {str(p["id"]): p for p in TTS_PRESETS}
 
@@ -115,7 +61,13 @@ def _mask_key(raw: str) -> str:
 def _is_minimax(provider: str, base_url: str) -> bool:
     p = (provider or "").strip().lower()
     u = (base_url or "").strip().lower()
-    return p == "minimax" or "minimaxi.com" in u or "minimax.chat" in u or "/t2a_v2" in u
+    return p == "minimax" or "minimaxi.com" in u or "minimax.chat" in u or "minimax.cn" in u or "minimax.io" in u or "/t2a_v2" in u
+
+
+def _is_siliconflow(provider: str, base_url: str) -> bool:
+    p = (provider or "").strip().lower()
+    u = (base_url or "").strip().lower()
+    return p == "siliconflow" or "siliconflow.cn" in u or "siliconflow.com" in u
 
 
 def _default_voices_for(provider: str, model: str) -> tuple[str, str]:
@@ -333,6 +285,9 @@ async def _prepare_tts_request(
     cfg: dict[str, Any] | None = None,
     voice: str | None = None,
     speed: float = 1.0,
+    response_format: AudioFormat = "mp3",
+    sample_rate: int = DEFAULT_PCM_SAMPLE_RATE,
+    stream: bool = False,
 ) -> tuple[bool, str, dict[str, str], dict[str, Any]]:
     clean_text = (text or "").strip()
     if not clean_text:
@@ -344,6 +299,7 @@ async def _prepare_tts_request(
     resolved["api_key"] = _validate_ascii_api_key(resolved["api_key"])
 
     is_mm = _is_minimax(resolved["provider"], resolved["base_url"])
+    is_sf = _is_siliconflow(resolved["provider"], resolved["base_url"])
     url = _normalize_speech_url(resolved["base_url"], provider=resolved["provider"])
     try:
         await validate_model_url(url)
@@ -355,10 +311,15 @@ async def _prepare_tts_request(
     headers = {"Authorization": f"Bearer {resolved['api_key']}", "Content-Type": "application/json"}
 
     if is_mm:
+        audio_setting: dict[str, Any] = (
+            {"sample_rate": sample_rate, "format": "pcm", "channel": 1}
+            if response_format == "pcm"
+            else {"sample_rate": 32000, "bitrate": 128000, "format": "mp3", "channel": 1}
+        )
         payload: dict[str, Any] = {
             "model": resolved["model"],
             "text": clean_text,
-            "stream": False,
+            "stream": bool(stream),
             "output_format": "hex",
             "voice_setting": {
                 "voice_id": eff_voice,
@@ -366,21 +327,23 @@ async def _prepare_tts_request(
                 "vol": 1.0,
                 "pitch": 0,
             },
-            "audio_setting": {
-                "sample_rate": 32000,
-                "bitrate": 128000,
-                "format": "mp3",
-                "channel": 1,
-            },
+            "audio_setting": audio_setting,
         }
+        if stream:
+            payload["stream_options"] = {"exclude_aggregated_audio": True}
     else:
         payload = {
             "model": resolved["model"],
             "input": clean_text,
             "voice": eff_voice,
-            "response_format": "mp3",
+            "response_format": response_format,
             "speed": eff_speed,
         }
+        if is_sf:
+            if response_format == "pcm":
+                payload["sample_rate"] = sample_rate
+            if stream:
+                payload["stream"] = True
         eff_instructions = resolved["instructions"] or (
             DEFAULT_OPENAI_INSTRUCTIONS if "4o-mini-tts" in resolved["model"].lower() else ""
         )
@@ -455,57 +418,73 @@ async def open_speech_stream(
     cfg: dict[str, Any] | None = None,
     voice: str | None = None,
     speed: float = 1.0,
+    response_format: AudioFormat = "mp3",
+    sample_rate: int = DEFAULT_PCM_SAMPLE_RATE,
     timeout: float = TTS_REQUEST_TIMEOUT_SECONDS,
-):
-    """Stream MP3 audio chunks from SiliconFlow/OpenAI-compatible `/v1/audio/speech` with upfront status/first-chunk validation."""
-    is_mm, url, headers, payload = await _prepare_tts_request(text, cfg=cfg, voice=voice, speed=speed)
+) -> SpeechAudioStream:
+    """Stream PCM or MP3 audio chunks from MiniMax SSE or SiliconFlow/OpenAI `/v1/audio/speech`."""
+    is_mm, url, headers, payload = await _prepare_tts_request(
+        text,
+        cfg=cfg,
+        voice=voice,
+        speed=speed,
+        response_format=response_format,
+        sample_rate=sample_rate,
+        stream=True,
+    )
     if is_mm:
-        audio_bytes = await synthesize_speech(text, cfg=cfg, voice=voice, speed=speed, timeout=timeout)
+        return await open_minimax_sse_stream(
+            url=url,
+            headers=headers,
+            payload=payload,
+            audio_format=response_format,
+            sample_rate=sample_rate,
+            timeout=timeout,
+            client_factory=model_client,
+            raise_for_status=_raise_for_tts_status,
+            outbound_detail=_outbound_detail,
+            error_cls=TtsError,
+        )
 
-        async def _single_chunk():
-            yield audio_bytes
-
-        return _single_chunk()
-
-    stack = contextlib.AsyncExitStack()
     try:
-        client = await stack.enter_async_context(model_client(url, timeout=timeout))
-        resp = await stack.enter_async_context(client.stream("POST", url, headers=headers, json=payload))
-        _raise_for_tts_status(resp.status_code)
-        byte_iter = resp.aiter_bytes(chunk_size=8192)
-        first_chunk = b""
-        async for chunk in byte_iter:
-            if chunk:
-                first_chunk = chunk
-                break
-        if not first_chunk:
-            raise TtsError("TTS_EMPTY_AUDIO", "云端语音服务返回了空音频，请重试。", 502)
-    except TtsError:
-        await stack.aclose()
+        return await open_raw_speech_stream(
+            url=url,
+            headers=headers,
+            payload=payload,
+            requested_format=response_format,
+            sample_rate=sample_rate,
+            timeout=timeout,
+            client_factory=model_client,
+            raise_for_status=_raise_for_tts_status,
+            outbound_detail=_outbound_detail,
+            error_cls=TtsError,
+        )
+    except TtsError as exc:
+        # Custom OpenAI-compatible relays may not accept `response_format="pcm"`; fall back once to mp3.
+        resolved_provider = resolve_tts_config(cfg)["provider"].strip().lower()
+        if response_format == "pcm" and resolved_provider == "custom" and exc.code == "TTS_UPSTREAM_ERROR":
+            _, fb_url, fb_headers, fb_payload = await _prepare_tts_request(
+                text,
+                cfg=cfg,
+                voice=voice,
+                speed=speed,
+                response_format="mp3",
+                sample_rate=sample_rate,
+                stream=True,
+            )
+            return await open_raw_speech_stream(
+                url=fb_url,
+                headers=fb_headers,
+                payload=fb_payload,
+                requested_format="mp3",
+                sample_rate=sample_rate,
+                timeout=timeout,
+                client_factory=model_client,
+                raise_for_status=_raise_for_tts_status,
+                outbound_detail=_outbound_detail,
+                error_cls=TtsError,
+            )
         raise
-    except OutboundPolicyError as exc:
-        await stack.aclose()
-        raise TtsError("TTS_OUTBOUND_BLOCKED", _outbound_detail(exc), 422) from exc
-    except httpx.TimeoutException as exc:
-        await stack.aclose()
-        raise TtsError("TTS_TIMEOUT", "云端语音合成超时，请缩短讲稿或稍后重试。", 504) from exc
-    except httpx.HTTPError as exc:
-        await stack.aclose()
-        raise TtsError("TTS_NETWORK_ERROR", f"云端语音服务连接失败：{type(exc).__name__}", 502) from exc
-    except BaseException:
-        await stack.aclose()
-        raise
-
-    async def _stream_chunks():
-        try:
-            yield first_chunk
-            async for chunk in byte_iter:
-                if chunk:
-                    yield chunk
-        finally:
-            await stack.aclose()
-
-    return _stream_chunks()
 
 
 async def test_tts_connection(

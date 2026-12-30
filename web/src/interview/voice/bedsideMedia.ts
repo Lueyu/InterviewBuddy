@@ -12,14 +12,14 @@ export const BEDSIDE_RECORD_MAX_SECONDS = 300;
 export const BEDSIDE_AUDIO_BITS_PER_SECOND = 16_000;
 
 export const BEDSIDE_TTS_OPTIONS: Omit<SentenceTtsControllerOptions, "onStateChange"> = {
-  timeoutMs: 12_000,
+  timeoutMs: 15_000,
   prefetchAhead: 3,
   maxRetriesPerItem: 1,
   consecutiveFailuresBeforeDegrade: 2,
   mergeClauses: true,
-  clauseMinChars: 70,
-  clauseMaxChars: 150,
-  fastFirstClauseMinChars: 14,
+  clauseMinChars: 110,
+  clauseMaxChars: 280,
+  fastFirstClauseMinChars: 0,
   reuseAudioElement: true,
 };
 

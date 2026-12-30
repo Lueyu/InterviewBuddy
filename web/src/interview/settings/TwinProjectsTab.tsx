@@ -1,4 +1,4 @@
-import { useLocalSpeech } from "../voice/useLocalSpeech";
+import { useCloudFirstSpeech } from "../voice/useSentenceTts";
 import { useState } from "react";
 import { Link, useInRouterContext } from "react-router-dom";
 import { Cpu, FileUp, Volume2 } from "lucide-react";
@@ -63,7 +63,7 @@ export function TwinProjectsTab({
         ? effectiveNarratives.narrative_3m || ""
         : effectiveNarratives.deep_dive_10m || "";
 
-  const speech = useLocalSpeech(narratives ? humanizeInlineTokens(activeNarrativeText, isEn) : "", isEn);
+  const speech = useCloudFirstSpeech(narratives ? humanizeInlineTokens(activeNarrativeText, isEn) : "", isEn);
 
   async function handleAnalyzeJd() {
     if (!jdDraft.trim() || jdAnalyzing) return;
