@@ -18,14 +18,15 @@ from app.ai.harness.context.tool_fit import (
 )
 from app.ai.harness.context.tool_gating import (
     LAYER2_PULL_TOOL_NAMES,
+    apply_turn_runtime_directives,
     classify_turn_profile,
     compact_skill_index_prompt,
     new_fit_meta,
     resolve_turn_tool_gating,
 )
 from app.ai.harness.context.zone_fingerprint import (
-    FourZoneTelemetry,
     PREFIX_BREAK_ZONES,
+    FourZoneTelemetry,
     compute_four_zone_telemetry,
     refine_prefix_break_zone,
 )
@@ -37,6 +38,7 @@ __all__ = [
     "MAX_PROMPT_DEBUG_BYTES",
     "PREFIX_BREAK_ZONES",
     "PROMPT_DEBUG_VERSION",
+    "apply_turn_runtime_directives",
     "assembler",
     "attach_prompt_debug",
     "build_prompt_debug_payload",

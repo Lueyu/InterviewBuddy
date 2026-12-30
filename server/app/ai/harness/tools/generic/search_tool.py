@@ -23,12 +23,18 @@ from app.ai.harness.tools.generic.errors import (
 )
 from app.ai.harness.tools.generic.search_links import enrich_knowledge_hits
 from app.ai.harness.tools.generic.web_search_guard import (
+    brave_freshness_param,
+    build_bocha_request_body,
     build_provider_error_response,
     build_quota_denied_response,
+    build_tavily_request_body,
     extract_http_error_detail,
     get_web_search_guard,
     normalize_web_query,
+    package_web_search_hits,
+    resolve_effective_freshness,
     sanitize_provider_error,
+    searxng_time_range_param,
 )
 from app.ai.harness.tools.registry import AgentToolContext, AgentToolSpec, StrictToolArgs
 from app.ai.rag import retrieve_knowledge_v2, search_bank_paginated
@@ -59,7 +65,11 @@ class WebSearchArgs(StrictToolArgs):
     query: str = Field(min_length=2, max_length=300, description="Search query for web pages, technical docs, or public open-source repos.")
     focus: Literal["general", "github", "tech_docs"] = Field(
         default="general",
-        description="`github` searches public GitHub repositories; `general`/`tech_docs` uses configured web search provider with GitHub fallback.",
+        description="`github` searches public GitHub repos; `tech_docs` prioritizes recent official/engineering docs (excludes low-signal FAQ farms); `general` searches web with GitHub fallback.",
+    )
+    freshness: Literal["auto", "day", "week", "month", "year", "all"] = Field(
+        default="auto",
+        description="Recency filter: `auto` (1y for tech_docs/time-sensitive queries), `day`, `week`, `month`, `year`, or `all`.",
     )
     max_results: int = Field(default=5, ge=1, le=8, description="Maximum search results (1-8).")
 
@@ -350,7 +360,8 @@ async def web_search_tool(
     keys = _configured_search_keys()
     per_min_limit, daily_limit, cache_ttl = _read_web_search_limits()
     provider_scope = "github" if args.focus == "github" else (",".join(keys.keys()) if keys else "github_fallback")
-    cache_key = (provider_scope, args.focus, normalize_web_query(args.query), args.max_results)
+    eff_fresh = resolve_effective_freshness(args.query, focus=args.focus, freshness=args.freshness)
+    cache_key = (provider_scope, f"{args.focus}:{eff_fresh}", normalize_web_query(args.query), args.max_results)
     guard = get_web_search_guard()
     cached = guard.get_cached(cache_key, ttl_seconds=cache_ttl)
     if cached is not None:
@@ -371,9 +382,10 @@ async def web_search_tool(
         )
         return build_quota_denied_response(quota, query=args.query, untrusted_tag=_UNTRUSTED)
 
-    def _finish_ok(payload: dict[str, Any]) -> dict[str, Any]:
+    def _finish_ok(payload: dict[str, Any], *, cacheable: bool = True) -> dict[str, Any]:
         payload["cached"] = False
-        guard.put_cached(cache_key, payload, ttl_seconds=cache_ttl)
+        if cacheable:
+            guard.put_cached(cache_key, payload, ttl_seconds=cache_ttl)
         return payload
 
     if args.focus == "github":
@@ -393,92 +405,72 @@ async def web_search_tool(
         )
 
     failures: list[dict[str, Any]] = []
+    degraded_fallback: dict[str, Any] | None = None
     wall_deadline = time.monotonic() + 34.0
+    configured_providers = [p for p in ("bocha", "tavily", "brave", "searxng") if p in keys]
 
     def _next_timeout() -> float:
         return max(0.0, min(8.0, wall_deadline - time.monotonic()))
 
-    if "bocha" in keys and _next_timeout() >= 0.5:
-        ok, status, data, detail = await _http_request_json(
-            "POST",
-            "https://api.bochaai.com/v1/web-search",
-            json_body={"query": args.query, "count": args.max_results, "summary": True},
-            headers={"Authorization": f"Bearer {keys['bocha']}", "Content-Type": "application/json"},
-            timeout=_next_timeout(),
-            transport=transport,
-        )
-        if ok and data.get("code") not in (None, 200, "200", 0, "0"):
-            ok = False
-            detail = sanitize_provider_error(str(data.get("msg") or data.get("message") or f"code={data.get('code')}"))
-            try:
-                status = int(data.get("code") or status)
-            except (TypeError, ValueError):
-                pass
-        if ok:
-            pages = ((data.get("data") or {}).get("webPages") or {}).get("value") or []
-            hits = [
-                {"title": str(p.get("name") or "")[:140], "url": str(p.get("url") or ""), "snippet": str(p.get("summary") or p.get("snippet") or "")[:320]}
-                for p in pages[: args.max_results]
-                if isinstance(p, dict)
-            ]
-            return _finish_ok({"ok": True, "status": "ok", "provider": "bocha", "general_web_search_configured": True, "query": args.query, "results": hits, "source_authority": _UNTRUSTED, "untrusted": True})
-        logger.warning("web_search_provider_failed provider=bocha status=%s detail=%s", status, detail)
-        failures.append({"provider": "bocha", "http_status": status, "detail": detail})
+    async def _query_provider(prov: str, timeout: float) -> tuple[bool, int, list[dict[str, Any]], str]:
+        if prov == "bocha":
+            body = build_bocha_request_body(args.query, focus=args.focus, max_results=args.max_results, freshness=args.freshness)
+            ok, st, data, det = await _http_request_json(
+                "POST", "https://api.bochaai.com/v1/web-search", json_body=body,
+                headers={"Authorization": f"Bearer {keys['bocha']}", "Content-Type": "application/json"}, timeout=timeout, transport=transport,
+            )
+            if ok and data.get("code") not in (None, 200, "200", 0, "0"):
+                ok, det = False, sanitize_provider_error(str(data.get("msg") or data.get("message") or f"code={data.get('code')}"))
+                try:
+                    st = int(data.get("code") or st)
+                except (TypeError, ValueError):
+                    pass
+            pages = (((data.get("data") or {}).get("webPages") or {}).get("value") or []) if ok else []
+            return ok, st, [{"title": str(p.get("name") or "")[:140], "url": str(p.get("url") or ""), "snippet": str(p.get("summary") or p.get("snippet") or "")[:320]} for p in pages if isinstance(p, dict)], det
+        if prov == "tavily":
+            body = build_tavily_request_body(args.query, focus=args.focus, max_results=args.max_results, api_key=keys["tavily"], freshness=args.freshness)
+            ok, st, data, det = await _http_request_json(
+                "POST", "https://api.tavily.com/search", json_body=body, headers={"Content-Type": "application/json"}, timeout=timeout, transport=transport,
+            )
+            rows = (data.get("results") or []) if ok else []
+            return ok, st, [{"title": str(r.get("title") or "")[:140], "url": str(r.get("url") or ""), "snippet": str(r.get("content") or "")[:320]} for r in rows if isinstance(r, dict)], det
+        if prov == "brave":
+            bf = brave_freshness_param(args.query, focus=args.focus, freshness=args.freshness)
+            url = f"https://api.search.brave.com/res/v1/web/search?q={quote(args.query)}&count={args.max_results}" + (f"&freshness={bf}" if bf else "")
+            ok, st, data, det = await _http_request_json(
+                "GET", url, headers={"Accept": "application/json", "X-Subscription-Token": keys["brave"]}, timeout=timeout, transport=transport,
+            )
+            rows = ((data.get("web") or {}).get("results") or []) if ok else []
+            return ok, st, [{"title": str(r.get("title") or "")[:140], "url": str(r.get("url") or ""), "snippet": str(r.get("description") or "")[:320]} for r in rows if isinstance(r, dict)], det
+        sr = searxng_time_range_param(args.query, focus=args.focus, freshness=args.freshness)
+        url = f"{keys['searxng']}/search?q={quote(args.query)}&format=json" + (f"&time_range={sr}" if sr else "")
+        ok, st, data, det = await _http_request_json("GET", url, headers={"Accept": "application/json"}, timeout=timeout, transport=transport)
+        rows = (data.get("results") or []) if ok else []
+        return ok, st, [{"title": str(r.get("title") or "")[:140], "url": str(r.get("url") or ""), "snippet": str(r.get("content") or "")[:320]} for r in rows if isinstance(r, dict)], det
 
-    if "tavily" in keys and _next_timeout() >= 0.5:
-        ok, status, data, detail = await _http_request_json(
-            "POST",
-            "https://api.tavily.com/search",
-            json_body={"api_key": keys["tavily"], "query": args.query, "max_results": args.max_results, "search_depth": "basic"},
-            headers={"Content-Type": "application/json"},
-            timeout=_next_timeout(),
-            transport=transport,
-        )
-        if ok:
-            hits = [
-                {"title": str(r.get("title") or "")[:140], "url": str(r.get("url") or ""), "snippet": str(r.get("content") or "")[:320]}
-                for r in (data.get("results") or [])[: args.max_results]
-                if isinstance(r, dict)
-            ]
-            return _finish_ok({"ok": True, "status": "ok", "provider": "tavily", "general_web_search_configured": True, "query": args.query, "results": hits, "source_authority": _UNTRUSTED, "untrusted": True})
-        logger.warning("web_search_provider_failed provider=tavily status=%s detail=%s", status, detail)
-        failures.append({"provider": "tavily", "http_status": status, "detail": detail})
+    for idx, prov in enumerate(configured_providers):
+        rem_t = _next_timeout()
+        if rem_t < 0.5:
+            break
+        ok, status, raw_hits, detail = await _query_provider(prov, rem_t)
+        if not ok:
+            logger.warning("web_search_provider_failed provider=%s status=%s detail=%s", prov, status, detail)
+            failures.append({"provider": prov, "http_status": status, "detail": detail})
+            continue
+        pkg = package_web_search_hits(prov, args.query, raw_hits, max_results=args.max_results, untrusted_tag=_UNTRUSTED)
+        is_degraded = bool(pkg.get("low_relevance")) or not pkg.get("results")
+        has_remaining = idx < len(configured_providers) - 1
+        if not is_degraded:
+            return _finish_ok(pkg, cacheable=True)
+        if degraded_fallback is None or (not degraded_fallback.get("results") and pkg.get("results")):
+            degraded_fallback = pkg
+        if not has_remaining:
+            break
 
-    if "brave" in keys and _next_timeout() >= 0.5:
-        ok, status, data, detail = await _http_request_json(
-            "GET",
-            f"https://api.search.brave.com/res/v1/web/search?q={quote(args.query)}&count={args.max_results}",
-            headers={"Accept": "application/json", "X-Subscription-Token": keys["brave"]},
-            timeout=_next_timeout(),
-            transport=transport,
-        )
-        if ok:
-            hits = [
-                {"title": str(r.get("title") or "")[:140], "url": str(r.get("url") or ""), "snippet": str(r.get("description") or "")[:320]}
-                for r in ((data.get("web") or {}).get("results") or [])[: args.max_results]
-                if isinstance(r, dict)
-            ]
-            return _finish_ok({"ok": True, "status": "ok", "provider": "brave", "general_web_search_configured": True, "query": args.query, "results": hits, "source_authority": _UNTRUSTED, "untrusted": True})
-        logger.warning("web_search_provider_failed provider=brave status=%s detail=%s", status, detail)
-        failures.append({"provider": "brave", "http_status": status, "detail": detail})
-
-    if "searxng" in keys and _next_timeout() >= 0.5:
-        ok, status, data, detail = await _http_request_json(
-            "GET",
-            f"{keys['searxng']}/search?q={quote(args.query)}&format=json",
-            headers={"Accept": "application/json"},
-            timeout=_next_timeout(),
-            transport=transport,
-        )
-        if ok:
-            hits = [
-                {"title": str(r.get("title") or "")[:140], "url": str(r.get("url") or ""), "snippet": str(r.get("content") or "")[:320]}
-                for r in (data.get("results") or [])[: args.max_results]
-                if isinstance(r, dict)
-            ]
-            return _finish_ok({"ok": True, "status": "ok", "provider": "searxng", "general_web_search_configured": True, "query": args.query, "results": hits, "source_authority": _UNTRUSTED, "untrusted": True})
-        logger.warning("web_search_provider_failed provider=searxng status=%s detail=%s", status, detail)
-        failures.append({"provider": "searxng", "http_status": status, "detail": detail})
+    if degraded_fallback is not None:
+        if failures:
+            degraded_fallback["attempted_providers"] = failures
+        return _finish_ok(degraded_fallback, cacheable=not failures and bool(degraded_fallback.get("results")))
 
     if failures:
         last = failures[-1]
@@ -535,8 +527,8 @@ WEB_SEARCH_SPEC = AgentToolSpec(
     description=(
         "Read-only SSRF-guarded external search across public web or GitHub repositories (returns UNTRUSTED_SOURCE_V1). "
         "Use sparingly: ONLY when the user explicitly requests web lookup, for time-sensitive/post-cutoff facts, "
-        "or for public docs/repos absent from workspace knowledge (`search_knowledge`) and local code (`code_*`). "
-        "NEVER use for stable textbook concepts or local files; prefer 1 focused query (hard cap 2/turn)."
+        "or for external vendor/model/framework public docs (`focus='tech_docs'`) absent from workspace knowledge (`search_knowledge`) and local code (`code_*`). "
+        "NEVER use for stable textbook concepts or local files; prefer 1 focused query (hard cap 2/turn); if `low_relevance=true`, broaden narrow version digits to the official product name once."
     ),
     args_model=WebSearchArgs,
     side_effect_level="READ_ONLY",

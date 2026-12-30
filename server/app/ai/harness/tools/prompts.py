@@ -13,7 +13,7 @@ _AGENT_REACT_GUIDANCE_ZH = (
     "   - 引用或推荐题库题目、错题、笔记、文档时，必须使用工具返回的权威 `url` 输出标准 Markdown 链接（例如 `[题目标题](/library/questions?code=Q-XXX)`），严禁编造未在工具返回中出现的 `short_code` 或站内路径。\n"
     "2) 一句话导库与源码深度检索原语（`code_list_tree`、`code_read_skeletons`、`code_read_slices`、`code_search_text`、`run_readonly_command`）：\n"
     "   - 要求导入并分析 Git 仓库时调用 `propose_resource_change(kind='project', op='import_url', params={'url': ...})`；要求全量/增量生成项目档案卡时调用 `run_workflow(workflow='edge_code', action='deep_scan', params={'repo': '<目录或别名>', 'mode': 'auto'})`（大仓后台异步执行，用 `action='scan_status'` 查进度）。\n"
-    "   - 当 `device_status.online_wss=true` 且目标目录已授权时，**优先直接并发调用** `code_list_tree` / `code_search_text` → `code_read_skeletons` → `code_read_slices`（以及 `run_readonly_command`）直读本机源码（亚秒级、单跳），无需绕行慢速嵌套子代理；仅在需要一次性多文件综合取证时再调用 `run_workflow(workflow='edge_code', action='query_evidence', ...)`；\n"
+    "   - 仅当用户明确询问本人项目/本地仓库源码实现或要求代码取证时，且 `device_status.online_wss=true` 与目标目录已授权，**优先直接并发调用** `code_list_tree` / `code_search_text` → `code_read_skeletons` → `code_read_slices`（以及 `run_readonly_command`）直读本机源码（亚秒级、单跳），无需绕行慢速嵌套子代理；仅在需要一次性多文件综合取证时再调用 `run_workflow(workflow='edge_code', action='query_evidence', ...)`；严禁对外部模型、云厂商或第三方框架公开参数先翻查本地仓库；\n"
     "   - 严格 Fail-Closed：设备离线时引导用户前往 `/settings?tab=devices` 并在本机终端运行 `interviewbuddy daemon start`，不得编造源码。仅用户请求排查设备故障时调用 `run_workflow('edge_agent', action='diagnose', ...)` 读取诊断；维护、修复、扩权、安装升级及深度研究必须由用户在可信本机终端主动发起。云端不得触发这些动作。\n"
     "3) 配置、资源写入与工作流（`propose_settings_patch`、`propose_resource_change`、`run_workflow`）：\n"
     "   - 凡涉及明确配置或模式变更，**严禁只口头答应或先反问话题而不调工具**，即使消息只有一句控制指令也必须立即调用对应工具落实状态后再继续对话：\n"
@@ -66,7 +66,7 @@ _AGENT_REACT_GUIDANCE_EN = (
     "   - Call `search_knowledge` for semantic search over uploaded documents, notes, or passages. Call `query_resources(kind='question', filters={...})` for complete filtered question lists (9-pillar/multi-tag, difficulty, qtype, or `scope='wrong'` wrong book), and `get_resource(kind='question', id=<short_code>)` for full details/options/rubric/linked lesson. When citing questions, notes, or docs, ALWAYS emit Markdown links using the authoritative tool-returned `url` (e.g. `[Title](/library/questions?code=Q-XXX)`)—never invent `short_code` or routes. For multi-entity comparisons, split into 2-3 parallel calls (0 calls for pure conceptual answers).\n"
     "2) One-sentence repo import & progressive source navigation (`code_list_tree`, `code_read_skeletons`, `code_read_slices`, `code_search_text`, `run_readonly_command`):\n"
     "   - For Git repo URL import call `propose_resource_change(kind='project', op='import_url', params={'url': ...})`. For full/incremental repo card deep scan call `run_workflow(workflow='edge_code', action='deep_scan', params={'repo': ..., 'mode': 'auto'})` (poll async jobs with `action='scan_status'`).\n"
-    "   - Whenever `device_status.online_wss=true` and the target directory is authorized, PREFER direct parallel `code_list_tree` / `code_search_text`, then `code_read_skeletons`, then bounded `code_read_slices` (and `run_readonly_command`) directly over WSS for fast sub-second verification instead of spawning a nested `query_evidence` subagent.\n"
+    "   - ONLY when the user asks about their own project or local repository code and `device_status.online_wss=true` with an authorized root, PREFER direct parallel `code_list_tree` / `code_search_text`, then `code_read_skeletons`, then bounded `code_read_slices` (and `run_readonly_command`) directly over WSS for fast sub-second verification instead of spawning a nested `query_evidence` subagent; never probe local repositories for general third-party model/vendor/framework specs.\n"
     "   - Strict fail-closed: offline devices require the user to visit `/settings?tab=devices` and run `interviewbuddy daemon start` locally. Never fabricate source. Only if the user asks to diagnose an online failure, read diagnostics via `run_workflow('edge_agent', action='diagnose', ...)`. Maintenance, repair, permission changes, installation, upgrades and deep research require the user to start them in a trusted local terminal; never trigger them from the cloud.\n"
     "3) Governed writes & workflows (`propose_settings_patch`, `propose_resource_change`, `run_workflow`):\n"
     "   - All writes go through PolicyEngine: T1 executes with a ConfigAuditLog receipt; T2/T3 persists a Web-only PENDING_APPROVAL proposal card—never claim saved before user approval.\n"
@@ -139,11 +139,13 @@ def agent_tools_prompt(
         extra = (
             "\n5) External web lookup (`web_search`): OFF by default; NEVER call for stable fundamentals/textbook concepts, "
             "uploaded workspace documents (use `search_knowledge`), or bound repository code (use `code_*`). "
-            "Invoke ONLY when the user explicitly requests web search, needs time-sensitive/post-cutoff facts, or requires public docs/repos absent locally. "
-            "Prefer 1 focused query (hard cap 2 per turn); never loop query reformulations."
+            "Invoke ONLY when the user explicitly requests web search, needs time-sensitive/post-cutoff facts, or asks for external model/vendor/framework public specs and docs absent locally—"
+            "for external public specs absent from workspace knowledge, call `web_search(focus='tech_docs')` directly without probing local repositories first. "
+            "Prefer 1 focused query (hard cap 2 per turn); if `low_relevance=true` or a narrow version string misses official docs, broaden once to the official product/platform name rather than repeating near-duplicate queries."
             if is_en
             else "\n5) 只读外部联网搜索（`web_search`）：默认不调用；严禁对经典原理/八股、已上传知识库（优先 `search_knowledge`）或本地项目源码（优先 `code_*`）联网。"
-            "仅在用户明确要求联网、需核验时效性/最新动态或查阅本地缺失的公开文档/仓库时调用；单轮优先 1 次精准查询（硬上限 2 次），禁止连续换词反复搜索。"
+            "仅在用户明确要求联网、需核验时效性/最新动态、或询问工作区未上传的外部模型/云厂商/第三方框架公开参数与最新文档时调用——此类外部公开规格问题应直接调用 `web_search(focus='tech_docs')`，无需先翻查本地项目源码；"
+            "单轮优先 1 次精准查询（硬上限 2 次），若返回 `low_relevance=true` 或具体新版本号未命中官方文档，第 2 次应去掉小版本号改搜官方产品/平台大类词，禁止重复同类词硬刷。"
         )
         return base + extra
     return base

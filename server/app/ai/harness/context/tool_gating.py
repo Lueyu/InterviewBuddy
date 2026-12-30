@@ -1,10 +1,13 @@
 """回合画像分类、工具适配元信息、工具门控与技能索引装配（Zero-ORM）。"""
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from app.platform.i18n.core import Locale
+
+_CHINA_TZ = timezone(timedelta(hours=8))
 
 LAYER2_PULL_TOOL_NAMES: tuple[str, ...] = (
     "describe_capabilities",
@@ -193,10 +196,54 @@ def build_question_peek_directive(qpeek: dict[str, Any]) -> dict[str, Any]:
 
 _compact_skill_index_prompt = compact_skill_index_prompt
 
+def apply_turn_runtime_directives(
+    request_data: Mapping[str, Any] | None,
+    *,
+    effective_thinking: str | None,
+    language: Locale,
+    active_model: str | None = None,
+) -> dict[str, Any]:
+    """Attach Z4 per-turn runtime context (date/model) and fast-reply guidance without mutating Z1 static prefix."""
+    updated = dict(request_data or {})
+    today = str(updated.get("current_date") or "").strip() or datetime.now(_CHINA_TZ).date().isoformat()
+    updated["current_date"] = today
+
+    raw_td = updated.get("turn_directives")
+    td = dict(raw_td) if isinstance(raw_td, Mapping) else {}
+    model_str = str(active_model or "").strip()
+    is_en = language == "en"
+    if model_str:
+        td["runtime_context"] = (
+            f"Today is {today} (UTC+8); active chat model serving this turn: `{model_str}`."
+            if is_en
+            else f"当前日期：{today}（UTC+8）；本轮实际运行的对话模型：`{model_str}`。"
+        )
+    else:
+        td["runtime_context"] = (
+            f"Today is {today} (UTC+8)." if is_en else f"当前日期：{today}（UTC+8）。"
+        )
+
+    if effective_thinking == "disabled":
+        td["fast_reply_mode"] = (
+            "Fast Reply mode is ON: lead with the direct, accurate answer and concise supporting facts—"
+            "do NOT expand into a long multi-section interview essay unless explicitly requested. "
+            "Answer directly with 0 tool calls when no lookup is needed; when verification is required, "
+            "jump straight to the most relevant tool (1-2 targeted calls max) and wrap up immediately without sprawling exploration."
+            if is_en
+            else "当前为「快速直答」模式：先直接给出准确结论与最核心依据，保持简明扼要（除非用户明确要求详细展开、面试八股或长文，否则不要铺陈四段式长文、泛泛面试话术或凑篇幅）。"
+            "仅靠已有知识即可准确回答的问题 0 次调工具直接作答；确需查证时直奔最对口工具做 1–2 次精准查询后立刻收口，禁止多轮发散式翻查。"
+        )
+    else:
+        td.pop("fast_reply_mode", None)
+    updated["turn_directives"] = td
+    return updated
+
+
 __all__ = [
     "LAYER2_PULL_TOOL_NAMES",
     "_classify_turn_profile",
     "_compact_skill_index_prompt",
+    "apply_turn_runtime_directives",
     "build_question_peek_directive",
     "build_study_mastery_gate_directive",
     "classify_turn_profile",
