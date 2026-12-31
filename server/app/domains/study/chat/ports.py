@@ -217,6 +217,8 @@ def build_study_context_hooks(
             if isinstance(new_skills, list) and new_skills:
                 sk_str = "; ".join(f"{s['command']} ({s['description']})" for s in new_skills if isinstance(s, dict))
                 lines.append(f"Newly approved workspace skills (callable via `load_skill`): {sk_str}")
+            if upd.get("pack_overlay_updated") and upd.get("pack_overlay_notice"):
+                lines.append(str(upd["pack_overlay_notice"]).strip())
             turn_directives["recent_authored_updates"] = "\n".join(lines)
 
     def _build_multi_skill_directive_ws(

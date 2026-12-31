@@ -7,7 +7,7 @@ import { inferLocalModelCapabilities, makeLocalModelId, saveLocalAsr, saveLocalL
 import { isValidAsciiApiKey } from "../settings/cloudByokSync";
 import { useLocale } from "../../i18n";
 import { requireProjectReceipt, uploadProjectMaterial } from "../kit/safeMaterialUpload";
-import { studyPreview } from "./studyPreview";
+import { resolveFileDiff, studyPreview } from "./studyPreview";
 import { resolveRouteTitle } from "../routes";
 import { isSafeInternalRoute } from "./clientEffects";
 import { CurriculumAuthorTaskStatusBar } from "./CurriculumAuthorTaskStatusBar";
@@ -18,7 +18,6 @@ import type {
   GithubRepoItem,
   PolicyDecisionCardPayload,
   ToolProposalBlock,
-  ToolProposalFileDiff,
 } from "./model";
 
 export interface PolicyDecisionCardProps {
@@ -65,54 +64,6 @@ function extractResultEntityId(result: Record<string, unknown> | null | undefine
     if (typeof val === "number" || (typeof val === "string" && val.trim())) return val;
   }
   return null;
-}
-
-const AUTHORED_RESOURCE_KINDS = new Set(["skill", "pack", "profile_doc"]);
-
-function resolveFileDiff(
-  card?: PolicyDecisionCardPayload | null,
-  hitlState?: ToolProposalBlock | null,
-): ToolProposalFileDiff | null {
-  const resultObj = hitlState?.result ?? null;
-  const direct =
-    hitlState?.file_diff ??
-    card?.file_diff ??
-    (resultObj && typeof resultObj.file_diff === "object" ? (resultObj.file_diff as ToolProposalFileDiff) : null);
-  if (direct && typeof direct.file_path === "string" && typeof direct.after === "string") {
-    return direct;
-  }
-  const args = hitlState?.arguments;
-  if (!args || typeof args !== "object") return null;
-  const kind = typeof args.kind === "string" ? args.kind.trim() : "";
-  if (!AUTHORED_RESOURCE_KINDS.has(kind)) return null;
-  const op = typeof args.op === "string" ? args.op.trim() : "update";
-  const params = args.params && typeof args.params === "object" ? (args.params as Record<string, unknown>) : {};
-  const rawPath =
-    hitlState?.file_path ||
-    card?.file_path ||
-    (typeof params.file_path === "string" ? params.file_path : null) ||
-    (typeof params.path === "string" ? params.path : null) ||
-    (kind === "skill" && typeof params.name === "string" ? `skills/${params.name.replace(/^\/+/, "")}.md` : null) ||
-    (kind === "pack" && typeof params.pack_id === "string" ? `packs/${params.pack_id}/pack.json` : null);
-  if (!rawPath) return null;
-  const afterText =
-    typeof params.content === "string"
-      ? params.content
-      : params.manifest && typeof params.manifest === "object"
-        ? JSON.stringify(params.manifest, null, 2)
-        : "";
-  if (!afterText) return null;
-  const matchingDiff = (hitlState?.diff_fields || card?.diff_fields || []).find((d) => d.label === rawPath);
-  const beforeRaw = matchingDiff?.before;
-  const beforeText =
-    op === "create" || !beforeRaw || beforeRaw === "—" || beforeRaw === "（新建文件）" ? null : beforeRaw;
-  return {
-    file_path: rawPath,
-    resource_kind: kind,
-    op,
-    before: beforeText,
-    after: afterText,
-  };
 }
 
 function clipPreviewText(text: string, expanded: boolean): { text: string; clipped: boolean } {

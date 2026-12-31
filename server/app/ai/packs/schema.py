@@ -208,8 +208,8 @@ class PackMasteryRubric(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     questions_per_gate: int = Field(default=3, ge=1, le=6)
-    pass_score: int = Field(default=80, ge=50, le=100)
-    missing_dimension_score_cap: int = Field(default=60, ge=0, le=80)
+    pass_score: int = Field(default=80, ge=20, le=100)
+    missing_dimension_score_cap: int = Field(default=60, ge=0, le=95)
     required_dimensions: list[PackMasteryDimension] = Field(min_length=1, max_length=8)
 
     @model_validator(mode="after")
@@ -449,6 +449,11 @@ class LoadedPack:
     skills: dict[str, SkillIndexEntry] = field(default_factory=dict)
     delivery_habits: DeliveryHabitsFile | None = None
     asr_hotwords: tuple[str, ...] = ()
+    overlay_version: int = 0
+    overlay_summary: tuple[str, ...] = ()
+    custom_relaxed_rubric: bool = False
+    relaxed_rubric_reasons: tuple[str, ...] = ()
+    curriculum_templates: tuple[dict[str, Any], ...] = ()
     contract: PackContract = field(init=False)
 
     def __post_init__(self) -> None:

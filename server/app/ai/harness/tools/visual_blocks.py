@@ -226,6 +226,7 @@ def assemble_study_blocks_and_prose(
                         force_retake=trusted_expand,
                         trusted_user_expand=trusted_expand,
                         sources=turn_sources,
+                        workspace_id=coach_ctx.get("workspace_id"),
                     )
                     if err or cleaned is None:
                         trace["coach_retake_suppressed"] = True

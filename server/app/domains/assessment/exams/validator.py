@@ -46,17 +46,19 @@ _AI_LEGACY_SEED_SKILL_TO_PACK_DOMAIN: dict[str, str] = {
 }
 
 
-def _load_pack_by_id(pack_id: str) -> LoadedPack | None:
-    """Resolve one LoadedPack strictly by pack_id without falling back across career packs."""
+def _load_pack_by_id(pack_id: str, *, workspace_id: int | None = None) -> LoadedPack | None:
+    """Resolve one LoadedPack strictly by pack_id (with workspace overlay when provided)."""
     if not pack_id:
         return None
+    from app.ai.packs.overlay import resolve_effective_loaded_pack
+
     packs_reg = get_harness_registry().packs
     if not packs_reg.all():
         try:
             packs_reg.load_default_packs()
         except Exception:
             pass
-    loaded = packs_reg.get_loaded(pack_id)
+    loaded = resolve_effective_loaded_pack(pack_id, workspace_id=workspace_id, registry=packs_reg) or packs_reg.get_loaded(pack_id)
     if loaded is not None:
         return loaded
     pack_dir = resolve_packs_root() / pack_id
@@ -71,6 +73,8 @@ def _load_pack_by_id(pack_id: str) -> LoadedPack | None:
 def resolve_pack_skill_aliases(
     pack_id: str | None,
     skill_key: str,
+    *,
+    workspace_id: int | None = None,
 ) -> tuple[tuple[str, ...], tuple[str, ...]]:
     """Map a pack domain key (or legacy AI seed key) to candidate (keys_lower, names_lower) within pack_id."""
     clean_key = " ".join(str(skill_key or "").split()).strip().lower()
@@ -91,7 +95,7 @@ def resolve_pack_skill_aliases(
             pack_domain_keys.add(mapped_dom)
 
     candidate_names: list[str] = []
-    loaded = _load_pack_by_id(norm_pack)
+    loaded = _load_pack_by_id(norm_pack, workspace_id=workspace_id)
     if loaded is not None:
         for dom in loaded.competencies.domains:
             dom_keys = {str(k).strip().lower() for k in (dom.key, dom.id) if k and str(k).strip()}
@@ -123,11 +127,12 @@ def resolve_live_skill_for_pack(
     pack_id: str | None,
     skill_key: str | None = None,
     topic: str = "",
+    workspace_id: int | None = None,
 ) -> Skill | None:
     """Resolve one workspace Skill via pack domain aliases before falling back to topic matching."""
     clean_key = " ".join(str(skill_key or "").split()).strip()
     if clean_key:
-        candidate_keys, candidate_names = resolve_pack_skill_aliases(pack_id, clean_key)
+        candidate_keys, candidate_names = resolve_pack_skill_aliases(pack_id, clean_key, workspace_id=workspace_id)
         for ck in candidate_keys:
             matched = [
                 row for row in skills

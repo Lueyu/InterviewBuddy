@@ -155,17 +155,10 @@ class JdBattlegroundCardArgs(BaseModel):
 
 
 def validate_coach_retake_card(
-    payload: dict[str, Any],
-    *,
-    user_answer: str = "",
-    pack_id: str = "ai-engineering",
-    coach_feedback: str = "on",
-    auto_retake_count: int = 0,
-    force_retake: bool = False,
-    trusted_user_expand: bool = False,
-    enforce_user_quote: bool = True,
-    position: int = 0,
-    sources: list[dict[str, Any]] | None = None,
+    payload: dict[str, Any], *, user_answer: str = "", pack_id: str = "ai-engineering",
+    coach_feedback: str = "on", auto_retake_count: int = 0, force_retake: bool = False,
+    trusted_user_expand: bool = False, enforce_user_quote: bool = True,
+    position: int = 0, sources: list[dict[str, Any]] | None = None, workspace_id: int | None = None,
 ) -> tuple[dict[str, Any] | None, str | None]:
     """Validate & sanitize coach_retake_card payload; untrusted payload force_retake flags are ignored."""
     is_forced = bool(trusted_user_expand or force_retake)
@@ -198,7 +191,9 @@ def validate_coach_retake_card(
         hid = str(raw_issue.get("habit_id") or "").strip()
         quote = str(raw_issue.get("user_quote") or "").strip()
         tip = str(raw_issue.get("coach_tip") or "").strip()
-        valid_habits = _pack_habit_ids_map().get(pack_id) or _pack_habit_ids_map().get("ai-engineering") or set()
+        from app.ai.packs.overlay import resolve_effective_loaded_pack
+        eff_pack = resolve_effective_loaded_pack(pack_id, workspace_id=workspace_id)
+        valid_habits = ({h.id for h in eff_pack.delivery_habits.habits} if (eff_pack and eff_pack.delivery_habits) else set()) or _pack_habit_ids_map().get(pack_id) or _pack_habit_ids_map().get("ai-engineering") or set()
         quote_ok = (not enforce_user_quote) or bool(user_answer and quote in user_answer)
         if hid and hid in valid_habits and quote and tip and quote_ok:
             clean_issue = {
@@ -252,7 +247,7 @@ def validate_coach_retake_visual_call(
         coach_feedback=str(ctx_src.get("coach_feedback") or "on"), auto_retake_count=int(ctx_src.get("auto_retake_count") or 0),
         force_retake=trusted_expand, trusted_user_expand=trusted_expand,
         enforce_user_quote=bool(ctx_src), position=position,
-        sources=list(sources or ()),
+        sources=list(sources or ()), workspace_id=ctx_src.get("workspace_id"),
     )
     return (None, err or "suppressed") if (err or cleaned is None) else (cleaned, None)
 
@@ -341,8 +336,8 @@ async def load_twin_session_pins(
     if isinstance(trace, dict):
         trace["coach_context"] = {
             "kind": "coach_context", "user_answer": question, "pack_id": pack_id,
-            "coach_feedback": norm_fb, "auto_retake_count": auto_cnt,
-            "trusted_user_expand": bool(trusted_user_expand),
+            "workspace_id": row.workspace_id, "coach_feedback": norm_fb,
+            "auto_retake_count": auto_cnt, "trusted_user_expand": bool(trusted_user_expand),
         }
     return {
         "authored_agent_md": str(authored_agent_md or ""),

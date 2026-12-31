@@ -418,12 +418,20 @@ async def approve_tool_invocation(
         web_search_enabled=live_rt.web_search_enabled,
         settings_values={"memory.edit_approval": mem_approval, "session.write_mode": effective_write_mode},
     )
+    from app.ai.packs.overlay import resolve_effective_pack_contract
+
     reg = resolve_harness_registry()
     packs_reg = getattr(reg, "packs", None)
     effective_pack_id = pack_id or resolve_pack_id_for_workspace(ws, registry=packs_reg)
-    pack = packs_reg.get(effective_pack_id) if (effective_pack_id and packs_reg is not None) else None
+    pack = (
+        resolve_effective_pack_contract(effective_pack_id, workspace_id=workspace_id, registry=packs_reg)
+        if (effective_pack_id and packs_reg is not None)
+        else None
+    )
     if pack is None and effective_pack_id and _WORKSPACE_PACK_RESOLVER is not None:
         pack = _WORKSPACE_PACK_RESOLVER(workspace_id, str(effective_pack_id))
+    if pack is None and effective_pack_id and packs_reg is not None:
+        pack = packs_reg.get(effective_pack_id)
     if pack is None:
         pack = await resolve_pack_contract_for_session(
             session,

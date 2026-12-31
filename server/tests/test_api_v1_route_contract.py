@@ -585,6 +585,13 @@ EXPECTED_OPENAPI_ROUTES: dict[str, list[str]] = {
     "/api/v1/packs": [
         "GET"
     ],
+    "/api/v1/packs/overlay/active": [
+        "GET",
+        "PUT"
+    ],
+    "/api/v1/packs/overlay/reset": [
+        "POST"
+    ],
     "/api/v1/packs/{pack_id}": [
         "GET"
     ],

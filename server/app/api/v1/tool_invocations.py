@@ -85,6 +85,9 @@ async def approve_endpoint(
         channel = normalized_req or "web"
     rev = body.expected_revision if body is not None else None
     confirm_text = body.confirm_text if body is not None else None
+    from app.domains.authoring.plugin import _hydrate_workspace_overlays
+
+    await _hydrate_workspace_overlays(session, ws.id)
     return await approve_tool_invocation(
         session,
         ws.id,

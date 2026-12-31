@@ -75,11 +75,10 @@ async def _workspace_has_byok(session: AsyncSession, ws: Workspace) -> bool:
         return src in ("byok", "local_byok", "edge_daemon") and (src == "edge_daemon" or bool(str((cfg or {}).get("api_key") or "").strip()))
     except Exception: return False
 
-def _load_pack_spec(pack_id: str):
+def _load_pack_spec(pack_id: str, workspace_id: int | None = None):
     try:
-        from app.ai.harness.registry import get_harness_registry
-        loaded = get_harness_registry().packs.get_loaded(pack_id)
-        if loaded is not None: return loaded
+        from app.ai.packs.overlay import resolve_effective_loaded_pack
+        if (loaded := resolve_effective_loaded_pack(pack_id, workspace_id=workspace_id)) is not None: return loaded
     except Exception: pass
     pdir = resolve_packs_root() / pack_id
     return load_pack_dir(pdir if pdir.is_dir() else resolve_packs_root() / "ai-engineering")
@@ -354,7 +353,8 @@ async def _start_voice_mock(session: AsyncSession, ctx: Any, args: VoiceMockActi
             sess_row = None
     pack_id = getattr(ctx, "pack_id", None) or resolve_pack_id_for_workspace(ws)
     require_new_pack(pack_id)
-    loaded = _load_pack_spec(pack_id)
+    from app.domains.authoring.plugin import _hydrate_workspace_overlays; await _hydrate_workspace_overlays(session, ws.id)
+    loaded = _load_pack_spec(pack_id, workspace_id=ws.id)
     blueprint = _default_blueprint(loaded)
     daily_limit = int((getattr(ctx, "settings_values", None) or {}).get("voice.daily_mock_limit") or DEFAULT_VOICE_DAILY_MOCK_LIMIT)
     used_today = await _count_today_voice_mocks(session, ws_id)
@@ -444,7 +444,8 @@ async def run_voice_mock_action(action: str, session: AsyncSession, ctx: Any, pa
         previous = await practice.replay(session, sess_row, vm, action, args)
         if previous:
             return previous
-        loaded = _load_pack_spec(str(vm.get("pack_id") or resolve_pack_id_for_workspace(ws)))
+        from app.domains.authoring.plugin import _hydrate_workspace_overlays; await _hydrate_workspace_overlays(session, ws.id)
+        loaded = _load_pack_spec(str(vm.get("pack_id") or resolve_pack_id_for_workspace(ws)), workspace_id=ws.id)
         if vm.get("model_claim"):
             # A previous worker crossed the charging boundary but lost its transaction.
             # Advance the same answer without another provider request.

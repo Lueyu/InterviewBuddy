@@ -260,6 +260,8 @@ async def mock_wf_action(action: str, session: AsyncSession, ctx: Any, params: A
 
 async def grill_wf_action(action: str, session: AsyncSession, ctx: Any, params: Any) -> dict[str, Any]:
     srow = await _require_study_session(session, ctx)
+    from app.domains.authoring.plugin import _hydrate_workspace_overlays
+    await _hydrate_workspace_overlays(session, srow.workspace_id)
     cur = (srow.context or {}).get("grill_state")
     pack_id = getattr(ctx, "pack_id", None) or (srow.context or {}).get("pinned_pack_id")
     if action == "start":
@@ -272,6 +274,7 @@ async def grill_wf_action(action: str, session: AsyncSession, ctx: Any, params: 
             session_context=srow.context or {},
             project_id=getattr(ctx, "project_id", None) or (srow.context or {}).get("project_id"),
             pack_id=str(pack_id) if pack_id else None,
+            workspace_id=srow.workspace_id,
         )
         srow.active_mode = "interview"
     elif action == "next_stage":
@@ -282,6 +285,7 @@ async def grill_wf_action(action: str, session: AsyncSession, ctx: Any, params: 
             user_text="next stage",
             session_context=srow.context or {},
             pack_id=str(pack_id) if pack_id else None,
+            workspace_id=srow.workspace_id,
         )
     else:
         nxt = advance_grill_session_state(
@@ -291,6 +295,7 @@ async def grill_wf_action(action: str, session: AsyncSession, ctx: Any, params: 
             user_text="exit grill",
             session_context=srow.context or {},
             pack_id=str(pack_id) if pack_id else None,
+            workspace_id=srow.workspace_id,
         )
         srow.active_mode = "free"
     srow.context = {**(srow.context or {}), "grill_state": nxt}
