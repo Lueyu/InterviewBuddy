@@ -1,22 +1,27 @@
-import { sourceLabel, statusLabel, stopReasonLabel } from "./consoleLabels";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   trajectoriesApi,
   type ToolReplayPolicy,
   type TrajectoryDetailResponse,
   type TrajectoryDiff,
-  type TrajectoryDiffStepStatus,
   type TrajectoryReplayMode,
   type TrajectoryStep,
   type TrajectorySummary,
 } from "../../api/trajectories";
 import { SkeletonArticle, SkeletonRows } from "../kit/MotionFeedback";
+import { errorCodeLabel, sourceLabel, stopReasonLabel } from "./consoleLabels";
+import { readLocalByokVault } from "../settings/localByokVault";
+import { TrajectoryDecisionDiffCard, TrajectoryStepInspector } from "./TrajectoryDecisionDiffCard";
 
 interface TrajectoryReplayTabProps {
   availableModels: string[];
   onToast: (msg: string) => void;
   initialTrajectoryId?: number | null;
+  traceId?: number | null;
+  traceShortCode?: string | null;
 }
+
+const PAGE_SIZE = 50;
 
 function fmtShortTime(iso: string | null | undefined): string {
   if (!iso) return "--";
@@ -34,63 +39,40 @@ function fmtNum(val: number | null | undefined): string {
   return val.toLocaleString("en-US");
 }
 
-function fmtPctRatio(val: number | null | undefined): string {
-  if (val === null || val === undefined || !Number.isFinite(val)) return "--";
-  return `${(val * 100).toFixed(1)}%`;
-}
-
-function diffStatusBadgeClass(status: TrajectoryDiffStepStatus): string {
-  if (status === "inherited") return "is-inherited";
-  if (status === "identical") return "is-ok";
-  if (status === "diverged") return "is-err";
-  if (status === "added") return "is-cyan";
-  return "is-warn";
-}
-
-function diffStatusLabel(status: TrajectoryDiffStepStatus): string {
-  switch (status) {
-    case "inherited":
-      return "沿用父步";
-    case "identical":
-      return "完全一致";
-    case "diverged":
-      return "发生分叉";
-    case "added":
-      return "新增步骤";
-    case "removed":
-      return "已移除";
-    default:
-      return "状态变更";
+function formatActionError(err: unknown, fallback: string): string {
+  const raw = err instanceof Error ? err.message : "";
+  if (!raw) return fallback;
+  const code = raw.trim().toUpperCase();
+  if (/^[A-Z0-9_]{4,64}$/.test(code)) {
+    const mapped = errorCodeLabel(code);
+    if (mapped !== "其他异常") return `${mapped} (${raw})`;
   }
-}
-
-function formatMessageContent(content: unknown): string {
-  if (content === null || content === undefined) return "";
-  if (typeof content === "string") return content;
-  try {
-    return JSON.stringify(content, null, 2);
-  } catch {
-    return String(content);
-  }
+  return raw;
 }
 
 export function TrajectoryReplayTab({
   availableModels,
   onToast,
   initialTrajectoryId,
+  traceId = null,
+  traceShortCode = null,
 }: TrajectoryReplayTabProps) {
+  const [scopeMode, setScopeMode] = useState<"trace" | "all">(() => (traceId != null ? "trace" : "all"));
   const [kindFilter, setKindFilter] = useState<string>("all");
   const [modelFilter, setModelFilter] = useState<string>("all");
+  const [searchQ, setSearchQ] = useState<string>("");
   const [includeEval, setIncludeEval] = useState<boolean>(false);
 
   const [items, setItems] = useState<TrajectorySummary[]>([]);
   const [total, setTotal] = useState<number>(0);
+  const [offset, setOffset] = useState<number>(0);
   const [listLoading, setListLoading] = useState<boolean>(false);
   const [listError, setListError] = useState<string | null>(null);
 
-  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [selectedId, setSelectedId] = useState<number | null>(initialTrajectoryId ?? null);
   const [detail, setDetail] = useState<TrajectoryDetailResponse | null>(null);
   const [detailLoading, setDetailLoading] = useState<boolean>(false);
+  const [detailError, setDetailError] = useState<string | null>(null);
   const [activeStepIndex, setActiveStepIndex] = useState<number>(0);
 
   // Replay & Step-K Fork Controls
@@ -105,53 +87,80 @@ export function TrajectoryReplayTab({
   const [latestChildSummary, setLatestChildSummary] = useState<TrajectorySummary | null>(null);
   const listReqSeqRef = useRef<number>(0);
 
-  const loadList = useCallback(async (preferredId?: number) => {
-    const seq = ++listReqSeqRef.current;
-    setListLoading(true);
-    setListError(null);
-    try {
-      const res = await trajectoriesApi.list({
-        kind: kindFilter,
-        model: modelFilter,
-        include_eval: includeEval,
-        limit: 50,
-        offset: 0,
-      });
-      if (seq !== listReqSeqRef.current) return;
-      const nextItems = res.items ?? [];
-      setItems(nextItems);
-      setTotal(res.total ?? nextItems.length);
-      setSelectedId((cur) => {
-        if (preferredId && nextItems.some((it) => it.id === preferredId)) return preferredId;
-        if (cur && nextItems.some((it) => it.id === cur)) return cur;
-        return nextItems[0]?.id ?? null;
-      });
-    } catch (err) {
-      if (seq !== listReqSeqRef.current) return;
-      setListError(err instanceof Error ? err.message : "加载轨迹列表失败");
-    } finally {
-      if (seq === listReqSeqRef.current) setListLoading(false);
-    }
-  }, [kindFilter, modelFilter, includeEval]);
-
   useEffect(() => {
-    void loadList(initialTrajectoryId ?? undefined);
-  }, [loadList, initialTrajectoryId]);
-
-  useEffect(() => {
-    if (initialTrajectoryId) {
+    setScopeMode(traceId != null ? "trace" : "all");
+    setOffset(0);
+    if (traceId != null) {
+      setSelectedId(initialTrajectoryId ?? null);
+    } else if (initialTrajectoryId != null) {
       setSelectedId(initialTrajectoryId);
     }
-  }, [initialTrajectoryId]);
+  }, [traceId, initialTrajectoryId]);
+
+  const effectiveTraceId = scopeMode === "trace" && traceId != null ? traceId : undefined;
+
+  const loadList = useCallback(
+    async (preferredId?: number, nextOffset = 0, append = false) => {
+      const seq = ++listReqSeqRef.current;
+      setListLoading(true);
+      setListError(null);
+      try {
+        const res = await trajectoriesApi.list({
+          kind: kindFilter,
+          model: modelFilter,
+          trace_id: effectiveTraceId,
+          q: effectiveTraceId ? undefined : searchQ.trim() || undefined,
+          include_eval: includeEval,
+          limit: PAGE_SIZE,
+          offset: nextOffset,
+        });
+        if (seq !== listReqSeqRef.current) return;
+        const fetched = res.items ?? [];
+        setTotal(res.total ?? fetched.length);
+        setOffset(nextOffset);
+        setItems((prev) => {
+          const merged = append ? [...prev, ...fetched.filter((f) => !prev.some((p) => p.id === f.id))] : fetched;
+          setSelectedId((cur) => {
+            if (preferredId != null) return preferredId;
+            if (cur != null && merged.some((it) => it.id === cur)) return cur;
+            // Preserve explicit initialTrajectoryId even when older than page 1 in global scope
+            if (cur != null && initialTrajectoryId != null && cur === initialTrajectoryId && !effectiveTraceId) {
+              return cur;
+            }
+            return merged[0]?.id ?? null;
+          });
+          return merged;
+        });
+      } catch (err) {
+        if (seq !== listReqSeqRef.current) return;
+        setListError(err instanceof Error ? err.message : "加载轨迹列表失败");
+      } finally {
+        if (seq === listReqSeqRef.current) setListLoading(false);
+      }
+    },
+    [kindFilter, modelFilter, effectiveTraceId, searchQ, includeEval, initialTrajectoryId],
+  );
 
   useEffect(() => {
+    const timer = setTimeout(() => {
+      void loadList(initialTrajectoryId ?? undefined, 0, false);
+    }, searchQ.trim() ? 220 : 0);
+    return () => clearTimeout(timer);
+  }, [loadList, initialTrajectoryId, searchQ]);
+
+  useEffect(() => {
+    // Clear previous overrides when switching trajectories so paid overrides never leak silently
+    setModelOverride("");
+    setSystemPromptOverride("");
+    setActionError(null);
     if (!selectedId) {
       setDetail(null);
+      setDetailError(null);
       return;
     }
     let active = true;
     setDetailLoading(true);
-    setActionError(null);
+    setDetailError(null);
     void trajectoriesApi
       .getDetail(selectedId)
       .then((res) => {
@@ -165,7 +174,7 @@ export function TrajectoryReplayTab({
       .catch((err) => {
         if (!active) return;
         setDetail(null);
-        setActionError(err instanceof Error ? err.message : "加载轨迹详情失败");
+        setDetailError(formatActionError(err, "加载轨迹详情失败"));
       })
       .finally(() => {
         if (active) setDetailLoading(false);
@@ -180,14 +189,42 @@ export function TrajectoryReplayTab({
     for (const item of items) {
       if (item.model) set.add(item.model);
     }
+    if (detail?.trajectory.model) set.add(detail.trajectory.model);
     return Array.from(set).sort();
-  }, [availableModels, items]);
+  }, [availableModels, items, detail]);
 
+  const overrideModelOptions = useMemo(() => {
+    const set = new Set<string>(modelOptions);
+    try {
+      const vault = readLocalByokVault();
+      for (const m of [vault.llm, vault.fast_llm, ...(vault.extra_models ?? [])]) {
+        if (m && m.verified !== false && m.model_id) set.add(m.model_id);
+      }
+    } catch {
+      /* ignore vault read in non-browser tests */
+    }
+    return Array.from(set).sort();
+  }, [modelOptions]);
   const steps: TrajectoryStep[] = detail?.steps ?? [];
   const activeStep = steps.find((step) => step.step_index === activeStepIndex) ?? steps[0] ?? null;
-
   const activeDiff: TrajectoryDiff | null =
     latestDiff ?? detail?.decision_diff ?? detail?.trajectory.decision_diff ?? null;
+
+  const hasOverrides = Boolean(modelOverride.trim() || systemPromptOverride.trim());
+  const effectiveReplayMode: TrajectoryReplayMode = hasOverrides ? "frozen_tools" : replayMode;
+
+  function handleLoadStepKSystemPrompt() {
+    const anchor = steps.find((s) => s.step_index === forkFromStep) ?? steps[0];
+    if (!anchor) return;
+    const sysMsg = anchor.messages.find((m) => String(m.role || "").toLowerCase() === "system");
+    if (!sysMsg) {
+      onToast(`Step ${anchor.step_index} 中未找到 system 提示词`);
+      return;
+    }
+    const text = typeof sysMsg.content === "string" ? sysMsg.content : JSON.stringify(sysMsg.content ?? "", null, 2);
+    setSystemPromptOverride(text);
+    onToast(`已载入 Step ${anchor.step_index} 原系统提示词`);
+  }
 
   async function handleOfflineReplay() {
     if (!selectedId || actionBusy) return;
@@ -196,10 +233,8 @@ export function TrajectoryReplayTab({
     try {
       const trimmedModel = modelOverride.trim() || undefined;
       const trimmedPrompt = systemPromptOverride.trim() || undefined;
-      const effectiveMode: TrajectoryReplayMode =
-        trimmedModel || trimmedPrompt ? "frozen_tools" : replayMode;
       const res = await trajectoriesApi.replay(selectedId, {
-        replay_mode: effectiveMode,
+        replay_mode: effectiveReplayMode,
         freeze_tools: true,
         tool_replay_policy: toolReplayPolicy,
         model_override: trimmedModel,
@@ -208,10 +243,10 @@ export function TrajectoryReplayTab({
       setLatestDiff(res.diff);
       setLatestChildSummary(res.trajectory);
       onToast(`离线回放完成：${res.trajectory.short_code}`);
-      await loadList(res.trajectory.id);
+      await loadList(res.trajectory.id, 0, false);
       setSelectedId(res.trajectory.id);
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : "离线回放执行失败");
+      setActionError(formatActionError(err, "离线回放执行失败"));
     } finally {
       setActionBusy(null);
     }
@@ -234,18 +269,55 @@ export function TrajectoryReplayTab({
       setLatestDiff(res.diff);
       setLatestChildSummary(res.fork);
       onToast(`Step-${forkFromStep} 分叉完成：${res.fork.short_code}`);
-      await loadList(res.fork.id);
+      await loadList(res.fork.id, 0, false);
       setSelectedId(res.fork.id);
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : "Step-K 分叉执行失败");
+      setActionError(formatActionError(err, "Step-K 分叉执行失败"));
     } finally {
       setActionBusy(null);
     }
   }
 
+  const scopedEmpty = effectiveTraceId != null && !listLoading && !listError && items.length === 0;
+  const canLoadMore = items.length < total;
+
   return (
     <div className="cp-dev-main-col" data-testid="dev-view-trajectory">
       <div className="cp-dev-filter-bar">
+        {traceId != null && (
+          <div className="cp-dev-seg-group" role="group" aria-label="轨迹作用域">
+            <button
+              type="button"
+              className={`cp-dev-seg-btn ${scopeMode === "trace" ? "is-active" : ""}`}
+              data-testid="trajectory-scope-trace"
+              onClick={() => setScopeMode("trace")}
+            >
+              当前 Trace{traceShortCode ? ` (${traceShortCode})` : ""}
+            </button>
+            <button
+              type="button"
+              className={`cp-dev-seg-btn ${scopeMode === "all" ? "is-active" : ""}`}
+              data-testid="trajectory-scope-all"
+              onClick={() => setScopeMode("all")}
+            >
+              全部轨迹
+            </button>
+          </div>
+        )}
+
+        {scopeMode === "all" && (
+          <input
+            type="search"
+            className="cp-dev-input"
+            style={{ maxWidth: 190 }}
+            aria-label="搜索轨迹编号或 Trace 编号"
+            data-testid="trajectory-search-input"
+            placeholder="搜 TRJ- / TR- / 模型…"
+            value={searchQ}
+            onChange={(e) => setSearchQ(e.target.value)}
+          />
+        )}
+
         <select
           className="cp-dev-select"
           aria-label="轨迹类型筛选"
@@ -273,11 +345,7 @@ export function TrajectoryReplayTab({
         </select>
 
         <label className="cp-dev-check-item" style={{ padding: "4px 10px" }}>
-          <input
-            type="checkbox"
-            checked={includeEval}
-            onChange={(e) => setIncludeEval(e.target.checked)}
-          />
+          <input type="checkbox" checked={includeEval} onChange={(e) => setIncludeEval(e.target.checked)} />
           <span>包含评测轨迹</span>
         </label>
 
@@ -285,7 +353,7 @@ export function TrajectoryReplayTab({
           type="button"
           className="cp-dev-btn is-sm"
           disabled={listLoading}
-          onClick={() => void loadList()}
+          onClick={() => void loadList(selectedId ?? undefined, 0, false)}
         >
           {listLoading ? "加载中…" : "刷新轨迹流"}
         </button>
@@ -302,430 +370,278 @@ export function TrajectoryReplayTab({
         </div>
       )}
 
-      <div className="cp-dev-traj-grid">
-        {/* Left Column: Trajectory Stream */}
-        <div className="cp-dev-stream-list" data-testid="trajectory-stream-list">
-          {listLoading && items.length === 0 ? (
-            <SkeletonRows rows={4} compact label="正在加载多步 ReAct 轨迹…" />
-          ) : items.length === 0 ? (
-            <div className="cp-dev-card">
-              <p className="cp-dev-empty">当前筛选条件下暂无多步 ReAct 轨迹。</p>
-            </div>
-          ) : (
-            items.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                className={`cp-dev-stream-item${selectedId === item.id ? " is-selected" : ""}`}
-                data-testid={`trajectory-row-${item.id}`}
-                onClick={() => setSelectedId(item.id)}
-              >
-                <div className="cp-dev-stream-head">
-                  <span className="cp-dev-stream-code">
-                    {item.short_code}
-                  </span>
-                  <span className="cp-dev-tag-chip">
-                    {sourceLabel(item.kind)}
-                  </span>
-                </div>
-                <div className="cp-dev-stream-meta">
-                  <span>{item.model || "模型未知"}</span>
-                  <span className="cp-dev-tabular">
-                    {item.total_steps} steps · {fmtNum(item.total_tokens)} tok
-                  </span>
-                </div>
-                <div className="cp-dev-traj-lineage-row">
-                  {item.parent_trajectory_id != null ? (
-                    <span className="cp-dev-tag-chip cp-dev-tabular">
-                      {item.fork_from_step != null
-                        ? `从步骤 ${item.fork_from_step} 分叉`
-                        : "回放记录"}
-                    </span>
-                  ) : (
-                    <span className="cp-dev-tag-chip">原始记录</span>
-                  )}
-                  <span className="cp-dev-card-sub cp-dev-tabular">
-                    {fmtShortTime(item.created_at)}
-                  </span>
-                </div>
-              </button>
-            ))
-          )}
+      {scopedEmpty ? (
+        <div className="cp-dev-card" data-testid="trajectory-unlinked-empty">
+          <p className="cp-dev-empty">
+            当前 Trace {traceShortCode || `#${traceId}`} 没有关联的多步 ReAct 录制轨迹（例如非伴学对话、单轮无工具调用，或含临时源码授权的隐私回合）。
+          </p>
+          <button
+            type="button"
+            className="cp-dev-btn is-sm"
+            data-testid="trajectory-switch-all-btn"
+            onClick={() => setScopeMode("all")}
+          >
+            浏览全部录制轨迹
+          </button>
         </div>
-
-        {/* Center + Right: Step 0..N ReAct Inspector & Replay/Fork Workbench */}
-        <section className="cp-dev-card" data-testid="trajectory-inspector-panel">
-          {detailLoading ? (
-            <SkeletonArticle label="正在加载完整 ReAct 轨迹与步骤快照…" />
-          ) : !detail ? (
-            <p className="cp-dev-empty">选择一条轨迹查看步骤或发起回放。</p>
-          ) : (
-            <div className="cp-dev-main-col">
-              {/* Trajectory Summary Header */}
-              <div className="cp-dev-card-head">
-                <div>
-                  <h3>
-                    {detail.trajectory.short_code} ·{" "}
-                    <span className="cp-dev-tag-chip">
-                      {sourceLabel(detail.trajectory.kind)}
-                    </span>
-                  </h3>
-                  <span className="cp-dev-card-sub cp-dev-tabular">
-                    {detail.trajectory.provider || "-"} / {detail.trajectory.model || "-"} · Prompt{" "}
-                    {detail.trajectory.prompt_bundle_version || "-"} · sha256{" "}
-                    {detail.trajectory.prompt_sha256?.slice(0, 12) || "-"} ·{" "}
-                    {detail.trajectory.total_steps} steps · {fmtNum(detail.trajectory.total_tokens)} tokens · 结束原因{" "}
-                    {stopReasonLabel(detail.trajectory.stop_reason)}
-                  </span>
-                </div>
-                {detail.parent && (
+      ) : (
+        <div className="cp-dev-traj-grid">
+          {/* Left Column: Trajectory Stream */}
+          <div className="cp-dev-stream-list" data-testid="trajectory-stream-list">
+            {listLoading && items.length === 0 ? (
+              <SkeletonRows rows={4} compact label="正在加载多步 ReAct 轨迹…" />
+            ) : items.length === 0 ? (
+              <div className="cp-dev-card">
+                <p className="cp-dev-empty">当前筛选条件下暂无多步 ReAct 轨迹。</p>
+              </div>
+            ) : (
+              <>
+                {items.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className={`cp-dev-stream-item${selectedId === item.id ? " is-selected" : ""}`}
+                    data-testid={`trajectory-row-${item.id}`}
+                    onClick={() => setSelectedId(item.id)}
+                  >
+                    <div className="cp-dev-stream-head">
+                      <span className="cp-dev-stream-code">{item.short_code}</span>
+                      <span className="cp-dev-tag-chip">{sourceLabel(item.kind)}</span>
+                    </div>
+                    <div className="cp-dev-stream-meta">
+                      <span>{item.model || "模型未知"}</span>
+                      <span className="cp-dev-tabular">
+                        {item.total_steps} steps · {fmtNum(item.total_tokens)} tok
+                      </span>
+                    </div>
+                    <div className="cp-dev-traj-lineage-row">
+                      <div className="cp-dev-pill-row">
+                        {item.parent_trajectory_id != null ? (
+                          <span className="cp-dev-tag-chip cp-dev-tabular">
+                            {item.fork_from_step != null ? `从步骤 ${item.fork_from_step} 分叉` : "回放记录"}
+                          </span>
+                        ) : (
+                          <span className="cp-dev-tag-chip">原始记录</span>
+                        )}
+                        {item.trace_short_code && (
+                          <span className="cp-dev-tag-chip cp-dev-tabular">{item.trace_short_code}</span>
+                        )}
+                      </div>
+                      <span className="cp-dev-card-sub cp-dev-tabular">{fmtShortTime(item.created_at)}</span>
+                    </div>
+                  </button>
+                ))}
+                {canLoadMore && (
                   <button
                     type="button"
                     className="cp-dev-btn is-sm"
-                    onClick={() => setSelectedId(detail.parent!.id)}
+                    disabled={listLoading}
+                    data-testid="trajectory-load-more"
+                    onClick={() => void loadList(selectedId ?? undefined, offset + PAGE_SIZE, true)}
                   >
-                    跳转父轨迹 {detail.parent.short_code}
+                    {listLoading ? "加载中…" : `加载更多（已显示 ${items.length} / ${total}）`}
                   </button>
                 )}
+              </>
+            )}
+          </div>
+
+          {/* Center + Right: Step 0..N ReAct Inspector & Replay/Fork Workbench */}
+          <section className="cp-dev-card" data-testid="trajectory-inspector-panel">
+            {detailLoading ? (
+              <SkeletonArticle label="正在加载完整 ReAct 轨迹与步骤快照…" />
+            ) : detailError ? (
+              <div className="cp-dev-alert-box is-err" role="alert" data-testid="trajectory-detail-error">
+                <div className="cp-dev-alert-title">加载轨迹详情失败</div>
+                <p className="cp-dev-alert-copy">{detailError}</p>
               </div>
-
-              {/* Action Bar: Offline Deterministic Replay & Step-K Fork */}
-              <div className="cp-dev-traj-workbench" data-testid="trajectory-replay-fork-panel">
-                <div className="cp-dev-traj-action-head">
-                  <div className="cp-dev-pill-row">
-                    <button
-                      type="button"
-                      className="cp-dev-btn is-primary"
-                      data-testid="trajectory-offline-replay-btn"
-                      disabled={actionBusy !== null}
-                      onClick={() => void handleOfflineReplay()}
-                    >
-                      {actionBusy === "replay"
-                        ? "回放执行中…"
-                        : "离线确定性回放 (Freeze Tools)"}
-                    </button>
-                    <select
-                      className="cp-dev-select"
-                      aria-label="回放模式"
-                      value={replayMode}
-                      onChange={(e) => setReplayMode(e.target.value as TrajectoryReplayMode)}
-                    >
-                      <option value="frozen_recorded">仅回看已有记录，不调用模型和工具</option>
-                      <option value="frozen_tools">重新推理，复用已记录的工具结果</option>
-                    </select>
-                    <select
-                      className="cp-dev-select"
-                      aria-label="工具回放策略"
-                      value={toolReplayPolicy}
-                      onChange={(e) => setToolReplayPolicy(e.target.value as ToolReplayPolicy)}
-                    >
-                      <option value="frozen_only">仅使用已有结果</option>
-                      <option value="frozen_or_readonly">缺少结果时允许只读工具</option>
-                    </select>
-                  </div>
-                </div>
-
-                <div className="cp-dev-traj-fork-form">
-                  <div className="cp-dev-traj-fork-row">
-                    <label className="cp-dev-traj-field">
-                      <span>Step-K 分叉起始步</span>
-                      <select
-                        className="cp-dev-select"
-                        aria-label="Step-K 分叉步"
-                        data-testid="trajectory-fork-step-select"
-                        value={forkFromStep}
-                        onChange={(e) => setForkFromStep(Number(e.target.value))}
-                      >
-                        {(steps.length > 0 ? steps : [{ step_index: 0 }]).map((s) => (
-                          <option key={s.step_index} value={s.step_index}>
-                            Step {s.step_index}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-
-                    <label className="cp-dev-traj-field" style={{ flex: "1 1 200px" }}>
-                      <span>覆盖模型（可选）</span>
-                      <input
-                        type="text"
-                        className="cp-dev-input"
-                        data-testid="trajectory-model-override"
-                        placeholder="留空则沿用原模型 / Replay"
-                        value={modelOverride}
-                        onChange={(e) => setModelOverride(e.target.value)}
-                      />
-                    </label>
-
-                    <button
-                      type="button"
-                      className="cp-dev-btn"
-                      data-testid="trajectory-fork-submit-btn"
-                      disabled={actionBusy !== null || steps.length === 0}
-                      onClick={() => void handleStepKFork()}
-                    >
-                      {actionBusy === "fork"
-                        ? "分叉运行中…"
-                        : `Step-${forkFromStep} 分叉对比 (Fork)`}
-                    </button>
-                  </div>
-
-                  <label className="cp-dev-traj-field">
-                    <span>覆盖系统提示词（可选）</span>
-                    <textarea
-                      rows={2}
-                      className="cp-dev-traj-textarea"
-                      data-testid="trajectory-prompt-override"
-                      placeholder="留空则沿用父轨迹 Step K 的 system prompt…"
-                      value={systemPromptOverride}
-                      onChange={(e) => setSystemPromptOverride(e.target.value)}
-                    />
-                  </label>
-                </div>
-
-                {actionError && (
-                  <div className="cp-dev-status-pill is-err" role="alert">
-                    <span className="cp-dev-dot" />
-                    <span>{actionError}</span>
-                  </div>
-                )}
-              </div>
-
-              {/* Decision Diff Aligned Comparison View */}
-              {activeDiff && (
-                <section
-                  className="cp-dev-traj-diff-card"
-                  data-testid="trajectory-decision-diff"
-                >
-                  <div className="cp-dev-card-head">
-                    <div>
-                      <h3>
-                        Decision Diff 决策差异对比
-                        {latestChildSummary ? ` · ${latestChildSummary.short_code}` : ""}
-                      </h3>
-                      <span className="cp-dev-card-sub cp-dev-tabular">
-                        分叉起始步 Step {activeDiff.fork_from_step} · 首个分歧步{" "}
-                        {activeDiff.first_diverged_step != null ? `Step ${activeDiff.first_diverged_step}` : "无分歧"} · 终止原因{" "}
-                        {stopReasonLabel(activeDiff.stop_reason_parent)} →{" "}
-                        {stopReasonLabel(activeDiff.stop_reason_child)}
-                      </span>
-                    </div>
-                    <div className="cp-dev-pill-row">
-                      <span className="cp-dev-tag-chip cp-dev-tabular">
-                        工具序列匹配率 {fmtPctRatio(activeDiff.tool_sequence_match_rate)}
-                      </span>
-                      <span className="cp-dev-tag-chip cp-dev-tabular">
-                        Token Δ {activeDiff.token_delta >= 0 ? `+${activeDiff.token_delta}` : activeDiff.token_delta}
-                      </span>
-                      <span
-                        className={`cp-dev-status-pill ${activeDiff.final_answer_changed ? "is-warn" : "is-ok"}`}
-                      >
-                        {activeDiff.final_answer_changed ? "终答已变化" : "终答一致"}
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="cp-dev-traj-diff-rows">
-                    {activeDiff.steps.map((sd) => (
-                      <div
-                        key={sd.step_index}
-                        className={`cp-dev-traj-diff-row is-${sd.status}`}
-                        data-testid={`diff-step-${sd.step_index}`}
-                      >
-                        <div className="cp-dev-stream-head">
-                          <strong className="cp-dev-tabular">Step {sd.step_index}</strong>
-                          <div className="cp-dev-pill-row">
-                            {sd.tool_name_changed && (
-                              <span className="cp-dev-tag-chip">工具名变更</span>
-                            )}
-                            {sd.tool_args_changed && (
-                              <span className="cp-dev-tag-chip">参数变更</span>
-                            )}
-                            {sd.content_changed && (
-                              <span className="cp-dev-tag-chip">回复内容变更</span>
-                            )}
-                            <span className={`cp-dev-status-pill ${diffStatusBadgeClass(sd.status)}`}>
-                              {diffStatusLabel(sd.status)}
-                            </span>
-                          </div>
-                        </div>
-
-                        <div className="cp-dev-traj-diff-cols">
-                          <div className="cp-dev-traj-diff-pane">
-                            <span className="cp-dev-card-sub">Parent (原轨迹)</span>
-                            <div className="cp-dev-pill-row">
-                              {sd.parent_tool_calls.length === 0 ? (
-                                <span className="cp-dev-card-sub">无工具调用</span>
-                              ) : (
-                                sd.parent_tool_calls.map((tc, i) => (
-                                  <code key={i} className="cp-dev-tag-chip">
-                                    {tc.name}({tc.arguments.slice(0, 60)})
-                                  </code>
-                                ))
-                              )}
-                            </div>
-                            {sd.parent_content_preview && (
-                              <p className="cp-dev-traj-diff-preview">{sd.parent_content_preview}</p>
-                            )}
-                          </div>
-
-                          <div className="cp-dev-traj-diff-pane">
-                            <span className="cp-dev-card-sub">Child (回放 / 分叉)</span>
-                            <div className="cp-dev-pill-row">
-                              {sd.child_tool_calls.length === 0 ? (
-                                <span className="cp-dev-card-sub">无工具调用</span>
-                              ) : (
-                                sd.child_tool_calls.map((tc, i) => (
-                                  <code key={i} className="cp-dev-tag-chip">
-                                    {tc.name}({tc.arguments.slice(0, 60)})
-                                  </code>
-                                ))
-                              )}
-                            </div>
-                            {sd.child_content_preview && (
-                              <p className="cp-dev-traj-diff-preview">{sd.child_content_preview}</p>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </section>
-              )}
-
-              {/* Step 0..N ReAct Step Selector & Inspector */}
-              <div className="cp-dev-layer-tabs" role="tablist" aria-label="ReAct 步骤选择">
-                {steps.map((step) => (
-                  <button
-                    key={step.step_index}
-                    type="button"
-                    role="tab"
-                    aria-selected={activeStep?.step_index === step.step_index}
-                    data-testid={`trajectory-step-tab-${step.step_index}`}
-                    className={`cp-dev-layer-tab cp-dev-tabular${
-                      activeStep?.step_index === step.step_index ? " is-active" : ""
-                    }`}
-                    onClick={() => setActiveStepIndex(step.step_index)}
-                  >
-                    Step {step.step_index} ({step.tool_calls.length} tools)
-                  </button>
-                ))}
-              </div>
-
-              {activeStep ? (
-                <div className="cp-dev-main-col" data-testid="trajectory-step-detail">
-                  <div className="cp-dev-health-strip">
-                    <div className="cp-dev-health-pills">
-                      <span className="cp-dev-tag-chip cp-dev-tabular">
-                        Step {activeStep.step_index} · Round {activeStep.round_no}
-                      </span>
-                      <span className="cp-dev-tag-chip">
-                        model: {activeStep.model || detail.trajectory.model || "-"}
-                      </span>
-                      <span className="cp-dev-tag-chip">
-                        prompt: {activeStep.prompt_version || "-"} /{" "}
-                        {activeStep.prompt_sha256?.slice(0, 10) || "-"}
-                      </span>
-                      <span className="cp-dev-tag-chip cp-dev-tabular">
-                        结束：{activeStep.finish_reason ? statusLabel(activeStep.finish_reason) : "-"}
-                      </span>
-                    </div>
+            ) : !detail ? (
+              <p className="cp-dev-empty">选择一条轨迹查看步骤或发起回放。</p>
+            ) : (
+              <div className="cp-dev-main-col">
+                <div className="cp-dev-card-head">
+                  <div>
+                    <h3>
+                      {detail.trajectory.short_code} ·{" "}
+                      <span className="cp-dev-tag-chip">{sourceLabel(detail.trajectory.kind)}</span>
+                      {detail.trajectory.trace_short_code && (
+                        <>
+                          {" "}
+                          <span className="cp-dev-tag-chip cp-dev-tabular">{detail.trajectory.trace_short_code}</span>
+                        </>
+                      )}
+                    </h3>
                     <span className="cp-dev-card-sub cp-dev-tabular">
-                      tokens: in {fmtNum(activeStep.usage?.prompt_tokens)} / out{" "}
-                      {fmtNum(activeStep.usage?.completion_tokens)} / total{" "}
-                      {fmtNum(activeStep.usage?.total_tokens)}
+                      {detail.trajectory.provider || "-"} / {detail.trajectory.model || "-"} · Prompt{" "}
+                      {detail.trajectory.prompt_bundle_version || "-"} · sha256{" "}
+                      {detail.trajectory.prompt_sha256?.slice(0, 12) || "-"} · {detail.trajectory.total_steps} steps ·{" "}
+                      {fmtNum(detail.trajectory.total_tokens)} tokens · 结束原因{" "}
+                      {stopReasonLabel(detail.trajectory.stop_reason)}
                     </span>
                   </div>
-
-                  {/* Input Messages */}
-                  <details className="cp-dev-validation-card" key={activeStep.step_index}>
-                    <summary className="cp-dev-stream-head">
-                      <strong>查看输入消息原文（{activeStep.messages.length} 条）</strong>
-                      <span className="cp-dev-tag-chip">脱敏入参快照</span>
-                    </summary>
-                    <div className="cp-dev-traj-msg-list">
-                      {activeStep.messages.map((msg, idx) => (
-                        <div key={idx} className="cp-dev-traj-msg-item">
-                          <span className="cp-dev-tag-chip cp-dev-tabular">
-                            {String(msg.role || "unknown")}
-                          </span>
-                          <pre className="cp-dev-pre" style={{ margin: 0 }}>
-                            {formatMessageContent(msg.content ?? msg)}
-                          </pre>
-                        </div>
-                      ))}
-                    </div>
-                  </details>
-
-                  {/* Tool Calls & Frozen Tool Observations */}
-                  <div className="cp-dev-two-col">
-                    <div className="cp-dev-validation-card">
-                      <div className="cp-dev-stream-head">
-                        <strong>Tool Calls ({activeStep.tool_calls.length})</strong>
-                        <span className="cp-dev-tag-chip">模型决策</span>
-                      </div>
-                      {activeStep.tool_calls.length === 0 ? (
-                        <p className="cp-dev-empty">本步未发起工具调用（终答合成步）。</p>
-                      ) : (
-                        activeStep.tool_calls.map((tc, i) => (
-                          <div key={tc.id || i} className="cp-dev-traj-tool-box">
-                            <div className="cp-dev-stream-head">
-                              <code>{tc.name}</code>
-                              <span className="cp-dev-card-sub cp-dev-tabular">{tc.id}</span>
-                            </div>
-                            <pre className="cp-dev-pre">{tc.arguments}</pre>
-                          </div>
-                        ))
-                      )}
-                    </div>
-
-                    <div className="cp-dev-validation-card">
-                      <div className="cp-dev-stream-head">
-                        <strong>
-                          Frozen Tool Observations ({activeStep.tool_observations.length})
-                        </strong>
-                        <span className="cp-dev-tag-chip">确定性回放冻结层</span>
-                      </div>
-                      {activeStep.tool_observations.length === 0 ? (
-                        <p className="cp-dev-empty">本步无工具观察记录。</p>
-                      ) : (
-                        activeStep.tool_observations.map((obs, i) => (
-                          <div key={obs.tool_call_id || i} className="cp-dev-traj-tool-box">
-                            <div className="cp-dev-stream-head">
-                              <code>{obs.tool_name || "-"}</code>
-                              <span
-                                className={`cp-dev-status-pill ${
-                                  obs.status === "error" ? "is-err" : "is-ok"
-                                }`}
-                              >
-                                {statusLabel(obs.status || "ok")}
-                                {obs.elapsed_ms != null ? ` · ${Math.round(obs.elapsed_ms)}ms` : ""}
-                              </span>
-                            </div>
-                            <pre className="cp-dev-pre">{obs.content || ""}</pre>
-                          </div>
-                        ))
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Assistant Content */}
-                  <div className="cp-dev-validation-card">
-                    <div className="cp-dev-stream-head">
-                      <strong>Assistant Content</strong>
-                      <span className="cp-dev-tag-chip">本步输出</span>
-                    </div>
-                    <pre className="cp-dev-pre">
-                      {activeStep.assistant_content || "(本步仅发出 tool_calls，无正文输出)"}
-                    </pre>
-                  </div>
+                  {detail.parent && (
+                    <button type="button" className="cp-dev-btn is-sm" onClick={() => setSelectedId(detail.parent!.id)}>
+                      跳转父轨迹 {detail.parent.short_code}
+                    </button>
+                  )}
                 </div>
-              ) : (
-                <p className="cp-dev-empty">该轨迹暂无步骤数据。</p>
-              )}
-            </div>
-          )}
-        </section>
-      </div>
+
+                {/* Action Bar: Offline Deterministic Replay & Step-K Fork */}
+                <div className="cp-dev-traj-workbench" data-testid="trajectory-replay-fork-panel">
+                  <div className="cp-dev-traj-action-head">
+                    <div className="cp-dev-pill-row">
+                      <button
+                        type="button"
+                        className="cp-dev-btn is-primary"
+                        data-testid="trajectory-offline-replay-btn"
+                        disabled={actionBusy !== null}
+                        onClick={() => void handleOfflineReplay()}
+                      >
+                        {actionBusy === "replay"
+                          ? "回放执行中…"
+                          : effectiveReplayMode === "frozen_tools"
+                            ? "从 Step 0 实时重跑 (Freeze Tools)"
+                            : "离线确定性回放 (Freeze Tools)"}
+                      </button>
+                      <select
+                        className="cp-dev-select"
+                        aria-label="回放模式"
+                        value={effectiveReplayMode}
+                        disabled={hasOverrides}
+                        onChange={(e) => setReplayMode(e.target.value as TrajectoryReplayMode)}
+                      >
+                        <option value="frozen_recorded">仅回看已有记录，不调用模型和工具</option>
+                        <option value="frozen_tools">重新推理，复用已记录的工具结果</option>
+                      </select>
+                      <select
+                        className="cp-dev-select"
+                        aria-label="工具回放策略"
+                        value={toolReplayPolicy}
+                        onChange={(e) => setToolReplayPolicy(e.target.value as ToolReplayPolicy)}
+                      >
+                        <option value="frozen_only">仅使用已有结果</option>
+                        <option value="frozen_or_readonly">缺少结果时允许只读工具</option>
+                      </select>
+                    </div>
+                    {hasOverrides && (
+                      <span className="cp-dev-tag-chip" data-testid="trajectory-live-override-badge">
+                        已填写覆盖参数：执行将触发实时模型调用
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="cp-dev-traj-fork-form">
+                    <div className="cp-dev-traj-fork-row">
+                      <label className="cp-dev-traj-field">
+                        <span>Step-K 分叉起始步</span>
+                        <select
+                          className="cp-dev-select"
+                          aria-label="Step-K 分叉步"
+                          data-testid="trajectory-fork-step-select"
+                          value={forkFromStep}
+                          onChange={(e) => setForkFromStep(Number(e.target.value))}
+                        >
+                          {(steps.length > 0 ? steps : [{ step_index: 0 }]).map((s) => (
+                            <option key={s.step_index} value={s.step_index}>
+                              Step {s.step_index}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+
+                      <label className="cp-dev-traj-field" style={{ flex: "1 1 200px" }}>
+                        <span>覆盖模型（可选）</span>
+                        <input
+                          type="text"
+                          list="cp-dev-replay-model-list"
+                          className="cp-dev-input"
+                          data-testid="trajectory-model-override"
+                          placeholder="留空则使用当前默认模型（仅离线回放不调模型）"
+                          value={modelOverride}
+                          onChange={(e) => setModelOverride(e.target.value)}
+                        />
+                        <datalist id="cp-dev-replay-model-list">
+                          {overrideModelOptions.map((m) => (
+                            <option key={m} value={m} />
+                          ))}
+                        </datalist>
+                      </label>
+
+                      <button
+                        type="button"
+                        className="cp-dev-btn"
+                        data-testid="trajectory-fork-submit-btn"
+                        disabled={actionBusy !== null || steps.length === 0}
+                        onClick={() => void handleStepKFork()}
+                      >
+                        {actionBusy === "fork" ? "分叉运行中…" : `Step-${forkFromStep} 分叉对比 (Fork)`}
+                      </button>
+                    </div>
+
+                    <div className="cp-dev-traj-field">
+                      <div className="cp-dev-stream-head">
+                        <span>覆盖系统提示词（可选）</span>
+                        <button
+                          type="button"
+                          className="cp-dev-link-btn"
+                          data-testid="trajectory-load-step-prompt-btn"
+                          disabled={steps.length === 0}
+                          onClick={handleLoadStepKSystemPrompt}
+                        >
+                          载入 Step {forkFromStep} 原系统提示词
+                        </button>
+                      </div>
+                      <textarea
+                        rows={2}
+                        className="cp-dev-traj-textarea"
+                        data-testid="trajectory-prompt-override"
+                        placeholder="留空则沿用父轨迹 Step K 的 system prompt…"
+                        value={systemPromptOverride}
+                        onChange={(e) => setSystemPromptOverride(e.target.value)}
+                      />
+                    </div>
+                  </div>
+
+                  {actionError && (
+                    <div className="cp-dev-status-pill is-err" role="alert">
+                      <span className="cp-dev-dot" />
+                      <span>{actionError}</span>
+                    </div>
+                  )}
+                </div>
+
+                {activeDiff && (
+                  <TrajectoryDecisionDiffCard activeDiff={activeDiff} latestChildSummary={latestChildSummary} />
+                )}
+
+                <div className="cp-dev-layer-tabs" role="tablist" aria-label="ReAct 步骤选择">
+                  {steps.map((step) => (
+                    <button
+                      key={step.step_index}
+                      type="button"
+                      role="tab"
+                      aria-selected={activeStep?.step_index === step.step_index}
+                      data-testid={`trajectory-step-tab-${step.step_index}`}
+                      className={`cp-dev-layer-tab cp-dev-tabular${
+                        activeStep?.step_index === step.step_index ? " is-active" : ""
+                      }`}
+                      onClick={() => setActiveStepIndex(step.step_index)}
+                    >
+                      Step {step.step_index} ({step.tool_calls.length} tools)
+                    </button>
+                  ))}
+                </div>
+
+                {activeStep ? (
+                  <TrajectoryStepInspector activeStep={activeStep} fallbackModel={detail.trajectory.model} />
+                ) : (
+                  <p className="cp-dev-empty">该轨迹暂无步骤数据。</p>
+                )}
+              </div>
+            )}
+          </section>
+        </div>
+      )}
     </div>
   );
 }

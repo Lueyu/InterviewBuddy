@@ -153,7 +153,7 @@ def build_overview_query(filters: tuple[Any, ...]):
         func.coalesce(func.sum(func.coalesce(AgentMetric.cache_savings_cny, 0.0)), 0.0).label("cache_savings_cny"),
         func.count(AgentMetric.id).filter(priced_f).label("priced_count"),
         func.coalesce(func.sum(AgentMetric.cost_cny).filter(priced_f), 0.0).label("priced_sum"),
-        func.count(AgentMetric.id).filter(AgentMetric.cost_basis == "token_only").label("token_only_count"),
+        func.count(AgentMetric.id).filter(AgentMetric.cost_basis.in_(("token_only", "replay_frozen"))).label("token_only_count"),
         func.count(AgentMetric.id).filter(AgentMetric.stream.is_(True)).label("stream_count"),
     ).where(*filters)
 
@@ -212,7 +212,7 @@ def build_by_model_query(filters: tuple[Any, ...]):
             func.mode().within_group(transport_expr).label("primary_transport"),
             func.count(AgentMetric.id).filter(priced_f).label("priced_count"),
             func.coalesce(func.sum(AgentMetric.cost_cny).filter(priced_f), 0.0).label("priced_sum"),
-            func.count(AgentMetric.id).filter(AgentMetric.cost_basis == "token_only").label("token_only_count"),
+            func.count(AgentMetric.id).filter(AgentMetric.cost_basis.in_(("token_only", "replay_frozen"))).label("token_only_count"),
         )
         .where(*filters)
         .group_by(literal_column("group_key"))

@@ -73,9 +73,26 @@ export function SystemStabilityTab({
     (conc?.rate_limit_429?.llm ?? 0);
   const rssMb = host?.process_rss_mb ?? null;
   const rssPct = rssMb != null && host?.host_ram_budget_mb ? (100 * rssMb) / host.host_ram_budget_mb : null;
-  const spendToday = spend?.spent_cny ?? spend?.today_cny ?? 0;
+  const spendToday = spend?.spent_cny ?? spend?.today_cny ?? null;
   const spendLimit = spend?.daily_limit_cny !== undefined ? spend.daily_limit_cny : (spend?.limit_cny ?? null);
-  const spendPct = spendLimit != null && spendLimit > 0 ? (100 * spendToday) / spendLimit : null;
+  const spendPct = spendToday != null && spendLimit != null && spendLimit > 0 ? (100 * spendToday) / spendLimit : null;
+  const spendQueryFailed = spend?.reason === "spend_fuse_query_failed" || spend?.tripped === null;
+  const alertsTotal = qa?.alerts?.total_monitors ?? 0;
+  const alertsFiring = qa?.alerts?.active_firing ?? 0;
+  const alertsStaleOrUnknown = (qa?.alerts?.monitors ?? []).some(
+    (m) => String(m.observation || "").toUpperCase() === "UNKNOWN",
+  );
+  const alertsTone =
+    alertsFiring > 0 ? "is-err" : alertsTotal === 0 || alertsStaleOrUnknown ? "is-warn" : "is-ok";
+  const alertsHeadline =
+    alertsFiring > 0
+      ? `告警 ${alertsFiring}`
+      : alertsTotal === 0
+        ? "待巡检"
+        : alertsStaleOrUnknown
+          ? "部分巡检过期"
+          : "告警 正常";
+  const winLabel = data?.window_days === 1 ? "24h" : `${data?.window_days ?? 14}d`;
 
   const storageTables = Object.entries(storage?.tables ?? {})
     .map(([name, info]) => ({ name, mb: Number(info?.total_mb ?? 0) }))
@@ -86,10 +103,17 @@ export function SystemStabilityTab({
 
   return (
     <div className="cp-dev-page-stack" data-testid="dev-view-stability">
+      {error && data && (
+        <div className="cp-dev-alert-box is-err" role="alert" data-testid="stability-refresh-error">
+          <div className="cp-dev-alert-title">刷新系统稳定性数据失败（当前显示上次快照）</div>
+          <p className="cp-dev-alert-copy">{error}</p>
+          <button type="button" className="cp-dev-btn is-sm" onClick={onRetry}>重试</button>
+        </div>
+      )}
       {/* 4 De-Boxed Swiss Hairline Stability KPIs */}
       <section className="cp-dev-kpi-strip" data-testid="stability-kpi-strip">
         <article className="cp-dev-kpi-cell">
-          <span className="cp-dev-kpi-label">HTTP 可用率 &amp; P95 延迟</span>
+          <span className="cp-dev-kpi-label">HTTP 可用率 &amp; P95（本次进程启动以来）</span>
           <strong className={`cp-dev-kpi-value cp-dev-tabular ${(http?.count_5xx ?? 0) > 0 ? "is-err" : ""}`}>
             {http?.availability_pct != null ? `${http.availability_pct.toFixed(1)}%` : "--"} · {fmtMs(http?.p95_ms)}
           </strong>
@@ -122,12 +146,17 @@ export function SystemStabilityTab({
 
         <article className="cp-dev-kpi-cell">
           <span className="cp-dev-kpi-label">2C2G 进程内存 / 日成本熔断</span>
-          <strong className={`cp-dev-kpi-value cp-dev-tabular ${spend?.tripped ? "is-err" : "is-accent"}`}>
-            {rssMb != null ? `${Math.round(rssMb)} MB` : "--"} · {fmtCny(spendToday)}
+          <strong className={`cp-dev-kpi-value cp-dev-tabular ${spend?.tripped ? "is-err" : spendQueryFailed ? "is-warn" : "is-accent"}`}>
+            {rssMb != null ? `${Math.round(rssMb)} MB` : "--"} ·{" "}
+            {spendQueryFailed ? "查询异常" : spendLimit == null ? "未启用熔断" : fmtCny(spendToday)}
           </strong>
           <span className="cp-dev-kpi-sub cp-dev-tabular">
             {rssPct != null ? `占 2GB 宿主机 ${rssPct.toFixed(1)}% · ` : ""}
-            {spendLimit != null ? `日上限 ${fmtCny(spendLimit)}` : "日上限 未设置"}
+            {spendQueryFailed
+              ? "计费熔断状态读取失败"
+              : spendLimit != null
+                ? `日上限 ${fmtCny(spendLimit)}`
+                : "未配置日费用熔断上限"}
             {spendPct != null ? ` (${spendPct.toFixed(1)}%)` : ""}
           </span>
         </article>
@@ -160,12 +189,28 @@ export function SystemStabilityTab({
             <div className="cp-dev-list-row">
               <div>
                 <div className="cp-dev-row-title">PostgreSQL 连接池水位</div>
-                <div className="cp-dev-cell-sub">实时数据库阻塞锁等待 {db?.lock_waits ?? 0} 条</div>
+                <div className="cp-dev-cell-sub cp-dev-tabular">
+                  实时阻塞锁等待 {db?.lock_waits ?? 0} 条
+                  {db?.pg_active_conns != null ? ` · PG 活跃 ${db.pg_active_conns} / 空闲 ${db.pg_idle_conns ?? 0}` : ""}
+                </div>
               </div>
               <span className="cp-dev-tabular">
                 已借出 {db?.checked_out ?? 0} · 空闲 {db?.checked_in ?? 0} · 溢出 {db?.overflow ?? 0}
               </span>
             </div>
+            {(http?.slowest_routes?.length ?? 0) > 0 && (
+              <div className="cp-dev-list-row">
+                <div>
+                  <div className="cp-dev-row-title">最慢 HTTP 路由（Top 3 P95）</div>
+                  <div className="cp-dev-cell-sub cp-dev-tabular">
+                    {(http?.slowest_routes ?? [])
+                      .slice(0, 3)
+                      .map((r) => `${r.route} ${fmtMs(r.p95_ms)} (${r.requests})`)
+                      .join(" · ")}
+                  </div>
+                </div>
+              </div>
+            )}
             <div className="cp-dev-list-row">
               <div>
                 <div className="cp-dev-row-title">Asyncio 事件循环卡顿 &amp; 进程 RSS</div>
@@ -183,13 +228,10 @@ export function SystemStabilityTab({
           <div className="cp-dev-card-head">
             <h2 className="cp-dev-card-title">后台队列、Worker 与 Edge WSS 通道</h2>
             <span
-              className={`cp-dev-pill cp-dev-tabular ${(qa?.alerts?.active_firing ?? 0) > 0 ? "is-err" : "is-ok"}`}
+              className={`cp-dev-pill cp-dev-tabular ${alertsTone}`}
               data-testid="dev-alerts-health-pill"
             >
-              {(qa?.alerts?.active_firing ?? 0) > 0
-                ? `告警 ${qa?.alerts?.active_firing}`
-                : "告警 正常"}{" "}
-              · {qa?.alerts?.total_monitors ?? 0} 项巡检
+              {alertsHeadline} · {alertsTotal} 项巡检
             </span>
           </div>
           <div className="cp-dev-kv-rows">
@@ -317,15 +359,19 @@ export function SystemStabilityTab({
             <div className="cp-dev-list-row">
               <div>
                 <div className="cp-dev-row-title">站点日花销熔断器</div>
-                <div className={`cp-dev-cell-sub cp-dev-tabular ${spend?.tripped ? "is-err-text" : ""}`}>
-                  今日 {fmtCny(spendToday)} / {spendLimit != null ? fmtCny(spendLimit) : "未设上限"}
-                  {spend?.tripped ? " · 已触发降级熔断" : " · 降级开关未触发"}
+                <div className={`cp-dev-cell-sub cp-dev-tabular ${spend?.tripped ? "is-err-text" : spendQueryFailed ? "is-warn-text" : ""}`}>
+                  {spendQueryFailed
+                    ? "状态查询失败（非正常）"
+                    : spendLimit == null
+                      ? "未启用日费用熔断"
+                      : `今日 ${fmtCny(spendToday)} / ${fmtCny(spendLimit)}${spend?.tripped ? " · 已触发降级熔断" : " · 降级开关未触发"}`}
+                  {(spend?.degraded_features?.length ?? 0) > 0 ? `（受限：${spend?.degraded_features?.join("、")}）` : ""}
                 </div>
               </div>
             </div>
             <div className="cp-dev-list-row">
               <div>
-                <div className="cp-dev-row-title">静默无模型降级零容忍审计</div>
+                <div className="cp-dev-row-title">静默无模型降级零容忍审计（近 {winLabel}）</div>
                 <div
                   className={`cp-dev-cell-sub cp-dev-tabular ${(sec?.degraded_no_llm_count ?? 0) > 0 ? "is-err-text" : ""}`}
                 >
@@ -335,10 +381,10 @@ export function SystemStabilityTab({
             </div>
             <div className="cp-dev-list-row">
               <div>
-                <div className="cp-dev-row-title">安全与隐私边界防线</div>
+                <div className="cp-dev-row-title">安全与隐私边界防线（本次启动以来）</div>
                 <div className="cp-dev-cell-sub cp-dev-tabular">
-                  凭据脱敏拦截 {sec?.secret_redacted_count ?? 0} 次 · 出站拦截 {sec?.outbound_blocked_count ?? 0} 次 ·
-                  403 越权拦截 {sec?.http_403_count ?? 0} 次
+                  凭据脱敏 {sec?.secret_redacted_count ?? 0} · 出站拦截 {sec?.outbound_blocked_count ?? 0} · 预算拦截{" "}
+                  {sec?.budget_blocked_count ?? 0} · 403 越权 {sec?.http_403_count ?? 0}
                 </div>
               </div>
             </div>

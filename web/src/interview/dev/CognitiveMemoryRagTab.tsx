@@ -61,13 +61,23 @@ export function CognitiveMemoryRagTab({
   const l2 = rag?.caches?.l2 ?? {};
   const l1Total = (l1.hits ?? 0) + (l1.misses ?? 0);
   const l2Total = (l2.hits ?? 0) + (l2.misses ?? 0);
+  const winLabel = data?.window_days === 1 ? "24h" : `${data?.window_days ?? 14}d`;
+  const rrDegradedBm25 = rag?.rerank?.counts?.degraded_bm25 ?? 0;
+  const rrDegradedRrf = rag?.rerank?.counts?.degraded_rrf ?? 0;
 
   return (
     <div className="cp-dev-page-stack" data-testid="dev-view-cognitive">
+      {error && data && (
+        <div className="cp-dev-alert-box is-err" role="alert" data-testid="cognitive-refresh-error">
+          <div className="cp-dev-alert-title">刷新记忆与检索数据失败（当前显示上次快照）</div>
+          <p className="cp-dev-alert-copy">{error}</p>
+          <button type="button" className="cp-dev-btn is-sm" onClick={onRetry}>重试</button>
+        </div>
+      )}
       {/* 4 De-Boxed Swiss Hairline Cognitive KPIs */}
       <section className="cp-dev-kpi-strip" data-testid="cognitive-kpi-strip">
         <article className="cp-dev-kpi-cell">
-          <span className="cp-dev-kpi-label">3-Tier 记忆规模 / 14d 活跃召回</span>
+          <span className="cp-dev-kpi-label">3-Tier 记忆规模 / {winLabel} 活跃召回</span>
           <strong className="cp-dev-kpi-value cp-dev-tabular">
             {fmtNum(mem?.total_items)} 条 · {fmtPct(mem?.active_recall_pct)}
           </strong>
@@ -77,7 +87,7 @@ export function CognitiveMemoryRagTab({
         </article>
 
         <article className="cp-dev-kpi-cell">
-          <span className="cp-dev-kpi-label">NLI 冲突消解 / 降级回退</span>
+          <span className="cp-dev-kpi-label">NLI 冲突消解（{winLabel}） / 降级（本次启动）</span>
           <strong className={`cp-dev-kpi-value cp-dev-tabular ${nliDegraded > 0 ? "is-err" : ""}`}>
             {fmtNum(nli?.total_resolutions)} 次 · {nliDegraded} 降级
           </strong>
@@ -88,7 +98,7 @@ export function CognitiveMemoryRagTab({
         </article>
 
         <article className="cp-dev-kpi-cell">
-          <span className="cp-dev-kpi-label">RAG 缓存命中 (L1 / L2) &amp; P95</span>
+          <span className="cp-dev-kpi-label">RAG 缓存（本次启动） &amp; 检索 P95（{winLabel}）</span>
           <strong className="cp-dev-kpi-value is-accent cp-dev-tabular">
             {fmtPct(rag?.caches?.combined_hit_rate_pct)} · {fmtMs(rag?.retrieval?.p95_ms)}
           </strong>
@@ -98,15 +108,15 @@ export function CognitiveMemoryRagTab({
         </article>
 
         <article className="cp-dev-kpi-cell">
-          <span className="cp-dev-kpi-label">重排降级 / 空召回诊断</span>
+          <span className="cp-dev-kpi-label">重排降级（本次启动） / 空召回（{winLabel}）</span>
           <strong
             className={`cp-dev-kpi-value cp-dev-tabular ${(rag?.miss_count ?? 0) > 0 || (rag?.rerank?.degraded_rate_pct ?? 0) > 0 ? "is-warn" : ""}`}
           >
             {fmtPct(rag?.rerank?.degraded_rate_pct)} · {fmtNum(rag?.miss_count)} 例
           </strong>
           <span className="cp-dev-kpi-sub cp-dev-tabular">
-            精排 {rag?.rerank?.counts?.cross_encoder ?? 0} · BM25 降级 {rag?.rerank?.counts?.degraded_bm25 ?? 0} · 拒答{" "}
-            {fmtPct(rag?.rerank?.refused_rate_pct)}
+            精排 {rag?.rerank?.counts?.cross_encoder ?? 0} · BM25 {rrDegradedBm25}
+            {rrDegradedRrf > 0 ? ` · RRF ${rrDegradedRrf}` : ""} · 拒答 {fmtPct(rag?.rerank?.refused_rate_pct)}
           </span>
         </article>
       </section>
@@ -183,7 +193,12 @@ export function CognitiveMemoryRagTab({
                     <span className="cp-dev-cell-muted">{fmtMs(p.p95_ms)}</span>
                     <span className={p.errors > 0 ? "is-err-text" : p.degraded_fallbacks > 0 ? "is-warn-text" : "cp-dev-cell-muted"}>
                       {hasIssue
-                        ? `${p.errors > 0 ? `${p.errors} 报错` : `${p.degraded_fallbacks} 降级`}`
+                        ? [
+                            p.errors > 0 ? `${p.errors} 报错` : null,
+                            p.degraded_fallbacks > 0 ? `${p.degraded_fallbacks} 降级` : null,
+                          ]
+                            .filter(Boolean)
+                            .join(" / ")
                         : "正常"}
                     </span>
                     {p.sample_trace_ref ? (

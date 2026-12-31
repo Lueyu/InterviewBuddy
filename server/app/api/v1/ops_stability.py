@@ -229,7 +229,9 @@ async def _collect_queues_and_alerts(session: AsyncSession) -> dict[str, Any]:
         .where(PodcastEpisode.status.in_(("generating", "synthesizing", "script_failed", "audio_failed")))
         .group_by(PodcastEpisode.status),
         select(func.extract("epoch", func.now() - func.min(PodcastEpisode.lease_until))).where(
-            PodcastEpisode.status.in_(("generating", "synthesizing")), PodcastEpisode.lease_until.is_not(None)
+            PodcastEpisode.status.in_(("generating", "synthesizing")),
+            PodcastEpisode.lease_until.is_not(None),
+            PodcastEpisode.lease_until < func.now(),
         ),
     )
 
@@ -246,23 +248,24 @@ async def _collect_queues_and_alerts(session: AsyncSession) -> dict[str, Any]:
     except Exception:
         pass
 
-    monitors: list[dict[str, Any]] = []
-    firing = 0
+    monitors, firing = [], 0
     try:
         async with session.begin_nested():
-            mrows = (await session.execute(select(AlertCondition).order_by(AlertCondition.monitor.asc()))).scalars().all()
+            now_utc = datetime.now(timezone.utc)
+            mrows = (await session.execute(select(AlertCondition).order_by(AlertCondition.monitor.asc(), AlertCondition.observed_at.desc()))).scalars().all()
+            seen_monitors: set[str] = set()
             for m in mrows:
+                mon_key = str(m.monitor)
+                if mon_key in seen_monitors:
+                    continue
+                seen_monitors.add(mon_key)
+                obs_dt = m.observed_at.replace(tzinfo=timezone.utc) if (m.observed_at and m.observed_at.tzinfo is None) else m.observed_at
+                stale_sec = int(getattr(m, "stale_after_seconds", 0) or 0)
+                is_stale = bool(obs_dt is None or (stale_sec > 0 and (now_utc - obs_dt).total_seconds() > stale_sec))
+                eff_obs = "UNKNOWN" if (is_stale and m.incident_state == "NORMAL") else m.observation
                 if m.incident_state != "NORMAL":
                     firing += 1
-                monitors.append(
-                    {
-                        "monitor": m.monitor,
-                        "observation": m.observation,
-                        "incident_state": m.incident_state,
-                        "reason": m.reason,
-                        "observed_at": _iso(m.observed_at),
-                    }
-                )
+                monitors.append({"monitor": mon_key, "scope": getattr(m, "scope", None), "observation": eff_obs, "stale": is_stale, "incident_state": m.incident_state, "reason": ("巡检已过期（可能未在运行）" if is_stale else m.reason), "observed_at": _iso(m.observed_at)})
     except Exception:
         pass
 
@@ -306,28 +309,31 @@ async def _collect_provider_resilience(session: AsyncSession, *, cutoff: datetim
         if mod and len(models_by_prov[str(prov)]) < 3:
             models_by_prov[str(prov)].append(str(mod))
 
-    err_rows = (
+    err_filter = or_(AgentMetric.ok.is_(False), AgentMetric.finish_reason.in_(("reasoning_exhausted", "length")))
+    err_agg_rows = (
         await session.execute(
-            select(prov_col, AgentMetric.ok, AgentMetric.error_kind, AgentMetric.finish_reason, AgentMetric.trace_id)
-            .where(
-                AgentMetric.is_eval.is_(False),
-                AgentMetric.created_at >= cutoff,
-                or_(AgentMetric.ok.is_(False), AgentMetric.finish_reason.in_(("reasoning_exhausted", "length"))),
-            )
-            .order_by(AgentMetric.id.desc())
-            .limit(400)
+            select(prov_col.label("prov"), AgentMetric.ok, AgentMetric.error_kind, AgentMetric.finish_reason, func.count().label("cnt"))
+            .where(AgentMetric.is_eval.is_(False), AgentMetric.created_at >= cutoff, err_filter)
+            .group_by(prov_col, AgentMetric.ok, AgentMetric.error_kind, AgentMetric.finish_reason)
         )
     ).all()
     errs_by_prov: dict[str, Counter[str]] = defaultdict(Counter)
-    err_tids_by_prov: dict[str, list[str]] = defaultdict(list)
-    for prov, ok, err_kind, fin_reason, tid in err_rows:
-        p = str(prov)
+    for prov, ok, err_kind, fin_reason, cnt in err_agg_rows:
+        p, n = str(prov), int(cnt or 0)
         if not ok:
-            errs_by_prov[p][str(err_kind or "error")] += 1
+            errs_by_prov[p][str(err_kind or "error")] += n
         if fin_reason in ("reasoning_exhausted", "length"):
-            errs_by_prov[p][str(fin_reason)] += 1
-        if tid and len(err_tids_by_prov[p]) < 3:
-            err_tids_by_prov[p].append(str(tid))
+            errs_by_prov[p][str(fin_reason)] += n
+
+    ranked_err = (
+        select(prov_col.label("prov"), AgentMetric.trace_id.label("tid"), func.row_number().over(partition_by=prov_col, order_by=AgentMetric.id.desc()).label("rn"))
+        .where(AgentMetric.is_eval.is_(False), AgentMetric.created_at >= cutoff, AgentMetric.trace_id.is_not(None), func.trim(AgentMetric.trace_id) != "", err_filter)
+        .subquery()
+    )
+    err_tids_by_prov: dict[str, list[str]] = defaultdict(list)
+    for prov, tid in (await session.execute(select(ranked_err.c.prov, ranked_err.c.tid).where(ranked_err.c.rn <= 3))).all():
+        if tid:
+            err_tids_by_prov[str(prov)].append(str(tid))
 
     all_tids = {t for ts in err_tids_by_prov.values() for t in ts}
     tid_to_sc: dict[str, str] = {}
@@ -451,7 +457,7 @@ async def ops_system_stability(
     except Exception:
         pass
 
-    spend_fuse: dict[str, Any] = {"today_cny": 0.0, "limit_cny": 40.0, "tripped": False, "degraded_features": []}
+    spend_fuse: dict[str, Any] = {"spent_cny": None, "today_cny": None, "daily_limit_cny": None, "limit_cny": None, "tripped": None, "reason": "spend_fuse_query_failed", "degraded_features": []}
     try:
         async with session.begin_nested():
             sf = await get_spend_fuse_status(session)

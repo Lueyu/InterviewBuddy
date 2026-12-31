@@ -54,7 +54,6 @@ const LEGACY_TS_LINE_CEILINGS = {
   "src/interview/voice/BedsideVoicePage.tsx": 773,
   "src/interview/voice/useVoiceActivityDetector.ts": 761,
   "src/interview/settings/TwinMemoryTab.tsx": 732,
-  "src/interview/dev/TrajectoryReplayTab.tsx": 731,
   "src/interview/exam/CodeEditor.tsx": 726,
   "src/interview/settings/RagRetrievalSection.tsx": 695,
   "src/interview/settings/TwinProfile.tsx": 693,
@@ -66,7 +65,6 @@ const LEGACY_TS_LINE_CEILINGS = {
   "src/interview/chat/DataCards.tsx": 668,
   "src/interview/settings/PluginsAndEdgeCenter.tsx": 666,
   "src/interview/teaching/diagramLayout.ts": 661,
-  "src/interview/dev/RsiLabTab.tsx": 655,
 };
 
 const MAX_CSS_IMPORTANT_OCCURRENCES = 129;

@@ -53,6 +53,7 @@ export interface TrajectorySummary {
   short_code: string;
   workspace_id: number;
   trace_id: number | null;
+  trace_short_code?: string | null;
   session_id: number | null;
   message_id: number | null;
   kind: TrajectoryKind;
@@ -157,6 +158,8 @@ export const trajectoriesApi = {
     params: {
       kind?: string;
       model?: string;
+      trace_id?: number | null;
+      q?: string;
       include_eval?: boolean;
       limit?: number;
       offset?: number;

@@ -252,8 +252,12 @@ def aggregate_trajectory_spans(
     total_routed = sum(router_tiers.values())
     rag_calls = len(rag_durations)
     react_turns = sum(react_stops.values())
+    react_cancelled = int(stop_buckets.get("user_cancelled") or 0)
+    react_eff_turns = max(0, react_turns - react_cancelled)
     fuse_hits = sum(cnt for bkt, cnt in stop_buckets.items() if bkt in FUSE_BUDGET_BUCKETS)
     all_stop_turns = sum(turn_stops.values())
+    all_turn_cancelled = int(turn_stop_buckets.get("user_cancelled") or 0)
+    all_turn_eff = max(0, all_stop_turns - all_turn_cancelled)
     all_turn_fuse_hits = sum(cnt for bkt, cnt in turn_stop_buckets.items() if bkt in FUSE_BUDGET_BUCKETS)
     turn_count = len(turn_trace_ids)
     degraded_den = len(turn_trace_ids | degraded_trace_ids)
@@ -290,6 +294,7 @@ def aggregate_trajectory_spans(
         },
         "react": {
             "turns": react_turns,
+            "effective_turns": react_eff_turns,
             "avg_rounds": round(sum(react_rounds) / len(react_rounds), 2) if react_rounds else None,
             "avg_tool_calls": round(sum(react_tool_counts) / len(react_tool_counts), 2) if react_tool_counts else None,
             "budget_hit_rate": _pct_rate(fuse_hits, react_turns),
@@ -299,6 +304,7 @@ def aggregate_trajectory_spans(
         },
         "turn_outcomes": {
             "turns": all_stop_turns,
+            "effective_turns": all_turn_eff,
             "fuse_interruption_rate": _pct_rate(all_turn_fuse_hits, all_stop_turns),
             "stop_reasons": dict(turn_stops),
             "stop_reason_buckets": dict(turn_stop_buckets),

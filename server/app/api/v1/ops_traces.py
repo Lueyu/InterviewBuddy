@@ -71,14 +71,30 @@ def _extract_trace_faults(
     has_cognitive_err = False
     has_channel_err = False
 
+    span_break_zones: list[str] = []
+
     for s in t.spans or []:
         det = s.detail if isinstance(s.detail, dict) else {}
+        attrs = s.attributes if isinstance(s.attributes, dict) else {}
         if not model:
-            m_cand = det.get("reported_model") or det.get("requested_model") or det.get("model")
+            m_cand = (
+                det.get("reported_model")
+                or det.get("requested_model")
+                or det.get("model")
+                or attrs.get("gen_ai.request.model")
+            )
             if m_cand:
                 model = str(m_cand)
-        if s.span_kind in ("LLM", "SUBAGENT_LLM") or str(s.name or "").startswith("gen_ai."):
-            if s.span_kind == "LLM" or str(s.name or "").startswith("gen_ai.chat"):
+        pbz = (
+            det.get("prefix_break_zone")
+            or (det.get("four_zone") if isinstance(det.get("four_zone"), dict) else {}).get("prefix_break_zone")
+            or attrs.get("interviewbuddy.prefix_break_zone")
+        )
+        if pbz:
+            span_break_zones.append(str(pbz))
+        sp_name = str(s.name or "")
+        if s.span_kind in ("LLM", "SUBAGENT_LLM") or sp_name.startswith(("gen_ai.", "llm:")):
+            if s.span_kind == "LLM" or sp_name.startswith(("gen_ai.chat", "llm:")):
                 llm_rounds += 1
             if s.status == TraceSpan.STATUS_ERROR:
                 has_channel_err = True
@@ -104,7 +120,8 @@ def _extract_trace_faults(
 
     if has_tool_err:
         tags.append("tool_error")
-    if any(z not in ("none", "cold_start") for z in break_zones):
+    all_break_zones = [*break_zones, *span_break_zones]
+    if any(z not in ("none", "cold_start") for z in all_break_zones):
         tags.append("cache_break")
     if has_context_heal:
         tags.append("context_heal")
@@ -151,27 +168,34 @@ async def ops_traces_list(
                     Trace.short_code.ilike(pat, escape="\\"),
                     Trace.otel_trace_id.ilike(pat, escape="\\"),
                     Trace.title.ilike(pat, escape="\\"),
+                    Trace.kind.ilike(pat, escape="\\"),
                     exists(
                         select(1).where(
                             TraceSpan.trace_id == Trace.id,
-                            TraceSpan.name.ilike(pat, escape="\\"),
+                            or_(
+                                TraceSpan.name.ilike(pat, escape="\\"),
+                                TraceSpan.detail["model"].astext.ilike(pat, escape="\\"),
+                                TraceSpan.detail["reported_model"].astext.ilike(pat, escape="\\"),
+                                TraceSpan.attributes["gen_ai.request.model"].astext.ilike(pat, escape="\\"),
+                            ),
                         )
                     ),
                 )
             )
 
+    scan_limit = 600 if (fault_norm or model_norm or q_raw) else 180
     traces = (
         await session.execute(
             select(Trace)
             .join(Workspace, Trace.workspace_id == Workspace.id)
             .where(*preds)
             .order_by(Trace.started_at.desc())
-            .limit(180)
+            .limit(scan_limit)
         )
     ).scalars().all()
 
     if not traces:
-        return {"items": [], "total_scanned": 0}
+        return {"items": [], "total_scanned": 0, "truncated": False}
 
     trace_keys = {k for t in traces for k in (t.otel_trace_id, t.short_code) if k}
     breaks_by_tid: dict[str, list[str]] = {}
@@ -260,7 +284,7 @@ async def ops_traces_list(
         if len(items) >= limit:
             break
 
-    return {"items": items, "total_scanned": len(traces)}
+    return {"items": items, "total_scanned": len(traces), "truncated": len(traces) >= scan_limit}
 
 
 async def enrich_trace_detail(session: AsyncSession, t: Trace, trace_hex: str) -> dict[str, Any]:
@@ -330,6 +354,7 @@ async def enrich_trace_detail(session: AsyncSession, t: Trace, trace_hex: str) -
                                     "z4_tokens": fz.get("z4_tail_tokens") if fz.get("z4_tail_tokens") is not None else fz.get("z4_tokens"),
                                     "expected_cacheable_tokens": fz.get("expected_cacheable_tokens"),
                                     "cached_tokens": call.get("cached_tokens"),
+                                    "cache_hit_rate": call.get("cache_hit_rate"),
                                 }
                             )
 
@@ -346,7 +371,12 @@ async def enrich_trace_detail(session: AsyncSession, t: Trace, trace_hex: str) -
             )
         ).scalar_one_or_none()
         fb = (
-            await session.execute(select(MessageFeedback).where(MessageFeedback.message_id == mid).limit(1))
+            await session.execute(
+                select(MessageFeedback)
+                .where(MessageFeedback.is_eval.is_(False), MessageFeedback.message_id == mid)
+                .order_by(MessageFeedback.id.desc())
+                .limit(1)
+            )
         ).scalar_one_or_none()
         if ev is not None or fb is not None:
             score = float(ev.overall_score) if ev is not None else None
@@ -359,6 +389,37 @@ async def enrich_trace_detail(session: AsyncSession, t: Trace, trace_hex: str) -
                 "user_reason": fb.reason_tag if fb else None,
                 "is_blindspot": bool(rating == "down" and score is not None and score >= 4.0),
             }
+
+    if not four_zone_rounds:
+        llm_spans = [
+            s
+            for s in sorted(t.spans or [], key=lambda x: x.id or 0)
+            if s.span_kind == "LLM" or str(s.name or "").startswith(("gen_ai.chat", "llm:"))
+        ]
+        for idx, sp in enumerate(llm_spans, start=1):
+            det = sp.detail if isinstance(sp.detail, dict) else {}
+            attrs = sp.attributes if isinstance(sp.attributes, dict) else {}
+            fz = det.get("four_zone") if isinstance(det.get("four_zone"), dict) else {}
+            pbz = det.get("prefix_break_zone") or fz.get("prefix_break_zone") or attrs.get("interviewbuddy.prefix_break_zone")
+            exp_tok = det.get("expected_cacheable_tokens") if det.get("expected_cacheable_tokens") is not None else fz.get("expected_cacheable_tokens")
+            cached_tok = det.get("cached_tokens")
+            hit_rate = det.get("cache_hit_rate")
+            if hit_rate is None and isinstance(exp_tok, (int, float)) and exp_tok > 0 and isinstance(cached_tok, (int, float)):
+                hit_rate = round(min(1.0, max(0.0, float(cached_tok) / float(exp_tok))), 4)
+            if pbz or fz or exp_tok is not None or cached_tok is not None:
+                four_zone_rounds.append(
+                    {
+                        "round": idx,
+                        "model": det.get("reported_model") or det.get("requested_model") or det.get("model") or attrs.get("gen_ai.request.model"),
+                        "prefix_break_zone": pbz,
+                        "z1_sha": fz.get("z1_static_sha") or fz.get("z1_sha"),
+                        "z2_sha": fz.get("z2_checkpoint_sha") or fz.get("z2_sha"),
+                        "z3_sha": fz.get("z3_history_sha") or fz.get("z3_sha"),
+                        "expected_cacheable_tokens": exp_tok,
+                        "cached_tokens": cached_tok,
+                        "cache_hit_rate": hit_rate,
+                    }
+                )
 
     if not four_zone_rounds:
         metric_res = await session.execute(
@@ -386,20 +447,27 @@ async def enrich_trace_detail(session: AsyncSession, t: Trace, trace_hex: str) -
     traj_preds = [AgentTrajectory.trace_id == t.id]
     if mid is not None:
         traj_preds.append(AgentTrajectory.message_id == mid)
-    traj_row = (
+    linked_rows = (
         await session.execute(
-            select(AgentTrajectory.id).where(or_(*traj_preds)).order_by(AgentTrajectory.id.desc()).limit(1)
+            select(AgentTrajectory.id, AgentTrajectory.parent_trajectory_id, AgentTrajectory.kind)
+            .where(AgentTrajectory.is_eval.is_(False), or_(*traj_preds))
+            .order_by(AgentTrajectory.id.asc())
         )
-    ).scalar_one_or_none()
-    if isinstance(traj_row, int) and not isinstance(traj_row, bool):
-        linked_trajectory_id = traj_row
+    ).all()
+    linked_trajectory_count = len(linked_rows)
+    root_row = next((r for r in linked_rows if r[1] is None), None)
+    chosen_row = root_row or (linked_rows[0] if linked_rows else None)
+    if chosen_row is not None and isinstance(chosen_row[0], int) and not isinstance(chosen_row[0], bool):
+        linked_trajectory_id = chosen_row[0]
 
+    redact_cost = getattr(t, "kind", None) == "project_autopilot"
     return {
-        "cost_cny": round(float(getattr(t, "cost_cny", None) or 0.0), 6),
+        "cost_cny": None if redact_cost else round(float(getattr(t, "cost_cny", None) or 0.0), 6),
         "trigger_ref": trigger_ref,
         "prompt_assembly_snapshot": prompt_assembly_snapshot,
         "four_zone_rounds": four_zone_rounds,
         "context_flags": context_flags,
         "linked_trajectory_id": linked_trajectory_id,
+        "linked_trajectory_count": linked_trajectory_count,
         "judge_eval": judge_eval,
     }

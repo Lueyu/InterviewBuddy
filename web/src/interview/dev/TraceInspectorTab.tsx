@@ -53,9 +53,13 @@ export function TraceInspectorTab({
   const [detail, setDetail] = useState<OpsTraceDetailData | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState<string | null>(null);
+  const pinnedRef = useRef<string | null>(initialTraceRef);
 
   useEffect(() => {
-    if (initialTraceRef) setSelectedRef(initialTraceRef);
+    if (initialTraceRef) {
+      pinnedRef.current = initialTraceRef;
+      setSelectedRef(initialTraceRef);
+    }
   }, [initialTraceRef]);
 
   useEffect(() => {
@@ -88,7 +92,13 @@ export function TraceInspectorTab({
             if (ctrl.signal.aborted) return;
             const next = res.items ?? [];
             setItems(next);
-            setSelectedRef((cur) => cur || next[0]?.short_code || null);
+            setSelectedRef((cur) => {
+              if (cur && next.some((it) => it.short_code === cur || it.otel_trace_id === cur)) {
+                return cur;
+              }
+              if (cur && pinnedRef.current === cur) return cur;
+              return next[0]?.short_code || null;
+            });
           })
           .catch((err) => {
             if (ctrl.signal.aborted || (err as Error)?.name === "AbortError") return;
@@ -131,12 +141,21 @@ export function TraceInspectorTab({
   }, [selectedRef]);
 
   const rounds = detail?.four_zone_rounds ?? [];
-  const brokenRound = rounds.find(
-    (r) => r.prefix_break_zone && r.prefix_break_zone !== "none" && r.prefix_break_zone !== "cold_start",
-  );
+  const brokenRound =
+    rounds.find((r) => r.prefix_break_zone === "z1_system_or_tools") ??
+    rounds.find(
+      (r) => r.prefix_break_zone && r.prefix_break_zone !== "none" && r.prefix_break_zone !== "cold_start",
+    );
   const snap = detail?.prompt_assembly_snapshot;
   const spans = (detail?.spans ?? []) as OTelSpanNode[];
-  const errSpan = spans.find((s) => (s.status || "").toUpperCase() === "ERROR");
+  const errorSpans = spans.filter((s) => (s.status || "").toUpperCase() === "ERROR");
+  const errSpan =
+    errorSpans.filter((s) => !String(s.name || "").startsWith("turn.")).slice(-1)[0] ?? errorSpans[0];
+  const isInitialTraceMatch =
+    Boolean(initialTraceRef) &&
+    (selectedRef === initialTraceRef || detail?.short_code === initialTraceRef || detail?.otel_trace_id === initialTraceRef);
+  const resolvedLinkedTrajId =
+    detail?.linked_trajectory_id ?? (isInitialTraceMatch ? initialTrajectoryId : null);
 
   return (
     <div className="cp-dev-trace-layout" data-testid="dev-view-traces">
@@ -172,14 +191,20 @@ export function TraceInspectorTab({
             <p className="cp-dev-empty-line">当前筛选条件下无匹配 Trace。</p>
           )}
           {items.map((it) => {
-            const active = selectedRef === it.short_code;
+            const active =
+              selectedRef === it.short_code ||
+              selectedRef === it.otel_trace_id ||
+              (detail != null && detail.id === it.id);
             return (
               <button
                 key={it.id}
                 type="button"
                 className={`cp-dev-trace-item ${active ? "is-active" : ""}`}
                 data-testid={`trace-item-${it.short_code}`}
-                onClick={() => setSelectedRef(it.short_code)}
+                onClick={() => {
+                  pinnedRef.current = null;
+                  setSelectedRef(it.short_code);
+                }}
               >
                 <div className="cp-dev-trace-item-top">
                   <strong className="cp-dev-tabular">{it.short_code}</strong>
@@ -266,11 +291,17 @@ export function TraceInspectorTab({
         </div>
 
         {subView === "fork" ? (
-          <TrajectoryReplayTab
-            availableModels={availableModels}
-            onToast={onToast}
-            initialTrajectoryId={detail?.linked_trajectory_id ?? initialTrajectoryId}
-          />
+          detailLoading && selectedRef ? (
+            <SkeletonRows rows={6} />
+          ) : (
+            <TrajectoryReplayTab
+              availableModels={availableModels}
+              onToast={onToast}
+              initialTrajectoryId={resolvedLinkedTrajId}
+              traceId={detail?.id ?? null}
+              traceShortCode={detail?.short_code ?? null}
+            />
+          )
         ) : detailLoading ? (
           <SkeletonRows rows={6} />
         ) : detailError ? (
@@ -285,7 +316,9 @@ export function TraceInspectorTab({
             {rounds.length > 0 && (
               <div className="cp-dev-four-zone-bar" data-testid="trace-four-zone-summary">
                 <div className="cp-dev-four-zone-head">
-                  <strong>4-Zone 前缀指纹对比（共 {rounds.length} 轮）</strong>
+                  <strong>
+                    4-Zone 前缀指纹对比（共 {rounds.length} 轮{rounds.length > 4 ? " · 切至上下文子视图看全部" : ""}）
+                  </strong>
                   {brokenRound ? (
                     <span className="cp-dev-pill is-err">
                       第 {brokenRound.round} 轮 · {prefixBreakZoneLabel(brokenRound.prefix_break_zone)}
@@ -325,6 +358,8 @@ export function TraceInspectorTab({
               spans={spans}
               totalDurationMs={detail.duration_ms}
               totalCostCny={detail.cost_cny}
+              cacheHitRate={detail.cache_summary?.cache_hit_rate ?? null}
+              cacheSavingsCny={detail.cache_summary?.cache_savings_cny ?? null}
             />
 
             <div className="cp-dev-two-col">
@@ -370,10 +405,22 @@ export function TraceInspectorTab({
                       <dt>耗时</dt>
                       <dd>{fmtMs(errSpan.duration_ms)}</dd>
                     </div>
-                    {errSpan.detail?.message != null && (
+                    {(errSpan.detail?.result_preview || errSpan.detail?.message) != null && (
                       <div className="cp-dev-kv-row">
                         <dt>脱敏返回</dt>
-                        <dd>{String(errSpan.detail.message).slice(0, 220)}</dd>
+                        <dd>{String(errSpan.detail?.result_preview || errSpan.detail?.message).slice(0, 220)}</dd>
+                      </div>
+                    )}
+                    {errSpan.detail?.arguments_preview != null && (
+                      <div className="cp-dev-kv-row">
+                        <dt>调用参数</dt>
+                        <dd>{String(errSpan.detail.arguments_preview).slice(0, 180)}</dd>
+                      </div>
+                    )}
+                    {Array.isArray(errSpan.detail?.validation_fields) && errSpan.detail.validation_fields.length > 0 && (
+                      <div className="cp-dev-kv-row">
+                        <dt>校验失败字段</dt>
+                        <dd>{(errSpan.detail.validation_fields as string[]).join("、")}</dd>
                       </div>
                     )}
                   </dl>

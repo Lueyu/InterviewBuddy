@@ -19,15 +19,23 @@ export function RsiExperimentCreateForm({
   const [targetDomain, setTargetDomain] = useState<RsiTargetDomain>("rag");
   const [hypothesis, setHypothesis] = useState("");
   const [overrideText, setOverrideText] = useState("{}");
+  const [releaseSha, setReleaseSha] = useState("");
+  const [baselineSha, setBaselineSha] = useState("");
+  const [prevBackupDir, setPrevBackupDir] = useState("");
   const [createError, setCreateError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
 
   async function handleCreateSubmit(e: FormEvent) {
     e.preventDefault();
     setCreateError(null);
-    const cleanSlug = slug.trim().toLowerCase().replace(/[^a-z0-9._-]+/g, "-");
-    if (cleanSlug.length < 3) {
-      setCreateError("实验标识 Slug 至少需要 3 个字母或数字字符。");
+    const cleanSlug = slug
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9._-]+/g, "-")
+      .replace(/^[._-]+/, "")
+      .slice(0, 96);
+    if (!/^[a-z0-9][a-z0-9._-]{2,95}$/.test(cleanSlug)) {
+      setCreateError("实验标识 Slug 须以小写字母或数字开头，长度 3–96（仅含 a-z、0-9、._-）。");
       return;
     }
     if (hypothesis.trim().length < 5) {
@@ -56,10 +64,20 @@ export function RsiExperimentCreateForm({
         target_domain: targetDomain,
         hypothesis: hypothesis.trim(),
         override_payload: parsedOverride,
+        ...(tier === "tier2_release"
+          ? {
+              release_sha: releaseSha.trim() || undefined,
+              baseline_release_sha: baselineSha.trim() || undefined,
+              prev_backup_dir: prevBackupDir.trim() || undefined,
+            }
+          : {}),
       });
       setSlug("");
       setHypothesis("");
       setOverrideText("{}");
+      setReleaseSha("");
+      setBaselineSha("");
+      setPrevBackupDir("");
       onCancel();
     } catch (err) {
       setCreateError(err instanceof Error ? err.message : "创建实验失败");
@@ -129,16 +147,54 @@ export function RsiExperimentCreateForm({
         />
       </label>
 
-      <label className="cp-dev-traj-field">
-        <span>Override Payload (JSON)</span>
-        <textarea
-          rows={2}
-          className="cp-dev-traj-textarea cp-dev-mono"
-          data-testid="rsi-create-override"
-          value={overrideText}
-          onChange={(e) => setOverrideText(e.target.value)}
-        />
-      </label>
+      {tier === "tier2_release" ? (
+        <div className="cp-dev-rsi-form-grid">
+          <label className="cp-dev-traj-field">
+            <span>候选发布 SHA（可选，留空取当前版本）</span>
+            <input
+              type="text"
+              className="cp-dev-input cp-dev-mono"
+              data-testid="rsi-create-release-sha"
+              placeholder="例如 330b04be"
+              value={releaseSha}
+              onChange={(e) => setReleaseSha(e.target.value)}
+            />
+          </label>
+          <label className="cp-dev-traj-field">
+            <span>基线对照 SHA（用于 24h Soak 对比）</span>
+            <input
+              type="text"
+              className="cp-dev-input cp-dev-mono"
+              data-testid="rsi-create-baseline-sha"
+              placeholder="例如 1a2b3c4d"
+              value={baselineSha}
+              onChange={(e) => setBaselineSha(e.target.value)}
+            />
+          </label>
+          <label className="cp-dev-traj-field">
+            <span>上版备份目录（可选，自动回滚钩子）</span>
+            <input
+              type="text"
+              className="cp-dev-input cp-dev-mono"
+              data-testid="rsi-create-backup-dir"
+              placeholder="例如 backup-20261231"
+              value={prevBackupDir}
+              onChange={(e) => setPrevBackupDir(e.target.value)}
+            />
+          </label>
+        </div>
+      ) : (
+        <label className="cp-dev-traj-field">
+          <span>Override Payload (JSON)</span>
+          <textarea
+            rows={2}
+            className="cp-dev-traj-textarea cp-dev-mono"
+            data-testid="rsi-create-override"
+            value={overrideText}
+            onChange={(e) => setOverrideText(e.target.value)}
+          />
+        </label>
+      )}
 
       {createError && <div className="cp-dev-error-banner">{createError}</div>}
 

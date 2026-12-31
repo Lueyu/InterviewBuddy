@@ -12,7 +12,8 @@ export type DocSlug =
   | 'library-and-podcasts'
   | 'cli-edge'
   | 'selfhost-and-mcp'
-  | 'privacy-and-faq';
+  | 'privacy-and-faq'
+  | 'observability-and-triage';
 
 export type LegacyDocSlug = 'feynman-loop' | 'local-plugins' | 'selfhost-byok';
 

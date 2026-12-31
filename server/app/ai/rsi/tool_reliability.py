@@ -74,6 +74,7 @@ async def collect_tool_call_clusters(
     cutoff: datetime,
     limit: int = 50,
     current_sha: str | None = None,
+    model: str | None = None,
     max_spans: int = 5000,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Aggregate non-eval `TraceSpan(span_kind='TOOL')` into reliability stats & deduplicated error clusters."""
@@ -190,11 +191,14 @@ async def collect_tool_call_clusters(
     )
     clusters: dict[str, dict[str, Any]] = {}
 
+    model_norm = (model or "").strip().lower()
     for span, ws_id, release_sha, trace_started, trace_code, trigger_ref in rows:
         det = span.detail if isinstance(span.detail, Mapping) else {}
         t_name = str(det.get("tool_name") or span.name.removeprefix("tool.") or "unknown")[:64]
         t_target = str(det.get("tool_target") or t_name)[:120]
-        model = str(det.get("model") or fallback_trace_models.get(int(span.trace_id)) or "unknown")[:120]
+        resolved_model = str(det.get("model") or fallback_trace_models.get(int(span.trace_id)) or "unknown")[:120]
+        if model_norm and resolved_model.lower() != model_norm:
+            continue
         is_err = _is_span_error(span.status, det)
 
         total_calls += 1
@@ -203,7 +207,7 @@ async def collect_tool_call_clusters(
         tt["durs"].append(max(0, int(span.duration_ms or 0)))
         if str(det.get("tool_status") or "").strip().lower() == "duplicate_skipped":
             duplicate_skipped_calls += 1
-        tm = target_model_totals[(t_target, model)]
+        tm = target_model_totals[(t_target, resolved_model)]
         tm["calls"] += 1
 
         if not is_err:
@@ -272,7 +276,7 @@ async def collect_tool_call_clusters(
         if isinstance(ws_id, int):
             entry["_workspace_ids"].add(ws_id)
         entry["_trace_ids"].add(int(span.trace_id))
-        entry["_model_errors"][model] += 1
+        entry["_model_errors"][resolved_model] += 1
         if release_sha and release_sha not in entry["release_shas"]:
             entry["release_shas"].append(str(release_sha))
         if ts_dt is not None:

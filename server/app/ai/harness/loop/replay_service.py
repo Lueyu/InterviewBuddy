@@ -283,6 +283,8 @@ async def _execute_and_finalize(
     from app.ai.harness.loop.react import run_bounded_react_loop
     from app.ai.harness.loop.trajectory import TrajectoryCapture, persist_trajectory_capture
     from app.ai.harness.tools import AgentToolContext
+    from app.ai.llm.adapter.telemetry_sink import eval_context
+    from app.models.study_chat import StudySession
 
     capture = TrajectoryCapture(
         model=model_override or parent.model,
@@ -297,27 +299,46 @@ async def _execute_and_finalize(
     tools = list(anchor_step.tools) if anchor_step.tools else None
     tool_choice = anchor_step.tool_choice
 
-    initial_result = await effective_llm_caller(working_messages, tools, tool_choice, start_step)
-    capture.record_step(
-        step_index=start_step, round_no=start_step + 1, messages=working_messages, tools=tools, tool_choice=tool_choice,
-        result=initial_result, model=model_override or (initial_result.meta or {}).get("reported_model") or parent.model,
-        provider=provider_override or parent.provider,
-        replayed_from_step_id=(initial_result.meta or {}).get("replayed_from_step_id") if record_replayed_step0_id else None,
-    )
-
-    frozen_executor = FrozenToolExecutor(parent_steps, policy=tool_replay_policy, step_index_offset=start_step)
-    if initial_result.ok and initial_result.tool_calls:
-        ctx = AgentToolContext(workspace_id=parent.workspace_id, session_id=parent.session_id, message_id=parent.message_id)
-        await run_bounded_react_loop(
-            initial_result=initial_result, base_messages=working_messages, tools=tools, llm_caller=effective_llm_caller,
-            session_factory=eff_session_factory, ctx=ctx, trajectory_capture=capture, step_index_offset=start_step,
-            tool_executor=frozen_executor.execute_tool if freeze_tools else None,
+    with eval_context(True):
+        initial_result = await effective_llm_caller(working_messages, tools, tool_choice, start_step)
+        capture.record_step(
+            step_index=start_step, round_no=start_step + 1, messages=working_messages, tools=tools, tool_choice=tool_choice,
+            result=initial_result, model=model_override or (initial_result.meta or {}).get("reported_model") or parent.model,
+            provider=provider_override or parent.provider,
+            replayed_from_step_id=(initial_result.meta or {}).get("replayed_from_step_id") if record_replayed_step0_id else None,
         )
-    else:
-        clean_text, _ = strip_dsml_markup(initial_result.content or "")
-        capture.final_text = clean_text.strip()
-        capture.stop_reason = "completed" if initial_result.ok else "llm_error"
-        capture.total_tokens = capture.compute_total_tokens()
+
+        frozen_executor = FrozenToolExecutor(parent_steps, policy=tool_replay_policy, step_index_offset=start_step)
+        if initial_result.ok and initial_result.tool_calls:
+            sess_project_id: int | None = None
+            sess_pack_id: str | None = None
+            if parent.session_id is not None:
+                try:
+                    sess_row = await session.get(StudySession, parent.session_id)
+                    if sess_row is not None:
+                        sess_project_id = getattr(sess_row, "project_id", None)
+                        sess_pack_id = getattr(sess_row, "pack_id", None)
+                except Exception:
+                    pass
+            ctx = AgentToolContext(
+                workspace_id=parent.workspace_id,
+                session_id=parent.session_id,
+                message_id=parent.message_id,
+                project_id=sess_project_id,
+                pack_id=sess_pack_id,
+            )
+            await run_bounded_react_loop(
+                initial_result=initial_result, base_messages=working_messages, tools=tools, llm_caller=effective_llm_caller,
+                session_factory=eff_session_factory, ctx=ctx, trajectory_capture=capture, step_index_offset=start_step,
+                tool_executor=frozen_executor.execute_tool if freeze_tools else None,
+            )
+            capture.total_tokens = 0
+            capture.total_tokens = capture.compute_total_tokens()
+        else:
+            clean_text, _ = strip_dsml_markup(initial_result.content or "")
+            capture.final_text = clean_text.strip()
+            capture.stop_reason = "completed" if initial_result.ok else "llm_error"
+            capture.total_tokens = capture.compute_total_tokens()
 
     ordered_child = capture.ordered_steps()
     diff = compute_trajectory_diff(
