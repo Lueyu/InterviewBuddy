@@ -306,11 +306,13 @@ def compose_context_request(
         pinned_action = action
         turn["pinned_prompt_action_to_save"] = pinned_action
 
+    from app.ai.packs import resolve_effective_pack_contract as _resolve_effective_pack_contract
+
     workspace_id = getattr(row, "workspace_id", None) or turn.get("workspace_id")
     pack_id = str(turn.get("pack_id") or context.get("pinned_pack_id") or "ai-engineering")
     pack_contract = (
         turn.get("pack_contract")
-        or get_harness_registry().packs.get_exact(pack_id)
+        or _resolve_effective_pack_contract(pack_id, workspace_id=int(workspace_id) if workspace_id is not None else None)
         or (h.resolve_authored_pack_fn(int(workspace_id), pack_id) if (h.resolve_authored_pack_fn and workspace_id is not None) else None)
         or _resolve_pack_contract(pack_id)
     )
@@ -322,22 +324,29 @@ def compose_context_request(
 
     pinned_flags = context.get("toolset_pinned_flags")
     web_pinned = bool(pinned_flags["web"]) if (isinstance(pinned_flags, dict) and "web" in pinned_flags) else bool(turn.get("web_search_toolset_available", turn.get("web_search_enabled")))
+    code_pinned = bool(pinned_flags["code"]) if (isinstance(pinned_flags, dict) and "code" in pinned_flags) else pack_allows_code
     base_tools_prompt = (
         h.block_prompt_fn(
             pinned_action, "", sources, language=language, include_visual_tools=True,
-            include_project_tools=pack_allows_code, include_web_search_tools=web_pinned, omit_fence_instructions=True,
+            include_project_tools=code_pinned, include_web_search_tools=web_pinned, omit_fence_instructions=True,
         )
         if h.block_prompt_fn is not None else ""
     )
     teach_pinned = h.teaching_prompt_fn(pinned_action, language) if h.teaching_prompt_fn is not None else ""
     prefix_parts = [teach_pinned, generation_message("study_chat.context_contract", language), base_tools_prompt]
-    pack_sys = (pack_contract.system_prompt_en if language == "en" else pack_contract.system_prompt_zh) if pack_contract is not None else ""
+    lang_key = "en" if language == "en" else "zh-CN"
+    pinned_pack_sys_map = context.get("pinned_pack_system_prompt")
+    if isinstance(pinned_pack_sys_map, dict) and lang_key in pinned_pack_sys_map:
+        pack_sys = str(pinned_pack_sys_map.get(lang_key) or "")
+    else:
+        pack_sys = (pack_contract.system_prompt_en if language == "en" else pack_contract.system_prompt_zh) if pack_contract is not None else ""
+        turn["pinned_pack_system_prompt_to_save"] = {**(pinned_pack_sys_map if isinstance(pinned_pack_sys_map, dict) else {}), lang_key: pack_sys}
     if pack_sys and pack_sys.strip():
         prefix_parts.append(f'<domain_pack id="{pack_id}">\n{pack_sys.strip()}\n</domain_pack>')
     authored_agent_md = str(turn.get("authored_agent_md") or context.get("authored_agent_md") or "").strip()
     if authored_agent_md:
         prefix_parts.append(f"<workspace_agent_instructions>\n{authored_agent_md}\n</workspace_agent_instructions>")
-    pinned_skill_map, lang_key = context.get("pinned_skill_index"), ("en" if language == "en" else "zh-CN")
+    pinned_skill_map = context.get("pinned_skill_index")
     if isinstance(pinned_skill_map, dict) and lang_key in pinned_skill_map:
         skill_index = str(pinned_skill_map.get(lang_key) or "")
     else:

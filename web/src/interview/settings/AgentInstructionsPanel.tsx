@@ -13,6 +13,7 @@ import {
 import { Icon } from "../kit/Icon";
 import { SkeletonRows } from "../kit/MotionFeedback";
 import { TactileButton } from "../kit/TactileControls";
+import { PackOverlayCard } from "./PackOverlayCard";
 import { WebSearchSettingsCard } from "./WebSearchSettingsCard";
 import "./agent-instructions.css";
 
@@ -79,6 +80,7 @@ export function AgentInstructionsPanel({ focusSection = null }: { focusSection?:
     if (queryClient) {
       void queryClient.invalidateQueries({ queryKey: queryKeys.settingsAgentMd() });
       void queryClient.invalidateQueries({ queryKey: queryKeys.settingsAuthoredSkills() });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.settingsPackOverlay() });
       void queryClient.invalidateQueries({ queryKey: queryKeys.twinProfile() });
     }
     if (typeof window !== "undefined") {
@@ -252,6 +254,9 @@ export function AgentInstructionsPanel({ focusSection = null }: { focusSection?:
     <div className="ia-settings-panel-stack" data-testid="settings-agent-panel">
       {/* Card 0: External Web Search Switch */}
       <WebSearchSettingsCard focused={focusSection === "web_search"} />
+
+      {/* Card 0.5: Domain Pack Sparse Overlay (/pack) */}
+      <PackOverlayCard />
 
       {/* Card 1: agent.md Editor */}
       <section className="ia-settings-card" data-section="agent-md" data-testid="settings-agent-md-card">

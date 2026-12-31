@@ -9,6 +9,23 @@ from app.ai.packs.binding import (
     resolve_workspace_ui_capabilities,
 )
 from app.ai.packs.loader import load_pack_dir, load_packs_from_dir, resolve_packs_root
+from app.ai.packs.overlay import (
+    OVERLAY_SECTION_KEYS,
+    PACK_OVERLAY_EXPECTED_SCHEMA,
+    PackOverlayPatch,
+    PackOverlayValidationError,
+    apply_pack_overlay,
+    assess_overlay_relaxation,
+    build_mid_session_overlay_directive,
+    is_overlay_empty,
+    merge_overlay_patches,
+    register_workspace_overlay_provider,
+    reset_overlay_sections,
+    resolve_effective_loaded_pack,
+    resolve_effective_pack_contract,
+    summarize_pack_overlay,
+    validate_pack_overlay,
+)
 from app.ai.packs.registry import PackRegistry
 from app.ai.packs.resolver import (
     CONSULTING_PACK_ID,

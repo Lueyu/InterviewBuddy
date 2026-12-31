@@ -444,6 +444,7 @@ def test_f4_skill_directives_and_prompts_align_with_harness_registry() -> None:
         "grill",
         "learn",
         "mianjing",
+        "pack",
         "plan",
         "review",
         "writing-skills",

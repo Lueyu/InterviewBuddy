@@ -189,6 +189,27 @@ SKILL_SPECS: tuple[BuiltinSkillSpec, ...] = (
             "Keep YAML `description` trigger-only (no workflow summary), check existing skills first, and propose via `propose_resource_change(kind='skill', ...)`."
         ),
     ),
+    BuiltinSkillSpec(
+        "pack", "/pack", "briefcase", "自定义职业能力包", "Customize Domain Pack",
+        "查看、对话定制、测试、导出或重置当前职业包的流派、权重、Rubric、追问树、语音蓝图、热词与精讲模板。",
+        "Inspect, customize, dry-run, export, or reset your bound Domain Pack overlay (style, weights, rubrics, grill trees, voice mock, hotwords, templates).",
+        "coach", "explain", panel_intent=None, featured_empty_state=False,
+        category="authoring",
+        params=(
+            _param("action", "操作", "Action", "inspect", _opt("inspect", "查看配置", "Inspect"), _opt("edit", "对话定制", "Customize"), _opt("test", "极速试跑", "Dry-Run"), _opt("reset", "恢复默认", "Reset"), _opt("export", "导出补丁", "Export")),
+        ),
+        directive_zh=(
+            "[技能激活：/pack 职业能力包自定义控制台]\n"
+            "先调 `get_resource(kind='pack_overlay', id='active')` 读取现状与版本号，按 L0/L1/L2 护栏构造最小稀疏补丁，"
+            "通过 `propose_resource_change(kind='pack_overlay', op='patch'|'reset', ...)` 提交 T2 人话 Diff 审批；"
+            "涉及新建多步骤自定义技能时联动 `load_skill('writing-skills')`。"
+        ),
+        directive_en=(
+            "[Active Skill: /pack Domain Pack Customization]\n"
+            "Call `get_resource(kind='pack_overlay', id='active')` first, enforce L0/L1/L2 guardrails, and submit minimal sparse patches "
+            "via `propose_resource_change(kind='pack_overlay', op='patch'|'reset', ...)` for T2 human-readable Diff approval."
+        ),
+    ),
 )
 
 __all__ = [

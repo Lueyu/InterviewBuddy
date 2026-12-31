@@ -267,7 +267,10 @@ async def select_questions_for_exam(
     if skill_key:
         target_skill_keys.add(skill_key.casefold())
         if has_slice_filter and ws_row is not None:
-            alias_keys, alias_names = resolve_pack_skill_aliases(resolve_pack_id_for_workspace(ws_row), skill_key)
+            from app.domains.authoring.plugin import _hydrate_workspace_overlays
+
+            await _hydrate_workspace_overlays(session, ws_row.id)
+            alias_keys, alias_names = resolve_pack_skill_aliases(resolve_pack_id_for_workspace(ws_row), skill_key, workspace_id=ws_row.id)
             target_skill_keys.update(k.casefold() for k in alias_keys)
             target_skill_names.update(n.casefold() for n in alias_names)
     for q in pool:

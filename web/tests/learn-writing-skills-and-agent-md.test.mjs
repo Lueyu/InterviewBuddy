@@ -97,8 +97,9 @@ test("SkillLauncherPopover groups /learn, /writing-skills, and workspace custom 
   });
   const merged = mergeCoreAndPackSkills(BUILTIN_SKILLS, [], [wsSkill]);
   assert.equal(merged[merged.length - 1].id, "kv-cache-drill");
-  assert.equal(merged[merged.length - 2].id, "writing-skills");
-  assert.equal(merged[merged.length - 3].id, "learn");
+  assert.equal(merged[merged.length - 2].id, "pack");
+  assert.equal(merged[merged.length - 3].id, "writing-skills");
+  assert.equal(merged[merged.length - 4].id, "learn");
 
   // Workspace override of a built-in skill moves cleanly to the workspace group tail (matches popover visual order)
   const overrideGrill = authoredSkillToBuiltinSpec({

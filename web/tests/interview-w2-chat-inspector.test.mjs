@@ -361,8 +361,8 @@ test("Composer v5 separates [+ Add Context] and [/ 技能] 11-Skill bar launcher
     const skillPopover = view.root.findByProps({ "data-testid": "composer-trigger-popover" });
     assert.equal(
       skillPopover.findAll((n) => Boolean(n.props?.["data-skill-id"])).length,
-      7,
-      "Skill launcher must display Core 5 + /learn + /writing-skills built-in skills",
+      8,
+      "Skill launcher must display Core 5 + /learn + /writing-skills + /pack built-in skills",
     );
     assert.equal(
       skillPopover.findAllByProps({ "data-testid": "composer-tool-study" }).length,
@@ -1772,6 +1772,250 @@ test("Composer places all role=option items inside role=listbox, disables shortc
     });
     assert.equal(paletteOpen, true, "IME keyCode 229 Escape must not close slash palette");
     assert.equal(sendCount, 0, "IME keyCode 229 Enter must not send");
+  } finally {
+    if (view) await act(async () => view.unmount());
+    env.cleanup();
+  }
+});
+
+test("Composer supports Ctrl+Enter newline at caret, selection, while running, and respects maxLength/IME/Enter-to-send", async (t) => {
+  t.mock.method(api, "get", async (path) => {
+    if (path === "/settings/models") return { models: [], default_model_id: null };
+    throw new Error("Unexpected composer request");
+  });
+  const env = setupEnv();
+  let sendCount = 0;
+  let studyPaneCalls = 0;
+  let setHarnessState;
+
+  function Harness() {
+    const [input, setInput] = useState("hello world");
+    const [running, setRunning] = useState(false);
+    const [disabled, setDisabled] = useState(false);
+    const [palette, setPalette] = useState(false);
+    setHarnessState = { setInput, setRunning, setDisabled, setPalette };
+    return h(
+      MemoryRouter,
+      null,
+      h(Composer, {
+        input,
+        put: setInput,
+        role: null,
+        selectRole() {},
+        palette,
+        togglePalette: setPalette,
+        start() {},
+        open() {},
+        send: () => {
+          sendCount += 1;
+        },
+        onOpenStudyPane: () => {
+          studyPaneCalls += 1;
+        },
+        disabled,
+        running,
+        interrupt() {},
+      }),
+    );
+  }
+
+  let view;
+  try {
+    setLocale("zh-CN");
+    await act(async () => {
+      view = create(h(Harness));
+    });
+
+    const textarea = () => view.root.findByType("textarea");
+    const makeTarget = (selectionStart, selectionEnd = selectionStart) => {
+      const target = {
+        selectionStart,
+        selectionEnd,
+        setSelectionRange(s, e) {
+          target.selectionStart = s;
+          target.selectionEnd = e;
+        },
+      };
+      return target;
+    };
+
+    // 1. Ctrl+Enter in the middle inserts "\n" and places caret right after it without sending
+    let prevented = 0;
+    const midTarget = makeTarget(5, 5);
+    await act(async () => {
+      textarea().props.onKeyDown({
+        key: "Enter",
+        ctrlKey: true,
+        shiftKey: false,
+        altKey: false,
+        metaKey: false,
+        currentTarget: midTarget,
+        nativeEvent: {},
+        preventDefault: () => {
+          prevented += 1;
+        },
+      });
+    });
+    assert.equal(prevented, 1);
+    assert.equal(textarea().props.value, "hello\n world");
+    assert.equal(midTarget.selectionStart, 6);
+    assert.equal(midTarget.selectionEnd, 6);
+    assert.equal(sendCount, 0);
+
+    // 2. Ctrl+Enter replaces selected range with "\n" and collapses caret
+    const selTarget = makeTarget(5, 7);
+    await act(async () => {
+      textarea().props.onKeyDown({
+        key: "Enter",
+        ctrlKey: true,
+        currentTarget: selTarget,
+        nativeEvent: {},
+        preventDefault() {},
+      });
+    });
+    assert.equal(textarea().props.value, "hello\nworld");
+    assert.equal(selTarget.selectionStart, 6);
+    assert.equal(selTarget.selectionEnd, 6);
+    assert.equal(sendCount, 0);
+
+    // 3. Ctrl+Shift+Enter also inserts "\n" (native textarea ignores Enter when ctrlKey is held)
+    const endTarget = makeTarget(11, 11);
+    await act(async () => {
+      textarea().props.onKeyDown({
+        key: "Enter",
+        ctrlKey: true,
+        shiftKey: true,
+        currentTarget: endTarget,
+        nativeEvent: {},
+        preventDefault() {},
+      });
+    });
+    assert.equal(textarea().props.value, "hello\nworld\n");
+    assert.equal(endTarget.selectionStart, 12);
+    assert.equal(sendCount, 0);
+
+    // 4. Works while running === true so user can draft multi-line follow-ups
+    await act(async () => {
+      setHarnessState.setRunning(true);
+    });
+    await act(async () => {
+      textarea().props.onKeyDown({
+        key: "Enter",
+        ctrlKey: true,
+        currentTarget: makeTarget(12, 12),
+        nativeEvent: {},
+        preventDefault() {},
+      });
+    });
+    assert.equal(textarea().props.value, "hello\nworld\n\n");
+    assert.equal(sendCount, 0);
+
+    // 5. Blocked when disabled === true
+    await act(async () => {
+      setHarnessState.setRunning(false);
+      setHarnessState.setDisabled(true);
+    });
+    await act(async () => {
+      textarea().props.onKeyDown({
+        key: "Enter",
+        ctrlKey: true,
+        currentTarget: makeTarget(13, 13),
+        nativeEvent: {},
+        preventDefault() {},
+      });
+    });
+    assert.equal(textarea().props.value, "hello\nworld\n\n");
+
+    // 6. Respects maxLength (8000): does not truncate tail when full, allows replacing selected char
+    await act(async () => {
+      setHarnessState.setDisabled(false);
+      setHarnessState.setInput("a".repeat(8000));
+    });
+    await act(async () => {
+      textarea().props.onKeyDown({
+        key: "Enter",
+        ctrlKey: true,
+        currentTarget: makeTarget(10, 10),
+        nativeEvent: {},
+        preventDefault() {},
+      });
+    });
+    assert.equal(textarea().props.value.length, 8000);
+    assert.equal(textarea().props.value[10], "a");
+
+    await act(async () => {
+      textarea().props.onKeyDown({
+        key: "Enter",
+        ctrlKey: true,
+        currentTarget: makeTarget(10, 11),
+        nativeEvent: {},
+        preventDefault() {},
+      });
+    });
+    assert.equal(textarea().props.value.length, 8000);
+    assert.equal(textarea().props.value[10], "\n");
+
+    // 7. Ctrl+Enter on /study inserts newline instead of launching study pane or sending
+    await act(async () => {
+      setHarnessState.setInput("/study");
+    });
+    await act(async () => {
+      textarea().props.onKeyDown({
+        key: "Enter",
+        ctrlKey: true,
+        currentTarget: makeTarget(6, 6),
+        nativeEvent: {},
+        preventDefault() {},
+      });
+    });
+    assert.equal(textarea().props.value, "/study\n");
+    assert.equal(studyPaneCalls, 0);
+    assert.equal(sendCount, 0);
+
+    // 8. IME composition + Ctrl+Enter does not insert newline or preventDefault
+    let imePrevented = 0;
+    await act(async () => {
+      textarea().props.onKeyDown({
+        key: "Enter",
+        ctrlKey: true,
+        nativeEvent: { isComposing: true },
+        preventDefault: () => {
+          imePrevented += 1;
+        },
+      });
+    });
+    assert.equal(imePrevented, 0);
+    assert.equal(textarea().props.value, "/study\n");
+
+    // 9. Shift+Enter preserves native browser newline (no preventDefault, no send); bare Enter sends
+    await act(async () => {
+      setHarnessState.setInput("final line");
+    });
+    let shiftPrevented = 0;
+    await act(async () => {
+      textarea().props.onKeyDown({
+        key: "Enter",
+        shiftKey: true,
+        ctrlKey: false,
+        nativeEvent: {},
+        preventDefault: () => {
+          shiftPrevented += 1;
+        },
+      });
+    });
+    assert.equal(shiftPrevented, 0);
+    assert.equal(sendCount, 0);
+
+    await act(async () => {
+      textarea().props.onKeyDown({
+        key: "Enter",
+        shiftKey: false,
+        ctrlKey: false,
+        nativeEvent: {},
+        preventDefault() {},
+      });
+    });
+    assert.equal(sendCount, 1);
   } finally {
     if (view) await act(async () => view.unmount());
     env.cleanup();

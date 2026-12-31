@@ -62,8 +62,10 @@ def _workspace_view(ws: Workspace) -> dict:
             packs_reg.load_default_packs()
         except Exception:
             pass
+    from app.ai.packs.overlay import resolve_effective_loaded_pack
+
     pack_id = resolve_pack_id_for_workspace(ws, registry=packs_reg)
-    loaded = packs_reg.get_loaded(pack_id)
+    loaded = resolve_effective_loaded_pack(pack_id, workspace_id=ws.id, registry=packs_reg) or packs_reg.get_loaded(pack_id)
     ui_caps = loaded.manifest.ui_capabilities.model_dump() if loaded is not None else None
     out = {
         "id": ws.id,
@@ -249,6 +251,9 @@ async def list_workspaces(
         )
 
     rows = (await session.scalars(statement.limit(1))).all()
+    from app.domains.authoring.plugin import _hydrate_workspace_overlays
+    for ws in rows:
+        await _hydrate_workspace_overlays(session, ws.id)
     default_slug = rows[0].slug if rows else cfg.default_workspace_slug
     sharing = await get_llm_sharing_config()
 
@@ -272,6 +277,8 @@ async def create_personal_workspace(session: AsyncSession = Depends(get_session)
     except ValueError as exc:
         raise HTTPException(409, str(exc)) from exc
     await session.commit()
+    from app.domains.authoring.plugin import _hydrate_workspace_overlays
+    await _hydrate_workspace_overlays(session, ws.id)
     return {"workspace": _parent_attr("_workspace_view", _workspace_view)(ws)}
 
 
@@ -317,6 +324,8 @@ async def update_workspace_by_id(
     for k, v in data.items():
         setattr(ws, k, v)
     await session.commit()
+    from app.domains.authoring.plugin import _hydrate_workspace_overlays
+    await _hydrate_workspace_overlays(session, ws.id)
     return {"workspace": _parent_attr("_workspace_view", _workspace_view)(ws)}
 
 

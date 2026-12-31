@@ -39,7 +39,15 @@
 
 - **正面收益**：AI 工程与管理咨询两大主线可并行开放新建；每个账号的题库、能力画像与长期记忆保持纯净；所有能力边界由 `pack.json` 单一声明源自动驱动，新增职业包无需复制大量硬编码判断。
 - **负面代价**：同一用户若同时备战 AI 工程与管理咨询，需注册两个独立账号；旧有已产生练习记录的历史咨询工作区不再支持单向切换至 AI 工程（仍可完整读取、导出与继续在管理咨询主线训练）。
-- **已知短板**：本 ADR 仅开放官方两个内置声明式包，用户自定义 Pack 创建与在线规则编辑仍按 ADR 0020 保持冻结。
+- **已知短板**：本 ADR 仅开放官方两个内置声明式包，从零新建第三方行业 Pack（`custom_pack_creation`）仍按 ADR 0020 保持冻结。
+
+## 2026-12-31 修订：官方绑定向稀疏补丁（`workspace_pack_overlay`）
+
+- 激活 `PRODUCT_CAPABILITIES["workspace_pack_overlay"] = "active_new"`，开放常驻 `/pack` 技能与 `packs/<bound_pack_id>/overlay.json` 声明式稀疏补丁（Strategic Merge Patch），允许用户在**已绑定的官方职业包安全天花板内**深度自定义面试官流派、能力域权重、Rubric、追问树、语音面蓝图、表达习惯、ASR 热词、种子题补充与精讲模板。
+- **不变红线**：
+  1. 一账号一方向绑定锁（`1-Account = 1-Career Lock`）与禁止新建未知第三方 Pack ID（`custom_pack_creation`、`kind="pack"` 写操作）继续冻结；
+  2. Monotonic Capability Ceiling（L0 不可变天花板）：Overlay 只允许裁剪工具/能力，严禁在咨询包提权开启 `code_ide`/`repo_scan`/`sandbox` 或引入非 Tier-A 工具/可执行脚本/明文密钥；
+  3. 诚实评测标识（Decision 2A）：若 L1 修改削弱核心红线或将过关分压低至 `< 60`，自动打标 `custom_relaxed_rubric=true` 并在报告与设置中透明提示「自定义宽松口径」。
 
 ## 表述口径
 

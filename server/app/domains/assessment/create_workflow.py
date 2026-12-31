@@ -176,8 +176,11 @@ async def _select_explicit_questions(
     alias_keys: set[str] = set()
     alias_names: set[str] = set()
     if explicit_skill_key:
+        from app.domains.authoring.plugin import _hydrate_workspace_overlays
+
+        await _hydrate_workspace_overlays(session, ws.id)
         alias_keys.add(explicit_skill_key.casefold())
-        k_list, n_list = resolve_pack_skill_aliases(resolve_pack_id_for_workspace(ws), explicit_skill_key)
+        k_list, n_list = resolve_pack_skill_aliases(resolve_pack_id_for_workspace(ws), explicit_skill_key, workspace_id=ws.id)
         alias_keys.update(k.casefold() for k in k_list)
         alias_names.update(n.casefold() for n in n_list)
 
