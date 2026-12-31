@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Link, useInRouterContext } from "react-router-dom";
 import {
   normalizeError,
@@ -18,6 +18,7 @@ type ErrorNoticeProps = {
   error: ErrorLike;
   onRetry?: () => void;
   onAction?: (action: ErrorAction, error: StructuredError) => void;
+  recoveryAction?: ReactNode;
   compact?: boolean;
   inlineDetails?: boolean;
   className?: string;
@@ -398,6 +399,7 @@ export function ErrorNotice({
   error,
   onRetry,
   onAction,
+  recoveryAction,
   compact = false,
   inlineDetails = false,
   className = "",
@@ -507,6 +509,7 @@ export function ErrorNotice({
         </span>
         <div className="cp-error-notice-controls">
           {renderPrimaryAction()}
+          {recoveryAction}
           {hasDetailPayload && (
             <button
               type="button"

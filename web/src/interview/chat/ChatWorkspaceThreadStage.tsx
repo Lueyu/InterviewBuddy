@@ -343,6 +343,19 @@ export function ChatWorkspaceThreadStage({
         <ErrorNotice
           error={readErrorDetail ?? readError}
           onRetry={() => void refresh().catch(() => {})}
+          recoveryAction={
+            sessionId &&
+            !session &&
+            (readErrorDetail?.status === 404 || readErrorDetail?.code === "NOT_FOUND") ? (
+              <Link
+                to="/chat?new=1"
+                className="cp-error-notice-action is-primary"
+                data-testid="chat-notfound-new-btn"
+              >
+                {label("新建对话", "New chat")}
+              </Link>
+            ) : undefined
+          }
         />
       )}
       {sessionId && !session && !readError && (
