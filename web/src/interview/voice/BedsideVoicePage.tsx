@@ -349,10 +349,9 @@ export default function BedsideVoicePage() {
                         "浏览器已拒绝访问麦克风。请在地址栏允许麦克风权限后重试，或直接改用打字继续本轮伴学。",
                         "Browser blocked microphone access. Allow access in your browser bar or continue by typing.",
                       )
-                    : label(
-                        "未检测到硅基流动或兼容语音转写 Key。配置后即可开启免按住连续对话，或先直接打字发一句。",
-                        "No SiliconFlow or compatible ASR key detected. Configure audio settings or type to continue.",
-                      )}
+                    : english
+                      ? "No SiliconFlow or compatible ASR key detected. Configure audio settings or type to continue."
+                      : ["未检测到硅基流动或兼容语音转写 Key。", "配置后即可开启免按住连续对话，", "或先直接打字发一句。"].map((s) => <span key={s} className="bv-copy-clause">{s}</span>)}
                 </p>
                 <div className="bv-degraded-actions" data-testid="bedside-audio-config-hint">
                   {vc.micDenied ? (
@@ -382,10 +381,9 @@ export default function BedsideVoicePage() {
                   </button>
                 </div>
                 <p className="bv-degraded-footnote">
-                  {label(
-                    "若仅缺云端音色，将自动切至本机朗读，不中断对话。",
-                    "If only cloud TTS is missing, device speech keeps replies audible.",
-                  )}
+                  {english
+                    ? "If only cloud TTS is missing, device speech keeps replies audible."
+                    : ["若仅缺云端音色，", "将自动切至本机朗读，", "不中断对话。"].map((s) => <span key={s} className="bv-copy-clause">{s}</span>)}
                 </p>
               </section>
             ) : (

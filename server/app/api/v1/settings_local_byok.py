@@ -183,6 +183,7 @@ async def test_local_byok_ephemeral(
         # The completion budget can include hidden reasoning before the first visible token.
         max_tokens=512,
         billing_scope=BillingScope(ws.id, "settings:local_byok_test"),
+        prompt_bundle="settings.llm_probe",
     )
     latency_ms = int((time.monotonic() - t0) * 1000)
     if not result.ok:

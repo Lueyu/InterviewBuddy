@@ -518,4 +518,63 @@ test("bedsideVoice.css balances degraded empty-state copy and footnote to avoid 
   const degradedFootnote = css.match(/\.bv-degraded-footnote\s*\{([^}]*)\}/);
   assert.ok(degradedFootnote, "Missing .bv-degraded-footnote rule");
   assert.match(degradedFootnote[1], /text-wrap:\s*(balance|pretty);/);
+
+  const clause = css.match(/\.bv-copy-clause\s*\{([^}]*)\}/);
+  assert.ok(clause, "Missing .bv-copy-clause rule");
+  assert.match(clause[1], /display:\s*inline-block;/);
+  assert.match(clause[1], /max-width:\s*100%;/);
+
+  const mobileIdx = css.indexOf("@media (max-width: 640px)");
+  const mobileCss = css.slice(mobileIdx);
+  const mobileStage = mobileCss.match(/\.bv-degraded-stage\s*\{([^}]*)\}/);
+  assert.ok(mobileStage, "Missing mobile .bv-degraded-stage padding rule");
+  assert.match(mobileStage[1], /padding:\s*16px 4px;/);
+});
+
+test("BedsideVoicePage groups degraded ASR copy and TTS footnote into cohesive Chinese clauses", async (t) => {
+  setupBedsideEnv(t);
+  t.mock.method(api, "post", async (path) => {
+    if (path === "/voice-companion/sessions") {
+      return {
+        ok: true,
+        session_id: 141,
+        resumed: false,
+        title: "语音伴学",
+        status: "active",
+        channel: "voice_companion",
+        grounding: { project_names: [], project_cards_count: 0, active_jd_title: null },
+        audio: { asr_configured: false, tts_configured: false, asr_provider: "", asr_model: "", tts_provider: "", tts_model: "" },
+      };
+    }
+    return {};
+  });
+  t.mock.method(api, "get", async () => ({ tts_configured: false, asr_configured: false }));
+
+  let view;
+  await act(async () => {
+    view = renderBedside("personal");
+    await new Promise((r) => setTimeout(r, 30));
+  });
+
+  const copyClauses = view.root
+    .findByProps({ className: "bv-degraded-copy" })
+    .findAllByProps({ className: "bv-copy-clause" })
+    .map(textOf);
+  assert.deepEqual(copyClauses, [
+    "未检测到硅基流动或兼容语音转写 Key。",
+    "配置后即可开启免按住连续对话，",
+    "或先直接打字发一句。",
+  ]);
+
+  const footnoteClauses = view.root
+    .findByProps({ className: "bv-degraded-footnote" })
+    .findAllByProps({ className: "bv-copy-clause" })
+    .map(textOf);
+  assert.deepEqual(footnoteClauses, [
+    "若仅缺云端音色，",
+    "将自动切至本机朗读，",
+    "不中断对话。",
+  ]);
+
+  await act(async () => view.unmount());
 });

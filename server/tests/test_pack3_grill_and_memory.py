@@ -96,6 +96,7 @@ def _install_fixture_grill_packs(tmp_path: Path) -> None:
 def test_grill_rubric_pack_isolates_packs_and_falls_back_cleanly(tmp_path: Path):
     reg = ensure_plugins_bootstrapped()
     orig_packs = list(reg.packs.all())
+    orig_cleared = reg.packs.explicitly_cleared
     try:
         # Empty registry uses minimal generic fallback (zero hardcoded multi-industry domain walls)
         reg.packs.clear()
@@ -122,13 +123,17 @@ def test_grill_rubric_pack_isolates_packs_and_falls_back_cleanly(tmp_path: Path)
         assert exp_pack.id == "interview_exp"
     finally:
         reg.packs.clear()
-        for p in orig_packs:
-            reg.packs.register(p, overwrite=True)
+        if orig_packs:
+            for p in orig_packs:
+                reg.packs.register(p, overwrite=True)
+        elif not orig_cleared:
+            reg.packs.load_default_packs()
 
 
 def test_grill_state_persists_detects_stall_visual_teach_and_exits(tmp_path: Path):
     reg = ensure_plugins_bootstrapped()
     orig_packs = list(reg.packs.all())
+    orig_cleared = reg.packs.explicitly_cleared
     try:
         _install_fixture_grill_packs(tmp_path)
         s1 = advance_grill_session_state(
@@ -195,8 +200,11 @@ def test_grill_state_persists_detects_stall_visual_teach_and_exits(tmp_path: Pat
         assert s4["active"] is False
     finally:
         reg.packs.clear()
-        for p in orig_packs:
-            reg.packs.register(p, overwrite=True)
+        if orig_packs:
+            for p in orig_packs:
+                reg.packs.register(p, overwrite=True)
+        elif not orig_cleared:
+            reg.packs.load_default_packs()
 
 
 def test_memory_noise_detection_and_four_class_grouping():

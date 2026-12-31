@@ -190,7 +190,7 @@
   }
 
   /* Paint one inset track behind each row of segmented controls. */
-  .interview-app :is(.cp-auth-card .cp-auth-seg, .lms-root .lms-mode-segmented,
+  .interview-app :is(.cp-auth-card .cp-auth-seg,
     .ia-settings .ia-settings-tablist, .ia-settings-appearance .cp-segmented) {
     --tab-trim: calc((var(--cp-touch) - var(--cp-tab-height)) / 2);
     position: relative;
@@ -227,10 +227,6 @@
     & > .ia-settings-nav-btn.is-active {
       box-shadow: inset 0 0 0 1px var(--cp-accent-border);
     }
-    & > .lms-mode-btn {
-      padding-inline: 3px;
-      font-size: clamp(.75rem, 3.45vw, .8125rem);
-    }
     & > :is(.cp-auth-seg-thumb, .cp-segmented-thumb) {
       inset-block: var(--tab-trim);
       border-radius: 7px;
@@ -240,6 +236,55 @@
 
   .interview-app .ia-settings-appearance {
     gap: var(--cp-control-gap);
+  }
+
+  /* Model storage segmented tabs keep painted 32px height, 8px/12px radii, balanced
+     horizontal breathing room, and an independent ::after 44px vertical touch target. */
+  .interview-app .lms-root .lms-mode-segmented {
+    display: flex;
+    align-items: stretch;
+    gap: 4px;
+    padding: 3px;
+    border-radius: 12px;
+    background: var(--cp-bg-subtle);
+    border: 0;
+    box-shadow: none;
+  }
+
+  .interview-app .lms-root .lms-mode-segmented > .lms-mode-btn {
+    position: relative;
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: var(--cp-tab-height);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 5px 8px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    box-shadow: none;
+    font-size: var(--cp-control-label);
+    line-height: 1.35;
+    overflow: visible;
+    text-wrap: balance;
+  }
+
+  .interview-app .lms-root .lms-mode-segmented > .lms-mode-btn::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 0;
+    right: 0;
+    height: max(100%, var(--cp-touch, 44px));
+    transform: translateY(-50%);
+  }
+
+  .interview-app .lms-root .lms-mode-segmented > .lms-mode-btn.is-active {
+    background: var(--cp-bg-elevated);
+    color: var(--cp-text-primary);
+    font-weight: 500;
+    box-shadow: inset 0 0 0 1px var(--cp-accent-border), var(--cp-shadow-sm);
   }
 
   .interview-app .cp-auth-label-row .cp-auth-link-btn { margin-bottom: 0; }
@@ -471,5 +516,26 @@
 
   .interview-app .cp-coach-retake-card textarea.cp-exam-textarea {
     font-size: var(--cp-input-text, max(16px, 1rem));
+  }
+
+  /* Compact error-recovery and pane action controls keep crisp painted heights
+     while extending vertical touch hit boxes to 44px with zero horizontal overlap. */
+  .interview-app :is(.cp-study-empty-cta, .cp-study-empty-secondary, .ia-exam-button, .cp-error-notice-action) {
+    position: relative;
+    overflow: visible;
+  }
+
+  .interview-app :is(.cp-study-empty-cta, .cp-study-empty-secondary, .ia-exam-button, .cp-error-notice-action)::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 0;
+    right: 0;
+    height: max(100%, var(--cp-touch, 44px));
+    transform: translateY(-50%);
+  }
+
+  .interview-app .cp-error-notice-controls {
+    gap: 10px 8px;
   }
 }

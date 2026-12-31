@@ -338,6 +338,7 @@ async def enrich_multi_projects_with_llm(
             cfg={**cfg, "output_limit": 4096},
             timeout=90.0,
             billing_scope=BillingScope(workspace_id, "project:multi_source_synthesis") if workspace_id else None,
+            prompt_bundle="project.multi_source_synthesis",
         )
         if not res.ok or not (res.content or "").strip():
             return fallback_dossiers

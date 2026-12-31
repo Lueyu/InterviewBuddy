@@ -82,6 +82,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  box-sizing: border-box;
   gap: 6px;
   min-height: 36px;
   padding: 6px 14px;
@@ -89,7 +90,9 @@
   border: 1px solid var(--cp-border-default);
   background: var(--cp-bg-elevated);
   color: var(--cp-text-primary);
+  font-size: 14px;
   font-weight: 600;
+  line-height: 1.4;
   text-decoration: none;
   cursor: pointer;
 }

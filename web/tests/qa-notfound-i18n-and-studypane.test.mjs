@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import React from "react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { act, create } from "react-test-renderer";
 import { getLocale, setLocale } from "../src/i18n.ts";
+import { ChatWorkspaceThreadStage } from "../src/interview/chat/ChatWorkspaceThreadStage.tsx";
 import ExamWorkspace from "../src/interview/exam/ExamWorkspace.tsx";
 import { StudySplitPane } from "../src/interview/study-pane/StudySplitPane.tsx";
 
@@ -235,4 +237,190 @@ test("StudySplitPane suppresses empty library state when listLessons returns 500
     );
     await act(async () => view.unmount());
   });
+});
+
+function buildThreadStageProps(overrides = {}) {
+  const noop = () => {};
+  return {
+    contentRef: { current: null },
+    sessionId: 1,
+    conversation: {
+      session: undefined,
+      messages: [],
+      generating: undefined,
+      liveStreamStore: { subscribe: () => noop, getSnapshot: () => undefined },
+      refresh: async () => undefined,
+      error: "学习会话不存在",
+      errorDetail: {
+        code: "NOT_FOUND",
+        category: "client",
+        title: "学习会话不存在",
+        message: "学习会话不存在",
+        hint: "",
+        action: null,
+        retryable: false,
+        retry_after: null,
+        status: 404,
+        details: {},
+        request_id: "req-404",
+      },
+    },
+    engine: { perform: async () => {}, moveTo: async () => {}, start: async () => {}, sendMessage: async () => false, changeReply: async () => {} },
+    stagingActions: {},
+    studyPane: { isStudySplitOpen: false },
+    studyActions: {},
+    headerMedia: {},
+    retest: {},
+    taskCenter: { chatTaskBindings: {}, setTaskCompactInChat: noop, openDrawer: noop },
+    activeMasteryGate: null,
+    mockGuideElement: null,
+    showMockIntro: false,
+    mockPressureWidgetOpen: false,
+    pressure: "standard",
+    updatePressure: noop,
+    interruptEnabled: false,
+    updateInterruptEnabled: noop,
+    isMinimalEmpty: false,
+    heroStage: {},
+    availableSkills: [],
+    isMobileViewport: false,
+    isConsulting: false,
+    isDeveloper: false,
+    canInspectPrompt: false,
+    english: false,
+    t: (k) => k,
+    label: (zh, _en) => zh,
+    busy: false,
+    unavailable: true,
+    invalidId: false,
+    setReplaceWorkflow: noop,
+    input: "",
+    selectedModel: null,
+    presentMessage: () => ({}),
+    audioMessageId: null,
+    ttsState: "idle",
+    isImportParseFailure: () => false,
+    commitCardOpen: false,
+    setCommitCardOpen: noop,
+    setStagingOverride: noop,
+    sessionTasks: [],
+    activeHandoffTasks: [],
+    setQuestion: noop,
+    setPanel: noop,
+    renderPanel: () => null,
+    reports: [],
+    setHiddenReports: noop,
+    params: new URLSearchParams(),
+    promptNeedsModel: false,
+    error: null,
+    activeRef: { current: true },
+    composerTextareaRef: { current: null },
+    openInspector: noop,
+    open: noop,
+    pickQuestion: noop,
+    handleSelectSkill: noop,
+    setInput: noop,
+    put: noop,
+    removeQuery: noop,
+    navigate: noop,
+    ...overrides,
+  };
+}
+
+test("ChatWorkspaceThreadStage shows '新建对话' / 'New chat' recovery CTA to /chat?new=1 on 404 readError only", async () => {
+  await withBrowser(async () => {
+    setLocale("zh-CN");
+    let view;
+    await act(async () => {
+      view = create(
+        h(
+          MemoryRouter,
+          { initialEntries: ["/chat/1"] },
+          h(ChatWorkspaceThreadStage, buildThreadStageProps()),
+        ),
+      );
+    });
+    const cta = view.root.find((n) => n.type === "a" && n.props["data-testid"] === "chat-notfound-new-btn");
+    assert.equal(cta.props.href, "/chat?new=1");
+    assert.match(textContent(view.toJSON()), /新建对话/);
+    assert.match(textContent(view.toJSON()), /查看详情/);
+    await act(async () => view.unmount());
+
+    setLocale("en");
+    await act(async () => {
+      view = create(
+        h(
+          MemoryRouter,
+          { initialEntries: ["/chat/1"] },
+          h(ChatWorkspaceThreadStage, buildThreadStageProps({ english: true, label: (_zh, en) => en })),
+        ),
+      );
+    });
+    const enCta = view.root.find((n) => n.type === "a" && n.props["data-testid"] === "chat-notfound-new-btn");
+    assert.equal(enCta.props.href, "/chat?new=1");
+    assert.match(textContent(view.toJSON()), /New chat/);
+    await act(async () => view.unmount());
+
+    // Non-404 transient error should keep retry flow and not render chat-notfound-new-btn.
+    setLocale("zh-CN");
+    await act(async () => {
+      view = create(
+        h(
+          MemoryRouter,
+          { initialEntries: ["/chat/1"] },
+          h(
+            ChatWorkspaceThreadStage,
+            buildThreadStageProps({
+              conversation: {
+                ...buildThreadStageProps().conversation,
+                error: "服务暂时不可用",
+                errorDetail: {
+                  ...buildThreadStageProps().conversation.errorDetail,
+                  code: "INTERNAL_ERROR",
+                  status: 500,
+                  retryable: true,
+                  message: "服务暂时不可用",
+                },
+              },
+            }),
+          ),
+        ),
+      );
+    });
+    assert.equal(view.root.findAllByProps({ "data-testid": "chat-notfound-new-btn" }).length, 0);
+    await act(async () => view.unmount());
+  });
+});
+
+test("mobile error-recovery and StudySplitPane/ExamWorkspace buttons share ::after 44px vertical hit-area primitive without hardcoded 44px painted height", async () => {
+  const [mobileControls, mobileNative, examCss] = await Promise.all([
+    readFile(new URL("../src/interview/mobile/mobile-controls.css", import.meta.url), "utf8"),
+    readFile(new URL("../src/interview/mobile/mobile-native.css", import.meta.url), "utf8"),
+    readFile(new URL("../src/interview/exam/exam.css", import.meta.url), "utf8"),
+  ]);
+  const touchRule = mobileControls.match(
+    /\.interview-app :is\(([^)]*\.cp-study-empty-cta[^)]*\.cp-study-empty-secondary[^)]*\.ia-exam-button[^)]*\.cp-error-notice-action[^)]*)\)::after\s*\{([^}]+)\}/,
+  );
+  assert.ok(touchRule, "expected shared ::after 44px touch-target rule in mobile-controls.css");
+  const afterBody = touchRule[2];
+  assert.match(afterBody, /content:\s*""/);
+  assert.match(afterBody, /position:\s*absolute/);
+  assert.match(afterBody, /left:\s*0/);
+  assert.match(afterBody, /right:\s*0/);
+  assert.match(afterBody, /height:\s*max\(100%,\s*var\(--cp-touch,\s*44px\)\)/);
+
+  const posRule = mobileControls.match(
+    /\.interview-app :is\([^)]*\.cp-study-empty-cta[^)]*\.cp-study-empty-secondary[^)]*\.ia-exam-button[^)]*\.cp-error-notice-action[^)]*\)\s*\{([^}]+)\}/,
+  );
+  assert.ok(posRule, "expected shared position: relative; overflow: visible rule in mobile-controls.css");
+  assert.match(posRule[1], /position:\s*relative/);
+  assert.match(posRule[1], /overflow:\s*visible/);
+  assert.doesNotMatch(posRule[1], /min-height:\s*44px/);
+
+  const errorActionMobile = mobileNative.match(/\.interview-app \.cp-error-notice-action\s*\{([^}]+)\}/)?.[1] ?? "";
+  assert.match(errorActionMobile, /min-height:\s*36px/);
+
+  const examBtnRule = examCss.match(/\.interview-app \.ia-exam-button\s*\{([^}]+)\}/)?.[1] ?? "";
+  assert.match(examBtnRule, /box-sizing:\s*border-box/);
+  assert.match(examBtnRule, /line-height:\s*1\.4/);
 });

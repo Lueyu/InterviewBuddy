@@ -389,6 +389,7 @@ async def test_llm(
         "cfg": cfgv,
         "timeout": 30.0,
         "billing_scope": BillingScope(ws.id, "settings:llm_test"),
+        "prompt_bundle": "settings.llm_probe",
     }
     if billing_override is not None:
         complete_kwargs["billing_override"] = billing_override

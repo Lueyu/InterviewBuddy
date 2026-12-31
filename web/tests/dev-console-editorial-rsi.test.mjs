@@ -524,7 +524,11 @@ test("devTelemetry.css gives mobile cp-dev-chip-toggle a 44px ::after hit extend
   assert.match(compact, /\.cp-dev-seg-btn\s*\{[^}]*flex:\s*0\s+0\s+auto[^}]*white-space:\s*nowrap/s);
 
   // Harness KPI cells must expose atomic sub-metric flex wrapping and tag inline-block rules
+  assert.match(css, /\.cp-dev-kpi-cell\s+\.cp-dev-kpi-label\s*\{[^}]*display:\s*flex[^}]*flex-wrap:\s*wrap/s);
   assert.match(css, /\.cp-dev-kpi-tag\s*\{[^}]*display:\s*inline-block/s);
   assert.match(css, /\.cp-dev-kpi-cell\s+\.cp-dev-kpi-sub\s*\{[^}]*flex-wrap:\s*wrap/s);
+  assert.match(css, /\.cp-dev-kpi-pair\s*\{[^}]*display:\s*inline-flex/s);
+  assert.match(compact, /\.cp-dev-kpi-cell\s+\.cp-dev-kpi-label\s*\{[^}]*flex-direction:\s*column/s);
+  assert.match(compact, /\.cp-dev-kpi-cell\s+\.cp-dev-kpi-sub\s*>\s*\.cp-dev-kpi-sep\.is-desktop\s*\{[^}]*display:\s*none/s);
 });
 

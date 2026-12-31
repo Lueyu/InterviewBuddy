@@ -242,6 +242,7 @@ async def test_workspace_llm(
         cfg=cfgv,
         timeout=30.0,
         billing_scope=BillingScope(ws.id, "settings:workspace_llm_test"),
+        prompt_bundle="settings.llm_probe",
     )
     latency_ms = int((time.monotonic() - t0) * 1000)
     ws_probe_scope = f"ws:{ws.id}"

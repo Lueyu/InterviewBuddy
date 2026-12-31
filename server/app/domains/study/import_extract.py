@@ -351,6 +351,7 @@ async def extract_questions_via_vision(
                     json_mode=True,
                     billing_scope=billing_scope,
                     timeout=VISION_REQUEST_TIMEOUT,
+                    prompt_bundle="study.import_extract.vision",
                 )
                 completed_batches += 1
                 if on_progress is not None:
@@ -458,6 +459,7 @@ async def extract_questions_from_text(
                     json_mode=True,
                     billing_scope=billing_scope,
                     timeout=60.0,
+                    prompt_bundle="study.import_extract.text",
                 )
                 if res.ok and res.content:
                     parsed_q, parsed_notes = parse_llm_extracted_questions(res.content, return_notes=True)

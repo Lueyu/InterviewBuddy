@@ -10,6 +10,7 @@ import {
   type TwinDueRetest,
   type TwinSprintTimeline,
 } from "./twinTypes";
+import { TwinSprintFooter } from "./TwinSprintFooter";
 
 interface TwinOverviewTabProps {
   domains: TwinCompetencyDomain[];
@@ -18,7 +19,9 @@ interface TwinOverviewTabProps {
   autoNoiseCount: number;
   pendingCandidatesCount: number;
   isEn: boolean;
+  isDemo?: boolean;
   onOpenMemoryTab: () => void;
+  onSprintTimelineUpdated?: (next: TwinSprintTimeline) => void;
 }
 
 type DomainVisualStatus = "verified" | "estimated" | "weak" | "unknown";
@@ -109,7 +112,9 @@ export function TwinOverviewTab({
   autoNoiseCount,
   pendingCandidatesCount,
   isEn,
+  isDemo = false,
   onOpenMemoryTab,
+  onSprintTimelineUpdated,
 }: TwinOverviewTabProps) {
   const inRouter = useInRouterContext();
   const navRef = useRef<((to: string) => void) | null>(null);
@@ -163,14 +168,18 @@ export function TwinOverviewTab({
     }
   }
 
-  const milestones = (sprintTimeline?.milestones ?? []).slice(0, 3);
   const stageSummary = (() => {
     if (!sprintTimeline) return null;
     if (typeof sprintTimeline.days_remaining === "number" && sprintTimeline.target_date) {
-      const mins = sprintTimeline.daily_minutes ? ` · ${sprintTimeline.daily_minutes}m/d` : "";
       return isEn
-        ? `Target ${formatShortMonthDay(sprintTimeline.target_date)} · ${sprintTimeline.days_remaining}d left${mins}`
-        : `目标 ${sprintTimeline.target_date.slice(0, 7)} · 剩余 ${sprintTimeline.days_remaining} 天`;
+        ? `Target ${sprintTimeline.target_date} · ${sprintTimeline.days_remaining}d left`
+        : `目标 ${sprintTimeline.target_date} · 剩余 ${sprintTimeline.days_remaining} 天`;
+    }
+    if (sprintTimeline.target_date) {
+      return isEn ? `Target ${sprintTimeline.target_date}` : `目标 ${sprintTimeline.target_date}`;
+    }
+    if (typeof sprintTimeline.days_remaining === "number") {
+      return isEn ? `${sprintTimeline.days_remaining}d left` : `剩余 ${sprintTimeline.days_remaining} 天`;
     }
     return null;
   })();
@@ -329,52 +338,13 @@ export function TwinOverviewTab({
           </ul>
         )}
 
-        {(milestones.length > 0 || nextUpcoming || sprintTimeline?.target_date) && (
-          <footer className="ib-v5-sprint-strip" data-testid="twin-sprint-timeline">
-            <div className="ib-v5-sprint-stages">
-              {milestones.length > 0 ? (
-                milestones.map((ms, idx) => (
-                  <span
-                    key={`${ms.stage}-${idx}`}
-                    className={`ib-v5-sprint-stage${idx === 0 ? " is-active" : ""}`}
-                  >
-                    <span className="ib-v5-sprint-dot" aria-hidden="true" />
-                    <span>
-                      {ms.date ? `${formatShortMonthDay(ms.date)} · ` : ""}
-                      {ms.stage}
-                    </span>
-                  </span>
-                ))
-              ) : (
-                <span className="ib-v5-sprint-stage is-active">
-                  <span className="ib-v5-sprint-dot" aria-hidden="true" />
-                  <span>
-                    {isEn
-                      ? `Daily cadence ${sprintTimeline?.daily_minutes ?? 60}m · Target ${sprintTimeline?.target_date ?? ""}`
-                      : `每日节奏 ${sprintTimeline?.daily_minutes ?? 60} 分钟 · 目标 ${sprintTimeline?.target_date ?? ""}`}
-                  </span>
-                </span>
-              )}
-            </div>
-            <div className="ib-v5-sprint-next cp-tabular">
-              {nextUpcoming ? (
-                <span>
-                  {isEn ? "Next: " : "下一项："}
-                  {nextUpcoming.due_at ? `${formatShortMonthDay(nextUpcoming.due_at)} ` : ""}
-                  {nextUpcoming.title}
-                </span>
-              ) : typeof sprintTimeline?.completed_count === "number" &&
-                typeof sprintTimeline?.total_count === "number" &&
-                sprintTimeline.total_count > 0 ? (
-                <span>
-                  {isEn
-                    ? `Progress ${sprintTimeline.completed_count}/${sprintTimeline.total_count}`
-                    : `已完成 ${sprintTimeline.completed_count} / ${sprintTimeline.total_count} 项`}
-                </span>
-              ) : null}
-            </div>
-          </footer>
-        )}
+        <TwinSprintFooter
+          sprintTimeline={sprintTimeline}
+          nextUpcoming={nextUpcoming}
+          isEn={isEn}
+          isDemo={isDemo}
+          onSprintTimelineUpdated={onSprintTimelineUpdated}
+        />
       </section>
 
       {/* Open Swiss Hairline Table: Dynamic Pack-Configurable Capability Domains */}

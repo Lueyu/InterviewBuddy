@@ -167,7 +167,7 @@ export function HarnessTriageTab({
         <article className="cp-dev-kpi-cell">
           <span className="cp-dev-kpi-label">
             <span>有效回合成功率</span>
-            <span className="cp-dev-kpi-tag">（北极星 SLO）</span>
+            <span className="cp-dev-kpi-tag">北极星 SLO</span>
           </span>
           <strong className="cp-dev-kpi-value cp-dev-tabular">
             {fmtPct(slo?.effective_turn_success_rate_pct)}
@@ -188,14 +188,18 @@ export function HarnessTriageTab({
         <article className="cp-dev-kpi-cell">
           <span className="cp-dev-kpi-label">
             <span>有效缓存命中率</span>
-            <span className="cp-dev-kpi-tag">（4-Zone 温调用）</span>
+            <span className="cp-dev-kpi-tag">4-Zone 温调用</span>
           </span>
           <strong className="cp-dev-kpi-value is-accent cp-dev-tabular">
             {fmtRatioPct(cache?.effective_cache_hit_rate)}
           </strong>
-          <span className="cp-dev-kpi-sub cp-dev-tabular">
-            <span>Z1 断链 {z1Breaks} 次</span>
-            <span>Z2 压缩 {z2Compacts} 次</span>
+          <span className="cp-dev-kpi-sub is-separated cp-dev-tabular">
+            <span className="cp-dev-kpi-pair">
+              <span>Z1 断链 {z1Breaks} 次</span>
+              <span className="cp-dev-kpi-sep" aria-hidden="true">·</span>
+              <span>Z2 压缩 {z2Compacts} 次</span>
+            </span>
+            <span className="cp-dev-kpi-sep is-desktop" aria-hidden="true">·</span>
             <span>省 {fmtCny(cache?.cache_savings_cny)}</span>
           </span>
         </article>
