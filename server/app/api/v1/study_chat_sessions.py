@@ -24,7 +24,7 @@ from app.domains.study.context_snapshot import visible_question
 from app.domains.study.conversation_questions import InterviewQuestionResult, generate_question, saved_result
 from app.domains.study.interview_workflow import WorkflowChange, change_workflow, normalize_workflow
 from app.models import Exam
-from app.models.study_chat import StudyMessage
+from app.models.study_chat import StudyMessage, StudySession
 from app.platform.auth.local_credentials import AuthenticatedPrincipal
 from app.platform.i18n.core import message as localized_message
 
@@ -158,8 +158,23 @@ async def detail(
             if legacy_atts:
                 item["context_attachments"] = legacy_atts
         serialized_messages.append(item)
+    side_thread_count = 0
+    if getattr(row, "parent_session_id", None) is None:
+        side_thread_count = int(
+            (
+                await session.scalar(
+                    select(func.count(StudySession.id)).where(
+                        StudySession.workspace_id == ws.id,
+                        StudySession.parent_session_id == row.id,
+                        StudySession.hidden_at.is_(None),
+                    )
+                )
+            )
+            or 0
+        )
     payload = {
         **sess_item_fn(row, is_developer=is_dev),
+        "side_thread_count": side_thread_count,
         "conditional_workflow": safe_cond_wf,
         "messages": serialized_messages,
         "exam_reports": list(reports),
@@ -424,11 +439,30 @@ async def archive(session_id: int, session: Db, ws: Owner):
     row.hidden_at = now
     row.status = "ended"
 
+    child_ids = list(
+        (
+            await session.scalars(
+                select(StudySession.id).where(
+                    StudySession.workspace_id == ws.id,
+                    StudySession.parent_session_id == row.id,
+                    StudySession.hidden_at.is_(None),
+                )
+            )
+        ).all()
+    )
+    if child_ids:
+        await session.execute(
+            update(StudySession)
+            .where(StudySession.id.in_(child_ids))
+            .values(hidden_at=now, status="ended")
+        )
+    target_session_ids = [row.id, *child_ids]
+
     generating_rows = (
         await session.scalars(
             select(StudyMessage)
             .where(
-                StudyMessage.session_id == row.id,
+                StudyMessage.session_id.in_(target_session_ids),
                 StudyMessage.status == "generating",
             )
             .order_by(StudyMessage.id)

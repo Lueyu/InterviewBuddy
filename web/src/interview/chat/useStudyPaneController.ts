@@ -20,12 +20,14 @@ import type { StudyPaneAskRequest } from "../study-pane/StudyCurriculumReader";
 import type { SrsFilterScope } from "../study-pane/StudySrsPanel";
 import type { StudyPaneTab } from "../study-pane/StudySplitPane";
 import { positiveId } from "./model";
+import { useSideQuestionController } from "./useSideQuestionController";
 
 interface UseStudyPaneControllerOptions {
   params: URLSearchParams;
   setParams: SetURLSearchParams;
   navigate: NavigateFunction;
   sessionId?: number;
+  sideThreadCountInitial?: number;
   isMobileViewport: boolean;
   isSplitExamOpen: boolean;
   canRepoScan?: boolean;
@@ -39,6 +41,7 @@ export function useStudyPaneController({
   setParams,
   navigate,
   sessionId,
+  sideThreadCountInitial = 0,
   isMobileViewport,
   isSplitExamOpen,
   canRepoScan = true,
@@ -47,7 +50,7 @@ export function useStudyPaneController({
   composerTextareaRef,
 }: UseStudyPaneControllerOptions) {
   const [mobileStudyTab, setMobileStudyTab] = useState<"chat" | "study">(
-    params.has("study_note") || params.has("question") ? "study" : "chat",
+    params.has("study_note") || params.has("question") || params.has("side_thread") ? "study" : "chat",
   );
   const [chatSplitRatio, setChatSplitRatio] = useState<number>(() => loadSavedChatSplitRatio());
   const [draggingStudySplit, setDraggingStudySplit] = useState(false);
@@ -74,7 +77,20 @@ export function useStudyPaneController({
   const wantsQuestionPeek = Boolean(questionPeekCode);
   const isStudySplitOpen = wantsStudySplit && !isSplitExamOpen;
   const isQuestionPeekOpen = wantsQuestionPeek && !isSplitExamOpen && !wantsStudySplit;
-  const isRightSplitOpen = isStudySplitOpen || isQuestionPeekOpen;
+  const sideQuestion = useSideQuestionController({
+    sessionId,
+    initialCount: sideThreadCountInitial,
+    params,
+    setParams,
+    isMobileViewport,
+    isSplitExamOpen,
+    wantsStudySplit,
+    wantsQuestionPeek,
+    setInspectorOpen,
+    setMobileStudyTab,
+  });
+  const isSideQuestionOpen = sideQuestion.isSideQuestionOpen;
+  const isRightSplitOpen = isStudySplitOpen || isQuestionPeekOpen || isSideQuestionOpen;
 
   useEffect(() => {
     if (!canRepoScan) {
@@ -134,6 +150,7 @@ export function useStudyPaneController({
         nextSearch.set("srs_filter", opts.srsFilter);
       }
       setInspectorOpen(false);
+      sideQuestion.setPendingSideDraft(null);
       if (isMobileViewport) setMobileStudyTab("study");
       if (opts?.targetSessionId && opts.targetSessionId !== sessionId) {
         navigate(`/chat/${opts.targetSessionId}?${nextSearch.toString()}`);
@@ -143,6 +160,7 @@ export function useStudyPaneController({
       merged.delete("report");
       merged.delete("focus");
       merged.delete("question");
+      merged.delete("side_thread");
       merged.set("study_note", noteValue);
       merged.set("tab", targetTab);
       if (opts?.section) merged.set("section", opts.section);
@@ -164,6 +182,7 @@ export function useStudyPaneController({
       setInspectorOpen(false);
       setPendingStudyQuote(null);
       setLoadedStudyNote(null);
+      sideQuestion.setPendingSideDraft(null);
       if (isMobileViewport) setMobileStudyTab("study");
       const merged = new URLSearchParams(params);
       merged.delete("report");
@@ -172,6 +191,7 @@ export function useStudyPaneController({
       merged.delete("section");
       merged.delete("tab");
       merged.delete("srs_filter");
+      merged.delete("side_thread");
       merged.set("question", clean);
       setParams(merged, { replace: true });
     },
@@ -290,6 +310,8 @@ export function useStudyPaneController({
     wantsQuestionPeek,
     isStudySplitOpen,
     isQuestionPeekOpen,
+    isSideQuestionOpen,
+    sideQuestion,
     isRightSplitOpen,
     openStudyPane,
     closeStudyPane,

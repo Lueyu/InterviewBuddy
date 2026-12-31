@@ -183,12 +183,11 @@ export function mergeStreamIntoMessage(
   };
 }
 
-export function useConversation(sessionId?: number) {
+export function useConversation(sessionId?: number, options?: { emitGlobalEffects?: boolean }) {
+  const emitGlobal = options?.emitGlobalEffects ?? true;
   const queryClient = useOptionalQueryClient();
   const [session, setSession] = useState<Session | undefined>(() =>
-    sessionId && queryClient
-      ? queryClient.getQueryData<Session>(queryKeys.chatSession(sessionId))
-      : undefined,
+    sessionId && queryClient ? queryClient.getQueryData<Session>(queryKeys.chatSession(sessionId)) : undefined,
   );
   const [error, setError] = useState("");
   const [errorDetail, setErrorDetail] = useState<StructuredError | null>(null);
@@ -336,7 +335,7 @@ export function useConversation(sessionId?: number) {
       trackerRef.current = undefined;
       liveStreamStore.publish(undefined);
     }
-    if (!sessionId || !activeSessionId) return;
+    if (!emitGlobal || !sessionId || !activeSessionId) return;
     const nextGenerating = Boolean(messageId);
     const nextStage = generating?.trace?.stage ?? null;
     const prev = lastReportedActivityRef.current;
@@ -355,7 +354,7 @@ export function useConversation(sessionId?: number) {
         notifyHistory();
       }
     }
-  }, [sessionId, activeSessionId, messageId, generating?.trace?.stage, liveStreamStore]);
+  }, [emitGlobal, sessionId, activeSessionId, messageId, generating?.trace?.stage, liveStreamStore]);
 
   useEffect(() => {
     if (!sessionId || !messageId) return;
@@ -499,46 +498,28 @@ export function useConversation(sessionId?: number) {
       };
       trackerRef.current = nextSnapshot;
 
-      if (event.memory_events?.length && typeof window !== "undefined" && typeof window.dispatchEvent === "function") {
+      if (emitGlobal && event.memory_events?.length && typeof window !== "undefined" && typeof window.dispatchEvent === "function") {
         window.dispatchEvent(new Event("interview-context-changed"));
       }
-      if (event.client_effects?.length && typeof window !== "undefined" && typeof window.dispatchEvent === "function") {
+      if (emitGlobal && event.client_effects?.length && typeof window !== "undefined" && typeof window.dispatchEvent === "function") {
         window.dispatchEvent(
           new CustomEvent("cp-chat-live-client-effects", {
-            detail: {
-              sessionId,
-              messageId,
-              attempt: nextAttempt,
-              effects: event.client_effects,
-            },
+            detail: { sessionId, messageId, attempt: nextAttempt, effects: event.client_effects },
           }),
         );
       }
 
       if (event.status === "generating") {
         const prevAct = lastReportedActivityRef.current;
-        if (
-          prevAct.sessionId !== sessionId ||
-          !prevAct.generating ||
-          prevAct.stage !== nextSnapshot.stage
-        ) {
-          lastReportedActivityRef.current = {
-            sessionId,
-            generating: true,
-            stage: nextSnapshot.stage,
-          };
-          notifySessionActivity({
-            sessionId,
-            generating: true,
-            stage: nextSnapshot.stage,
-          });
+        if (emitGlobal && (prevAct.sessionId !== sessionId || !prevAct.generating || prevAct.stage !== nextSnapshot.stage)) {
+          lastReportedActivityRef.current = { sessionId, generating: true, stage: nextSnapshot.stage };
+          notifySessionActivity({ sessionId, generating: true, stage: nextSnapshot.stage });
         }
       } else {
         terminalReceived = true;
         clearPendingTimer();
         lastReportedActivityRef.current = { sessionId, generating: false, stage: null };
-        notifySessionActivity({ sessionId, generating: false, stage: null });
-        notifyHistory();
+        if (emitGlobal) { notifySessionActivity({ sessionId, generating: false, stage: null }); notifyHistory(); }
         completedTracesRef.current.set(messageId, {
           attempt: nextAttempt,
           model: nextModel,
@@ -619,7 +600,7 @@ export function useConversation(sessionId?: number) {
       controller.abort();
       clearPendingTimer();
     };
-  }, [sessionId, messageId, attempt, refresh, liveStreamStore]);
+  }, [emitGlobal, sessionId, messageId, attempt, refresh, liveStreamStore]);
 
   const messages = useMemo(
     () =>

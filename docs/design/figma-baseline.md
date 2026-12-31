@@ -75,6 +75,18 @@
 | `829:189` | `D2-06A` Mobile Grouped Chapter Drawer | 360×680 · Xuan-Paper Light | Mobile Drawer | 100% opaque slide-over drawer covering 4 groups / 8 guides with `>= 44px` full-row touch targets |
 | `829:221` | `D2-06B` Privacy & FAQ Accordion iPhone | 390×700 · Pine-Soot Dark | `/docs/privacy-and-faq` | Hairline full-row troubleshooting FAQ accordion with recovery commands, zero parrot hints |
 
+### 1.7 Chat Side Question Split Pane — Page `832:2`
+
+| Frame Node ID | Frame Name | Viewport / Theme | Canonical Route / Target | Verified Requirement |
+| --- | --- | --- | --- | --- |
+| `832:3` | `00` Side Question Components Tray | Components Tray | `/chat/:sessionId?side_thread=...` | Token-bound `SQ/SelectionPopover`, `SQ/HeaderPill`, `SQ/QuoteAnchorCard` (zero left decorative bar), `SQ/QuickPromptChip` |
+| `832:30` | `SQ-01` Desktop Light Multi-Turn Split | 1440×900 · Xuan-Paper Light | `/chat/:sessionId?side_thread=:id` | Reused `[问这段]` selection popover, unchanged main reply footer, `SplitResizeHandle`, minimal right Q&A pane + stop CTA |
+| `832:181` | `SQ-02` Desktop Dark Draft & Switcher | 1440×900 · Pine-Soot Dark | `/chat/:sessionId?side_thread=:id` | Opaque full-row history dropdown, lazy-create empty draft with 3 quick-start chips, zero `#FFF` leaks |
+| `833:14` | `SQ-03` Mobile Android Cropped Split | 360×680 · Xuan-Paper Light | `/chat/:sessionId?side_thread=:id` | 2-layer 82px Chrome (`主对话 \| 侧边追问`), 78.5% content viewport share, 16px input + 36px `r=8px` send CTA |
+| `833:58` | `SQ-04A` Mobile iPhone Touch Selection | 390×700 · Pine-Soot Dark | `/chat/:sessionId` | Touch-safe `[问这段]` popover below selection avoiding iOS native copy bar |
+| `833:90` | `SQ-04B` Mobile iPhone Streaming Side | 390×700 · Pine-Soot Dark | `/chat/:sessionId?side_thread=:id` | Streaming side reply, compact retrieval activity pill, crimson stop CTA |
+| `833:131` | `SQ-05` Edge-State Matrix | 1170×512 · Light & Dark | Loading / Degraded / Demo | Single layout-matched skeleton, honest no-LLM recovery CTAs, Demo read-only lock bar |
+
 ## 2. Archived Historical Pages & Files (Do Not Use as Baseline)
 
 | Figma File Key | Scope / Page | Status | Notes |

@@ -268,13 +268,18 @@ async def accept_turn_short_tx(
     all_initial_sources = [*base_sources, *skill_sources]
 
     has_running_mock = bool(active_wf and active_wf.get("status") == "running")
-    row.active_mode = resolve_session_mode_on_send(
-        getattr(row, "active_mode", "free"),
-        explicit_action=body.action,
-        agent_role=body.agent_role,
-        has_running_mock_workflow=has_running_mock,
-        content=body.content,
-        inferred_teaching_action=inferred_action,
+    is_side_thread = getattr(row, "parent_session_id", None) is not None
+    row.active_mode = (
+        "free"
+        if is_side_thread
+        else resolve_session_mode_on_send(
+            getattr(row, "active_mode", "free"),
+            explicit_action=body.action,
+            agent_role=body.agent_role,
+            has_running_mock_workflow=has_running_mock,
+            content=body.content,
+            inferred_teaching_action=inferred_action,
+        )
     )
     row.updated_at = datetime.now(timezone.utc)
 

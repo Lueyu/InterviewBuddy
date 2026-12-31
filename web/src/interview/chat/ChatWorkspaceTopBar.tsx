@@ -10,6 +10,9 @@ export function ChatMobileSplitTabs({
   setMobileSplitTab,
   isStudySplitOpen,
   isQuestionPeekOpen = false,
+  isSideQuestionOpen = false,
+  sideThreadCount = 0,
+  onCloseSideQuestion,
   mobileStudyTab,
   setMobileStudyTab,
   english,
@@ -19,6 +22,9 @@ export function ChatMobileSplitTabs({
   setMobileSplitTab: (tab: "report" | "chat") => void;
   isStudySplitOpen: boolean;
   isQuestionPeekOpen?: boolean;
+  isSideQuestionOpen?: boolean;
+  sideThreadCount?: number;
+  onCloseSideQuestion?: () => void;
   mobileStudyTab: "chat" | "study";
   setMobileStudyTab: (tab: "chat" | "study") => void;
   english: boolean;
@@ -66,7 +72,9 @@ export function ChatMobileSplitTabs({
             className={`cp-study-mobile-tab${mobileStudyTab === "chat" ? " is-active" : ""}`}
             onClick={() => setMobileStudyTab("chat")}
           >
-            {label("AI 精讲对话", "AI Tutor Chat")}
+            {isSideQuestionOpen
+              ? label("主对话", "Main Chat")
+              : label("AI 精讲对话", "AI Tutor Chat")}
           </button>
           <button
             type="button"
@@ -76,10 +84,26 @@ export function ChatMobileSplitTabs({
             className={`cp-study-mobile-tab${mobileStudyTab === "study" ? " is-active" : ""}`}
             onClick={() => setMobileStudyTab("study")}
           >
-            {isQuestionPeekOpen
-              ? label("题目预览", "Question Peek")
-              : label("教材精读", "Curriculum")}
+            {isSideQuestionOpen
+              ? label(
+                  sideThreadCount > 0 ? `侧边追问 (${sideThreadCount})` : "侧边追问",
+                  sideThreadCount > 0 ? `Side Q&A (${sideThreadCount})` : "Side Q&A",
+                )
+              : isQuestionPeekOpen
+                ? label("题目预览", "Question Peek")
+                : label("教材精读", "Curriculum")}
           </button>
+          {isSideQuestionOpen && onCloseSideQuestion ? (
+            <button
+              type="button"
+              className="cp-study-mobile-tab-close"
+              data-testid="mobile-side-close-btn"
+              aria-label={label("关闭侧边追问", "Close side question")}
+              onClick={onCloseSideQuestion}
+            >
+              <KitIcon name="close" size={16} />
+            </button>
+          ) : null}
         </div>
       )}
     </>
@@ -108,6 +132,9 @@ export function ChatWorkspaceTopSlot({
   sessionNote,
   onOpenNote,
   onStudy,
+  sideThreadCount = 0,
+  isSideQuestionOpen = false,
+  onSideQuestion,
   onIntake,
   onPodcast,
   onVoiceCompanion,
@@ -134,6 +161,9 @@ export function ChatWorkspaceTopSlot({
   sessionNote: ActiveSessionNoteState | null;
   onOpenNote: (url: string) => void;
   onStudy: () => void;
+  sideThreadCount?: number;
+  isSideQuestionOpen?: boolean;
+  onSideQuestion?: () => void;
   onIntake: () => void;
   onPodcast: () => void;
   onVoiceCompanion: () => void;
@@ -188,6 +218,9 @@ export function ChatWorkspaceTopSlot({
           sessionNote={sessionNote}
           onOpenNote={onOpenNote}
           onStudy={onStudy}
+          sideThreadCount={sideThreadCount}
+          sideQuestionOpen={isSideQuestionOpen}
+          onSideQuestion={onSideQuestion}
           onIntake={onIntake}
           onPodcast={onPodcast}
           onVoiceCompanion={onVoiceCompanion}
