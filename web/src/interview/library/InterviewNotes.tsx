@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { Flame, MessageSquare, Sparkles, ThumbsDown } from "lucide-react";
+import { ChevronDown, Flame, MessageSquare, Sparkles, ThumbsDown } from "lucide-react";
 import { api, type BackgroundTaskItem } from "../../api/client";
 import { SkeletonRows } from "../kit/MotionFeedback";
 import { UnifiedProse } from "../kit/UnifiedProse";
+import { useIsMobile } from "../mobile/useMobileViewport";
 import { useTaskCenter } from "../tasks/TaskCenterContext";
 import {
   ButtonLink,
@@ -315,6 +316,7 @@ function AsyncImportModal({
 export default function InterviewNotes({ embedded = false }: { embedded?: boolean } = {}) {
   const [params, setParams] = useSearchParams();
   const taskCenter = useTaskCenter();
+  const isMobile = useIsMobile();
 
   const [query, setQuery] = useState("");
   const [actionFilter, setActionFilter] = useState("all");
@@ -507,38 +509,23 @@ export default function InterviewNotes({ embedded = false }: { embedded?: boolea
     });
   }
 
+  const importButton = (
+    <button type="button" className="ial-button ial-primary cp-notes-import-btn" data-testid="open-async-import" onClick={openImport}>
+      <Icon name="paperclip" />导入面经
+    </button>
+  );
+
   return (
     <>
       {embedded ? (
-        <div className="cp-embedded-section-head">
-          <p className="ial-muted">
-            AI 会结合你的经历筛选和改写真题。移除的题目可在 30 天内找回。
-          </p>
-          <button
-            type="button"
-            className="ial-button ial-primary"
-            data-testid="open-async-import"
-            onClick={openImport}
-          >
-            <Icon name="paperclip" />
-            导入面经
-          </button>
-        </div>
+        !isMobile && (
+          <div className="cp-embedded-section-head">
+            <p className="ial-muted">AI 会结合你的经历筛选和改写真题。移除的题目可在 30 天内找回。</p>
+            {importButton}
+          </div>
+        )
       ) : (
-        <PageTitle
-          title="面经素材库"
-          intro="AI 会结合你的经历筛选和改写真题。移除的题目可在 30 天内找回。"
-        >
-          <button
-            type="button"
-            className="ial-button ial-primary"
-            data-testid="open-async-import"
-            onClick={openImport}
-          >
-            <Icon name="paperclip" />
-            导入面经
-          </button>
-        </PageTitle>
+        <PageTitle title="面经素材库" intro="AI 会结合你的经历筛选和改写真题。移除的题目可在 30 天内找回。">{importButton}</PageTitle>
       )}
 
       {toast && (
@@ -654,22 +641,25 @@ export default function InterviewNotes({ embedded = false }: { embedded?: boolea
         </section>
       )}
 
-      <section className="ial-panel">
-        <div className="ial-toolbar">
+      <section className="ial-panel cp-curation-panel">
+        <div className="ial-toolbar cp-curation-toolbar">
           <Search value={query} onChange={setQuery} placeholder="搜题目、公司或项目" label="搜索真题、公司、关联项目或 AI 理由" />
-          <select
-            aria-label="AI 入库方式筛选"
-            value={actionFilter}
-            onChange={(event) => setActionFilter(event.target.value)}
-          >
-            <option value="all">全部入库真题</option>
-            <option value="ADAPT">结合经历改写</option>
-            <option value="ADMIT">自动收录</option>
-          </select>
+          {embedded && isMobile ? importButton : null}
+          <label className="cp-curation-select-wrap">
+            <select
+              className="cp-curation-select"
+              aria-label="AI 入库方式筛选"
+              value={actionFilter}
+              onChange={(event) => setActionFilter(event.target.value)}
+            >
+              <option value="all">全部入库真题</option>
+              <option value="ADAPT">结合经历改写</option>
+              <option value="ADMIT">自动收录</option>
+            </select>
+            <ChevronDown size={14} className="cp-curation-select-chevron" aria-hidden="true" />
+          </label>
           <span className="ial-spacer" />
-          <small className="cp-tabular">
-            {admitted.data ? `已入库 ${admittedItems.length} 题` : ""}
-          </small>
+          <small className="cp-tabular cp-curation-count">{admitted.data ? `已入库 ${admittedItems.length} 题` : ""}</small>
         </div>
 
         <QueryState error={feedbackAction.error} errorDetail={feedbackAction.errorDetail} />
@@ -845,7 +835,7 @@ export default function InterviewNotes({ embedded = false }: { embedded?: boolea
         >
           <span className="cp-filtered-toggle-title">
             <strong>AI 自动过滤池（近 30 天）</strong>
-            <small>查看未收录或手动移除的题目，按需找回。</small>
+            <small>未收录或手动移除的题目，可按需找回</small>
           </span>
           <span className="cp-filtered-count-pill cp-tabular">
             {filtered.data ? `${filteredItems.length} 题` : "—"} {filteredOpen ? "▴" : "▾"}
