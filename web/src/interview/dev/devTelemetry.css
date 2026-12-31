@@ -1798,8 +1798,18 @@
   min-width: 0;
 }
 
+.cp-dev-kpi-cell .cp-dev-kpi-label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 1px 6px;
+}
+
 .cp-dev-kpi-tag {
   display: inline-block;
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--dev-ink-muted);
 }
 
 .cp-dev-kpi-cell .cp-dev-kpi-sub {
@@ -1807,6 +1817,22 @@
   align-items: baseline;
   flex-wrap: wrap;
   gap: 2px 8px;
+}
+
+.cp-dev-kpi-cell .cp-dev-kpi-sub.is-separated {
+  column-gap: 4px;
+}
+
+.cp-dev-kpi-pair {
+  display: inline-flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 4px;
+  max-width: 100%;
+}
+
+.cp-dev-kpi-sep {
+  color: var(--dev-ink-muted);
 }
 
 .cp-dev-kpi-cell .cp-dev-kpi-sub > span {
@@ -2631,6 +2657,12 @@
     background: var(--dev-surface);
   }
 
+  .cp-dev-kpi-cell .cp-dev-kpi-label {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 1px;
+  }
+
   .cp-dev-kpi-cell .cp-dev-kpi-label,
   .cp-dev-kpi-cell .cp-dev-kpi-sub {
     font-size: 11px;
@@ -2639,6 +2671,10 @@
 
   .cp-dev-kpi-cell .cp-dev-kpi-value {
     font-size: 18px;
+  }
+
+  .cp-dev-kpi-cell .cp-dev-kpi-sub > .cp-dev-kpi-sep.is-desktop {
+    display: none;
   }
 
   .cp-dev-toolbar-row {

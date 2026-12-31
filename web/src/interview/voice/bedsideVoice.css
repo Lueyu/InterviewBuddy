@@ -472,6 +472,11 @@ html[data-ib-theme="night"] .bv-root.is-blackout,
   text-wrap: balance;
 }
 
+.bv-copy-clause {
+  display: inline-block;
+  max-width: 100%;
+}
+
 .bv-error-banner,
 .bv-config-hint {
   width: 100%;
@@ -880,6 +885,10 @@ html[data-ib-theme="night"] .bv-root.is-blackout,
   .bv-main {
     padding: 10px 18px;
     gap: 10px;
+  }
+
+  .bv-degraded-stage {
+    padding: 16px 4px;
   }
 
   .bv-status-primary,
