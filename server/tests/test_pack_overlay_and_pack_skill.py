@@ -256,6 +256,18 @@ async def test_sparse_overlay_consolidates_all_consumers_and_isolates_workspaces
         assert card["delivery_issue"] is not None
         assert card["delivery_issue"]["habit_id"] == "weak_brainstorm_breadth"
 
+        # P1-B: render_visual COACH_RETAKE_VISUAL_SPEC validator also forwards workspace_id
+        from app.domains.study.coach_contract import validate_coach_retake_visual_call
+
+        vc, verr = validate_coach_retake_visual_call(
+            {
+                "content_points": ["先按人货场拆三桶"],
+                "delivery_issue": {"habit_id": "weak_brainstorm_breadth", "user_quote": "我觉得可以降价促销", "coach_tip": "先报结构桶"},
+            },
+            sources=[{"kind": "coach_context", "user_answer": "我觉得可以降价促销", "pack_id": "management-consulting", "workspace_id": ws_a.id, "coach_feedback": "on", "auto_retake_count": 0}],
+        )
+        assert verr is None and vc is not None and vc["delivery_issue"]["habit_id"] == "weak_brainstorm_breadth"
+
 
 @pytest.mark.asyncio
 async def test_t2_hitl_patch_undo_reset_and_kv_cache_safe_mid_session_reload(db_session):
@@ -465,6 +477,10 @@ async def test_packs_overlay_rest_endpoints_and_demo_readonly_guard(db_session, 
             assert d1["has_overlay"] is True
             assert d1["version"] == 1
             assert any(m["key"] == "asr_hotwords" for m in d1["modules"])
+
+            # P1-A: stale expected_version on reset returns clean HTTP 409 (never TypeError 500)
+            r_stale_rst = await client.post("/api/v1/packs/overlay/reset", json={"sections": None, "expected_version": 99})
+            assert r_stale_rst.status_code == 409
 
             # Reset restores default
             r_rst = await client.post("/api/v1/packs/overlay/reset", json={"sections": None, "expected_version": 1})

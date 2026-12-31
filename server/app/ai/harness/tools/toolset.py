@@ -143,7 +143,11 @@ class ToolsetComposer:
                     reg = get_harness_registry()
                 packs_reg = getattr(reg, "packs", None)
                 resolved_pack = packs_reg.get(pinned_pack_id) if packs_reg is not None else None
-                pinned_allowed = pinned.get("allowed_tools") or session_ctx.get("_pinned_pack_allowed_tools")
+                pinned_allowed = (
+                    pinned["allowed_tools"]
+                    if "allowed_tools" in pinned
+                    else session_ctx.get("_pinned_pack_allowed_tools")
+                )
                 if resolved_pack is not None:
                     if isinstance(pinned_allowed, list):
                         from dataclasses import replace as _dc_replace

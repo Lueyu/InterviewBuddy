@@ -247,7 +247,7 @@ def validate_coach_retake_visual_call(
         coach_feedback=str(ctx_src.get("coach_feedback") or "on"), auto_retake_count=int(ctx_src.get("auto_retake_count") or 0),
         force_retake=trusted_expand, trusted_user_expand=trusted_expand,
         enforce_user_quote=bool(ctx_src), position=position,
-        sources=list(sources or ()),
+        sources=list(sources or ()), workspace_id=ctx_src.get("workspace_id"),
     )
     return (None, err or "suppressed") if (err or cleaned is None) else (cleaned, None)
 

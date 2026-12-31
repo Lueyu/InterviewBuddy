@@ -101,6 +101,10 @@ async def fill_missing_live_questions_from_bank(
         excluded_ids.update(prior)
 
     ws_row = await session.get(Workspace, workspace_id)
+    if ws_row is not None:
+        from app.domains.authoring.plugin import _hydrate_workspace_overlays
+
+        await _hydrate_workspace_overlays(session, ws_row.id)
     active_pack_id = resolve_pack_id_for_workspace(ws_row) if ws_row is not None else None
     allow_code_ide = True if ws_row is None else pack_allows_capability(ws_row, "code_ide")
 
@@ -448,6 +452,10 @@ async def select_interview_paper(
             )
 
     ws_row = await session.get(Workspace, workspace_id)
+    if ws_row is not None:
+        from app.domains.authoring.plugin import _hydrate_workspace_overlays
+
+        await _hydrate_workspace_overlays(session, ws_row.id)
     active_pack_id = resolve_pack_id_for_workspace(ws_row) if ws_row is not None else None
     allow_code_ide = True if ws_row is None else pack_allows_capability(ws_row, "code_ide")
     allowed_formats = config.normalized_types()

@@ -86,8 +86,9 @@ def merge_overlay_patches(
                 if inc_up is not None and not isinstance(inc_up, list):
                     raise TypeError("competencies_patch.upsert must be a list")
                 for d in inc_up or []:
-                    if isinstance(d, Mapping) and isinstance(dk := (d.get("key") or d.get("id")), str):
-                        by_k[dk] = dict(d)
+                    if not isinstance(d, Mapping) or not isinstance(dk := (d.get("key") or d.get("id")), str) or not dk.strip():
+                        raise TypeError("competencies_patch.upsert entries must be objects with a non-empty string 'key' or 'id'")
+                    by_k[dk] = dict(d)
                 inc_w = val.get("weights")
                 inc_l = val.get("target_levels")
                 if (inc_w is not None and not isinstance(inc_w, Mapping)) or (inc_l is not None and not isinstance(inc_l, Mapping)):
@@ -113,8 +114,9 @@ def merge_overlay_patches(
                 if inc_up is not None and not isinstance(inc_up, list):
                     raise TypeError("delivery_habits_patch.upsert must be a list")
                 for h in inc_up or []:
-                    if isinstance(h, Mapping) and isinstance(h.get("id"), str):
-                        by_id[h["id"]] = dict(h)
+                    if not isinstance(h, Mapping) or not isinstance(h.get("id"), str) or not h["id"].strip():
+                        raise TypeError("delivery_habits_patch.upsert entries must be objects with a non-empty string 'id'")
+                    by_id[h["id"]] = dict(h)
                 merged[key] = {
                     "upsert": list(by_id.values()),
                     "disable": list(dict.fromkeys([*(cur.get("disable") or []), *_as_str_list(val.get("disable"), "delivery_habits_patch.disable")])),
@@ -126,8 +128,9 @@ def merge_overlay_patches(
                 if inc_up is not None and not isinstance(inc_up, list):
                     raise TypeError("rubrics_patch.upsert must be a list")
                 for r in inc_up or []:
-                    if isinstance(r, Mapping) and isinstance(r.get("id"), str):
-                        by_id[r["id"]] = {**(by_id.get(r["id"]) or {}), **{k2: v2 for k2, v2 in r.items() if v2 is not None}}
+                    if not isinstance(r, Mapping) or not isinstance(r.get("id"), str) or not r["id"].strip():
+                        raise TypeError("rubrics_patch.upsert entries must be objects with a non-empty string 'id'")
+                    by_id[r["id"]] = {**(by_id.get(r["id"]) or {}), **{k2: v2 for k2, v2 in r.items() if v2 is not None}}
                 merged[key] = {"upsert": list(by_id.values())}
             elif key == "mastery_rubric_patch" and isinstance(val, Mapping):
                 cur = dict(merged.get("mastery_rubric_patch") or {})
@@ -137,8 +140,9 @@ def merge_overlay_patches(
                         raise TypeError("mastery_rubric_patch.add_dimensions must be a list")
                     dm = {d["key"]: d for d in (cur.get("add_dimensions") or []) if isinstance(d, dict) and "key" in d}
                     for d in val["add_dimensions"]:
-                        if isinstance(d, Mapping) and isinstance(d.get("key"), str):
-                            dm[d["key"]] = dict(d)
+                        if not isinstance(d, Mapping) or not isinstance(d.get("key"), str) or not d["key"].strip():
+                            raise TypeError("mastery_rubric_patch.add_dimensions entries must be objects with a non-empty string 'key'")
+                        dm[d["key"]] = dict(d)
                     cur["add_dimensions"] = list(dm.values())
                 merged[key] = cur
             elif key in ("voice_mock_blueprint_patch", "ui_capabilities_patch") and isinstance(val, Mapping):
@@ -150,8 +154,9 @@ def merge_overlay_patches(
                 if inc_up is not None and not isinstance(inc_up, list):
                     raise TypeError("grill_trees_patch.upsert must be a list")
                 for t in inc_up or []:
-                    if isinstance(t, Mapping) and isinstance(t.get("id"), str):
-                        by_id[t["id"]] = dict(t)
+                    if not isinstance(t, Mapping) or not isinstance(t.get("id"), str) or not t["id"].strip():
+                        raise TypeError("grill_trees_patch.upsert entries must be objects with a non-empty string 'id'")
+                    by_id[t["id"]] = dict(t)
                 ap = deepcopy(cur.get("append_probes") or {})
                 inc_ap = val.get("append_probes")
                 if inc_ap is not None and not isinstance(inc_ap, Mapping):
@@ -166,14 +171,16 @@ def merge_overlay_patches(
             elif key == "curriculum_templates" and isinstance(val, list):
                 by_id = {t.get("id"): t for t in (merged.get("curriculum_templates") or []) if isinstance(t, dict)}
                 for t in val:
-                    if isinstance(t, Mapping) and isinstance(t.get("id"), str):
-                        by_id[t["id"]] = dict(t)
+                    if not isinstance(t, Mapping) or not isinstance(t.get("id"), str) or not t["id"].strip():
+                        raise TypeError("curriculum_templates entries must be objects with a non-empty string 'id'")
+                    by_id[t["id"]] = dict(t)
                 merged[key] = list(by_id.values())
             elif key == "starter_bank_additions" and isinstance(val, list):
                 by_k = {(q.get("id") or q.get("short_code") or q.get("title")): q for q in (merged.get("starter_bank_additions") or []) if isinstance(q, dict)}
                 for q in val:
-                    if isinstance(q, Mapping) and isinstance(qk := (q.get("id") or q.get("short_code") or q.get("title")), str):
-                        by_k[qk] = dict(q)
+                    if not isinstance(q, Mapping) or not isinstance(qk := (q.get("id") or q.get("short_code") or q.get("title")), str) or not qk.strip():
+                        raise TypeError("starter_bank_additions entries must be objects with a non-empty string 'id', 'short_code', or 'title'")
+                    by_k[qk] = dict(q)
                 merged[key] = list(by_k.values())
             else:
                 merged[key] = val

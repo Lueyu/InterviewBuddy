@@ -168,6 +168,9 @@ async def update_workspace(
     for k, v in data.items():
         setattr(ws, k, v)
     await session.commit()
+    from app.domains.authoring.plugin import _hydrate_workspace_overlays
+
+    await _hydrate_workspace_overlays(session, ws.id)
     return {"workspace": _parent_attr("_workspace_view", _workspace_view)(ws)}
 
 

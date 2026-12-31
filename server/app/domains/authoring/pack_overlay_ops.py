@@ -234,7 +234,7 @@ async def reset_workspace_pack_overlay(
     path = overlay_doc_path(base.manifest.id)
     existing_doc = await store.get(ws_id, path)
     if expected_version is not None and (existing_doc.version if existing_doc else 0) != expected_version:
-        raise AuthoredVersionConflictError(f"版本冲突：期望 v{expected_version}，当前为 v{existing_doc.version if existing_doc else 0}。")
+        raise AuthoredVersionConflictError(path, expected_version, existing_doc.version if existing_doc else 0)
     before_ov = parse_existing_overlay(base, existing_doc)
     try:
         after_ov = reset_overlay_sections(before_ov, sections, base=base)
