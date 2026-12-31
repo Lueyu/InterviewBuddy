@@ -1,7 +1,14 @@
 import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import type { SetURLSearchParams } from "react-router-dom";
+import type { StructuredError } from "../../api/client";
 import { positiveId } from "./model";
 import { sideQuestionApi, type PendingSideDraft, type SideThreadSummary } from "./sideQuestionApi";
+
+export interface SideThreadHandoffState {
+  threadId: number;
+  error: StructuredError | string | null;
+  draftText: string;
+}
 
 interface UseSideQuestionControllerOptions {
   sessionId?: number;
@@ -29,10 +36,14 @@ export function useSideQuestionController({
   setMobileStudyTab,
 }: UseSideQuestionControllerOptions) {
   const [pendingSideDraft, setPendingSideDraft] = useState<PendingSideDraft | null>(null);
+  const [threadHandoff, setThreadHandoff] = useState<SideThreadHandoffState | null>(null);
   const [sideThreads, setSideThreads] = useState<SideThreadSummary[]>([]);
   const [sideThreadsLoadedFor, setSideThreadsLoadedFor] = useState<number | null>(null);
   const [sideThreadsLoading, setSideThreadsLoading] = useState(false);
   const flashTimerRef = useRef<number | null>(null);
+  const activeSessionIdRef = useRef<number | undefined>(sessionId);
+  const listSeqRef = useRef(0);
+  activeSessionIdRef.current = sessionId;
 
   const sideThreadParamId = positiveId(params.get("side_thread") ?? undefined) ?? null;
   const wantsSideQuestion = Boolean(sessionId && (sideThreadParamId || pendingSideDraft));
@@ -40,9 +51,12 @@ export function useSideQuestionController({
     wantsSideQuestion && !isSplitExamOpen && !wantsStudySplit && !wantsQuestionPeek;
 
   useEffect(() => {
+    listSeqRef.current += 1;
     setPendingSideDraft(null);
+    setThreadHandoff(null);
     setSideThreads([]);
     setSideThreadsLoadedFor(null);
+    setSideThreadsLoading(false);
   }, [sessionId]);
 
   useEffect(() => {
@@ -55,9 +69,11 @@ export function useSideQuestionController({
     async (targetParentId?: number): Promise<SideThreadSummary[]> => {
       const pid = targetParentId ?? sessionId;
       if (!pid) return [];
+      const seq = ++listSeqRef.current;
       setSideThreadsLoading(true);
       try {
         const res = await sideQuestionApi.list(pid);
+        if (activeSessionIdRef.current !== pid || listSeqRef.current !== seq) return [];
         const items = Array.isArray(res.items) ? res.items : [];
         setSideThreads(items);
         setSideThreadsLoadedFor(pid);
@@ -65,7 +81,9 @@ export function useSideQuestionController({
       } catch {
         return [];
       } finally {
-        setSideThreadsLoading(false);
+        if (listSeqRef.current === seq) {
+          setSideThreadsLoading(false);
+        }
       }
     },
     [sessionId],
@@ -113,16 +131,21 @@ export function useSideQuestionController({
 
   const openSideThread = useCallback(
     async (sideId?: number | null) => {
-      if (!sessionId) return;
+      const startSessionId = sessionId;
+      if (!startSessionId) return;
       setInspectorOpen(false);
       setPendingSideDraft(null);
+      setThreadHandoff(null);
       let targetId = sideId ?? null;
       if (!targetId) {
         const list =
-          sideThreadsLoadedFor === sessionId ? sideThreads : await refreshSideThreads(sessionId);
+          sideThreadsLoadedFor === startSessionId
+            ? sideThreads
+            : await refreshSideThreads(startSessionId);
+        if (activeSessionIdRef.current !== startSessionId) return;
         targetId = list[0]?.id ?? null;
       }
-      if (!targetId) return;
+      if (!targetId || activeSessionIdRef.current !== startSessionId) return;
       if (isMobileViewport) setMobileStudyTab("study");
       const merged = new URLSearchParams(params);
       clearOtherRightParams(merged);
@@ -144,6 +167,7 @@ export function useSideQuestionController({
 
   const closeSidePane = useCallback(() => {
     setPendingSideDraft(null);
+    setThreadHandoff(null);
     if (!params.has("side_thread")) return;
     const next = new URLSearchParams(params);
     next.delete("side_thread");
@@ -159,8 +183,14 @@ export function useSideQuestionController({
   }, [closeSidePane, isSideQuestionOpen, openSideThread, sideThreadParamId]);
 
   const handleThreadCreated = useCallback(
-    (created: SideThreadSummary) => {
+    (
+      created: SideThreadSummary,
+      handoff?: { error: StructuredError | string | null; draftText: string },
+    ) => {
       setPendingSideDraft(null);
+      setThreadHandoff(
+        handoff ? { threadId: created.id, error: handoff.error, draftText: handoff.draftText } : null,
+      );
       setSideThreads((prev) => [created, ...prev.filter((item) => item.id !== created.id)]);
       if (sessionId) setSideThreadsLoadedFor(sessionId);
       const merged = new URLSearchParams(params);
@@ -171,24 +201,33 @@ export function useSideQuestionController({
     [params, sessionId, setParams],
   );
 
+  const consumeThreadHandoff = useCallback(() => {
+    setThreadHandoff(null);
+  }, []);
+
   const handleDeleteSideThread = useCallback(
     async (targetSideId: number) => {
-      if (!sessionId) return;
-      await sideQuestionApi.remove(sessionId, targetSideId);
-      const remaining = sideThreads.filter((item) => item.id !== targetSideId);
-      setSideThreads(remaining);
-      setSideThreadsLoadedFor(sessionId);
+      const targetParentId = sessionId;
+      if (!targetParentId) return;
+      await sideQuestionApi.remove(targetParentId, targetSideId);
+      if (activeSessionIdRef.current !== targetParentId) return;
+      let nextRemaining: SideThreadSummary[] = [];
+      setSideThreads((prev) => {
+        nextRemaining = prev.filter((item) => item.id !== targetSideId);
+        return nextRemaining;
+      });
+      setSideThreadsLoadedFor(targetParentId);
       if (sideThreadParamId === targetSideId) {
-        if (remaining.length > 0) {
+        if (nextRemaining.length > 0) {
           const merged = new URLSearchParams(params);
-          merged.set("side_thread", String(remaining[0].id));
+          merged.set("side_thread", String(nextRemaining[0].id));
           setParams(merged, { replace: true });
         } else {
           closeSidePane();
         }
       }
     },
-    [closeSidePane, params, sessionId, setParams, sideThreadParamId, sideThreads],
+    [closeSidePane, params, sessionId, setParams, sideThreadParamId],
   );
 
   const jumpToAnchorMessage = useCallback(
@@ -222,6 +261,8 @@ export function useSideQuestionController({
   return {
     pendingSideDraft,
     setPendingSideDraft,
+    threadHandoff,
+    consumeThreadHandoff,
     sideThreadParamId,
     sideThreads,
     sideThreadsLoading,

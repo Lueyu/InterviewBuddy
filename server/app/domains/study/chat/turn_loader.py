@@ -218,17 +218,20 @@ async def _load_turn(session, message_id, attempt, coach, trace):
         new_external_url_for_import = True
 
     is_project_import_turn = bool(
-        explicit_import_intent
-        or (
-            new_external_url_for_import
-            and any(
-                re.search(
-                    r"github\.com|gitee\.com|gitlab\.com|gitcode\.com|bitbucket\.org|"
-                    r"linkedin\.com|zhipin\.com|liepin\.com|maimai\.cn|lagou\.com|zhaopin\.com|51job\.com|nowcoder\.com",
-                    u,
-                    re.I,
+        not is_side_question
+        and (
+            explicit_import_intent
+            or (
+                new_external_url_for_import
+                and any(
+                    re.search(
+                        r"github\.com|gitee\.com|gitlab\.com|gitcode\.com|bitbucket\.org|"
+                        r"linkedin\.com|zhipin\.com|liepin\.com|maimai\.cn|lagou\.com|zhaopin\.com|51job\.com|nowcoder\.com",
+                        u,
+                        re.I,
+                    )
+                    for u in inline_urls_found
                 )
-                for u in inline_urls_found
             )
         )
     )

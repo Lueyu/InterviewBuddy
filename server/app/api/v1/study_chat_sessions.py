@@ -439,23 +439,21 @@ async def archive(session_id: int, session: Db, ws: Owner):
     row.hidden_at = now
     row.status = "ended"
 
-    from app.models.study_chat import StudySession as _StudySession
-
     child_ids = list(
         (
             await session.scalars(
-                select(_StudySession.id).where(
-                    _StudySession.workspace_id == ws.id,
-                    _StudySession.parent_session_id == row.id,
-                    _StudySession.hidden_at.is_(None),
+                select(StudySession.id).where(
+                    StudySession.workspace_id == ws.id,
+                    StudySession.parent_session_id == row.id,
+                    StudySession.hidden_at.is_(None),
                 )
             )
         ).all()
     )
     if child_ids:
         await session.execute(
-            update(_StudySession)
-            .where(_StudySession.id.in_(child_ids))
+            update(StudySession)
+            .where(StudySession.id.in_(child_ids))
             .values(hidden_at=now, status="ended")
         )
     target_session_ids = [row.id, *child_ids]

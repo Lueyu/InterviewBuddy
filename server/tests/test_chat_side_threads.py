@@ -213,7 +213,7 @@ async def test_side_thread_crud_isolation_snapshot_and_cascade_archive(db_sessio
             await list_side_threads(parent.id, db, other)
         assert exc_other.value.status_code == 404
 
-        # Demo workspace write rejected with 403
+        # Demo workspace write rejected with 403 (both create and delete)
         with pytest.raises(HTTPException) as exc_demo:
             await create_side_thread(
                 parent.id,
@@ -222,6 +222,10 @@ async def test_side_thread_crud_isolation_snapshot_and_cascade_archive(db_sessio
                 demo_ws,
             )
         assert exc_demo.value.status_code == 403
+
+        with pytest.raises(HTTPException) as exc_demo_del:
+            await delete_side_thread(parent.id, side_id, db, demo_ws)
+        assert exc_demo_del.value.status_code == 403
 
         # Create second side thread, delete first, then archive parent -> cascades hide to second
         created2 = await create_side_thread(

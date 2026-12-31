@@ -66,3 +66,19 @@ test("ChatWorkspace mounts SelectionAskPopover on chat scroll and wires conditio
   assert.match(thread, /data-message-id=\{message\.id\}/);
   assert.match(thread, /data-message-id=\{effectiveMessage\.id\}/);
 });
+
+test("SideQuestion review-fix invariants: sync send lock, handoff error retention, global-effect gate, mobile hit-area", () => {
+  const pane = fs.readFileSync(path.join(WEB_ROOT, "src/interview/chat/SideQuestionPane.tsx"), "utf8");
+  const ctrl = fs.readFileSync(path.join(WEB_ROOT, "src/interview/chat/useSideQuestionController.ts"), "utf8");
+  const conv = fs.readFileSync(path.join(WEB_ROOT, "src/interview/chat/useConversation.ts"), "utf8");
+  const css = fs.readFileSync(path.join(WEB_ROOT, "src/interview/chat/sideQuestionPane.css"), "utf8");
+
+  assert.match(pane, /sendingRef\.current/);
+  assert.match(pane, /onThreadCreated\(newlyCreated,\s*\{/);
+  assert.match(pane, /\.catch\(\(err\)\s*=>\s*setSendError\(normalizeError\(err\)\)\)/);
+  assert.match(ctrl, /activeSessionIdRef/);
+  assert.match(ctrl, /listSeqRef/);
+  assert.match(conv, /if \(!emitGlobal \|\| !sessionId \|\| !activeSessionId\) return;/);
+  assert.match(css, /\.interview-app \.cp-sq-switcher-btn\s*\{[\s\S]*?position:\s*relative;/);
+  assert.match(css, /\.cp-sq-switcher-btn::after,\s*\.interview-app \.cp-sq-jump-link::after\s*\{[\s\S]*?inset-inline:\s*-2px;/);
+});

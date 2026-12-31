@@ -14,17 +14,25 @@ import {
 } from "./sideQuestionApi";
 import "./sideQuestionPane.css";
 
+interface SideThreadHandoff {
+  threadId: number;
+  error: StructuredError | string | null;
+  draftText: string;
+}
+
 interface SideQuestionPaneProps {
   parentSessionId: number;
   sideSessionId: number | null;
   pendingDraft: PendingSideDraft | null;
+  initialHandoff?: SideThreadHandoff | null;
   threads: SideThreadSummary[];
   threadsLoading: boolean;
   demoReadonly?: boolean;
   isMobileViewport?: boolean;
   english?: boolean;
   onSelectThread: (sideId: number) => void;
-  onThreadCreated: (created: SideThreadSummary) => void;
+  onThreadCreated: (created: SideThreadSummary, handoff?: Omit<SideThreadHandoff, "threadId">) => void;
+  onConsumeHandoff?: () => void;
   onDeleteThread: (sideId: number) => Promise<void>;
   onRefreshThreads: () => Promise<unknown>;
   onJumpToAnchor: (messageId?: number | null) => void;
@@ -51,6 +59,7 @@ export function SideQuestionPane({
   parentSessionId,
   sideSessionId,
   pendingDraft,
+  initialHandoff = null,
   threads,
   threadsLoading,
   demoReadonly = false,
@@ -58,6 +67,7 @@ export function SideQuestionPane({
   english = false,
   onSelectThread,
   onThreadCreated,
+  onConsumeHandoff,
   onDeleteThread,
   onRefreshThreads,
   onJumpToAnchor,
@@ -68,9 +78,15 @@ export function SideQuestionPane({
   const { session, messages, generating, liveStreamStore, refresh, applyInterruption, error, errorDetail } =
     conversation;
 
-  const [input, setInput] = useState("");
+  const matchedHandoff =
+    initialHandoff && sideSessionId && initialHandoff.threadId === sideSessionId
+      ? initialHandoff
+      : null;
+  const [input, setInput] = useState(() => matchedHandoff?.draftText ?? "");
   const [sending, setSending] = useState(false);
-  const [sendError, setSendError] = useState<StructuredError | string | null>(null);
+  const [sendError, setSendError] = useState<StructuredError | string | null>(
+    () => matchedHandoff?.error ?? null,
+  );
   const [menuOpen, setMenuOpen] = useState(false);
   const [quoteExpanded, setQuoteExpanded] = useState(false);
   const [copiedId, setCopiedId] = useState<number | null>(null);
@@ -80,6 +96,7 @@ export function SideQuestionPane({
   const scrollRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const prevGeneratingRef = useRef<boolean>(false);
+  const sendingRef = useRef(false);
 
   const sqMeta = (session?.context as { side_question?: SideQuestionContextMeta } | undefined)
     ?.side_question;
@@ -102,9 +119,14 @@ export function SideQuestionPane({
   const isBusy = sending || Boolean(generating);
 
   useEffect(() => {
+    if (matchedHandoff && onConsumeHandoff) onConsumeHandoff();
+  }, [matchedHandoff, onConsumeHandoff]);
+
+  useEffect(() => {
+    if (!isDraftMode) return;
     setQuoteExpanded(false);
     setSendError(null);
-  }, [sideSessionId, pendingDraft?.quotedText]);
+  }, [isDraftMode, pendingDraft?.quotedText]);
 
   useEffect(() => {
     if (isDraftMode && !demoReadonly) {
@@ -157,14 +179,15 @@ export function SideQuestionPane({
 
   const handleSend = useCallback(
     async (explicitText?: string) => {
-      if (demoReadonly || isBusy) return;
+      if (demoReadonly || isBusy || sendingRef.current) return;
       const content = (explicitText ?? input).trim();
       if (!content) return;
+      sendingRef.current = true;
       setSending(true);
       setSendError(null);
+      let newlyCreated: SideThreadSummary | null = null;
       try {
         let targetSideId = sideSessionId;
-        let newlyCreated: SideThreadSummary | null = null;
         if (!targetSideId) {
           const quote = (pendingDraft?.quotedText || content).trim();
           newlyCreated = await sideQuestionApi.create(parentSessionId, {
@@ -173,25 +196,30 @@ export function SideQuestionPane({
           });
           targetSideId = newlyCreated.id;
         }
+        await api.post(`${sessionPath(targetSideId)}/messages`, {
+          request_id: createRequestId(),
+          content,
+          action: "explain",
+        });
         if (explicitText === undefined) setInput("");
-        try {
-          await api.post(`${sessionPath(targetSideId)}/messages`, {
-            request_id: createRequestId(),
-            content,
-            action: "explain",
-          });
-        } finally {
-          if (newlyCreated) {
-            onThreadCreated(newlyCreated);
-          }
-        }
-        if (!newlyCreated) {
+        if (newlyCreated) {
+          onThreadCreated(newlyCreated);
+        } else {
           await refresh();
         }
         void onRefreshThreads();
       } catch (err) {
-        setSendError(normalizeError(err));
+        const normalized = normalizeError(err);
+        if (newlyCreated) {
+          onThreadCreated(newlyCreated, {
+            error: normalized,
+            draftText: explicitText === undefined ? content : "",
+          });
+        } else {
+          setSendError(normalized);
+        }
       } finally {
+        sendingRef.current = false;
         setSending(false);
       }
     },
@@ -324,7 +352,9 @@ export function SideQuestionPane({
                           onClick={(ev) => {
                             ev.stopPropagation();
                             setDeletingId(item.id);
-                            void onDeleteThread(item.id).finally(() => setDeletingId(null));
+                            void onDeleteThread(item.id)
+                              .catch((err) => setSendError(normalizeError(err)))
+                              .finally(() => setDeletingId(null));
                           }}
                         >
                           <Trash2 size={13} />

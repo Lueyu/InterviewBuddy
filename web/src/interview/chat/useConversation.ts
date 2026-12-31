@@ -335,7 +335,7 @@ export function useConversation(sessionId?: number, options?: { emitGlobalEffect
       trackerRef.current = undefined;
       liveStreamStore.publish(undefined);
     }
-    if (!sessionId || !activeSessionId) return;
+    if (!emitGlobal || !sessionId || !activeSessionId) return;
     const nextGenerating = Boolean(messageId);
     const nextStage = generating?.trace?.stage ?? null;
     const prev = lastReportedActivityRef.current;
@@ -354,7 +354,7 @@ export function useConversation(sessionId?: number, options?: { emitGlobalEffect
         notifyHistory();
       }
     }
-  }, [sessionId, activeSessionId, messageId, generating?.trace?.stage, liveStreamStore]);
+  }, [emitGlobal, sessionId, activeSessionId, messageId, generating?.trace?.stage, liveStreamStore]);
 
   useEffect(() => {
     if (!sessionId || !messageId) return;
@@ -600,7 +600,7 @@ export function useConversation(sessionId?: number, options?: { emitGlobalEffect
       controller.abort();
       clearPendingTimer();
     };
-  }, [sessionId, messageId, attempt, refresh, liveStreamStore]);
+  }, [emitGlobal, sessionId, messageId, attempt, refresh, liveStreamStore]);
 
   const messages = useMemo(
     () =>

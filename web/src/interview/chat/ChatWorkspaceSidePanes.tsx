@@ -137,6 +137,7 @@ export function ChatWorkspaceSidePanes({
             parentSessionId={sessionId}
             sideSessionId={studyPane.sideQuestion.sideThreadParamId}
             pendingDraft={studyPane.sideQuestion.pendingSideDraft}
+            initialHandoff={studyPane.sideQuestion.threadHandoff}
             threads={studyPane.sideQuestion.sideThreads}
             threadsLoading={studyPane.sideQuestion.sideThreadsLoading}
             demoReadonly={demoReadonly}
@@ -144,6 +145,7 @@ export function ChatWorkspaceSidePanes({
             english={english}
             onSelectThread={(sid) => void studyPane.sideQuestion.openSideThread(sid)}
             onThreadCreated={studyPane.sideQuestion.handleThreadCreated}
+            onConsumeHandoff={studyPane.sideQuestion.consumeThreadHandoff}
             onDeleteThread={studyPane.sideQuestion.handleDeleteSideThread}
             onRefreshThreads={() => studyPane.sideQuestion.refreshSideThreads(sessionId)}
             onJumpToAnchor={studyPane.sideQuestion.jumpToAnchorMessage}

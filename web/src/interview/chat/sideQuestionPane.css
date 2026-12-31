@@ -31,6 +31,7 @@
 }
 
 .interview-app .cp-sq-switcher-btn {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -679,7 +680,13 @@
   }
 
   .interview-app .cp-sq-switcher-btn::after,
-  .interview-app .cp-sq-jump-link::after,
+  .interview-app .cp-sq-jump-link::after {
+    content: "";
+    position: absolute;
+    inset-block: -8px;
+    inset-inline: -2px;
+  }
+
   .interview-app .cp-sq-action-btn::after,
   .interview-app .cp-sq-switcher-del::after,
   .interview-app .cp-sq-copy-btn::after {
