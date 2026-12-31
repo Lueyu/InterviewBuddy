@@ -15,8 +15,9 @@ from app.ai.packs.overlay import register_workspace_overlay_provider
 from app.ai.packs.registry import PackRegistry
 from app.ai.packs.schema import LoadedPack
 from app.domains.authoring.pack_overlay_ops import (
-    PACK_OVERLAY_RESOURCE_KIND, clear_pack_overlay_cache, get_cached_workspace_pack_overlay,
-    hydrate_overlay_doc_into_cache, prepare_pack_overlay_proposal, resolve_workspace_pack_overlay_contract,
+    PACK_OVERLAY_RESOURCE_KIND, clear_pack_overlay_cache, evict_missing_workspace_overlays,
+    get_cached_workspace_pack_overlay, hydrate_overlay_doc_into_cache,
+    prepare_pack_overlay_proposal, resolve_workspace_pack_overlay_contract,
 )
 from app.domains.authoring.validators import (
     AuthoringValidationError,
@@ -56,11 +57,8 @@ def _ws_id(ctx: Any) -> int:
 
 
 def clear_authoring_overlays() -> None:
-    _WS_SKILL_OVERLAYS.clear()
-    _WS_SKILL_CONTENTS.clear()
-    _WS_PACK_OVERLAYS.clear()
-    _WS_PACK_FILES.clear()
-    clear_pack_overlay_cache()
+    _WS_SKILL_OVERLAYS.clear(); _WS_SKILL_CONTENTS.clear()
+    _WS_PACK_OVERLAYS.clear(); _WS_PACK_FILES.clear(); clear_pack_overlay_cache()
 
 
 def get_workspace_skill_registry(workspace_id: int) -> SkillIndexRegistry:
@@ -129,7 +127,7 @@ async def _hydrate_workspace_overlays(session: AsyncSession | None, workspace_id
         return
     ws_id = int(workspace_id)
     skill_reg, pack_reg = get_workspace_skill_registry(ws_id), get_workspace_pack_registry(ws_id)
-    grouped: dict[str, dict[str, str]] = {}
+    grouped: dict[str, dict[str, str]] = {}; seen_ov: set[str] = set()
     for doc in await _batch_load_authored_docs(session, store, ws_id, prefixes=("skills/", "packs/")):
         if doc.path.startswith("skills/"):
             stem = PurePosixPath(doc.path).stem
@@ -143,9 +141,10 @@ async def _hydrate_workspace_overlays(session: AsyncSession | None, workspace_id
         elif doc.path.startswith("packs/"):
             parts = doc.path.split("/")
             if len(parts) == 3 and parts[2] == "overlay.json":
-                hydrate_overlay_doc_into_cache(ws_id, doc)
+                seen_ov.add(parts[1]); hydrate_overlay_doc_into_cache(ws_id, doc)
             elif len(parts) >= 3:
                 grouped.setdefault(parts[1], {})[doc.path] = doc.content
+    evict_missing_workspace_overlays(ws_id, seen_ov)
     for pid, files_map in grouped.items():
         if pack_reg.get_loaded(pid) is not None:
             continue

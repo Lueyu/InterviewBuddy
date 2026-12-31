@@ -1,4 +1,61 @@
-import { memoryTypeLabel, type ToolProposalBlock, type ToolProposalPreviewField } from "./model";
+import {
+  memoryTypeLabel,
+  type PolicyDecisionCardPayload,
+  type ToolProposalBlock,
+  type ToolProposalFileDiff,
+  type ToolProposalPreviewField,
+} from "./model";
+
+const AUTHORED_RESOURCE_KINDS = new Set(["skill", "pack", "pack_overlay", "profile_doc"]);
+
+export function resolveFileDiff(
+  card?: PolicyDecisionCardPayload | null,
+  hitlState?: ToolProposalBlock | null,
+): ToolProposalFileDiff | null {
+  const resultObj = hitlState?.result ?? null;
+  const direct =
+    hitlState?.file_diff ??
+    card?.file_diff ??
+    (resultObj && typeof resultObj.file_diff === "object" ? (resultObj.file_diff as ToolProposalFileDiff) : null);
+  if (direct && typeof direct.file_path === "string" && typeof direct.after === "string") {
+    return direct;
+  }
+  const args = hitlState?.arguments;
+  if (!args || typeof args !== "object") return null;
+  const kind = typeof args.kind === "string" ? args.kind.trim() : "";
+  if (!AUTHORED_RESOURCE_KINDS.has(kind)) return null;
+  const op = typeof args.op === "string" ? args.op.trim() : "update";
+  const params = args.params && typeof args.params === "object" ? (args.params as Record<string, unknown>) : {};
+  const rawPath =
+    hitlState?.file_path ||
+    card?.file_path ||
+    (typeof params.file_path === "string" ? params.file_path : null) ||
+    (typeof params.path === "string" ? params.path : null) ||
+    (kind === "skill" && typeof params.name === "string" ? `skills/${params.name.replace(/^\/+/, "")}.md` : null) ||
+    (kind === "pack" && typeof params.pack_id === "string" ? `packs/${params.pack_id}/pack.json` : null) ||
+    (kind === "pack_overlay"
+      ? `packs/${typeof params.pack_id === "string" && params.pack_id.trim() ? params.pack_id.trim() : "active"}/overlay.json`
+      : null);
+  if (!rawPath) return null;
+  const afterText =
+    typeof params.content === "string"
+      ? params.content
+      : params.manifest && typeof params.manifest === "object"
+        ? JSON.stringify(params.manifest, null, 2)
+        : kind === "pack_overlay"
+          ? op === "reset"
+            ? "{}\n"
+            : params.patch && typeof params.patch === "object"
+              ? JSON.stringify(params.patch, null, 2)
+              : ""
+          : "";
+  if (!afterText) return null;
+  const matchingDiff = (hitlState?.diff_fields || card?.diff_fields || []).find((d) => d.label === rawPath);
+  const beforeRaw = matchingDiff?.before;
+  const beforeText =
+    op === "create" || !beforeRaw || beforeRaw === "—" || beforeRaw === "（新建文件）" ? null : beforeRaw;
+  return { file_path: rawPath, resource_kind: kind, op, before: beforeText, after: afterText };
+}
 
 function curriculumRunnerLabel(raw: unknown, english: boolean): string | null {
   const key = typeof raw === "string" ? raw.trim().toLowerCase() : "";
@@ -125,25 +182,6 @@ function packOverlayPreview(proposal: ToolProposalBlock, english: boolean) {
   const op = typeof args.op === "string" ? args.op.trim() : "patch";
   const params = args.params && typeof args.params === "object" ? (args.params as Record<string, unknown>) : {};
   const label = (zh: string, en: string) => (english ? en : zh);
-  const rows: ToolProposalPreviewField[] = [];
-  if (typeof params.summary === "string" && params.summary.trim()) {
-    rows.push({ label: label("变更摘要", "Summary"), value: params.summary.trim() });
-  }
-  if (op === "reset") {
-    const sections = Array.isArray(params.sections) && params.sections.length > 0
-      ? params.sections.map((s) => String(s)).join("、")
-      : label("全部自定义项（恢复官方默认）", "All customizations (restore defaults)");
-    rows.push({ label: label("重置范围", "Reset Scope"), value: sections });
-    return {
-      title: label("恢复职业包默认配置", "Reset Domain Pack Overlay"),
-      rows,
-      summary: label(
-        "批准后将清除选定模块的自定义补丁并恢复官方默认；支持随时一键撤销。",
-        "Approving restores official defaults for the selected modules; undo remains available.",
-      ),
-    };
-  }
-  const patch = params.patch && typeof params.patch === "object" ? (params.patch as Record<string, unknown>) : {};
   const sectionLabels: Record<string, [string, string]> = {
     system_prompt_append_zh: ["中文面试官流派指令", "Interviewer Style (ZH)"],
     system_prompt_append_en: ["英文面试官流派指令", "Interviewer Style (EN)"],
@@ -163,8 +201,34 @@ function packOverlayPreview(proposal: ToolProposalBlock, english: boolean) {
     workflows_disable: ["工作流开关", "Workflow Toggles"],
     ui_capabilities_patch: ["界面能力开关", "UI Capability Toggles"],
   };
+  const labelSection = (raw: unknown) => {
+    const key = typeof raw === "string" ? raw.trim() : "";
+    if (key && Object.prototype.hasOwnProperty.call(sectionLabels, key)) {
+      return label(sectionLabels[key][0], sectionLabels[key][1]);
+    }
+    return label("自定义模块", "Custom Module");
+  };
+  const rows: ToolProposalPreviewField[] = [];
+  if (typeof params.summary === "string" && params.summary.trim()) {
+    rows.push({ label: label("变更摘要", "Summary"), value: params.summary.trim() });
+  }
+  if (op === "reset") {
+    const sections = Array.isArray(params.sections) && params.sections.length > 0
+      ? params.sections.map(labelSection).join(english ? ", " : "、")
+      : label("全部自定义项（恢复官方默认）", "All customizations (restore defaults)");
+    rows.push({ label: label("重置范围", "Reset Scope"), value: sections });
+    return {
+      title: label("恢复职业包默认配置", "Reset Domain Pack Overlay"),
+      rows,
+      summary: label(
+        "批准后将清除选定模块的自定义补丁并恢复官方默认；支持随时一键撤销。",
+        "Approving restores official defaults for the selected modules; undo remains available.",
+      ),
+    };
+  }
+  const patch = params.patch && typeof params.patch === "object" ? (params.patch as Record<string, unknown>) : {};
   const changed = Object.keys(patch)
-    .filter((k) => k in sectionLabels)
+    .filter((k) => Object.prototype.hasOwnProperty.call(sectionLabels, k))
     .map((k) => label(sectionLabels[k][0], sectionLabels[k][1]));
   if (changed.length > 0) {
     rows.push({

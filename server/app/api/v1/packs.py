@@ -160,7 +160,13 @@ async def put_active_pack_overlay(
         summary=str(result.get("summary") or body.summary)[:160],
         risk_tier="T2",
         target_ref=str(result.get("target_ref") or f"pack_overlay:{result.get('pack_id')}"),
-        before=result.get("before"),
+        before={
+            "_undo_kind": "resource_op",
+            "_resource_kind": "pack_overlay",
+            "_undo_op": "patch",
+            "op": "patch",
+            "before": result.get("before") or {},
+        },
         after=result.get("after"),
         undo_supported=True,
         actor_account_id=getattr(principal, "account_id", None),
@@ -185,6 +191,8 @@ async def post_reset_active_pack_overlay(
         result = await reset_workspace_pack_overlay(
             session, ws.id, sections=body.sections, expected_version=body.expected_version,
         )
+    except AuthoredVersionConflictError as exc:
+        raise HTTPException(status_code=409, detail={"code": "AUTHORED_VERSION_CONFLICT", "message": str(exc)}) from exc
     except AuthoringValidationError as exc:
         raise HTTPException(status_code=422, detail=exc.to_error_dict()) from exc
     await record_config_audit(
@@ -195,7 +203,13 @@ async def post_reset_active_pack_overlay(
         summary=str(result.get("summary") or "重置职业包自定义补丁")[:160],
         risk_tier="T2",
         target_ref=str(result.get("target_ref") or f"pack_overlay:{result.get('pack_id')}"),
-        before=result.get("before"),
+        before={
+            "_undo_kind": "resource_op",
+            "_resource_kind": "pack_overlay",
+            "_undo_op": "reset",
+            "op": "reset",
+            "before": result.get("before") or {},
+        },
         after=result.get("after"),
         undo_supported=True,
         actor_account_id=getattr(principal, "account_id", None),

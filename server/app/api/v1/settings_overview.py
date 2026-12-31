@@ -99,6 +99,9 @@ async def settings_overview(
         "drafts": await count(select(func.count(PublicContentDraft.id)).where(PublicContentDraft.workspace_id == ws.id)),
         "publications": await count(select(func.count(ContentPublication.id)).where(ContentPublication.workspace_id == ws.id)),
     }
+    from app.domains.authoring.plugin import _hydrate_workspace_overlays
+
+    await _hydrate_workspace_overlays(session, ws.id)
     session_count = await count(select(func.count(StudySession.id)).where(StudySession.workspace_id == ws.id))
     pack_binding = build_pack_binding_state(ws, session_count=session_count, exam_count=counts["exams"])
     ui_capabilities = resolve_workspace_ui_capabilities(ws)

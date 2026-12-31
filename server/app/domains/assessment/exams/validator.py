@@ -127,11 +127,12 @@ def resolve_live_skill_for_pack(
     pack_id: str | None,
     skill_key: str | None = None,
     topic: str = "",
+    workspace_id: int | None = None,
 ) -> Skill | None:
     """Resolve one workspace Skill via pack domain aliases before falling back to topic matching."""
     clean_key = " ".join(str(skill_key or "").split()).strip()
     if clean_key:
-        candidate_keys, candidate_names = resolve_pack_skill_aliases(pack_id, clean_key)
+        candidate_keys, candidate_names = resolve_pack_skill_aliases(pack_id, clean_key, workspace_id=workspace_id)
         for ck in candidate_keys:
             matched = [
                 row for row in skills

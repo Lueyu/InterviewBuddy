@@ -275,13 +275,44 @@ async def test_t2_hitl_patch_undo_reset_and_kv_cache_safe_mid_session_reload(db_
         assert sha_pin == "" and notice_1 is None
         sess_ctx["pinned_pack_overlay_sha"] = sha_pin
 
-        # Prepare T2 proposal produces human-readable diff_fields + file_diff
+        # Prepare T2 proposal produces human-readable diff_fields + extra_meta.file_diff with zero raw snake_case labels
         prep = await prepare_pack_overlay_proposal(
             session, ctx, "patch",
             {"patch": {"asr_hotwords_patch": {"add": ["EBITDA", "WACC"]}, "system_prompt_append_zh": "优先英文术语"}, "expected_version": 0},
         )
         assert prep["file_path"] == "packs/management-consulting/overlay.json"
+        assert prep["extra_meta"]["file_diff"]["file_path"] == "packs/management-consulting/overlay.json"
         assert any("热词" in d["after"] for d in prep["diff_fields"])
+        assert all("asr_hotwords" not in d["label"] and "system_prompt" not in d["label"] for d in prep["diff_fields"])
+
+        # P1-4: ToolsetComposer preserves Turn-1 overlaid tools_disable across Turn 2+ (KV-Cache stable)
+        from app.ai.harness.contracts.specs import RuntimeCapabilities
+        from app.ai.harness.tools.toolset import ToolsetComposer
+
+        ov_dis = validate_pack_overlay(
+            get_harness_registry().packs.get_loaded("management-consulting"),
+            {"tools_disable": ["web_search"]},
+        )
+        eff_dis = apply_pack_overlay(get_harness_registry().packs.get_loaded("management-consulting"), ov_dis, overlay_version=1)
+        ts_ctx: dict = {}
+        rt_web = RuntimeCapabilities(web_search_enabled=True)
+        tools_t1, fp_t1 = ToolsetComposer().pin_session_toolset(ts_ctx, rt_web, pack=eff_dis.contract)
+        tools_t2, fp_t2 = ToolsetComposer().pin_session_toolset(ts_ctx, rt_web, pack=eff_dis.contract)
+        assert fp_t1 == fp_t2
+        assert all(t["function"]["name"] != "web_search" for t in tools_t1)
+        assert all(t["function"]["name"] != "web_search" for t in tools_t2)
+
+        # P1-1: Multi-worker eviction clears stale cache when DB row is deleted externally
+        from app.domains.authoring.plugin import _hydrate_workspace_overlays
+        from app.platform.workspace.authored_store import get_authored_store
+
+        await apply_workspace_pack_overlay_patch(session, ws.id, patch={"asr_hotwords_patch": {"add": ["STALE_TERM"]}})
+        await session.commit()
+        assert "STALE_TERM" in resolve_effective_loaded_pack("management-consulting", workspace_id=ws.id).asr_hotwords
+        await get_authored_store(session).delete(ws.id, "packs/management-consulting/overlay.json")
+        await session.commit()
+        await _hydrate_workspace_overlays(session, ws.id)
+        assert "STALE_TERM" not in resolve_effective_loaded_pack("management-consulting", workspace_id=ws.id).asr_hotwords
 
         # Apply patch op
         patched = await patch_pack_overlay_op(
@@ -439,6 +470,36 @@ async def test_packs_overlay_rest_endpoints_and_demo_readonly_guard(db_session, 
             r_rst = await client.post("/api/v1/packs/overlay/reset", json={"sections": None, "expected_version": 1})
             assert r_rst.status_code == 200
             assert r_rst.json()["has_overlay"] is False
+
+            # P1-5: Undo via real ConfigAuditLog restores the reset overlay cleanly
+            from sqlalchemy import select as _sa_select
+            from app.domains.config_control.audit import undo_config_audit
+            from app.models import ConfigAuditLog
+
+            last_audit = await db_session.scalar(
+                _sa_select(ConfigAuditLog)
+                .where(ConfigAuditLog.workspace_id == ws_norm.id, ConfigAuditLog.action == "pack_overlay.reset")
+                .order_by(ConfigAuditLog.id.desc())
+                .limit(1)
+            )
+            assert last_audit is not None
+            await undo_config_audit(db_session, ws_norm, last_audit.id, is_owner=True)
+            await db_session.commit()
+            r_after_undo = await client.get("/api/v1/packs/overlay/active")
+            assert r_after_undo.status_code == 200
+            assert r_after_undo.json()["has_overlay"] is True
+
+            # Reset again cleanly for demo block below
+            r_rst2 = await client.post("/api/v1/packs/overlay/reset", json={"sections": None})
+            assert r_rst2.status_code == 200
+            assert r_rst2.json()["has_overlay"] is False
+
+            # P1-2: malformed VoiceMockBlueprintPatch returns structured 422 (never HTTP 500)
+            r_bad_vm = await client.put(
+                "/api/v1/packs/overlay/active",
+                json={"patch": {"voice_mock_blueprint_patch": {"duration_options_minutes": [0, 999]}}, "replace": True},
+            )
+            assert r_bad_vm.status_code == 422
 
         # Demo workspace: GET allowed (readonly=True), PUT & POST reset return 403 DEMO_READONLY
         from fastapi import FastAPI

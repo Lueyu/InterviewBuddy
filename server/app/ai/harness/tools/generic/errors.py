@@ -183,7 +183,9 @@ async def resolve_pack_contract_for_session(
             pass
     pid = resolve_pack_id_for_workspace(ws, registry=packs_reg)
     if packs_reg is not None:
-        loaded = packs_reg.get(pid)
+        from app.ai.packs.overlay import resolve_effective_pack_contract
+
+        loaded = resolve_effective_pack_contract(pid, workspace_id=int(ctx.workspace_id), registry=packs_reg) or packs_reg.get(pid)
         if loaded is not None:
             return loaded
     return fallback_pack_contract(pid) or PackContract(id=pid)

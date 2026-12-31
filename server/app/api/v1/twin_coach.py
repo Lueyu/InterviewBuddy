@@ -247,6 +247,8 @@ async def post_coach_retake(
             "coach_tip": "请对照上文提示直接复述优化后的结构化表达。",
         }
 
+    from app.domains.authoring.plugin import _hydrate_workspace_overlays
+    await _hydrate_workspace_overlays(session, ws.id)
     card, err = validate_card(
         {
             "content_points": points,
@@ -261,6 +263,7 @@ async def post_coach_retake(
         auto_retake_count=0,
         force_retake=True,
         sources=session_sources,
+        workspace_id=ws.id,
     )
     if err:
         raise HTTPException(status_code=400, detail=err)

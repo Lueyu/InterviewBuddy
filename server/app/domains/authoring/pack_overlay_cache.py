@@ -29,6 +29,35 @@ from app.platform.workspace.authored_store import AuthoredDoc, get_authored_stor
 _WS_PACK_OVERLAY_PATCHES: dict[tuple[int, str], tuple[PackOverlayPatch, int, str]] = {}
 
 
+_HUMAN_LABELS_ZH: dict[str, str] = {
+    "system_prompt": "面试官流派与风格", "system_prompt_append_zh": "中文面试官流派指令",
+    "system_prompt_append_en": "英文面试官流派指令", "tools_disable": "工具权限裁剪",
+    "workflows_disable": "工作流开关", "ui_capabilities": "界面能力开关",
+    "ui_capabilities_patch": "界面能力开关", "tracks": "子轨与目标职级",
+    "tracks_patch": "子轨与目标职级", "competencies": "能力域权重与目标分",
+    "competencies_patch": "能力域权重与目标分", "rubrics": "评分标尺 Rubric",
+    "rubrics_patch": "评分标尺 Rubric", "mastery_rubric": "精讲过关门槛",
+    "mastery_rubric_patch": "精讲过关门槛", "grill_trees": "追问树扩展",
+    "grill_trees_patch": "追问树扩展", "voice_mock": "语音模拟面蓝图",
+    "voice_mock_blueprint_patch": "语音模拟面蓝图", "delivery_habits": "表达盯防习惯",
+    "delivery_habits_patch": "表达盯防习惯", "asr_hotwords": "ASR 专业热词",
+    "asr_hotwords_patch": "ASR 专业热词", "project_dimensions": "项目档案维度",
+    "project_dimensions_override": "项目档案维度", "starter_bank": "种子题库调整",
+    "starter_bank_additions": "种子题补充", "starter_bank_disable": "种子题停用",
+    "curriculum_templates": "精讲卡片模板",
+}
+
+
+def human_overlay_label_zh(key: str) -> str:
+    return _HUMAN_LABELS_ZH.get(str(key or "").strip(), "自定义配置项")
+
+
+def evict_missing_workspace_overlays(workspace_id: int, present_pack_ids: set[str]) -> None:
+    ws_id = int(workspace_id)
+    for k in [k for k in _WS_PACK_OVERLAY_PATCHES if k[0] == ws_id and k[1] not in present_pack_ids]:
+        _WS_PACK_OVERLAY_PATCHES.pop(k, None)
+
+
 def clear_pack_overlay_cache() -> None:
     _WS_PACK_OVERLAY_PATCHES.clear()
 
@@ -79,12 +108,14 @@ def hydrate_overlay_doc_into_cache(workspace_id: int, doc: AuthoredDoc) -> None:
     try:
         raw = json.loads(doc.content)
         if not isinstance(raw, dict):
+            set_cached_workspace_pack_overlay(workspace_id, pid, None)
             return
         overlay = validate_pack_overlay(base, raw)
         set_cached_workspace_pack_overlay(
             workspace_id, pid, overlay, version=doc.version, content_sha256=doc.content_sha256,
         )
     except Exception:
+        set_cached_workspace_pack_overlay(workspace_id, pid, None)
         return
 
 
@@ -166,7 +197,7 @@ def build_overlay_human_diff(
         b_txt = before_badges.get(key, "官方默认")
         a_txt = after_badges.get(key, "恢复官方默认")
         if b_txt != a_txt:
-            fields.append({"label": f"定制项 · {key}", "before": b_txt, "after": a_txt})
+            fields.append({"label": f"定制项 · {human_overlay_label_zh(key)}", "before": b_txt, "after": a_txt})
     relaxed, reasons = assess_overlay_relaxation(base, after_ov)
     if relaxed:
         fields.append({
@@ -202,8 +233,9 @@ async def sync_and_diff_live_pack_overlay(
 
 
 __all__ = [
-    "build_overlay_human_diff", "clear_pack_overlay_cache", "get_cached_workspace_pack_overlay",
-    "get_official_base_pack", "hydrate_overlay_doc_into_cache", "overlay_doc_path",
-    "parse_existing_overlay", "resolve_bound_base_pack", "resolve_workspace_pack_overlay_contract",
-    "serialize_overlay_json", "set_cached_workspace_pack_overlay", "sync_and_diff_live_pack_overlay",
+    "build_overlay_human_diff", "clear_pack_overlay_cache", "evict_missing_workspace_overlays",
+    "get_cached_workspace_pack_overlay", "get_official_base_pack", "human_overlay_label_zh",
+    "hydrate_overlay_doc_into_cache", "overlay_doc_path", "parse_existing_overlay",
+    "resolve_bound_base_pack", "resolve_workspace_pack_overlay_contract", "serialize_overlay_json",
+    "set_cached_workspace_pack_overlay", "sync_and_diff_live_pack_overlay",
 ]

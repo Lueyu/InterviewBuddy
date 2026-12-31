@@ -323,10 +323,11 @@ def compose_context_request(
 
     pinned_flags = context.get("toolset_pinned_flags")
     web_pinned = bool(pinned_flags["web"]) if (isinstance(pinned_flags, dict) and "web" in pinned_flags) else bool(turn.get("web_search_toolset_available", turn.get("web_search_enabled")))
+    code_pinned = bool(pinned_flags["code"]) if (isinstance(pinned_flags, dict) and "code" in pinned_flags) else pack_allows_code
     base_tools_prompt = (
         h.block_prompt_fn(
             pinned_action, "", sources, language=language, include_visual_tools=True,
-            include_project_tools=pack_allows_code, include_web_search_tools=web_pinned, omit_fence_instructions=True,
+            include_project_tools=code_pinned, include_web_search_tools=web_pinned, omit_fence_instructions=True,
         )
         if h.block_prompt_fn is not None else ""
     )

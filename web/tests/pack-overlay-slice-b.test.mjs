@@ -72,7 +72,7 @@ test("studyPreview humanizes pack_overlay patch and reset proposals without leak
       arguments: {
         kind: "pack_overlay",
         op: "reset",
-        params: { sections: null },
+        params: { sections: ["asr_hotwords_patch", "voice_mock_blueprint_patch"] },
       },
       revision: 1,
     },
@@ -80,7 +80,8 @@ test("studyPreview humanizes pack_overlay patch and reset proposals without leak
   );
   assert.ok(resetPrev);
   assert.match(resetPrev.title, /恢复职业包默认/);
-  assert.ok(resetPrev.rows.some((r) => r.value.includes("恢复官方默认")));
+  assert.ok(resetPrev.rows.some((r) => r.value.includes("ASR 专业热词")));
+  assert.ok(resetPrev.rows.every((r) => !r.value.includes("asr_hotwords_patch")));
 });
 
 test("PackOverlayCard is wired into AgentInstructionsPanel, query keys, and PolicyDecisionCard", () => {
@@ -103,5 +104,10 @@ test("PackOverlayCard is wired into AgentInstructionsPanel, query keys, and Poli
     path.join(WEB_ROOT, "src/interview/chat/PolicyDecisionCard.tsx"),
     "utf8",
   );
-  assert.match(policySrc, /"pack_overlay"/);
+  assert.match(policySrc, /resolveFileDiff/);
+  const previewSrc = fs.readFileSync(
+    path.join(WEB_ROOT, "src/interview/chat/studyPreview.ts"),
+    "utf8",
+  );
+  assert.match(previewSrc, /"pack_overlay"/);
 });

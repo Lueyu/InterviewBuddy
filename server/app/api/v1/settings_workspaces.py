@@ -251,6 +251,9 @@ async def list_workspaces(
         )
 
     rows = (await session.scalars(statement.limit(1))).all()
+    from app.domains.authoring.plugin import _hydrate_workspace_overlays
+    for ws in rows:
+        await _hydrate_workspace_overlays(session, ws.id)
     default_slug = rows[0].slug if rows else cfg.default_workspace_slug
     sharing = await get_llm_sharing_config()
 
@@ -274,6 +277,8 @@ async def create_personal_workspace(session: AsyncSession = Depends(get_session)
     except ValueError as exc:
         raise HTTPException(409, str(exc)) from exc
     await session.commit()
+    from app.domains.authoring.plugin import _hydrate_workspace_overlays
+    await _hydrate_workspace_overlays(session, ws.id)
     return {"workspace": _parent_attr("_workspace_view", _workspace_view)(ws)}
 
 
@@ -319,6 +324,8 @@ async def update_workspace_by_id(
     for k, v in data.items():
         setattr(ws, k, v)
     await session.commit()
+    from app.domains.authoring.plugin import _hydrate_workspace_overlays
+    await _hydrate_workspace_overlays(session, ws.id)
     return {"workspace": _parent_attr("_workspace_view", _workspace_view)(ws)}
 
 

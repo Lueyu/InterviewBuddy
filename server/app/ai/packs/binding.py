@@ -90,10 +90,13 @@ def resolve_workspace_ui_capabilities(
     *,
     registry: PackRegistry | None = None,
 ) -> dict[str, bool]:
-    """Return the declarative ui_capabilities dict for a workspace from its PackContract."""
+    """Return the declarative ui_capabilities dict for a workspace from its Effective Pack."""
+    from app.ai.packs.overlay import resolve_effective_loaded_pack
+
     reg = _ensure_pack_registry(registry)
     pack_id = resolve_pack_id_for_workspace(ws, registry=reg)
-    loaded = reg.get_loaded(pack_id)
+    ws_id = getattr(ws, "id", None) if not isinstance(ws, str) else None
+    loaded = resolve_effective_loaded_pack(pack_id, workspace_id=ws_id, registry=reg) or reg.get_loaded(pack_id)
     if loaded is not None:
         return {str(k): bool(v) for k, v in loaded.manifest.ui_capabilities.model_dump().items()}
     contract = resolve_pack_contract(pack_id, registry=reg)
@@ -108,10 +111,13 @@ def pack_allows_capability(
     *,
     registry: PackRegistry | None = None,
 ) -> bool:
-    """Return True iff the workspace's resolved Domain Pack declaratively enables `capability`."""
+    """Return True iff the workspace's resolved Effective Domain Pack enables `capability`."""
+    from app.ai.packs.overlay import resolve_effective_pack_contract
+
     reg = _ensure_pack_registry(registry)
     pack_id = resolve_pack_id_for_workspace(ws, registry=reg)
-    contract = resolve_pack_contract(pack_id, registry=reg)
+    ws_id = getattr(ws, "id", None) if not isinstance(ws, str) else None
+    contract = resolve_effective_pack_contract(pack_id, workspace_id=ws_id, registry=reg)
     if contract is not None:
         return bool(contract.allows_capability(capability))
     fallback = _FALLBACK_UI_CAPABILITIES.get(pack_id)
@@ -126,9 +132,12 @@ def resolve_pack_default_practical_format(
     registry: PackRegistry | None = None,
 ) -> str:
     """Return the workspace pack's declarative default practical exam format (`code` or `case_proposal`)."""
+    from app.ai.packs.overlay import resolve_effective_pack_contract
+
     reg = _ensure_pack_registry(registry)
     pack_id = resolve_pack_id_for_workspace(ws, registry=reg)
-    contract = resolve_pack_contract(pack_id, registry=reg)
+    ws_id = getattr(ws, "id", None) if not isinstance(ws, str) else None
+    contract = resolve_effective_pack_contract(pack_id, workspace_id=ws_id, registry=reg)
     if contract is not None and contract.default_practical_format:
         return str(contract.default_practical_format)
     return "case_proposal" if pack_id == CONSULTING_PACK_ID else "code"

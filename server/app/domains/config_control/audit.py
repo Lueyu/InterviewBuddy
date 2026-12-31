@@ -498,10 +498,18 @@ async def undo_config_audit(
             "session.write_mode": write_mode,
         },
     )
+    from app.ai.packs.overlay import resolve_effective_pack_contract
+    from app.domains.authoring.plugin import _hydrate_workspace_overlays
+
+    await _hydrate_workspace_overlays(session, ws.id)
     reg = get_harness_registry()
     packs_reg = getattr(reg, "packs", None)
     eff_pack_id = pack_id or resolve_pack_id_for_workspace(ws, registry=packs_reg)
-    resolved_pack = pack if pack is not None else (packs_reg.get(eff_pack_id) if (eff_pack_id and packs_reg is not None) else None)
+    resolved_pack = pack if pack is not None else (
+        resolve_effective_pack_contract(eff_pack_id, workspace_id=ws.id, registry=packs_reg)
+        if (eff_pack_id and packs_reg is not None)
+        else None
+    )
 
     before = dict(row.before_json or {})
     client_effects: list[dict[str, Any]] = [{"type": "refresh_context"}]

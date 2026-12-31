@@ -336,8 +336,8 @@ async def load_twin_session_pins(
     if isinstance(trace, dict):
         trace["coach_context"] = {
             "kind": "coach_context", "user_answer": question, "pack_id": pack_id,
-            "coach_feedback": norm_fb, "auto_retake_count": auto_cnt,
-            "trusted_user_expand": bool(trusted_user_expand),
+            "workspace_id": row.workspace_id, "coach_feedback": norm_fb,
+            "auto_retake_count": auto_cnt, "trusted_user_expand": bool(trusted_user_expand),
         }
     return {
         "authored_agent_md": str(authored_agent_md or ""),

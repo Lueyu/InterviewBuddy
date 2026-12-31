@@ -51,7 +51,7 @@ async def _load_turn(session, message_id, attempt, coach, trace):
     from app.ai.packs import resolve_effective_pack_contract as _resolve_effective_pack_contract
     from app.ai.packs import resolve_pack_id_for_workspace
     from app.domains.authoring.pack_overlay_ops import sync_and_diff_live_pack_overlay
-    from app.domains.authoring.plugin import _hydrate_workspace_overlays
+    from app.domains.authoring.plugin import _hydrate_workspace_overlays, resolve_workspace_authored_pack_contract
 
     ensure_plugins_bootstrapped()
     await _hydrate_workspace_overlays(session, ws_row.id)
@@ -61,8 +61,11 @@ async def _load_turn(session, message_id, attempt, coach, trace):
     pinned_pack_overlay_sha_to_save, pack_overlay_notice = await sync_and_diff_live_pack_overlay(
         session, int(ws_row.id), pack_id, sess_ctx,
     )
-    pack_contract = _resolve_effective_pack_contract(
-        pack_id, workspace_id=int(ws_row.id), industry_key=getattr(ws_row, "industry_key", None),
+    pack_contract = (
+        _resolve_effective_pack_contract(
+            pack_id, workspace_id=int(ws_row.id), industry_key=getattr(ws_row, "industry_key", None),
+        )
+        or resolve_workspace_authored_pack_contract(int(ws_row.id), pack_id)
     )
     history = await branch_history(session, reply)
     question = history[0].content

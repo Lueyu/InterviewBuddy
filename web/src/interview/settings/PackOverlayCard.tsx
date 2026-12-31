@@ -28,7 +28,8 @@ export function PackOverlayCard() {
   const readonly = Boolean(data?.readonly);
   const hasOverlay = Boolean(data?.has_overlay);
   const modules = data?.modules ?? [];
-  const customCount = modules.filter((m) => m.key !== "custom_relaxed_rubric").length;
+  const visibleModules = modules.filter((m) => m.key !== "custom_relaxed_rubric");
+  const customCount = visibleModules.length;
 
   function syncAfterMutation(next: SettingsPackOverlayPayload) {
     if (queryClient) {
@@ -69,6 +70,12 @@ export function PackOverlayCard() {
     const file = event.target.files?.[0];
     event.target.value = "";
     if (!file || busy || readonly || !data) return;
+    if (file.size > 128 * 1024) {
+      setErrorMsg(
+        label("补丁 JSON 文件超过 128 KB 上限，请精简后再导入。", "Overlay JSON exceeds the 128 KB size limit."),
+      );
+      return;
+    }
     setBusy("import");
     setErrorMsg(null);
     setStatusMsg(null);
@@ -148,7 +155,7 @@ export function PackOverlayCard() {
             <h2>{label("职业能力包自定义", "Domain Pack Customization")}</h2>
             {data ? (
               <span
-                className={`ia-web-search-badge is-${hasOverlay ? "neutral" : "neutral"}`}
+                className={`ia-web-search-badge ${hasOverlay ? "is-active" : "is-neutral"}`}
                 data-testid="pack-overlay-status-badge"
               >
                 {hasOverlay
@@ -183,9 +190,9 @@ export function PackOverlayCard() {
         </div>
       ) : (
         <>
-          {modules.length > 0 ? (
+          {visibleModules.length > 0 ? (
             <div className="ia-pack-overlay-pills" data-testid="pack-overlay-module-pills">
-              {modules.map((mod) => (
+              {visibleModules.map((mod) => (
                 <span
                   key={mod.key}
                   className={`ia-pack-overlay-pill${mod.tone === "warn" ? " is-warn" : ""}`}
@@ -233,10 +240,10 @@ export function PackOverlayCard() {
                     "Type /pack in chat to customize in natural language with T2 Diff approval and Undo.",
                   )}
             </p>
-            <div className="ia-agent-footer-actions">
+            <div className="ia-agent-footer-actions ia-pack-overlay-actions">
               <Link
                 to="/chat?topic=%2Fpack"
-                className="cp-btn cp-btn--primary"
+                className="cp-btn cp-btn--primary ia-pack-overlay-primary-cta"
                 data-testid="pack-overlay-chat-cta"
               >
                 {label("在对话中用 /pack 自定义 →", "Customize via /pack →")}
@@ -262,19 +269,31 @@ export function PackOverlayCard() {
                 </TactileButton>
               ) : null}
               {!readonly && hasOverlay ? (
-                <TactileButton
-                  type="button"
-                  variant="ghost"
-                  onClick={() => void handleReset()}
-                  disabled={busy !== null}
-                  data-testid="pack-overlay-reset-btn"
-                >
-                  {busy === "reset"
-                    ? label("重置中…", "Resetting…")
-                    : confirmReset
-                      ? label("确认恢复默认", "Confirm Reset")
-                      : label("恢复默认", "Reset Default")}
-                </TactileButton>
+                <>
+                  <TactileButton
+                    type="button"
+                    variant="ghost"
+                    onClick={() => void handleReset()}
+                    disabled={busy !== null}
+                    data-testid="pack-overlay-reset-btn"
+                  >
+                    {busy === "reset"
+                      ? label("重置中…", "Resetting…")
+                      : confirmReset
+                        ? label("确认恢复默认", "Confirm Reset")
+                        : label("恢复默认", "Reset Default")}
+                  </TactileButton>
+                  {confirmReset && busy === null ? (
+                    <TactileButton
+                      type="button"
+                      variant="ghost"
+                      onClick={() => setConfirmReset(false)}
+                      data-testid="pack-overlay-reset-cancel-btn"
+                    >
+                      {label("取消", "Cancel")}
+                    </TactileButton>
+                  ) : null}
+                </>
               ) : null}
             </div>
           </div>

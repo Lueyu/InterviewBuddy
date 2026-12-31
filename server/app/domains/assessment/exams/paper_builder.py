@@ -44,9 +44,9 @@ def _pkg():
     return sys.modules[__package__]
 
 
-def _skill_match_clause(pack_id: str | None, skill_key: str):
+def _skill_match_clause(pack_id: str | None, skill_key: str, *, workspace_id: int | None = None):
     """Build SQL filter matching a pack domain key, its legacy AI seed aliases, or canonical pack domain names."""
-    candidate_keys, candidate_names = resolve_pack_skill_aliases(pack_id, skill_key)
+    candidate_keys, candidate_names = resolve_pack_skill_aliases(pack_id, skill_key, workspace_id=workspace_id)
     preds = [func.lower(Skill.key).in_(candidate_keys)]
     if candidate_names:
         preds.append(func.lower(Skill.name).in_(candidate_names))
@@ -162,7 +162,7 @@ async def fill_missing_live_questions_from_bank(
     if (skill_key or topic) and total_needed > 0:
         missing_fmts = [f for f, qty in needed.items() if qty > 0]
         l1_filter = (
-            _skill_match_clause(active_pack_id, skill_key)
+            _skill_match_clause(active_pack_id, skill_key, workspace_id=workspace_id)
             if skill_key
             else or_(
                 Question.title.icontains(topic, autoescape=True),
@@ -235,6 +235,10 @@ async def generate_ai_live_paper(
     mix = config.target_mix(count)
     total = sum(mix.values())
     ws = await session.get(Workspace, workspace_id)
+    if ws is not None:
+        from app.domains.authoring.plugin import _hydrate_workspace_overlays
+
+        await _hydrate_workspace_overlays(session, ws.id)
     ws_skills = await ensure_workspace_skills(session, ws) if ws is not None else []
     active_pack_id = resolve_pack_id_for_workspace(ws) if ws is not None else None
     clean_skill_key = " ".join((config.skill_key or "").split())[:64]
@@ -244,6 +248,7 @@ async def generate_ai_live_paper(
         pack_id=active_pack_id,
         skill_key=clean_skill_key,
         topic=clean_topic,
+        workspace_id=workspace_id,
     )
 
     ind_meta = get_industry_meta(industry_key_for_pack(active_pack_id) if active_pack_id else None)
@@ -455,7 +460,7 @@ async def select_interview_paper(
     topic = " ".join((config.topic or "").split())[:120]
     skill_key = " ".join((config.skill_key or "").split())[:64].lower()
     if skill_key:
-        query = query.where(_skill_match_clause(active_pack_id, skill_key))
+        query = query.where(_skill_match_clause(active_pack_id, skill_key, workspace_id=workspace_id))
     elif topic:
         query = query.where(
             or_(

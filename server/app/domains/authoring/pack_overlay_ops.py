@@ -21,8 +21,10 @@ from app.ai.packs.overlay import (
 from app.domains.authoring.pack_overlay_cache import (
     build_overlay_human_diff,
     clear_pack_overlay_cache,
+    evict_missing_workspace_overlays,
     get_cached_workspace_pack_overlay,
     get_official_base_pack,
+    human_overlay_label_zh,
     hydrate_overlay_doc_into_cache,
     overlay_doc_path,
     parse_existing_overlay,
@@ -33,13 +35,14 @@ from app.domains.authoring.pack_overlay_cache import (
     sync_and_diff_live_pack_overlay,
 )
 from app.domains.authoring.validators import (
+    MAX_AUTHORED_CONTENT_BYTES,
     AuthoringValidationError,
     build_file_diff_preview,
     chunk_text,
     unchunk_text,
     validate_no_secrets,
 )
-from app.platform.workspace.authored_store import get_authored_store
+from app.platform.workspace.authored_store import AuthoredVersionConflictError, get_authored_store
 
 
 class PackOverlayItemModel(BaseModel):
@@ -74,6 +77,20 @@ def _translate_overlay_error(exc: PackOverlayValidationError) -> AuthoringValida
     )
 
 
+def _check_patch_size(patch: dict[str, Any], *, label: str) -> None:
+    try:
+        raw_bytes = len(json.dumps(patch, ensure_ascii=False).encode("utf-8"))
+    except (TypeError, ValueError) as exc:
+        raise AuthoringValidationError("PACK_OVERLAY_SCHEMA_INVALID", f"{label} 不是合法 JSON 对象：{exc}", expected_schema=PACK_OVERLAY_EXPECTED_SCHEMA) from exc
+    if raw_bytes > MAX_AUTHORED_CONTENT_BYTES:
+        raise AuthoringValidationError(
+            "CONTENT_TOO_LARGE",
+            f"{label} 超出体积上限（{raw_bytes} > {MAX_AUTHORED_CONTENT_BYTES} 字节）。",
+            expected_schema={"max_bytes": MAX_AUTHORED_CONTENT_BYTES},
+            suggestions=["精简补丁内容，保持单份补丁 <= 128 KB。"],
+        )
+
+
 async def prepare_pack_overlay_proposal(
     session: AsyncSession, ctx: Any, op_name: str, params: dict[str, Any],
 ) -> dict[str, Any]:
@@ -99,6 +116,7 @@ async def prepare_pack_overlay_proposal(
                     expected_schema=PACK_OVERLAY_EXPECTED_SCHEMA,
                     suggestions=["例如传入 {'asr_hotwords_patch': {'add': ['SSSG', 'WACC']}} 或 {'system_prompt_append_zh': '...'}。"],
                 )
+            _check_patch_size(args.patch, label=path)
             try:
                 next_ov = merge_overlay_patches(before_ov, args.patch, base=base, replace=args.replace)
                 apply_pack_overlay(base, next_ov, overlay_version=(existing_doc.version if existing_doc else 0) + 1)
@@ -116,12 +134,19 @@ async def prepare_pack_overlay_proposal(
                 "title": f"自定义职业包 · {base.manifest.name_zh}",
                 "summary": args.summary.strip() or f"自定义 {base.manifest.name_zh} 职业包配置（/pack Overlay）",
                 "file_path": path, "file_diff": file_diff, "diff_fields": human_diff,
+                "extra_meta": {"file_path": path, "file_diff": file_diff, "authored_kind": "pack_overlay", "authored_op": "patch"},
             }
         if op_name == "reset":
             args_r = PackOverlayResetArgs.model_validate(params)
             _ws, base = await resolve_bound_base_pack(session, ws_id, args_r.pack_id)
             path = overlay_doc_path(base.manifest.id)
             existing_doc = await store.get(ws_id, path)
+            if args_r.expected_version is not None and (existing_doc.version if existing_doc else 0) != args_r.expected_version:
+                return {
+                    "ok": False, "status": "error", "error_code": "AUTHORED_VERSION_CONFLICT",
+                    "message": f"版本冲突：期望 v{args_r.expected_version}，当前为 v{existing_doc.version if existing_doc else 0}。",
+                    "suggestions": ["先调用 get_resource(kind='pack_overlay', id='active') 获取最新版本号后重试。"],
+                }
             before_ov = parse_existing_overlay(base, existing_doc)
             try:
                 after_ov = reset_overlay_sections(before_ov, args_r.sections, base=base)
@@ -134,11 +159,12 @@ async def prepare_pack_overlay_proposal(
                 after_content=after_text, before_version=existing_doc.version if existing_doc else None,
             )
             human_diff = build_overlay_human_diff(base, before_ov, after_ov, path=path, op_name="reset")
-            sec_label = "全部恢复默认" if not args_r.sections else f"重置模块：{', '.join(args_r.sections)}"
+            sec_label = "全部恢复默认" if not args_r.sections else f"重置模块：{'、'.join(human_overlay_label_zh(s) for s in args_r.sections)}"
             return {
                 "title": f"恢复默认职业包配置 · {base.manifest.name_zh}",
                 "summary": f"{base.manifest.name_zh}（{sec_label}）",
                 "file_path": path, "file_diff": file_diff, "diff_fields": human_diff,
+                "extra_meta": {"file_path": path, "file_diff": file_diff, "authored_kind": "pack_overlay", "authored_op": "reset"},
             }
     except AuthoringValidationError as exc:
         return exc.to_error_dict()
@@ -160,6 +186,7 @@ async def apply_workspace_pack_overlay_patch(
     store = get_authored_store(session)
     _ws, base = await resolve_bound_base_pack(session, ws_id, pack_id)
     path = overlay_doc_path(base.manifest.id)
+    _check_patch_size(patch, label=path)
     existing_doc = await store.get(ws_id, path)
     before_ov = parse_existing_overlay(base, existing_doc)
     try:
@@ -207,7 +234,7 @@ async def reset_workspace_pack_overlay(
     path = overlay_doc_path(base.manifest.id)
     existing_doc = await store.get(ws_id, path)
     if expected_version is not None and (existing_doc.version if existing_doc else 0) != expected_version:
-        raise AuthoringValidationError("AUTHORED_VERSION_CONFLICT", f"版本冲突：期望 v{expected_version}，当前为 v{existing_doc.version if existing_doc else 0}。")
+        raise AuthoredVersionConflictError(f"版本冲突：期望 v{expected_version}，当前为 v{existing_doc.version if existing_doc else 0}。")
     before_ov = parse_existing_overlay(base, existing_doc)
     try:
         after_ov = reset_overlay_sections(before_ov, sections, base=base)
@@ -220,7 +247,7 @@ async def reset_workspace_pack_overlay(
         new_version, after_text, new_sha = 0, "{}\n", ""
     else:
         after_text = serialize_overlay_json(after_ov)
-        doc = await store.put(ws_id, path, after_text)
+        doc = await store.put(ws_id, path, after_text, expected_version=expected_version)
         set_cached_workspace_pack_overlay(ws_id, base.manifest.id, after_ov, version=doc.version, content_sha256=doc.content_sha256)
         new_version, new_sha = doc.version, doc.content_sha256
     _df, file_diff = build_file_diff_preview(
@@ -245,17 +272,23 @@ async def reset_workspace_pack_overlay(
 
 async def patch_pack_overlay_op(session: AsyncSession, ctx: Any, params: Any) -> dict[str, Any]:
     args = params if isinstance(params, PackOverlayPatchArgs) else PackOverlayPatchArgs.model_validate(params)
-    return await apply_workspace_pack_overlay_patch(
-        session, int(ctx.workspace_id), pack_id=args.pack_id, patch=args.patch,
-        replace=args.replace, expected_version=args.expected_version, summary=args.summary,
-    )
+    try:
+        return await apply_workspace_pack_overlay_patch(
+            session, int(ctx.workspace_id), pack_id=args.pack_id, patch=args.patch,
+            replace=args.replace, expected_version=args.expected_version, summary=args.summary,
+        )
+    except AuthoredVersionConflictError as exc:
+        raise ValueError(f"版本冲突，请重新读取最新 /pack 配置后再试：{exc}") from exc
 
 
 async def reset_pack_overlay_op(session: AsyncSession, ctx: Any, params: Any) -> dict[str, Any]:
     args = params if isinstance(params, PackOverlayResetArgs) else PackOverlayResetArgs.model_validate(params)
-    return await reset_workspace_pack_overlay(
-        session, int(ctx.workspace_id), pack_id=args.pack_id, sections=args.sections, expected_version=args.expected_version,
-    )
+    try:
+        return await reset_workspace_pack_overlay(
+            session, int(ctx.workspace_id), pack_id=args.pack_id, sections=args.sections, expected_version=args.expected_version,
+        )
+    except AuthoredVersionConflictError as exc:
+        raise ValueError(f"版本冲突，请重新读取最新 /pack 配置后再试：{exc}") from exc
 
 
 async def undo_pack_overlay_op(session: AsyncSession, ctx: Any, before: dict[str, Any]) -> dict[str, Any]:
@@ -283,8 +316,11 @@ async def serialize_workspace_pack_overlay(
     path = overlay_doc_path(base.manifest.id)
     doc = await get_authored_store(session).get(int(workspace_id), path)
     ov = parse_existing_overlay(base, doc)
-    if ov is not None and doc is not None:
-        set_cached_workspace_pack_overlay(int(workspace_id), base.manifest.id, ov, version=doc.version, content_sha256=doc.content_sha256)
+    set_cached_workspace_pack_overlay(
+        int(workspace_id), base.manifest.id, ov,
+        version=doc.version if doc is not None else 0,
+        content_sha256=doc.content_sha256 if doc is not None else "",
+    )
     eff = apply_pack_overlay(base, ov, overlay_version=doc.version if doc is not None else 0)
     export_obj = json.loads(serialize_overlay_json(ov)) if ov is not None else {"schema_version": 1, "base_pack_id": base.manifest.id}
     return {
