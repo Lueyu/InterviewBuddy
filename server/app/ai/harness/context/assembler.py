@@ -240,6 +240,11 @@ def _apply_staging_and_exam_directives(
     qpeek = turn.get("question_peek_context") if isinstance(turn.get("question_peek_context"), dict) else None
     if qpeek and qpeek.get("short_code"):
         turn_directives["question_peek_context"] = build_question_peek_directive(qpeek)
+    recent_anchor = turn.get("recent_study_anchor")
+    if isinstance(recent_anchor, dict) and (recent_anchor.get("lessons") or recent_anchor.get("exams")):
+        request_data["recent_study_anchor"] = recent_anchor
+        if turn.get("recent_study_anchor_hint"):
+            turn_directives["recent_study_anchor_hint"] = str(turn["recent_study_anchor_hint"])
     return import_staging if isinstance(import_staging, dict) else None
 
 

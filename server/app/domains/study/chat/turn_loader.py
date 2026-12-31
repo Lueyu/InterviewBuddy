@@ -493,8 +493,22 @@ async def _load_turn(session, message_id, attempt, coach, trace):
             )
         except Exception:
             study_mastery_loop = None
+    recent_study_anchor: dict | None = None
+    recent_study_anchor_hint: str | None = None
+    try:
+        from app.domains.study.chat.recent_anchor import format_recent_study_anchor_hint, load_recent_study_anchor
+
+        recent_study_anchor = await load_recent_study_anchor(
+            session, row.workspace_id, exclude_note_id=active_study_note_id,
+        )
+        if recent_study_anchor:
+            recent_study_anchor_hint = format_recent_study_anchor_hint(recent_study_anchor)
+    except Exception:
+        recent_study_anchor = None
+        recent_study_anchor_hint = None
     return {"message_id": message_id, "attempt": attempt, "reply": reply, "row": row,
             "session_id": row.id, "curriculum_summary": curriculum_summary,
+            "recent_study_anchor": recent_study_anchor, "recent_study_anchor_hint": recent_study_anchor_hint,
             "history": history, "question": question, "action": action, "prior": prior,
             "project_id": resolved_project_id, "has_bound_project": has_bound_project,
             "has_unarchived_projects": has_unarchived_projects, "project_relevant": project_relevant,

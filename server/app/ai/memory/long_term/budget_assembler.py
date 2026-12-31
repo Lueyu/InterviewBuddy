@@ -340,33 +340,31 @@ async def build_layered_memory_context(
             "all_memory_ids": [],
         }
 
+    from app.ai.memory.long_term.short_reply_gate import should_skip_semantic_memory_recall
+
     sess_info = getattr(session, "info", None)
     before_backfilled = int(sess_info.get("memory_embeddings_backfilled") or 0) if isinstance(sess_info, dict) else 0
+    skip_short_reply = bool(
+        (query or "").strip()
+        and _conflict_mod._CUSTOM_MEMORY_RANKER is None
+        and should_skip_semantic_memory_recall(query)
+    )
     rows = await load_eligible_active_memories(
         session,
         workspace_id,
+        mtypes=CORE_DEFAULT_TYPES if skip_short_reply else None,
         project_id=project_id,
-        query=query,
+        query="" if skip_short_reply else query,
         include_project_memories=include_project_memories,
         ambiguous_project_names=ambiguous_project_names,
     )
     after_backfilled = int(sess_info.get("memory_embeddings_backfilled") or 0) if isinstance(sess_info, dict) else 0
     embeddings_backfilled = max(0, after_backfilled - before_backfilled)
     if not rows:
-        return {
-            "core_memories": [],
-            "core_tokens": 0,
-            "core_ids": [],
-            "recalled_excerpts": [],
-            "recalled_ids": [],
-            "all_memory_ids": [],
-        }
+        return {"core_memories": [], "core_tokens": 0, "core_ids": [], "recalled_excerpts": [], "recalled_ids": [], "all_memory_ids": []}
     active_projects_map, _ = await _load_active_project_names(session, workspace_id)
 
-    # Layer 1: Global Core (strict budget, sorted by importance desc, id asc for stable KV-Cache prefix).
-    # Pin only strict unconditional anchor types (`Identity`, `StandingRule`) into always-on Core;
-    # `CareerGoal` / `Preference` / schedule items marked `tier=core` still enter Layer 2 recall
-    # (retaining their core `tier_boost`) so they require topical relevance on query turns.
+    # Layer 1: Global Core (importance desc, id asc for stable KV-Cache prefix).
     core_rows = sorted(
         [
             r
@@ -404,7 +402,7 @@ async def build_layered_memory_context(
     core_id_set = set(core_ids)
 
     # Layer 2 & 3: Long-Term Semantic + Active Short-Term Working (excluding items already pinned in Core)
-    recall_candidates = [r for r in rows if r.id not in core_id_set]
+    recall_candidates = [] if skip_short_reply else [r for r in rows if r.id not in core_id_set]
     multihop_meta: dict[str, Any] = {"triggered": False, "sub_queries": [], "promoted_count": 0}
     if recall_candidates:
         if enable_multihop_decompose and (query or "").strip() and _conflict_mod._CUSTOM_MEMORY_RANKER is None:
@@ -490,6 +488,7 @@ async def build_layered_memory_context(
         "all_memory_ids": [*core_ids, *recalled_ids],
         "embeddings_backfilled": embeddings_backfilled,
         "retrieval_meta": {
+            "skipped_short_reply": skip_short_reply,
             "filtered_out_count": filtered_out_count,
             "threshold": MEMORY_RECALL_MIN_SCORE,
             "secondary_threshold": MEMORY_RECALL_SECONDARY_MIN_SCORE,

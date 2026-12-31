@@ -36,7 +36,7 @@
       "panel_intent": "questions",
       "role": "collect",
       "backend_action": "explain",
-      "pattern": "(?:题库|(?:搜|查找|检索).{0,6}(?:面试题|真题|练习题|原题)|找几道.{0,12}(?:面试题|真题|练习题|题)|(?<![A-Za-z0-9_])question bank(?![A-Za-z0-9_]))"
+      "pattern": "(?:题库|(?:资料库|知识库).{0,14}(?:面试题|真题|练习题|原题)|(?:搜|查找|检索).{0,6}(?:面试题|真题|练习题|原题)|找几道.{0,12}(?:面试题|真题|练习题|题)|(?<![A-Za-z0-9_])question bank(?![A-Za-z0-9_]))"
     },
     {
       "id": "exam_history_trend",
@@ -85,7 +85,7 @@
       "id": "role_resume",
       "role": "resume",
       "backend_action": "project",
-      "pattern": "(?:简历|(?<![A-Za-z0-9_])STAR(?![A-Za-z0-9_])|梳理.{0,8}项目|结合.{0,60}项目|我的项目|补强|项目改进|my project|improve my project|(?<![A-Za-z0-9_])JD(?![A-Za-z0-9_])|(?<![A-Za-z0-9_])resume(?![A-Za-z0-9_]))"
+      "pattern": "(?:简历|(?<![A-Za-z0-9_])STAR(?![A-Za-z0-9_])|梳理.{0,8}项目|结合.{0,60}项目|我的项目|(?:项目|简历|工程|代码)补强|项目改进|my project|improve my project|(?<![A-Za-z0-9_])JD(?![A-Za-z0-9_])|(?<![A-Za-z0-9_])resume(?![A-Za-z0-9_]))"
     },
     {
       "id": "role_analyst",
@@ -107,7 +107,7 @@
     },
     {
       "action": "improve",
-      "pattern": "补强|项目改进|improve my project"
+      "pattern": "(?:项目|简历|工程|代码)补强|项目改进|improve my project"
     },
     {
       "action": "project",
@@ -174,6 +174,9 @@
     {"id": "C29", "input": "Summarize the important notes about locking.", "expected_role": "coach", "expected_intent": null, "expected_action": "explain"},
     {"id": "C30", "input": "Please import my notes.", "expected_role": "collect", "expected_intent": "import", "expected_action": "explain"},
     {"id": "C31", "input": "上传这份面经材料，再提取考点。", "expected_role": "collect", "expected_intent": "import", "expected_action": "explain"},
-    {"id": "C32", "input": "导入文件的解析流程如何工作？", "expected_role": "coach", "expected_intent": null, "expected_action": "mechanism"}
+    {"id": "C32", "input": "导入文件的解析流程如何工作？", "expected_role": "coach", "expected_intent": null, "expected_action": "mechanism"},
+    {"id": "C33", "input": "优先补强域「状态管理与 Memory」，请结合这道错题帮我复盘", "expected_role": "coach", "expected_intent": null, "expected_action": "explain"},
+    {"id": "C34", "input": "资料库里和今天有关的面试题也给我发一下", "expected_role": "collect", "expected_intent": "questions", "expected_action": "explain"},
+    {"id": "C35", "input": "帮我做一次项目补强，梳理并发竞态修复方案", "expected_role": "resume", "expected_intent": null, "expected_action": "improve"}
   ]
 }
