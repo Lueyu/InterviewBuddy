@@ -11,8 +11,14 @@ from app.ai.harness.contracts import CapabilityPlugin, OpSpec, PackContract, Res
 from app.ai.harness.registry.skills import SkillIndexRegistry
 from app.ai.harness.tools import hitl as hitl_tools
 from app.ai.harness.tools.generic import resource_tools, skill_tool
+from app.ai.packs.overlay import register_workspace_overlay_provider
 from app.ai.packs.registry import PackRegistry
 from app.ai.packs.schema import LoadedPack
+from app.domains.authoring.pack_overlay_ops import (
+    PACK_OVERLAY_RESOURCE_KIND, clear_pack_overlay_cache, evict_missing_workspace_overlays,
+    get_cached_workspace_pack_overlay, hydrate_overlay_doc_into_cache,
+    prepare_pack_overlay_proposal, resolve_workspace_pack_overlay_contract,
+)
 from app.domains.authoring.validators import (
     AuthoringValidationError,
     PackItemModel,
@@ -51,10 +57,8 @@ def _ws_id(ctx: Any) -> int:
 
 
 def clear_authoring_overlays() -> None:
-    _WS_SKILL_OVERLAYS.clear()
-    _WS_SKILL_CONTENTS.clear()
-    _WS_PACK_OVERLAYS.clear()
-    _WS_PACK_FILES.clear()
+    _WS_SKILL_OVERLAYS.clear(); _WS_SKILL_CONTENTS.clear()
+    _WS_PACK_OVERLAYS.clear(); _WS_PACK_FILES.clear(); clear_pack_overlay_cache()
 
 
 def get_workspace_skill_registry(workspace_id: int) -> SkillIndexRegistry:
@@ -121,9 +125,10 @@ async def _hydrate_workspace_overlays(session: AsyncSession | None, workspace_id
         store = get_authored_store(session)
     except ValueError:
         return
+    if isinstance(store, DbDocumentStore) and not isinstance(session, AsyncSession): return
     ws_id = int(workspace_id)
     skill_reg, pack_reg = get_workspace_skill_registry(ws_id), get_workspace_pack_registry(ws_id)
-    grouped: dict[str, dict[str, str]] = {}
+    grouped: dict[str, dict[str, str]] = {}; seen_ov: set[str] = set()
     for doc in await _batch_load_authored_docs(session, store, ws_id, prefixes=("skills/", "packs/")):
         if doc.path.startswith("skills/"):
             stem = PurePosixPath(doc.path).stem
@@ -136,8 +141,11 @@ async def _hydrate_workspace_overlays(session: AsyncSession | None, workspace_id
                 continue
         elif doc.path.startswith("packs/"):
             parts = doc.path.split("/")
-            if len(parts) >= 3:
+            if len(parts) == 3 and parts[2] == "overlay.json":
+                seen_ov.add(parts[1]); hydrate_overlay_doc_into_cache(ws_id, doc)
+            elif len(parts) >= 3:
                 grouped.setdefault(parts[1], {})[doc.path] = doc.content
+    evict_missing_workspace_overlays(ws_id, seen_ov)
     for pid, files_map in grouped.items():
         if pack_reg.get_loaded(pid) is not None:
             continue
@@ -201,6 +209,8 @@ def overlay_workspace_skills(reg_skills: list[SkillIndexEntry], workspace_id: in
 def resolve_workspace_authored_pack_contract(workspace_id: int, pack_id: str | None) -> PackContract | None:
     if not pack_id:
         return None
+    if (overlay_contract := resolve_workspace_pack_overlay_contract(int(workspace_id), pack_id)) is not None:
+        return overlay_contract
     pack_reg = _WS_PACK_OVERLAYS.get(int(workspace_id))
     return pack_reg.get(pack_id) if pack_reg is not None else None
 
@@ -488,8 +498,10 @@ async def get_profile_doc_res(session: AsyncSession, ctx: Any, resource_id: Any)
 def register_authoring_runtime_hooks() -> None:
     resource_tools.register_resource_proposal_preparer("skill", prepare_skill_proposal)
     resource_tools.register_resource_proposal_preparer("pack", prepare_pack_proposal)
+    resource_tools.register_resource_proposal_preparer("pack_overlay", prepare_pack_overlay_proposal)
     resource_tools.register_resource_proposal_preparer("profile_doc", prepare_profile_doc_proposal)
     resource_tools.register_workspace_pack_resolver(resolve_workspace_authored_pack_contract)
+    register_workspace_overlay_provider(get_cached_workspace_pack_overlay)
     skill_tool.register_workspace_skill_overlay(resolve_workspace_authored_skill, list_workspace_authored_skills)
     hitl_tools.register_workspace_pack_resolver(resolve_workspace_authored_pack_contract)
 
@@ -524,6 +536,7 @@ AUTHORING_PLUGIN = CapabilityPlugin(
                 "update": OpSpec(name="update", args_model=ProfileDocWriteArgs, risk="T2", handler=update_profile_doc_op, undo=undo_profile_doc_op, ui_navigate="/twin", description="更新工作区作者层声明式文档（T2 审批与 Diff 预览）。"),
             },
         ),
+        PACK_OVERLAY_RESOURCE_KIND,
     ),
 )
 

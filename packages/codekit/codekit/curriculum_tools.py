@@ -364,6 +364,13 @@ def sanitize_lesson_for_cloud_policy(
 
 def build_task_pack_markdown(task_envelope: dict[str, Any]) -> str:
     """Build a self-contained copy-paste Task Pack for external chat apps (e.g., Doubao)."""
+    from codekit.curriculum_consulting_prompts import (
+        build_consulting_task_pack_markdown,
+        is_consulting_personalization,
+    )
+
+    if is_consulting_personalization(task_envelope.get("personalization_packet")):
+        return build_consulting_task_pack_markdown(task_envelope)
     topic = str(task_envelope.get("topic") or task_envelope.get("title") or "Untitled Lesson")
     mode = str(task_envelope.get("mode") or "create")
     ek = str(task_envelope.get("external_key") or "")

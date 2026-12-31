@@ -39,6 +39,14 @@ PRODUCT_CAPABILITIES: dict[str, dict[str, Any]] = {
         "summary_zh": "管理咨询主线（MBB / 大厂战略与 BA）：开放新建 Case 实战、Exhibit 图表推演、PEI 深挖与方案写作考核。",
         "summary_en": "Management Consulting flagship track (MBB / Big-Tech Strategy & BA): open for new Case drills, Exhibit analysis, PEI coaching, and case-proposal exams.",
     },
+    "workspace_pack_overlay": {
+        "status": "active_new",
+        "new_creation": True,
+        "historical_read": True,
+        "export_supported": True,
+        "summary_zh": "已绑定官方职业包的声明式稀疏自定义补丁（/pack Overlay）：支持在 L0 安全天花板内定制流派、权重、Rubric、追问树、语音蓝图、病灶、热词与精讲模板，并支持 T2 Diff 审批、撤销与 JSON 导入导出。",
+        "summary_en": "Workspace sparse declarative overlay (/pack) for the bound official Domain Pack: customize prompts, weights, rubrics, grill trees, voice blueprint, habits, ASR hotwords, and curriculum templates within L0 safety ceilings with T2 Diff approval, Undo, and JSON export/import.",
+    },
     "manual_fact_correction": {
         "status": "manual_only",
         "new_creation": False,

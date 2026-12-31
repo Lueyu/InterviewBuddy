@@ -17,6 +17,7 @@ from app.ai.eval.curriculum_validator import (
     build_task_pack_markdown,
 )
 from app.ai.harness.contracts import OpSpec, WorkflowSpec
+from app.ai.packs import pack_allows_capability
 from app.domains.study.curriculum.author_service import (
     _load_existing_lesson_dict,
     claim_author_task,
@@ -192,33 +193,63 @@ def _translate_http_err(exc: HTTPException) -> dict[str, Any]:
 
 
 async def _wf_list_runners(db: AsyncSession, ctx: Any, _params: Any) -> dict[str, Any]:
-    return {"ok": True, **list_available_runners(int(ctx.workspace_id))}
+    ws = await _load_ws(db, ctx)
+    return {"ok": True, **list_available_runners(int(ctx.workspace_id), allow_repo_scan=pack_allows_capability(ws, "repo_scan"))}
+
+
+def _normalize_runner_for_pack(
+    ws: Workspace, *, runner_type: str, runner_id: str, source_repo: str | None, focus_paths: list[str]
+) -> tuple[str, str, dict[str, Any] | None]:
+    if pack_allows_capability(ws, "repo_scan"):
+        return runner_type, runner_id, None
+    if source_repo or focus_paths or runner_type not in {"builtin", "cloud_concept", "task_pack"}:
+        return runner_type, runner_id, {
+            "ok": False, "error_code": "PACK_CAPABILITY_DISABLED",
+            "message": "当前职业方向不支持本地代码仓或外部 IDE 读码精讲，请使用云端概念精讲（cloud_concept）或任务包（task_pack）。",
+            "suggestions": ["改传 runner_type='cloud_concept', runner_id='cloud_concept'，且不传 source_repo。"],
+        }
+    if runner_type == "builtin":
+        return "cloud_concept", "cloud_concept", None
+    return runner_type, runner_id, None
+
+
+async def _prepare_create_proposal(db: AsyncSession, ctx: Any, params: Any) -> dict[str, Any]:
+    args = params if isinstance(params, AuthorCreateArgs) else AuthorCreateArgs.model_validate(params)
+    ws = await _load_ws(db, ctx)
+    eff_rt, eff_rid, err = _normalize_runner_for_pack(
+        ws, runner_type=args.runner_type, runner_id=args.runner_id, source_repo=args.source_repo, focus_paths=args.focus_paths
+    )
+    if err is not None:
+        return err
+    eff_mode = "concept_cloud" if eff_rt == "cloud_concept" else args.mode
+    eff_repo = None if eff_rt == "cloud_concept" else args.source_repo
+    enriched = {**args.model_dump(mode="json"), "mode": eff_mode, "runner_type": eff_rt, "runner_id": eff_rid, "source_repo": eff_repo}
+    diff_fields = [
+        {"label": "讲义主题", "before": "—", "after": args.topic},
+        {"label": "呈现形式", "before": "—", "after": args.content_format},
+        {"label": "执行引擎", "before": "—", "after": eff_rt},
+    ]
+    if eff_repo:
+        diff_fields.append({"label": "关联代码仓", "before": "—", "after": eff_repo})
+    return {"ok": True, "params": enriched, "title": f"curriculum_author.create · {args.topic[:60]}", "diff_fields": diff_fields}
 
 
 async def _wf_create(db: AsyncSession, ctx: Any, params: Any) -> dict[str, Any]:
     args = params if isinstance(params, AuthorCreateArgs) else AuthorCreateArgs.model_validate(params)
     ws = await _load_ws(db, ctx)
-    eff_mode = "concept_cloud" if args.runner_type == "cloud_concept" else args.mode
-    eff_repo = None if args.runner_type == "cloud_concept" else args.source_repo
+    eff_rt, eff_rid, err = _normalize_runner_for_pack(
+        ws, runner_type=args.runner_type, runner_id=args.runner_id, source_repo=args.source_repo, focus_paths=args.focus_paths
+    )
+    if err is not None:
+        return err
+    eff_mode = "concept_cloud" if eff_rt == "cloud_concept" else args.mode
+    eff_repo = None if eff_rt == "cloud_concept" else args.source_repo
     try:
         res = await create_author_task(
-            db,
-            ws,
-            mode=eff_mode,
-            content_format=args.content_format,
-            topic=args.topic,
-            external_key=args.external_key,
-            session_id=getattr(ctx, "session_id", None),
-            domain_id=args.domain_id,
-            topic_id=args.topic_id,
-            order_no=args.order_no,
-            source_repo=eff_repo,
-            focus_paths=args.focus_paths,
-            user_instructions=args.user_instructions,
-            runner_type=args.runner_type,
-            runner_id=args.runner_id,
-            is_owner=_is_owner(ctx),
-            commit=False,
+            db, ws, mode=eff_mode, content_format=args.content_format, topic=args.topic, external_key=args.external_key,
+            session_id=getattr(ctx, "session_id", None), domain_id=args.domain_id, topic_id=args.topic_id, order_no=args.order_no,
+            source_repo=eff_repo, focus_paths=args.focus_paths, user_instructions=args.user_instructions,
+            runner_type=eff_rt, runner_id=eff_rid, is_owner=_is_owner(ctx), commit=False,
         )
     except HTTPException as exc:
         return _translate_http_err(exc)
@@ -249,7 +280,13 @@ async def _prepare_update_proposal(db: AsyncSession, ctx: Any, params: Any) -> d
             "message": f"未找到要更新的精讲讲义（note_id={args.note_id!r}, external_key={args.external_key!r}）。",
             "suggestions": ["先通过 `query_resources(kind='note')` 确认当前工作区内的 `note_id` 后重试。"],
         }
-    if args.runner_type == "cloud_concept" and existing_note.source_repo:
+    ws = await _load_ws(db, ctx)
+    eff_rt, eff_rid, cap_err = _normalize_runner_for_pack(
+        ws, runner_type=args.runner_type, runner_id=args.runner_id, source_repo=args.source_repo, focus_paths=args.focus_paths
+    )
+    if cap_err is not None:
+        return cap_err
+    if eff_rt == "cloud_concept" and existing_note.source_repo:
         return {
             "ok": False,
             "error_code": "CLOUD_CONCEPT_INCOMPATIBLE_WITH_REPO_LESSON",
@@ -264,30 +301,24 @@ async def _prepare_update_proposal(db: AsyncSession, ctx: Any, params: Any) -> d
     resolved_fmt = args.content_format or (
         str(existing_lesson.get("content_format") or "markdown") if existing_lesson else "markdown"
     )
-    resolved_repo = None if args.runner_type == "cloud_concept" else (args.source_repo or existing_note.source_repo or None)
+    resolved_repo = None if eff_rt == "cloud_concept" else (args.source_repo or existing_note.source_repo or None)
     enriched_params = {
         **args.model_dump(mode="json"),
-        "note_id": existing_note.id,
-        "external_key": resolved_ek,
-        "topic": resolved_topic,
-        "content_format": resolved_fmt,
-        "source_repo": resolved_repo,
+        "note_id": existing_note.id, "external_key": resolved_ek, "topic": resolved_topic,
+        "content_format": resolved_fmt, "source_repo": resolved_repo, "runner_type": eff_rt, "runner_id": eff_rid,
     }
     diff_fields = [{"label": "目标讲义", "before": "—", "after": f"#{existing_note.id} · {resolved_topic}"}]
     if resolved_fmt:
         diff_fields.append({"label": "呈现形式", "before": "—", "after": resolved_fmt})
-    if args.runner_type:
-        diff_fields.append({"label": "执行引擎", "before": "—", "after": args.runner_type})
+    if eff_rt:
+        diff_fields.append({"label": "执行引擎", "before": "—", "after": eff_rt})
     if resolved_repo:
         diff_fields.append({"label": "关联代码仓", "before": "—", "after": resolved_repo})
     if args.user_instructions:
         diff_fields.append({"label": "精修要点", "before": "—", "after": args.user_instructions[:400]})
     return {
-        "ok": True,
-        "params": enriched_params,
-        "title": f"curriculum_author.update · #{existing_note.id}",
-        "diff_fields": diff_fields,
-        "extra_meta": {"target_note_id": existing_note.id, "target_note_title": resolved_topic},
+        "ok": True, "params": enriched_params, "title": f"curriculum_author.update · #{existing_note.id}",
+        "diff_fields": diff_fields, "extra_meta": {"target_note_id": existing_note.id, "target_note_title": resolved_topic},
     }
 
 
@@ -296,24 +327,17 @@ async def _wf_update(db: AsyncSession, ctx: Any, params: Any) -> dict[str, Any]:
     if args.note_id is None and not args.external_key:
         return {"ok": False, "error_code": "MISSING_TARGET", "message": "更新精讲必须提供 `note_id` 或 `external_key`。"}
     ws = await _load_ws(db, ctx)
-    eff_repo = None if args.runner_type == "cloud_concept" else args.source_repo
+    eff_rt, eff_rid, err = _normalize_runner_for_pack(
+        ws, runner_type=args.runner_type, runner_id=args.runner_id, source_repo=args.source_repo, focus_paths=args.focus_paths
+    )
+    if err is not None:
+        return err
+    eff_repo = None if eff_rt == "cloud_concept" else args.source_repo
     try:
         res = await create_author_task(
-            db,
-            ws,
-            mode="update",
-            content_format=args.content_format,
-            topic=args.topic,
-            external_key=args.external_key,
-            note_id=args.note_id,
-            session_id=getattr(ctx, "session_id", None),
-            source_repo=eff_repo,
-            focus_paths=args.focus_paths,
-            user_instructions=args.user_instructions,
-            runner_type=args.runner_type,
-            runner_id=args.runner_id,
-            is_owner=_is_owner(ctx),
-            commit=False,
+            db, ws, mode="update", content_format=args.content_format, topic=args.topic, external_key=args.external_key,
+            note_id=args.note_id, session_id=getattr(ctx, "session_id", None), source_repo=eff_repo, focus_paths=args.focus_paths,
+            user_instructions=args.user_instructions, runner_type=eff_rt, runner_id=eff_rid, is_owner=_is_owner(ctx), commit=False,
         )
     except HTTPException as exc:
         return _translate_http_err(exc)
@@ -441,6 +465,7 @@ CURRICULUM_AUTHOR_WORKFLOW_SPEC = WorkflowSpec(
             risk="T2",
             quota_gated=True,
             handler=_wf_create,
+            prepare_proposal=_prepare_create_proposal,
             description="提议生成新的个性化精讲讲义（支持可交互 HTML 与源码/云端概念模式；需用户在网页卡片批准后执行）。",
         ),
         "update": OpSpec(

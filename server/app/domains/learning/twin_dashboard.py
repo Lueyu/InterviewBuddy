@@ -48,7 +48,9 @@ _LEGACY_SEED_SKILL_TO_PACK_DOMAIN: dict[str, str] = {
 
 
 def _resolve_active_loaded_pack(ws: Workspace) -> LoadedPack | None:
-    """Resolve the workspace's active LoadedPack 100% dynamically from PackRegistry / packs/ directory."""
+    """Resolve the workspace's active LoadedPack (Official Base + Workspace Sparse Overlay)."""
+    from app.ai.packs.overlay import resolve_effective_loaded_pack
+
     pack_id = resolve_pack_id_for_workspace(ws)
     packs_reg = get_harness_registry().packs
     if not packs_reg.all():
@@ -56,7 +58,7 @@ def _resolve_active_loaded_pack(ws: Workspace) -> LoadedPack | None:
             packs_reg.load_default_packs()
         except Exception:
             pass
-    loaded = packs_reg.get_loaded(pack_id)
+    loaded = resolve_effective_loaded_pack(pack_id, workspace_id=getattr(ws, "id", None), registry=packs_reg) or packs_reg.get_loaded(pack_id)
     if loaded is not None:
         return loaded
     pack_dir = resolve_packs_root() / pack_id
@@ -204,6 +206,9 @@ async def build_competency_domains_and_pack_meta(
     ws: Workspace,
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     """Load pack_meta & competency_domains dynamically from the workspace's active pack and real independent evidence."""
+    from app.domains.authoring.plugin import _hydrate_workspace_overlays
+
+    await _hydrate_workspace_overlays(session, ws.id)
     loaded = _resolve_active_loaded_pack(ws)
     if loaded is None:
         return {
@@ -211,14 +216,19 @@ async def build_competency_domains_and_pack_meta(
             "name_zh": "",
             "name_en": "",
             "domain_count": 0,
+            "custom_relaxed_rubric": False,
         }, []
 
-    pack_domains = list(loaded.competencies.domains)
+    pack_domains = [d for d in loaded.competencies.domains if not bool(getattr(d, "archived", False))] or list(loaded.competencies.domains)
     pack_meta = {
         "pack_id": loaded.manifest.id,
         "name_zh": loaded.manifest.name_zh,
         "name_en": loaded.manifest.name_en,
         "domain_count": len(pack_domains),
+        "overlay_version": int(getattr(loaded, "overlay_version", 0) or 0),
+        "overlay_summary": list(getattr(loaded, "overlay_summary", ())),
+        "custom_relaxed_rubric": bool(getattr(loaded, "custom_relaxed_rubric", False)),
+        "relaxed_rubric_reasons": list(getattr(loaded, "relaxed_rubric_reasons", ())),
     }
 
     domain_keys_lower: dict[str, str] = {}

@@ -1,5 +1,6 @@
 import type { Intent, InterviewerPressure, Role } from "./model";
 import sharedSkillSpec from "./builtin_skills_v1.json";
+import { PACK_CUSTOMIZE_SKILL_PRESET, PACK_SKILL_PRESETS } from "./packSkillPresets";
 
 export const SHARED_SKILL_SPEC = sharedSkillSpec;
 
@@ -11,6 +12,7 @@ export type BuiltinSkillId =
   | "plan"
   | "learn"
   | "writing-skills"
+  | "pack"
   | (string & {});
 
 export type BuiltinSkillIconKey =
@@ -339,6 +341,7 @@ export const BUILTIN_SKILLS: readonly BuiltinSkillSpec[] = [
       "Use /writing-skills to define baseline failure cases and trigger-only description, then draft a compliant skills/*.md Diff proposal.",
     params: [],
   },
+  PACK_CUSTOMIZE_SKILL_PRESET,
 ];
 
 const BUILTIN_SKILLS_BY_ID: Readonly<Record<string, BuiltinSkillSpec>> = Object.fromEntries(
@@ -362,7 +365,7 @@ const LEGACY_SKILL_ALIASES: Readonly<Record<string, LegacySkillAliasEntry>> =
 function inferPackSkillIcon(name: string): BuiltinSkillIconKey {
   if (name === "repo") return "folder-git";
   if (name === "sysdesign") return "network";
-  if (name === "tech-tutor") return "graduation-cap";
+  if (name === "tech-tutor" || name === "case-tutor") return "graduation-cap";
   if (name === "case" || name === "pei") return "briefcase";
   return "sparkles";
 }
@@ -370,52 +373,10 @@ function inferPackSkillIcon(name: string): BuiltinSkillIconKey {
 function inferPackSkillDefaults(name: string): Pick<BuiltinSkillSpec, "defaultRole" | "defaultAction"> {
   if (name === "repo") return { defaultRole: "resume", defaultAction: "project" };
   if (name === "sysdesign") return { defaultRole: "coach", defaultAction: "diagram" };
-  if (name === "tech-tutor") return { defaultRole: "coach", defaultAction: "explain" };
+  if (name === "tech-tutor" || name === "case-tutor") return { defaultRole: "coach", defaultAction: "explain" };
   if (name === "case" || name === "pei") return { defaultRole: "interviewer", defaultAction: "interview" };
   return { defaultRole: "coach", defaultAction: "explain" };
 }
-
-const PACK_SKILL_PRESETS: Readonly<
-  Record<
-    string,
-    {
-      defaultPromptZh: string;
-      defaultPromptEn: string;
-      params: readonly SkillParamSpec[];
-    }
-  >
-> = {
-  "tech-tutor": {
-    defaultPromptZh:
-      "请启用 /tech-tutor v3 带我按原子切片做架构精读：先核对当前讲义或测验缺口，再用物理直觉与单选型钩子逐个击穿；如判断需要新建、更新或按考试失分补洞可交互 HTML 讲义，直接发起审批提案由我确认。",
-    defaultPromptEn:
-      "Start a /tech-tutor v3 architecture mastery session: ground in my current lesson/exam gaps, drill first-principles trade-offs one hook at a time, and propose an interactive HTML lesson create/update/patch card for my approval whenever helpful.",
-    params: [
-      {
-        key: "stage",
-        labelZh: "精读模式",
-        labelEn: "Stage",
-        defaultValue: "full",
-        options: [
-          { value: "full", labelZh: "五阶段闭环", labelEn: "Full Loop" },
-          { value: "gap", labelZh: "缺口靶向推演", labelEn: "Gap Drill" },
-          { value: "html", labelZh: "生成/更新 HTML 讲义", labelEn: "Author HTML" },
-          { value: "patch", labelZh: "按考试失分补洞", labelEn: "Exam Patch" },
-        ],
-      },
-      {
-        key: "depth",
-        labelZh: "深度",
-        labelEn: "Depth",
-        defaultValue: "standard",
-        options: [
-          { value: "standard", labelZh: "社招架构级", labelEn: "Senior Arch" },
-          { value: "deep", labelZh: "压测深挖级", labelEn: "Deep Stress" },
-        ],
-      },
-    ],
-  },
-};
 
 export function packSkillToBuiltinSpec(packSkill: {
   name: string;

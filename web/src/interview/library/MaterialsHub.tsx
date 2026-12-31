@@ -129,18 +129,16 @@ export function Materials({ initialTab = "notes" }: { initialTab?: MaterialsTab 
         <div className="cp-subhub-head-left">
           <h1>{consultingMaterials ? "商业资料" : "资料库"}</h1>
           <div className="cp-materials-tabs" role="tablist" aria-label="资料库视图切换">
-            {!consultingMaterials && (
-              <button
-                type="button"
-                role="tab"
-                aria-selected={tab === "curriculum"}
-                data-testid="materials-tab-curriculum"
-                className={`cp-segment-tab${tab === "curriculum" ? " is-active" : ""}`}
-                onClick={() => selectTab("curriculum")}
-              >
-                系统精讲
-              </button>
-            )}
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === "curriculum"}
+              data-testid="materials-tab-curriculum"
+              className={`cp-segment-tab${tab === "curriculum" ? " is-active" : ""}`}
+              onClick={() => selectTab("curriculum")}
+            >
+              {consultingMaterials ? "商业精讲" : "系统精讲"}
+            </button>
             <button
               type="button"
               role="tab"
@@ -196,7 +194,7 @@ export function Materials({ initialTab = "notes" }: { initialTab?: MaterialsTab 
         />
       )}
 
-      {tab === "curriculum" && !consultingMaterials ? (
+      {tab === "curriculum" ? (
         <MaterialsCurriculumPanel />
       ) : tab === "docs" ? (
         <KnowledgeBaseWorkspace />
@@ -228,7 +226,7 @@ export function Materials({ initialTab = "notes" }: { initialTab?: MaterialsTab 
                 className={`cp-notes-kind-pill${noteKindFilter === "curriculum" ? " is-active" : ""}`}
                 onClick={() => setNoteKindFilter("curriculum")}
               >
-                系统精讲
+                {consultingMaterials ? "商业精讲" : "系统精讲"}
               </button>
               <button
                 type="button"
@@ -276,7 +274,7 @@ export function Materials({ initialTab = "notes" }: { initialTab?: MaterialsTab 
                 : `/chat?study_note=${note.id}&tab=read`;
               const subtitle = isCurriculum
                 ? [
-                    note.order_no != null ? `第 ${note.order_no} 讲` : "系统精讲",
+                    note.order_no != null ? `第 ${note.order_no} 讲` : (consultingMaterials ? "商业精讲" : "系统精讲"),
                     masteryStatusLabel(note.mastery_status, false),
                     note.has_personal_notes ? "含个人批注" : null,
                   ]

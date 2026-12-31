@@ -22,18 +22,8 @@ import re
 import time
 from typing import Any, Literal
 
-from codekit.curriculum_author_prompts import (
-    AUTHOR_SYSTEM_PROMPT,
-    build_incremental_section_update_instruction,
-    build_outline_instruction,
-    build_pass_a_instruction,
-    build_pass_b_instruction,
-    build_pass_c_instruction,
-    build_pass_d_cards_instruction,
-    build_recon_prompt,
-    build_repair_instruction,
-    build_shared_context_message,
-)
+from codekit.curriculum_author_prompts import build_recon_prompt
+from codekit.curriculum_consulting_prompts import is_consulting_personalization, resolve_author_prompt_bundle
 from codekit.curriculum_blocks import parse_markdown_blocks
 from codekit.curriculum_fuse import OuterFuseGuard, extract_json_object as _extract_json
 from codekit.curriculum_tools import collect_repo_benchmarks, read_numbered_slice
@@ -271,18 +261,12 @@ async def author_curriculum_lesson(
     telemetry.stage_timings["recon_s"] = round(time.monotonic() - s1_t0, 2)
 
     # Constant Prefix shared across Outline, Passes A/B/C/D, and Repairs for KV-Cache hits!
+    prompts = resolve_author_prompt_bundle(is_consulting_personalization(pers))
     shared_prefix: list[dict[str, Any]] = [
-        {"role": "system", "content": AUTHOR_SYSTEM_PROMPT},
-        build_shared_context_message(
-            mode=mode,
-            topic=topic,
-            external_key=external_key,
-            domain_id=domain_id,
-            topic_id=topic_id,
-            source_repo=source_repo,
-            user_instructions=user_instructions,
-            personalization_packet=pers,
-            evidence_ledger=evidence_ledger,
+        {"role": "system", "content": prompts["system"]},
+        prompts["shared_ctx"](
+            mode=mode, topic=topic, external_key=external_key, domain_id=domain_id, topic_id=topic_id,
+            source_repo=source_repo, user_instructions=user_instructions, personalization_packet=pers, evidence_ledger=evidence_ledger,
         ),
     ]
 
@@ -325,19 +309,17 @@ async def author_curriculum_lesson(
         await _emit(progress_cb, "draft_update", f"并发增量更新 {len(valid_targets)} 个漂移/个性化章节", 42)
 
         async def _update_one(sid: str) -> tuple[str, AuthorLlmReply]:
-            reasons = err_by_sec.get(sid) or ["对齐最新源码与个人学习画像"]
-            upd_msg = build_incremental_section_update_instruction(
-                section_id=sid,
-                existing_section_md=_compact_walkthroughs_for_prompt(existing_secs[sid]),
-                drift_reasons=reasons,
-                user_instructions=user_instructions,
+            reasons = err_by_sec.get(sid) or [prompts["default_reason"]]
+            upd_msg = prompts["inc_update"](
+                section_id=sid, raw_section_md=existing_secs[sid],
+                compact_section_md=_compact_walkthroughs_for_prompt(existing_secs[sid]),
+                drift_reasons=reasons, user_instructions=user_instructions,
             )
             return sid, await call_llm([*shared_prefix, {"role": "user", "content": upd_msg}])
 
         outline_stub = json.dumps({"title": lesson.get("title"), "updated_sections": valid_targets}, ensure_ascii=False)
-        cards_coro = call_llm(
-            [*shared_prefix, {"role": "user", "content": build_pass_d_cards_instruction(external_key=external_key, outline_json=outline_stub, existing_cards=lesson.get("cards") or [])}],
-        )
+        cards_prompt = prompts["pass_d"](external_key=external_key, outline_json=outline_stub, existing_cards=lesson.get("cards") or [])
+        cards_coro = call_llm([*shared_prefix, {"role": "user", "content": cards_prompt}])
         gathered = await asyncio.gather(*(_update_one(sid) for sid in valid_targets), cards_coro)
         upd_results = gathered[:-1]
         cards_reply = gathered[-1]
@@ -363,7 +345,7 @@ async def author_curriculum_lesson(
                 stale_memory_proposals = [p for p in cards_obj["stale_memory_proposals"] if isinstance(p, dict)]
     else:
         await _emit(progress_cb, "outline", "规划五段式精讲大纲并预热前缀缓存", 22)
-        outline_reply = await call_llm([*shared_prefix, {"role": "user", "content": build_outline_instruction(mode=mode)}])
+        outline_reply = await call_llm([*shared_prefix, {"role": "user", "content": prompts["outline"](mode)}])
         if not outline_reply.ok:
             telemetry.elapsed_s = round(time.monotonic() - t0, 2)
             return {
@@ -382,12 +364,12 @@ async def author_curriculum_lesson(
         outline_json = json.dumps(outline_obj, ensure_ascii=False, indent=2)
 
         # Prefix KV-Cache is now warm from Stage 2 outline -> fan out 4 independent passes in parallel!
-        await _emit(progress_cb, "draft_parallel", "四路并行撰写痛点原理、源码走读、踩坑面试与 SRS 闪卡（共享热前缀缓存）", 45)
+        await _emit(progress_cb, "draft_parallel", prompts["draft_msg"], 45)
         rep_a, rep_b, rep_c, rep_d = await asyncio.gather(
-            call_llm([*shared_prefix, {"role": "user", "content": build_pass_a_instruction(outline_json, mode=mode)}]),
-            call_llm([*shared_prefix, {"role": "user", "content": build_pass_b_instruction(outline_json, mode=mode)}]),
-            call_llm([*shared_prefix, {"role": "user", "content": build_pass_c_instruction(outline_json)}]),
-            call_llm([*shared_prefix, {"role": "user", "content": build_pass_d_cards_instruction(external_key=external_key, outline_json=outline_json)}]),
+            call_llm([*shared_prefix, {"role": "user", "content": prompts["pass_a"](outline_json, mode)}]),
+            call_llm([*shared_prefix, {"role": "user", "content": prompts["pass_b"](outline_json, mode)}]),
+            call_llm([*shared_prefix, {"role": "user", "content": prompts["pass_c"](outline_json)}]),
+            call_llm([*shared_prefix, {"role": "user", "content": prompts["pass_d"](external_key=external_key, outline_json=outline_json)}]),
         )
 
         for label, rep in (("pass_a", rep_a), ("pass_b", rep_b), ("pass_c", rep_c), ("pass_d", rep_d)):
@@ -471,7 +453,7 @@ async def author_curriculum_lesson(
         repaired_sections: dict[str, str] = {}
 
         async def _repair_one(sid: str, cur_content: str, msgs: list[str]) -> tuple[str, AuthorLlmReply]:
-            rep_prompt = build_repair_instruction(section_id=sid, current_content=cur_content, error_messages=msgs)
+            rep_prompt = prompts["repair"](section_id=sid, current_content=cur_content, error_messages=msgs)
             return sid, await call_llm([*shared_prefix, {"role": "user", "content": rep_prompt}])
 
         cards_json = json.dumps(lesson.get("cards") or [], ensure_ascii=False, indent=2)

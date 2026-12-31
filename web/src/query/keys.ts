@@ -149,6 +149,31 @@ export interface SettingsAuthoredSkillsResponse {
   readonly: boolean;
 }
 
+export interface PackOverlayModuleBadge {
+  key: string;
+  label_zh: string;
+  label_en: string;
+  tone?: "warn" | "neutral";
+}
+
+export interface SettingsPackOverlayPayload {
+  pack_id: string;
+  name_zh: string;
+  name_en: string;
+  file_path: string;
+  version: number;
+  has_overlay: boolean;
+  readonly: boolean;
+  updated_at?: string | null;
+  custom_relaxed_rubric: boolean;
+  relaxed_rubric_reasons: string[];
+  modules: PackOverlayModuleBadge[];
+  overlay: Record<string, unknown>;
+  export_json: string;
+  customizable_sections: string[];
+  effective_summary?: Record<string, unknown>;
+}
+
 export interface SettingsWebSearchPayload {
   enabled: boolean;
   provider_configured: boolean;
@@ -178,6 +203,7 @@ export const queryKeys = {
   settingsModels: () => ["settings", "models"] as const,
   settingsAgentMd: () => ["settings", "agent-md"] as const,
   settingsAuthoredSkills: () => ["settings", "authored-skills"] as const,
+  settingsPackOverlay: () => ["settings", "pack-overlay"] as const,
   settingsWebSearch: () => ["settings", "web-search"] as const,
   llmSharing: () => ["auth", "llm-sharing"] as const,
   storageQuota: () => ["runtime", "storage-quota"] as const,
@@ -229,6 +255,13 @@ export const settingsWebSearchQuery = () =>
   queryOptions({
     queryKey: queryKeys.settingsWebSearch(),
     queryFn: ({ signal }) => api.get<SettingsWebSearchPayload>("/settings/web-search", signal),
+    staleTime: STALE_TIMES.view,
+  });
+
+export const settingsPackOverlayQuery = () =>
+  queryOptions({
+    queryKey: queryKeys.settingsPackOverlay(),
+    queryFn: ({ signal }) => api.get<SettingsPackOverlayPayload>("/packs/overlay/active", signal),
     staleTime: STALE_TIMES.view,
   });
 

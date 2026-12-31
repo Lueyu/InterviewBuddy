@@ -126,10 +126,10 @@ const MODELS_REGISTRY_FIXTURE = {
 // ============================================================================
 
 test("All 5 Core built-in skills render in bar launcher with zero clutter, mount /grill quick-params, and wire active_skill/skill_params/model_id", async () => {
-  assert.equal(BUILTIN_SKILLS.length, 7);
+  assert.equal(BUILTIN_SKILLS.length, 8);
   assert.deepEqual(
     BUILTIN_SKILLS.map((s) => s.id),
-    ["exam", "grill", "mianjing", "review", "plan", "learn", "writing-skills"],
+    ["exam", "grill", "mianjing", "review", "plan", "learn", "writing-skills", "pack"],
   );
   assert.deepEqual(
     FEATURED_EMPTY_SKILLS.map((s) => s.id),
@@ -178,7 +178,7 @@ test("All 5 Core built-in skills render in bar launcher with zero clutter, mount
       view.root.findByProps({ "data-testid": "composer-skills-trigger" }).props.onClick();
     });
     const popover = view.root.findByProps({ "data-testid": "composer-trigger-popover" });
-    assert.equal(popover.findAll((n) => Boolean(n.props?.["data-skill-id"])).length, 7);
+    assert.equal(popover.findAll((n) => Boolean(n.props?.["data-skill-id"])).length, 8);
     assert.equal(popover.findAllByProps({ "data-testid": "composer-tool-study" }).length, 1);
     assert.equal(
       popover.findAll((n) => String(n.props?.className ?? "").includes("ia-minimal-secondary-row")).length,

@@ -306,7 +306,11 @@ def check_js_syntax(js_code: str) -> str | None:
                 pass
 
 
-def assemble_explorable_html_from_spec(spec: dict[str, Any]) -> str:
+def assemble_explorable_html_from_spec(
+    spec: dict[str, Any],
+    *,
+    anchor_summary: str | None = None,
+) -> str:
     """Assemble a self-contained single-file HTML explorable lesson using the locked Editorial CSS shell."""
     title = str(spec.get("title") or "可探索精讲").strip()[:160]
     brand = str(spec.get("brand_mark") or "EXPLORABLE").strip()[:48]
@@ -359,9 +363,10 @@ def assemble_explorable_html_from_spec(spec: dict[str, Any]) -> str:
     anchor_block = ""
     if anchors:
         li_items = "".join(f"<li>{escape(a[:240])}</li>" for a in anchors)
+        summary_label = anchor_summary or "▸ 源码与证据锚点（默认折叠 · 按需核验）"
         anchor_block = (
             '<details class="source-anchor">'
-            "<summary>▸ 源码与证据锚点（默认折叠 · 按需核验）</summary>"
+            f"<summary>{escape(summary_label)}</summary>"
             f'<ul class="anchor-list">{li_items}</ul>'
             "</details>"
         )
@@ -423,11 +428,11 @@ def validate_explorable_lesson(
     if strict_editorial and body_html:
         if _LEFT_STRIP_RE.search(body_html):
             errors.append(
-                "[HTML_FORBIDDEN_LEFT_STRIP] 违反 tech-tutor v3 视觉铁律：禁止使用 border-left / border-inline-start / inset 左色条。"
+                "[HTML_FORBIDDEN_LEFT_STRIP] 违反可交互精讲视觉铁律：禁止使用 border-left / border-inline-start / inset 左色条。"
             )
         if _DECORATIVE_EMOJI_RE.search(body_html):
             errors.append(
-                "[HTML_FORBIDDEN_EMOJI] 违反 tech-tutor v3 视觉铁律：禁止使用 Emoji 装饰图标或列表符号。"
+                "[HTML_FORBIDDEN_EMOJI] 违反可交互精讲视觉铁律：禁止使用 Emoji 装饰图标或列表符号。"
             )
 
     collector = _ScriptCollector()

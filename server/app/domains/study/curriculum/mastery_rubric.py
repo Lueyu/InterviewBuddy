@@ -118,12 +118,15 @@ def resolve_pack_mastery_rubric(
     card_required_keys: list[str] | tuple[str, ...] = (),
 ) -> dict[str, Any]:
     """Resolve declarative `mastery_rubric` from the workspace's active Domain Pack."""
+    from app.ai.packs.overlay import resolve_effective_loaded_pack
+
     reg = get_harness_registry().packs
     if not reg.ids() and not reg.explicitly_cleared:
         reg.load_default_packs()
 
     pack_id = resolve_pack_id_for_workspace(ws) if ws is not None else "ai-engineering"
-    loaded = reg.get_loaded(pack_id) or reg.get_default()
+    ws_id = getattr(ws, "id", None) if ws is not None else None
+    loaded = resolve_effective_loaded_pack(pack_id, workspace_id=ws_id, registry=reg) or reg.get_loaded(pack_id) or reg.get_default()
     rubric = loaded.manifest.mastery_rubric if loaded is not None else None
 
     if rubric is not None:
@@ -158,6 +161,8 @@ def resolve_pack_mastery_rubric(
         "questions_per_gate": questions_per_gate,
         "pass_score": pass_score,
         "missing_dimension_score_cap": score_cap,
+        "custom_relaxed_rubric": bool(getattr(loaded, "custom_relaxed_rubric", False)),
+        "relaxed_rubric_reasons": list(getattr(loaded, "relaxed_rubric_reasons", ())),
         "required_dimensions": dims,
     }
 

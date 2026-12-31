@@ -54,6 +54,12 @@ def _pack_skill_to_spec(entry: Any) -> BuiltinSkillSpec:
             _param("stage", "精读模式", "Stage", "full", _opt("full", "五阶段闭环", "Full Loop"), _opt("gap", "缺口靶向推演", "Gap Drill"), _opt("html", "生成/更新 HTML 讲义", "Author HTML"), _opt("patch", "按考试失分补洞", "Exam Patch")),
             _param("depth", "深度", "Depth", "standard", _opt("standard", "社招架构级", "Senior Arch"), _opt("deep", "压测深挖级", "Deep Stress")),
         )
+    elif entry.name == "case-tutor":
+        icon = "graduation-cap"
+        params = (
+            _param("stage", "精讲模式", "Stage", "full", _opt("full", "五阶段闭环", "Full Loop"), _opt("gap", "缺口靶向推演", "Gap Drill"), _opt("html", "生成交互精讲 HTML", "Author HTML"), _opt("patch", "考后失分补洞", "Exam Patch")),
+            _param("focus", "专题范式", "Focus", "metric_card", _opt("metric_card", "行业指标卡", "Metric Card"), _opt("valuation", "财务三表与估值", "Valuation"), _opt("framework", "商业框架精讲", "Frameworks")),
+        )
     elif entry.name in ("case", "pei"):
         role, action, icon = "interviewer", "interview", "briefcase"
     body = entry.path.read_text(encoding="utf-8-sig").strip() if entry.path.is_file() else ""

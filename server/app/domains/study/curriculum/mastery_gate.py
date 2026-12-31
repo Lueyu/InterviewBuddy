@@ -117,6 +117,7 @@ async def start_mastery_gate(
             if s and s not in card_req_keys:
                 card_req_keys.append(s)
 
+    from app.domains.authoring.plugin import _hydrate_workspace_overlays; await _hydrate_workspace_overlays(db, workspace_id)
     rubric = resolve_pack_mastery_rubric(ws, card_required_keys=card_req_keys)
     now = utcnow()
     ctx_data = dict(srow.context or {})
@@ -140,6 +141,8 @@ async def start_mastery_gate(
         "questions_per_gate": rubric["questions_per_gate"],
         "pass_score": rubric["pass_score"],
         "missing_dimension_score_cap": rubric["missing_dimension_score_cap"],
+        "custom_relaxed_rubric": bool(rubric.get("custom_relaxed_rubric", False)),
+        "relaxed_rubric_reasons": list(rubric.get("relaxed_rubric_reasons") or []),
         "required_dimensions": rubric["required_dimensions"],
         "current_round": 1,
         "peeked": False,
@@ -490,7 +493,9 @@ async def evaluate_mastery_gate(
     full_verdict = {
         "run_id": run_id, "generation_mode": "llm", "llm_calls": max(1, int(structured.calls or 1)),
         "tokens_used": tokens_used, "model": cfg.get("model"),
-        "cost_cny": round(float(structured.cost_cny or 0.0), 6), **verdict_data, "evaluated_at": now.isoformat(),
+        "cost_cny": round(float(structured.cost_cny or 0.0), 6),
+        "custom_relaxed_rubric": bool(cur2.get("custom_relaxed_rubric", False)),
+        "relaxed_rubric_reasons": list(cur2.get("relaxed_rubric_reasons") or []), **verdict_data, "evaluated_at": now.isoformat(),
     }
     nxt = {
         **cur2, "active": False, "status": "completed", "peeked": peeked,

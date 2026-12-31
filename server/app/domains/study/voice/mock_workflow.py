@@ -3,6 +3,7 @@ from __future__ import annotations
 from app.platform.runtime.product_boundary import require_new_pack
 
 from datetime import datetime, timedelta, timezone
+import re
 from types import SimpleNamespace
 from typing import Annotated, Any, Literal
 
@@ -74,11 +75,10 @@ async def _workspace_has_byok(session: AsyncSession, ws: Workspace) -> bool:
         return src in ("byok", "local_byok", "edge_daemon") and (src == "edge_daemon" or bool(str((cfg or {}).get("api_key") or "").strip()))
     except Exception: return False
 
-def _load_pack_spec(pack_id: str):
+def _load_pack_spec(pack_id: str, workspace_id: int | None = None):
     try:
-        from app.ai.harness.registry import get_harness_registry
-        loaded = get_harness_registry().packs.get_loaded(pack_id)
-        if loaded is not None: return loaded
+        from app.ai.packs.overlay import resolve_effective_loaded_pack
+        if (loaded := resolve_effective_loaded_pack(pack_id, workspace_id=workspace_id)) is not None: return loaded
     except Exception: pass
     pdir = resolve_packs_root() / pack_id
     return load_pack_dir(pdir if pdir.is_dir() else resolve_packs_root() / "ai-engineering")
@@ -135,10 +135,11 @@ async def _select_calibration_questions(
         existing = sorted(existing, key=lambda q: (rank_map.get(q.skill_id, 999), 0 if q.workspace_id == ws.id else 1, q.id))
     selected: list[Question] = []
     seen_ids: set[int] = set()
+    _non_verbal = frozenset({"single_choice", "multi_choice", "fill_blank", "spot_bug"})
     for q in existing:
-        if q.qtype != "open":
-            continue
         meta = q.generation_meta or {}
+        if q.qtype != "open" or re.search(r"\{\{\s*blank_", q.title or "") or str(meta.get("format") or "").lower() in _non_verbal or ({str(t).lower() for t in (q.tags or ())} & _non_verbal):
+            continue
         if require_exhibit and not (meta.get("exhibit") and meta.get("answer_key")):
             continue
         if q.skill_id and (not skill_by_key or q.skill_id in {s.id for s in skill_by_key.values()}):
@@ -150,7 +151,7 @@ async def _select_calibration_questions(
     for sq_idx, sq in enumerate(getattr(getattr(loaded_pack, "starter_bank", None), "questions", None) or [], 1):
         if len(selected) >= count:
             break
-        if sq.qtype != "open" or (require_exhibit and not (sq.exhibit and sq.answer_key)):
+        if sq.qtype != "open" or (sq.format or "").lower() in _non_verbal or re.search(r"\{\{\s*blank_", sq.title or "") or (require_exhibit and not (sq.exhibit and sq.answer_key)):
             continue
         sq_id = sq.short_code or sq.id or f"Q{sq_idx}"
         code = f"{sq_id}-W{ws.id}"
@@ -160,7 +161,7 @@ async def _select_calibration_questions(
                 selected.append(dup); seen_ids.add(dup.id)
             continue
         sk = skill_by_key.get(sq.skill_key or "") or default_skill
-        gen_meta: dict[str, Any] = {"starter_id": sq_id, "pack_id": pack_id}
+        gen_meta: dict[str, Any] = {"starter_id": sq_id, "pack_id": pack_id, **({"format": sq.format} if sq.format else {})}
         if sq.exhibit is not None:
             gen_meta["exhibit"] = _as_json_obj(sq.exhibit)
         if sq.answer_key is not None:
@@ -352,7 +353,8 @@ async def _start_voice_mock(session: AsyncSession, ctx: Any, args: VoiceMockActi
             sess_row = None
     pack_id = getattr(ctx, "pack_id", None) or resolve_pack_id_for_workspace(ws)
     require_new_pack(pack_id)
-    loaded = _load_pack_spec(pack_id)
+    from app.domains.authoring.plugin import _hydrate_workspace_overlays; await _hydrate_workspace_overlays(session, ws.id)
+    loaded = _load_pack_spec(pack_id, workspace_id=ws.id)
     blueprint = _default_blueprint(loaded)
     daily_limit = int((getattr(ctx, "settings_values", None) or {}).get("voice.daily_mock_limit") or DEFAULT_VOICE_DAILY_MOCK_LIMIT)
     used_today = await _count_today_voice_mocks(session, ws_id)
@@ -442,7 +444,8 @@ async def run_voice_mock_action(action: str, session: AsyncSession, ctx: Any, pa
         previous = await practice.replay(session, sess_row, vm, action, args)
         if previous:
             return previous
-        loaded = _load_pack_spec(str(vm.get("pack_id") or resolve_pack_id_for_workspace(ws)))
+        from app.domains.authoring.plugin import _hydrate_workspace_overlays; await _hydrate_workspace_overlays(session, ws.id)
+        loaded = _load_pack_spec(str(vm.get("pack_id") or resolve_pack_id_for_workspace(ws)), workspace_id=ws.id)
         if vm.get("model_claim"):
             # A previous worker crossed the charging boundary but lost its transaction.
             # Advance the same answer without another provider request.

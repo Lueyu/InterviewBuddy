@@ -76,6 +76,10 @@ async def resolve_live_exam_grounding(
             )
         ).all()
     )
+    if ws is not None:
+        from app.domains.authoring.plugin import _hydrate_workspace_overlays
+
+        await _hydrate_workspace_overlays(db, ws.id)
     active_pack_id = resolve_pack_id_for_workspace(ws) if ws is not None else "ai-engineering"
     clean_skill_key = _sanitize_grounding_label(skill_key, max_len=64)
     clean_topic = _sanitize_grounding_label(topic, max_len=120)
@@ -84,6 +88,7 @@ async def resolve_live_exam_grounding(
         pack_id=active_pack_id,
         skill_key=clean_skill_key,
         topic=clean_topic,
+        workspace_id=ws.id if ws is not None else None,
     )
     ind_meta = get_industry_meta(industry_key_for_pack(active_pack_id))
     lang = request_language()

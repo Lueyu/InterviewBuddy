@@ -130,15 +130,16 @@ def resolve_pack_contract(ctx: AgentToolContext) -> PackContract | None:
     if isinstance(ctx.pack_contract, PackContract):
         return ctx.pack_contract
     if ctx.pack_id:
+        from app.ai.packs.overlay import resolve_effective_pack_contract
+
         reg = resolve_harness_registry()
         packs_reg = getattr(reg, "packs", None)
         if packs_reg is not None:
-            if not packs_reg.all() and not getattr(packs_reg, "explicitly_cleared", False):
-                try:
-                    packs_reg.load_default_packs()
-                except Exception:
-                    pass
-            loaded = packs_reg.get(str(ctx.pack_id))
+            loaded = resolve_effective_pack_contract(
+                str(ctx.pack_id),
+                workspace_id=getattr(ctx, "workspace_id", None),
+                registry=packs_reg,
+            )
             if loaded is not None:
                 return loaded
         from app.ai.packs.binding import fallback_pack_contract
@@ -182,7 +183,9 @@ async def resolve_pack_contract_for_session(
             pass
     pid = resolve_pack_id_for_workspace(ws, registry=packs_reg)
     if packs_reg is not None:
-        loaded = packs_reg.get(pid)
+        from app.ai.packs.overlay import resolve_effective_pack_contract
+
+        loaded = resolve_effective_pack_contract(pid, workspace_id=int(ctx.workspace_id), registry=packs_reg) or packs_reg.get(pid)
         if loaded is not None:
             return loaded
     return fallback_pack_contract(pid) or PackContract(id=pid)

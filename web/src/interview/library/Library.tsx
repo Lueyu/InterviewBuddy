@@ -214,7 +214,7 @@ function LibraryHome() {
   const recentNoteTitle = summary?.recent_note_titles?.[0] ?? null;
   const ttsConfigured = Boolean(summary?.audio_capabilities?.tts_configured);
   const curriculumSummary =
-    !consulting && summary?.curriculum && summary.curriculum.total_lessons > 0
+    summary?.curriculum && summary.curriculum.total_lessons > 0
       ? summary.curriculum
       : null;
   const curriculumTotal = curriculumSummary?.total_lessons ?? 0;
@@ -405,7 +405,7 @@ function LibraryHome() {
                     onMouseEnter={() => prefetchRoute("/library/materials")}
                   >
                     <div className="cp-bento-curriculum-title-line">
-                      <strong>{text("系统精讲", "Curriculum")}</strong>
+                      <strong>{consulting ? text("商业精讲", "Case Curriculum") : text("系统精讲", "Curriculum")}</strong>
                       <span
                         className={`cp-bento-pill ${curriculumMastered > 0 ? "is-pass" : "is-neutral"} cp-tabular`}
                       >

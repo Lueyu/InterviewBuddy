@@ -143,10 +143,19 @@ class ToolsetComposer:
                     reg = get_harness_registry()
                 packs_reg = getattr(reg, "packs", None)
                 resolved_pack = packs_reg.get(pinned_pack_id) if packs_reg is not None else None
+                pinned_allowed = (
+                    pinned["allowed_tools"]
+                    if "allowed_tools" in pinned
+                    else session_ctx.get("_pinned_pack_allowed_tools")
+                )
                 if resolved_pack is not None:
-                    effective_pack = resolved_pack
+                    if isinstance(pinned_allowed, list):
+                        from dataclasses import replace as _dc_replace
+
+                        effective_pack = _dc_replace(resolved_pack, allowed_tools=frozenset(str(x) for x in pinned_allowed))
+                    else:
+                        effective_pack = resolved_pack
                 elif effective_pack is None or effective_pack.id != pinned_pack_id:
-                    pinned_allowed = session_ctx.get("_pinned_pack_allowed_tools")
                     effective_pack = PackContract(
                         id=pinned_pack_id,
                         allowed_tools=(
@@ -194,7 +203,9 @@ class ToolsetComposer:
             if effective_pack is not None:
                 flags["pack_id"] = effective_pack.id
                 if effective_pack.allowed_tools is not None:
-                    session_ctx["_pinned_pack_allowed_tools"] = sorted(effective_pack.allowed_tools)
+                    allowed_sorted = sorted(effective_pack.allowed_tools)
+                    flags["allowed_tools"] = allowed_sorted
+                    session_ctx["_pinned_pack_allowed_tools"] = allowed_sorted
             session_ctx["toolset_pinned_flags"] = flags
         dev_caps: set[str] = set()
         if has_docker:

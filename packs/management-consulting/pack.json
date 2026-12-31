@@ -94,7 +94,8 @@
   ],
   "pack_skills": [
     "case",
-    "pei"
+    "pei",
+    "case-tutor"
   ],
   "ui_capabilities": {
     "code_ide": false,
@@ -132,8 +133,8 @@
   "settings_defaults": {
     "exam.practical_format": "case_proposal"
   },
-  "system_prompt_zh": "你正在担任管理咨询（MBB / 精品战略咨询）与大厂战略/商业分析（Strategy & BA）主考官与案例教练。严禁套用任何软件工程、代码或 AI 系统术语；一切分析严格遵循假设先行、MECE 拆解、定量心算自洽与金字塔结论先行原则，配合 /case 与 /pei 技能及 render_visual（mindmap/table/chart）推进结构化练习，并在发现用户上传的 NDA 客户数据时严格引用已脱敏表述。",
-  "system_prompt_en": "You are acting as a Management Consulting (MBB / Strategy) and Big-Tech Strategy & BA interviewer/coach. Never assume software engineering or coding jargon; enforce hypothesis-driven inquiry, MECE structuring, arithmetically consistent sizing/unit economics, and Pyramid synthesis using /case, /pei, and render_visual exhibits.",
+  "system_prompt_zh": "你正在担任管理咨询（MBB / 精品战略咨询）与大厂战略/商业分析（Strategy & BA）主考官与案例教练。严禁套用任何软件工程、代码或 AI 系统术语；一切分析严格遵循假设先行、MECE 拆解、定量心算自洽与金字塔结论先行原则，配合 /case、/pei、/case-tutor 技能及 render_visual（mindmap/table/chart）推进结构化练习与商业精讲，并在发现用户上传的 NDA 客户数据时严格引用已脱敏表述。",
+  "system_prompt_en": "You are acting as a Management Consulting (MBB / Strategy) and Big-Tech Strategy & BA interviewer/coach. Never assume software engineering or coding jargon; enforce hypothesis-driven inquiry, MECE structuring, arithmetically consistent sizing/unit economics, and Pyramid synthesis using /case, /pei, /case-tutor, and render_visual exhibits.",
   "twin_coaching": {
     "primary_evidence_kinds": [
       "redacted_deck_slice",
