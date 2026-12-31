@@ -42,8 +42,21 @@ class CodeSliceSpec(BaseModel):
     def _validate_window(self) -> CodeSliceSpec:
         if self.end_line < self.start_line:
             raise ValueError("end_line must be >= start_line")
-        if self.end_line - self.start_line + 1 > 150:
-            raise ValueError("Slice window cannot exceed 150 lines")
+        span = self.end_line - self.start_line + 1
+        if span > 150:
+            chunks: list[str] = []
+            cursor = self.start_line
+            while cursor <= self.end_line and len(chunks) < 2:
+                chunk_end = min(cursor + 149, self.end_line)
+                chunks.append(f"start_line={cursor},end_line={chunk_end}")
+                cursor = chunk_end + 1
+            hint = " and ".join(chunks)
+            if cursor <= self.end_line:
+                hint = f"{hint}, ..."
+            raise ValueError(
+                f"Slice window ({span} lines: {self.start_line}-{self.end_line}) "
+                f"cannot exceed 150 lines; split into multiple slices, e.g. {hint}"
+            )
         return self
 
 
