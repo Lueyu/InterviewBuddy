@@ -69,7 +69,7 @@ class FixtureSession:
         if statement.is_insert:
             return None  # An offline turn has no persisted routing decision ID.
         model = statement.column_descriptions[0]["entity"].__name__
-        if model in ("Exam", "DecisionRecord", "AuthoredDocument"):
+        if model in ("Exam", "DecisionRecord", "AuthoredDocument", "CareerAsset"):
             return None
         if model == "DeviceTask":
             return 0
