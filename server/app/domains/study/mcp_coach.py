@@ -138,6 +138,7 @@ async def _run_llm_coach_loop(
             tools=openai_tools,
             session=session,
             span_name="mcp.ask_coach",
+            prompt_bundle="mcp.ask_coach",
         )
         if not res.ok:
             return None, blocks, tool_proposals
@@ -175,7 +176,9 @@ async def _run_llm_coach_loop(
                 }
             )
 
-    final_res = await adapter.complete(messages, cfg=cfg, session=session, span_name="mcp.ask_coach.final")
+    final_res = await adapter.complete(
+        messages, cfg=cfg, session=session, span_name="mcp.ask_coach.final", prompt_bundle="mcp.ask_coach.final",
+    )
     if final_res.ok and (final_res.content or "").strip():
         return final_res.content.strip(), blocks, tool_proposals
     return None, blocks, tool_proposals

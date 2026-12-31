@@ -474,7 +474,7 @@ async def enrich_dossier_with_llm(
         scope = BillingScope(workspace_id, "project:ephemeral_deep_synthesis") if workspace_id else None
         res = await adapter.complete(
             prompt_messages(sys_prompt, user_prompt), cfg={**cfg, "output_limit": 4096},
-            timeout=90.0, billing_scope=scope,
+            timeout=90.0, billing_scope=scope, prompt_bundle="project.ephemeral_deep_synthesis",
         )
         raw_json = (res.content or "").strip() if res.ok else ""
         start_idx = raw_json.find("{")

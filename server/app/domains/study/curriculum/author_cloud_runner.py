@@ -73,6 +73,7 @@ def _make_adapter_llm_caller(
     fuse: TurnFuse,
     progress_cb: Any | None = None,
     allow_length_finish: bool = False,
+    prompt_bundle: str = "curriculum_author.markdown",
 ) -> Any:
     cache_key = f"ib_cur_author_ws{workspace_id}_t{task_id}"
     init_disabled = (
@@ -146,6 +147,7 @@ def _make_adapter_llm_caller(
             on_reasoning=_on_reasoning,
             cache_prefix=True,
             prompt_cache_key=cache_key,
+            prompt_bundle=prompt_bundle,
             billing_scope=BillingScope(workspace_id, f"curriculum_author:{task_id}", account_id=call_cfg.get("account_id")),
         )
 
@@ -399,6 +401,7 @@ async def execute_cloud_concept_task(
             fuse=outer_fuse,
             progress_cb=_on_progress,
             allow_length_finish=(task_snapshot["content_format"] == "html_explorable"),
+            prompt_bundle="curriculum_author.html" if task_snapshot["content_format"] == "html_explorable" else "curriculum_author.markdown",
         )
 
     try:
