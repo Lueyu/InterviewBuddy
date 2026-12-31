@@ -21,6 +21,91 @@ from interviewbuddy_cli.privacy_guard import (
 )
 
 
+def _filter_search_matches_sync(
+    repo_root: Path,
+    raw_matches: list[Any],
+    *,
+    blocklist_fn: Any,
+    scrub_fn: Any,
+    home_dir: Path | None,
+) -> list[dict[str, Any]]:
+    matches: list[dict[str, Any]] = []
+    for item in raw_matches:
+        rel = str(item.get("path") or "")
+        if not rel:
+            continue
+        full = (repo_root / rel).resolve(strict=False)
+        if repo_root not in full.parents and full != repo_root:
+            continue
+        if not blocklist_fn(full, home_dir=home_dir).allowed:
+            continue
+        ln = max(1, int(item.get("line") or 1))
+        matches.append(
+            {
+                "path": rel,
+                "line": ln,
+                "citation": f"{rel}:{ln}",
+                "excerpt": scrub_fn(str(item.get("excerpt") or "")[:240]),
+            }
+        )
+    return matches
+
+
+def _read_symbol_slice_sync(
+    repo_root: Path,
+    target_file: Path | None,
+    rel_norm: str | None,
+    symbol: str | None,
+    start_line: int,
+    end_line: int,
+    *,
+    check_symlink_and_size: bool,
+    blocklist_fn: Any,
+    scrub_fn: Any,
+    home_dir: Path | None,
+) -> dict[str, Any]:
+    if check_symlink_and_size:
+        assert rel_norm is not None
+        raw_cand = repo_root / rel_norm
+        resolved_hit = raw_cand.resolve(strict=False)
+        if raw_cand.is_symlink() or repo_root not in resolved_hit.parents or not resolved_hit.is_file():
+            return {"_rpc_error": True, "error_code": "FILE_NOT_FOUND", "message": f"File not found: {rel_norm}"}
+        chk = blocklist_fn(resolved_hit, home_dir=home_dir)
+        if not chk.allowed:
+            return {"_rpc_error": True, "error_code": PRIVACY_BLOCKLIST_ERROR_CODE, "message": chk.reason}
+        try:
+            if resolved_hit.stat().st_size > MAX_FILE_READ_BYTES:
+                return {"_rpc_error": True, "error_code": "FILE_TOO_LARGE", "message": f"File exceeds read limit: {rel_norm}"}
+        except OSError:
+            return {"_rpc_error": True, "error_code": "FILE_NOT_FOUND", "message": f"File not found: {rel_norm}"}
+        read_path = resolved_hit
+        out_rel = rel_norm
+    else:
+        if target_file is None or not target_file.is_file() or repo_root not in target_file.parents:
+            return {"_rpc_error": True, "error_code": "FILE_NOT_FOUND", "message": f"File not found: {rel_norm}"}
+        chk = blocklist_fn(target_file, home_dir=home_dir)
+        if not chk.allowed:
+            return {"_rpc_error": True, "error_code": PRIVACY_BLOCKLIST_ERROR_CODE, "message": chk.reason}
+        read_path = target_file
+        out_rel = target_file.relative_to(repo_root).as_posix()
+
+    lines = read_path.read_text(encoding="utf-8", errors="replace").splitlines()
+    total = len(lines)
+    lo = max(1, min(start_line, max(1, total)))
+    hi = max(lo, min(end_line, total, lo + 149))
+    content = scrub_fn("\n".join(lines[lo - 1 : hi]))
+    return {
+        "repo": repo_root.name,
+        "path": out_rel,
+        "symbol": symbol,
+        "start_line": lo,
+        "end_line": hi,
+        "total_lines": total,
+        "citation": f"{out_rel}:{lo}-{hi}",
+        "content": content,
+    }
+
+
 class DaemonSearchRpcMixin:
     """Mixin implementing zero-index live search and symbol lookup RPCs."""
 
@@ -102,25 +187,14 @@ class DaemonSearchRpcMixin:
                 "message": str(res.get("message") or "search_text failed"),
             }
 
-        matches: list[dict[str, Any]] = []
-        for item in res.get("matches") or ():
-            rel = str(item.get("path") or "")
-            if not rel:
-                continue
-            full = (repo_root / rel).resolve(strict=False)
-            if repo_root not in full.parents and full != repo_root:
-                continue
-            if not blocklist_fn(full, home_dir=self.home_dir).allowed:
-                continue
-            ln = max(1, int(item.get("line") or 1))
-            matches.append(
-                {
-                    "path": rel,
-                    "line": ln,
-                    "citation": f"{rel}:{ln}",
-                    "excerpt": scrub_fn(str(item.get("excerpt") or "")[:240]),
-                }
-            )
+        matches = await asyncio.to_thread(
+            _filter_search_matches_sync,
+            repo_root,
+            list(res.get("matches") or ()),
+            blocklist_fn=blocklist_fn,
+            scrub_fn=scrub_fn,
+            home_dir=self.home_dir,
+        )
 
         return {
             "repo": repo_root.name,
@@ -267,38 +341,29 @@ class DaemonSearchRpcMixin:
             rel_norm = str(best["path"])
             start_line = int(best.get("line") or 1)
             end_line = start_line + 40
-            raw_cand = repo_root / rel_norm
-            resolved_hit = raw_cand.resolve(strict=False)
-            if raw_cand.is_symlink() or repo_root not in resolved_hit.parents or not resolved_hit.is_file():
-                return {"_rpc_error": True, "error_code": "FILE_NOT_FOUND", "message": f"File not found: {rel_norm}"}
-            chk = blocklist_fn(resolved_hit, home_dir=self.home_dir)
-            if not chk.allowed:
-                return {"_rpc_error": True, "error_code": PRIVACY_BLOCKLIST_ERROR_CODE, "message": chk.reason}
-            try:
-                if resolved_hit.stat().st_size > MAX_FILE_READ_BYTES:
-                    return {"_rpc_error": True, "error_code": "FILE_TOO_LARGE", "message": f"File exceeds read limit: {rel_norm}"}
-            except OSError:
-                return {"_rpc_error": True, "error_code": "FILE_NOT_FOUND", "message": f"File not found: {rel_norm}"}
-            lines = resolved_hit.read_text(encoding="utf-8", errors="replace").splitlines()
-        else:
-            if target_file is None or not target_file.is_file() or repo_root not in target_file.parents:
-                return {"_rpc_error": True, "error_code": "FILE_NOT_FOUND", "message": f"File not found: {rel_path}"}
-            chk = blocklist_fn(target_file, home_dir=self.home_dir)
-            if not chk.allowed:
-                return {"_rpc_error": True, "error_code": PRIVACY_BLOCKLIST_ERROR_CODE, "message": chk.reason}
-            rel_norm = target_file.relative_to(repo_root).as_posix()
-            lines = target_file.read_text(encoding="utf-8", errors="replace").splitlines()
-        total = len(lines)
-        lo = max(1, min(start_line, max(1, total)))
-        hi = max(lo, min(end_line, total, lo + 149))
-        content = scrub_fn("\n".join(lines[lo - 1 : hi]))
-        return {
-            "repo": repo_root.name,
-            "path": rel_norm,
-            "symbol": symbol,
-            "start_line": lo,
-            "end_line": hi,
-            "total_lines": total,
-            "citation": f"{rel_norm}:{lo}-{hi}",
-            "content": content,
-        }
+            return await asyncio.to_thread(
+                _read_symbol_slice_sync,
+                repo_root,
+                None,
+                rel_norm,
+                symbol,
+                start_line,
+                end_line,
+                check_symlink_and_size=True,
+                blocklist_fn=blocklist_fn,
+                scrub_fn=scrub_fn,
+                home_dir=self.home_dir,
+            )
+        return await asyncio.to_thread(
+            _read_symbol_slice_sync,
+            repo_root,
+            target_file,
+            rel_path,
+            symbol,
+            start_line,
+            end_line,
+            check_symlink_and_size=False,
+            blocklist_fn=blocklist_fn,
+            scrub_fn=scrub_fn,
+            home_dir=self.home_dir,
+        )
