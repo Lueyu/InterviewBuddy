@@ -413,3 +413,57 @@ async def test_scanned_pdf_routes_to_remote_vlm_and_never_decodes_binary_garbage
     assert meta["page_count"] == 4
     assert "97.5%" in md
     assert "%PDF" not in md
+
+
+@pytest.mark.asyncio
+async def test_local_byok_resume_parse_uses_server_output_limit_and_detects_qwen4_vision(db_session, test_workspace, monkeypatch):
+    from types import SimpleNamespace
+
+    from app.ai.llm.adapter import model_supports_vision
+    from app.ai.llm.workspace_resolver import ResolvedWorkspaceLLM, WorkspaceBoundAdapter
+    from app.domains.learning import resume_intake
+
+    assert model_supports_vision({"model": "qwen4-max"}) is True
+    assert model_supports_vision({"model": "qwen3.5-plus"}) is True
+    assert model_supports_vision({"model": "qwen3.6-plus"}) is True
+
+    captured_requests: list[dict] = []
+
+    async def _handler(req: httpx.Request) -> httpx.Response:
+        body_json = json.loads(req.content.decode("utf-8"))
+        captured_requests.append(body_json)
+        return _llm_json_response(_mock_parsed_resume_payload(), stream=bool(body_json.get("stream")))
+
+    install(monkeypatch, None, handler=_handler)
+    local_byok_cfg = {k: v for k, v in CONFIG.items() if k != "output_limit"}
+    local_byok_cfg["source"] = "local_byok"
+    local_byok_cfg["model"] = "qwen4-max"
+
+    async def _fake_resolve(_session, _ws_id, **_kw):
+        return ResolvedWorkspaceLLM(
+            active=True,
+            adapter=WorkspaceBoundAdapter(AgentAdapter(), cfg=local_byok_cfg, workspace_id=test_workspace.id, session=_session),
+            cfg=local_byok_cfg,
+            model_id="qwen4-max",
+            source="local_byok",
+        )
+
+    monkeypatch.setattr(resume_intake, "resolve_workspace_llm_adapter", _fake_resolve)
+    out = await resume_intake.parse_resume_preview(
+        db_session,
+        test_workspace,
+        raw_text=SAMPLE_RESUME_TEXT,
+        source_filename="王略宇.pdf",
+        file_meta={"file_kind": "pdf", "page_count": 4, "parser": "remote_vlm", "warning": ""},
+        allow_external_model=True,
+        redact_contact=True,
+    )
+    assert out["generation_mode"] == "llm"
+    assert captured_requests
+    assert int(captured_requests[0].get("max_tokens") or 0) >= 12000
+
+    trunc_stub = SimpleNamespace(
+        last_result=SimpleNamespace(finish_reason=None, meta={"stream_error": "output_truncated", "finish_reason": "length"}, error={"kind": "invalid_response"}),
+        validation_errors=(),
+    )
+    assert resume_intake._extract_structured_failure_reason(trunc_stub) == "OUTPUT_TRUNCATED"

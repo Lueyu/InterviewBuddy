@@ -13,6 +13,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.ai.harness.loop.turn_fuse import TurnFuse
 from app.ai.llm.adapter.types import prompt_messages
 from app.ai.llm.workspace_resolver import extract_usage_total_tokens, resolve_workspace_llm_adapter
+from app.config import get_settings
+from app.domains.config_control.llm_runtime import MAX_RUNTIME_OUTPUT_TOKENS, get_llm_runtime_config
 from app.domains.learning.resume_commit import (
     commit_resume_dossier,
     delete_resume_dossier,
@@ -105,11 +107,59 @@ async def _try_vlm_for_scanned_pdf(
     )
 
 
+_RANGE_CAP_RE = re.compile(r"\[\s*\d+\s*,\s*(\d+)\s*\]")
+_UPPER_CAP_RE = re.compile(r"(?:<=|at\s+most|maximum(?:\s+is|\s+of)?|max(?:imum)?|上限|最大(?:值|为)?)\s*[:=]?\s*(\d+)", re.IGNORECASE)
+
+
+def _resolve_resume_llm_cfg(cfg: dict[str, Any] | None, ws: Workspace) -> dict[str, Any] | None:
+    """Honor per-model or workspace/server output_limit (e.g. 12000 for local_byok hybrid-reasoning models)."""
+    if not isinstance(cfg, dict):
+        return None
+    out = dict(cfg)
+    raw_limit = out.get("output_limit")
+    if isinstance(raw_limit, int) and not isinstance(raw_limit, bool) and raw_limit > 0:
+        out["output_limit"] = min(raw_limit, MAX_RUNTIME_OUTPUT_TOKENS)
+        return out
+    settings = get_settings()
+    rt = get_llm_runtime_config(ws, server_budget=getattr(settings, "study_output_budget", None))
+    explicit = rt.get("max_output_tokens")
+    raw_cap = int(rt.get("server_hard_cap") or getattr(settings, "private_llm_max_output_tokens", 12000) or 12000)
+    hard_cap = min(max(1, raw_cap), MAX_RUNTIME_OUTPUT_TOKENS)
+    if isinstance(explicit, int) and not isinstance(explicit, bool) and explicit > 0:
+        out["output_limit"] = min(explicit, hard_cap)
+    else:
+        out["output_limit"] = hard_cap
+    return out
+
+
+def _parse_rejected_max_tokens_cap(lr: Any, current_limit: int) -> int | None:
+    err = getattr(lr, "error", None)
+    if not isinstance(err, dict) or not err.get("max_tokens_rejected"):
+        return None
+    parts = [
+        str(src.get(k) or "")
+        for src in (getattr(lr, "upstream_error", None), err)
+        if isinstance(src, dict)
+        for k in ("message", "upstream_message", "code")
+    ]
+    msg = " ".join(parts)
+    for pat in (_RANGE_CAP_RE, _UPPER_CAP_RE):
+        for m in pat.finditer(msg):
+            val = int(m.group(1))
+            if 1024 <= val < current_limit:
+                return val
+    return 8192 if current_limit > 8192 else (4096 if current_limit > 4096 else None)
+
+
 def _extract_structured_failure_reason(res: Any) -> str:
     lr = getattr(res, "last_result", None)
-    finish_reason = str(getattr(lr, "finish_reason", None) or "").strip().lower()
-    if finish_reason == "length":
+    meta = getattr(lr, "meta", None) if isinstance(getattr(lr, "meta", None), dict) else {}
+    finish_reason = str(getattr(lr, "finish_reason", None) or meta.get("finish_reason") or "").strip().lower()
+    stream_err = str(meta.get("stream_error") or "").strip().lower()
+    if finish_reason == "length" or stream_err == "output_truncated":
         return "OUTPUT_TRUNCATED"
+    if stream_err:
+        return f"LLM_STREAM_{stream_err.upper()}"
     err = getattr(lr, "error", None)
     if isinstance(err, dict):
         kind = str(err.get("kind") or "").strip().lower()
@@ -309,25 +359,51 @@ async def parse_resume_preview(
         f"<resume_source_text>\n{bounded_text}\n</resume_source_text>"
     )
 
-    res = await resolved_llm.adapter.complete_structured(
-        prompt_messages(sys_prompt, user_prompt),
-        ResumeParsedEnvelope,
-        repair_shots=1,
-        inject_schema_hint=True,
-        stream=True,
-        max_tokens=None,
-        timeout=fuse.effective_stream_idle_timeout(),
-        total_timeout=fuse.remaining_wall_seconds(),
-        span_name="twin:resume_parse",
-        session=session,
-    )
+    eff_cfg = _resolve_resume_llm_cfg(resolved_llm.cfg, ws)
+    call_kwargs: dict[str, Any] = {
+        "repair_shots": 1,
+        "inject_schema_hint": True,
+        "stream": True,
+        "max_tokens": None,
+        "timeout": fuse.effective_stream_idle_timeout(),
+        "total_timeout": fuse.remaining_wall_seconds(),
+        "span_name": "twin:resume_parse",
+        "session": None,
+    }
+    if eff_cfg is not None:
+        call_kwargs["cfg"] = eff_cfg
+    msgs = prompt_messages(sys_prompt, user_prompt)
+    res = await resolved_llm.adapter.complete_structured(msgs, ResumeParsedEnvelope, **call_kwargs)
+    if not res.ok and eff_cfg is not None and fuse.remaining_wall_seconds() > 5.0:
+        lower_cap = _parse_rejected_max_tokens_cap(getattr(res, "last_result", None), int(eff_cfg.get("output_limit") or 12000))
+        if lower_cap is not None:
+            retry_cfg = {**eff_cfg, "output_limit": lower_cap}
+            res = await resolved_llm.adapter.complete_structured(
+                msgs,
+                ResumeParsedEnvelope,
+                **{
+                    **call_kwargs,
+                    "cfg": retry_cfg,
+                    "timeout": fuse.effective_stream_idle_timeout(),
+                    "total_timeout": fuse.remaining_wall_seconds(),
+                },
+            )
     tokens = extract_usage_total_tokens(res.usage)
     calls_made = max(1, int(getattr(res, "calls", 1) or 1))
     if not res.ok or res.parsed is None:
+        reason = _extract_structured_failure_reason(res)
+        logger.warning(
+            "twin_resume_parse_degraded reason=%s model=%s calls=%s tokens=%s errs=%s",
+            reason,
+            resolved_llm.model_id,
+            calls_made,
+            tokens,
+            list(getattr(res, "validation_errors", ()) or ())[:3],
+        )
         return _build_degraded_resume_preview(
             clean_text=bounded_text, source_filename=source_filename, file_meta=file_meta,
             redacted_contacts=redact_contact, redacted_count=redacted_count,
-            degraded_reason=_extract_structured_failure_reason(res),
+            degraded_reason=reason,
             existing_projects=existing_projects, llm_calls=calls_made, tokens_used=tokens, model_id=resolved_llm.model_id,
         )
 
