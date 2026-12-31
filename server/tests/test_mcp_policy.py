@@ -5,13 +5,14 @@ import hashlib
 import json
 from uuid import uuid4
 
-from fastapi import FastAPI
 import httpx
 import mcp.types as mcp_types
+import pytest
+from credential_fixtures import enroll_token
+from fastapi import FastAPI
 from mcp.client.session import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 from mcp.shared.memory import create_connected_server_and_client_session
-import pytest
 from sqlalchemy import select
 
 from app.ai.harness.mcp import (
@@ -28,7 +29,6 @@ from app.domains.study.mcp_coach import ensure_mcp_coach_registered
 from app.entrypoints.mcp_stdio import create_stdio_harness_server
 from app.models import AuthAccount, StudySession, ToolInvocation, User, Workspace
 from app.platform.auth.local_credentials import authenticate as rest_authenticate
-from credential_fixtures import enroll_token
 
 
 def _uid(prefix: str) -> str:
@@ -342,9 +342,9 @@ async def test_mcp_http_tokens_crud_and_streamable_http_endpoint(db_session) -> 
 @pytest.mark.asyncio
 async def test_mcp_coach_extracts_ui_visual_block_and_respects_denied_llm(db_session, test_workspace, monkeypatch) -> None:
     from app.ai.harness.tools.generic.errors import resolve_harness_registry
-    from app.ai.llm.adapter import LLMCallResult
-    from app.domains.study import mcp_coach
+    from app.ai.llm.adapter import LLMCallResult, ToolCallItem
     from app.api.v1 import mcp_http
+    from app.domains.study import mcp_coach
 
     resolve_harness_registry()
 
@@ -385,26 +385,23 @@ async def test_mcp_coach_extracts_ui_visual_block_and_respects_denied_llm(db_ses
                     ok=True,
                     content="",
                     tool_calls=(
-                        {
-                            "id": "call_vis_1",
-                            "type": "function",
-                            "function": {
-                                "name": "render_visual",
-                                "arguments": json.dumps(
-                                    {
-                                        "kind": "analogy_card",
-                                        "spec": {
-                                            "title": "幂等类比",
-                                            "summary": "快递单号去重",
-                                            "core_intuition": "同一 request_id 只执行一次写入",
-                                            "analogy": "快递单号去重",
-                                            "takeaway": "重试不重复扣款",
-                                        },
+                        ToolCallItem(
+                            id="call_vis_1",
+                            name="render_visual",
+                            arguments=json.dumps(
+                                {
+                                    "kind": "analogy_card",
+                                    "spec": {
+                                        "title": "幂等类比",
+                                        "summary": "快递单号去重",
+                                        "core_intuition": "同一 request_id 只执行一次写入",
+                                        "analogy": "快递单号去重",
+                                        "takeaway": "重试不重复扣款",
                                     },
-                                    ensure_ascii=False,
-                                ),
-                            },
-                        },
+                                },
+                                ensure_ascii=False,
+                            ),
+                        ),
                     ),
                 )
             return LLMCallResult(ok=True, content="已生成幂等性类比卡片。")
