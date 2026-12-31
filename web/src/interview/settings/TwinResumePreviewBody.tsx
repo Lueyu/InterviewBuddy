@@ -35,37 +35,63 @@ export function TwinResumePreviewBody({
     (p) => p.selected !== false && p.action !== "skip",
   ).length;
 
+  const degradedReason = preview.degraded_reason || "";
+  const isNoCredentials =
+    !degradedReason ||
+    degradedReason === "NO_ACTIVE_LLM_CREDENTIALS" ||
+    degradedReason === "LLM_SHARING_DISABLED";
+  const degradedTitle =
+    degradedReason === "EXTERNAL_MODEL_NOT_GRANTED"
+      ? isEn
+        ? "Offline basic excerpt (AI parsing turned off)"
+        : "当前为离线规则摘录（未开启 AI 拆解）"
+      : isNoCredentials
+        ? isEn
+          ? "No active model connected — offline excerpt fallback"
+          : "未连接可用模型，当前为离线规则摘录"
+        : degradedReason === "OUTPUT_TRUNCATED"
+          ? isEn
+            ? `Model output truncated (${preview.model_id || "LLM"}) — offline excerpt fallback`
+            : `模型输出达到上限被截断（${preview.model_id || "当前模型"}），已回退为离线基础摘录`
+          : degradedReason === "LLM_TIMEOUT"
+            ? isEn
+              ? `Model request timed out (${preview.model_id || "LLM"}) — offline excerpt fallback`
+              : `模型解析超时（${preview.model_id || "当前模型"}），已回退为离线基础摘录`
+            : degradedReason === "SCHEMA_VALIDATION_FAILED"
+              ? isEn
+                ? `Structured output validation failed (${preview.model_id || "LLM"})`
+                : `模型返回的结构化格式未通过校验（${preview.model_id || "当前模型"}），已回退为离线摘录`
+              : isEn
+                ? `Model parsing failed (${degradedReason}) — offline excerpt fallback`
+                : `模型拆解失败（${preview.model_id ? `${preview.model_id} · ` : ""}${degradedReason}），已回退为离线摘录`;
+  const degradedLead =
+    isNoCredentials || degradedReason === "EXTERNAL_MODEL_NOT_GRANTED"
+      ? isEn
+        ? "Offline rules cannot reliably split multi-column resumes into individual projects. Configure a model to re-parse, or save this sanitized text snapshot."
+        : "离线规则无法精确拆分多栏/复杂排版中的多段项目与指标，建议开启/配置模型后重新拆解，或仅保存以下脱敏基础快照。"
+      : isEn
+        ? "Your model is connected, but this parse did not complete structured extraction. Return to the previous step to retry, switch to a model with higher output capacity, or save this sanitized text snapshot."
+        : "当前模型已连通，但本次结构化拆解未能完整返回（长简历或开启深度思考会消耗较多输出额度）。可点下方「返回重选」重试或更换模型，也可先保存下方脱敏摘录。";
+
   return (
     <div data-testid="twin-intake-preview" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
       {preview.degraded ? (
         <div className="ib-ri-alert is-amber" data-testid="twin-intake-degraded-alert">
           <div className="ib-ri-alert-head">
-            <span className="ib-ri-alert-title">
-              {preview.degraded_reason === "EXTERNAL_MODEL_NOT_GRANTED"
-                ? isEn
-                  ? "Offline basic excerpt (AI parsing turned off)"
-                  : "当前为离线规则摘录（未开启 AI 拆解）"
-                : isEn
-                  ? "No active model connected — offline excerpt fallback"
-                  : "未连接可用模型，当前为离线规则摘录"}
-            </span>
-            {preview.degraded_reason !== "EXTERNAL_MODEL_NOT_GRANTED" ? (
+            <span className="ib-ri-alert-title">{degradedTitle}</span>
+            {degradedReason !== "EXTERNAL_MODEL_NOT_GRANTED" ? (
               inRouter ? (
                 <Link className="ib-ri-btn" to="/settings?tab=models" onClick={onClose}>
-                  {isEn ? "Configure model →" : "去配置模型 →"}
+                  {isEn ? "Model settings →" : "检查模型配置 →"}
                 </Link>
               ) : (
                 <a className="ib-ri-btn" href="/settings?tab=models">
-                  {isEn ? "Configure model →" : "去配置模型 →"}
+                  {isEn ? "Model settings →" : "检查模型配置 →"}
                 </a>
               )
             ) : null}
           </div>
-          <p className="ib-ri-lead">
-            {isEn
-              ? "Offline rules cannot reliably split multi-column resumes into individual projects. Configure a model to re-parse, or save this sanitized text snapshot."
-              : "离线规则无法精确拆分多栏/复杂排版中的多段项目与指标，建议开启/配置模型后重新拆解，或仅保存以下脱敏基础快照。"}
-          </p>
+          <p className="ib-ri-lead">{degradedLead}</p>
         </div>
       ) : (
         <div className="ib-ri-summary-bar">
