@@ -89,4 +89,6 @@ def bootstrap_all_plugins(
     )
     ensure_dreaming_hitl_committer()
     register_voice_mock_runtime_hooks()
+    if reset and registry is None:
+        reg.packs.load_default_packs()
     return reg

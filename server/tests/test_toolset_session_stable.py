@@ -173,8 +173,11 @@ def b2_fake_harness(monkeypatch: pytest.MonkeyPatch):
         ),
     )
     reg.register_plugin(plugin)
-    yield {"registry": reg, "state": state}
-    reg.clear()
+    try:
+        yield {"registry": reg, "state": state}
+    finally:
+        reg.clear()
+        reg_bootstrap.ensure_plugins_bootstrapped(reset=True)
 
 
 def test_toolset_composer_counts_ordering_and_intra_session_byte_stability(self_hosted_source_runtime) -> None:

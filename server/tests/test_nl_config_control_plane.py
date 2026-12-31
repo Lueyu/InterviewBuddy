@@ -474,3 +474,4 @@ async def test_generic_config_control_plane_and_benchmark_targets_end_to_end(db_
         assert sk_state.estimated_level == 2.7
     finally:
         h_reg.clear()
+        reg_bootstrap.ensure_plugins_bootstrapped(reset=True)

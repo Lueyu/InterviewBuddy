@@ -361,6 +361,7 @@ async def test_k2_three_proposal_tools_never_write_until_approved_and_replay_ide
         await db_session.commit()
     finally:
         hreg.clear()
+        reg_bootstrap.ensure_plugins_bootstrapped(reset=True)
 
 
 @pytest.mark.asyncio
@@ -448,3 +449,4 @@ async def test_k2_chat_message_hydrates_live_invocation_state_across_reload(
         assert asst_after["tool_proposals"][0]["result"]["entity"] == "study_note"
     finally:
         hreg.clear()
+        reg_bootstrap.ensure_plugins_bootstrapped(reset=True)
