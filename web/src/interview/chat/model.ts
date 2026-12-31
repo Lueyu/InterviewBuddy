@@ -868,7 +868,7 @@ export interface AuthorizedFolderPayload {
 }
 
 export interface Session {
-  id: number;
+  id: number; parent_session_id?: number | null; side_thread_count?: number;
   title: string;
   status: "active" | "ended";
   active_mode?: SessionActiveMode;

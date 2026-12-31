@@ -62,16 +62,25 @@ async def _load_turn(session, message_id, attempt, coach, trace):
         or resolve_workspace_authored_pack_contract(int(ws_row.id), pack_id)
         or _resolve_pack_contract(pack_id, industry_key=getattr(ws_row, "industry_key", None))
     )
+    is_side_question = bool(getattr(row, "parent_session_id", None) is not None or isinstance(sess_ctx.get("side_question"), dict))
     history = await branch_history(session, reply)
     question = history[0].content
-    active_skill_ids, fast_skill_decision = resolve_turn_skills(
-        coach, question, pack_id=pack_id, workspace_id=row.workspace_id,
+    active_skill_ids, fast_skill_decision = (
+        ([], None)
+        if is_side_question
+        else resolve_turn_skills(coach, question, pack_id=pack_id, workspace_id=row.workspace_id)
     )
-    existing_grill = sess_ctx.get("grill_state")
-    active_skill_ids, explicit_grill_invoked = apply_persisted_grill_skill(active_skill_ids, coach, existing_grill, question)
-    existing_tech_tutor = sess_ctx.get("tech_tutor_state")
-    active_skill_ids, explicit_tech_tutor_invoked = apply_persisted_tech_tutor_skill(
-        active_skill_ids, coach, existing_tech_tutor, question, pack_id=pack_id,
+    existing_grill = None if is_side_question else sess_ctx.get("grill_state")
+    active_skill_ids, explicit_grill_invoked = (
+        (active_skill_ids, False)
+        if is_side_question
+        else apply_persisted_grill_skill(active_skill_ids, coach, existing_grill, question)
+    )
+    existing_tech_tutor = None if is_side_question else sess_ctx.get("tech_tutor_state")
+    active_skill_ids, explicit_tech_tutor_invoked = (
+        (active_skill_ids, False)
+        if is_side_question
+        else apply_persisted_tech_tutor_skill(active_skill_ids, coach, existing_tech_tutor, question, pack_id=pack_id)
     )
     if fast_skill_decision is not None:
         hybrid_decision = fast_skill_decision
@@ -163,7 +172,7 @@ async def _load_turn(session, message_id, attempt, coach, trace):
     nl_bound_project_id: int | None = None
     nl_bound_project_name: str | None = None
     nl_ambiguous_projects: list[str] = []
-    disable_nl_bind = bool(coach.get("disable_nl_project_bind"))
+    disable_nl_bind = bool(coach.get("disable_nl_project_bind") or is_side_question)
     if resolved_project_id is None and not disable_nl_bind:
         nl_res = await match_project_by_natural_language(session, row.workspace_id, question)
         skip_repo_urls = set(nl_res.repo_urls)
@@ -402,7 +411,7 @@ async def _load_turn(session, message_id, attempt, coach, trace):
         from app.models.study_notes import StudyCard as _StudyCard
         from app.models.study_notes import StudyNote as _StudyNote
 
-        c_rows = (
+        c_rows = [] if is_side_question else (
             await session.execute(
                 select(_StudyNote.id, _StudyNote.title, _StudyNote.order_no, _StudyNote.mastery_status)
                 .where(
@@ -488,7 +497,7 @@ async def _load_turn(session, message_id, attempt, coach, trace):
         except Exception:
             study_mastery_loop = None
     return {"message_id": message_id, "attempt": attempt, "reply": reply, "row": row,
-            "session_id": row.id, "curriculum_summary": curriculum_summary,
+            "session_id": row.id, "is_side_question": is_side_question, "curriculum_summary": curriculum_summary,
             "history": history, "question": question, "action": action, "prior": prior,
             "project_id": resolved_project_id, "has_bound_project": has_bound_project,
             "has_unarchived_projects": has_unarchived_projects, "project_relevant": project_relevant,

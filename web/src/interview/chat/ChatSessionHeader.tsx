@@ -24,6 +24,9 @@ type Props = {
   sessionNote?: ActiveSessionNoteState | null;
   onOpenNote?: (url: string) => void;
   onStudy?: () => void;
+  sideThreadCount?: number;
+  sideQuestionOpen?: boolean;
+  onSideQuestion?: () => void;
   onIntake: () => void;
   onPodcast: () => void;
   onVoiceCompanion: () => void;
@@ -47,6 +50,9 @@ export function ChatSessionHeader({
   sessionNote,
   onOpenNote,
   onStudy,
+  sideThreadCount = 0,
+  sideQuestionOpen = false,
+  onSideQuestion,
   onIntake,
   onPodcast,
   onVoiceCompanion,
@@ -190,6 +196,23 @@ export function ChatSessionHeader({
             >
               {!mobile && <Icon name="book" size={14} />}
               <span>{copy("精读", "Study")}</span>
+            </button>
+          )}
+
+          {onSideQuestion && (sideThreadCount > 0 || sideQuestionOpen) && (
+            <button
+              type="button"
+              className={`ib-v5-skill-pill${sideQuestionOpen ? " is-active" : ""}`}
+              data-testid="header-side-question-btn"
+              aria-pressed={sideQuestionOpen}
+              onClick={onSideQuestion}
+            >
+              {!mobile && <Icon name="git-branch" size={13} />}
+              <span>
+                {sideThreadCount > 0
+                  ? copy(`追问 (${sideThreadCount})`, `Side (${sideThreadCount})`)
+                  : copy("追问", "Side")}
+              </span>
             </button>
           )}
 

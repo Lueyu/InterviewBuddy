@@ -7,6 +7,7 @@ from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from app.ai.harness.context.side_question import build_side_question_directive, is_side_question_context
 from app.ai.harness.context.tool_gating import (
     build_question_peek_directive,
     build_study_mastery_gate_directive,
@@ -405,14 +406,20 @@ def compose_context_request(
         request_data["session_write_mode"] = "readonly"
     if web_pinned and turn.get("web_search_enabled") is False:
         turn_directives["web_search_policy"] = "Web search is currently disabled in workspace settings; do NOT call `web_search`. Answer from model knowledge, `search_knowledge`, and authorized `code_*`."
-    _apply_workflow_and_eval_directives(coach=coach, context=context, turn=turn, request_data=request_data, turn_directives=turn_directives, trace=trace)
+    if is_side_question_context(context):
+        sq_dir = build_side_question_directive(context.get("side_question"))
+        if sq_dir is not None:
+            turn_directives["side_question_context"] = sq_dir
+        import_staging = None
+    else:
+        _apply_workflow_and_eval_directives(coach=coach, context=context, turn=turn, request_data=request_data, turn_directives=turn_directives, trace=trace)
+        import_staging = _apply_staging_and_exam_directives(
+            context=context, turn=turn, coach=coach, request_data=request_data,
+            turn_directives=turn_directives, pack_allows_code=pack_allows_code,
+        )
     proactive_diagram = bool(h.wants_teaching_diagram_fn(action, question)) if h.wants_teaching_diagram_fn else False
     if proactive_diagram:
         turn_directives["proactive_diagram"] = localized_message("blocks.proactive_tools", language)
-    import_staging = _apply_staging_and_exam_directives(
-        context=context, turn=turn, coach=coach, request_data=request_data,
-        turn_directives=turn_directives, pack_allows_code=pack_allows_code,
-    )
 
     active_skills_list = [str(s).strip().lstrip("/").lower() for s in (coach.get("active_skills") or []) if isinstance(s, str) and s.strip()]
     if coach.get("active_skill"):

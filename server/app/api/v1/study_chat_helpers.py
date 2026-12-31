@@ -56,6 +56,7 @@ def session_item(row, *, is_developer: bool = False):
             ctx["interview_workflow"] = wf_copy
     return dict(
         id=row.id,
+        parent_session_id=getattr(row, "parent_session_id", None),
         title=row.title,
         status=row.status,
         active_mode=normalize_active_mode(getattr(row, "active_mode", None)),

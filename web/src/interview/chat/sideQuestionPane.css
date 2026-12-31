@@ -1,0 +1,718 @@
+/* Chat Side Question Split Pane (Figma Page 13 · 832:2 · Xuan-Paper & Pine-Soot) */
+
+.interview-app .cp-sq-pane {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  background: var(--cp-bg-canvas);
+  color: var(--cp-text-primary);
+  overflow: hidden;
+}
+
+.interview-app .cp-sq-header {
+  flex: none;
+  height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 14px;
+  background: var(--cp-bg-surface);
+  border-bottom: 1px solid var(--cp-border-subtle);
+  position: relative;
+}
+
+.interview-app .cp-sq-switcher-wrap {
+  position: relative;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.interview-app .cp-sq-switcher-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: var(--cp-radius-sm);
+  border: 1px solid var(--cp-border-default);
+  background: var(--cp-bg-canvas);
+  color: var(--cp-text-primary);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background-color 0.14s ease;
+}
+
+.interview-app .cp-sq-switcher-btn:hover:not(:disabled) {
+  border-color: var(--cp-accent-border);
+  background: var(--cp-bg-subtle);
+}
+
+.interview-app .cp-sq-switcher-btn:disabled {
+  cursor: default;
+  border-color: transparent;
+  background: transparent;
+  padding-inline: 2px;
+}
+
+.interview-app .cp-sq-branch-icon {
+  color: var(--cp-accent-text);
+  flex: none;
+}
+
+.interview-app .cp-sq-switcher-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.interview-app .cp-sq-counter {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: var(--cp-bg-subtle);
+  color: var(--cp-text-secondary);
+  font-family: var(--cp-font-mono);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 100% Opaque History Switcher Dropdown */
+.interview-app .cp-sq-switcher-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  width: min(360px, 86vw);
+  max-height: 360px;
+  display: flex;
+  flex-direction: column;
+  background: var(--cp-bg-elevated);
+  border: 1px solid var(--cp-border-strong);
+  border-radius: var(--cp-radius-md);
+  box-shadow: var(--cp-shadow-popover);
+  z-index: 45;
+  overflow: hidden;
+}
+
+.interview-app .cp-sq-switcher-menu-head {
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--cp-border-subtle);
+  background: var(--cp-bg-well);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--cp-text-muted);
+}
+
+.interview-app .cp-sq-switcher-list {
+  overflow-y: auto;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.interview-app .cp-sq-switcher-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 44px;
+  padding: 8px 10px;
+  border-radius: var(--cp-radius-sm);
+  border: 1px solid transparent;
+  background: var(--cp-bg-canvas);
+  cursor: pointer;
+  transition: background-color 0.12s ease, border-color 0.12s ease;
+}
+
+.interview-app .cp-sq-switcher-row:hover,
+.interview-app .cp-sq-switcher-row:focus-visible {
+  background: var(--cp-bg-subtle);
+  border-color: var(--cp-border-default);
+  outline: none;
+}
+
+.interview-app .cp-sq-switcher-row.is-active {
+  background: var(--cp-accent-tint);
+  border-color: var(--cp-accent-border);
+}
+
+.interview-app .cp-sq-switcher-row-copy {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.interview-app .cp-sq-switcher-row-title {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--cp-text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.interview-app .cp-sq-switcher-row-meta {
+  font-size: 11px;
+  font-family: var(--cp-font-mono);
+  color: var(--cp-text-muted);
+}
+
+.interview-app .ia-chat .cp-sq-pane button.cp-sq-switcher-del {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  min-width: 28px;
+  min-height: 28px;
+  padding: 0;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: var(--cp-radius-sm);
+  background: transparent;
+  color: var(--cp-text-muted);
+  cursor: pointer;
+}
+
+.interview-app .ia-chat .cp-sq-pane button.cp-sq-switcher-del:hover {
+  background: var(--cp-status-gap-bg);
+  color: var(--cp-status-gap-fg);
+}
+
+.interview-app .cp-sq-header-actions {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.interview-app .ia-chat .cp-sq-pane button.cp-sq-close-btn {
+  width: 30px;
+  height: 30px;
+  min-width: 30px;
+  min-height: 30px;
+  padding: 0;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: var(--cp-radius-sm);
+  background: transparent;
+  color: var(--cp-text-secondary);
+  cursor: pointer;
+}
+
+.interview-app .ia-chat .cp-sq-pane button.cp-sq-close-btn:hover {
+  background: var(--cp-bg-subtle);
+  color: var(--cp-text-primary);
+}
+
+.interview-app .cp-sq-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 14px 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+/* Anchored Quote Card (Clean hairline border, ZERO decorative left color bar) */
+.interview-app .cp-sq-quote-card {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 10px 13px;
+  border-radius: var(--cp-radius-md);
+  border: 1px solid var(--cp-border-default);
+  background: var(--cp-bg-subtle);
+}
+
+.interview-app .cp-sq-quote-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.interview-app .cp-sq-quote-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 6px;
+  border: 1px solid var(--cp-border-default);
+  background: var(--cp-bg-surface);
+  color: var(--cp-text-secondary);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.interview-app .cp-sq-jump-link {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 4px;
+  border: 0;
+  border-radius: var(--cp-radius-sm);
+  background: transparent;
+  color: var(--cp-accent-text);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.interview-app .cp-sq-jump-link:hover {
+  text-decoration: underline;
+}
+
+.interview-app .cp-sq-quote-text {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--cp-text-secondary);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.interview-app .cp-sq-quote-text.is-clamped {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.interview-app .cp-sq-quote-toggle {
+  align-self: flex-start;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--cp-accent-text);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+/* Empty Draft State */
+.interview-app .cp-sq-empty-draft {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 10px 2px;
+}
+
+.interview-app .cp-sq-empty-note {
+  margin: 0;
+  font-size: 13px;
+  color: var(--cp-text-secondary);
+}
+
+.interview-app .cp-sq-starters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.interview-app .cp-sq-starter-chip {
+  height: 30px;
+  padding: 0 12px;
+  border-radius: var(--cp-radius-full);
+  border: 1px solid var(--cp-border-default);
+  background: var(--cp-bg-surface);
+  color: var(--cp-text-primary);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background-color 0.14s ease;
+}
+
+.interview-app .cp-sq-starter-chip:hover:not(:disabled) {
+  border-color: var(--cp-accent-border);
+  background: var(--cp-accent-tint);
+  color: var(--cp-accent-text);
+}
+
+/* Side Messages */
+.interview-app .cp-sq-msg.is-user {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.interview-app .cp-sq-user-bubble {
+  max-width: 86%;
+  padding: 9px 13px;
+  border-radius: var(--cp-radius-md);
+  background: var(--cp-bg-subtle);
+  color: var(--cp-text-primary);
+  font-size: 13.5px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.interview-app .cp-sq-msg.is-assistant {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.interview-app .cp-sq-retrieval-pill {
+  align-self: flex-start;
+  border-radius: var(--cp-radius-md);
+  border: 1px solid var(--cp-border-default);
+  background: var(--cp-bg-surface);
+  font-size: 12px;
+  color: var(--cp-text-secondary);
+}
+
+.interview-app .cp-sq-retrieval-pill summary {
+  list-style: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  cursor: pointer;
+  font-weight: 500;
+}
+
+.interview-app .cp-sq-retrieval-pill summary::-webkit-details-marker {
+  display: none;
+}
+
+.interview-app .cp-sq-source-list {
+  margin: 0;
+  padding: 4px 12px 8px 24px;
+  border-top: 1px solid var(--cp-border-subtle);
+  font-size: 12px;
+  color: var(--cp-text-muted);
+}
+
+.interview-app .cp-sq-thinking-line {
+  margin: 0;
+  font-size: 13px;
+  color: var(--cp-text-muted);
+}
+
+.interview-app .cp-sq-prose {
+  font-size: 13.5px;
+  line-height: 1.65;
+  color: var(--cp-prose-body);
+}
+
+.interview-app .cp-sq-msg-footer {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.interview-app .cp-sq-copy-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 6px;
+  border: 0;
+  border-radius: var(--cp-radius-sm);
+  background: transparent;
+  color: var(--cp-text-muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.interview-app .cp-sq-copy-btn:hover {
+  background: var(--cp-bg-subtle);
+  color: var(--cp-text-primary);
+}
+
+/* Honest Degraded Error Recovery Box */
+.interview-app .cp-sq-error-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: var(--cp-radius-md);
+  border: 1px solid var(--cp-status-gap-border);
+  background: var(--cp-status-gap-bg);
+}
+
+.interview-app .cp-sq-error-title {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--cp-status-gap-fg);
+}
+
+.interview-app .cp-sq-error-desc {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--cp-text-primary);
+}
+
+.interview-app .cp-sq-error-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.interview-app .cp-sq-btn-primary,
+.interview-app .cp-sq-btn-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: var(--cp-radius-sm);
+  font-size: 12.5px;
+  font-weight: 500;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.interview-app .cp-sq-btn-primary {
+  border: 0;
+  background: var(--cp-accent-solid);
+  color: var(--cp-text-on-accent);
+}
+
+.interview-app .cp-sq-btn-secondary {
+  border: 1px solid var(--cp-border-control);
+  background: var(--cp-bg-surface);
+  color: var(--cp-text-primary);
+}
+
+/* Single Layout-Matched Skeleton */
+.interview-app .cp-sq-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.interview-app .cp-sq-skel-quote,
+.interview-app .cp-sq-skel-user,
+.interview-app .cp-sq-skel-line {
+  background: var(--cp-bg-subtle);
+  border-radius: var(--cp-radius-md);
+  animation: cp-sq-pulse 1.4s ease-in-out infinite;
+}
+
+.interview-app .cp-sq-skel-quote {
+  height: 68px;
+  width: 100%;
+}
+
+.interview-app .cp-sq-skel-user {
+  height: 38px;
+  width: 62%;
+  align-self: flex-end;
+}
+
+.interview-app .cp-sq-skel-line {
+  height: 13px;
+  width: 96%;
+  border-radius: 6px;
+}
+
+.interview-app .cp-sq-skel-line.is-mid {
+  width: 82%;
+}
+
+.interview-app .cp-sq-skel-line.is-short {
+  width: 58%;
+}
+
+@keyframes cp-sq-pulse {
+  0%, 100% { opacity: 0.55; }
+  50% { opacity: 0.92; }
+}
+
+/* Minimal Bottom Composer & Demo Read-Only Footer */
+.interview-app .cp-sq-composer-bar,
+.interview-app .cp-sq-demo-footer {
+  flex: none;
+  padding: 10px 14px 12px;
+  background: var(--cp-bg-surface);
+  border-top: 1px solid var(--cp-border-subtle);
+}
+
+.interview-app .cp-sq-demo-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.interview-app .cp-sq-demo-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  color: var(--cp-text-secondary);
+}
+
+.interview-app .cp-sq-composer-box {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  padding: 6px 8px 6px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--cp-border-control);
+  background: var(--cp-bg-canvas);
+}
+
+.interview-app .cp-sq-composer-box:focus-within {
+  border-color: var(--cp-focus-ring);
+}
+
+/* Specificity (0,5,1) beats .ia-chat :is(input:not(...), select, textarea) (0,4,1) naturally */
+.interview-app .ia-chat .cp-sq-pane .cp-sq-composer-box textarea.cp-sq-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 24px;
+  max-height: 120px;
+  margin: 0;
+  padding: 4px 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent;
+  color: var(--cp-text-primary);
+  font-family: inherit;
+  font-size: 13.5px;
+  line-height: 1.45;
+  resize: none;
+  outline: none;
+}
+
+.interview-app .ia-chat .cp-sq-pane .cp-sq-composer-box textarea.cp-sq-input:focus,
+.interview-app .ia-chat .cp-sq-pane .cp-sq-composer-box textarea.cp-sq-input:focus-visible {
+  border: 0;
+  box-shadow: none;
+  outline: none;
+}
+
+.interview-app .ia-chat .cp-sq-pane button.cp-sq-action-btn {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  min-width: 32px;
+  min-height: 32px;
+  padding: 0;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: var(--cp-radius-sm);
+  cursor: pointer;
+}
+
+.interview-app .ia-chat .cp-sq-pane button.cp-sq-action-btn.is-send {
+  background: var(--cp-accent-solid);
+  color: var(--cp-text-on-accent);
+}
+
+.interview-app .ia-chat .cp-sq-pane button.cp-sq-action-btn.is-send:disabled {
+  opacity: 0.36;
+  cursor: not-allowed;
+}
+
+.interview-app .ia-chat .cp-sq-pane button.cp-sq-action-btn.is-stop {
+  background: var(--cp-status-gap-fg);
+  color: #fffefa;
+}
+
+/* Main chat anchor jump-back highlight */
+.interview-app .is-side-anchor-flash {
+  border-radius: var(--cp-radius-md);
+  box-shadow: 0 0 0 2px var(--cp-accent-border);
+  background: var(--cp-accent-tint);
+  transition: background-color 0.35s ease, box-shadow 0.35s ease;
+}
+
+/* Ensure .ia-chat-scroll is positioning root for SelectionAskPopover */
+.interview-app .ia-chat-scroll {
+  position: relative;
+}
+
+/* Mobile Responsive Parity (360x680 Android & 390x700 iPhone) */
+.interview-app .ia-chat button.cp-study-mobile-tab-close {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  min-width: 36px;
+  min-height: 36px;
+  padding: 0;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: var(--cp-radius-sm);
+  background: transparent;
+  color: var(--cp-text-secondary);
+  cursor: pointer;
+}
+
+@media (max-width: 768px) {
+  .interview-app .cp-sq-header {
+    height: 38px;
+    padding: 4px 12px;
+    background: var(--cp-bg-well);
+  }
+
+  .interview-app .cp-sq-switcher-btn {
+    height: 28px;
+    padding: 0 4px;
+    border-color: transparent;
+    background: transparent;
+    font-size: 12.5px;
+  }
+
+  .interview-app .cp-sq-switcher-btn::after,
+  .interview-app .cp-sq-jump-link::after,
+  .interview-app .cp-sq-action-btn::after,
+  .interview-app .cp-sq-switcher-del::after,
+  .interview-app .cp-sq-copy-btn::after {
+    content: "";
+    position: absolute;
+    inset-block: -8px;
+    inset-inline: -4px;
+  }
+
+  .interview-app .cp-sq-body {
+    padding: 12px 14px 16px;
+    gap: 12px;
+  }
+
+  .interview-app .cp-sq-composer-bar {
+    padding: 10px 12px;
+  }
+
+  .interview-app .cp-sq-composer-box {
+    border-radius: var(--cp-radius-sm);
+    padding: 6px 8px 6px 10px;
+  }
+
+  .interview-app .ia-chat .cp-sq-pane .cp-sq-composer-box textarea.cp-sq-input {
+    font-size: 16px;
+    line-height: 1.35;
+  }
+
+  .interview-app .ia-chat .cp-sq-pane button.cp-sq-action-btn {
+    width: 36px;
+    height: 36px;
+    min-width: 36px;
+    min-height: 36px;
+    border-radius: var(--cp-radius-sm);
+  }
+}

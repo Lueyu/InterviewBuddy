@@ -79,6 +79,7 @@ from app.api.v1.study_chat_sessions import (
     revoke_session_folder,
 )
 from app.api.v1.study_chat_sessions import router as _sessions_router
+from app.api.v1.study_chat_side_threads import router as _side_threads_router
 from app.db import SessionLocal, get_session
 from app.domains.learning.exposure import record_reference_exposure
 from app.domains.study import message_feedback, mock_interview
@@ -295,7 +296,11 @@ async def history(
     q: str = "",
     principal: AuthenticatedPrincipal | None = Depends(get_workspace_principal),
 ):
-    query = select(StudySession).where(StudySession.workspace_id == ws.id, StudySession.hidden_at.is_(None))
+    query = select(StudySession).where(
+        StudySession.workspace_id == ws.id,
+        StudySession.hidden_at.is_(None),
+        StudySession.parent_session_id.is_(None),
+    )
     if q.strip():
         query = query.where(StudySession.title.icontains(q.strip()[:160], autoescape=True))
     rows = (
@@ -334,5 +339,6 @@ async def history(
 
 
 router.include_router(_sessions_router)
+router.include_router(_side_threads_router)
 router.include_router(_messages_router)
 router.include_router(_imports_router)

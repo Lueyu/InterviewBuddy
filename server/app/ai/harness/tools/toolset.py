@@ -6,6 +6,7 @@ import json
 from collections.abc import Mapping, MutableMapping, Sequence
 from typing import TYPE_CHECKING, Any
 
+from app.ai.harness.context.side_question import SIDE_QUESTION_TOOL_ORDER, is_side_question_context
 from app.ai.harness.contracts.specs import (
     CODE_TOOL_ORDER,
     CORE_TOOL_ORDER,
@@ -124,6 +125,35 @@ class ToolsetComposer:
         pack: PackContract | None = None,
     ) -> tuple[list[dict[str, Any]], str]:
         """Pin tool flags + pack_id + SHA-256 fingerprint once per session so intra-session schemas never mutate."""
+        if is_side_question_context(session_ctx):
+            pinned_sq = session_ctx.get("toolset_pinned_flags")
+            has_web = (
+                bool(pinned_sq["web"])
+                if isinstance(pinned_sq, Mapping) and "web" in pinned_sq
+                else bool(runtime.web_search_enabled)
+            )
+            sq_flags: dict[str, Any] = {
+                "web": has_web,
+                "code": False,
+                "paired": False,
+                "docker": False,
+                "side_question": True,
+                "schema_v": 2,
+            }
+            if pack is not None:
+                sq_flags["pack_id"] = pack.id
+            session_ctx["toolset_pinned_flags"] = sq_flags
+            ordered_sq = list(SIDE_QUESTION_TOOL_ORDER)
+            if has_web:
+                ordered_sq.append(WEB_TOOL_NAME)
+            if pack is not None and pack.allowed_tools is not None:
+                allowed_sq = set(pack.allowed_tools)
+                ordered_sq = [name for name in ordered_sq if name in allowed_sq]
+            by_name = _generic_specs_by_name()
+            tools = [by_name[name].to_openai_schema() for name in ordered_sq if name in by_name]
+            fp = self.toolset_fingerprint(tools)
+            session_ctx["toolset_fingerprint"] = fp
+            return tools, fp
         pinned = session_ctx.get("toolset_pinned_flags")
         effective_pack = pack
         if isinstance(pinned, Mapping) and "web" in pinned and "code" in pinned:

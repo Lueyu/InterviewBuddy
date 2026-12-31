@@ -6,6 +6,7 @@ import { useLocale, useT } from "../../i18n";
 import { useScrollbarGutter } from "../../lib/useScrollbarGutter";
 import { useOptionalInterviewAppearance } from "../appearance";
 import { ExamReviewPane } from "../exam/ExamReviewPane";
+import { SelectionAskPopover } from "../study-pane/SelectionAskPopover";
 import type { ErrorLike } from "../kit/ErrorNotice";
 import { useIsMobile } from "../mobile/useMobileViewport";
 import { useTaskCenter } from "../tasks/TaskCenterContext";
@@ -339,6 +340,7 @@ function Conversation({
     setParams,
     navigate,
     sessionId,
+    sideThreadCountInitial: session?.side_thread_count ?? 0,
     isMobileViewport,
     isSplitExamOpen,
     canRepoScan: caps.hydrated && caps.canRepoScan,
@@ -452,6 +454,9 @@ function Conversation({
         setMobileSplitTab={setMobileSplitTab}
         isStudySplitOpen={studyPane.isRightSplitOpen}
         isQuestionPeekOpen={studyPane.isQuestionPeekOpen}
+        isSideQuestionOpen={studyPane.isSideQuestionOpen}
+        sideThreadCount={studyPane.sideQuestion.sideThreadCount}
+        onCloseSideQuestion={studyPane.sideQuestion.closeSidePane}
         mobileStudyTab={studyPane.mobileStudyTab}
         setMobileStudyTab={studyPane.setMobileStudyTab}
         english={english}
@@ -521,6 +526,7 @@ function Conversation({
               sessionNote={headerMedia.sessionNote}
               onOpenNote={(url) => navigate(url)}
               onStudy={studyPane.toggleStudySplit}
+              sideThreadCount={studyPane.sideQuestion.sideThreadCount} isSideQuestionOpen={studyPane.isSideQuestionOpen} onSideQuestion={studyPane.sideQuestion.toggleSidePane}
               onIntake={headerMedia.handleHeaderIntake}
               onPodcast={headerMedia.handleHeaderPodcast}
               onVoiceCompanion={headerMedia.handleHeaderVoiceCompanion}
@@ -532,6 +538,13 @@ function Conversation({
             ref={scroll}
             {...scrollHandlers}
           >
+            {sessionId && messages.length > 0 && !isMinimalEmpty ? (
+              <SelectionAskPopover
+                containerRef={scroll} repoScanAllowed={false} liveDeviceOnline={false} cloudSourceAllowed={false}
+                english={english} requireMessageAnchor excludeSelector="button, a, footer, header, textarea, input, .ia-minimal-reply-footer, .ia-chat-sources, .cp-sel-popover, .ia-chat-tools, [data-no-selection-ask='true']"
+                onAsk={(ev) => studyPane.sideQuestion.openSideDraft({ anchorMessageId: ev.messageId ?? null, anchorRole: ev.messageRole ?? "assistant", quotedText: ev.quotedText })}
+              />
+            ) : null}
             <ChatWorkspaceThreadStage
               contentRef={contentRef} sessionId={sessionId} conversation={conversation}
               engine={engine} stagingActions={stagingActions} studyPane={studyPane}
@@ -590,6 +603,7 @@ function Conversation({
           studyPane={studyPane} studyActions={studyActions}
           handleStartBattlegroundMock={headerMedia.handleStartBattlegroundMock}
           english={english} sessionId={sessionId} isMobileViewport={isMobileViewport}
+          demoReadonly={workspaceSession.demoReadonly || Boolean(onboardWs?.is_demo)}
           composerTextareaRef={composerTextareaRef} activeMasteryGate={activeMasteryGate}
           repoScanAllowed={repoScanAllowed} liveDeviceOnline={liveDeviceOnline}
           onOpenExam={(topic) => open("exam", topic)} pickQuestion={pickQuestion}

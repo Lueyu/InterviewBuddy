@@ -4,6 +4,8 @@ import type { StudyCodeRef } from "../../api/curriculum";
 export interface SelectionAskEvent {
   quotedText: string;
   sectionId?: string | null;
+  messageId?: number | null;
+  messageRole?: "user" | "assistant" | null;
   codeRef?: StudyCodeRef | null;
   action: "ask_excerpt" | "explain_with_live_source";
 }
@@ -15,6 +17,9 @@ interface SelectionAskPopoverProps {
   cloudSourceAllowed: boolean;
   onAsk: (payload: SelectionAskEvent) => void;
   english?: boolean;
+  primaryLabel?: string;
+  excludeSelector?: string;
+  requireMessageAnchor?: boolean;
 }
 
 interface FloatingSelection {
@@ -22,6 +27,8 @@ interface FloatingSelection {
   x: number;
   y: number;
   sectionId: string | null;
+  messageId: number | null;
+  messageRole: "user" | "assistant" | null;
   codeRef: StudyCodeRef | null;
 }
 
@@ -43,6 +50,9 @@ export function SelectionAskPopover({
   cloudSourceAllowed,
   onAsk,
   english = false,
+  primaryLabel,
+  excludeSelector,
+  requireMessageAnchor = false,
 }: SelectionAskPopoverProps) {
   const copy = (zh: string, en: string) => (english ? en : zh);
   const [selection, setSelection] = useState<FloatingSelection | null>(null);
@@ -66,6 +76,31 @@ export function SelectionAskPopover({
       }
       const range = sel.getRangeAt(0);
       if (!box.contains(range.commonAncestorContainer)) {
+        setSelection(null);
+        return;
+      }
+      if (excludeSelector) {
+        const startEl =
+          range.startContainer instanceof HTMLElement
+            ? range.startContainer
+            : range.startContainer.parentElement;
+        const endEl =
+          range.endContainer instanceof HTMLElement
+            ? range.endContainer
+            : range.endContainer.parentElement;
+        if (startEl?.closest?.(excludeSelector) || endEl?.closest?.(excludeSelector)) {
+          setSelection(null);
+          return;
+        }
+      }
+      const rawMessageId = findEnclosingAttr(range.commonAncestorContainer, "data-message-id")
+        ?? findEnclosingAttr(range.startContainer, "data-message-id");
+      const parsedMessageId = rawMessageId ? Number(rawMessageId) : NaN;
+      const messageId = Number.isInteger(parsedMessageId) && parsedMessageId > 0 ? parsedMessageId : null;
+      const rawMessageRole = findEnclosingAttr(range.commonAncestorContainer, "data-message-role")
+        ?? findEnclosingAttr(range.startContainer, "data-message-role");
+      const messageRole = rawMessageRole === "user" || rawMessageRole === "assistant" ? rawMessageRole : null;
+      if (requireMessageAnchor && messageId === null) {
         setSelection(null);
         return;
       }
@@ -103,6 +138,8 @@ export function SelectionAskPopover({
         x: relX,
         y: relY,
         sectionId,
+        messageId,
+        messageRole,
         codeRef,
       });
     };
@@ -203,7 +240,7 @@ export function SelectionAskPopover({
       document.removeEventListener("pointercancel", handlePointerCancel);
       document.removeEventListener("touchcancel", handlePointerCancel);
     };
-  }, [containerRef]);
+  }, [containerRef, excludeSelector, requireMessageAnchor]);
 
   if (!selection) return null;
 
@@ -220,6 +257,8 @@ export function SelectionAskPopover({
     onAsk({
       quotedText: selection.text,
       sectionId: selection.sectionId,
+      messageId: selection.messageId,
+      messageRole: selection.messageRole,
       codeRef: selection.codeRef,
       action,
     });
@@ -250,7 +289,7 @@ export function SelectionAskPopover({
         data-testid="selection-ask-excerpt-btn"
         onClick={() => fire("ask_excerpt")}
       >
-        {copy("问这段", "Ask this")}
+        {primaryLabel || copy("问这段", "Ask this")}
       </button>
       {selection.codeRef && repoScanAllowed ? (
         <button
