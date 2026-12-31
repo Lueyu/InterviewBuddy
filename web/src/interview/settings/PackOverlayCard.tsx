@@ -58,10 +58,11 @@ export function PackOverlayCard() {
     anchor.click();
     anchor.remove();
     URL.revokeObjectURL(url);
+    const packLabel = english ? data.name_en : data.name_zh;
     setStatusMsg(
       label(
-        `已导出 ${data.pack_id} 稀疏补丁 JSON（可分享导入）。`,
-        `Exported ${data.pack_id} sparse overlay JSON.`,
+        `已导出「${packLabel}」的自定义配置 JSON（可分享或导入）。`,
+        `Exported custom settings JSON for ${packLabel}.`,
       ),
     );
   }
@@ -72,7 +73,7 @@ export function PackOverlayCard() {
     if (!file || busy || readonly || !data) return;
     if (file.size > 128 * 1024) {
       setErrorMsg(
-        label("补丁 JSON 文件超过 128 KB 上限，请精简后再导入。", "Overlay JSON exceeds the 128 KB size limit."),
+        label("配置文件超过 128 KB 上限，请精简后再导入。", "Settings JSON exceeds the 128 KB size limit."),
       );
       return;
     }
@@ -84,27 +85,27 @@ export function PackOverlayCard() {
       const text = await file.text();
       const parsed = JSON.parse(text) as unknown;
       if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-        throw new Error(label("JSON 根结构必须为对象。", "Overlay JSON must be an object."));
+        throw new Error(label("JSON 顶层必须是对象格式。", "JSON root must be an object."));
       }
       const saved = await api.put<SettingsPackOverlayPayload>("/packs/overlay/active", {
         patch: parsed as Record<string, unknown>,
         replace: true,
         expected_version: data.version,
         summary: english
-          ? `Imported /pack overlay JSON (${file.name})`
-          : `通过设置页导入 /pack 补丁（${file.name}）`,
+          ? `Imported domain pack settings (${file.name})`
+          : `通过设置页导入职业能力包自定义配置（${file.name}）`,
       });
       syncAfterMutation(saved);
       setStatusMsg(
         label(
-          `已导入并应用自定义补丁 (v${saved.version})。`,
-          `Imported and applied overlay (v${saved.version}).`,
+          `已导入并应用自定义配置（v${saved.version}）。`,
+          `Imported and applied custom settings (v${saved.version}).`,
         ),
       );
     } catch (err) {
       setErrorMsg(
         normalizeError(err).message ||
-          label("导入补丁 JSON 失败，请检查格式与安全边界。", "Failed to import overlay JSON."),
+          label("导入配置文件失败，请检查格式与字段内容。", "Failed to import settings JSON."),
       );
     } finally {
       setBusy(null);
@@ -138,7 +139,7 @@ export function PackOverlayCard() {
     }
   }
 
-  const packDisplayName = data ? (english ? data.name_en : data.name_zh) : label("当前职业包", "Active Pack");
+  const packDisplayName = data ? (english ? data.name_en : data.name_zh) : null;
 
   return (
     <section
@@ -174,10 +175,15 @@ export function PackOverlayCard() {
             ) : null}
           </div>
           <p>
-            {label(
-              `当前绑定：${packDisplayName}。官方底座只读，你的流派提示词、权重、Rubric、追问树、语音蓝图、热词与精讲模板均以稀疏补丁叠加，无痛继承官方升级。`,
-              `Bound pack: ${packDisplayName}. Official base stays read-only while your sparse overlay merges cleanly on top of upgrades.`,
-            )}
+            {packDisplayName
+              ? label(
+                  `当前方向：${packDisplayName}。可微调教练风格、能力权重、评分维度、追问方式、语音流程、热词与精讲模板；不改变官方默认设置，升级后自动保留。`,
+                  `Current track: ${packDisplayName}. Customize coaching style, weights, grading dimensions, follow-ups, voice flow, hotwords, and guide templates without altering official defaults.`,
+                )
+              : label(
+                  "可微调教练风格、能力权重、评分维度、追问方式、语音流程、热词与精讲模板；不改变官方默认设置，升级后自动保留。",
+                  "Customize coaching style, weights, grading dimensions, follow-ups, voice flow, hotwords, and guide templates without altering official defaults.",
+                )}
           </p>
         </div>
       </header>
@@ -186,7 +192,7 @@ export function PackOverlayCard() {
         <SkeletonRows rows={2} />
       ) : overlayQuery.error && !data ? (
         <div className="ia-agent-alert" role="alert">
-          {label("加载职业包自定义补丁失败。", "Failed to load pack overlay status.")}
+          {label("加载自定义配置失败，请稍后重试。", "Failed to load customization settings.")}
         </div>
       ) : (
         <>
@@ -234,16 +240,16 @@ export function PackOverlayCard() {
           <div className="ia-agent-footer">
             <p className="ia-agent-guard-note">
               {readonly
-                ? label("演示工作区仅支持查看与导出补丁。", "Demo workspace is read-only (export allowed).")
+                ? label("演示工作区仅支持查看与导出配置。", "Demo workspace is view and export only.")
                 : label(
-                    "推荐在对话中直接输入 /pack 用自然语言定制，经 T2 Diff 确认后即时生效并可随时撤销。",
-                    "Type /pack in chat to customize in natural language with T2 Diff approval and Undo.",
+                    "在对话中输入 /pack 用自然语言定制，确认预览后生效，可随时撤回。",
+                    "Type /pack in chat to customize in plain language, preview before applying, and undo anytime.",
                   )}
             </p>
             <div className="ia-agent-footer-actions ia-pack-overlay-actions">
               <Link
                 to="/chat?topic=%2Fpack"
-                className="cp-btn cp-btn--primary ia-pack-overlay-primary-cta"
+                className="cp-btn cp-btn--primary cp-btn--md ia-pack-overlay-primary-cta"
                 data-testid="pack-overlay-chat-cta"
               >
                 {label("在对话中用 /pack 自定义 →", "Customize via /pack →")}
