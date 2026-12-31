@@ -296,12 +296,13 @@ export function LocalModelSetupPanel({
   const activeSummary = useMemo(() => {
     if (vault.llm) {
       const preset = findPresetById(vault.llm.provider_id || vault.llm.provider);
-      const lat = vault.llm.latency_ms ? `，启用时延迟 ${vault.llm.latency_ms} ms` : "";
+      const lat = vault.llm.latency_ms ? ` · ${vault.llm.latency_ms} ms` : "";
       return {
         ready: true,
-        text: isEn
-          ? `Active: ${preset.nameEn} · ${vault.llm.model} (${hasCloudByok ? "Encrypted in cloud account" : "Browser local storage"})`
-          : `当前生效：${preset.name} · ${vault.llm.model}（${hasCloudByok ? "云端账号加密保存" : "本机浏览器保存"}${lat}）`,
+        text: isEn ? `Active: ${preset.nameEn} · ${vault.llm.model}` : `当前生效：${preset.name} · ${vault.llm.model}`,
+        meta: isEn
+          ? `${hasCloudByok ? "Encrypted in cloud account" : "Browser local storage"}${lat}`
+          : `${hasCloudByok ? "云端账号加密保存" : "本机浏览器保存"}${lat}`,
         source: "browser_local" as const,
       };
     }
@@ -309,9 +310,8 @@ export function LocalModelSetupPanel({
       const def = edgeModels.find((m) => m.is_default) || edgeModels[0];
       return {
         ready: true,
-        text: isEn
-          ? `Active: ${def.provider_name || def.provider} · ${def.model} (Desktop helper keychain)`
-          : `当前生效：${def.provider_name || def.provider} · ${def.model}（本机电脑助手直连）`,
+        text: isEn ? `Active: ${def.provider_name || def.provider} · ${def.model}` : `当前生效：${def.provider_name || def.provider} · ${def.model}`,
+        meta: isEn ? "Desktop helper keychain" : "本机电脑助手直连",
         source: "edge_daemon" as const,
       };
     }
@@ -319,24 +319,17 @@ export function LocalModelSetupPanel({
       const def = serverModels[0];
       return {
         ready: true,
-        text: isEn
-          ? `Active: ${def.provider_name || def.provider} · ${def.model} (${hasCloudByok ? "Encrypted in cloud account" : "Deployment built-in"})`
-          : `当前生效：${def.provider_name || def.provider} · ${def.model}（${hasCloudByok ? "云端账号加密同步" : "服务端默认内置模型"}）`,
+        text: isEn ? `Active: ${def.provider_name || def.provider} · ${def.model}` : `当前生效：${def.provider_name || def.provider} · ${def.model}`,
+        meta: isEn
+          ? hasCloudByok ? "Encrypted in cloud account" : "Deployment built-in"
+          : hasCloudByok ? "云端账号加密同步" : "服务端默认内置模型",
         source: hasCloudByok ? ("cloud_byok" as const) : ("server_env" as const),
       };
     }
     if (modelsQuery.isPending && !remote) {
-      return {
-        ready: false,
-        text: isEn ? "Checking connected models…" : "正在读取已连接的模型配置…",
-        source: "none" as const,
-      };
+      return { ready: false, text: isEn ? "Checking connected models…" : "正在读取已连接的模型配置…", meta: "", source: "none" as const };
     }
-    return {
-      ready: false,
-      text: isEn ? "No model configured yet." : "尚未配置个人模型。",
-      source: "none" as const,
-    };
+    return { ready: false, text: isEn ? "No model configured yet." : "尚未配置个人模型。", meta: "", source: "none" as const };
   }, [vault.llm, edgeModels, serverModels, isEn, modelsQuery.isPending, remote, hasCloudByok]);
 
   const onModelReadyRef = useRef(onModelReady);
@@ -723,7 +716,14 @@ export function LocalModelSetupPanel({
       >
         <div className="lms-status-left">
           <span className="lms-dot" aria-hidden="true" />
-          <span className="lms-status-text">{activeSummary.text}</span>
+          <span className="lms-status-text">
+            <span className="lms-status-main">{activeSummary.text}</span>
+            {activeSummary.meta && (
+              <span className="lms-status-mode" data-testid="model-readiness-mode">
+                {activeSummary.meta}
+              </span>
+            )}
+          </span>
         </div>
         {activeSummary.ready &&
           (activeSummary.source === "browser_local" || activeSummary.source === "edge_daemon") &&
