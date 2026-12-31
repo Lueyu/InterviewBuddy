@@ -17,6 +17,8 @@
     - `server/tests/test_nl_config_control_plane.py`
     - `server/tests/test_toolset_session_stable.py`（用 `try ... finally` 包裹 `yield`）
     - `server/tests/test_v5_models_skills_and_context.py`
+  - `server/app/domains/study/chat/turn_loader.py`（行 64–69，0 净增行）：
+    - 修正 CI 首次全量运行揭露的真实生产优先级缺陷：先查 `resolve_workspace_authored_pack_contract(int(ws_row.id), pack_id)`，再回退 `_resolve_effective_pack_contract(..., industry_key=...)`。此前因 `test_authoring_resources.py:603` 调 `bootstrap_all_plugins(reset=True)` 误清空了 `reg.packs`，`find_by_industry("general")` 返回 `None` 而掩盖了「官方包行业别名回退遮蔽工作区自定义 authored pack」的问题。
   - `server/tests/test_pack_registry_isolation.py`（新增，4 个无 DB 确定性回归测试）：
     - 验证 `bootstrap_all_plugins(reset=True)` 后 `ensure_plugins_bootstrapped()` 保持 `explicitly_cleared is False` 且已加载 `ai-engineering` 与 `management-consulting`；
     - 验证 `bootstrap_all_plugins(reset=True)` 后 `compose_context_request` 仍包含 `<domain_pack id="ai-engineering">`；

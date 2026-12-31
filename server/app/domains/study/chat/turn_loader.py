@@ -62,10 +62,10 @@ async def _load_turn(session, message_id, attempt, coach, trace):
         session, int(ws_row.id), pack_id, sess_ctx,
     )
     pack_contract = (
-        _resolve_effective_pack_contract(
+        resolve_workspace_authored_pack_contract(int(ws_row.id), pack_id)
+        or _resolve_effective_pack_contract(
             pack_id, workspace_id=int(ws_row.id), industry_key=getattr(ws_row, "industry_key", None),
         )
-        or resolve_workspace_authored_pack_contract(int(ws_row.id), pack_id)
     )
     is_side_question = bool(getattr(row, "parent_session_id", None) is not None or isinstance(sess_ctx.get("side_question"), dict))
     history = await branch_history(session, reply)
