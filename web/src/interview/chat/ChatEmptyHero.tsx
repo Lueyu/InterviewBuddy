@@ -1,4 +1,3 @@
-import type { RefObject } from "react";
 import { ChatFountainPenDoodle, WarmBrushHighlight } from "../kit/ConsoleArtwork";
 import {
   getBuiltinSkill,
@@ -8,48 +7,6 @@ import {
 import type { HeroStageSummary } from "./chatWorkspaceHelpers";
 import { SkillIcon } from "./SkillLauncherPopover";
 
-const CONSULTING_DESKTOP_STARTERS = [
-  {
-    id: "mece",
-    skillId: "case",
-    zh: "MECE 盈利能力案例模拟",
-    en: "MECE Profitability Case",
-    promptZh:
-      "请作为管理咨询面试官，带我演练一道 MECE 盈利能力案例模拟题：一家连锁零售品牌近两季度利润率下滑 4%，请引导我结构化拆解。",
-    promptEn:
-      "Act as a consulting interviewer and lead a MECE profitability case on a retail chain whose margin dropped 4%.",
-  },
-  {
-    id: "sizing",
-    skillId: "case",
-    zh: "Market Sizing 市场规模估算",
-    en: "Market Sizing Estimation",
-    promptZh:
-      "请给我出一道贴近咨询面试难度的 Market Sizing 市场规模估算题，重点考察我的假设树拆解与心算核对。",
-    promptEn:
-      "Give me a realistic Market Sizing case and challenge my top-down assumptions and math.",
-  },
-  {
-    id: "pei",
-    skillId: "pei",
-    zh: "PEI 领导力深度追问",
-    en: "PEI Leadership Deep Dive",
-    promptZh:
-      "请作为 MBB 面试官，围绕我推动跨团队项目落地的经历开展 PEI 领导力深度追问，层层核查个人贡献。",
-    promptEn: "Conduct a deep PEI behavioral probe on my cross-functional leadership story.",
-  },
-  {
-    id: "pyramid",
-    skillId: null,
-    zh: "商业复盘与金字塔表达",
-    en: "Business Synthesis & Pyramid",
-    promptZh:
-      "请给我一个商业决策场景，训练我的高管汇报与金字塔表达（结论先行 + 3 点论据 + 风险退路）。",
-    promptEn:
-      "Give me an executive synthesis scenario to practice Pyramid Principle delivery (conclusion first, 3 pillars, risks).",
-  },
-] as const;
-
 export function ChatEmptyHero({
   heroStage,
   availableSkills,
@@ -57,8 +14,6 @@ export function ChatEmptyHero({
   isConsulting,
   english,
   handleSelectSkill,
-  put,
-  composerTextareaRef,
 }: {
   heroStage: HeroStageSummary;
   availableSkills: BuiltinSkillSpec[];
@@ -70,8 +25,6 @@ export function ChatEmptyHero({
     initialPrompt?: string,
     defaultParams?: Record<string, string>,
   ) => void;
-  put: (value: string) => void;
-  composerTextareaRef: RefObject<HTMLTextAreaElement | null>;
 }) {
   const label = (zh: string, en: string) => (english ? en : zh);
   const isColdStart =
@@ -118,70 +71,17 @@ export function ChatEmptyHero({
         </span>
       </h1>
       {isMobileViewport && (
-        <>
-          <p className="ib-v33-mob-empty-sub">
-            {isConsulting
-              ? label(
-                  "选一个商业问题，按假设先行与 MECE 拆解口述思路。",
-                  "Pick a business problem and structure your answer hypothesis-first.",
-                )
-              : label(
-                  "说说项目里最难的一次取舍，为什么这样选？",
-                  "Talk through a tough decision and why you made it.",
-                )}
-          </p>
-          {isConsulting && (
-            <div className="ib-v33-mob-hero-pills" data-testid="consulting-starter-cards">
-              <button
-                type="button"
-                data-testid="consulting-starter-mece"
-                onClick={() => {
-                  const caseSk = availableSkills.find((sk) => sk.id === "case");
-                  const prompt = label(
-                    "请作为咨询面试官，带我演练一道 MECE 盈利能力案例模拟题。",
-                    "Act as a consulting interviewer and run a MECE profitability case with me.",
-                  );
-                  if (caseSk) handleSelectSkill(caseSk, prompt);
-                  else put(prompt);
-                  composerTextareaRef.current?.focus();
-                }}
-              >
-                <span>{label("MECE 盈利案例", "MECE Case")}</span>
-              </button>
-              <button
-                type="button"
-                data-testid="consulting-starter-sizing"
-                onClick={() => {
-                  put(
-                    label(
-                      "请给我出一道 Market Sizing 市场规模估算题，并逐层追问我的假设口径与心算核对。",
-                      "Give me a Market Sizing estimation case and challenge my assumptions and math.",
-                    ),
-                  );
-                  composerTextareaRef.current?.focus();
-                }}
-              >
-                <span>{label("Market Sizing", "Market Sizing")}</span>
-              </button>
-              <button
-                type="button"
-                data-testid="consulting-starter-pei"
-                onClick={() => {
-                  const peiSk = availableSkills.find((sk) => sk.id === "pei");
-                  const prompt = label(
-                    "请作为 MBB 面试官，围绕我的团队领导力经历进行 PEI 深度追问。",
-                    "Run a deep PEI leadership probe on one of my team impact stories.",
-                  );
-                  if (peiSk) handleSelectSkill(peiSk, prompt);
-                  else put(prompt);
-                  composerTextareaRef.current?.focus();
-                }}
-              >
-                <span>{label("PEI 领导力", "PEI Probe")}</span>
-              </button>
-            </div>
-          )}
-        </>
+        <p className="ib-v33-mob-empty-sub">
+          {isConsulting
+            ? label(
+                "选一个商业问题，按假设先行与 MECE 拆解口述思路。",
+                "Pick a business problem and structure your answer hypothesis-first.",
+              )
+            : label(
+                "说说项目里最难的一次取舍，为什么这样选？",
+                "Talk through a tough decision and why you made it.",
+              )}
+        </p>
       )}
 
       {isColdStart ? (
@@ -248,53 +148,5 @@ export function ChatEmptyHero({
         )
       )}
     </section>
-  );
-}
-
-export function ChatConsultingDesktopStarters({
-  availableSkills,
-  english,
-  handleSelectSkill,
-  put,
-  composerTextareaRef,
-}: {
-  availableSkills: BuiltinSkillSpec[];
-  english: boolean;
-  handleSelectSkill: (
-    skill: BuiltinSkillSpec,
-    initialPrompt?: string,
-    defaultParams?: Record<string, string>,
-  ) => void;
-  put: (value: string) => void;
-  composerTextareaRef: RefObject<HTMLTextAreaElement | null>;
-}) {
-  const label = (zh: string, en: string) => (english ? en : zh);
-  return (
-    <div className="cp-hero-below-stack">
-      <div
-        className="ib-v32-empty-pills ib-v32-below-composer-pills"
-        data-testid="consulting-starter-cards"
-      >
-        {CONSULTING_DESKTOP_STARTERS.map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            className="ib-v32-quick-pill"
-            data-testid={`consulting-starter-${item.id}`}
-            onClick={() => {
-              const matchedSkill = item.skillId
-                ? availableSkills.find((sk) => sk.id === item.skillId)
-                : undefined;
-              const prompt = label(item.promptZh, item.promptEn);
-              if (matchedSkill) handleSelectSkill(matchedSkill, prompt);
-              else put(prompt);
-              composerTextareaRef.current?.focus();
-            }}
-          >
-            <span>{label(item.zh, item.en)}</span>
-          </button>
-        ))}
-      </div>
-    </div>
   );
 }
