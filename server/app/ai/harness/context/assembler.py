@@ -241,6 +241,11 @@ def _apply_staging_and_exam_directives(
     qpeek = turn.get("question_peek_context") if isinstance(turn.get("question_peek_context"), dict) else None
     if qpeek and qpeek.get("short_code"):
         turn_directives["question_peek_context"] = build_question_peek_directive(qpeek)
+    recent_anchor = turn.get("recent_study_anchor")
+    if isinstance(recent_anchor, dict) and (recent_anchor.get("lessons") or recent_anchor.get("exams")):
+        request_data["recent_study_anchor"] = recent_anchor
+        if turn.get("recent_study_anchor_hint"):
+            turn_directives["recent_study_anchor_hint"] = str(turn["recent_study_anchor_hint"])
     return import_staging if isinstance(import_staging, dict) else None
 
 
@@ -422,10 +427,7 @@ def compose_context_request(
         import_staging = None
     else:
         _apply_workflow_and_eval_directives(coach=coach, context=context, turn=turn, request_data=request_data, turn_directives=turn_directives, trace=trace)
-        import_staging = _apply_staging_and_exam_directives(
-            context=context, turn=turn, coach=coach, request_data=request_data,
-            turn_directives=turn_directives, pack_allows_code=pack_allows_code,
-        )
+        import_staging = _apply_staging_and_exam_directives(context=context, turn=turn, coach=coach, request_data=request_data, turn_directives=turn_directives, pack_allows_code=pack_allows_code)
     proactive_diagram = bool(h.wants_teaching_diagram_fn(action, question)) if h.wants_teaching_diagram_fn else False
     if proactive_diagram:
         turn_directives["proactive_diagram"] = localized_message("blocks.proactive_tools", language)
@@ -485,15 +487,9 @@ def compose_context_request(
     if isinstance(coach.get("context_attachments"), list) and coach["context_attachments"]:
         explicit_ctxs = coach["context_attachments"][:16]
         request_data["explicit_contexts"] = explicit_ctxs
-        local_folders = [
-            c for c in explicit_ctxs
-            if isinstance(c, dict) and c.get("kind") == "local_folder" and (c.get("ref_id") or c.get("label"))
-        ]
+        local_folders = [c for c in explicit_ctxs if isinstance(c, dict) and c.get("kind") == "local_folder" and (c.get("ref_id") or c.get("label"))]
         if local_folders and source_allowed:
-            folder_refs = ", ".join(
-                f"{str(c.get('label') or c.get('ref_id'))[:60]} ({str(c.get('ref_id') or '')[:140]})"
-                for c in local_folders[:6]
-            )
+            folder_refs = ", ".join(f"{str(c.get('label') or c.get('ref_id'))[:60]} ({str(c.get('ref_id') or '')[:140]})" for c in local_folders[:6])
             turn_directives["attached_local_folders"] = (
                 f"User explicitly attached local computer folder(s): {folder_refs}. "
                 "Inspect them on demand via `code_list_tree`, `code_read_skeletons`, `code_search_text`, and `code_read_slices` over Edge WSS. "
@@ -508,19 +504,11 @@ def compose_context_request(
     if dossier_summary and not ambiguous_names and not turn.get("isolate_new_project_import"):
         request_data["project_dossier_summary"] = dossier_summary
         if project_id is None and turn.get("project_relevant"):
-            turn_directives["project_context_cue"] = (
-                "Workspace project summary (`project_dossier_summary`) and memories are attached. "
-                "Use `query_resources`/`get_resource` for extra dossier or memory evidence; never invent bound source lines."
-            )
+            turn_directives["project_context_cue"] = "Workspace project summary (`project_dossier_summary`) and memories are attached. Use `query_resources`/`get_resource` for extra dossier or memory evidence; never invent bound source lines."
     if ambiguous_names:
-        joined = ", ".join(str(n) for n in ambiguous_names[:5])
-        turn_directives["project_disambiguation_gate"] = f"Multiple workspace projects ({joined}) were mentioned, so no single repo was auto-bound. Answer neutrally or confirm target."
+        turn_directives["project_disambiguation_gate"] = f"Multiple workspace projects ({', '.join(str(n) for n in ambiguous_names[:5])}) were mentioned, so no single repo was auto-bound. Answer neutrally or confirm target."
     if turn.get("is_project_import_turn"):
-        iso_note = (
-            " Ignore unrelated existing projects in `<profile_card>` or earlier turns unless the user explicitly asks to compare."
-            if turn.get("isolate_new_project_import")
-            else ""
-        )
+        iso_note = " Ignore unrelated existing projects in `<profile_card>` or earlier turns unless the user explicitly asks to compare." if turn.get("isolate_new_project_import") else ""
         turn_directives["project_import_mode"] = (
             "The user wants to import a project or provided a repo/profile URL or pasted experience text. "
             "Invoke `propose_resource_change(kind='project', op='import_url', params=...)` or `propose_resource_change(kind='project', op='import_text', params=...)` when source content is present, "

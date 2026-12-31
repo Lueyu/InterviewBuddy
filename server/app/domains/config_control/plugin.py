@@ -19,6 +19,7 @@ from app.domains.config_control.llm_runtime import (
     get_llm_runtime_config,
     update_llm_runtime_config,
 )
+from app.domains.config_control.product_feedback_resource import PRODUCT_FEEDBACK_RESOURCE
 from app.domains.config_control.receipts import setting_receipt
 from app.domains.config_control.web_search_policy import (
     get_web_search_enabled_setting_op,
@@ -509,5 +510,6 @@ CONFIG_CONTROL_PLUGIN = CapabilityPlugin(
             get_handler=get_workspace_res,
             ops={},
         ),
+        PRODUCT_FEEDBACK_RESOURCE,
     ),
 )

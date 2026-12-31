@@ -1,55 +1,56 @@
 {
   "benchmark": "wave7-b10-live-hybrid-intent-routing",
-  "generated_at": "2026-12-15T10:37:54.735432+00:00",
+  "generated_at": "2026-12-31T08:46:10.219244+00:00",
   "router_version": "interviewbuddy-intent-router-v2.0",
   "mode": "live",
   "live_real_llm": true,
-  "shared_spec_sha256": "8404a16ae636141a65d250a246b80bfb6e3e1a912b0842e7a4af8acba9d8db62",
+  "shared_spec_sha256": "88cd4e50654f2d2443676dfe9d2dc542aac396a70dfe6ddffbb3121ff8581f08",
   "dataset_sha256": "ca51c346154b2835281724198f24928c7f8fe17fbf860921fd976041b80500b2",
   "case_count": 108,
   "primary_arm": "explicit_flash",
   "tier_breakdown": {
     "deterministic_rule": 23,
-    "flash_llm": 71,
+    "flash_llm": 69,
+    "rule_default_fallback": 2,
     "clarification_gate": 14
   },
   "clarification_gate_recall": 1.0,
-  "error_count": 3,
+  "error_count": 7,
   "llm": {
     "provider": "gateway",
     "model": "deepseek-v4-flash",
     "thinking": "disabled",
-    "http_network_calls": 73,
+    "http_network_calls": 71,
     "repeat_pass_http_calls": 0
   },
   "overall_metrics": {
     "hybrid_3tier": {
-      "accuracy": 0.9722,
-      "macro_f1": 0.9677
+      "accuracy": 0.9352,
+      "macro_f1": 0.9433
     },
     "legacy_regex": {
       "accuracy": 0.2685,
       "macro_f1": 0.3206
     },
-    "macro_f1_gain": 0.6471
+    "macro_f1_gain": 0.6227
   },
   "colloquial_long_tail_metrics": {
     "hybrid_3tier": {
-      "accuracy": 1.0,
-      "macro_f1": 1.0
+      "accuracy": 0.9828,
+      "macro_f1": 0.9021
     },
     "legacy_regex": {
       "accuracy": 0.0,
       "macro_f1": 0.0
     },
-    "macro_f1_gain": 1.0
+    "macro_f1_gain": 0.9021
   },
   "latency_ms": {
     "tier2_flash_llm_cache_repeat_pass": {
-      "tested_count": 71,
-      "cache_hits": 71,
+      "tested_count": 69,
+      "cache_hits": 69,
       "cache_source": "in_process_lru_ttl",
-      "p95": 0.19
+      "p95": 0.24
     }
   },
   "cases": [
@@ -415,8 +416,8 @@
     },
     {
       "id": "B83",
-      "hybrid_pred": "interviewer:interview:none",
-      "tier_used": "flash_llm"
+      "hybrid_pred": "coach:explain:none",
+      "tier_used": "rule_default_fallback"
     },
     {
       "id": "B84",
@@ -466,11 +467,11 @@
     {
       "id": "B89",
       "hybrid_pred": "coach:explain:none",
-      "tier_used": "flash_llm"
+      "tier_used": "rule_default_fallback"
     },
     {
       "id": "B90",
-      "hybrid_pred": "coach:explain:none",
+      "hybrid_pred": "coach:why:none",
       "tier_used": "flash_llm"
     },
     {
@@ -480,12 +481,12 @@
     },
     {
       "id": "B92",
-      "hybrid_pred": "coach:explain:none",
+      "hybrid_pred": "coach:why:none",
       "tier_used": "flash_llm"
     },
     {
       "id": "B93",
-      "hybrid_pred": "coach:explain:none",
+      "hybrid_pred": "coach:why:none",
       "tier_used": "flash_llm"
     },
     {
@@ -595,7 +596,11 @@
     }
   ],
   "error_cases": [
+    "B83",
     "B31",
+    "B90",
+    "B92",
+    "B93",
     "B95",
     "B98"
   ]
