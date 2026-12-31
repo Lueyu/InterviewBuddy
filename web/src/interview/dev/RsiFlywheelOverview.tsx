@@ -3,7 +3,7 @@ import type {
   RsiLedgerData,
   RsiOverviewData,
 } from "../../api/devTelemetry";
-import { rollbackReasonLabel, statusLabel, watchdogActionLabel } from "./consoleLabels";
+import { blindHoldoutReasonLabel, rollbackReasonLabel, statusLabel, watchdogActionLabel, watchdogSignalLabel } from "./consoleLabels";
 import { ACTIVE_STATUSES, fmtPct } from "./rsiHelpers";
 
 type StageKey = "signals" | "triage" | "holdout_gate" | "watchdog";
@@ -115,7 +115,7 @@ function resolveStagesFromContract(
   const tier3Text = gates.tier3_evolution_fused_off ? "Tier3 熔断已锁" : "Tier3 熔断未锁";
   const s3Detail =
     holdout?.reason && (holdoutStatus === "HASH_MISMATCH" || holdoutStatus === "IO_ERROR" || holdoutStatus === "MISSING_ON_RUNTIME")
-      ? `${holdout.reason} · ${tier3Text}`
+      ? `${blindHoldoutReasonLabel(holdout.reason)} · ${tier3Text}`
       : `放弃 ${gates.discard_count} · 回滚 ${gates.rollback_count} · ${tier3Text}`;
 
   // Stage 4: Rollout & Watchdog
@@ -147,7 +147,7 @@ function resolveStagesFromContract(
   if (rollout.watchdog_reasons?.length > 0) {
     s4Detail = `阻断：${rollbackReasonLabel(rollout.watchdog_reasons[0])}`;
   } else if (rollout.watchdog_warnings?.length > 0) {
-    s4Detail = `预警：${rollbackReasonLabel(rollout.watchdog_warnings[0])}`;
+    s4Detail = `预警：${watchdogSignalLabel(rollout.watchdog_warnings[0])}`;
   } else if (rollout.latest_watchdog_event) {
     const ev = rollout.latest_watchdog_event;
     const toLabel = ev.to_status ? ` → ${statusLabel(ev.to_status)}` : "";

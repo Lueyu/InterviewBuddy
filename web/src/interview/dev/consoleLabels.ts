@@ -1,12 +1,14 @@
 /** Presentation labels only. Replay payloads, filters and exports keep their original values. */
 const sources: Record<string, string> = {
-  exam_generation: "出卷", exam_scoring: "测评评分", assessment_scoring: "测评评分",
+  exam_generation: "出卷", exam_creation: "出卷", exam_scoring: "测评评分", assessment_scoring: "测评评分",
+  assessment_shadow_review: "评分影子复核", project_autopilot: "项目自动分析", teaching: "精讲课生成",
+  benchmark_jd: "岗位基准分析", bank_import: "题库导入",
   voice_mock: "语音模拟面试", voice_report: "语音复盘", edge_daemon: "本地设备",
   study_chat: "伴学对话", online_eval: "在线评测", api_error: "接口错误",
   client_error: "客户端错误", podcast_script: "播客讲稿", podcast: "播客",
   llm: "模型调用", rag: "检索", study_chat_react: "伴学工具轨迹",
   replay: "离线回放", fork: "分叉回放",
-  chat_dislike: "伴学点踩", exam_ambiguity: "题目歧义",
+  chat_dislike: "伴学点踩", chat_like: "伴学点赞", exam_ambiguity: "题目歧义",
   global_feedback: "全局反馈", voice_feedback: "语音反馈", study_feedback: "伴学反馈",
 };
 
@@ -22,7 +24,13 @@ const statuses: Record<string, string> = {
   FULL_100: "全量", SOAK: "观察中", KEEP: "保留", DISCARDED: "已放弃", ROLLED_BACK: "已回滚",
   AI_FIRST_PASS: "首轮通过", AI_REPAIRED_PASS: "修复后通过", AI_REPAIR_PASS: "修复后通过",
   BANK_FALLBACK_PASS: "题库补齐", OVERRUN: "超出预算", ERROR: "出错", OK: "正常",
-  STOP: "自然结束", LENGTH: "长度上限", FINAL_ANSWER: "已回答", MAX_STEPS: "步数上限",
+  STOP: "自然结束", END_TURN: "自然结束", LENGTH: "长度上限", MAX_TOKENS: "长度上限",
+  TOOL_CALLS: "发起工具调用", FUNCTION_CALL: "发起工具调用", TOOL_USE: "发起工具调用",
+  CONTENT_FILTER: "内容安全过滤", FINAL_ANSWER: "已回答", MAX_STEPS: "步数上限",
+  RENDERED: "已渲染", DUPLICATE_SKIPPED: "重复跳过", SKIPPED: "已跳过", APPLIED: "已应用",
+  QUEUED: "排队中", RETRY_WAIT: "等待重试", DEFERRED: "已延后", DEGRADED_NO_LLM: "无模型降级",
+  DISCARD: "已放弃", INFRA_ERROR: "环境异常", ADVISORY: "仅供参考",
+  SKIPPED_FUSE: "熔断跳过", SKIPPED_NO_KEY: "缺 Key 跳过", UNKNOWN: "待观测",
 };
 
 const alertMonitors: Record<string, string> = {
@@ -80,6 +88,22 @@ const errorCodes: Record<string, string> = {
   LLM_EMPTY_OUTPUT: "模型返回空内容",
   LLM_OUTPUT_TRUNCATED: "输出达长度上限被截断",
   OUTPUT_TRUNCATED: "输出达长度上限被截断",
+  REASONING_EXHAUSTED: "思考耗尽导致正文为空",
+  STREAM_IDLE_TIMEOUT: "流式静默超时",
+  RATE_LIMIT: "上游限流 (429)",
+  HTTP_5XX: "上游服务 5xx 异常",
+  HTTP_4XX: "上游请求 4xx 异常",
+  TOOL_TIMEOUT: "工具执行超时",
+  VALIDATION_ERROR: "工具参数校验失败",
+  DEVICE_OFFLINE: "配对本机离线",
+  SOURCE_DISCLOSURE_NOT_AUTHORIZED: "未授权读取本机源码",
+  SESSION_READONLY: "只读会话拦截写操作",
+  FROZEN_REPLAY_TOOL_MISS: "离线回放未命中已录工具结果",
+  FROZEN_REPLAY_WRITE_BLOCKED: "回放模式已拦截写操作",
+  DUPLICATE_FAILED_CALL: "重复失败调用被拦截",
+  VISUAL_SCHEMA_RETRY_EXHAUSTED: "图示结构校验重试耗尽",
+  REPLAY_MODEL_UNAVAILABLE: "所选回放模型当前不可用",
+  REPLAY_MODEL_PROVIDER_MISMATCH: "回放模型与指定通道不匹配",
   DAILY_BUDGET_EXHAUSTED: "日预算已耗尽",
   DAILY_BUDGET_REQUIRED: "未设置日预算",
   TASK_INTERRUPTED_BY_RESTART: "服务重启中断任务",
@@ -208,6 +232,7 @@ const breakZones: Record<string, string> = {
   z3_shrink_refit: "Z3 轨迹上下文收缩重排",
   z3_observation_masked: "Z3 观察结果遮蔽",
   z3_history_evicted: "Z3 历史窗口驱逐",
+  provider_ttl_or_miss: "上游缓存 TTL 失效 / 未命中",
   cold_start: "首轮冷启动",
   none: "前缀稳定命中",
 };
@@ -245,11 +270,15 @@ const stopReasons: Record<string, string> = {
   cancelled: "用户主动取消（不计入熔断率）",
   cancelled_by_lease: "会话租约取消",
   llm_error: "上游模型调用异常",
+  context_overflow_retry: "上下文溢出重试",
+  degraded_no_llm: "无模型降级",
+  hitl_waiting: "等待人工审批",
   other: "其他终止",
 };
 
 export function stopReasonLabel(reason: string | null | undefined) {
   const norm = String(reason ?? "").trim().toLowerCase();
+  if (!norm) return "--";
   return Object.prototype.hasOwnProperty.call(stopReasons, norm) ? stopReasons[norm] : "异常终止";
 }
 
@@ -266,9 +295,16 @@ export function memoryPipelineLabel(name: string) {
 }
 
 const rerankModes: Record<string, string> = {
+  ok: "混合精排",
   cross_encoder: "Cross-Encoder 精排",
+  hybrid_rrf_rerank: "混合 RRF + 精排",
+  hybrid_rrf: "混合 RRF 检索",
   degraded_bm25: "BM25 降级",
   bm25_degraded: "BM25 降级",
+  bm25_only: "BM25 词法检索",
+  chunked_bm25: "分块 BM25 检索",
+  lexical: "词法检索",
+  dense_only: "纯向量检索",
   rerank_unavailable: "BM25 降级",
   degraded_rrf: "RRF 降级",
   refused: "阈值拒答",
@@ -349,6 +385,25 @@ export function ragMissReasonLabel(reason: string | null | undefined) {
 
 const failureTagLabels: Record<string, string> = {
   hallucination: "幻觉编造",
+  ignored_sources: "忽略已有证据",
+  redundant_tools: "冗余工具调用",
+  missed_tool: "遗漏关键工具",
+  mode_violation: "违背伴学模式",
+  shallow_answer: "回答流于表面",
+  format_broken: "排版格式破损",
+  ambiguous_stem: "题干存在歧义",
+  weak_rubric: "采分点不够严谨",
+  difficulty_mismatch: "难度不匹配",
+  duplicate_concept: "考点重复",
+  score_drift: "判分尺度漂移",
+  missing_evidence_quote: "缺少作答原句引用",
+  over_strict: "判分过严",
+  over_lenient: "判分过松",
+  verdict_mismatch: "结论与分数矛盾",
+  ungrounded_claim: "无依据断言",
+  missing_code_evidence: "缺少代码证据",
+  generic_advice: "建议泛泛而谈",
+  score_mismatch: "维度分与总分不一致",
   shallow: "深度不足",
   off_topic: "偏离题意",
   verbose: "回复冗长",
@@ -379,7 +434,12 @@ const fuseReasonLabels: Record<string, string> = {
 export function fuseReasonLabel(reason: string | null | undefined) {
   const norm = String(reason ?? "").trim().toLowerCase();
   if (!norm) return "用量触顶";
-  return Object.prototype.hasOwnProperty.call(fuseReasonLabels, norm) ? fuseReasonLabels[norm] : "用量触顶";
+  if (Object.prototype.hasOwnProperty.call(fuseReasonLabels, norm)) return fuseReasonLabels[norm];
+  const suffix = norm.includes(":") ? ` (${norm.slice(norm.indexOf(":") + 1)})` : "";
+  if (norm.startsWith("hourly_calls_cap") || norm.startsWith("hourly_call_cap")) return `小时调用达上限${suffix}`;
+  if (norm.startsWith("daily_tokens_cap") || norm.startsWith("daily_token_cap")) return `日 Token 达上限${suffix}`;
+  if (norm.startsWith("daily_cost_cap")) return `日费用达上限${suffix}`;
+  return "用量触顶";
 }
 
 export function variantLabel(variant: string | null | undefined) {
@@ -401,19 +461,46 @@ export function rollbackReasonLabel(reason: string | null | undefined) {
   if (/[\u4e00-\u9fff]/.test(raw)) return raw;
   const lower = raw.toLowerCase();
   const detail = raw.includes(":") ? raw.slice(raw.indexOf(":") + 1) : raw;
-  const metricMatch = detail.match(/(\d+\/\d+|[+-]?\d+(?:\.\d+)?(?:pp|%|x|ms|s)?)/i);
+  const metricMatch = detail.match(/(\d+\/\d+|[<>]=?\d+|[+-]?\d+(?:\.\d+)?(?:pp|%|x|ms|s)?)/i);
   const suffix = metricMatch ? ` (${metricMatch[1]})` : "";
-  if (lower.includes("owner_console_emergency_rollback")) return "管理员控制台手动紧急回滚";
+  if (lower.includes("owner_console_emergency_rollback") || lower.includes("manual_owner_rollback")) {
+    return "管理员手动回滚";
+  }
   if (lower.includes("effective_cache_hit_drop")) return `有效缓存命中率骤降${suffix}`;
   if (lower.includes("z1_prefix_instability")) return `Z1 静态前缀频繁失效${suffix}`;
+  if (lower.includes("cache_churn")) return `缓存抖动加剧${suffix}`;
+  if (lower.includes("tool_error_rate")) return `工具错误率上升${suffix}`;
+  if (lower.includes("online_judge_drop")) return `在线 Judge 评分下滑${suffix}`;
+  if (lower.includes("avg_tokens_ratio")) return `单轮 Token 消耗膨胀${suffix}`;
   if (lower.includes("error_rate")) return `错误率突破护栏阈值${suffix}`;
   if (lower.includes("ttft")) return `流式首字延迟超标${suffix}`;
+  if (lower.includes("low_workspace_diversity")) return `样本工作区多样性不足${suffix}`;
+  if (lower.includes("online_judge_safety_fuse")) return "在线 Judge 触发安全熔断";
+  if (lower.includes("same_family_judge")) return "同家族裁判占比偏高（仅供参考）";
   return `看门狗护栏触发自动回滚${suffix}`;
+}
+
+export function watchdogSignalLabel(signal: string | null | undefined) {
+  const raw = String(signal ?? "").trim();
+  if (!raw) return "护栏预警";
+  if (/[\u4e00-\u9fff]/.test(raw)) return raw;
+  const mapped = rollbackReasonLabel(raw);
+  return mapped.startsWith("看门狗护栏触发自动回滚") ? `护栏预警 (${raw.split(":")[0]})` : mapped;
+}
+
+export function blindHoldoutReasonLabel(reason: string | null | undefined) {
+  const norm = String(reason ?? "").trim().toLowerCase();
+  if (!norm) return "盲测集未就绪";
+  if (norm.includes("missing")) return "运行态未打包盲测清单（仅本地门禁校验）";
+  if (norm.includes("sha256") || norm.includes("mismatch")) return "盲测集 SHA-256 校验不一致";
+  if (norm.includes("io_error") || norm.includes("read")) return "盲测集读取异常";
+  return /[\u4e00-\u9fff]/.test(String(reason)) ? String(reason) : "盲测门禁异常";
 }
 
 export function watchdogActionLabel(action: string | null | undefined) {
   const norm = String(action ?? "").trim().toLowerCase();
-  if (norm === "rollback") return "自动回滚";
+  if (norm === "rollback" || norm === "auto_rollback") return "自动回滚";
+  if (norm === "soak_completed") return "观察期通过";
   if (norm === "transition") return "状态流转";
   if (norm === "promote") return "放量升级";
   if (norm === "check") return "周期巡检";
@@ -482,6 +569,7 @@ const tableNameLabels: Record<string, string> = {
   rsi_online_evals: "在线评测结果表",
   rsi_eval_jobs: "在线评测任务表",
   agent_checkpoints: "执行检查点表",
+  events: "业务事件表",
 };
 
 export function obsTableLabel(name: string | null | undefined) {

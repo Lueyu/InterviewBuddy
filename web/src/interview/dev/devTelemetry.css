@@ -152,12 +152,13 @@
 }
 
 .cp-dev-topbar-right {
+  flex: 0 0 auto;
   min-width: 0;
   justify-content: flex-end;
   display: flex;
   align-items: center;
   gap: 8px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
 }
 
 .cp-dev-window-group {
@@ -1703,6 +1704,7 @@
   color: var(--dev-ink-muted);
   font-family: var(--dev-font-mono);
   font-size: 11px;
+  white-space: nowrap;
   cursor: pointer;
 }
 
@@ -1713,13 +1715,17 @@
 }
 
 .cp-dev-model-select {
+  flex-shrink: 0;
   padding: 6px 10px;
   border-radius: 8px;
   border: 1px solid var(--dev-border);
   background: var(--dev-surface);
   color: var(--dev-ink-secondary);
   font-size: 12px;
-  max-width: 170px;
+  min-width: 100px;
+  max-width: 160px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .cp-dev-mobile-tabs {
@@ -2151,8 +2157,8 @@
 /* Tab 3: Trace Inspector Split Layout */
 .cp-dev-trace-layout {
   display: grid;
-  grid-template-columns: 340px minmax(0, 1fr);
-  gap: 20px;
+  grid-template-columns: clamp(270px, 26vw, 340px) minmax(0, 1fr);
+  gap: 16px;
   align-items: start;
 }
 
@@ -2481,7 +2487,45 @@
 }
 
 /* Plan 3 Responsive Overrides (360px & 390px Mobile Verified; ultra-narrow collapse <= 340px ONLY) */
-@media (max-width: 1120px) {
+@media (max-width: 1220px) and (min-width: 769px) {
+  .cp-dev-topbar {
+    gap: 8px;
+    padding-inline: 12px;
+  }
+
+  .cp-dev-topbar-left {
+    gap: 8px;
+  }
+
+  .cp-dev-nav-tabs {
+    gap: 2px;
+    margin-left: 4px;
+  }
+
+  .cp-dev-nav-tab {
+    padding: 5px 8px;
+    font-size: 12px;
+  }
+
+  .cp-dev-win-btn {
+    padding: 4px 6px;
+  }
+
+  .cp-dev-model-select {
+    min-width: 92px;
+    max-width: 128px;
+    padding: 5px 8px;
+  }
+}
+
+@media (max-width: 940px) and (min-width: 769px) {
+  .cp-dev-topbar {
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+}
+
+@media (max-width: 920px) {
   .cp-dev-trace-layout {
     grid-template-columns: minmax(0, 1fr);
   }

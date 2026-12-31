@@ -211,6 +211,10 @@ async def get_eval_overview(
         (
             await session.scalars(
                 select(EvalFeedbackSnapshot)
+                .where(
+                    EvalFeedbackSnapshot.is_eval.is_(False),
+                    EvalFeedbackSnapshot.created_at >= cutoff,
+                )
                 .order_by(EvalFeedbackSnapshot.created_at.desc(), EvalFeedbackSnapshot.id.desc())
                 .limit(50)
             )

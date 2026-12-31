@@ -241,7 +241,7 @@ test("Plan 3 DevTelemetryPage supports Day/Night toggle, lazy 5-tab loads, Globa
           false_alarm_rate_pct: 10.0,
           score_distribution: { sample_count: 18, mean: 4.35, stddev: 0.42, p10: 3.8, p50: 4.4, p90: 4.9 },
         },
-        implicit_feedback: { study_turns: 25, regenerate_rate_pct: 4.0, early_stop_rate_pct: 8.0, quick_reask_rate_pct: 12.0, exam_abandon_rate_pct: 0.0 },
+        implicit_feedback: { study_turns: 25, regenerate_rate_pct: 4.0, early_stop_rate_pct: 8.0, quick_reask_rate_pct: 12.0, mock_abandon_rate_pct: 5.0 },
         experiments: [],
         low_score_evals: [],
       });

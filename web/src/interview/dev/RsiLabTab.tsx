@@ -14,12 +14,12 @@ import {
   judgeFailureTagLabel,
   sourceLabel,
   statusLabel,
-  variantLabel,
 } from "./consoleLabels";
 import { EvalConsoleTab } from "./EvalConsoleTab";
 import { RsiExperimentCard } from "./RsiExperimentCard";
 import { RsiExperimentCreateForm } from "./RsiExperimentCreateForm";
 import { RsiFlywheelOverview } from "./RsiFlywheelOverview";
+import { RsiLowScoreQueueCard } from "./RsiLowScoreQueueCard";
 import {
   ACTIVE_STATUSES,
   domainLabel,
@@ -38,6 +38,7 @@ interface RsiLabTabProps {
   ledger?: RsiLedgerData | null;
   implicitFeedback?: RsiImplicitFeedbackData | null;
   loading: boolean;
+  error?: string | null;
   days?: number;
   feedbackItems?: EvalFeedbackSnapshot[];
   feedbackStatusFilter?: string;
@@ -64,6 +65,7 @@ export function RsiLabTab({
   ledger,
   implicitFeedback,
   loading,
+  error = null,
   days = 14,
   feedbackItems = [],
   feedbackStatusFilter = "NEW",
@@ -123,6 +125,8 @@ export function RsiLabTab({
     try {
       await onTransition(expId, targetStatus, reason);
       setConfirmRollbackId(null);
+    } catch (err) {
+      onToast?.(err instanceof Error ? `实验状态流转失败：${err.message}` : "实验状态流转失败");
     } finally {
       setBusyExpId(null);
     }
@@ -178,7 +182,11 @@ export function RsiLabTab({
         <EvalConsoleTab
           days={days}
           onToast={(msg) => onToast?.(msg)}
-          onOpenFeedbackTriage={() => setSubTab("online")}
+          onOpenTrace={onOpenTrace}
+          onOpenFeedbackTriage={() => {
+            setSubTab("online");
+            onRefreshFeedback?.();
+          }}
         />
       ) : loading && !overview ? (
         <div className="cp-dev-page-stack">
@@ -187,6 +195,15 @@ export function RsiLabTab({
         </div>
       ) : (
         <>
+          {error && (
+            <div className="cp-dev-alert-box is-err" role="alert" data-testid="rsi-load-error">
+              <div className="cp-dev-alert-title">加载 RSI 在线进化数据失败</div>
+              <p className="cp-dev-alert-copy">{error}</p>
+              <button type="button" className="cp-dev-btn is-sm" onClick={onRefresh}>
+                重新加载
+              </button>
+            </div>
+          )}
           {/* 4-Stage SOTA RSI Flywheel Status Strip */}
           <RsiFlywheelOverview overview={overview} ledger={ledger} />
 
@@ -323,28 +340,40 @@ export function RsiLabTab({
                           </div>
                           <div className="cp-dev-cell-sub">{fb.note || fb.route || "用户反馈快照"}</div>
                         </div>
-                        {onUpdateFeedbackStatus && fb.status !== "RESOLVED" && fb.status !== "DISMISSED" && (
-                          <div className="cp-dev-row-right">
+                        <div className="cp-dev-row-right">
+                          {fb.trace_id && onOpenTrace && (
                             <button
                               type="button"
-                              className="cp-dev-link-btn"
-                              disabled={busy}
-                              data-testid={`dev-feedback-resolve-${fb.id}`}
-                              onClick={() => void onUpdateFeedbackStatus(fb.id, "RESOLVED")}
+                              className="cp-dev-trace-pill cp-dev-tabular"
+                              data-testid={`dev-feedback-trace-${fb.id}`}
+                              onClick={() => onOpenTrace(fb.trace_id!)}
                             >
-                              标记已处理
+                              Trace →
                             </button>
-                            <button
-                              type="button"
-                              className="cp-dev-link-btn is-muted"
-                              disabled={busy}
-                              data-testid={`dev-feedback-dismiss-${fb.id}`}
-                              onClick={() => void onUpdateFeedbackStatus(fb.id, "DISMISSED")}
-                            >
-                              忽略
-                            </button>
-                          </div>
-                        )}
+                          )}
+                          {onUpdateFeedbackStatus && fb.status !== "RESOLVED" && fb.status !== "DISMISSED" && (
+                            <>
+                              <button
+                                type="button"
+                                className="cp-dev-link-btn"
+                                disabled={busy}
+                                data-testid={`dev-feedback-resolve-${fb.id}`}
+                                onClick={() => void onUpdateFeedbackStatus(fb.id, "RESOLVED")}
+                              >
+                                标记已处理
+                              </button>
+                              <button
+                                type="button"
+                                className="cp-dev-link-btn is-muted"
+                                disabled={busy}
+                                data-testid={`dev-feedback-dismiss-${fb.id}`}
+                                onClick={() => void onUpdateFeedbackStatus(fb.id, "DISMISSED")}
+                              >
+                                忽略
+                              </button>
+                            </>
+                          )}
+                        </div>
                       </div>
                     );
                   })}
@@ -595,59 +624,7 @@ export function RsiLabTab({
       </section>
 
       {/* Low-Score Eval Queue */}
-      <section className="cp-dev-card" data-testid="rsi-low-score-section">
-        <div className="cp-dev-card-head">
-          <div>
-            <h3>低分待优化样本队列（综合评分 &le; 3.0）</h3>
-            <span className="cp-dev-card-sub">
-              直接作为下一轮 RSI 飞轮的输入证据（脱敏，不含用户原文）
-            </span>
-          </div>
-        </div>
-
-        {lowEvals.length === 0 ? (
-          <p className="cp-dev-empty">当前时间窗口内无低分样本，在线质量表现稳定。</p>
-        ) : (
-          <div className="cp-dev-table-wrap">
-            <table className="cp-dev-table">
-              <thead>
-                <tr>
-                  <th>时间</th>
-                  <th>场景</th>
-                  <th>评分</th>
-                  <th>失分标签</th>
-                  <th>评委理由</th>
-                  <th>变体</th>
-                </tr>
-              </thead>
-              <tbody>
-                {lowEvals.map((ev) => (
-                  <tr key={ev.id}>
-                    <td className="cp-dev-tabular">{fmtShortTime(ev.created_at)}</td>
-                    <td>{sourceLabel(ev.target_kind)}</td>
-                    <td className="cp-dev-tabular">
-                      <span className="cp-dev-status-pill is-err">
-                        {ev.overall_score.toFixed(1)}
-                      </span>
-                    </td>
-                    <td>
-                      <div className="cp-dev-pill-row">
-                        {ev.failure_tags.map((t) => (
-                          <span key={t} className="cp-dev-tag-chip">
-                            {judgeFailureTagLabel(t)}
-                          </span>
-                        ))}
-                      </div>
-                    </td>
-                    <td>{ev.rationale}</td>
-                    <td className="cp-dev-tabular">{variantLabel(ev.variant)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
+      <RsiLowScoreQueueCard lowEvals={lowEvals} onOpenTrace={onOpenTrace} />
         </>
       )}
     </div>

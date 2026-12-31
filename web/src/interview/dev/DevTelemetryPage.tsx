@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import {
   devTelemetryApi,
   type CognitiveHealthData,
@@ -46,11 +46,31 @@ export default function DevTelemetryPage() {
     }
   }, [appearance, isDark]);
 
-  const [tab, setTab] = useState<DevTab>("harness");
-  const [days, setDays] = useState<number>(14);
-  const [modelFilter, setModelFilter] = useState<string>("all");
+  const [searchParams, setSearchParams] = useSearchParams();
+  const validTab = (v: string | null): DevTab => (v === "harness" || v === "cognitive" || v === "traces" || v === "stability" || v === "rsi" ? v : "harness");
+  const validSub = (v: string | null): TraceSubView => (v === "waterfall" || v === "context" || v === "fork" ? v : "waterfall");
+  const validDays = (v: string | null): number => (WINDOW_OPTIONS.includes(Number(v) as (typeof WINDOW_OPTIONS)[number]) ? Number(v) : 14);
+  const [tab, setTabState] = useState<DevTab>(() => validTab(searchParams.get("tab")));
+  const [days, setDaysState] = useState<number>(() => validDays(searchParams.get("days")));
+  const [modelFilter, setModelFilterState] = useState<string>(() => searchParams.get("model") || "all");
   const [includeExpectedGuard, setIncludeExpectedGuard] = useState<boolean>(false);
   const [modelOptions, setModelOptions] = useState<string[]>([]);
+  const syncUrl = useCallback(
+    (patch: Record<string, string | null>, replace = true) => {
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          for (const [k, v] of Object.entries(patch)) {
+            if (v === null || v === "" || v === "all") next.delete(k);
+            else next.set(k, v);
+          }
+          return next;
+        },
+        { replace },
+      );
+    },
+    [setSearchParams],
+  );
 
   // Tab 1: Harness Triage
   const [harnessData, setHarnessData] = useState<HarnessTriageData | null>(null);
@@ -63,9 +83,39 @@ export default function DevTelemetryPage() {
   const [cognitiveError, setCognitiveError] = useState<string | null>(null);
 
   // Tab 3: Trace Inspector handoff state
-  const [traceInitialRef, setTraceInitialRef] = useState<string | null>(null);
-  const [traceInitialSubView, setTraceInitialSubView] = useState<TraceSubView>("waterfall");
+  const [traceInitialRef, setTraceInitialRef] = useState<string | null>(() => searchParams.get("trace"));
+  const [traceInitialSubView, setTraceInitialSubView] = useState<TraceSubView>(() => validSub(searchParams.get("sub")));
   const [traceInitialTrajectoryId, setTraceInitialTrajectoryId] = useState<number | null>(null);
+
+  const selectTab = useCallback(
+    (nextTab: DevTab) => {
+      if (nextTab === "traces") {
+        setTraceInitialRef(null);
+        setTraceInitialSubView("waterfall");
+        setTraceInitialTrajectoryId(null);
+      }
+      setTabState(nextTab);
+      syncUrl({ tab: nextTab === "harness" ? null : nextTab, trace: null, sub: null }, false);
+    },
+    [syncUrl],
+  );
+
+  const selectDays = useCallback(
+    (nextDays: number) => {
+      setDaysState(nextDays);
+      setModelOptions([]);
+      syncUrl({ days: nextDays === 14 ? null : String(nextDays) }, true);
+    },
+    [syncUrl],
+  );
+
+  const selectModelFilter = useCallback(
+    (nextModel: string) => {
+      setModelFilterState(nextModel);
+      syncUrl({ model: nextModel === "all" ? null : nextModel }, true);
+    },
+    [syncUrl],
+  );
 
   // Tab 4: System Stability & Concurrency
   const [stabilityData, setStabilityData] = useState<SystemStabilityData | null>(null);
@@ -77,6 +127,7 @@ export default function DevTelemetryPage() {
   const [rsiLedger, setRsiLedger] = useState<RsiLedgerData | null>(null);
   const [implicitFeedback, setImplicitFeedback] = useState<RsiImplicitFeedbackData | null>(null);
   const [rsiLoading, setRsiLoading] = useState<boolean>(false);
+  const [rsiError, setRsiError] = useState<string | null>(null);
   const [feedbackRows, setFeedbackRows] = useState<EvalFeedbackSnapshot[]>([]);
   const [feedbackStatusFilter, setFeedbackStatusFilter] = useState<string>("NEW");
   const [feedbackLoading, setFeedbackLoading] = useState<boolean>(false);
@@ -125,7 +176,7 @@ export default function DevTelemetryPage() {
       );
       if (ctrl.signal.aborted) return;
       setHarnessData(res);
-      const discovered = new Set<string>();
+      const discovered = new Set<string>(res.available_models ?? []);
       for (const cl of res.tool_triage?.clusters ?? []) {
         for (const m of cl.models ?? []) {
           if (m.model) discovered.add(m.model);
@@ -210,25 +261,32 @@ export default function DevTelemetryPage() {
     }
   }, []);
 
-  // Load Tab 5 RSI Evolution (overview + ledger + summary implicit feedback rates, abort-guarded)
+  // Load Tab 5 RSI Evolution (overview already carries implicit_feedback; no heavyweight /ops/metrics/summary call)
   const loadRsi = useCallback(async () => {
     rsiCtrl.current?.abort();
     const ctrl = new AbortController();
     rsiCtrl.current = ctrl;
     setRsiLoading(true);
+    setRsiError(null);
     try {
-      const [ovRes, ledRes, sumRes] = await Promise.allSettled([
+      const [ovRes, ledRes] = await Promise.allSettled([
         devTelemetryApi.rsiOverview(days, ctrl.signal),
         devTelemetryApi.rsiLedger(30, ctrl.signal),
-        devTelemetryApi.summary(days, ctrl.signal),
       ]);
       if (ctrl.signal.aborted) return;
-      if (ovRes.status === "fulfilled") setRsiOverview(ovRes.value);
-      if (ledRes.status === "fulfilled") setRsiLedger(ledRes.value);
-      if (sumRes.status === "fulfilled" && sumRes.value.feedback?.implicit_rates_pct) {
-        setImplicitFeedback(sumRes.value.feedback.implicit_rates_pct);
-      } else if (ovRes.status === "fulfilled" && ovRes.value.implicit_feedback) {
-        setImplicitFeedback(ovRes.value.implicit_feedback);
+      if (ovRes.status === "fulfilled") {
+        setRsiOverview(ovRes.value);
+        if (ovRes.value.implicit_feedback) {
+          setImplicitFeedback(ovRes.value.implicit_feedback);
+        }
+      } else {
+        const reason = ovRes.reason;
+        if ((reason as Error)?.name !== "AbortError") {
+          setRsiError(reason instanceof Error ? reason.message : "加载 RSI 概览数据失败");
+        }
+      }
+      if (ledRes.status === "fulfilled") {
+        setRsiLedger(ledRes.value);
       }
     } finally {
       if (!ctrl.signal.aborted) setRsiLoading(false);
@@ -301,9 +359,10 @@ export default function DevTelemetryPage() {
       setTraceInitialRef(traceRef);
       setTraceInitialSubView(subView);
       setTraceInitialTrajectoryId(trajectoryId);
-      setTab("traces");
+      setTabState("traces");
+      syncUrl({ tab: "traces", trace: traceRef, sub: subView === "waterfall" ? null : subView }, false);
     },
-    [closeTraceDrawer],
+    [closeTraceDrawer, syncUrl],
   );
 
   // Single-click Redacted Diagnostics Bundle Export
@@ -326,9 +385,15 @@ export default function DevTelemetryPage() {
 
   const handleTransitionExperiment = useCallback(
     async (expId: number, targetStatus: RsiExperimentStatus, reason?: string) => {
-      await devTelemetryApi.transitionRsiExperiment(expId, { target_status: targetStatus, reason });
-      showToast(`实验 #${expId} 状态已更新`);
-      await loadRsi();
+      try {
+        await devTelemetryApi.transitionRsiExperiment(expId, { target_status: targetStatus, reason });
+        showToast(`实验 #${expId} 状态已更新`);
+        await loadRsi();
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : "实验状态流转失败";
+        showToast(`实验 #${expId} 操作失败：${msg}`);
+        throw err;
+      }
     },
     [loadRsi, showToast],
   );
@@ -341,6 +406,9 @@ export default function DevTelemetryPage() {
         target_domain: payload.target_domain,
         hypothesis: payload.hypothesis,
         override_payload: payload.override_payload,
+        release_sha: payload.release_sha,
+        baseline_release_sha: payload.baseline_release_sha,
+        prev_backup_dir: payload.prev_backup_dir,
       });
       showToast(`已创建灰度实验 ${payload.slug}`);
       await loadRsi();
@@ -362,6 +430,20 @@ export default function DevTelemetryPage() {
           feedbackStatusFilter === "NEW"
             ? prev.filter((r) => r.id !== id)
             : prev.map((r) => (r.id === id ? { ...r, status } : r)),
+        );
+        setRsiOverview((prev) =>
+          prev?.flywheel_stages?.stage1_signals
+            ? {
+                ...prev,
+                flywheel_stages: {
+                  ...prev.flywheel_stages,
+                  stage1_signals: {
+                    ...prev.flywheel_stages.stage1_signals,
+                    open_user_feedback_total: Math.max(0, (prev.flywheel_stages.stage1_signals.open_user_feedback_total ?? 0) - 1),
+                  },
+                },
+              }
+            : prev,
         );
         showToast(status === "RESOLVED" ? "反馈已标记为已处理" : "反馈已忽略");
       } catch {
@@ -402,7 +484,7 @@ export default function DevTelemetryPage() {
                 aria-selected={tab === t.id}
                 className={`cp-dev-nav-tab ${tab === t.id ? "is-active" : ""}`}
                 data-testid={`dev-tab-${t.id}`}
-                onClick={() => setTab(t.id)}
+                onClick={() => selectTab(t.id)}
               >
                 {t.label}
               </button>
@@ -418,7 +500,7 @@ export default function DevTelemetryPage() {
                 type="button"
                 className={`cp-dev-win-btn cp-dev-tabular ${days === w ? "is-active" : ""}`}
                 data-testid={`dev-window-${w}d`}
-                onClick={() => setDays(w)}
+                onClick={() => selectDays(w)}
               >
                 {w === 1 ? "24h" : `${w}d`}
               </button>
@@ -429,8 +511,10 @@ export default function DevTelemetryPage() {
             className="cp-dev-model-select cp-dev-desktop-only"
             aria-label="按模型筛选"
             value={modelFilter}
+            disabled={tab !== "harness" && tab !== "traces"}
+            title={tab !== "harness" && tab !== "traces" ? "模型筛选仅作用于「Harness 排障」与「Trace 现场」" : "按模型筛选"}
             data-testid="dev-model-filter"
-            onChange={(e) => setModelFilter(e.target.value)}
+            onChange={(e) => selectModelFilter(e.target.value)}
           >
             <option value="all">全部模型</option>
             {modelOptions.map((m) => (
@@ -461,7 +545,7 @@ export default function DevTelemetryPage() {
             aria-selected={tab === t.id}
             className={`cp-dev-mobile-tab ${tab === t.id ? "is-active" : ""}`}
             data-testid={`dev-mobile-tab-${t.id}`}
-            onClick={() => setTab(t.id)}
+            onClick={() => selectTab(t.id)}
           >
             {t.mobileLabel}
           </button>
@@ -481,6 +565,7 @@ export default function DevTelemetryPage() {
             onExportBundle={() => void handleQuickExport()}
             exportBusy={exportBusy}
             onOpenTrace={openTraceDrawer}
+            onOpenStability={() => selectTab("stability")}
           />
         )}
 
@@ -522,6 +607,7 @@ export default function DevTelemetryPage() {
             ledger={rsiLedger}
             implicitFeedback={implicitFeedback}
             loading={rsiLoading}
+            error={rsiError}
             days={days}
             feedbackItems={feedbackRows}
             feedbackStatusFilter={feedbackStatusFilter}

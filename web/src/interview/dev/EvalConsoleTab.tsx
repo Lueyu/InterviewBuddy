@@ -1,4 +1,4 @@
-import { sourceLabel, statusLabel } from './consoleLabels';
+import { feedbackReasonLabel, sourceLabel, statusLabel } from './consoleLabels';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   evalTelemetryApi,
@@ -14,12 +14,7 @@ import {
 } from '../../api/evalTelemetry';
 import { SkeletonGrid, SkeletonRows } from '../kit/MotionFeedback';
 
-interface EvalConsoleTabProps {
-  days: number;
-  onToast: (msg: string) => void;
-  onBadgeCountChange?: (count: number) => void;
-  onOpenFeedbackTriage?: () => void;
-}
+interface EvalConsoleTabProps { days: number; onToast: (msg: string) => void; onBadgeCountChange?: (count: number) => void; onOpenFeedbackTriage?: () => void; onOpenTrace?: (traceRef: string) => void; }
 
 const TAXONOMY_LABELS: Record<EvalTaxonomyCategory, string> = {
   AUTH_TENANT_ISOLATION: '越权与租户隔离',
@@ -233,12 +228,7 @@ function deltaToneClass(
   return improved ? 'is-better' : 'is-worse';
 }
 
-export function EvalConsoleTab({
-  days,
-  onToast,
-  onBadgeCountChange,
-  onOpenFeedbackTriage,
-}: EvalConsoleTabProps) {
+export function EvalConsoleTab({ days, onToast, onBadgeCountChange, onOpenFeedbackTriage, onOpenTrace }: EvalConsoleTabProps) {
   const [targetFilter, setTargetFilter] = useState<'all' | 'local' | 'ecs'>('all');
   const [overview, setOverview] = useState<EvalOverviewData | null>(null);
   const [selectedRunId, setSelectedRunId] = useState<string>('');
@@ -1191,7 +1181,7 @@ export function EvalConsoleTab({
                                   )
                                 }
                               >
-                                {ALL_STATUSES.map((st) => (
+                                {ALL_STATUSES.filter((st) => st !== 'PROMOTED' || tk.status === 'PROMOTED').map((st) => (
                                   <option key={st} value={st}>
                                     {statusLabel(st)}
                                   </option>
@@ -1321,8 +1311,14 @@ export function EvalConsoleTab({
                     {inspectedCase.target_model})
                   </h3>
                   <span className="cp-dev-card-sub cp-dev-tabular">
-                    判定：{statusLabel(inspectedCase.verdict)} · TTFT {fmtMs(inspectedCase.ttft_ms)} ·
-                    Trace: {inspectedCase.otel_trace_id || '--'}
+                    判定：{statusLabel(inspectedCase.verdict)} · TTFT {fmtMs(inspectedCase.ttft_ms)} · Trace:{' '}
+                    {inspectedCase.otel_trace_id && onOpenTrace ? (
+                      <button type="button" className="cp-dev-link-btn cp-dev-tabular" onClick={() => onOpenTrace(inspectedCase.otel_trace_id!)}>
+                        {inspectedCase.otel_trace_id.slice(0, 14)}… →
+                      </button>
+                    ) : (
+                      inspectedCase.otel_trace_id || '--'
+                    )}
                   </span>
                 </div>
                 <button
@@ -1508,7 +1504,7 @@ export function EvalConsoleTab({
                       >
                         {statusLabel(sn.status)}
                       </span>
-                      {sn.reason_tag && <span className="cp-dev-tag-chip">{sn.reason_tag}</span>}
+                      {sn.reason_tag && <span className="cp-dev-tag-chip">{feedbackReasonLabel(sn.reason_tag)}</span>}
                       {sn.is_eval && <span className="cp-dev-tag-chip">评测流量</span>}
                       <span className="cp-dev-card-sub cp-dev-tabular">{fmtShortTime(sn.created_at)}</span>
                     </div>

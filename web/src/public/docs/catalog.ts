@@ -1,6 +1,7 @@
 import { CLI_AND_HOST_GUIDES } from './guides/cliAndHost';
 import { CORE_LOOP_GUIDES } from './guides/coreLoop';
 import { GETTING_STARTED_GUIDES } from './guides/gettingStarted';
+import { OBSERVABILITY_AND_TRIAGE_GUIDES } from './guides/observabilityAndTriage';
 import { PRIVACY_AND_FAQ_GUIDES } from './guides/privacyAndFaq';
 import type {
   DocGroup,
@@ -24,6 +25,7 @@ export const DOC_GUIDES: ReadonlyArray<DocGuide> = [
   ...CORE_LOOP_GUIDES,
   ...CLI_AND_HOST_GUIDES,
   ...PRIVACY_AND_FAQ_GUIDES,
+  ...OBSERVABILITY_AND_TRIAGE_GUIDES,
 ];
 
 const LEGACY_DOC_SLUG_ALIASES: Readonly<Record<LegacyDocSlug, DocSlug>> = {

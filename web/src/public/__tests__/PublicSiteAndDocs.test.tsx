@@ -388,9 +388,9 @@ export function runPublicSiteAndDocsSuite({ test, assert }: TestHarness): void {
     });
   });
 
-  test('docs cover all 8 chapters, 11 CLI groups, legacy slug aliases, and require a fresh pairing code', () => {
+  test('docs cover all 9 chapters, 11 CLI groups, legacy slug aliases, and require a fresh pairing code', () => {
     assert.equal(DOC_GROUPS.length, 4);
-    assert.equal(DOC_GUIDES.length, 8);
+    assert.equal(DOC_GUIDES.length, 9);
     assert.equal(resolveDocSlug('feynman-loop'), 'study-and-skills');
     assert.equal(resolveDocSlug('local-plugins'), 'privacy-and-faq');
     assert.equal(resolveDocSlug('selfhost-byok'), 'selfhost-and-mcp');
@@ -605,6 +605,7 @@ export function runPublicSiteAndDocsSuite({ test, assert }: TestHarness): void {
         ['/docs/cli-edge', /npx -y interviewbuddy/],
         ['/docs/selfhost-and-mcp', /ib_mcp_/],
         ['/docs/privacy-and-faq', /不会启动动态插件/],
+        ['/docs/observability-and-triage', /Step-K 轨迹分叉重放实战手册/],
         // Legacy slug backwards compatibility
         ['/docs/feynman-loop', /全双工语音伴学/],
         ['/docs/local-plugins', /不会启动动态插件/],

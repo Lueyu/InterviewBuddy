@@ -10,6 +10,7 @@ from datetime import timedelta
 
 from app.ai.harness.loop import run_turn
 from app.ai.telemetry.http_middleware import bind_correlation_context, current_correlation_id, current_trace_id
+from app.ai.telemetry.tracing import derive_otel_trace_id
 from app.domains.study.chat.capacity import generation_event
 from app.domains.study.chat.channels import execution_slots
 from app.domains.study.chat.ports import StudyTurnRuntimePorts, build_study_turn_hooks
@@ -61,7 +62,8 @@ async def generate_reply(
         reply, checked_at = record
         saved_trace = (reply.coach or {}).get("trace") or {}
         resolved_corr = correlation_id or saved_trace.get("correlation_id") or current_correlation_id()
-        resolved_trace = trace_id if trace_id is not None else (saved_trace.get("trace_id") or current_trace_id())
+        raw_trace = trace_id if trace_id is not None else (saved_trace.get("trace_id") or current_trace_id())
+        resolved_trace = str(raw_trace or "").strip() or derive_otel_trace_id(None)
         with bind_correlation_context(resolved_corr, resolved_trace):
             slots = execution_slots()
             remaining = (reply.expires_at - checked_at).total_seconds()
