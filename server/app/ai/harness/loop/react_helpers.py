@@ -12,11 +12,13 @@ from typing import Any
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.ai.harness.context import masking as _masking
-from app.ai.primitives.token_counter import DEFAULT_TOKEN_COUNTER
-from app.ai.primitives.untrusted_envelope import source_json
 from app.ai.harness.loop.evidence_sync import extract_tool_evidence_sources
 from app.ai.harness.loop.part_stream import build_observation_preview, summarize_tool_result
-from app.ai.harness.loop.telemetry_preview import format_tool_args_telemetry, format_tool_result_telemetry
+from app.ai.harness.loop.telemetry_preview import (
+    format_tool_args_telemetry,
+    format_tool_result_telemetry,
+    format_tool_result_telemetry_with_truncation,
+)
 from app.ai.harness.loop.trajectory import build_tool_observation_entry
 from app.ai.harness.loop.turn_fuse import (
     DEFAULT_MAX_CONCURRENT_SUBAGENTS,
@@ -30,6 +32,8 @@ from app.ai.harness.tools.generic.errors import source_read_error
 from app.ai.harness.tools.generic.workflow_tool import resolve_effective_side_effect_level
 from app.ai.harness.tools.validation import extract_tool_target, extract_validation_fields
 from app.ai.llm.adapter.types import LLMCallResult
+from app.ai.primitives.token_counter import DEFAULT_TOKEN_COUNTER
+from app.ai.primitives.untrusted_envelope import source_json
 from app.platform.security.chat_secret_guard import scrub_chat_secrets
 
 PER_TOOL_OUTPUT_BUDGET = _masking.BASE_REACT_TOOL_BUDGET
@@ -80,6 +84,7 @@ class ReActStepRecord:
     observation_preview: dict[str, Any] | None = None
     plan_update: dict[str, Any] | None = None
     subagent_meta: dict[str, Any] | None = None
+    preview_truncated: bool = False
 
 
 @dataclass
@@ -282,6 +287,7 @@ async def execute_single_agent_tool(
         **_masking.extract_provenance_from_output(raw_out),
         budget=_masking.resolve_tool_output_budget(tc_name, raw_out, default_budget=budget.tool_output_budget),
     )
+    res_prev, res_prev_truncated = format_tool_result_telemetry_with_truncation(tc_name, raw_out, status=status, error_code=error_code)
     return (
         {"role": "tool", "tool_call_id": tc_id, "content": bounded.content},
         ReActStepRecord(
@@ -295,7 +301,8 @@ async def execute_single_agent_tool(
             error_code=error_code, validation_fields=extract_validation_fields(raw_out) if status == "error" else [],
             idempotency_key=idem_key,
             arguments_preview=format_tool_args_telemetry(tc_arguments, error_code=error_code),
-            result_preview=format_tool_result_telemetry(tc_name, raw_out, status=status, error_code=error_code),
+            result_preview=res_prev,
+            preview_truncated=res_prev_truncated,
             ui_result_summary=summarize_tool_result(tc_name, raw_out, status=status, error_code=error_code),
             observation_preview=build_observation_preview(
                 tc_name, raw_out, status=status, error_code=error_code, total_bytes=len(serialized.encode("utf-8")),

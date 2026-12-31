@@ -1,9 +1,11 @@
 """Bounded, secret-scrubbed payload snapshot builders for all 4 Online Judge surfaces (ai layer)."""
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from app.ai.harness.loop.telemetry_preview import MAX_TELEMETRY_RESULT_CHARS
 from app.ai.rsi._snapshot_redact import (
     _bounded_list_by_bytes,
     _clean_text,
@@ -17,6 +19,19 @@ from app.platform.security.chat_secret_guard import (
 _LEGACY_PLACEHOLDER_RESULT = "已完成查证并纳入本轮推导"
 _MCQ_OPTION_LIMIT = 260
 _TOOL_OUTPUTS_MAX_BYTES = 9600
+
+
+def _looks_truncated_preview(res_prev: str) -> bool:
+    if not res_prev:
+        return False
+    if res_prev.endswith("…") or '"_preview_truncated":true' in res_prev:
+        return True
+    if res_prev[:1] in ("{", "["):
+        try:
+            json.loads(res_prev)
+        except ValueError:
+            return True
+    return False
 
 
 def _summarize_rubric(rubric: Any) -> dict[str, Any]:
@@ -352,7 +367,10 @@ def build_study_chat_snapshot(
             item["error_code"] = err_code
         if err_code.upper() not in SECRET_ERROR_CODES:
             arg_prev = redact_telemetry_text(s.get("arguments_preview"), max_len=180)
-            res_prev = redact_telemetry_text(s.get("result_preview"), max_len=700)
+            res_prev_full = redact_telemetry_text(s.get("result_preview"), max_len=MAX_TELEMETRY_RESULT_CHARS + 1)
+            snap_clipped = len(res_prev_full) > MAX_TELEMETRY_RESULT_CHARS
+            res_prev = (res_prev_full[: max(1, MAX_TELEMETRY_RESULT_CHARS - 1)] + "…") if snap_clipped else res_prev_full
+            preview_truncated = bool(s.get("preview_truncated")) or snap_clipped or _looks_truncated_preview(res_prev)
             if arg_prev:
                 item["arguments_preview"] = arg_prev
             tool_name_str = str(s.get("tool") or "")
@@ -366,6 +384,8 @@ def build_study_chat_snapshot(
                 item["placeholder_preview"] = True
             elif res_prev:
                 item["result_preview"] = res_prev
+                if preview_truncated:
+                    item["preview_truncated"] = True
         tool_outputs.append(item)
 
     bounded_tool_outputs = _bounded_list_by_bytes(tool_outputs, max_bytes=_TOOL_OUTPUTS_MAX_BYTES)

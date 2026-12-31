@@ -433,6 +433,7 @@ async def execute_react_turn(
                 "side_effect_level": s.side_effect_level,
                 "status": s.status, "elapsed_ms": s.elapsed_ms, "duration_ms": s.elapsed_ms,
                 "truncated": s.truncated, "error_code": s.error_code,
+                **({"preview_truncated": True} if getattr(s, "preview_truncated", False) else {}),
                 "validation_fields": list(s.validation_fields or ()),
                 "arguments_preview": s.arguments_preview, "result_preview": s.result_preview,
                 **({"subagent_meta": s.subagent_meta} if getattr(s, "subagent_meta", None) else {}),
