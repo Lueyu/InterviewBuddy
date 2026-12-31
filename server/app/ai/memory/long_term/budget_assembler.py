@@ -361,7 +361,7 @@ async def build_layered_memory_context(
     after_backfilled = int(sess_info.get("memory_embeddings_backfilled") or 0) if isinstance(sess_info, dict) else 0
     embeddings_backfilled = max(0, after_backfilled - before_backfilled)
     if not rows:
-        return {"core_memories": [], "core_tokens": 0, "core_ids": [], "recalled_excerpts": [], "recalled_ids": [], "all_memory_ids": []}
+        return {"core_memories": [], "core_tokens": 0, "core_ids": [], "recalled_excerpts": [], "recalled_ids": [], "all_memory_ids": [], "embeddings_backfilled": embeddings_backfilled, "retrieval_meta": {"skipped_short_reply": skip_short_reply}}
     active_projects_map, _ = await _load_active_project_names(session, workspace_id)
 
     # Layer 1: Global Core (importance desc, id asc for stable KV-Cache prefix).

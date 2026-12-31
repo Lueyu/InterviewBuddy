@@ -21,7 +21,7 @@ _NUMBERED_SHORT_ANSWER_RE = re.compile(
 _QUERY_OR_TECH_ANCHOR_RE = re.compile(
     r"[?？]|为什么|为何|怎么|如何|什么是|啥是|哪里|哪个|"
     r"项目|简历|代码|源码|记忆|设置|配置|模型|题库|计划|面试|考试|讲义|反馈|报错|延迟|缓存|"
-    r"\b(?:why|how|what|where|which|project|resume|code|memory|rag|llm|sql|api|ttl|kv|mcp)\b",
+    r"(?<![A-Za-z0-9_])(?:why|how|what|where|which|project|resume|code|memory|rag|llm|sql|api|ttl|kv|mcp)(?![A-Za-z0-9_])",
     re.I,
 )
 

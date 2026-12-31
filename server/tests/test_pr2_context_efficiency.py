@@ -113,8 +113,37 @@ async def test_short_reply_gate_skips_pgvector_while_keeping_core_memories(
 ) -> None:
     for q in ("不会", "可以", "确认更新", "AD", "1.不会 2.变成5gb", "好的！", "continue"):
         assert should_skip_semantic_memory_recall(q) is True, f"Expected skip for {q!r}"
-    for q in ("为什么 KV Cache 会失效？", "RAG 召回慢怎么办", "1. 为什么我的项目要用 Redis？", "外层闸门是哪个模块"):
+    for q in (
+        "为什么 KV Cache 会失效？", "RAG 召回慢怎么办", "1. 为什么我的项目要用 Redis？",
+        "外层闸门是哪个模块", "1.讲讲RAG", "1.聊聊KV", "1.查下SQL", "1.看看MCP",
+    ):
         assert should_skip_semantic_memory_recall(q) is False, f"Must NOT skip for {q!r}"
+
+    # Seam test through `_build_memory_recall_query` & `_fetch_turn_memory` on a named multi-turn session
+    from app.domains.study.chat.turn_memory import _build_memory_recall_query, _fetch_turn_memory
+
+    named_row = SimpleNamespace(id=99, workspace_id=test_workspace.id, title="05B TurnFuse 外层熔断", context={"topic": "TurnFuse", "skill_ids": []})
+    prior_user = SimpleNamespace(role="user", content="请结合我的项目讲下 TurnFuse 为什么这样设计")
+    turn_plain = {
+        "question": "1.不会 2.变成5gb",
+        "row": named_row,
+        "coach": {},
+        "history": [SimpleNamespace(role="user", content="1.不会 2.变成5gb"), prior_user],
+        "project_id": None,
+    }
+    assert _build_memory_recall_query(turn_plain) == "1.不会 2.变成5gb"
+    # With media/attachment, enrichment MUST remain active (not skipped)
+    turn_with_media = {**turn_plain, "question": "好的", "coach": {"context_attachments": [{"label": "报错截图.png", "content_preview": "HTTP 503"}]}}
+    assert "报错截图.png" in _build_memory_recall_query(turn_with_media)
+
+    from app.ai.memory.long_term import ranking as ranking_mod
+
+    pgvec_spy = AsyncMock(side_effect=AssertionError("pgvector must not be called on trivial short replies"))
+    monkeypatch.setattr(ranking_mod, "query_workspace_memories_pgvector", pgvec_spy)
+
+    # 0 Core memories still reports retrieval_meta.skipped_short_reply=True
+    empty_layered = await build_layered_memory_context(db_session, test_workspace.id, query="不会")
+    assert empty_layered["retrieval_meta"]["skipped_short_reply"] is True
 
     core_mem = MemoryItem(
         workspace_id=test_workspace.id,
@@ -137,14 +166,7 @@ async def test_short_reply_gate_skips_pgvector_while_keeping_core_memories(
     db_session.add_all([core_mem, lt_mem])
     await db_session.flush()
 
-    from app.ai.memory.long_term import ranking as ranking_mod
-
-    pgvec_spy = AsyncMock(side_effect=AssertionError("pgvector must not be called on trivial short replies"))
-    monkeypatch.setattr(ranking_mod, "query_workspace_memories_pgvector", pgvec_spy)
-
-    layered = await build_layered_memory_context(
-        db_session, test_workspace.id, query="1.不会 2.变成5gb"
-    )
+    layered = await _fetch_turn_memory(db_session, turn_plain, use_parallel=False)
     assert pgvec_spy.await_count == 0
     assert core_mem.id in layered["core_ids"]
     assert layered["recalled_excerpts"] == []
@@ -168,7 +190,14 @@ async def test_recent_study_anchor_loads_48h_activity_and_injects_in_z4_only(db_
         mastery_status="MASTERED",
         updated_at=now - timedelta(hours=96),
     )
-    db_session.add_all([note_recent, note_old])
+    note_untouched_bulk = StudyNote(
+        workspace_id=test_workspace.id,
+        title="批量导入但未开学的讲义不应挤占锚点",
+        kind="curriculum",
+        mastery_status="UNSTARTED",
+        updated_at=now - timedelta(hours=1),
+    )
+    db_session.add_all([note_recent, note_old, note_untouched_bulk])
     await db_session.flush()
     v1 = StudyNoteVersion(
         note_id=note_recent.id, title=note_recent.title, body="TurnFuse",
@@ -178,10 +207,15 @@ async def test_recent_study_anchor_loads_48h_activity_and_injects_in_z4_only(db_
         note_id=note_old.id, title=note_old.title, body="Old",
         author="assistant", sources=[], session_ids=[], coverage=[],
     )
-    db_session.add_all([v1, v2])
+    v3 = StudyNoteVersion(
+        note_id=note_untouched_bulk.id, title=note_untouched_bulk.title, body="Bulk",
+        author="assistant", sources=[], session_ids=[], coverage=[],
+    )
+    db_session.add_all([v1, v2, v3])
     await db_session.flush()
     note_recent.current_version_id = v1.id
     note_old.current_version_id = v2.id
+    note_untouched_bulk.current_version_id = v3.id
 
     exam_recent = Exam(
         workspace_id=test_workspace.id,
@@ -203,7 +237,16 @@ async def test_recent_study_anchor_loads_48h_activity_and_injects_in_z4_only(db_
     assert len(json.dumps(anchor, ensure_ascii=False)) <= 400
 
     hint = format_recent_study_anchor_hint(anchor)
-    assert "TurnFuse" in hint and "KV-Cache" in hint
+    assert "recent_study_anchor" in hint
+    # Hint must not duplicate titles verbatim; combined Z4 anchor + hint stays strictly compact
+    from app.ai.primitives.token_counter import DEFAULT_TOKEN_COUNTER
+
+    anchor_tok = DEFAULT_TOKEN_COUNTER.count_text(json.dumps(anchor, ensure_ascii=False)).tokens
+    combined_tok = DEFAULT_TOKEN_COUNTER.count_text(
+        json.dumps({"recent_study_anchor": anchor, "recent_study_anchor_hint": hint}, ensure_ascii=False)
+    ).tokens
+    assert anchor_tok <= 120
+    assert combined_tok <= 200
 
     # Verify Z1 system instruction remains byte-identical with or without recent_study_anchor
     base_turn = {
@@ -249,45 +292,59 @@ async def test_chat_product_feedback_tool_persists_redacted_snapshot_for_triage(
     assert blocked["ok"] is False
     assert blocked["error_code"] == "RAW_SECRET_REJECTED"
 
-    # 2) Clean product feedback executes immediately as T1 into eval_feedback_snapshots
-    res = await propose_resource_change_tool(
-        db_session,
-        ctx,
-        ProposeResourceChangeArgs(
-            kind="product_feedback",
-            op="create",
-            params={
-                "category": "voice_tts",
-                "note": "语音朗读音色偏生硬且遇到句号会明显卡顿，希望更连贯自然。",
-            },
-        ),
-    )
+    # 2) Clean product feedback executes immediately as T1 into eval_feedback_snapshots AND commits across sessions
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+
+    session_factory = async_sessionmaker(db_session.bind, expire_on_commit=False)
+    await db_session.commit()
+    async with session_factory() as tool_db:
+        res = await propose_resource_change_tool(
+            tool_db,
+            ctx,
+            ProposeResourceChangeArgs(
+                kind="product_feedback",
+                op="create",
+                params={
+                    "category": "voice_tts",
+                    "note": "语音朗读音色偏生硬且遇到句号会明显卡顿，希望更连贯自然。",
+                },
+            ),
+        )
     assert res["ok"] is True
     assert res["status"] == "applied"
     snap_id = res["snapshot_id"]
 
-    snap = await db_session.scalar(select(EvalFeedbackSnapshot).where(EvalFeedbackSnapshot.id == snap_id))
-    assert snap is not None
-    assert snap.source_kind == "global_feedback"
-    assert snap.status == "NEW"
-    assert snap.session_id == 485
-    assert snap.route == "/chat/485"
-    assert snap.context_summary.get("channel") == "chat_tool"
-    assert snap.context_summary.get("category") == "voice_tts"
+    # Read from a brand-new AsyncSession to prove commit survived tool_db context exit (real ReAct lifecycle)
+    async with session_factory() as verify_db:
+        snap = await verify_db.scalar(select(EvalFeedbackSnapshot).where(EvalFeedbackSnapshot.id == snap_id))
+        assert snap is not None
+        assert snap.source_kind == "global_feedback"
+        assert snap.status == "NEW"
+        assert snap.session_id == 485
+        assert snap.route == "/chat/485"
+        assert snap.context_summary.get("channel") == "chat_tool"
+        assert snap.context_summary.get("category") == "voice_tts"
 
-    # 3) Direct handler second-layer redaction still strips sensitive tokens if bypassed
-    direct = await create_product_feedback_op(
-        db_session, ctx, {"category": "bug", "note": "Bearer eyJhbGciOiJIUzI1NiJ9.abcdef1234567890.sig 报错"}
-    )
-    snap2 = await db_session.scalar(select(EvalFeedbackSnapshot).where(EvalFeedbackSnapshot.id == direct["snapshot_id"]))
-    assert snap2 is not None and "eyJhbGciOiJIUzI1NiJ9" not in (snap2.note or "")
+        # 3) Direct handler second-layer redaction still strips sensitive tokens across note/route/reason_tag
+        direct = await create_product_feedback_op(
+            verify_db,
+            ctx,
+            {
+                "category": "bug",
+                "note": "Bearer eyJhbGciOiJIUzI1NiJ9.abcdef1234567890.sig 报错",
+                "route": "/chat/485?token=sk-1234567890abcdef1234567890abcdef",
+            },
+        )
+        snap2 = await verify_db.scalar(select(EvalFeedbackSnapshot).where(EvalFeedbackSnapshot.id == direct["snapshot_id"]))
+        assert snap2 is not None and "eyJhbGciOiJIUzI1NiJ9" not in (snap2.note or "")
+        assert "sk-1234567890" not in (snap2.route or "")
 
-    listed = await query_resources_tool(
-        db_session, ctx, QueryResourcesArgs(kind="product_feedback", filters={"limit": 5})
-    )
-    assert any(item["id"] == snap_id for item in listed["items"])
-    fetched = await get_resource_tool(db_session, ctx, GetResourceArgs(kind="product_feedback", id=str(snap_id)))
-    assert fetched["ok"] is True and fetched["item"]["id"] == snap_id
+        listed = await query_resources_tool(
+            verify_db, ctx, QueryResourcesArgs(kind="product_feedback", filters={"limit": "bad"}, limit=20)
+        )
+        assert any(item["id"] == snap_id for item in listed["items"])
+        fetched = await get_resource_tool(verify_db, ctx, GetResourceArgs(kind="product_feedback", id=str(snap_id)))
+        assert fetched["ok"] is True and fetched["item"]["id"] == snap_id
 
     assert "product_feedback" in agent_tools_prompt("zh-CN", include_project_tools=True)
     assert "product_feedback" in agent_tools_prompt("en", include_project_tools=True)

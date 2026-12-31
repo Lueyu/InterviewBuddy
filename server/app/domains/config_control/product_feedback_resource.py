@@ -47,7 +47,11 @@ async def list_product_feedback_res(
     **_kw: Any,
 ) -> list[dict[str, Any]]:
     f = filters or {}
-    limit = max(1, min(int(f.get("limit") or 10), 20))
+    raw_limit = f.get("limit") if f.get("limit") is not None else _kw.get("limit", 10)
+    try:
+        limit = max(1, min(int(raw_limit), 20))
+    except (TypeError, ValueError):
+        limit = 10
     stmt = (
         select(EvalFeedbackSnapshot)
         .where(
@@ -122,8 +126,10 @@ async def create_product_feedback_op(
     raw_sid = getattr(ctx, "session_id", None)
     session_id = int(raw_sid) if isinstance(raw_sid, int) and not isinstance(raw_sid, bool) and raw_sid > 0 else None
     default_route = f"/chat/{session_id}" if session_id is not None else "/chat"
-    route = (args.route or default_route).strip()[:255] or default_route
-    reason_tag = (args.reason_tag or f"chat_{args.category}").strip()[:48] or None
+    raw_route = (args.route or default_route).strip() or default_route
+    route = redact_sensitive_text(raw_route, max_bytes=255).strip()[:255] or default_route
+    raw_tag = (args.reason_tag or f"chat_{args.category}").strip()
+    reason_tag = redact_sensitive_text(raw_tag, max_bytes=48).strip()[:48] or None
 
     raw_ctx: dict[str, Any] = {
         "channel": "chat_tool",
@@ -150,6 +156,8 @@ async def create_product_feedback_op(
     )
     session.add(row)
     await session.flush()
+    await session.commit()
+    await session.refresh(row)
     return {
         "ok": True,
         "id": int(row.id),

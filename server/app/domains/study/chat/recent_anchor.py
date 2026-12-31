@@ -4,7 +4,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.exam import Exam
@@ -13,7 +13,7 @@ from app.models.study_notes import StudyNote
 RECENT_ANCHOR_WINDOW_HOURS = 48
 _MAX_LESSONS = 3
 _MAX_EXAMS = 2
-_MAX_TITLE_CHARS = 56
+_MAX_TITLE_CHARS = 32
 
 
 def _clip(text: str | None, limit: int = _MAX_TITLE_CHARS) -> str:
@@ -35,12 +35,17 @@ async def load_recent_study_anchor(
         return None
     cutoff = datetime.now(timezone.utc) - timedelta(hours=max(1, int(hours)))
     note_stmt = (
-        select(StudyNote.id, StudyNote.title, StudyNote.kind, StudyNote.mastery_status)
+        select(StudyNote.id, StudyNote.title, StudyNote.kind)
         .where(
             StudyNote.workspace_id == workspace_id,
             StudyNote.kind.in_(("curriculum", "session_note")),
             StudyNote.current_version_id.is_not(None),
             StudyNote.updated_at >= cutoff,
+            or_(
+                StudyNote.kind == "session_note",
+                StudyNote.mastery_status != "UNSTARTED",
+                StudyNote.last_study_session_id.is_not(None),
+            ),
         )
         .order_by(StudyNote.updated_at.desc(), StudyNote.id.desc())
         .limit(_MAX_LESSONS + 1)
@@ -56,7 +61,6 @@ async def load_recent_study_anchor(
         lessons.append({
             "note_id": int(row.id),
             "title": title,
-            "kind": str(row.kind or "curriculum"),
         })
         if len(lessons) >= _MAX_LESSONS:
             break
@@ -86,26 +90,15 @@ async def load_recent_study_anchor(
     if not lessons and not exams:
         return None
     return {
-        "window_hours": int(hours),
         **({"lessons": lessons} if lessons else {}),
         **({"exams": exams} if exams else {}),
     }
 
 
 def format_recent_study_anchor_hint(anchor: dict[str, Any]) -> str:
-    """Return compact Z4 guidance for resolving ambiguous short domain references across sessions."""
-    parts: list[str] = []
-    lessons = anchor.get("lessons") or []
-    exams = anchor.get("exams") or []
-    if lessons:
-        parts.append("lessons: " + "; ".join(f"#{x['note_id']} {x['title']}" for x in lessons[:_MAX_LESSONS]))
-    if exams:
-        parts.append("exams: " + "; ".join(f"#{x['exam_id']} {x['title']}" for x in exams[:_MAX_EXAMS]))
-    summary = " | ".join(parts)
+    """Return compact Z4 guidance referencing `request_data.recent_study_anchor` without duplicating titles."""
+    del anchor
     return (
-        f"Recent 48h workspace study activity ({summary}). "
-        "Ignore when the user's question is already specific and unrelated. "
-        "When the user uses an ambiguous short domain phrase (e.g. '外层闸门', '刚学的', '那道题') "
-        "that could match multiple mechanisms in the repo, cross-check these recent lessons/exams first "
-        "and explicitly confirm or cover the recent study topic before assuming an unrelated module."
+        "When the user uses an ambiguous short domain term (e.g. '外层闸门', '刚学的'), "
+        "cross-check `recent_study_anchor` (last 48h) first; ignore if unrelated."
     )

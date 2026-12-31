@@ -226,13 +226,15 @@ _GENERIC_SESSION_TITLES = frozenset({"新对话", "new chat", "new session", "un
 
 def _build_memory_recall_query(turn: dict) -> str:
     """Enrich terse follow-up/attachment queries (e.g. '看下这个', '重试') with session & attachment context."""
+    from app.ai.memory.long_term.short_reply_gate import should_skip_semantic_memory_recall
+
     raw_q = str(turn.get("question") or "").strip()
     coach = turn.get("coach") if isinstance(turn.get("coach"), dict) else {}
     row = turn.get("row")
     ctx = row.context if (row is not None and isinstance(row.context, dict)) else {}
     ctx_atts = coach.get("context_attachments") if isinstance(coach.get("context_attachments"), list) else []
     has_media = bool(turn.get("ephemeral_image_parts") or ctx_atts or ctx.get("interview_import"))
-    if len(raw_q) > 18 and not has_media:
+    if not has_media and (len(raw_q) > 18 or should_skip_semantic_memory_recall(raw_q)):
         return raw_q
 
     parts: list[str] = [raw_q] if raw_q else []
