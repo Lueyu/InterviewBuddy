@@ -229,12 +229,18 @@ test("DevTelemetryPage renders 5-Tab SOTA Harness, Cognitive, Stability views, 1
     });
 
     // Tab 1 Harness North Star KPIs & 3-way sub-tabs
-    const harnessText = textContent(view.root.findByProps({ "data-testid": "dev-view-overview" }));
+    const harnessNode = view.root.findByProps({ "data-testid": "dev-view-overview" });
+    const harnessText = textContent(harnessNode);
     assert.match(harnessText, /95\.0%/);
     assert.match(harnessText, /81\.2%/);
     assert.match(harnessText, /920ms/);
     assert.match(harnessText, /code_search_text/);
     assert.match(harnessText, /契约摩擦/);
+
+    const kpiTags = harnessNode.findAllByProps({ className: "cp-dev-kpi-tag" }).map(textContent);
+    assert.deepEqual(kpiTags, ["北极星 SLO", "4-Zone 温调用"]);
+    const kpiPair = textContent(harnessNode.findByProps({ className: "cp-dev-kpi-pair" }));
+    assert.match(kpiPair, /Z1 断链\s+1\s+次\s*·\s*Z2 压缩\s+0\s+次/);
 
     await act(async () => {
       view.root.findByProps({ "data-testid": "harness-sub-context" }).props.onClick();
