@@ -330,8 +330,6 @@ export function ChatWorkspaceThreadStage({
           isConsulting={isConsulting}
           english={english}
           handleSelectSkill={handleSelectSkill}
-          put={put}
-          composerTextareaRef={composerTextareaRef}
         />
       )}
 
