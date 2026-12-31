@@ -40,7 +40,9 @@ def test_thinking_disabled_decoupled_from_length_compression_in_zh_and_en() -> N
     assert "concise supporting facts" not in en_dir
 
 
-def test_tutoring_profiles_honors_model_output_limit_and_outer_fuse_defaults() -> None:
+def test_tutoring_profiles_and_tool_fit_honor_model_output_limit_and_32k_defaults() -> None:
+    from app.ai.harness.context.tool_fit import fit_candidate_with_tools
+
     settings = Settings()
     assert settings.study_output_budget == 48000
     assert settings.study_flash_output_tokens == 32000
@@ -60,10 +62,23 @@ def test_tutoring_profiles_honors_model_output_limit_and_outer_fuse_defaults() -
     }
     profiles_high, _ = tutoring_profiles(base_with_high_cap, settings, "auto", intent)
     assert profiles_high and profiles_high[0].output_tokens == 32000
+    _, allow_high, _ = fit_candidate_with_tools(
+        profiles_high[0], "SYS", 32000,
+        turn={"action": "explain"}, request_data={"topic": "t"}, question="解释 KV Cache",
+        coach={}, artifact=None, proactive_diagram=False, text_only_request=False,
+        language="zh-CN", use_tools=False, fit_meta={},
+    )
+    assert allow_high == 32000
 
     base_with_small_cap = {**base_with_high_cap, "output_limit": 8192}
     profiles_small, _ = tutoring_profiles(base_with_small_cap, settings, "auto", intent)
-    assert profiles_small and profiles_small[0].output_tokens == 8192
+    _, allow_small, _ = fit_candidate_with_tools(
+        profiles_small[0], "SYS", 32000,
+        turn={"action": "explain"}, request_data={"topic": "t"}, question="解释 KV Cache",
+        coach={}, artifact=None, proactive_diagram=False, text_only_request=False,
+        language="zh-CN", use_tools=False, fit_meta={},
+    )
+    assert allow_small == 8192
 
     base_no_cap = {k: v for k, v in base_with_high_cap.items() if k != "output_limit"}
     profiles_default, _ = tutoring_profiles(base_no_cap, settings, "auto", intent)

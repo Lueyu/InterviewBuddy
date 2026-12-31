@@ -135,6 +135,12 @@ def fit_candidate_with_tools(
     del proactive_diagram
     fit_fn, tok_fn = fit_messages_fn or fit_context_messages, messages_tokens_fn or messages_tokens
     provider, model = candidate.config.get("provider"), candidate.config.get("model")
+    raw_model_limit = candidate.config.get("output_limit") if isinstance(candidate.config, Mapping) else None
+    effective_cand_output = (
+        min(int(raw_model_limit), int(candidate.output_tokens))
+        if isinstance(raw_model_limit, int) and not isinstance(raw_model_limit, bool) and raw_model_limit > 0
+        else int(candidate.output_tokens)
+    )
     raw_ephemeral_images = turn.get("ephemeral_image_parts")
     ephemeral_images = [dict(p) for p in raw_ephemeral_images if isinstance(p, Mapping)] if isinstance(raw_ephemeral_images, list) else []
 
@@ -149,7 +155,7 @@ def fit_candidate_with_tools(
         if ephemeral_images:
             msgs = _attach_multimodal_images(msgs, ephemeral_images)
         prompt_tokens = tok_fn(msgs, tools=active_tools, provider=provider, model=model)
-        return msgs, min(remaining_budget, candidate.context - prompt_tokens - 64, candidate.output_tokens), active_tools, prompt_tokens
+        return msgs, min(remaining_budget, candidate.context - prompt_tokens - 64, effective_cand_output), active_tools, prompt_tokens
 
     if use_tools:
         from app.ai.harness.tools.toolset import ToolsetComposer
@@ -195,7 +201,7 @@ def fit_candidate_with_tools(
         probe_msg = [{"role": "user", "content": "x"}]
         full_tools_tok = max(0, tok_fn(probe_msg, tools=full_tools, provider=provider, model=model) - tok_fn(probe_msg, tools=None, provider=provider, model=model))
         fit_meta.update(tools_tokens_est=full_tools_tok, headroom_guard_triggered=False, saved_tool_tokens_est=0)
-        if allow >= min(remaining_budget, candidate.output_tokens, 1024):
+        if allow >= min(remaining_budget, effective_cand_output, 1024):
             return msgs, allow, active_tools
         fit_meta.update(headroom_guard_triggered=True, tools_pruned_reason="headroom_below_1024_dropped_tools", tools_tokens_est=0, saved_tool_tokens_est=full_tools_tok)
     else:
