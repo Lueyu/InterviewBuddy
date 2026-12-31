@@ -472,4 +472,25 @@
   .interview-app .cp-coach-retake-card textarea.cp-exam-textarea {
     font-size: var(--cp-input-text, max(16px, 1rem));
   }
+
+  /* Compact error-recovery and pane action controls keep crisp painted heights
+     while extending vertical touch hit boxes to 44px with zero horizontal overlap. */
+  .interview-app :is(.cp-study-empty-cta, .cp-study-empty-secondary, .ia-exam-button, .cp-error-notice-action) {
+    position: relative;
+    overflow: visible;
+  }
+
+  .interview-app :is(.cp-study-empty-cta, .cp-study-empty-secondary, .ia-exam-button, .cp-error-notice-action)::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 0;
+    right: 0;
+    height: max(100%, var(--cp-touch, 44px));
+    transform: translateY(-50%);
+  }
+
+  .interview-app .cp-error-notice-controls {
+    gap: 10px 8px;
+  }
 }
