@@ -8,7 +8,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict
 
 from app.ai.harness.contracts import OpSpec, ResourceKind, SettingSpec
-from app.ai.harness.registry import get_harness_registry
+from app.ai.harness.registry import ensure_plugins_bootstrapped, get_harness_registry
 from app.domains.config_control.audit import record_config_audit, undo_config_audit
 
 
@@ -225,3 +225,4 @@ async def test_generic_undo_setting_and_resource_op_and_idempotency(db_session, 
         assert exc_owner.value.status_code == 403
     finally:
         reg.clear()
+        ensure_plugins_bootstrapped(reset=True)

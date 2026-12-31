@@ -417,6 +417,7 @@ async def test_agent_memory_tools_save_update_forget(monkeypatch, db_session, te
         assert fg_row is not None and fg_row.status == MemoryItem.STATUS_DISMISSED
     finally:
         hreg.clear()
+        reg_bootstrap.ensure_plugins_bootstrapped(reset=True)
 
 
 @pytest.mark.asyncio

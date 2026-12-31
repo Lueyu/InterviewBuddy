@@ -469,6 +469,7 @@ async def test_pressure_deterministic_routing_and_v5_coach_tools(monkeypatch, db
         assert dos_out["status"] == "ok" and dos_out["count"] == 1 and dos_out["items"][0]["name"] == "InterviewBuddy"
     finally:
         hreg.clear()
+        reg_bootstrap.ensure_plugins_bootstrapped(reset=True)
 
 
 @pytest.mark.asyncio

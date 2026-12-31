@@ -328,6 +328,7 @@ def fake_harness(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         yield {"registry": reg, "state": state, "bridge": bridge}
     finally:
         reg.clear()
+        reg_bootstrap.ensure_plugins_bootstrapped(reset=True)
 
 
 @pytest.mark.asyncio
