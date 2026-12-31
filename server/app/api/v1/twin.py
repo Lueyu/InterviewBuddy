@@ -25,6 +25,7 @@ from app.api.v1.twin_coach import (
     post_twin_cold_start,
 )
 from app.api.v1.twin_coach import router as _coach_router
+from app.api.v1.twin_resume import router as _resume_router
 from app.domains.config_control.audit import record_config_audit, undo_config_audit
 from app.domains.learning.agent_md_sections import (
     parse_agent_md_sections,
@@ -33,6 +34,14 @@ from app.domains.learning.agent_md_sections import (
 from app.domains.learning.delivery_habits import dismiss_habit_observation, list_delivery_habits
 from app.domains.learning.plugin_helpers import invalidate_memory_dependents
 from app.domains.learning.profile_card import build_profile_card
+from app.domains.learning.resume_intake import (
+    commit_resume_dossier,
+    delete_resume_dossier,
+    extract_resume_markdown_in_memory,
+    list_twin_projects_summary,
+    load_resume_dossier,
+    parse_resume_preview,
+)
 from app.domains.learning.twin_dashboard import (
     build_competency_domains_and_pack_meta,
     build_due_retests,
@@ -233,6 +242,8 @@ async def get_twin_profile(
     pack_meta, competency_domains = await build_competency_domains_and_pack_meta(session, ws)
     due_retests = await build_due_retests(session, ws.id)
     sprint_timeline = build_sprint_timeline(ws, due_retests=due_retests)
+    resume_dossier = await load_resume_dossier(session, ws.id)
+    twin_projects = await list_twin_projects_summary(session, ws.id)
 
     return {
         **card.to_dict(),
@@ -241,6 +252,8 @@ async def get_twin_profile(
         "competency_domains": competency_domains,
         "due_retests": due_retests,
         "sprint_timeline": sprint_timeline,
+        "resume_dossier": resume_dossier,
+        "projects": twin_projects,
         "narratives": narratives_view,
         "followup_gate": followup_gate,
         "jd_battleground": cached_bg,
@@ -403,6 +416,7 @@ async def undo_twin_agent_md(
 
 
 router.include_router(_coach_router)
+router.include_router(_resume_router)
 
 __all__ = [
     "router",
@@ -425,6 +439,10 @@ __all__ = [
     "post_jd_battleground",
     "post_coach_retake",
     "get_project_twin_narratives",
+    "extract_resume_markdown_in_memory",
+    "parse_resume_preview",
+    "commit_resume_dossier",
+    "delete_resume_dossier",
     "run_cold_start_flow",
     "generate_project_narratives",
     "generate_followup_bank_30",

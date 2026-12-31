@@ -8,13 +8,14 @@ from sqlalchemy import String, cast, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.rag.asset_mirrors import (
+    JD_STATE_ARCHIVED,
     LEGACY_STALE_SOURCE_KINDS,
     MIRRORED_SOURCE_KINDS,
+    build_career_resume_mirror,
     build_jd_source_mirror,
     build_project_dossier_mirror,
     build_question_mirror,
     get_jd_collection_state,
-    JD_STATE_ARCHIVED,
 )
 from app.ai.rag.chunking import _MAX_SYNC_CACHE_ENTRIES, _SYNC_FINGERPRINT_CACHE
 from app.ai.rag.knowledge_indexer import (
@@ -23,6 +24,7 @@ from app.ai.rag.knowledge_indexer import (
 )
 from app.ai.rag.providers import get_embedding_provider
 from app.models import (
+    CareerAsset,
     ImportSession,
     JdSource,
     KnowledgeDocument,
@@ -143,6 +145,7 @@ async def _workspace_sync_fingerprint(
             ).where(JdSource.workspace_id == workspace_id)
         )
     ).one()
+    resume_row = (await session.execute(select(func.count(CareerAsset.id), func.coalesce(func.sum(func.hashtext(func.coalesce(CareerAsset.content_hash, "") + "|" + func.coalesce(CareerAsset.name, ""))), 0)).where(CareerAsset.workspace_id == workspace_id, CareerAsset.kind == "RESUME"))).one()
     stale_cnt = int(
         (
             await session.scalar(
@@ -176,6 +179,8 @@ async def _workspace_sync_fingerprint(
         int(draft_row[2] or 0),
         int(jd_row[0] or 0),
         int(jd_row[1] or 0),
+        int(resume_row[0] or 0),
+        int(resume_row[1] or 0),
         stale_cnt,
         chunk_cnt,
     )
@@ -423,6 +428,12 @@ async def sync_workspace_library_chunks(
             markdown_body=j_body,
             parser_meta=j_meta,
         )
+
+    # 6. Structured Career Resume (`career_resume`)
+    latest_resume = await session.scalar(select(CareerAsset).where(CareerAsset.workspace_id == workspace_id, CareerAsset.kind == "RESUME").order_by(CareerAsset.id.desc()).limit(1))
+    if latest_resume is not None and (built_res := build_career_resume_mirror(latest_resume)) is not None:
+        r_title, r_body, r_meta = built_res
+        _enqueue_if_changed(ws_id=workspace_id, source_kind="career_resume", external_ref_id=str(latest_resume.id), title=r_title, markdown_body=r_body, parser_meta=r_meta)
 
     if pending_batch:
         synced_docs = await upsert_mirrored_markdown_sources_batch(

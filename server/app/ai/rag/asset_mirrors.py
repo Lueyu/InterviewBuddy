@@ -11,7 +11,7 @@ from urllib.parse import quote
 from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import JdSource, Project, ProjectCard, ProjectResumeDraft, Question
+from app.models import CareerAsset, JdSource, Project, ProjectCard, ProjectResumeDraft, Question
 from app.platform.security.chat_secret_guard import scrub_chat_secrets
 
 logger = logging.getLogger(__name__)
@@ -26,6 +26,7 @@ MIRRORED_SOURCE_KINDS: tuple[str, ...] = (
     "library_interview_set",
     "project_dossier",
     "jd_source",
+    "career_resume",
 )
 LEGACY_STALE_SOURCE_KINDS: tuple[str, ...] = ("study_note",)
 
@@ -296,6 +297,30 @@ def build_jd_source_mirror(jd: JdSource) -> tuple[str, str, dict[str, Any]] | No
     return f"收藏 JD：{display_title}", md_body, parser_meta
 
 
+def build_career_resume_mirror(asset: CareerAsset) -> tuple[str, str, dict[str, Any]] | None:
+    """Compose one redacted `career_resume` Markdown document from `CareerAsset(kind='RESUME')`."""
+    if str(asset.kind or "").upper() != "RESUME":
+        return None
+    meta = asset.meta if isinstance(asset.meta, Mapping) else {}
+    raw_md = str(meta.get("markdown") or "").strip()
+    if not raw_md:
+        return None
+    clean_md = sanitize_dossier_text(raw_md, max_chars=16000)
+    if not clean_md:
+        return None
+    title = sanitize_dossier_text(asset.name or "个人简历档案", max_chars=200)
+    cand = meta.get("candidate") if isinstance(meta.get("candidate"), Mapping) else {}
+    parser_meta: dict[str, Any] = {
+        "id": int(asset.id),
+        "career_asset_id": int(asset.id),
+        "title": title,
+        "revision": int(meta.get("revision") or 1),
+        "candidate_name": str(cand.get("name") or "")[:120],
+        "url": "/twin?tab=projects",
+    }
+    return f"个人简历：{title}", clean_md, parser_meta
+
+
 def _extract_rubric_points(rubric: Any) -> list[str]:
     """Extract scoring criteria from both list-based and v2 dict-based rubrics without leaking MCQ answer keys."""
     if isinstance(rubric, list):
@@ -361,6 +386,12 @@ def extract_rag_asset_meta(source_kind: str, pmeta: Mapping[str, Any]) -> dict[s
         return {
             "project_id": pmeta.get("project_id"),
             "stack": list(pmeta.get("stack") or [])[:8],
+        }
+    if source_kind == "career_resume":
+        return {
+            "career_asset_id": pmeta.get("career_asset_id"),
+            "revision": pmeta.get("revision") or 1,
+            "url": pmeta.get("url") or "/twin?tab=projects",
         }
     if source_kind == "library_question":
         code = str(pmeta.get("short_code") or "").strip() or None

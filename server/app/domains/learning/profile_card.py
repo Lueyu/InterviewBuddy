@@ -9,7 +9,11 @@ from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.primitives.token_counter import DEFAULT_TOKEN_COUNTER
-from app.domains.assessment.competency import compute_skill_retrievability, has_assistance_conflict, is_skill_estimate_calibrated
+from app.domains.assessment.competency import (
+    compute_skill_retrievability,
+    has_assistance_conflict,
+    is_skill_estimate_calibrated,
+)
 from app.domains.learning.delivery_habits import STATUS_PINNED_ACTIVE, list_delivery_habits
 from app.models import (
     Evidence,
@@ -164,12 +168,11 @@ async def _load_target_focus(session: AsyncSession, workspace_id: int, pack_id: 
 
     c = _copy_for(language)
     lines: list[str] = [c["target_line"].format(role=role or c["tbd"], level=level or c["tbd"], pack=pack_id)]
-    if jds:
-        jd = jds[0]
-        reqs = _extract_jd_reqs(jd)
-        if reqs:
-            sep = "; " if language == "en" else "；"
-            lines.append(c["active_jd"].format(name=jd.company or jd.title) + sep.join(reqs[:3]))
+    if jds and (reqs := _extract_jd_reqs(jds[0])):
+        lines.append(c["active_jd"].format(name=jds[0].company or jds[0].title) + ("; " if language == "en" else "；").join(reqs[:3]))
+    from app.domains.learning.resume_commit import load_resume_focus_line
+    if resume_line := await load_resume_focus_line(session, workspace_id, language):
+        lines.append(resume_line)
     return lines
 
 
@@ -521,30 +524,14 @@ async def build_profile_card(
     combat_power = await _load_combat_power(session, workspace_id, language=language)
     pinned_habits = await _load_pinned_habits(session, workspace_id, language=language)
 
-    raw_blocks = {
-        "target_focus": target_focus,
-        "project_chips": project_chips,
-        "combat_power": combat_power,
-        "pinned_habits": pinned_habits,
-    }
+    raw_blocks = {"target_focus": target_focus, "project_chips": project_chips, "combat_power": combat_power, "pinned_habits": pinned_habits}
     empty_count = sum(1 for v in raw_blocks.values() if not v)
     fitted_blocks, rendered_text, token_count = _enforce_token_budget(raw_blocks, language=language)
     return ProfileCard(
-        workspace_id=workspace_id,
-        pack_id=effective_pack,
-        blocks=fitted_blocks,
-        empty_block_count=empty_count,
-        needs_cold_start=empty_count >= 2,
-        has_active_project=has_active_project,
-        token_count=token_count,
-        prompt_text=rendered_text,
+        workspace_id=workspace_id, pack_id=effective_pack, blocks=fitted_blocks,
+        empty_block_count=empty_count, needs_cold_start=empty_count >= 2,
+        has_active_project=has_active_project, token_count=token_count, prompt_text=rendered_text,
     )
 
 
-__all__ = [
-    "EMPTY_BLOCK_FALLBACK",
-    "MAX_PROFILE_CARD_TOKENS",
-    "ProfileCard",
-    "build_profile_card",
-    "is_independent_question_miss",
-]
+__all__ = ["EMPTY_BLOCK_FALLBACK", "MAX_PROFILE_CARD_TOKENS", "ProfileCard", "build_profile_card", "is_independent_question_miss"]

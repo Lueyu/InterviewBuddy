@@ -228,8 +228,8 @@ test("Twin source sync explains unsupported capability without a device RPC", as
       initialTab: "projects",
       language: "zh-CN",
     }))); });
-    await act(async () => view.root.findByProps({ "data-testid": "twin-remote-deep-research-btn" }).props.onClick());
-    assert.match(textOf(view.toJSON()), /此页面暂不支持源码同步/);
+    await act(async () => view.root.findByProps({ "data-testid": "twin-direct-upload-btn" }).props.onClick());
+    assert.ok(view.root.findByProps({ "data-testid": "twin-intake-drawer" }));
     assert.equal(api.post.mock.calls.length, 0);
   } finally { if (view) await act(async () => view.unmount()); }
 });
