@@ -324,6 +324,60 @@ test("TwinResumeIntake: Degraded No-LLM shows honest fallback & Demo workspace i
   assert.match(collectText(view.toJSON()), /仅保存离线简历快照/);
   await act(async () => view.unmount());
 
+  // Connected model hitting OUTPUT_TRUNCATED must NOT falsely claim "未连接可用模型"
+  t.mock.method(api, "upload", async () => ({
+    source_filename: "王略宇.pdf",
+    source_kind: "pdf",
+    page_count: 4,
+    extracted_chars: 2800,
+    parser: "remote_vlm",
+    redacted_contacts: true,
+    redacted_count: 1,
+    generation_mode: "degraded_no_llm",
+    degraded: true,
+    degraded_reason: "OUTPUT_TRUNCATED",
+    llm_calls: 1,
+    tokens_used: 0,
+    model_id: "qwen4-max",
+    raw_file_persisted: false,
+    raw_excerpt: "王略宇 Lueyu",
+    candidate: { name: "王略宇" },
+    education: [],
+    experiences: [],
+    projects: [],
+    honors: [],
+    weaknesses: [],
+    existing_projects: [],
+  }));
+  let truncView;
+  await act(async () => {
+    truncView = create(h(MemoryRouter, { initialEntries: ["/twin"] }, h(TwinProfile)));
+    await flush();
+  });
+  await act(async () => {
+    truncView.root.findByProps({ "data-testid": "twin-header-import-btn" }).props.onClick();
+    await flush();
+  });
+  await act(async () => {
+    truncView.root.findByProps({ "data-testid": "twin-intake-toggle-paste" }).props.onClick();
+    await flush();
+  });
+  await act(async () => {
+    truncView.root.findByProps({ "data-testid": "twin-intake-paste-textarea" }).props.onChange({
+      target: { value: "这是一段超过二十字的测试简历正文，用于验证模型截断诚实报错。" },
+    });
+    await flush();
+  });
+  await act(async () => {
+    await truncView.root.findByProps({ "data-testid": "twin-intake-submit-btn" }).props.onClick();
+    await flush();
+  });
+  const truncText = collectText(truncView.toJSON());
+  assert.match(truncText, /输出达到上限被截断/);
+  assert.match(truncText, /qwen4-max/);
+  assert.doesNotMatch(truncText, /未连接可用模型/);
+  await act(async () => truncView.unmount());
+
   // Demo workspace read-only notice
   let demoView;
   await act(async () => {
