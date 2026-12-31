@@ -51,6 +51,17 @@ test('public.css, auth.css, and EditorialArtwork.tsx enforce Xuan-Paper/Pine-Soo
 
   // Desktop navbar right-hand controls share compact 34px rhythm (no 44px desktop bloat)
   const airyDesktopCss = publicCss.slice(publicCss.indexOf('v3.2 Airy Editorial Diet'));
+
+  // Desktop navbar uses symmetric 3-column grid aligned to page content containers
+  // (1320px docs shell / 1240px landing container) so brand left-aligns, actions right-align,
+  // and primary nav links stay optically centered, reverting to flex when links collapse <=1200px
+  assert.match(airyDesktopCss, /\.ib-ed-navbar\[data-section='docs'\]\s*\{[^}]*--ib-navbar-inner-width:\s*min\(1320px,\s*calc\(100%\s*-\s*48px\)\);/);
+  const desktopNavbarInner = airyDesktopCss.match(/\.ib-ed-navbar-inner\s*\{([^}]*)\}/)?.[1] ?? '';
+  assert.match(desktopNavbarInner, /width:\s*var\(--ib-navbar-inner-width,\s*min\(1240px,\s*calc\(100%\s*-\s*64px\)\)\);/);
+  assert.match(desktopNavbarInner, /display:\s*grid;/);
+  assert.match(desktopNavbarInner, /grid-template-columns:\s*1fr auto 1fr;/);
+  assert.match(airyDesktopCss, /\.ib-ed-navbar-inner\s*>\s*\.ib-ed-nav-links\s*\{[^}]*justify-self:\s*center;/);
+  assert.match(airyDesktopCss, /@media\s*\(max-width:\s*1200px\)\s*\{[\s\S]*?\.ib-ed-navbar-inner\s*\{[^}]*display:\s*flex;/);
   const desktopCapsule = airyDesktopCss.match(/\.ib-ed-util-capsule\s*\{([^}]*)\}/)?.[1] ?? '';
   assert.match(desktopCapsule, /height:\s*34px;/);
   const desktopLangBtn = airyDesktopCss.match(/\.ib-ed-util-lang-btn\s*\{([^}]*)\}/)?.[1] ?? '';
