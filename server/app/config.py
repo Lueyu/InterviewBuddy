@@ -89,7 +89,7 @@ class Settings(BaseSettings):
 
     # Flash inherits the active connection and model unless explicitly overridden.
     # Default thinking="enabled" enables transparent step-by-step reasoning on hybrid-reasoning
-    # models while users can toggle fast-answer mode (`thinking_mode="disabled"`) per turn.
+    # models while users can toggle thinking off (`thinking_mode="disabled"`) without compressing depth.
     study_flash_model: str = ""
     study_flash_thinking: Literal["", "enabled", "disabled"] = "enabled"
     study_strong_model: str = ""
@@ -98,10 +98,10 @@ class Settings(BaseSettings):
     study_strong_provider: str = ""
     study_relay_same_upstream: bool = False
     study_output_budget: int = 48000
-    # 单档最大输出 token。reasoning 模型会把思考 token 计入 max_tokens,
-    # 预算过小会导致思考阶段就触顶截断, 触发不必要的档位升级重跑。
-    study_flash_output_tokens: int = 16384
-    study_strong_output_tokens: int = 24576
+    # 单档默认最大输出 token（对齐账本 32K 上限；若模型自身配置了更小的 output_limit 则优先按模型上限走）。
+    # reasoning 模型会把思考 token 计入 max_tokens，默认给满 32K 由外层 TurnFuse 统一熔断。
+    study_flash_output_tokens: int = Field(default=32000, ge=1, le=32000)
+    study_strong_output_tokens: int = Field(default=32000, ge=1, le=32000)
     # 用户可调; 默认给足 30 分钟(上限 MAX_STUDY_TIMEOUT_SECONDS)。
     study_timeout_seconds: int = Field(default=MAX_STUDY_TIMEOUT_SECONDS, ge=1, le=MAX_STUDY_TIMEOUT_SECONDS)
     study_generation_workspace_limit: int = Field(default=4, ge=1, le=100)

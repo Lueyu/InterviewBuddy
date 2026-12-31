@@ -61,7 +61,7 @@ class UnifiedTwinContext:
             parts.append(f"<workspace_agent_instructions>\n{agent_txt}\n</workspace_agent_instructions>")
         return "\n".join(parts)
 
-    def to_brief_dict(self, *, max_item_chars: int = 200, max_agent_md_chars: int = 600) -> dict[str, Any]:
+    def to_brief_dict(self, *, max_item_chars: int = 200, max_agent_md_chars: int = 1200) -> dict[str, Any]:
         """Return a compact, non-duplicated structured dict suitable for JSON LLM payloads."""
         if self.is_empty:
             return {}

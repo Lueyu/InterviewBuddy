@@ -162,7 +162,7 @@ SKILL_SPECS: tuple[BuiltinSkillSpec, ...] = (
         directive_zh=(
             "[技能激活：/learn 会话蒸馏与分层固化]\n"
             "先查询现有 `profile_doc(agent.md)`、`skill` 与 `memory` 去重，再按三层路由提交 Diff 审批：\n"
-            "1. 全局短讲解偏好 → `agent.md`（仅改 `## 对内讲解风格`，保 600 字内且严禁考场标尺放水）；\n"
+            "1. 全局短讲解偏好 → `agent.md`（仅改 `## 对内讲解风格`，保 1200 字内且严禁考场标尺放水）；\n"
             "2. 多步骤可复用流程 → 先调 `load_skill('writing-skills')` 再提 `propose_resource_change(kind='skill', ...)`；\n"
             "3. 项目事实或短期聚焦 → `propose_resource_change(kind='memory', ...)`。"
         ),

@@ -23,7 +23,8 @@ from app.platform.workspace.authored_store import (
 EXPLAIN_STYLE_HEADER = "## 对内讲解风格"
 EXAM_RUBRIC_HEADER = "## 对外考场标尺"
 MAX_ITEMS_PER_SECTION = 8
-MAX_AGENT_MD_COMBINED_CHARS = 600
+MAX_AGENT_MD_COMBINED_CHARS = 1200
+MAX_AGENT_MD_ITEM_CHARS = 220
 
 _LAYMAN_DOWNGRADE_MARKERS = (
     "降低要求",
@@ -45,7 +46,7 @@ _LAYMAN_DOWNGRADE_MARKERS = (
 
 def _clean_item(text: str) -> str:
     cleaned = re.sub(r"^[-*•\d.)\s]+", "", str(text or "").strip())
-    return re.sub(r"\s+", " ", cleaned).strip()[:140]
+    return re.sub(r"\s+", " ", cleaned).strip()[:MAX_AGENT_MD_ITEM_CHARS]
 
 
 def _item_prefix_key(text: str) -> str:
@@ -177,6 +178,12 @@ def _render_dual_track_markdown(explain_items: list[str], exam_items: list[str])
     while len(rendered) > MAX_AGENT_MD_COMBINED_CHARS and len(ex_list) > 1:
         ex_list.pop(0)
         rendered = _build(ex_list, rb_list)
+    if len(rendered) > MAX_AGENT_MD_COMBINED_CHARS and ex_list:
+        rb_only = _build([], rb_list)
+        if len(rb_only) < MAX_AGENT_MD_COMBINED_CHARS - 20:
+            avail = max(16, MAX_AGENT_MD_COMBINED_CHARS - len(rb_only) + len("- （未设置，可通过反馈自然习惯或手动补充）") - 4)
+            ex_list[-1] = ex_list[-1][:avail].rstrip()
+            rendered = _build(ex_list, rb_list)
     if len(rendered) > MAX_AGENT_MD_COMBINED_CHARS:
         budget_per_item = max(24, (MAX_AGENT_MD_COMBINED_CHARS - 120) // max(1, len(ex_list) + len(rb_list)))
         ex_list = [item[:budget_per_item].rstrip() for item in ex_list]

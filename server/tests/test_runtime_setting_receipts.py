@@ -164,7 +164,7 @@ async def test_runtime_receipt_restores_inherited_server_budget(db_session, test
 
     assert runtime()["effective_max_output_tokens"] == 32000
     changed = await apply(db_session, ws, field, value)
-    expected = {"off": 32000, "standard": 12288, "concise": 4096, 3072: 3072}
+    expected = {"off": 32000, "standard": 24576, "concise": 4096, 3072: 3072}
     assert runtime()["effective_max_output_tokens"] == expected[value]
     if field != "thinking_mode":
         await apply(db_session, ws, "thinking_mode", "off")
@@ -180,15 +180,15 @@ async def test_runtime_form_explicit_standard_is_not_an_inherited_budget(db_sess
     from app.api.v1.config_actions import LlmRuntimeUpdateBody, put_workspace_llm_runtime
 
     ws = test_workspace
-    assert get_llm_runtime_config(ws, server_budget=16384)["effective_max_output_tokens"] == 16384
+    assert get_llm_runtime_config(ws, server_budget=32000)["effective_max_output_tokens"] == 32000
     req = LlmRuntimeUpdateBody(output_budget_preset="standard")
     change = await put_workspace_llm_runtime(req, db_session, ws, principal=None)
-    assert change["effective_max_output_tokens"] == 12288
+    assert change["effective_max_output_tokens"] == 24576
     await apply(db_session, ws, "thinking_mode", "on")
     await undo_config_audit(db_session, ws, change["audit_id"])
-    restored = get_llm_runtime_config(ws, server_budget=16384)
+    restored = get_llm_runtime_config(ws, server_budget=32000)
     assert restored["thinking_mode"] == "enabled"
-    assert restored["effective_max_output_tokens"] == 16384
+    assert restored["effective_max_output_tokens"] == 32000
 
 
 async def test_thinking_only_at_session_level_keeps_workspace_limit(db_session, test_workspace):
@@ -209,7 +209,7 @@ async def test_turn_and_form_never_raise_a_low_server_limit(test_workspace, cap)
     from app.domains.config_control.llm_runtime import resolve_effective_turn_runtime
 
     ws = test_workspace
-    for raw, target in [({}, 32000), ({"output_budget_preset": "detailed"}, 24576), ({"max_output_tokens": 4096}, 4096)]:
+    for raw, target in [({}, 32000), ({"output_budget_preset": "detailed"}, 32000), ({"max_output_tokens": 4096}, 4096)]:
         ws.preferences = {"llm_runtime": raw}
         for context in (None, {"llm_runtime": {"thinking_mode": "disabled"}}):
             turn = resolve_effective_turn_runtime(ws.preferences, context, server_budget=cap)

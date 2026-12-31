@@ -133,16 +133,16 @@ def test_prompts_and_skill_directives_enforce_readonly_calibration_and_zero_fabr
 def test_ste100_readability_open_length_and_visual_craft_upgrades() -> None:
     # Widened output token budgets to eliminate mid-sentence truncation on thinking models
     assert Settings.model_fields["private_llm_max_output_tokens"].default >= 12000
-    assert Settings.model_fields["study_flash_output_tokens"].default >= 16384
-    assert Settings.model_fields["study_strong_output_tokens"].default >= 24000
-    assert OUTPUT_BUDGET_PRESETS["standard"] >= 12288
-    assert OUTPUT_BUDGET_PRESETS["detailed"] >= 24000
+    assert Settings.model_fields["study_flash_output_tokens"].default >= 32000
+    assert Settings.model_fields["study_strong_output_tokens"].default >= 32000
+    assert OUTPUT_BUDGET_PRESETS["standard"] >= 24576
+    assert OUTPUT_BUDGET_PRESETS["detailed"] >= 32000
 
     # Tool description for output_budget_preset stays synchronized with OUTPUT_BUDGET_PRESETS
     from app.domains.config_control.plugin import CONFIG_CONTROL_PLUGIN
 
     budget_spec = next(s for s in CONFIG_CONTROL_PLUGIN.settings if s.path == "llm_runtime.output_budget_preset")
-    assert "standard=12288" in budget_spec.description and "detailed=24576" in budget_spec.description
+    assert "standard=24576" in budget_spec.description and "detailed=32000" in budget_spec.description
 
     # ASD-STE100 plain language, mandatory term explanation, airy paragraphs, open length
     zh_base = localized_message("teaching.base", "zh-CN")
