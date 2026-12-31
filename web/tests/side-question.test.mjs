@@ -77,6 +77,7 @@ test("SideQuestion review-fix invariants: sync send lock, handoff error retentio
   assert.match(pane, /onThreadCreated\(newlyCreated,\s*\{/);
   assert.match(pane, /\.catch\(\(err\)\s*=>\s*setSendError\(normalizeError\(err\)\)\)/);
   assert.match(ctrl, /activeSessionIdRef/);
+  assert.match(ctrl, /sideThreadsRef/);
   assert.match(ctrl, /listSeqRef/);
   assert.match(conv, /if \(!emitGlobal \|\| !sessionId \|\| !activeSessionId\) return;/);
   assert.match(css, /\.interview-app \.cp-sq-switcher-btn\s*\{[\s\S]*?position:\s*relative;/);

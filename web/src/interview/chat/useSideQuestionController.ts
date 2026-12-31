@@ -42,8 +42,10 @@ export function useSideQuestionController({
   const [sideThreadsLoading, setSideThreadsLoading] = useState(false);
   const flashTimerRef = useRef<number | null>(null);
   const activeSessionIdRef = useRef<number | undefined>(sessionId);
+  const sideThreadsRef = useRef<SideThreadSummary[]>(sideThreads);
   const listSeqRef = useRef(0);
   activeSessionIdRef.current = sessionId;
+  sideThreadsRef.current = sideThreads;
 
   const sideThreadParamId = positiveId(params.get("side_thread") ?? undefined) ?? null;
   const wantsSideQuestion = Boolean(sessionId && (sideThreadParamId || pendingSideDraft));
@@ -52,6 +54,7 @@ export function useSideQuestionController({
 
   useEffect(() => {
     listSeqRef.current += 1;
+    sideThreadsRef.current = [];
     setPendingSideDraft(null);
     setThreadHandoff(null);
     setSideThreads([]);
@@ -75,6 +78,7 @@ export function useSideQuestionController({
         const res = await sideQuestionApi.list(pid);
         if (activeSessionIdRef.current !== pid || listSeqRef.current !== seq) return [];
         const items = Array.isArray(res.items) ? res.items : [];
+        sideThreadsRef.current = items;
         setSideThreads(items);
         setSideThreadsLoadedFor(pid);
         return items;
@@ -191,7 +195,12 @@ export function useSideQuestionController({
       setThreadHandoff(
         handoff ? { threadId: created.id, error: handoff.error, draftText: handoff.draftText } : null,
       );
-      setSideThreads((prev) => [created, ...prev.filter((item) => item.id !== created.id)]);
+      const nextThreads = [
+        created,
+        ...sideThreadsRef.current.filter((item) => item.id !== created.id),
+      ];
+      sideThreadsRef.current = nextThreads;
+      setSideThreads(nextThreads);
       if (sessionId) setSideThreadsLoadedFor(sessionId);
       const merged = new URLSearchParams(params);
       clearOtherRightParams(merged);
@@ -211,11 +220,9 @@ export function useSideQuestionController({
       if (!targetParentId) return;
       await sideQuestionApi.remove(targetParentId, targetSideId);
       if (activeSessionIdRef.current !== targetParentId) return;
-      let nextRemaining: SideThreadSummary[] = [];
-      setSideThreads((prev) => {
-        nextRemaining = prev.filter((item) => item.id !== targetSideId);
-        return nextRemaining;
-      });
+      const nextRemaining = sideThreadsRef.current.filter((item) => item.id !== targetSideId);
+      sideThreadsRef.current = nextRemaining;
+      setSideThreads(nextRemaining);
       setSideThreadsLoadedFor(targetParentId);
       if (sideThreadParamId === targetSideId) {
         if (nextRemaining.length > 0) {
