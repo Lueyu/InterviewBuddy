@@ -321,3 +321,70 @@ export function resolveEmptyComposerFallbackPrompt(
   }
   return "";
 }
+
+export const COMPOSER_MAX_LENGTH = 8000;
+
+export function insertComposerNewline(
+  current: string,
+  target: Pick<HTMLTextAreaElement, "selectionStart" | "selectionEnd"> | null | undefined,
+  maxLength = COMPOSER_MAX_LENGTH,
+): { value: string; cursor: number } | null {
+  const hasSelection =
+    Boolean(target) &&
+    typeof target?.selectionStart === "number" &&
+    typeof target?.selectionEnd === "number";
+  const start = hasSelection
+    ? Math.max(0, Math.min(target!.selectionStart, current.length))
+    : current.length;
+  const end = hasSelection
+    ? Math.max(start, Math.min(target!.selectionEnd, current.length))
+    : start;
+  if (current.length - (end - start) + 1 > maxLength) return null;
+  return {
+    value: `${current.slice(0, start)}\n${current.slice(end)}`,
+    cursor: start + 1,
+  };
+}
+
+export function syncComposerTextareaHeight(
+  el: HTMLTextAreaElement | null,
+  inputLength: number,
+  maxComposerHeight = 200,
+): void {
+  if (!el || !el.style) return;
+  const prevScrollTop = typeof el.scrollTop === "number" ? el.scrollTop : 0;
+  el.style.height = "auto";
+  const scrollHeight = el.scrollHeight;
+  if (typeof scrollHeight === "number" && scrollHeight > 0) {
+    const computedStyle =
+      typeof window !== "undefined" && typeof window.getComputedStyle === "function"
+        ? window.getComputedStyle(el)
+        : null;
+    const parsedLine = computedStyle ? parseFloat(computedStyle.lineHeight) : NaN;
+    const parsedPadTop = computedStyle ? parseFloat(computedStyle.paddingTop) : NaN;
+    const parsedPadBottom = computedStyle ? parseFloat(computedStyle.paddingBottom) : NaN;
+    const lineHeight = Number.isFinite(parsedLine) && parsedLine > 0 ? parsedLine : 22;
+    const padY =
+      (Number.isFinite(parsedPadTop) ? parsedPadTop : 4) +
+      (Number.isFinite(parsedPadBottom) ? parsedPadBottom : 4);
+    const cssLimit = parseFloat(computedStyle?.maxHeight || "");
+    const maxHeight = Math.min(
+      maxComposerHeight,
+      Math.round(lineHeight * 8 + padY),
+      Number.isFinite(cssLimit) && cssLimit > 0 ? cssLimit : Infinity,
+    );
+    const clamped = Math.min(scrollHeight, maxHeight);
+    el.style.height = `${clamped}px`;
+    el.style.overflowY = scrollHeight > maxHeight ? "auto" : "hidden";
+    if (scrollHeight > maxHeight) {
+      if (el === document.activeElement && el.selectionStart === inputLength) {
+        el.scrollTop = el.scrollHeight;
+      } else {
+        el.scrollTop = prevScrollTop;
+      }
+    }
+  } else {
+    el.style.height = "";
+    el.style.overflowY = "hidden";
+  }
+}
