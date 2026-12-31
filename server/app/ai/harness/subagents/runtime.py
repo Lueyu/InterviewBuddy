@@ -265,6 +265,7 @@ def build_subagent_llm_caller(
             billing_scope=BillingScope(ctx.workspace_id, f"subagent:{subagent_name}:{ctx.session_id or 0}"),
             cache_prefix=True,
             prompt_cache_key=cache_key,
+            prompt_bundle=f"subagent:{(subagent_name or 'unknown').strip()[:60] or 'unknown'}",
         )
 
     _caller.cfg = None  # type: ignore[attr-defined]

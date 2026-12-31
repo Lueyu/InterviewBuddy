@@ -254,6 +254,7 @@ async def _call_vision_llm_on_image(
         json_mode=True,
         billing_scope=BillingScope(workspace_id, "ingest:screenshot_vision") if workspace_id else None,
         timeout=90.0,
+        prompt_bundle="ingest.screenshot_extract",
     )
     if res.ok and res.content:
         return _parse_vision_page_response(res.content)

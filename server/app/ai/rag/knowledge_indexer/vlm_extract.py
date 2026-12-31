@@ -198,6 +198,7 @@ async def _transcribe_single_image(
             timeout=VLM_PAGE_TIMEOUT_SECONDS,
             stream=False,
             billing_scope=billing_scope,
+            prompt_bundle="kb.vlm_extract",
         )
     except asyncio.CancelledError:
         raise
