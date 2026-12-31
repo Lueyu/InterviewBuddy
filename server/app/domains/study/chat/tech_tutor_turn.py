@@ -133,13 +133,13 @@ def advance_tech_tutor_session_state(
     ):
         out_off: dict[str, Any] = {
             "active": False,
-            "skill_id": prev_skill,
             "stage": prev_stage if prev_stage in _VALID_STAGES else "full",
             "depth": prev_depth if prev_depth in _VALID_DEPTHS else "standard",
             "note_id": prev_note_id if isinstance(prev_note_id, int) else None,
             "turns": prev_turns,
         }
-        if prev_skill == "case-tutor":
+        if prev_skill != "tech-tutor":
+            out_off["skill_id"] = prev_skill
             out_off["focus"] = prev_focus if prev_focus in _VALID_FOCUSES else "metric_card"
         return out_off
 
@@ -156,13 +156,13 @@ def advance_tech_tutor_session_state(
     next_turns = 1 if (not was_active or switched_note or eff_skill != prev_skill) else (prev_turns + 1)
     out_on: dict[str, Any] = {
         "active": True,
-        "skill_id": eff_skill,
         "stage": stage,
         "depth": depth,
         "note_id": eff_note_id,
         "turns": next_turns,
     }
-    if eff_skill == "case-tutor":
+    if eff_skill != "tech-tutor":
+        out_on["skill_id"] = eff_skill
         out_on["focus"] = focus
     return out_on
 
