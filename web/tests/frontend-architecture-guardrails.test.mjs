@@ -61,7 +61,6 @@ const LEGACY_TS_LINE_CEILINGS = {
   "src/interview/chat/useConversation.ts": 680,
   "src/interview/CommandPalette.tsx": 674,
   "src/interview/voice/webAudioStreamPlayer.ts": 670,
-  "src/interview/chat/builtinSkills.ts": 668,
   "src/interview/chat/DataCards.tsx": 668,
   "src/interview/settings/PluginsAndEdgeCenter.tsx": 666,
   "src/interview/teaching/diagramLayout.ts": 661,

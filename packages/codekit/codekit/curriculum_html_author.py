@@ -14,6 +14,10 @@ from codekit.curriculum_author_engine import (
     AuthorLlmCallable,
     AuthorLlmReply,
 )
+from codekit.curriculum_consulting_prompts import (
+    CONSULTING_HTML_EXPLORABLE_SYSTEM_PROMPT,
+    is_consulting_personalization,
+)
 from codekit.curriculum_fuse import OuterFuseGuard
 from codekit.curriculum_fuse import extract_json_object as _extract_json_obj
 from codekit.curriculum_fuse import stitch_truncated_continuation as _stitch_continuation
@@ -301,8 +305,13 @@ async def author_html_explorable_lesson(
         **({"existing_card_keys": existing_card_keys} if existing_card_keys else {}),
     }
 
+    system_prompt = (
+        CONSULTING_HTML_EXPLORABLE_SYSTEM_PROMPT
+        if is_consulting_personalization(personalization_packet)
+        else HTML_EXPLORABLE_SYSTEM_PROMPT
+    )
     messages: list[dict[str, Any]] = [
-        {"role": "system", "content": HTML_EXPLORABLE_SYSTEM_PROMPT},
+        {"role": "system", "content": system_prompt},
         {
             "role": "user",
             "content": (

@@ -17,7 +17,7 @@ from app.ai.eval.curriculum_validator import (
     validate_curriculum_lesson,
     validate_explorable_lesson,
 )
-from app.ai.packs import resolve_pack_id_for_workspace
+from app.ai.packs import pack_allows_capability, require_pack_capability, resolve_pack_id_for_workspace
 from app.domains.config_control.cloud_source_policy import get_cloud_source_transfer_setting
 from app.domains.devices.ws_hub import get_edge_ws_hub
 from app.domains.study.curriculum.author_cloud_runner import (
@@ -185,6 +185,8 @@ async def create_author_task(
     if mode == "concept_cloud" and runner_type in {"builtin", "cli_adapter"}:
         runner_type = "cloud_concept"
         runner_id = "cloud_concept"
+    if not pack_allows_capability(ws, "repo_scan") and (source_repo or runner_type in {"builtin", "cli_adapter"}):
+        require_pack_capability(ws, "repo_scan")
     eff_repo = None if runner_type == "cloud_concept" else (source_repo if source_repo is not None else (existing_note.source_repo if existing_note else None))
 
     live_tel = get_edge_ws_hub().get_workspace_live_telemetry(ws.id)

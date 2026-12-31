@@ -34,6 +34,10 @@ from codekit.curriculum_author_prompts import (
     build_repair_instruction,
     build_shared_context_message,
 )
+from codekit.curriculum_consulting_prompts import (
+    CONSULTING_AUTHOR_SYSTEM_PROMPT,
+    is_consulting_personalization,
+)
 from codekit.curriculum_blocks import parse_markdown_blocks
 from codekit.curriculum_fuse import OuterFuseGuard, extract_json_object as _extract_json
 from codekit.curriculum_tools import collect_repo_benchmarks, read_numbered_slice
@@ -271,8 +275,13 @@ async def author_curriculum_lesson(
     telemetry.stage_timings["recon_s"] = round(time.monotonic() - s1_t0, 2)
 
     # Constant Prefix shared across Outline, Passes A/B/C/D, and Repairs for KV-Cache hits!
+    system_prompt = (
+        CONSULTING_AUTHOR_SYSTEM_PROMPT
+        if is_consulting_personalization(pers)
+        else AUTHOR_SYSTEM_PROMPT
+    )
     shared_prefix: list[dict[str, Any]] = [
-        {"role": "system", "content": AUTHOR_SYSTEM_PROMPT},
+        {"role": "system", "content": system_prompt},
         build_shared_context_message(
             mode=mode,
             topic=topic,

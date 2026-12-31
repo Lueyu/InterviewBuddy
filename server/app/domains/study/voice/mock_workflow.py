@@ -136,9 +136,11 @@ async def _select_calibration_questions(
     selected: list[Question] = []
     seen_ids: set[int] = set()
     for q in existing:
-        if q.qtype != "open":
+        if q.qtype != "open" or "{{blank_" in (q.title or ""):
             continue
         meta = q.generation_meta or {}
+        if str(meta.get("format") or "").lower() in {"single_choice", "multi_choice", "fill_blank", "spot_bug"}:
+            continue
         if require_exhibit and not (meta.get("exhibit") and meta.get("answer_key")):
             continue
         if q.skill_id and (not skill_by_key or q.skill_id in {s.id for s in skill_by_key.values()}):
@@ -150,7 +152,7 @@ async def _select_calibration_questions(
     for sq_idx, sq in enumerate(getattr(getattr(loaded_pack, "starter_bank", None), "questions", None) or [], 1):
         if len(selected) >= count:
             break
-        if sq.qtype != "open" or (require_exhibit and not (sq.exhibit and sq.answer_key)):
+        if sq.qtype != "open" or (sq.format or "").lower() in {"single_choice", "multi_choice", "fill_blank", "spot_bug"} or "{{blank_" in (sq.title or "") or (require_exhibit and not (sq.exhibit and sq.answer_key)):
             continue
         sq_id = sq.short_code or sq.id or f"Q{sq_idx}"
         code = f"{sq_id}-W{ws.id}"

@@ -27,6 +27,15 @@ import {
 import { useWorkspaceSession } from "../../components/WorkspaceLogin";
 import { useLocale } from "../../i18n";
 import { ErrorNotice, type ErrorLike } from "../kit/ErrorNotice";
+import { usePackCapabilities } from "../packCapabilities";
+import {
+  CONSULTING_PIPELINE_STAGES,
+  CONSULTING_TOPIC_PRESETS,
+  copyTextToClipboard,
+  humanRunnerCopy,
+  PIPELINE_STAGES,
+  stageIndexFor,
+} from "./curriculumAuthorHelpers";
 import "./curriculumAuthor.css";
 
 interface CurriculumAuthorTargetLesson {
@@ -54,112 +63,6 @@ interface CurriculumAuthorModalProps {
 
 type ModalView = "configure" | "streaming" | "task_pack" | "completed" | "failed";
 
-const PIPELINE_STAGES: Array<{ key: string; zh: string; en: string }> = [
-  { key: "recon", zh: "1. 源码漂移探测与上下文采样", en: "1. Source recon & context sampling" },
-  { key: "outline", zh: "2. 融合个人画像与大纲预热", en: "2. Personalized outline warmup" },
-  { key: "draft", zh: "3. 并行撰写章节与逐字代码走查", en: "3. Parallel drafting & code walkthroughs" },
-  { key: "validate", zh: "4. 教学块语法校验与磁盘行号锚定", en: "4. Teaching-block validation & line anchoring" },
-  { key: "persist", zh: "5. 隐私脱敏落库与过时记忆比对", en: "5. Privacy sanitize & stale-memory check" },
-];
-
-function stageIndexFor(stageName: string | undefined, pct: number): number {
-  const s = (stageName || "").toLowerCase();
-  if (s.includes("persist") || s.includes("done") || s.includes("complete") || pct >= 95) return 4;
-  if (s.includes("valid") || s.includes("repair") || s.includes("reanchor") || pct >= 78) return 3;
-  if (s.includes("draft") || s.includes("write") || pct >= 35) return 2;
-  if (s.includes("outline") || s.includes("plan") || pct >= 18) return 1;
-  return 0;
-}
-
-function humanRunnerCopy(
-  runner: CurriculumAuthorRunnerInfo,
-  english: boolean,
-): { title: string; desc: string; badge: string; badgeTone: "online" | "warn" | "neutral" } {
-  switch (runner.runner_type) {
-    case "builtin":
-      return {
-        title: english ? "Built-in Local Author Engine" : "内置本机精讲引擎",
-        desc: english
-          ? "Reads local repo directly, anchors exact line numbers, keeps source local"
-          : "直连本机代码仓 · 逐字锚定源码行号，源码不出本机",
-        badge: runner.available
-          ? english
-            ? "Online"
-            : "电脑在线"
-          : english
-            ? "Offline"
-            : "电脑离线",
-        badgeTone: runner.available ? "online" : "warn",
-      };
-    case "cloud_concept":
-      return {
-        title: english ? "Cloud Knowledge Concept Mode" : "云端知识库模式",
-        desc: english
-          ? "No private repo needed · drafts from your notes, memories & knowledge base"
-          : "不读私有代码 · 基于已有资料与你的学习画像撰写纯概念讲义",
-        badge: english ? "Always Ready" : "随时可用",
-        badgeTone: "neutral",
-      };
-    case "mcp_pull":
-      return {
-        title: english ? "External IDE Collaboration" : "外部 IDE 协作（Antigravity / Cursor）",
-        desc: english
-          ? "Queues the task for your local IDE agent to claim, draft, and auto-submit"
-          : "推送至协作队列，由外部智能体领单撰写并自动回传入库",
-        badge: english ? "Auto Submit" : "自动回传",
-        badgeTone: "neutral",
-      };
-    case "task_pack":
-      return {
-        title: english ? "Export Task Pack & Paste-Back" : "导出任务包与回贴",
-        desc: english
-          ? "Copy the full context pack to any AI chat, then paste JSON to validate & import"
-          : "一键复制完整上下文，任意对话工具生成后粘贴即校验入库",
-        badge: english ? "Zero Setup" : "零依赖",
-        badgeTone: "neutral",
-      };
-    default:
-      return {
-        title: runner.name || runner.runner_id,
-        desc: english
-          ? "Runs your locally enabled CLI coding agent over secure local bridge"
-          : "通过本机已授权命令行工具执行撰写并自动回传校验",
-        badge: runner.available
-          ? english
-            ? "Ready"
-            : "本机就绪"
-          : english
-            ? "Disabled"
-            : "需本机启用",
-        badgeTone: runner.available ? "online" : "warn",
-      };
-  }
-}
-
-async function copyTextToClipboard(text: string): Promise<boolean> {
-  try {
-    if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
-      await navigator.clipboard.writeText(text);
-      return true;
-    }
-  } catch {
-    /* fallback below */
-  }
-  try {
-    const el = document.createElement("textarea");
-    el.value = text;
-    el.style.position = "fixed";
-    el.style.opacity = "0";
-    document.body.appendChild(el);
-    el.select();
-    const ok = document.execCommand("copy");
-    document.body.removeChild(el);
-    return ok;
-  } catch {
-    return false;
-  }
-}
-
 export function CurriculumAuthorModal({
   open,
   initialMode = "create",
@@ -174,16 +77,23 @@ export function CurriculumAuthorModal({
   const english = useLocale() === "en";
   const text = (zh: string, en: string) => (english ? en : zh);
   const { demoReadonly } = useWorkspaceSession();
+  const caps = usePackCapabilities();
+  const isConsulting = caps.isConsulting || !caps.canRepoScan;
+  const pipelineStages = isConsulting ? CONSULTING_PIPELINE_STAGES : PIPELINE_STAGES;
 
   const [mode, setMode] = useState<"create" | "update">(initialMode);
   const [contentFormat, setContentFormat] = useState<"markdown" | "html_explorable">(
-    initialLesson?.content_format === "html_explorable" ? "html_explorable" : "markdown",
+    initialLesson?.content_format === "html_explorable"
+      ? "html_explorable"
+      : isConsulting && !initialLesson
+        ? "html_explorable"
+        : "markdown",
   );
   const [selectedNoteId, setSelectedNoteId] = useState<number | null>(initialLesson?.id ?? null);
   const [topic, setTopic] = useState("");
   const [sourceRepo, setSourceRepo] = useState("");
   const [instructions, setInstructions] = useState("");
-  const [selectedRunnerId, setSelectedRunnerId] = useState<string>("builtin");
+  const [selectedRunnerId, setSelectedRunnerId] = useState<string>(isConsulting ? "cloud_concept" : "builtin");
   const [persExpanded, setPersExpanded] = useState(false);
 
   const [runnersData, setRunnersData] = useState<CurriculumAuthorRunnersResponse | null>(null);
@@ -200,31 +110,41 @@ export function CurriculumAuthorModal({
   const unsubRef = useRef<(() => void) | null>(null);
   const completedNotifiedRef = useRef<number | null>(null);
   const wasOpenRef = useRef(false);
-  const openPropsRef = useRef({ initialMode, initialLesson, initialInstructions, lessons });
-  openPropsRef.current = { initialMode, initialLesson, initialInstructions, lessons };
+  const userPickedFormatRef = useRef(false);
+  const openPropsRef = useRef({ initialMode, initialLesson, initialInstructions, lessons, isConsulting });
+  openPropsRef.current = { initialMode, initialLesson, initialInstructions, lessons, isConsulting };
 
   // Reset form cleanly ONLY on closed -> open transition (never wipe activeTask when parent reloads lessons)
   useEffect(() => {
     if (!open) {
       wasOpenRef.current = false;
+      userPickedFormatRef.current = false;
       unsubRef.current?.();
       unsubRef.current = null;
       return;
     }
     if (wasOpenRef.current) return;
     wasOpenRef.current = true;
+    userPickedFormatRef.current = false;
 
     const {
       initialMode: initMode,
       initialLesson: initLesson,
       initialInstructions: initInstr,
       lessons: initLessons,
+      isConsulting: initConsulting,
     } = openPropsRef.current;
     setMode(initMode);
-    setContentFormat(initLesson?.content_format === "html_explorable" ? "html_explorable" : "markdown");
+    setContentFormat(
+      initLesson?.content_format === "html_explorable"
+        ? "html_explorable"
+        : initConsulting && !initLesson
+          ? "html_explorable"
+          : "markdown",
+    );
     setSelectedNoteId(initLesson?.id ?? initLessons[0]?.id ?? null);
     setTopic(initLesson ? cleanCurriculumLessonTitle(initLesson.title) || initLesson.title : "");
-    setSourceRepo(initLesson?.source_repo || "");
+    setSourceRepo(initConsulting ? "" : initLesson?.source_repo || "");
     setInstructions(initInstr || "");
     setError(null);
     setActiveTask(null);
@@ -243,19 +163,23 @@ export function CurriculumAuthorModal({
       .then((res) => {
         if (cancelled) return;
         setRunnersData(res);
-        const repos = [...(res.managed_repos || []), ...(res.authorized_roots || [])];
-        if (initMode === "create" && !initLesson?.source_repo && repos.length > 0) {
-          setSourceRepo(repos[0]);
-        }
-        const builtin = res.runners.find((r) => r.runner_id === "builtin");
-        if (initMode === "update" && !initLesson?.source_repo) {
-          setSelectedRunnerId("cloud_concept");
-        } else if (builtin?.available) {
-          setSelectedRunnerId("builtin");
-        } else if (initMode === "create") {
+        if (initConsulting) {
           setSelectedRunnerId("cloud_concept");
         } else {
-          setSelectedRunnerId("task_pack");
+          const repos = [...(res.managed_repos || []), ...(res.authorized_roots || [])];
+          if (initMode === "create" && !initLesson?.source_repo && repos.length > 0) {
+            setSourceRepo(repos[0]);
+          }
+          const builtin = res.runners.find((r) => r.runner_id === "builtin");
+          if (initMode === "update" && !initLesson?.source_repo) {
+            setSelectedRunnerId("cloud_concept");
+          } else if (builtin?.available) {
+            setSelectedRunnerId("builtin");
+          } else if (initMode === "create") {
+            setSelectedRunnerId("cloud_concept");
+          } else {
+            setSelectedRunnerId("task_pack");
+          }
         }
       })
       .catch((err) => {
@@ -269,6 +193,14 @@ export function CurriculumAuthorModal({
       cancelled = true;
     };
   }, [demoReadonly, open]);
+
+  // If consulting pack hydrates right after modal opens, switch defaults cleanly unless user already toggled format
+  useEffect(() => {
+    if (!open || !isConsulting || openPropsRef.current.initialLesson || userPickedFormatRef.current) return;
+    setContentFormat("html_explorable");
+    setSourceRepo("");
+    setSelectedRunnerId("cloud_concept");
+  }, [open, isConsulting]);
 
   // Escape key closes modal when not mid-submit
   useEffect(() => {
@@ -299,42 +231,18 @@ export function CurriculumAuthorModal({
   }, [initialLesson, lessons, selectedNoteId]);
 
   const runners = useMemo<CurriculumAuthorRunnerInfo[]>(() => {
-    if (runnersData?.runners?.length) return runnersData.runners;
-    return [
-      {
-        runner_id: "builtin",
-        runner_type: "builtin",
-        name: english ? "Built-in Local Author Engine" : "内置本机精讲引擎",
-        available: false,
-        requires_edge_wss: true,
-        supports_modes: ["create", "update"],
-      },
-      {
-        runner_id: "cloud_concept",
-        runner_type: "cloud_concept",
-        name: english ? "Cloud Knowledge Concept Mode" : "云端知识库模式",
-        available: true,
-        requires_edge_wss: false,
-        supports_modes: ["concept_cloud", "update"],
-      },
-      {
-        runner_id: "mcp_pull",
-        runner_type: "mcp_pull",
-        name: english ? "External IDE Collaboration" : "外部 IDE 协作",
-        available: true,
-        requires_edge_wss: false,
-        supports_modes: ["create", "update", "concept_cloud"],
-      },
-      {
-        runner_id: "task_pack",
-        runner_type: "task_pack",
-        name: english ? "Export Task Pack & Paste-Back" : "导出任务包与回贴",
-        available: true,
-        requires_edge_wss: false,
-        supports_modes: ["create", "update", "concept_cloud"],
-      },
-    ];
-  }, [runnersData, english]);
+    const raw: CurriculumAuthorRunnerInfo[] = runnersData?.runners?.length
+      ? runnersData.runners
+      : [
+          { runner_id: "builtin", runner_type: "builtin", name: english ? "Built-in Local Author Engine" : "内置本机精讲引擎", available: false, requires_edge_wss: true, supports_modes: ["create", "update"] },
+          { runner_id: "cloud_concept", runner_type: "cloud_concept", name: english ? "Cloud Knowledge Concept Mode" : "云端知识库模式", available: true, requires_edge_wss: false, supports_modes: ["concept_cloud", "update"] },
+          { runner_id: "mcp_pull", runner_type: "mcp_pull", name: english ? "External IDE Collaboration" : "外部 IDE 协作", available: true, requires_edge_wss: false, supports_modes: ["create", "update", "concept_cloud"] },
+          { runner_id: "task_pack", runner_type: "task_pack", name: english ? "Export Task Pack & Paste-Back" : "导出任务包与回贴", available: true, requires_edge_wss: false, supports_modes: ["create", "update", "concept_cloud"] },
+        ];
+    return isConsulting
+      ? raw.filter((r) => r.runner_type === "cloud_concept" || r.runner_type === "task_pack")
+      : raw;
+  }, [runnersData, english, isConsulting]);
 
   const runnerCompatibleWithMode = (runner: CurriculumAuthorRunnerInfo, m: "create" | "update"): boolean => {
     const supported = runner.supports_modes || [];
@@ -733,7 +641,10 @@ export function CurriculumAuthorModal({
                     data-testid="author-format-markdown"
                     className={`cp-author-seg-btn${contentFormat === "markdown" ? " is-active" : ""}`}
                     disabled={demoReadonly || submitting}
-                    onClick={() => setContentFormat("markdown")}
+                    onClick={() => {
+                      userPickedFormatRef.current = true;
+                      setContentFormat("markdown");
+                    }}
                   >
                     {text("标准精讲（Markdown）", "Standard Markdown")}
                   </button>
@@ -744,15 +655,42 @@ export function CurriculumAuthorModal({
                     data-testid="author-format-html"
                     className={`cp-author-seg-btn${contentFormat === "html_explorable" ? " is-active" : ""}`}
                     disabled={demoReadonly || submitting}
-                    onClick={() => setContentFormat("html_explorable")}
+                    onClick={() => {
+                      userPickedFormatRef.current = true;
+                      setContentFormat("html_explorable");
+                    }}
                   >
                     {text("可交互实验讲义（HTML）", "Explorable HTML")}
                   </button>
                 </div>
               </div>
 
-              {/* Topic / Target Lesson + Repo */}
-              <div className="cp-author-grid-2">
+              {isConsulting && mode === "create" ? (
+                <div className="cp-author-field" data-testid="consulting-curriculum-presets">
+                  <span className="cp-author-label">{text("咨询精讲快捷范式", "Consulting Lesson Presets")}</span>
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+                    {CONSULTING_TOPIC_PRESETS.map((preset) => (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        className="cp-author-btn is-sm"
+                        data-testid={`consulting-preset-${preset.id}`}
+                        disabled={demoReadonly || submitting}
+                        onClick={() => {
+                          setTopic(text(preset.topicZh, preset.topicEn));
+                          setInstructions(text(preset.instructionsZh, preset.instructionsEn));
+                          setContentFormat("html_explorable");
+                        }}
+                      >
+                        {text(preset.labelZh, preset.labelEn)}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
+
+              {/* Topic / Target Lesson + Optional Repo */}
+              <div className={isConsulting ? undefined : "cp-author-grid-2"}>
                 {mode === "create" ? (
                   <label className="cp-author-field">
                     <span className="cp-author-label">{text("讲义主题", "Lesson Topic")}</span>
@@ -762,10 +700,17 @@ export function CurriculumAuthorModal({
                       data-testid="author-topic-input"
                       value={topic}
                       onChange={(e) => setTopic(e.target.value)}
-                      placeholder={text(
-                        "如：Hybrid RAG v2 混合检索与重排架构",
-                        "e.g. Hybrid RAG v2 Retrieval & Reranking",
-                      )}
+                      placeholder={
+                        isConsulting
+                          ? text(
+                              "如：消费零售单店 UE 指标卡 / Commercial DD Adjusted EBITDA 估值排雷",
+                              "e.g. Retail Unit Economics Metric Card / Commercial DD EBITDA Traps",
+                            )
+                          : text(
+                              "如：Hybrid RAG v2 混合检索与重排架构",
+                              "e.g. Hybrid RAG v2 Retrieval & Reranking",
+                            )
+                      }
                       disabled={demoReadonly || submitting}
                     />
                   </label>
@@ -806,35 +751,37 @@ export function CurriculumAuthorModal({
                   </label>
                 )}
 
-                <label className="cp-author-field">
-                  <span className="cp-author-label">{text("关联本机代码仓（可选）", "Local Repo (Optional)")}</span>
-                  {repoChoices.length > 0 ? (
-                    <select
-                      className="cp-author-select"
-                      data-testid="author-repo-select"
-                      value={sourceRepo}
-                      onChange={(e) => setSourceRepo(e.target.value)}
-                      disabled={demoReadonly || submitting}
-                    >
-                      <option value="">{text("不指定代码仓（按概念或自动推断）", "None (concept or auto)")}</option>
-                      {repoChoices.map((repo) => (
-                        <option key={repo} value={repo}>
-                          {repo}
-                        </option>
-                      ))}
-                    </select>
-                  ) : (
-                    <input
-                      type="text"
-                      className="cp-author-input"
-                      data-testid="author-repo-input"
-                      value={sourceRepo}
-                      onChange={(e) => setSourceRepo(e.target.value)}
-                      placeholder={text("如：d:/agent-interview", "e.g. /path/to/repo")}
-                      disabled={demoReadonly || submitting}
-                    />
-                  )}
-                </label>
+                {!isConsulting ? (
+                  <label className="cp-author-field">
+                    <span className="cp-author-label">{text("关联本机代码仓（可选）", "Local Repo (Optional)")}</span>
+                    {repoChoices.length > 0 ? (
+                      <select
+                        className="cp-author-select"
+                        data-testid="author-repo-select"
+                        value={sourceRepo}
+                        onChange={(e) => setSourceRepo(e.target.value)}
+                        disabled={demoReadonly || submitting}
+                      >
+                        <option value="">{text("不指定代码仓（按概念或自动推断）", "None (concept or auto)")}</option>
+                        {repoChoices.map((repo) => (
+                          <option key={repo} value={repo}>
+                            {repo}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <input
+                        type="text"
+                        className="cp-author-input"
+                        data-testid="author-repo-input"
+                        value={sourceRepo}
+                        onChange={(e) => setSourceRepo(e.target.value)}
+                        placeholder={text("如：d:/agent-interview", "e.g. /path/to/repo")}
+                        disabled={demoReadonly || submitting}
+                      />
+                    )}
+                  </label>
+                ) : null}
               </div>
 
               <label className="cp-author-field">
@@ -845,10 +792,17 @@ export function CurriculumAuthorModal({
                   rows={2}
                   value={instructions}
                   onChange={(e) => setInstructions(e.target.value)}
-                  placeholder={text(
-                    "例如：结合我之前的系统架构背景类比，并重点核对最近改动的核心文件与边界条件。",
-                    "e.g. Compare with my prior backend experience and verify recently changed files.",
-                  )}
+                  placeholder={
+                    isConsulting
+                      ? text(
+                          "例如：聚焦消费品/SaaS 行业核心指标公式，附带盈亏平衡滑块和 30 秒高管汇报骨架。",
+                          "e.g. Focus on consumer/SaaS unit economics formulas, breakeven sliders, and a 30s executive pitch.",
+                        )
+                      : text(
+                          "例如：结合我之前的系统架构背景类比，并重点核对最近改动的核心文件与边界条件。",
+                          "e.g. Compare with my prior backend experience and verify recently changed files.",
+                        )
+                  }
                   disabled={demoReadonly || submitting}
                 />
               </label>
@@ -986,7 +940,7 @@ export function CurriculumAuthorModal({
               </div>
 
               <div className="cp-author-stages" data-testid="author-stage-timeline">
-                {PIPELINE_STAGES.map((st, idx) => {
+                {pipelineStages.map((st, idx) => {
                   const state = idx < activeStageIdx ? "done" : idx === activeStageIdx ? "active" : "pending";
                   return (
                     <div key={st.key} className={`cp-author-stage-row is-${state}`}>

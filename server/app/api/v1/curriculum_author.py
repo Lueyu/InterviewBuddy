@@ -17,6 +17,7 @@ from app.ai.eval.curriculum_validator import (
     build_html_task_pack_markdown,
     build_task_pack_markdown,
 )
+from app.ai.packs import pack_allows_capability
 from app.api.deps import get_workspace, require_auth
 from app.db import get_session
 from app.domains.devices.service import authenticate_device_token, is_device_token
@@ -113,7 +114,7 @@ async def get_author_runners(
     ws_ctx: tuple[Workspace, bool] = Depends(_resolve_author_workspace),
 ) -> dict[str, Any]:
     ws, _ = ws_ctx
-    return list_available_runners(ws.id)
+    return list_available_runners(ws.id, allow_repo_scan=pack_allows_capability(ws, "repo_scan"))
 
 
 @router.get("/author-tasks")

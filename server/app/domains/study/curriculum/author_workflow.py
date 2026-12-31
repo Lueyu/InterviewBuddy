@@ -17,6 +17,7 @@ from app.ai.eval.curriculum_validator import (
     build_task_pack_markdown,
 )
 from app.ai.harness.contracts import OpSpec, WorkflowSpec
+from app.ai.packs import pack_allows_capability
 from app.domains.study.curriculum.author_service import (
     _load_existing_lesson_dict,
     claim_author_task,
@@ -192,14 +193,21 @@ def _translate_http_err(exc: HTTPException) -> dict[str, Any]:
 
 
 async def _wf_list_runners(db: AsyncSession, ctx: Any, _params: Any) -> dict[str, Any]:
-    return {"ok": True, **list_available_runners(int(ctx.workspace_id))}
+    ws = await _load_ws(db, ctx)
+    return {"ok": True, **list_available_runners(int(ctx.workspace_id), allow_repo_scan=pack_allows_capability(ws, "repo_scan"))}
 
 
 async def _wf_create(db: AsyncSession, ctx: Any, params: Any) -> dict[str, Any]:
     args = params if isinstance(params, AuthorCreateArgs) else AuthorCreateArgs.model_validate(params)
     ws = await _load_ws(db, ctx)
-    eff_mode = "concept_cloud" if args.runner_type == "cloud_concept" else args.mode
-    eff_repo = None if args.runner_type == "cloud_concept" else args.source_repo
+    can_repo = pack_allows_capability(ws, "repo_scan")
+    eff_runner_type = args.runner_type
+    eff_runner_id = args.runner_id
+    if not can_repo and eff_runner_type == "builtin" and not args.source_repo:
+        eff_runner_type = "cloud_concept"
+        eff_runner_id = "cloud_concept"
+    eff_mode = "concept_cloud" if eff_runner_type == "cloud_concept" else args.mode
+    eff_repo = None if eff_runner_type == "cloud_concept" else args.source_repo
     try:
         res = await create_author_task(
             db,
@@ -215,8 +223,8 @@ async def _wf_create(db: AsyncSession, ctx: Any, params: Any) -> dict[str, Any]:
             source_repo=eff_repo,
             focus_paths=args.focus_paths,
             user_instructions=args.user_instructions,
-            runner_type=args.runner_type,
-            runner_id=args.runner_id,
+            runner_type=eff_runner_type,
+            runner_id=eff_runner_id,
             is_owner=_is_owner(ctx),
             commit=False,
         )

@@ -129,18 +129,16 @@ export function Materials({ initialTab = "notes" }: { initialTab?: MaterialsTab 
         <div className="cp-subhub-head-left">
           <h1>{consultingMaterials ? "商业资料" : "资料库"}</h1>
           <div className="cp-materials-tabs" role="tablist" aria-label="资料库视图切换">
-            {!consultingMaterials && (
-              <button
-                type="button"
-                role="tab"
-                aria-selected={tab === "curriculum"}
-                data-testid="materials-tab-curriculum"
-                className={`cp-segment-tab${tab === "curriculum" ? " is-active" : ""}`}
-                onClick={() => selectTab("curriculum")}
-              >
-                系统精讲
-              </button>
-            )}
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === "curriculum"}
+              data-testid="materials-tab-curriculum"
+              className={`cp-segment-tab${tab === "curriculum" ? " is-active" : ""}`}
+              onClick={() => selectTab("curriculum")}
+            >
+              {consultingMaterials ? "商业精讲" : "系统精讲"}
+            </button>
             <button
               type="button"
               role="tab"
@@ -196,7 +194,7 @@ export function Materials({ initialTab = "notes" }: { initialTab?: MaterialsTab 
         />
       )}
 
-      {tab === "curriculum" && !consultingMaterials ? (
+      {tab === "curriculum" ? (
         <MaterialsCurriculumPanel />
       ) : tab === "docs" ? (
         <KnowledgeBaseWorkspace />
