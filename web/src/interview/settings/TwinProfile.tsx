@@ -113,6 +113,7 @@ export function TwinProfile({
     initialNarratives || null,
   );
   const [jdOverride, setJdOverride] = useState<JdBattlegroundCardData | null>(null);
+  const [sprintOverride, setSprintOverride] = useState<TwinProfileData["sprint_timeline"]>(null);
   const narratives = narrativesOverride || profile?.narratives || null;
   const jdBattleground = jdOverride || profile?.jd_battleground || null;
   const handleJdBattlegroundChange = (next: JdBattlegroundCardData | null) => {
@@ -182,6 +183,7 @@ export function TwinProfile({
       if (data) {
         if (data.narratives) setNarrativesOverride(data.narratives);
         if (data.jd_battleground) setJdOverride(data.jd_battleground);
+        if (data.sprint_timeline) setSprintOverride(data.sprint_timeline);
         setExplainDraft((data.agent_md?.explain_style || []).join("\n"));
         setActionError(null);
       }
@@ -600,11 +602,13 @@ export function TwinProfile({
         <TwinOverviewTab
           domains={domains}
           dueRetests={dueRetests}
-          sprintTimeline={profile?.sprint_timeline}
+          sprintTimeline={sprintOverride ?? profile?.sprint_timeline}
           autoNoiseCount={autoNoiseCount}
           pendingCandidatesCount={pendingCandidates.length}
           isEn={isEn}
+          isDemo={isDemo}
           onOpenMemoryTab={() => setActiveTab("memory")}
+          onSprintTimelineUpdated={setSprintOverride}
         />
       ) : null}
 
