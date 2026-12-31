@@ -7,6 +7,7 @@ from uuid import uuid4
 import httpx
 import pytest
 from credential_fixtures import enroll_token
+from sqlalchemy import update
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.ai.harness.loop.replay_service import fork_trajectory_at_step
@@ -20,11 +21,38 @@ from app.config import get_settings
 from app.db import get_session
 from app.main import app
 from app.models.alert import AlertCondition
+from app.models.checkpoint import AgentCheckpoint
 from app.models.metric import AgentMetric
 from app.models.rsi import MessageFeedback, RsiEvalJob, RsiOnlineEval
 from app.models.study_chat import StudyMessage, StudySession
-from app.models.trace import Trace, TraceSpan
+from app.models.system_diagnostic import SystemDiagnostic
+from app.models.trace import DecisionRecord, Event, Trace, TraceSpan
+from app.models.trajectory import AgentTrajectory
 from app.models.workspace import Workspace
+
+
+async def _clear_global_obs_tables(db) -> None:
+    """Clear worker-global ops telemetry tables so xdist test ordering cannot leak counts."""
+    await db.rollback()
+    await db.execute(update(DecisionRecord).values(trace_id=None))
+    await db.execute(
+        update(StudyMessage).where(StudyMessage.status == "generating").values(status="interrupted")
+    )
+    for model in (
+        RsiOnlineEval,
+        RsiEvalJob,
+        MessageFeedback,
+        AgentTrajectory,
+        TraceSpan,
+        Trace,
+        AgentMetric,
+        SystemDiagnostic,
+        AgentCheckpoint,
+        AlertCondition,
+        Event,
+    ):
+        await db.execute(model.__table__.delete())
+    await db.commit()
 
 
 async def _setup_owner_client(db_session, monkeypatch):
@@ -49,6 +77,7 @@ async def test_obs_audit_trace_fault_filters_model_search_and_root_trajectory_li
     token, _ = await _setup_owner_client(db_session, monkeypatch)
     now = datetime.now(timezone.utc)
     try:
+        await _clear_global_obs_tables(db_session)
         # 1. Create a study_chat trace with span-level prefix_break_zone and model in detail (NO AgentMetric.trace_id!)
         tr = Trace(
             workspace_id=test_workspace.id,
@@ -216,6 +245,7 @@ async def test_obs_audit_trace_fault_filters_model_search_and_root_trajectory_li
             assert r_tq.status_code == 200
             assert len(r_tq.json()["items"]) == 2
     finally:
+        await _clear_global_obs_tables(db_session)
         app.dependency_overrides.clear()
 
 
@@ -350,6 +380,7 @@ async def test_obs_audit_harness_reasoning_share_model_filter_and_diagnostics_tr
     now = datetime.now(timezone.utc)
     otel_id = "abcdef0123456789abcdef0123456789"
     try:
+        await _clear_global_obs_tables(db_session)
         tr = Trace(
             workspace_id=test_workspace.id,
             short_code="TR-DIAG0001",
@@ -475,6 +506,7 @@ async def test_obs_audit_harness_reasoning_share_model_filter_and_diagnostics_tr
             cog = r_cog.json()
             assert any(s["trace_ref"] == "TR-DIAG0001" for s in cog["rag"]["miss_samples"])
     finally:
+        await _clear_global_obs_tables(db_session)
         app.dependency_overrides.clear()
 
 
@@ -485,6 +517,7 @@ async def test_obs_audit_cognitive_rag_p95_no_epoch_double_count_and_stability_a
     token, _ = await _setup_owner_client(db_session, monkeypatch)
     now = datetime.now(timezone.utc)
     try:
+        await _clear_global_obs_tables(db_session)
         # Cognitive: 1 parent rag.parallel_gather (800ms) + 4 tiny child rag.* spans (5ms each)
         tr = Trace(
             workspace_id=test_workspace.id,
@@ -613,6 +646,7 @@ async def test_obs_audit_cognitive_rag_p95_no_epoch_double_count_and_stability_a
             assert len(low) == 1
             assert low[0]["trace_ref"] == "TR-COG00001"
     finally:
+        await _clear_global_obs_tables(db_session)
         app.dependency_overrides.clear()
 
 
