@@ -119,6 +119,19 @@ def _attach_multimodal_images(
     return out
 
 
+_LEDGER_MAX_OUTPUT_TOKENS = 32000
+
+
+def effective_candidate_output_limit(candidate: Any) -> int:
+    """Resolve safe per-call output ceiling honoring model `output_limit` and 32K ledger cap."""
+    base_limit = min(int(getattr(candidate, "output_tokens", _LEDGER_MAX_OUTPUT_TOKENS)), _LEDGER_MAX_OUTPUT_TOKENS)
+    cfg = getattr(candidate, "config", None)
+    raw_model_limit = cfg.get("output_limit") if isinstance(cfg, Mapping) else None
+    if isinstance(raw_model_limit, int) and not isinstance(raw_model_limit, bool) and raw_model_limit > 0:
+        return min(int(raw_model_limit), base_limit)
+    return base_limit
+
+
 def fit_candidate_with_tools(
     candidate: Any, system: str, remaining_budget: int, *,
     turn: dict[str, Any], request_data: dict[str, Any], question: str, coach: dict[str, Any],
@@ -135,12 +148,7 @@ def fit_candidate_with_tools(
     del proactive_diagram
     fit_fn, tok_fn = fit_messages_fn or fit_context_messages, messages_tokens_fn or messages_tokens
     provider, model = candidate.config.get("provider"), candidate.config.get("model")
-    raw_model_limit = candidate.config.get("output_limit") if isinstance(candidate.config, Mapping) else None
-    effective_cand_output = (
-        min(int(raw_model_limit), int(candidate.output_tokens))
-        if isinstance(raw_model_limit, int) and not isinstance(raw_model_limit, bool) and raw_model_limit > 0
-        else int(candidate.output_tokens)
-    )
+    effective_cand_output = effective_candidate_output_limit(candidate)
     raw_ephemeral_images = turn.get("ephemeral_image_parts")
     ephemeral_images = [dict(p) for p in raw_ephemeral_images if isinstance(p, Mapping)] if isinstance(raw_ephemeral_images, list) else []
 
@@ -433,4 +441,4 @@ def attach_prompt_debug(
         pass
 
 
-__all__ = ["attach_prompt_debug", "filter_media_profiles", "fit_candidate_with_tools", "fit_context_messages", "messages_tokens", "refresh_prompt_assembly_snapshot"]
+__all__ = ["attach_prompt_debug", "effective_candidate_output_limit", "filter_media_profiles", "fit_candidate_with_tools", "fit_context_messages", "messages_tokens", "refresh_prompt_assembly_snapshot"]

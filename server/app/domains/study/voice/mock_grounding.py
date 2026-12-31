@@ -266,7 +266,7 @@ async def load_voice_grounding_bundle(
     if include_twin_context:
         from app.domains.learning.twin_context import load_unified_twin_context
 
-        twin_ctx = await load_unified_twin_context(session, ws.id, language=language, max_agent_md_chars=800)
+        twin_ctx = await load_unified_twin_context(session, ws.id, language=language, max_agent_md_chars=1200)
         if not twin_ctx.is_empty:
             bundle.combat_power_summary = [str(v)[:120] for v in (twin_ctx.blocks.get("combat_power") or [])[:3]]
             bundle.pinned_habits_summary = [str(v)[:100] for v in (twin_ctx.blocks.get("pinned_habits") or [])[:2]]

@@ -1,6 +1,8 @@
 """PR 1 regression tests: lift length suppression, teaching-first prompts, model output_limit, and agent.md 1200-char cap."""
 from __future__ import annotations
 
+import pytest
+
 from app.ai.harness.context.tool_gating import apply_turn_runtime_directives
 from app.ai.memory.long_term.dream_induction import (
     AGENT_MD_EXTERNAL_HEADER,
@@ -83,6 +85,96 @@ def test_tutoring_profiles_and_tool_fit_honor_model_output_limit_and_32k_default
     base_no_cap = {k: v for k, v in base_with_high_cap.items() if k != "output_limit"}
     profiles_default, _ = tutoring_profiles(base_no_cap, settings, "auto", intent)
     assert profiles_default and profiles_default[0].output_tokens == settings.study_flash_output_tokens
+
+    # Bool `output_limit=True` must be ignored (not treated as 1 token), and helper caps at 32000
+    from app.ai.harness.context.tool_fit import effective_candidate_output_limit
+    from types import SimpleNamespace
+
+    assert effective_candidate_output_limit(SimpleNamespace(output_tokens=48000, config={"output_limit": True})) == 32000
+    assert effective_candidate_output_limit(SimpleNamespace(output_tokens=32000, config={"output_limit": 8192})) == 8192
+    assert effective_candidate_output_limit(SimpleNamespace(output_tokens=32000, config={"output_limit": 65536})) == 32000
+
+
+def test_agent_md_sections_validator_and_renderer_align_with_1200_cap() -> None:
+    from app.domains.learning.agent_md_sections import (
+        MAX_AGENT_MD_COMBINED_CHARS,
+        MAX_AGENT_MD_ITEM_CHARS,
+        _render_dual_track_markdown,
+        validate_raw_agent_md_content,
+    )
+
+    assert MAX_AGENT_MD_COMBINED_CHARS == 1200
+    assert MAX_AGENT_MD_ITEM_CHARS >= 220
+    rubric = "目标岗位 AI Agent 应用开发工程师 (P6) 标尺：严守架构权衡、真实量化指标与源码边界追问，不降标准。"
+    rendered = _render_dual_track_markdown(
+        [f"规则{i}：" + ("零跳步数值推演与反例拆解" * 10) for i in range(8)],
+        [rubric],
+    )
+    assert len(rendered) <= 1200
+    assert rubric in rendered
+    validated = validate_raw_agent_md_content(rendered)
+    assert validated["max_chars"] == 1200
+
+
+@pytest.mark.asyncio
+async def test_react_executor_followup_round_respects_model_output_limit(monkeypatch) -> None:
+    from types import SimpleNamespace
+    from app.ai.harness.loop import react_executor as rx
+    from app.ai.llm.adapter.types import LLMCallResult, ToolCallItem
+
+    seen_allowances: list[int] = []
+
+    async def _fake_stream_attempt(_adapter, _cfg, _model, _msgs, allowance, _call, *_a, **_kw):
+        seen_allowances.append(int(allowance))
+        return LLMCallResult(ok=True, content="综合讲解完成。", finish_reason="stop"), []
+
+    async def _fake_react_loop(*, base_messages, tools, llm_caller, **_kw):
+        await llm_caller(base_messages, tools, None, 1)
+        return SimpleNamespace(
+            stop_reason="completed", rounds_used=1, tool_calls_executed=1,
+            non_visual_tool_calls_executed=1, total_tokens_used=100,
+            visual_blocks=[], proposal_blocks=[], visual_warnings=[],
+            final_text="综合讲解完成。", steps=[], active_plan=None,
+        )
+
+    monkeypatch.setattr(rx, "run_stream_attempt", _fake_stream_attempt)
+    monkeypatch.setattr(rx, "run_bounded_react_loop", _fake_react_loop)
+    selected = SimpleNamespace(
+        tier="flash",
+        context=64000,
+        output_tokens=32000,
+        config={"provider": "compatible", "model": "small-cap-model", "output_limit": 8192},
+    )
+    first_result = LLMCallResult(
+        ok=True,
+        content="",
+        finish_reason="tool_calls",
+        tool_calls=(ToolCallItem(id="tc1", name="get_settings", arguments="{}"),),
+    )
+    trace: dict = {"calls": [], "latency": {}}
+    turn = {"row": SimpleNamespace(id=1, workspace_id=1), "action": "explain", "question": "q", "sources": [], "artifact": None}
+    ports = SimpleNamespace(
+        is_turn_lease_active=lambda **_kw: _async_val(True),
+        publish_live_snapshot=lambda *_a, **_kw: None,
+        has_active_stream=lambda _m: False,
+        build_tool_session_factory=lambda: None,
+    )
+    settings = SimpleNamespace(study_first_content_timeout_seconds=30.0, subagent_max_concurrent=2)
+    await rx.execute_react_turn(
+        adapter=None, cfg=selected.config, model="small-cap-model",
+        messages=[{"role": "system", "content": "sys"}, {"role": "user", "content": "hi"}],
+        selected=selected, call_tools=[], sources=[], text_only_request=False,
+        allowance=8192, result=first_result,
+        deadline=9e12, settings=settings, turn=turn,
+        message_id=1, attempt=1, index=0, missing=[],
+        budget_ref=[32000], trace=trace, save=lambda *_a, **_kw: _async_val(None),
+        ports=ports, per_call_output_cap=32000,
+    )
+    assert seen_allowances == [8192]
+
+
+async def _async_val(v):
+    return v
 
 
 def test_teaching_simplify_and_base_prioritize_step_by_step_mastery() -> None:

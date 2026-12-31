@@ -100,8 +100,11 @@ def test_profile_doc_validator_enforces_agent_md_guardrails() -> None:
         validate_profile_doc_payload(file_path="AGENT.md", content=good)
     assert exc_case.value.error_code == "INVALID_AUTHORED_PATH"
 
-    # 600-char prefix budget enforced
-    too_long = "## 对内讲解风格\n" + ("- 规则条款一二三四五六七八九十\n" * 50)
+    # 1200-char prefix budget enforced (800-char doc passes, >1200 rejected)
+    medium_ok = "## 对内讲解风格\n" + ("- 规则条款一二三四五六七八九十\n" * 40) + "\n## 对外考场标尺\n- 严守架构权衡。"
+    assert 600 < len(medium_ok) <= 1200
+    assert validate_profile_doc_payload(file_path="agent.md", content=medium_ok)[0] == "agent.md"
+    too_long = "## 对内讲解风格\n" + ("- 规则条款一二三四五六七八九十\n" * 90)
     with pytest.raises(AuthoringValidationError) as exc_len:
         validate_profile_doc_payload(file_path="agent.md", content=too_long)
     assert exc_len.value.error_code == "AGENT_MD_TOO_LONG"
@@ -114,7 +117,7 @@ async def test_settings_agent_md_crud_guardrails_and_undo(db_session, test_works
         assert r0.status_code == 200
         d0 = r0.json()
         assert d0["path"] == "agent.md"
-        assert d0["max_chars"] == 600
+        assert d0["max_chars"] == 1200
         assert "## 对内讲解风格" in d0["default_template"]
 
         # Reject layman downgrade in exam rubric

@@ -140,7 +140,7 @@ async def induce_agent_md_default(
             "你是费曼伴学偏好归纳器。根据用户在学习对话中的真实理解阻力反馈（friction_signals）以及现行 agent.md，"
             "提炼一条简洁、可执行、不超过 60 字的「对内讲解风格」准则（严禁降低对外考场标尺）。只输出严格符合 Schema 的 JSON。"
         )
-        u_payload = {"existing_agent_md": existing_text[:500], "friction_signals": signals[:6]}
+        u_payload = {"existing_agent_md": existing_text[:AGENT_MD_MAX_CHARS], "friction_signals": signals[:6]}
         try:
             res = await llm_adapter.complete_structured(
                 prompt_messages(sys_prompt, json.dumps(u_payload, ensure_ascii=False)),

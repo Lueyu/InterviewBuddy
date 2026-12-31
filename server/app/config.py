@@ -100,8 +100,8 @@ class Settings(BaseSettings):
     study_output_budget: int = 48000
     # 单档默认最大输出 token（对齐账本 32K 上限；若模型自身配置了更小的 output_limit 则优先按模型上限走）。
     # reasoning 模型会把思考 token 计入 max_tokens，默认给满 32K 由外层 TurnFuse 统一熔断。
-    study_flash_output_tokens: int = 32000
-    study_strong_output_tokens: int = 32000
+    study_flash_output_tokens: int = Field(default=32000, ge=1, le=32000)
+    study_strong_output_tokens: int = Field(default=32000, ge=1, le=32000)
     # 用户可调; 默认给足 30 分钟(上限 MAX_STUDY_TIMEOUT_SECONDS)。
     study_timeout_seconds: int = Field(default=MAX_STUDY_TIMEOUT_SECONDS, ge=1, le=MAX_STUDY_TIMEOUT_SECONDS)
     study_generation_workspace_limit: int = Field(default=4, ge=1, le=100)
