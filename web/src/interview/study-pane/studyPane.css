@@ -1592,16 +1592,6 @@
   display: inline-flex;
 }
 
-/* Empty Hero Below-Composer Stack */
-.interview-app .cp-hero-below-stack {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  width: 100%;
-  position: relative;
-  z-index: 3;
-}
-
 /* Mobile Split Mode Switcher */
 .interview-app .cp-study-mobile-tabs {
   display: none;

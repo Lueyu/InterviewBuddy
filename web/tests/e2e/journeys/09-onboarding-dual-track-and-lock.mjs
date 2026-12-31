@@ -406,8 +406,16 @@ export async function runJourney09({ browser, env, screenshotDir }) {
             `Found Account A workspace bleed in Account B localStorage: ${JSON.stringify(leakedWsKeys)}`,
           );
 
-          // Confirm consulting starter cards render on Account B's clean chat hero
-          await swPage.locator('[data-testid="consulting-starter-cards"]').waitFor({ state: "visible", timeout: 10_000 });
+          // Confirm consulting greeting renders cleanly on Account B's chat hero without retired starter pills
+          const heroB = swPage.locator('[data-testid="minimal-chat-hero"]');
+          await heroB.waitFor({ state: "visible", timeout: 10_000 });
+          const heroBText = (await heroB.textContent()) || "";
+          assert.match(heroBText, /商业案例|PEI|Case/i, `Account B hero should use consulting copy: ${heroBText.slice(0, 200)}`);
+          assert.equal(
+            await swPage.locator('[data-testid="consulting-starter-cards"]').count(),
+            0,
+            "Consulting chat hero must not render retired bottom starter pills",
+          );
           await swTel.assertClean("J9.5-J9.6 Account A -> Account B switch track isolation");
         },
         { page: swPage, screenshotDir },

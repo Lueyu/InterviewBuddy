@@ -2263,25 +2263,6 @@
   }
 }
 
-.interview-app .ib-v32-below-composer-pills {
-  display: flex !important;
-  flex-direction: row !important;
-  flex-wrap: wrap !important;
-  align-items: center !important;
-  justify-content: center !important;
-  gap: 10px !important;
-  width: min(680px, calc(100% - 24px)) !important;
-  margin: 14px auto 0 !important;
-  padding: 0 !important;
-}
-
-@media (max-width: 768px), (pointer: coarse) and (max-width: 1120px) and (max-height: 500px) {
-  .interview-app .ib-v32-below-composer-pills {
-    gap: 8px !important;
-    margin: 8px auto 12px !important;
-  }
-}
-
 /* ==========================================================================
  * W1 Gate 1 v2 — Low-Entropy Editorial /twin Hub & Honest Chat Cards
  * Strictly scoped to .interview-app, 100% token-driven (Warm Xuan-Paper Day

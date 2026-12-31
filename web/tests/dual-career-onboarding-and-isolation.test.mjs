@@ -837,7 +837,7 @@ test("MobileMoreSheet and CommandPalette isolate consulting from devices/plugins
   await act(async () => view.unmount());
 });
 
-test("ChatWorkspace renders consulting-native starter cards and placeholder with zero coding jargon", async (t) => {
+test("ChatWorkspace renders consulting-native empty hero and placeholder without retired starter pills or coding jargon", async (t) => {
   setupEnv(t, "/chat");
   const mcPayload = makeTrackPayload(CONSULTING_PACK_ID, { locked: true });
   globalThis.fetch = async (url) => {
@@ -873,10 +873,13 @@ test("ChatWorkspace renders consulting-native starter cards and placeholder with
   });
 
   const text = collectText(view.toJSON());
-  assert.match(text, /MECE 盈利能力案例模拟/);
-  assert.match(text, /Market Sizing 市场规模估算/);
-  assert.match(text, /PEI 领导力深度追问/);
-  assert.match(text, /商业复盘与金字塔表达/);
+  assert.match(text, /商业案例或 PEI 追问/);
+  assert.equal(
+    view.root.findAllByProps({ "data-testid": "consulting-starter-cards" }).length,
+    0,
+    "Blank consulting /chat must not render retired bottom quick-pill row",
+  );
+  assert.doesNotMatch(text, /MECE 盈利能力案例模拟|Market Sizing 市场规模估算|PEI 领导力深度追问|商业复盘与金字塔表达/);
   assert.doesNotMatch(text, /Python|RAG|Agent 状态机|代码仓库|挂载简历或代码/);
 
   const textarea = view.root.findByProps({ className: "ia-composer-input" });

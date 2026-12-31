@@ -48,16 +48,19 @@ export async function runJourney10({ browser, env, screenshotDir }) {
 
     await runFlow(
       flows,
-      "J10.1 Consulting Chat empty hero shows MECE / Market Sizing / PEI starter cards & zero coding prompts",
+      "J10.1 Consulting Chat empty hero shows consulting greeting without retired starter pills & zero coding prompts",
       async () => {
         await page.goto(`${env.baseUrl}/chat?new=1`, { waitUntil: "networkidle" });
-        const starterWrap = page.locator('[data-testid="consulting-starter-cards"]');
-        await starterWrap.waitFor({ state: "visible", timeout: 12_000 });
-        await page.locator('[data-testid="consulting-starter-mece"]').waitFor({ state: "visible", timeout: 8_000 });
-        await page.locator('[data-testid="consulting-starter-sizing"]').waitFor({ state: "visible", timeout: 8_000 });
-        await page.locator('[data-testid="consulting-starter-pei"]').waitFor({ state: "visible", timeout: 8_000 });
+        const hero = page.locator('[data-testid="minimal-chat-hero"]');
+        await hero.waitFor({ state: "visible", timeout: 12_000 });
+        assert.equal(
+          await page.locator('[data-testid="consulting-starter-cards"]').count(),
+          0,
+          "Consulting Chat empty hero must not render retired bottom quick-pill row",
+        );
 
-        const heroText = (await page.locator('[data-testid="minimal-chat-hero"], main').first().textContent()) || "";
+        const heroText = (await hero.textContent()) || "";
+        assert.match(heroText, /商业案例|PEI|Case/i, `Consulting Chat hero missing consulting greeting: ${heroText.slice(0, 300)}`);
         for (const forbidden of ["Python", "RAG", "GitHub", "代码仓库", "粘贴一段代码"]) {
           assert.ok(
             !heroText.includes(forbidden),
@@ -73,21 +76,11 @@ export async function runJourney10({ browser, env, screenshotDir }) {
       flows,
       "J10.2 Consulting multi-turn real SSE streaming (/case MECE & /pei behavioral probe) + reload persistence",
       async () => {
-        // Turn 1: click MECE starter card -> pre-fills or sends consulting case prompt
-        await page.locator('[data-testid="consulting-starter-mece"]').click();
+        // Turn 1: send /case MECE profitability prompt directly via composer
         const composer = page.locator("textarea.ia-composer-input");
         await composer.waitFor({ state: "visible", timeout: 8_000 });
-        const draftVal = await composer.inputValue();
-        if (draftVal.trim().length > 0) {
-          await page.locator('button.ia-chat-send[type="submit"]').click();
-        } else {
-          // Starter card may have auto-submitted; wait for user bubble or send explicitly if still empty
-          const userCount = await page.locator(".ia-chat-user").count();
-          if (userCount === 0) {
-            await composer.fill("/case 请作为咨询面试官，带我演练一道 MECE 盈利能力案例模拟题。");
-            await page.locator('button.ia-chat-send[type="submit"]').click();
-          }
-        }
+        await composer.fill("/case 请作为咨询面试官，带我演练一道 MECE 盈利能力案例模拟题。");
+        await page.locator('button.ia-chat-send[type="submit"]').click();
 
         // Wait for progressive consulting SSE completion
         await page.waitForFunction(

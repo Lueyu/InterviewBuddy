@@ -594,7 +594,7 @@ function Conversation({
             isSplitExamOpen={isSplitExamOpen} activeReportId={activeReportId}
             boundExamTitle={boundExamTitle} run={run} isMockAnswerActive={isMockAnswerActive}
             mockCanReanswerSameStage={mockCanReanswerSameStage} isMinimalEmpty={isMinimalEmpty}
-            isMobileViewport={isMobileViewport} caps={caps} liveDevices={liveDevices}
+            caps={caps} liveDevices={liveDevices}
             pressure={composerState.pressure} english={english} t={t} label={label}
             removeQuery={removeQuery} navigate={navigate}
           />

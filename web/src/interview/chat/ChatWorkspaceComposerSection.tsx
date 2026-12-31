@@ -3,7 +3,6 @@ import type { NavigateFunction } from "react-router-dom";
 import type { PairedDeviceItem } from "../../api/devices";
 import { Icon as KitIcon } from "../kit/Icon";
 import type { BuiltinSkillSpec } from "./builtinSkills";
-import { ChatConsultingDesktopStarters } from "./ChatEmptyHero";
 import { buildPressureDirective, enMockStageNames, type ChatPanel } from "./chatWorkspaceHelpers";
 import { PendingStudyQuoteChip } from "./ChatWorkspaceTopBar";
 import Composer, { type ComposerMode } from "./Composer";
@@ -138,7 +137,6 @@ export interface ChatWorkspaceComposerSectionProps {
   isMockAnswerActive: boolean;
   mockCanReanswerSameStage: boolean;
   isMinimalEmpty: boolean;
-  isMobileViewport: boolean;
   caps: {
     isConsulting: boolean;
     canRepoScan: boolean;
@@ -193,7 +191,6 @@ export function ChatWorkspaceComposerSection({
   isMockAnswerActive,
   mockCanReanswerSameStage,
   isMinimalEmpty,
-  isMobileViewport,
   caps,
   liveDevices,
   pressure,
@@ -349,15 +346,6 @@ export function ChatWorkspaceComposerSection({
           liveDevices={liveDevices}
           onOpenStudyPane={caps.canRepoScan ? studyPane.openStudyPane : undefined}
           onOpenVoiceCompanion={isMinimalEmpty ? () => navigate("/voice") : undefined}
-        />
-      )}
-      {isMinimalEmpty && !isMobileViewport && caps.isConsulting && (
-        <ChatConsultingDesktopStarters
-          availableSkills={availableSkills}
-          english={english}
-          handleSelectSkill={composerState.handleSelectSkill}
-          put={put}
-          composerTextareaRef={composerTextareaRef}
         />
       )}
     </>
