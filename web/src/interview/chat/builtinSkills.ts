@@ -1,6 +1,6 @@
 import type { Intent, InterviewerPressure, Role } from "./model";
 import sharedSkillSpec from "./builtin_skills_v1.json";
-import { PACK_SKILL_PRESETS } from "./packSkillPresets";
+import { PACK_CUSTOMIZE_SKILL_PRESET, PACK_SKILL_PRESETS } from "./packSkillPresets";
 
 export const SHARED_SKILL_SPEC = sharedSkillSpec;
 
@@ -12,6 +12,7 @@ export type BuiltinSkillId =
   | "plan"
   | "learn"
   | "writing-skills"
+  | "pack"
   | (string & {});
 
 export type BuiltinSkillIconKey =
@@ -340,6 +341,7 @@ export const BUILTIN_SKILLS: readonly BuiltinSkillSpec[] = [
       "Use /writing-skills to define baseline failure cases and trigger-only description, then draft a compliant skills/*.md Diff proposal.",
     params: [],
   },
+  PACK_CUSTOMIZE_SKILL_PRESET,
 ];
 
 const BUILTIN_SKILLS_BY_ID: Readonly<Record<string, BuiltinSkillSpec>> = Object.fromEntries(

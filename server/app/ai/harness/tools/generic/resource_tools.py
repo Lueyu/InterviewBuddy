@@ -95,6 +95,9 @@ _RESOURCE_KIND_ALIASES: dict[str, str] = {
     "cards": "srs_card",
     "skills": "skill",
     "packs": "pack",
+    "pack_overlays": "pack_overlay",
+    "pack-overlay": "pack_overlay",
+    "overlay": "pack_overlay",
     "jds": "jd",
     "knowledge": "knowledge_doc",
     "knowledge_docs": "knowledge_doc",
@@ -137,7 +140,7 @@ class ProposeResourceChangeArgs(StrictToolArgs):
     kind: str = Field(
         min_length=1,
         max_length=64,
-        description="Registered ResourceKind name (e.g. memory, note, plan_task, question, project, jd, skill, pack, profile_doc).",
+        description="Registered ResourceKind name (e.g. memory, note, plan_task, question, project, jd, skill, pack_overlay, profile_doc).",
     )
     op: str = Field(min_length=1, max_length=64, description="Operation name declared on ResourceKind.ops.")
     params: dict[str, Any] = Field(default_factory=dict, description="Typed parameters matching OpSpec.args_model.")

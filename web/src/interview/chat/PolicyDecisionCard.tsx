@@ -67,7 +67,7 @@ function extractResultEntityId(result: Record<string, unknown> | null | undefine
   return null;
 }
 
-const AUTHORED_RESOURCE_KINDS = new Set(["skill", "pack", "profile_doc"]);
+const AUTHORED_RESOURCE_KINDS = new Set(["skill", "pack", "pack_overlay", "profile_doc"]);
 
 function resolveFileDiff(
   card?: PolicyDecisionCardPayload | null,

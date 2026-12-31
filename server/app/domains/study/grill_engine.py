@@ -37,6 +37,7 @@ class GrillStageSpec:
     label_en: str
     hint_zh: str
     hint_en: str
+    probes: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -96,6 +97,7 @@ def _tree_to_rubric_pack(tree: PackGrillTree) -> GrillRubricPack:
                 label_en=st.label_en,
                 hint_zh=st.hint_zh,
                 hint_en=st.hint_en,
+                probes=tuple(st.probes),
             )
             for st in tree.stages
         ),
@@ -182,11 +184,16 @@ def select_grill_rubric_pack(
     project_stack: str = "",
     pack_id: str | None = None,
     track_id: str | None = None,
+    workspace_id: int | None = None,
 ) -> GrillRubricPack:
+    from app.ai.packs.overlay import resolve_effective_loaded_pack
+
     packs_reg = _ensure_pack_trees_loaded()
-    loaded_pack = packs_reg.get_loaded(pack_id) if pack_id else None
-    if loaded_pack is None and industry:
-        loaded_pack = packs_reg.find_by_industry(industry)
+    loaded_pack = (
+        resolve_effective_loaded_pack(pack_id, workspace_id=workspace_id, industry_key=industry, registry=packs_reg)
+        if (pack_id or industry)
+        else None
+    )
     if loaded_pack is None:
         loaded_pack = packs_reg.get_default()
 
@@ -224,11 +231,16 @@ def select_grill_rubric_pack(
     return _FALLBACK_PROJECT_PACK
 
 
-def _find_rubric_pack_by_id(rubric_pack_id: str, *, pack_id: str | None = None) -> GrillRubricPack:
+def _find_rubric_pack_by_id(
+    rubric_pack_id: str, *, pack_id: str | None = None, workspace_id: int | None = None,
+) -> GrillRubricPack:
+    from app.ai.packs.overlay import resolve_effective_loaded_pack
+
     packs_reg = _ensure_pack_trees_loaded()
     trees: list[PackGrillTree] = []
     if pack_id:
-        trees.extend(packs_reg.get_grill_trees(pack_id))
+        eff = resolve_effective_loaded_pack(pack_id, workspace_id=workspace_id, registry=packs_reg)
+        trees.extend(eff.grill_trees if eff is not None else packs_reg.get_grill_trees(pack_id))
     trees.extend(packs_reg.get_grill_trees())
     for tree in trees:
         if tree.id == rubric_pack_id:
@@ -260,6 +272,7 @@ def advance_grill_session_state(
     industry: str = "",
     pack_id: str | None = None,
     track_id: str | None = None,
+    workspace_id: int | None = None,
 ) -> dict[str, Any] | None:
     """Compute the persisted Grill 2.0 session state for the current turn."""
     ctx = session_context if isinstance(session_context, dict) else {}
@@ -299,6 +312,7 @@ def advance_grill_session_state(
         project_stack=project_stack,
         pack_id=str(effective_pack_id) if effective_pack_id else None,
         track_id=track_id,
+        workspace_id=workspace_id,
     )
 
     is_fresh = explicit_grill_invoked or not prev or not prev.get("active") or prev.get("target") != target
@@ -342,6 +356,7 @@ def advance_grill_session_state(
         "target": target,
         "intensity": intensity,
         "pack_id": effective_pack_id,
+        **({"workspace_id": workspace_id} if workspace_id is not None else {}),
         "rubric_pack_id": pack.id,
         "rubric_pack_label_zh": pack.label_zh,
         "rubric_pack_label_en": pack.label_en,
@@ -379,7 +394,9 @@ def build_grill_turn_directive(
     is_en = str(language or "zh-CN").lower().startswith("en")
     rubric_pack_id = str(grill_state.get("rubric_pack_id") or "generic_project")
     pack_id = str(grill_state.get("pack_id") or "") or None
-    pack = _find_rubric_pack_by_id(rubric_pack_id, pack_id=pack_id)
+    ws_id_raw = grill_state.get("workspace_id")
+    ws_id = int(ws_id_raw) if isinstance(ws_id_raw, int) and not isinstance(ws_id_raw, bool) else None
+    pack = _find_rubric_pack_by_id(rubric_pack_id, pack_id=pack_id, workspace_id=ws_id)
 
     idx = max(0, min(len(pack.stages) - 1, int(grill_state.get("current_stage_index") or 0)))
     cur_stage = pack.stages[idx]
@@ -397,7 +414,8 @@ def build_grill_turn_directive(
         parts.append(pack.rubric_en)
         parts.append(
             f"Current Stage Focus ({cur_stage.label_en}): {cur_stage.hint_en}. "
-            "Start with 1-2 concrete questions. Do not print the skill header, IDs or machine codes. Never accept vague claims without mechanisms, trade-offs, or ownership."
+            + (f"Suggested probes: {' | '.join(cur_stage.probes[:6])}. " if cur_stage.probes else "")
+            + "Start with 1-2 concrete questions. Do not print the skill header, IDs or machine codes. Never accept vague claims without mechanisms, trade-offs, or ownership."
         )
         if stalled:
             code_hint = (
@@ -435,7 +453,8 @@ def build_grill_turn_directive(
         parts.append(pack.rubric_zh)
         parts.append(
             f"当前阶段重点（{cur_stage.label_zh}）：{cur_stage.hint_zh}。"
-            "直接提出 1–2 个尖锐追问，勿复述技能参数、内部编号或错误码。先引用用户原话点出薄弱/漏答点再追问，不放过空洞套话。"
+            + (f"参考追问方向：{'；'.join(cur_stage.probes[:6])}。" if cur_stage.probes else "")
+            + "直接提出 1–2 个尖锐追问，勿复述技能参数、内部编号或错误码。先引用用户原话点出薄弱/漏答点再追问，不放过空洞套话。"
         )
         if stalled:
             code_hint = (

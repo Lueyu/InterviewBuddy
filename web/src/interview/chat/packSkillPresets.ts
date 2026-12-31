@@ -84,3 +84,38 @@ export const PACK_SKILL_PRESETS: Readonly<
     ],
   },
 };
+
+export const PACK_CUSTOMIZE_SKILL_PRESET = {
+  id: "pack" as const,
+  command: "/pack" as const,
+  icon: "briefcase" as const,
+  titleZh: "自定义职业能力包",
+  titleEn: "Customize Domain Pack",
+  descriptionZh: "对话定制当前职业包的流派、权重、Rubric、追问树、语音蓝图、热词与精讲模板",
+  descriptionEn:
+    "Inspect, customize, test, export, or reset your bound Domain Pack overlay via Diff approval.",
+  defaultRole: "coach" as const,
+  defaultAction: "explain" as const,
+  panelIntent: null,
+  featuredEmptyState: false,
+  category: "authoring" as const,
+  defaultPromptZh:
+    "请先查看我当前绑定的职业能力包生效配置与已自定义项，并用清晰分类告诉我支持定制哪些模块。",
+  defaultPromptEn:
+    "Inspect my active Domain Pack configuration and overlay status, and show what modules I can customize.",
+  params: [
+    {
+      key: "action",
+      labelZh: "操作",
+      labelEn: "Action",
+      defaultValue: "inspect",
+      options: [
+        { value: "inspect", labelZh: "查看配置", labelEn: "Inspect" },
+        { value: "edit", labelZh: "对话定制", labelEn: "Customize" },
+        { value: "test", labelZh: "极速试跑", labelEn: "Dry-Run" },
+        { value: "reset", labelZh: "恢复默认", labelEn: "Reset" },
+        { value: "export", labelZh: "导出补丁", labelEn: "Export" },
+      ],
+    },
+  ],
+} as const;

@@ -110,6 +110,38 @@
   flex-wrap: wrap;
 }
 
+.ia-pack-overlay-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ia-pack-overlay-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 9999px;
+  border: 1px solid var(--cp-border-subtle, #dcd5c5);
+  background: var(--cp-bg-canvas, #f6f3ec);
+  color: var(--cp-text-secondary, #4a453d);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.ia-pack-overlay-pill.is-warn {
+  border-color: var(--cp-status-partial-fg, #8a5a19);
+  background: var(--cp-status-partial-bg, #f9f1e2);
+  color: var(--cp-status-partial-fg, #8a5a19);
+  font-weight: 500;
+}
+
+.ia-pack-overlay-relaxed-note {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--cp-status-partial-fg, #8a5a19);
+}
+
 .interview-app .ia-agent-footer-actions .cp-btn--ghost:disabled {
   opacity: 0.72;
 }

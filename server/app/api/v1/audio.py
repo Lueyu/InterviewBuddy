@@ -136,6 +136,10 @@ async def _collect_workspace_hotwords(session: AsyncSession, ws: Workspace) -> l
             seen.add(low)
             words.append(val)
 
+    from app.ai.packs.overlay import resolve_effective_loaded_pack
+    from app.domains.authoring.plugin import _hydrate_workspace_overlays
+
+    await _hydrate_workspace_overlays(session, ws.id)
     reg = get_harness_registry().packs
     if not reg.all():
         try:
@@ -143,7 +147,7 @@ async def _collect_workspace_hotwords(session: AsyncSession, ws: Workspace) -> l
         except Exception:
             pass
     pack_id = resolve_pack_id_for_workspace(ws, registry=reg)
-    loaded_pack = reg.get_loaded(pack_id)
+    loaded_pack = resolve_effective_loaded_pack(pack_id, workspace_id=ws.id, registry=reg) or reg.get_loaded(pack_id)
     if loaded_pack is not None:
         for hw in loaded_pack.asr_hotwords:
             _add(hw)

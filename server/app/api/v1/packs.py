@@ -1,15 +1,44 @@
-"""Read-only Tier-B Domain Packs catalog API (`/api/v1/packs`)."""
+"""Tier-B Domain Packs catalog & Workspace Sparse Overlay API (`/api/v1/packs`)."""
 from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.harness.registry import get_harness_registry
 from app.ai.packs import DEFAULT_PACK_ID, LoadedPack, PackRegistry
+from app.api.deps import get_session, get_workspace, get_workspace_principal
+from app.domains.authoring.pack_overlay_ops import (
+    apply_workspace_pack_overlay_patch,
+    reset_workspace_pack_overlay,
+    serialize_workspace_pack_overlay,
+)
+from app.domains.authoring.validators import AuthoringValidationError
+from app.domains.config_control.audit import record_config_audit
+from app.models import Workspace
+from app.platform.auth.local_credentials import AuthenticatedPrincipal
 from app.platform.runtime.product_boundary import PRODUCT_CAPABILITIES, get_product_capability_matrix
+from app.platform.workspace.authored_store import AuthoredVersionConflictError
 
 router = APIRouter(prefix="/packs", tags=["packs"])
+
+
+class PackOverlayImportBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    patch: dict[str, Any] = Field(default_factory=dict)
+    replace: bool = Field(default=True)
+    expected_version: int | None = Field(default=None, ge=0)
+    summary: str = Field(default="通过设置页导入/更新 /pack 自定义补丁", max_length=200)
+
+
+class PackOverlayResetBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    sections: list[str] | None = Field(default=None, max_length=24)
+    expected_version: int | None = Field(default=None, ge=0)
 
 
 def _ensure_packs_loaded() -> PackRegistry:
@@ -84,6 +113,95 @@ async def list_packs() -> dict[str, Any]:
         "packs": [serialize_pack_summary(p) for p in all_packs],
         "capabilities": get_product_capability_matrix(),
     }
+
+
+@router.get("/overlay/active")
+async def get_active_pack_overlay(
+    session: AsyncSession = Depends(get_session),
+    ws: Workspace = Depends(get_workspace),
+) -> dict[str, Any]:
+    try:
+        return await serialize_workspace_pack_overlay(session, ws.id)
+    except AuthoringValidationError as exc:
+        raise HTTPException(status_code=422, detail=exc.to_error_dict()) from exc
+
+
+@router.put("/overlay/active")
+async def put_active_pack_overlay(
+    body: PackOverlayImportBody,
+    session: AsyncSession = Depends(get_session),
+    ws: Workspace = Depends(get_workspace),
+    principal: AuthenticatedPrincipal | None = Depends(get_workspace_principal),
+) -> dict[str, Any]:
+    if ws.is_demo or ws.slug == "demo":
+        raise HTTPException(
+            status_code=403,
+            detail={"code": "DEMO_READONLY", "message": "演示工作区不支持修改职业包自定义补丁。"},
+        )
+    if not body.patch:
+        raise HTTPException(
+            status_code=422,
+            detail={"code": "PACK_OVERLAY_EMPTY_PATCH", "message": "导入的补丁 JSON 不能为空。"},
+        )
+    try:
+        result = await apply_workspace_pack_overlay_patch(
+            session, ws.id, patch=body.patch, replace=body.replace,
+            expected_version=body.expected_version, summary=body.summary,
+        )
+    except AuthoredVersionConflictError as exc:
+        raise HTTPException(status_code=409, detail={"code": "AUTHORED_VERSION_CONFLICT", "message": str(exc)}) from exc
+    except AuthoringValidationError as exc:
+        raise HTTPException(status_code=422, detail=exc.to_error_dict()) from exc
+    await record_config_audit(
+        session,
+        workspace_id=ws.id,
+        domain="authoring",
+        action="pack_overlay.import" if body.replace else "pack_overlay.patch",
+        summary=str(result.get("summary") or body.summary)[:160],
+        risk_tier="T2",
+        target_ref=str(result.get("target_ref") or f"pack_overlay:{result.get('pack_id')}"),
+        before=result.get("before"),
+        after=result.get("after"),
+        undo_supported=True,
+        actor_account_id=getattr(principal, "account_id", None),
+    )
+    await session.commit()
+    return await serialize_workspace_pack_overlay(session, ws.id)
+
+
+@router.post("/overlay/reset")
+async def post_reset_active_pack_overlay(
+    body: PackOverlayResetBody,
+    session: AsyncSession = Depends(get_session),
+    ws: Workspace = Depends(get_workspace),
+    principal: AuthenticatedPrincipal | None = Depends(get_workspace_principal),
+) -> dict[str, Any]:
+    if ws.is_demo or ws.slug == "demo":
+        raise HTTPException(
+            status_code=403,
+            detail={"code": "DEMO_READONLY", "message": "演示工作区不支持重置职业包自定义补丁。"},
+        )
+    try:
+        result = await reset_workspace_pack_overlay(
+            session, ws.id, sections=body.sections, expected_version=body.expected_version,
+        )
+    except AuthoringValidationError as exc:
+        raise HTTPException(status_code=422, detail=exc.to_error_dict()) from exc
+    await record_config_audit(
+        session,
+        workspace_id=ws.id,
+        domain="authoring",
+        action="pack_overlay.reset",
+        summary=str(result.get("summary") or "重置职业包自定义补丁")[:160],
+        risk_tier="T2",
+        target_ref=str(result.get("target_ref") or f"pack_overlay:{result.get('pack_id')}"),
+        before=result.get("before"),
+        after=result.get("after"),
+        undo_supported=True,
+        actor_account_id=getattr(principal, "account_id", None),
+    )
+    await session.commit()
+    return await serialize_workspace_pack_overlay(session, ws.id)
 
 
 @router.get("/{pack_id}")

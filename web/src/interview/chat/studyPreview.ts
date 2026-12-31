@@ -117,12 +117,79 @@ function curriculumAuthorPreview(proposal: ToolProposalBlock, english: boolean) 
   };
 }
 
+function packOverlayPreview(proposal: ToolProposalBlock, english: boolean) {
+  const args = proposal.arguments;
+  if (proposal.tool_name !== "propose_resource_change" || !args || args.kind !== "pack_overlay") {
+    return null;
+  }
+  const op = typeof args.op === "string" ? args.op.trim() : "patch";
+  const params = args.params && typeof args.params === "object" ? (args.params as Record<string, unknown>) : {};
+  const label = (zh: string, en: string) => (english ? en : zh);
+  const rows: ToolProposalPreviewField[] = [];
+  if (typeof params.summary === "string" && params.summary.trim()) {
+    rows.push({ label: label("变更摘要", "Summary"), value: params.summary.trim() });
+  }
+  if (op === "reset") {
+    const sections = Array.isArray(params.sections) && params.sections.length > 0
+      ? params.sections.map((s) => String(s)).join("、")
+      : label("全部自定义项（恢复官方默认）", "All customizations (restore defaults)");
+    rows.push({ label: label("重置范围", "Reset Scope"), value: sections });
+    return {
+      title: label("恢复职业包默认配置", "Reset Domain Pack Overlay"),
+      rows,
+      summary: label(
+        "批准后将清除选定模块的自定义补丁并恢复官方默认；支持随时一键撤销。",
+        "Approving restores official defaults for the selected modules; undo remains available.",
+      ),
+    };
+  }
+  const patch = params.patch && typeof params.patch === "object" ? (params.patch as Record<string, unknown>) : {};
+  const sectionLabels: Record<string, [string, string]> = {
+    system_prompt_append_zh: ["中文面试官流派指令", "Interviewer Style (ZH)"],
+    system_prompt_append_en: ["英文面试官流派指令", "Interviewer Style (EN)"],
+    tracks_patch: ["子轨与目标职级", "Tracks & Levels"],
+    competencies_patch: ["能力域权重与目标分", "Competency Weights"],
+    rubrics_patch: ["评分标尺 Rubric", "Scoring Rubrics"],
+    mastery_rubric_patch: ["精讲过关门槛", "Mastery Gate Rubric"],
+    grill_trees_patch: ["追问树扩展", "Grill Decision Trees"],
+    voice_mock_blueprint_patch: ["语音模拟面蓝图", "Voice Mock Blueprint"],
+    delivery_habits_patch: ["表达盯防习惯", "Delivery Habits"],
+    asr_hotwords_patch: ["ASR 专业热词", "ASR Hotwords"],
+    project_dimensions_override: ["项目档案维度", "Project Dimensions"],
+    starter_bank_additions: ["种子题补充", "Starter Bank Additions"],
+    starter_bank_disable: ["种子题停用", "Starter Bank Exclusions"],
+    curriculum_templates: ["商业/技术精讲模板", "Curriculum Templates"],
+    tools_disable: ["工具权限裁剪", "Tool Subsetting"],
+    workflows_disable: ["工作流开关", "Workflow Toggles"],
+    ui_capabilities_patch: ["界面能力开关", "UI Capability Toggles"],
+  };
+  const changed = Object.keys(patch)
+    .filter((k) => k in sectionLabels)
+    .map((k) => label(sectionLabels[k][0], sectionLabels[k][1]));
+  if (changed.length > 0) {
+    rows.push({
+      label: label("涉及定制模块", "Customized Modules"),
+      value: changed.join(english ? ", " : "、"),
+    });
+  }
+  return {
+    title: label("更新职业能力包自定义补丁 (/pack)", "Update Domain Pack Overlay (/pack)"),
+    rows,
+    summary: label(
+      "官方底座保持只读，仅保存你的稀疏增量补丁；批准后支持一键撤销与 JSON 导出。",
+      "Official base pack remains untouched; only your sparse overlay delta is saved, with one-click Undo and JSON export.",
+    ),
+  };
+}
+
 // Creation cards have no previous values. Read only reviewed fields from the
 // persisted request, including older proposals with an incomplete summary.
 export function studyPreview(proposal: ToolProposalBlock | null, english: boolean) {
   if (!proposal) return null;
   const authorPrev = curriculumAuthorPreview(proposal, english);
   if (authorPrev) return authorPrev;
+  const overlayPrev = packOverlayPreview(proposal, english);
+  if (overlayPrev) return overlayPrev;
   const args = proposal.arguments;
   if (proposal.tool_name !== "propose_resource_change" || !args) return null;
   const isNote = args.kind === "note" && args.op === "propose";

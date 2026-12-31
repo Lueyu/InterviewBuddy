@@ -97,4 +97,5 @@ async def resolve_turn_grill_state(
         target_role=target_role_str,
         industry=industry_str,
         pack_id=resolved_pack_id,
+        workspace_id=row.workspace_id,
     )

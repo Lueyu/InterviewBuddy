@@ -47,20 +47,22 @@ async def _load_turn(session, message_id, attempt, coach, trace):
     from app.domains.study.authorized_folder import live_session_context
 
     sess_ctx = live_session_context(row)
-    from app.ai.harness.registry import ensure_plugins_bootstrapped, get_harness_registry
-    from app.ai.packs import resolve_pack_contract as _resolve_pack_contract
+    from app.ai.harness.registry import ensure_plugins_bootstrapped
+    from app.ai.packs import resolve_effective_pack_contract as _resolve_effective_pack_contract
     from app.ai.packs import resolve_pack_id_for_workspace
-    from app.domains.authoring.plugin import _hydrate_workspace_overlays, resolve_workspace_authored_pack_contract
+    from app.domains.authoring.pack_overlay_ops import sync_and_diff_live_pack_overlay
+    from app.domains.authoring.plugin import _hydrate_workspace_overlays
 
     ensure_plugins_bootstrapped()
     await _hydrate_workspace_overlays(session, ws_row.id)
     pinned_pack = sess_ctx.get("pinned_pack_id")
     pack_id = str(pinned_pack) if isinstance(pinned_pack, str) and pinned_pack else resolve_pack_id_for_workspace(ws_row)
     pinned_pack_id_to_save = None if isinstance(pinned_pack, str) and pinned_pack else pack_id
-    pack_contract = (
-        get_harness_registry().packs.get_exact(pack_id)
-        or resolve_workspace_authored_pack_contract(int(ws_row.id), pack_id)
-        or _resolve_pack_contract(pack_id, industry_key=getattr(ws_row, "industry_key", None))
+    pinned_pack_overlay_sha_to_save, pack_overlay_notice = await sync_and_diff_live_pack_overlay(
+        session, int(ws_row.id), pack_id, sess_ctx,
+    )
+    pack_contract = _resolve_effective_pack_contract(
+        pack_id, workspace_id=int(ws_row.id), industry_key=getattr(ws_row, "industry_key", None),
     )
     history = await branch_history(session, reply)
     question = history[0].content
@@ -363,11 +365,12 @@ async def _load_turn(session, message_id, attempt, coach, trace):
                 cmd_tok = sk.command or f"/{sk.name}"
                 if f"- {cmd_tok}:" not in pinned_idx_blob and f" {cmd_tok}:" not in pinned_idx_blob:
                     new_ws_skills.append({"name": sk.name, "command": cmd_tok, "description": sk.description[:140]})
-        if agent_md_changed or new_ws_skills:
+        if agent_md_changed or new_ws_skills or pack_overlay_notice:
             recent_authored_updates = {
                 "agent_md_updated": agent_md_changed,
                 **({"agent_md": live_md} if agent_md_changed else {}),
                 **({"new_skills": new_ws_skills[:8]} if new_ws_skills else {}),
+                **({"pack_overlay_updated": True, "pack_overlay_notice": pack_overlay_notice} if pack_overlay_notice else {}),
             }
     except Exception:
         recent_authored_updates = None
@@ -508,6 +511,7 @@ async def _load_turn(session, message_id, attempt, coach, trace):
             "sources": sources, "coach": coach, "report_evidence": report_evidence,
             "hybrid_decision": hybrid_decision, "effective_agent_role": effective_role,
             "pack_id": pack_id, "pack_contract": pack_contract, "pinned_pack_id_to_save": pinned_pack_id_to_save,
+            "pinned_pack_overlay_sha_to_save": pinned_pack_overlay_sha_to_save,
             **twin_pins,
             "recent_authored_updates": recent_authored_updates,
             "web_search_enabled": web_search_enabled,

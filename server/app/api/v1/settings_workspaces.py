@@ -62,8 +62,10 @@ def _workspace_view(ws: Workspace) -> dict:
             packs_reg.load_default_packs()
         except Exception:
             pass
+    from app.ai.packs.overlay import resolve_effective_loaded_pack
+
     pack_id = resolve_pack_id_for_workspace(ws, registry=packs_reg)
-    loaded = packs_reg.get_loaded(pack_id)
+    loaded = resolve_effective_loaded_pack(pack_id, workspace_id=ws.id, registry=packs_reg) or packs_reg.get_loaded(pack_id)
     ui_caps = loaded.manifest.ui_capabilities.model_dump() if loaded is not None else None
     out = {
         "id": ws.id,

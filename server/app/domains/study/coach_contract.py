@@ -155,17 +155,10 @@ class JdBattlegroundCardArgs(BaseModel):
 
 
 def validate_coach_retake_card(
-    payload: dict[str, Any],
-    *,
-    user_answer: str = "",
-    pack_id: str = "ai-engineering",
-    coach_feedback: str = "on",
-    auto_retake_count: int = 0,
-    force_retake: bool = False,
-    trusted_user_expand: bool = False,
-    enforce_user_quote: bool = True,
-    position: int = 0,
-    sources: list[dict[str, Any]] | None = None,
+    payload: dict[str, Any], *, user_answer: str = "", pack_id: str = "ai-engineering",
+    coach_feedback: str = "on", auto_retake_count: int = 0, force_retake: bool = False,
+    trusted_user_expand: bool = False, enforce_user_quote: bool = True,
+    position: int = 0, sources: list[dict[str, Any]] | None = None, workspace_id: int | None = None,
 ) -> tuple[dict[str, Any] | None, str | None]:
     """Validate & sanitize coach_retake_card payload; untrusted payload force_retake flags are ignored."""
     is_forced = bool(trusted_user_expand or force_retake)
@@ -198,7 +191,9 @@ def validate_coach_retake_card(
         hid = str(raw_issue.get("habit_id") or "").strip()
         quote = str(raw_issue.get("user_quote") or "").strip()
         tip = str(raw_issue.get("coach_tip") or "").strip()
-        valid_habits = _pack_habit_ids_map().get(pack_id) or _pack_habit_ids_map().get("ai-engineering") or set()
+        from app.ai.packs.overlay import resolve_effective_loaded_pack
+        eff_pack = resolve_effective_loaded_pack(pack_id, workspace_id=workspace_id)
+        valid_habits = ({h.id for h in eff_pack.delivery_habits.habits} if (eff_pack and eff_pack.delivery_habits) else set()) or _pack_habit_ids_map().get(pack_id) or _pack_habit_ids_map().get("ai-engineering") or set()
         quote_ok = (not enforce_user_quote) or bool(user_answer and quote in user_answer)
         if hid and hid in valid_habits and quote and tip and quote_ok:
             clean_issue = {
