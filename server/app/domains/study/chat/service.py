@@ -309,7 +309,7 @@ async def _execute_reply(message_id: int, attempt: int, *, submitted_at=None, ac
         ):
             with using_language(language):
                 await _pkg()._generate(turn, settings, deadline, trace, save, fail, language)
-        if trace.get("stage") == "completed" and not coach.get("workflow"):
+        if trace.get("stage") == "completed" and not coach.get("workflow") and not turn.get("is_side_question"):
             from app.ai.memory import run_post_turn_memory_lifecycle
             from app.domains.study.chat.ports import StudySessionMemoryStore, resolve_fast_post_turn_cfg
 

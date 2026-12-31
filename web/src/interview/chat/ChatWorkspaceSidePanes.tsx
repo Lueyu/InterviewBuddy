@@ -5,6 +5,7 @@ import { SplitResizeHandle } from "../study-pane/SplitResizeHandle";
 import { StudySplitPane } from "../study-pane/StudySplitPane";
 import ContextInspector, { type InspectorTab } from "./ContextInspector";
 import type { Message } from "./model";
+import { SideQuestionPane } from "./SideQuestionPane";
 import type { useChatHeaderAndMedia } from "./useChatHeaderAndMedia";
 import type { useChatStudyActions } from "./useChatStudyActions";
 import type { useStudyPaneController } from "./useStudyPaneController";
@@ -15,6 +16,7 @@ export interface ChatWorkspaceSidePanesProps {
   handleStartBattlegroundMock: ReturnType<typeof useChatHeaderAndMedia>["handleStartBattlegroundMock"];
   english: boolean;
   sessionId?: number;
+  demoReadonly?: boolean;
   isMobileViewport: boolean;
   composerTextareaRef: RefObject<HTMLTextAreaElement>;
   activeMasteryGate: StudyMasteryState | null;
@@ -35,6 +37,7 @@ export function ChatWorkspaceSidePanes({
   handleStartBattlegroundMock,
   english,
   sessionId,
+  demoReadonly = false,
   isMobileViewport,
   composerTextareaRef,
   activeMasteryGate,
@@ -116,6 +119,37 @@ export function ChatWorkspaceSidePanes({
             onOpenLesson={(noteId) => studyPane.openStudyPane({ noteId, tab: "read" })}
             onRetest={(topic) => onOpenExam(topic)}
             onLoadedMeta={studyPane.setLoadedQuestionPeek}
+          />
+        </>
+      )}
+
+      {studyPane.isSideQuestionOpen && sessionId && (
+        <>
+          <SplitResizeHandle
+            containerRef={studyPane.workspaceSplitRef}
+            ratio={studyPane.chatSplitRatio}
+            onRatioChange={studyPane.setChatSplitRatio}
+            onDraggingChange={studyPane.setDraggingStudySplit}
+            english={english}
+          />
+          <SideQuestionPane
+            key={studyPane.sideQuestion.sideThreadParamId ?? "draft"}
+            parentSessionId={sessionId}
+            sideSessionId={studyPane.sideQuestion.sideThreadParamId}
+            pendingDraft={studyPane.sideQuestion.pendingSideDraft}
+            initialHandoff={studyPane.sideQuestion.threadHandoff}
+            threads={studyPane.sideQuestion.sideThreads}
+            threadsLoading={studyPane.sideQuestion.sideThreadsLoading}
+            demoReadonly={demoReadonly}
+            isMobileViewport={isMobileViewport}
+            english={english}
+            onSelectThread={(sid) => void studyPane.sideQuestion.openSideThread(sid)}
+            onThreadCreated={studyPane.sideQuestion.handleThreadCreated}
+            onConsumeHandoff={studyPane.sideQuestion.consumeThreadHandoff}
+            onDeleteThread={studyPane.sideQuestion.handleDeleteSideThread}
+            onRefreshThreads={() => studyPane.sideQuestion.refreshSideThreads(sessionId)}
+            onJumpToAnchor={studyPane.sideQuestion.jumpToAnchorMessage}
+            onClose={studyPane.sideQuestion.closeSidePane}
           />
         </>
       )}

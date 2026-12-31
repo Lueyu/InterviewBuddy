@@ -17,10 +17,14 @@ class StudySession(Base):
             name="ck_study_session_active_mode",
         ),
         Index("ix_study_session_workspace", "workspace_id", "updated_at"),
+        Index("ix_study_session_parent", "workspace_id", "parent_session_id", "updated_at"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     workspace_id: Mapped[int] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"))
+    parent_session_id: Mapped[int | None] = mapped_column(
+        ForeignKey("study_sessions.id", ondelete="CASCADE"), nullable=True
+    )
     title: Mapped[str] = mapped_column(String(160))
     status: Mapped[str] = mapped_column(String(16), default="active")
     active_mode: Mapped[str] = mapped_column(String(24), default="free", server_default="free")

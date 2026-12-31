@@ -364,7 +364,7 @@ export function ChatMessageThread({
           );
           return (
             <article
-              className="ia-chat-user"
+              className="ia-chat-user" data-message-id={message.id} data-message-role="user"
               key={message.id}
               aria-label={t("interview.message.mine")}
             >
@@ -548,7 +548,7 @@ export function ChatMessageThread({
 
           return (
             <article
-              id={"study-message-" + effectiveMessage.id}
+              id={"study-message-" + effectiveMessage.id} data-message-id={effectiveMessage.id} data-message-role="assistant"
               className="ia-chat-assistant"
               key={effectiveMessage.id}
               aria-label={roleTitle}

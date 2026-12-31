@@ -111,8 +111,11 @@ test("Editorial selection highlight and full-width chat reply CSS tokens exist",
   assert.match(tokensCss, /\.interview-app ::selection[\s\S]*var\(--cp-selection-bg\)/);
   assert.match(chatCss, /\.ia-chat-assistant\s*\{[\s\S]*--cp-prose-measure:\s*100%/);
   assert.match(chatCss, /\[data-split-study="true"\]/);
-  // Header stays <= 5 top-level bar buttons (overflow menu items live behind `role="menuitem"`)
-  const allButtons = headerTsx.match(/<button\b[\s\S]*?>/g) ?? [];
+  // Header stays <= 5 top-level bar buttons (overflow menu items live behind `role="menuitem"`,
+  // and conditional alert/conflict banner links live outside the action bar)
+  const actionBarMatch = headerTsx.match(/data-testid="feynman-companion-strip"[\s\S]*?(?=\{\s*sessionNote\?\.error)/);
+  const actionBarSource = actionBarMatch ? actionBarMatch[0] : headerTsx;
+  const allButtons = actionBarSource.match(/<button\b[\s\S]*?>/g) ?? [];
   const topLevelButtons = allButtons.filter((tag) => !tag.includes('role="menuitem"'));
   assert.ok(
     topLevelButtons.length <= 5,
