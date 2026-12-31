@@ -326,6 +326,9 @@ async def persist_chat_otel_trace(
             title_q = str(turn.get("question") or "").strip().replace("\n", " ")[:48]
             ended_dt = datetime.now(timezone.utc)
             base_dt = ended_dt - timedelta(milliseconds=total_ms)
+            from app.ai.telemetry.http_middleware import current_trace_id
+
+            bound_otel_id = str(trace.get("otel_trace_id") or trace.get("trace_id") or current_trace_id() or "").strip() or None
             otel_trace = await start_trace(
                 otel_session,
                 row.workspace_id,
@@ -333,6 +336,7 @@ async def persist_chat_otel_trace(
                 f"AI 教练：{title_q or f'#{message_id}'}",
                 trigger="study_chat",
                 trigger_ref=f"session:{row.id}:msg:{message_id}",
+                otel_trace_id=bound_otel_id,
                 started_at=base_dt,
             )
             emitted: list[Any] = []

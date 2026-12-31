@@ -147,10 +147,31 @@ async def _collect_four_zone_breaks(
     cutoff: datetime,
     model: str | None,
     release_sha: str | None,
-) -> tuple[dict[str, Any], list[dict[str, Any]], dict[str, Any]]:
-    conds = [AgentMetric.is_eval.is_(False), AgentMetric.created_at >= cutoff]
+) -> tuple[dict[str, Any], list[dict[str, Any]], dict[str, Any], list[str]]:
+    non_fixture = or_(AgentMetric.provider.is_distinct_from("fixture"), AgentMetric.billing_call_id.is_not(None))
+    avail_rows = (
+        await session.execute(
+            select(AgentMetric.model)
+            .where(
+                AgentMetric.is_eval.is_(False),
+                AgentMetric.created_at >= cutoff,
+                non_fixture,
+                AgentMetric.model.is_not(None),
+                func.trim(AgentMetric.model) != "",
+            )
+            .distinct()
+            .order_by(AgentMetric.model.asc())
+            .limit(80)
+        )
+    ).scalars().all()
+    available_models = [str(m).strip() for m in avail_rows if m and str(m).strip()]
+
+    conds = [AgentMetric.is_eval.is_(False), AgentMetric.created_at >= cutoff, non_fixture]
     if model:
-        conds.append(AgentMetric.model == model)
+        if model.strip().lower() == "unknown":
+            conds.append(func.coalesce(func.nullif(func.trim(AgentMetric.model), ""), "unknown") == "unknown")
+        else:
+            conds.append(AgentMetric.model == model)
     safe_sha = (release_sha or "").strip()
     if safe_sha and _HEX_SHA_RE.fullmatch(safe_sha):
         conds.append(AgentMetric.release_sha.startswith(safe_sha[:12], autoescape=True))
@@ -168,8 +189,9 @@ async def _collect_four_zone_breaks(
     reasoning_share = None
     total_comp = sum(max(0, int(m.completion_tokens or 0)) for m in metrics)
     total_reas = sum(max(0, int(m.reasoning_tokens or 0)) for m in metrics)
-    if total_comp + total_reas > 0:
-        reasoning_share = round(100.0 * total_reas / (total_comp + total_reas), 1)
+    denom = max(total_comp, total_reas)
+    if denom > 0:
+        reasoning_share = round(100.0 * min(1.0, total_reas / denom), 1)
     stream_stats = {
         "ttft_p50_ms": percentile(stream_ttfts, 0.50),
         "ttft_p95_ms": percentile(stream_ttfts, 0.95),
@@ -217,13 +239,14 @@ async def _collect_four_zone_breaks(
                 "created_at": _iso(m.created_at),
             }
         )
-    return cache_summary, samples, stream_stats
+    return cache_summary, samples, stream_stats, available_models
 
 
 async def _collect_routing_and_checkpoints(
     session: AsyncSession,
     *,
     cutoff: datetime,
+    model: str | None = None,
 ) -> tuple[dict[str, Any], dict[str, int]]:
     # Scope strictly to canonical `router.hybrid` spans (avoid double-counting sibling `routing.hybrid_intent`)
     router_rows = (
@@ -257,11 +280,13 @@ async def _collect_routing_and_checkpoints(
         else:
             mode_counts["fast_rule"] += 1
 
-    low_conf_preds = (
+    low_conf_preds: list[Any] = [
         SystemDiagnostic.is_eval.is_(False),
         SystemDiagnostic.category == SystemDiagnostic.CATEGORY_ROUTING_LOW_CONF,
         SystemDiagnostic.created_at >= cutoff,
-    )
+    ]
+    if model:
+        low_conf_preds.append(SystemDiagnostic.model == model)
     low_conf_total = int(
         await session.scalar(select(func.count()).select_from(SystemDiagnostic).where(*low_conf_preds)) or 0
     )
@@ -270,6 +295,26 @@ async def _collect_routing_and_checkpoints(
             select(SystemDiagnostic).where(*low_conf_preds).order_by(SystemDiagnostic.created_at.desc()).limit(8)
         )
     ).scalars().all()
+    diag_otel_ids = {
+        str(row.summary.get("otel_trace_id")).strip()
+        for row in low_conf_rows
+        if isinstance(row.summary, dict) and row.summary.get("otel_trace_id")
+    }
+    diag_trace_map: dict[str, str] = {}
+    if diag_otel_ids:
+        tr_matches = (
+            await session.execute(
+                select(Trace.otel_trace_id, Trace.short_code).where(
+                    Trace.is_eval.is_(False),
+                    or_(Trace.otel_trace_id.in_(diag_otel_ids), Trace.short_code.in_(diag_otel_ids)),
+                )
+            )
+        ).all()
+        for otel_id, sc in tr_matches:
+            if otel_id:
+                diag_trace_map[str(otel_id)] = str(sc)
+            if sc:
+                diag_trace_map[str(sc)] = str(sc)
     low_conf_samples = []
     for row in low_conf_rows:
         s = row.summary if isinstance(row.summary, dict) else {}
@@ -278,13 +323,15 @@ async def _collect_routing_and_checkpoints(
         cands = ctx_rp.get("candidates") if isinstance(ctx_rp.get("candidates"), list) else []
         chosen = s.get("candidate") or (cands[0] if cands else None) or s.get("route") or s.get("chosen")
         headline = s.get("headline") or (f"路由澄清 · {chosen}" if chosen else row.error_code or "低置信路由")
+        raw_tid = str(s.get("otel_trace_id") or "").strip()
+        resolved_ref = s.get("trace_ref") or s.get("short_code") or (diag_trace_map.get(raw_tid) if raw_tid else None)
         low_conf_samples.append(
             {
                 "id": row.id,
                 "headline": redact_telemetry_text(headline, max_len=140),
                 "confidence": s.get("confidence"),
                 "chosen_route": chosen,
-                "trace_ref": s.get("trace_ref") or s.get("short_code"),
+                "trace_ref": resolved_ref,
                 "created_at": _iso(row.created_at),
             }
         )
@@ -353,12 +400,12 @@ async def ops_harness_triage(
     except Exception:
         pass
 
-    cache_summary, break_samples, stream_stats = await _collect_four_zone_breaks(
+    cache_summary, break_samples, stream_stats, available_models = await _collect_four_zone_breaks(
         session, cutoff=cutoff, model=model, release_sha=valid_sha
     )
 
     clusters, tool_stats = await collect_tool_call_clusters(
-        session, cutoff=cutoff, limit=30, current_sha=valid_sha
+        session, cutoff=cutoff, limit=30, current_sha=valid_sha, model=model
     )
     visible_clusters = (
         clusters if include_expected_guard else [c for c in clusters if c.get("error_family") != "expected_guard"]
@@ -375,14 +422,28 @@ async def ops_harness_triage(
             .limit(3000)
         )
     ).all()
+    if model:
+        model_norm = model.strip().lower()
+        trace_models: dict[int, set[str]] = {}
+        for sp, *_rest in span_rows:
+            det = sp.detail if isinstance(sp.detail, dict) else {}
+            attrs = sp.attributes if isinstance(sp.attributes, dict) else {}
+            m_val = det.get("reported_model") or det.get("requested_model") or det.get("model") or attrs.get("gen_ai.request.model")
+            if m_val:
+                trace_models.setdefault(int(sp.trace_id), set()).add(str(m_val).strip().lower())
+        span_rows = [
+            row for row in span_rows
+            if (model_norm == "unknown" and int(row[0].trace_id) not in trace_models)
+            or (model_norm in trace_models.get(int(row[0].trace_id), set()))
+        ]
     span_list = [row[0] for row in span_rows]
     traj_metrics = aggregate_trajectory_spans(span_list)
     tool_eff = traj_metrics.get("tool_efficiency") or {}
     ctx_heal = traj_metrics.get("context_self_heal") or {}
     turn_out = traj_metrics.get("turn_outcomes") or {}
-    turn_total = int(turn_out.get("turns") or 0)
+    turn_eff = int(turn_out.get("effective_turns") if turn_out.get("effective_turns") is not None else (turn_out.get("turns") or 0))
     zpl_cnt = int((turn_out.get("stop_reason_buckets") or {}).get("zero_progress_loop") or 0)
-    zpl_rate = round(100.0 * zpl_cnt / turn_total, 1) if turn_total > 0 else None
+    zpl_rate = round(100.0 * zpl_cnt / turn_eff, 1) if turn_eff > 0 else None
 
     fuse_samples: list[dict[str, Any]] = []
     seen_fuse_refs: set[str] = set()
@@ -406,12 +467,13 @@ async def ops_harness_triage(
             if len(fuse_samples) >= 10:
                 break
 
-    routing, checkpoints = await _collect_routing_and_checkpoints(session, cutoff=cutoff)
+    routing, checkpoints = await _collect_routing_and_checkpoints(session, cutoff=cutoff, model=model)
     probes = runtime_probes_snapshot()
 
     return {
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "window_days": days,
+        "available_models": available_models,
         "filters": {"model": model, "release_sha": valid_sha, "include_expected_guard": include_expected_guard},
         "health_bar": health,
         "north_star": {

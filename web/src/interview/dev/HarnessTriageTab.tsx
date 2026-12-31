@@ -21,6 +21,7 @@ interface HarnessTriageTabProps {
   onExportBundle: () => void;
   exportBusy: boolean;
   onOpenTrace: (traceRef: string) => void;
+  onOpenStability?: () => void;
 }
 
 function rowActivate(e: React.KeyboardEvent, fn: () => void) {
@@ -40,6 +41,7 @@ export function HarnessTriageTab({
   onExportBundle,
   exportBusy,
   onOpenTrace,
+  onOpenStability,
 }: HarnessTriageTabProps) {
   const [subPanel, setSubPanel] = useState<HarnessSubPanel>("tools");
 
@@ -87,10 +89,19 @@ export function HarnessTriageTab({
     (breakZones.z3_shrink_refit ?? 0) +
     (breakZones.z3_observation_masked ?? 0) +
     (breakZones.z3_history_evicted ?? 0);
+  const providerTtlMiss = breakZones.provider_ttl_or_miss ?? 0;
   const storageAlert = (hb?.storage?.total_mb ?? 0) >= 50 || (hb?.storage?.top_table_pct ?? 0) >= 60;
+  const contextSampleTotal = (ctx?.break_samples?.length ?? 0) + (ctx?.routing?.low_conf_samples?.length ?? 0);
 
   return (
     <div className="cp-dev-page-stack" data-testid="dev-view-overview">
+      {error && data && (
+        <div className="cp-dev-alert-box is-err" role="alert" data-testid="harness-refresh-error">
+          <div className="cp-dev-alert-title">刷新 Harness 数据失败（当前显示上次快照）</div>
+          <p className="cp-dev-alert-copy">{error}</p>
+          <button type="button" className="cp-dev-btn is-sm" onClick={onRetry}>重试</button>
+        </div>
+      )}
       {/* Calm Single-Line Health Bar (Desktop top, compact on mobile) */}
       <section className="cp-dev-health-bar" data-testid="harness-health-bar">
         <div className="cp-dev-health-items">
@@ -120,7 +131,18 @@ export function HarnessTriageTab({
         </div>
         <div className="cp-dev-health-actions">
           {(hb?.active_alerts ?? 0) > 0 && (
-            <span className="cp-dev-pill is-err cp-dev-tabular">活跃告警 {hb?.active_alerts}</span>
+            onOpenStability ? (
+              <button
+                type="button"
+                className="cp-dev-pill is-err cp-dev-tabular"
+                data-testid="harness-alerts-jump-btn"
+                onClick={onOpenStability}
+              >
+                活跃告警 {hb?.active_alerts} →
+              </button>
+            ) : (
+              <span className="cp-dev-pill is-err cp-dev-tabular">活跃告警 {hb?.active_alerts}</span>
+            )
           )}
           {hb?.storage && hb.storage.total_mb > 0 && (
             <span className={`cp-dev-pill cp-dev-tabular ${storageAlert ? "is-warn" : ""}`}>
@@ -158,6 +180,8 @@ export function HarnessTriageTab({
             <span>熔断 {fb.fuse_or_loop_truncated ?? 0}</span>
             <span>工具未愈 {fb.unhealed_tool_error ?? 0}</span>
             <span>低分 {fb.low_judge_score ?? 0}</span>
+            {(fb.user_thumbs_down ?? 0) > 0 && <span>点踩 {fb.user_thumbs_down}</span>}
+            {(fb.degraded_no_llm ?? 0) > 0 && <span>降级 {fb.degraded_no_llm}</span>}
           </span>
         </article>
 
@@ -224,7 +248,7 @@ export function HarnessTriageTab({
             data-testid="harness-sub-context"
             onClick={() => setSubPanel("context")}
           >
-            上下文、4-Zone 与路由 ({ctx?.break_samples?.length ?? 0})
+            上下文、4-Zone 与路由 ({contextSampleTotal})
           </button>
           <button
             type="button"
@@ -238,18 +262,20 @@ export function HarnessTriageTab({
           </button>
         </div>
 
-        <div className="cp-dev-toolbar-right">
-          <button
-            type="button"
-            className={`cp-dev-chip-toggle ${includeExpectedGuard ? "is-active" : ""}`}
-            data-testid="toggle-expected-guard"
-            onClick={onToggleExpectedGuard}
-          >
-            {includeExpectedGuard
-              ? `显示正常策略拦截 · ${triage?.expected_guard_hidden_count ?? 0} 次`
-              : `已隐藏正常策略拦截 · ${triage?.expected_guard_hidden_count ?? 0} 次`}
-          </button>
-        </div>
+        {subPanel === "tools" && (
+          <div className="cp-dev-toolbar-right">
+            <button
+              type="button"
+              className={`cp-dev-chip-toggle ${includeExpectedGuard ? "is-active" : ""}`}
+              data-testid="toggle-expected-guard"
+              onClick={onToggleExpectedGuard}
+            >
+              {includeExpectedGuard
+                ? `显示正常策略拦截 · ${triage?.expected_guard_hidden_count ?? 0} 次`
+                : `已隐藏正常策略拦截 · ${triage?.expected_guard_hidden_count ?? 0} 次`}
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Primary Active Harness Detail Card */}
@@ -348,7 +374,7 @@ export function HarnessTriageTab({
                   key={b.name}
                   className={`cp-dev-pill cp-dev-tabular ${b.state === "OPEN" ? "is-err" : b.state === "HALF_OPEN" ? "is-warn" : ""}`}
                 >
-                  {b.name.split(":")[0]} · {b.state === "OPEN" ? "熔断断开" : b.state === "HALF_OPEN" ? "半开探测" : "闭合正常"}
+                  {b.name.replace(/:\d+$/, "")} · {b.state === "OPEN" ? "熔断断开" : b.state === "HALF_OPEN" ? "半开探测" : "闭合正常"}
                 </span>
               ))}
             </div>
@@ -361,7 +387,8 @@ export function HarnessTriageTab({
           <div className="cp-dev-card-head">
             <h2 className="cp-dev-card-title">上下文装配、4-Zone 断链与路由降级样本</h2>
             <span className="cp-dev-card-meta cp-dev-tabular">
-              路由总计 {ctx?.routing?.total_calls ?? 0} 次 · 一阶规则 {ctx?.routing?.fast_rule_calls ?? 0} · 澄清{" "}
+              路由总计 {ctx?.routing?.total_calls ?? 0} 次 · 一阶规则 {ctx?.routing?.fast_rule_calls ?? 0}
+              {(ctx?.routing?.prototype_calls ?? 0) > 0 ? ` · 原型匹配 ${ctx?.routing?.prototype_calls}` : ""} · 澄清{" "}
               {ctx?.routing?.clarification_calls ?? 0} · LLM 降级 {ctx?.routing?.llm_fallback_calls ?? 0} · 低置信{" "}
               {ctx?.routing?.low_conf_count ?? 0} · P95 {fmtMs(ctx?.routing?.p95_ms)}
             </span>
@@ -517,6 +544,12 @@ export function HarnessTriageTab({
               <span>Z3 活跃多轮工具轨迹</span>
               <span className="cp-dev-tabular cp-dev-cell-muted">
                 {z3Issues > 0 ? `${z3Issues} 次收缩 / 遮蔽` : "0 次异常遮蔽 · 正常"}
+              </span>
+            </div>
+            <div className="cp-dev-list-row">
+              <span>上游缓存 TTL 失效 / 未命中</span>
+              <span className={`cp-dev-tabular ${providerTtlMiss > 0 ? "is-warn-text" : "cp-dev-cell-muted"}`}>
+                {providerTtlMiss > 0 ? `${providerTtlMiss} 次上游未命中` : "0 次 · 正常"}
               </span>
             </div>
           </div>

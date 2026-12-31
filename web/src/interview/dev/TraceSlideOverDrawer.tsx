@@ -49,9 +49,11 @@ export function TraceSlideOverDrawer({
 
   const shortCode = detail?.short_code || traceRef;
   const rounds = detail?.four_zone_rounds ?? [];
-  const brokenRound = rounds.find(
-    (r) => r.prefix_break_zone && r.prefix_break_zone !== "none" && r.prefix_break_zone !== "cold_start",
-  );
+  const brokenRound =
+    rounds.find((r) => r.prefix_break_zone === "z1_system_or_tools") ??
+    rounds.find(
+      (r) => r.prefix_break_zone && r.prefix_break_zone !== "none" && r.prefix_break_zone !== "cold_start",
+    );
   const snap = detail?.prompt_assembly_snapshot;
   const judge = detail?.judge_eval;
   const spans = (detail?.spans ?? []) as OTelSpanNode[];
@@ -82,14 +84,35 @@ export function TraceSlideOverDrawer({
             </div>
           </div>
           <div className="cp-dev-drawer-actions">
-            <button
-              type="button"
-              className="cp-dev-btn is-primary"
-              data-testid="drawer-open-fork"
-              onClick={() => onOpenFullTrace(shortCode, detail?.linked_trajectory_id ? "fork" : "waterfall", detail?.linked_trajectory_id)}
-            >
-              {detail?.linked_trajectory_id ? "进入轨迹分叉 →" : "完整现场 →"}
-            </button>
+            {detail?.linked_trajectory_id ? (
+              <>
+                <button
+                  type="button"
+                  className="cp-dev-btn is-primary"
+                  data-testid="drawer-open-fork"
+                  onClick={() => onOpenFullTrace(shortCode, "fork", detail.linked_trajectory_id)}
+                >
+                  进入轨迹分叉 →
+                </button>
+                <button
+                  type="button"
+                  className="cp-dev-btn"
+                  data-testid="drawer-open-waterfall"
+                  onClick={() => onOpenFullTrace(shortCode, "waterfall", detail.linked_trajectory_id)}
+                >
+                  完整瀑布 →
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                className="cp-dev-btn is-primary"
+                data-testid="drawer-open-fork"
+                onClick={() => onOpenFullTrace(shortCode, "waterfall", null)}
+              >
+                完整现场 →
+              </button>
+            )}
             <button
               ref={closeBtnRef}
               type="button"
@@ -117,6 +140,13 @@ export function TraceSlideOverDrawer({
 
           {!loading && !error && detail && (
             <>
+              {detail.fail_reason && (
+                <section className="cp-dev-alert-box is-err" data-testid="drawer-fail-reason">
+                  <div className="cp-dev-alert-title">链路失败原因</div>
+                  <div className="cp-dev-alert-copy">{detail.fail_reason}</div>
+                </section>
+              )}
+
               {judge?.is_blindspot && (
                 <section className="cp-dev-alert-box is-err" data-testid="drawer-judge-blindspot">
                   <div className="cp-dev-alert-title">
@@ -194,6 +224,8 @@ export function TraceSlideOverDrawer({
                     spans={spans}
                     totalDurationMs={detail.duration_ms}
                     totalCostCny={detail.cost_cny}
+                    cacheHitRate={detail.cache_summary?.cache_hit_rate ?? null}
+                    cacheSavingsCny={detail.cache_summary?.cache_savings_cny ?? null}
                     compact
                   />
                 ) : (

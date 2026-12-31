@@ -77,8 +77,49 @@ async def ops_rsi_overview(
 ):
     """Owner-only RSI Experiment Lab overview: Online Judge 4D trends, fuse, experiments & low-score queue."""
     from app.ai.rsi.attribution import build_rsi_overview
+    from app.ai.rsi.meta_eval import _parse_msg_id_from_trigger_ref, _parse_study_chat_target_msg_id
 
-    return await build_rsi_overview(session, days=days)
+    data = await build_rsi_overview(session, days=days)
+    # Attach implicit feedback directly so Tab 5 avoids firing the heavyweight `/ops/metrics/summary` endpoint
+    try:
+        async with session.begin_nested():
+            fb_block = await _parent_attr("_feedback_block", _feedback_block)(session, days)
+        data["implicit_feedback"] = fb_block.get("implicit_rates_pct") if isinstance(fb_block, dict) else None
+    except Exception:
+        data.setdefault("implicit_feedback", None)
+
+    # Batch-resolve Trace short_code for low_score_evals (`msg:<id>` -> `Trace.short_code`)
+    low_evals = data.get("low_score_evals") or []
+    mid_to_evals: dict[int, list[dict]] = {}
+    for ev in low_evals:
+        if ev.get("target_kind") == "study_chat":
+            mid = _parse_study_chat_target_msg_id(ev.get("target_id"))
+            if mid is not None:
+                mid_to_evals.setdefault(mid, []).append(ev)
+    if mid_to_evals:
+        from sqlalchemy import or_
+
+        cutoff = datetime.now(timezone.utc) - timedelta(days=days, minutes=15)
+        like_clauses = [Trace.trigger_ref == f"msg:{m}" for m in mid_to_evals] + [
+            Trace.trigger_ref.like(f"%:msg:{m}") for m in mid_to_evals
+        ]
+        tr_rows = (
+            await session.execute(
+                select(Trace.trigger_ref, Trace.short_code)
+                .where(Trace.is_eval.is_(False), Trace.started_at >= cutoff, or_(*like_clauses))
+                .order_by(Trace.id.desc())
+            )
+        ).all()
+        mid_to_sc: dict[int, str] = {}
+        for tref, sc in tr_rows:
+            parsed = _parse_msg_id_from_trigger_ref(tref) or _parse_study_chat_target_msg_id(tref)
+            if parsed is not None and parsed not in mid_to_sc:
+                mid_to_sc[parsed] = str(sc)
+        for mid, ev_list in mid_to_evals.items():
+            sc = mid_to_sc.get(mid)
+            for ev in ev_list:
+                ev["trace_ref"] = sc
+    return data
 
 
 @router.get("/ops/rsi/ledger")
@@ -341,7 +382,8 @@ async def ops_trace_detail(
     _owner=Depends(require_local_owner),
 ):
     """Owner-only cross-account OTel Trace lookup by numeric Trace.id, otel_trace_id, or short_code."""
-    from app.ai.telemetry.tracing import build_span_tree, derive_otel_trace_id, serialize_span_node
+    from app.ai.telemetry.tracing import build_span_tree, derive_otel_trace_id, serialize_span_node, summarize_trace_cache
+    from app.platform.security.chat_secret_guard import redact_telemetry_text
 
     ref = trace_ref.strip()
     if not ref:
@@ -349,7 +391,7 @@ async def ops_trace_detail(
     stmt = select(Trace).where(
         (Trace.otel_trace_id == ref) | (Trace.short_code == ref)
     )
-    if ref.isdigit():
+    if ref.isdigit() and len(ref) <= 10 and int(ref) <= 2_147_483_647:
         stmt = select(Trace).where(
             (Trace.id == int(ref)) | (Trace.otel_trace_id == ref) | (Trace.short_code == ref)
         )
@@ -358,6 +400,7 @@ async def ops_trace_detail(
         raise HTTPException(404, detail="trace not found")
     redact = t.kind == "project_autopilot"
     trace_hex = getattr(t, "otel_trace_id", None) or derive_otel_trace_id(t.id or t.short_code)
+    ordered_spans = sorted(t.spans, key=lambda x: x.id or 0)
     nodes = build_span_tree(
         [
             serialize_span_node(
@@ -366,22 +409,25 @@ async def ops_trace_detail(
                 fallback_trace_id=trace_hex,
                 redact_cost=redact,
             )
-            for s in sorted(t.spans, key=lambda x: x.id or 0)
+            for s in ordered_spans
         ]
     )
     from app.api.v1.ops_traces import enrich_trace_detail
 
     extra = await enrich_trace_detail(session, t, trace_hex)
+    cache_summary = summarize_trace_cache(ordered_spans, redact_cost=redact)
     return {
         "id": t.id,
         "short_code": t.short_code,
         "otel_trace_id": trace_hex,
         "kind": t.kind,
-        "title": t.title,
+        "title": redact_telemetry_text(t.title, max_len=120),
         "status": t.status,
+        "fail_reason": redact_telemetry_text(getattr(t, "fail_reason", None), max_len=240) if getattr(t, "fail_reason", None) else None,
         "duration_ms": t.duration_ms,
         "started_at": t.started_at.isoformat() if t.started_at else None,
         "finished_at": t.finished_at.isoformat() if t.finished_at else None,
+        "cache_summary": cache_summary,
         "spans": nodes,
         **extra,
     }

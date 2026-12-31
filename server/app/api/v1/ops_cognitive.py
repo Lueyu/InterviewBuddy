@@ -163,7 +163,7 @@ async def _collect_memory_health(session: AsyncSession, *, cutoff: datetime) -> 
     # Supplement with TraceSpan rows (e.g. `memory.async_extract_nli` or explicit traced spans)
     span_rows = (
         await session.execute(
-            select(TraceSpan.name, TraceSpan.status, TraceSpan.duration_ms, Trace.short_code)
+            select(TraceSpan.name, TraceSpan.status, TraceSpan.duration_ms, Trace.short_code, TraceSpan.detail)
             .join(Trace, TraceSpan.trace_id == Trace.id)
             .join(Workspace, Trace.workspace_id == Workspace.id)
             .where(
@@ -178,8 +178,16 @@ async def _collect_memory_health(session: AsyncSession, *, cutoff: datetime) -> 
     ).all()
     metric_backed = {k for k, v in by_pipe.items() if v["calls"] > 0}
     span_trace_by_pipe: dict[str, str] = {}
-    for name, st, dur, sc in span_rows:
-        target = "memory.nli_resolve" if name == "memory.async_extract_nli" else str(name)
+    span_err_trace_by_pipe: dict[str, str] = {}
+    for name, st, dur, sc, det in span_rows:
+        det_d = det if isinstance(det, dict) else {}
+        comp_mode = str(det_d.get("compaction_mode") or "").lower()
+        if name == "context.rolling_summary" and comp_mode.startswith("llm_unified"):
+            target = "context.epoch_compaction_v2"
+        elif name == "memory.async_extract_nli":
+            target = "memory.nli_resolve"
+        else:
+            target = str(name)
         b = by_pipe[target]
         if target not in metric_backed:
             b["calls"] += 1
@@ -187,8 +195,11 @@ async def _collect_memory_health(session: AsyncSession, *, cutoff: datetime) -> 
                 b["durs"].append(dur)
             if st == TraceSpan.STATUS_ERROR:
                 b["errors"] += 1
-        if sc and (target not in span_trace_by_pipe or st == TraceSpan.STATUS_ERROR):
-            span_trace_by_pipe[target] = str(sc)
+        if sc:
+            if target not in span_trace_by_pipe:
+                span_trace_by_pipe[target] = str(sc)
+            if st == TraceSpan.STATUS_ERROR and target not in span_err_trace_by_pipe:
+                span_err_trace_by_pipe[target] = str(sc)
 
     tid_to_sc: dict[str, str] = {}
     if tids_to_resolve:
@@ -228,6 +239,7 @@ async def _collect_memory_health(session: AsyncSession, *, cutoff: datetime) -> 
         raw_tid = b["error_tid"] or b["sample_tid"]
         sample_ref = (
             (tid_to_sc.get(raw_tid) or (raw_tid if raw_tid and raw_tid.startswith("TR-") else None))
+            or span_err_trace_by_pipe.get(pname)
             or span_trace_by_pipe.get(pname)
         )
         pipelines.append(
@@ -240,6 +252,15 @@ async def _collect_memory_health(session: AsyncSession, *, cutoff: datetime) -> 
                 "sample_trace_ref": sample_ref,
             }
         )
+    pipelines.sort(
+        key=lambda p: (
+            -(1 if p["errors"] > 0 else 0),
+            -(1 if p["degraded_fallbacks"] > 0 else 0),
+            -p["errors"],
+            -p["degraded_fallbacks"],
+            -p["calls"],
+        )
+    )
 
     return {
         "total_items": total_items,
@@ -269,10 +290,14 @@ async def _collect_rag_health(session: AsyncSession, *, cutoff: datetime) -> dic
     cache_snap = summarize_rag_cache_snapshot()
     l1 = cache_snap.get("l1_query_embed") or {}
     l2 = cache_snap.get("l2_retrieval") or {}
-    total_hits = int(l1.get("hits") or 0) + int(l2.get("hits") or 0)
-    total_misses = int(l1.get("misses") or 0) + int(l2.get("misses") or 0)
-    combined_hit_pct = round(100.0 * total_hits / (total_hits + total_misses), 1) if (total_hits + total_misses) > 0 else None
+    l1_hits, l1_misses = int(l1.get("hits") or 0), int(l1.get("misses") or 0)
+    l2_hits, l2_misses = int(l2.get("hits") or 0), int(l2.get("misses") or 0)
+    l1_total = l1_hits + l1_misses
+    l2_total = l2_hits + l2_misses
+    req_denom = max(l2_total, l1_total)
+    combined_hit_pct = round(100.0 * min(1.0, (l2_hits + l1_hits) / req_denom), 1) if req_denom > 0 else None
 
+    # Scope end-to-end RAG latency to parent `rag.parallel_gather` spans (fallback to `rag.%` only if none exist)
     rag_spans = (
         await session.execute(
             select(TraceSpan.duration_ms, TraceSpan.status)
@@ -282,12 +307,28 @@ async def _collect_rag_health(session: AsyncSession, *, cutoff: datetime) -> dic
                 Trace.is_eval.is_(False),
                 Workspace.is_eval.is_(False),
                 Trace.started_at >= cutoff,
-                TraceSpan.name.like("rag.%"),
+                TraceSpan.name == "rag.parallel_gather",
             )
             .order_by(TraceSpan.id.desc())
             .limit(2000)
         )
     ).all()
+    if not rag_spans:
+        rag_spans = (
+            await session.execute(
+                select(TraceSpan.duration_ms, TraceSpan.status)
+                .join(Trace, TraceSpan.trace_id == Trace.id)
+                .join(Workspace, Trace.workspace_id == Workspace.id)
+                .where(
+                    Trace.is_eval.is_(False),
+                    Workspace.is_eval.is_(False),
+                    Trace.started_at >= cutoff,
+                    TraceSpan.name.like("rag.%"),
+                )
+                .order_by(TraceSpan.id.desc())
+                .limit(2000)
+            )
+        ).all()
     rag_durs = [int(d) for d, _ in rag_spans if isinstance(d, int) and d >= 0]
     rag_errors = sum(1 for _, st in rag_spans if st == TraceSpan.STATUS_ERROR)
 
@@ -341,6 +382,26 @@ async def _collect_rag_health(session: AsyncSession, *, cutoff: datetime) -> dic
             select(SystemDiagnostic).where(*miss_preds).order_by(SystemDiagnostic.created_at.desc()).limit(15)
         )
     ).scalars().all()
+    miss_otel_ids = {
+        str(row.summary.get("otel_trace_id")).strip()
+        for row in miss_rows
+        if isinstance(row.summary, dict) and row.summary.get("otel_trace_id")
+    }
+    miss_trace_map: dict[str, str] = {}
+    if miss_otel_ids:
+        tr_matches = (
+            await session.execute(
+                select(Trace.otel_trace_id, Trace.short_code).where(
+                    Trace.is_eval.is_(False),
+                    or_(Trace.otel_trace_id.in_(miss_otel_ids), Trace.short_code.in_(miss_otel_ids)),
+                )
+            )
+        ).all()
+        for otel_id, sc in tr_matches:
+            if otel_id:
+                miss_trace_map[str(otel_id)] = str(sc)
+            if sc:
+                miss_trace_map[str(sc)] = str(sc)
     miss_samples = []
     for row in miss_rows:
         s = row.summary if isinstance(row.summary, dict) else {}
@@ -365,6 +426,8 @@ async def _collect_rag_health(session: AsyncSession, *, cutoff: datetime) -> dic
             if s.get("abstained")
             else str(s.get("reason") or row.error_code or "召回低于阈值")
         )
+        raw_tid = str(s.get("otel_trace_id") or "").strip()
+        resolved_ref = s.get("trace_ref") or s.get("short_code") or (miss_trace_map.get(raw_tid) if raw_tid else None)
         miss_samples.append(
             {
                 "id": row.id,
@@ -375,7 +438,7 @@ async def _collect_rag_health(session: AsyncSession, *, cutoff: datetime) -> dic
                 "coverage_or_score": float(score_val) if score_val is not None else None,
                 "duration_ms": row.duration_ms or (int(s["total_ms"]) if s.get("total_ms") is not None else None),
                 "reason": redact_telemetry_text(reason_txt, max_len=140),
-                "trace_ref": s.get("trace_ref") or s.get("short_code"),
+                "trace_ref": resolved_ref,
                 "created_at": _iso(row.created_at),
             }
         )

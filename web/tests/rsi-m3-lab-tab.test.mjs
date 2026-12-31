@@ -312,7 +312,7 @@ test("RsiLabTab 4-Stage Flywheel Strip reads exact Phase 2 overview.flywheel_sta
   const stage3Err = view.root.findByProps({ "data-testid": "rsi-flywheel-stage-holdout_gate" });
   assert.match(stage3Err.props.className, /is-err/);
   assert.match(textContent(stage3Err), /盲测哈希异常/);
-  assert.match(textContent(stage3Err), /sha256 mismatch/);
+  assert.match(textContent(stage3Err), /盲测集 SHA-256 校验不一致/);
 
   const stage4Err = view.root.findByProps({ "data-testid": "rsi-flywheel-stage-watchdog" });
   assert.match(stage4Err.props.className, /is-err/);

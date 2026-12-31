@@ -1,8 +1,7 @@
 import { api, downloadNativeBlob } from './client';
 
 export interface OpsSummaryData {
-  generated_at: string;
-  window_days: number;
+  generated_at: string; window_days: number; available_models?: string[];
   sample_count: number;
   business: {
     users?: { total: number; active_1d: number; active_7d: number; active_30d: number };
@@ -422,7 +421,7 @@ export const devTelemetryApi = {
   listTraces: (
     params: { days?: number; q?: string; fault?: string; model?: string; limit?: number } = {},
     signal?: AbortSignal,
-  ) => api.get<{ items: OpsTraceListItem[]; total_scanned: number }>(`/ops/traces${buildQuery(params)}`, signal),
+  ) => api.get<{ items: OpsTraceListItem[]; total_scanned: number; truncated?: boolean }>(`/ops/traces${buildQuery(params)}`, signal),
 };
 
 interface RsiLedgerDomainCooldown {
@@ -547,10 +546,7 @@ interface RsiLowScoreEval {
   failure_tags: string[];
   rationale: string;
   judge_model: string;
-  release_sha: string | null;
-  experiment_id: number | null;
-  variant: string | null;
-  created_at: string | null;
+  release_sha: string | null; experiment_id: number | null; variant: string | null; trace_ref?: string | null; created_at: string | null;
 }
 
 interface RsiFlywheelSignalWindow {
@@ -622,8 +618,7 @@ export interface RsiFlywheelStagesData {
 }
 
 export interface RsiOverviewData {
-  generated_at: string;
-  window_days: number;
+  generated_at: string; window_days: number; available_models?: string[];
   online_judge: {
     total_evaluated: number;
     avg_overall_score: number | null;
@@ -734,9 +729,8 @@ export interface OpsTraceDetailData {
   otel_trace_id?: string | null;
   kind?: string;
   title?: string;
-  status?: string;
-  duration_ms?: number | null;
-  cost_cny?: number | null;
+  status?: string; fail_reason?: string | null; duration_ms?: number | null; cost_cny?: number | null;
+  cache_summary?: { cache_hit_rate?: number | null; cache_savings_cny?: number | null } | null;
   started_at?: string | null;
   finished_at?: string | null;
   trigger_ref?: string | null;
@@ -754,7 +748,7 @@ export interface OpsTraceDetailData {
     observation_masked?: boolean;
     headroom_pruned?: boolean;
   };
-  linked_trajectory_id?: number | null;
+  linked_trajectory_id?: number | null; linked_trajectory_count?: number;
   judge_eval?: {
     overall_score: number | null;
     judge_model: string | null;
@@ -773,7 +767,7 @@ export interface OpsTraceListItem {
   title: string;
   status: string;
   duration_ms: number;
-  cost_cny: number;
+  cost_cny: number | null;
   model: string | null;
   rounds: number;
   fault_tags: string[];
@@ -812,8 +806,7 @@ export interface ToolClusterItem {
 }
 
 export interface HarnessTriageData {
-  generated_at: string;
-  window_days: number;
+  generated_at: string; window_days: number; available_models?: string[];
   health_bar: {
     db_ok: boolean;
     worker: { alive: boolean; age_seconds: number | null };
@@ -927,8 +920,7 @@ export interface HarnessTriageData {
 }
 
 export interface CognitiveHealthData {
-  generated_at: string;
-  window_days: number;
+  generated_at: string; window_days: number; available_models?: string[];
   memory: {
     total_items: number;
     active_items: number;
@@ -995,8 +987,7 @@ export interface CognitiveHealthData {
 }
 
 export interface SystemStabilityData {
-  generated_at: string;
-  window_days: number;
+  generated_at: string; window_days: number; available_models?: string[];
   http: {
     total_requests: number;
     count_4xx: number;
@@ -1059,16 +1050,7 @@ export interface SystemStabilityData {
   }>;
   mcp_breakers: Array<{ name: string; state: string; failure_count: number; failure_threshold: number }>;
   storage: { retention_days: number; total_mb: number; tables: Record<string, { total_mb?: number; rows_est?: number }> };
-  spend_fuse: {
-    spent_cny?: number;
-    daily_limit_cny?: number | null;
-    today_cny?: number;
-    limit_cny?: number | null;
-    day?: string;
-    reason?: string | null;
-    tripped?: boolean;
-    degraded_features?: string[];
-  };
+  spend_fuse: { spent_cny?: number | null; daily_limit_cny?: number | null; today_cny?: number | null; limit_cny?: number | null; day?: string; reason?: string | null; tripped?: boolean | null; degraded_features?: string[]; };
   security_guardrails: {
     degraded_no_llm_count: number;
     secret_redacted_count: number;

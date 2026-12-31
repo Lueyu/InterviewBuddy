@@ -85,7 +85,10 @@ function spanVisualTone(span: OTelSpanNode): VisualTone {
     st === "HEALED" ||
     Boolean(attrs["interviewbuddy.self_healed"]) ||
     Boolean(attrs["careerpilot.self_healed"]) ||
-    Boolean(det.self_healed)
+    Boolean(det.self_healed) ||
+    Boolean(det.tool_self_healed) ||
+    Boolean(det.degraded) ||
+    Boolean(det.fallback_used)
   ) {
     return "healed";
   }
@@ -180,6 +183,7 @@ function GenAISpanTree({
   otelTraceId,
   spans,
   totalDurationMs,
+  totalCostCny,
   cacheHitRate,
   compact = false,
   locale = "zh-CN",
@@ -253,6 +257,16 @@ function GenAISpanTree({
   const selModel = strAttr(selAttrs, selDet, "gen_ai.request.model", "model") || "—";
   const selInputTok = numAttr(selAttrs, selDet, "gen_ai.usage.input_tokens", "prompt_tokens");
   const selCachedTok = numAttr(selAttrs, selDet, "gen_ai.usage.cached_tokens", "cached_tokens");
+  const selOutputTok = numAttr(selAttrs, selDet, "gen_ai.usage.output_tokens", "completion_tokens");
+  const selReasTok = numAttr(selAttrs, selDet, "gen_ai.usage.reasoning_tokens", "reasoning_tokens");
+  const selTtftMs = numAttr(selAttrs, selDet, "interviewbuddy.ttft_ms", "ttft_ms");
+  const selBreakZone = strAttr(selAttrs, selDet, "interviewbuddy.prefix_break_zone", "prefix_break_zone");
+  const selArgsPreview = strAttr(selAttrs, selDet, "arguments_preview");
+  const selResultPreview = strAttr(selAttrs, selDet, "result_preview");
+  const selValidationFields = Array.isArray(selDet.validation_fields)
+    ? (selDet.validation_fields as unknown[]).map(String).filter(Boolean)
+    : [];
+  const selSubagent = selDet.subagent && typeof selDet.subagent === "object" ? (selDet.subagent as Record<string, unknown>) : null;
   const selTransport = strAttr(selAttrs, selDet, "interviewbuddy.transport", "transport") || "—";
   const chunkIds = Array.isArray(selAttrs["retrieval.chunk_ids"])
     ? (selAttrs["retrieval.chunk_ids"] as unknown[]).map(String)
@@ -281,6 +295,9 @@ function GenAISpanTree({
             <span className="cp-otel-pill is-accent cp-tabular">
               {L(`总耗时 ${formatDurationMs(totalDurationMs)}`, `Total ${formatDurationMs(totalDurationMs)}`)}
             </span>
+          )}
+          {totalCostCny != null && totalCostCny > 0 && (
+            <span className="cp-otel-pill cp-tabular">{formatCnyCost(totalCostCny)}</span>
           )}
           {cacheHitRate != null && (
             <span className="cp-otel-pill is-pass cp-tabular">
@@ -394,9 +411,37 @@ function GenAISpanTree({
                 <strong className="cp-otel-attr-v cp-tabular">{selTransport}</strong>
               </div>
             )}
+            {(selOutputTok != null || selReasTok != null) && (
+              <div className="cp-otel-attr-cell">
+                <span className="cp-otel-attr-k">output / reasoning</span>
+                <strong className="cp-otel-attr-v cp-tabular">
+                  {`${selOutputTok?.toLocaleString() ?? "—"} / ${selReasTok?.toLocaleString() ?? "0"} tok`}
+                </strong>
+              </div>
+            )}
+            {selTtftMs != null && (
+              <div className="cp-otel-attr-cell">
+                <span className="cp-otel-attr-k">TTFT</span>
+                <strong className="cp-otel-attr-v cp-tabular">{formatDurationMs(selTtftMs)}</strong>
+              </div>
+            )}
+            {selBreakZone && (
+              <div className="cp-otel-attr-cell">
+                <span className="cp-otel-attr-k">prefix_break_zone</span>
+                <strong className="cp-otel-attr-v cp-tabular">{selBreakZone}</strong>
+              </div>
+            )}
+            {selSubagent && (
+              <div className="cp-otel-attr-cell">
+                <span className="cp-otel-attr-k">subagent</span>
+                <strong className="cp-otel-attr-v cp-tabular">
+                  {`stop=${String(selSubagent.stop_reason ?? "ok")} · wait=${formatDurationMs(Number(selSubagent.queue_wait_ms ?? 0))}`}
+                </strong>
+              </div>
+            )}
           </div>
 
-          {(Boolean(ioSummary) || chunkIds.length > 0 || typeof selAttrs["error.type"] === "string") && (
+          {(Boolean(ioSummary) || Boolean(selArgsPreview) || Boolean(selResultPreview) || selValidationFields.length > 0 || chunkIds.length > 0 || typeof selAttrs["error.type"] === "string") && (
             <div className="cp-otel-io-well">
               <div className="cp-otel-io-meta">
                 <span>{L("输入/输出与证据上下文", "I/O & Retrieval Context")}</span>
@@ -405,6 +450,11 @@ function GenAISpanTree({
                 )}
               </div>
               {ioSummary && <p className="cp-otel-io-text">{ioSummary}</p>}
+              {selArgsPreview && <p className="cp-otel-io-text">{`${L("参数", "Args")}: ${selArgsPreview}`}</p>}
+              {selResultPreview && <p className="cp-otel-io-text">{`${L("返回", "Result")}: ${selResultPreview}`}</p>}
+              {selValidationFields.length > 0 && (
+                <p className="cp-otel-io-err">{`validation_fields: ${selValidationFields.join(", ")}`}</p>
+              )}
               {typeof selAttrs["error.type"] === "string" && (
                 <p className="cp-otel-io-err">{`error.type=${selAttrs["error.type"]}`}</p>
               )}

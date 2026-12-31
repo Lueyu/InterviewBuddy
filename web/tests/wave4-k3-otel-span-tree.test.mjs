@@ -165,7 +165,10 @@ test("K3 ContextInspector renders OTel GenAI Span Tree in trace tab with English
         React.createElement(
           MemoryRouter,
           { future: { v7_startTransition: true, v7_relativeSplatPath: true } },
-          React.createElement(ContextInspector, {
+          React.createElement(
+            WorkspaceSessionProviderForTest,
+            { isOwner: true, isDeveloper: true, accountTier: "developer" },
+            React.createElement(ContextInspector, {
             open: true,
             tab: "trace",
             onTabChange: () => {},
@@ -202,6 +205,7 @@ test("K3 ContextInspector renders OTel GenAI Span Tree in trace tab with English
               },
             },
           }),
+          ),
         ),
       );
     });

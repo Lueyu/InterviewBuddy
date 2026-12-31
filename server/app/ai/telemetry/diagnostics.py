@@ -234,12 +234,16 @@ async def _record_diagnostic_internal(
         clean_cat = str(category)[:32]
         clean_outcome = str(outcome)[:32]
         clean_err_code = str(error_code)[:64] if error_code else None
-        clean_corr = str(correlation_id)[:128] if correlation_id else None
+        from app.ai.telemetry.http_middleware import current_correlation_id, current_trace_id
+
+        clean_corr = str(correlation_id or current_correlation_id() or "")[:128] or None
         clean_task_id = str(source_task_id)[:64] if source_task_id else None
         delta = max(1, min(int(occurrence_delta or 1), 50))
 
         safe_summary_raw = redact_sensitive_payload(dict(summary or {}), max_str_bytes=4096)
         safe_summary = safe_summary_raw if isinstance(safe_summary_raw, dict) else {}
+        if not safe_summary.get("otel_trace_id") and (ctx_tid := current_trace_id()):
+            safe_summary["otel_trace_id"] = ctx_tid[:64]
         safe_repro_raw = redact_sensitive_payload(dict(repro_payload or {}), max_str_bytes=MAX_RAW_OUTPUT_BYTES)
         safe_repro = safe_repro_raw if isinstance(safe_repro_raw, dict) else {}
         now_utc = dt.datetime.now(dt.timezone.utc)

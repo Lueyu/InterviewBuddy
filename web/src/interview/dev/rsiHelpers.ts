@@ -18,6 +18,9 @@ export interface RsiCreatePayload {
   target_domain: RsiTargetDomain;
   hypothesis: string;
   override_payload?: Record<string, unknown>;
+  release_sha?: string;
+  baseline_release_sha?: string;
+  prev_backup_dir?: string;
 }
 
 export const ACTIVE_STATUSES = new Set<RsiExperimentStatus>([
