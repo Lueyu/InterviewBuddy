@@ -183,7 +183,7 @@ async def ops_traces_list(
                 )
             )
 
-    scan_limit = 600 if (fault_norm or model_norm or q_raw) else 180
+    scan_limit = 300 if (fault_norm or model_norm or q_raw) else 180
     traces = (
         await session.execute(
             select(Trace)
@@ -272,7 +272,7 @@ async def ops_traces_list(
                 "title": redact_telemetry_text(t.title, max_len=120),
                 "status": t.status,
                 "duration_ms": t.duration_ms,
-                "cost_cny": round(float(t.cost_cny or 0.0), 6),
+                "cost_cny": None if t.kind == "project_autopilot" else round(float(t.cost_cny or 0.0), 6),
                 "model": eff_model,
                 "rounds": rounds,
                 "fault_tags": tags,
@@ -447,13 +447,12 @@ async def enrich_trace_detail(session: AsyncSession, t: Trace, trace_hex: str) -
     traj_preds = [AgentTrajectory.trace_id == t.id]
     if mid is not None:
         traj_preds.append(AgentTrajectory.message_id == mid)
-    linked_rows = (
-        await session.execute(
-            select(AgentTrajectory.id, AgentTrajectory.parent_trajectory_id, AgentTrajectory.kind)
-            .where(AgentTrajectory.is_eval.is_(False), or_(*traj_preds))
-            .order_by(AgentTrajectory.id.asc())
-        )
-    ).all()
+    traj_res = await session.execute(
+        select(AgentTrajectory.id, AgentTrajectory.parent_trajectory_id, AgentTrajectory.kind)
+        .where(AgentTrajectory.is_eval.is_(False), or_(*traj_preds))
+        .order_by(AgentTrajectory.id.asc())
+    )
+    linked_rows = traj_res.all() if hasattr(traj_res, "all") else []
     linked_trajectory_count = len(linked_rows)
     root_row = next((r for r in linked_rows if r[1] is None), None)
     chosen_row = root_row or (linked_rows[0] if linked_rows else None)

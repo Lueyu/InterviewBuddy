@@ -284,7 +284,9 @@ async def _execute_and_finalize(
     from app.ai.harness.loop.trajectory import TrajectoryCapture, persist_trajectory_capture
     from app.ai.harness.tools import AgentToolContext
     from app.ai.llm.adapter.telemetry_sink import eval_context
-    from app.models.study_chat import StudySession
+    from app.ai.packs import resolve_pack_id_for_workspace
+    from app.models.study_chat import StudyMessage, StudySession
+    from app.models.workspace import Workspace
 
     capture = TrajectoryCapture(
         model=model_override or parent.model,
@@ -312,14 +314,26 @@ async def _execute_and_finalize(
         if initial_result.ok and initial_result.tool_calls:
             sess_project_id: int | None = None
             sess_pack_id: str | None = None
-            if parent.session_id is not None:
-                try:
-                    sess_row = await session.get(StudySession, parent.session_id)
-                    if sess_row is not None:
-                        sess_project_id = getattr(sess_row, "project_id", None)
-                        sess_pack_id = getattr(sess_row, "pack_id", None)
-                except Exception:
-                    pass
+            try:
+                async with session.begin_nested():
+                    if parent.message_id is not None:
+                        msg_row = await session.get(StudyMessage, parent.message_id)
+                        if msg_row is not None and isinstance(msg_row.project_id, int):
+                            sess_project_id = msg_row.project_id
+                    if parent.session_id is not None:
+                        sess_row = await session.get(StudySession, parent.session_id)
+                        if sess_row is not None and isinstance(sess_row.context, dict):
+                            if sess_project_id is None and isinstance(sess_row.context.get("project_id"), int):
+                                sess_project_id = sess_row.context["project_id"]
+                            pinned = sess_row.context.get("pinned_pack_id")
+                            if isinstance(pinned, str) and pinned.strip():
+                                sess_pack_id = pinned.strip()
+                    if sess_pack_id is None and parent.workspace_id is not None:
+                        ws_row = await session.get(Workspace, parent.workspace_id)
+                        if ws_row is not None:
+                            sess_pack_id = resolve_pack_id_for_workspace(ws_row)
+            except Exception:
+                pass
             ctx = AgentToolContext(
                 workspace_id=parent.workspace_id,
                 session_id=parent.session_id,

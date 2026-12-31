@@ -82,7 +82,8 @@ async def ops_rsi_overview(
     data = await build_rsi_overview(session, days=days)
     # Attach implicit feedback directly so Tab 5 avoids firing the heavyweight `/ops/metrics/summary` endpoint
     try:
-        fb_block = await _parent_attr("_feedback_block", _feedback_block)(session, days)
+        async with session.begin_nested():
+            fb_block = await _parent_attr("_feedback_block", _feedback_block)(session, days)
         data["implicit_feedback"] = fb_block.get("implicit_rates_pct") if isinstance(fb_block, dict) else None
     except Exception:
         data.setdefault("implicit_feedback", None)
@@ -414,7 +415,7 @@ async def ops_trace_detail(
     from app.api.v1.ops_traces import enrich_trace_detail
 
     extra = await enrich_trace_detail(session, t, trace_hex)
-    cache_summary = summarize_trace_cache(ordered_spans)
+    cache_summary = summarize_trace_cache(ordered_spans, redact_cost=redact)
     return {
         "id": t.id,
         "short_code": t.short_code,

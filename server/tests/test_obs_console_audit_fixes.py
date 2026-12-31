@@ -135,7 +135,7 @@ async def test_obs_audit_trace_fault_filters_model_search_and_root_trajectory_li
             stop_reason="completed",
         )
 
-        # 3. Also create a project_autopilot trace with all-digit 32-char otel_trace_id
+        # 3. Also create a project_autopilot trace with all-digit 32-char otel_trace_id + span cache_savings_cny
         ap_tr = Trace(
             workspace_id=test_workspace.id,
             short_code="TR-AUTOP101",
@@ -149,6 +149,20 @@ async def test_obs_audit_trace_fault_filters_model_search_and_root_trajectory_li
             is_eval=False,
         )
         db_session.add(ap_tr)
+        await db_session.flush()
+        db_session.add(
+            TraceSpan(
+                trace_id=ap_tr.id,
+                otel_trace_id=ap_tr.otel_trace_id,
+                otel_span_id="3333333333333333",
+                span_kind="LLM",
+                name="gen_ai.chat",
+                duration_ms=400,
+                cost_cny=1.23,
+                status=TraceSpan.STATUS_OK,
+                detail={"cached_tokens": 2000, "expected_cacheable_tokens": 2000, "cache_savings_cny": 0.123},
+            )
+        )
         await db_session.commit()
 
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://fixture/api/v1") as client:
@@ -179,11 +193,17 @@ async def test_obs_audit_trace_fault_filters_model_search_and_root_trajectory_li
             # P1-9: title must be redacted
             assert "sk-secret1234567890abcdef" not in (det["title"] or "")
 
-            # P1-9: 32-digit numeric otel_trace_id must not overflow int4 -> 500, and autopilot redacts cost_cny
+            # P1-9: 32-digit numeric otel_trace_id must not overflow int4 -> 500, and autopilot redacts cost_cny + cache_savings_cny
             r_ap = await client.get("/ops/traces/99999999999999999999999999999999", headers=headers)
             assert r_ap.status_code == 200
             assert r_ap.json()["short_code"] == "TR-AUTOP101"
             assert r_ap.json()["cost_cny"] is None
+            assert r_ap.json()["cache_summary"]["cache_savings_cny"] is None
+
+            r_list_ap = await client.get("/ops/traces?days=14&q=TR-AUTOP101", headers=headers)
+            assert r_list_ap.status_code == 200
+            ap_item = next(it for it in r_list_ap.json()["items"] if it["short_code"] == "TR-AUTOP101")
+            assert ap_item["cost_cny"] is None
 
             # P0-2: /ops/trajectories supports trace_id & q=TR-xxxx filter and returns trace_short_code
             r_tlist = await client.get(f"/ops/trajectories?trace_id={tr.id}", headers=headers)
@@ -200,7 +220,29 @@ async def test_obs_audit_trace_fault_filters_model_search_and_root_trajectory_li
 
 
 @pytest.mark.asyncio
-async def test_obs_audit_step_k_fork_preserves_inherited_tokens_and_uses_eval_context(db_session, test_workspace):
+async def test_obs_audit_step_k_fork_preserves_inherited_tokens_and_uses_eval_context(
+    db_session, test_workspace, monkeypatch
+):
+    sess = StudySession(
+        workspace_id=test_workspace.id,
+        title="Replay context session",
+        active_mode="free",
+        context={"pinned_pack_id": "ai_engineer"},
+    )
+    db_session.add(sess)
+    await db_session.flush()
+    msg = StudyMessage(
+        session_id=sess.id,
+        request_id="req-fork-ctx-1",
+        role="assistant",
+        project_id=42,
+        content="old final",
+        status="completed",
+        action="reply",
+    )
+    db_session.add(msg)
+    await db_session.flush()
+
     cap = TrajectoryCapture(model="qwen4-max", provider="custom", stop_reason="completed")
     cap.record_step(
         step_index=0,
@@ -236,9 +278,27 @@ async def test_obs_audit_step_k_fork_preserves_inherited_tokens_and_uses_eval_co
         ),
     )
     parent = await persist_trajectory_capture(
-        db_session, cap, workspace_id=test_workspace.id, total_tokens=1000, stop_reason="completed"
+        db_session,
+        cap,
+        workspace_id=test_workspace.id,
+        session_id=sess.id,
+        message_id=msg.id,
+        total_tokens=1000,
+        stop_reason="completed",
     )
     await db_session.commit()
+
+    captured_ctx: list[dict] = []
+    from app.ai.harness.loop import react as react_mod
+
+    orig_react = react_mod.run_bounded_react_loop
+
+    async def spy_react(*args, **kwargs):
+        ctx = kwargs.get("ctx")
+        captured_ctx.append({"project_id": getattr(ctx, "project_id", None), "pack_id": getattr(ctx, "pack_id", None)})
+        return await orig_react(*args, **kwargs)
+
+    monkeypatch.setattr(react_mod, "run_bounded_react_loop", spy_react)
 
     call_no = 0
     seen_eval_flags: list[bool] = []
@@ -278,6 +338,8 @@ async def test_obs_audit_step_k_fork_preserves_inherited_tokens_and_uses_eval_co
     assert diff["token_delta"] == 0
     # P1-6: replay/fork runs under eval_context(True) so live metrics never pollute production KPIs
     assert seen_eval_flags and all(seen_eval_flags)
+    # Review P1-1: AgentToolContext must hydrate real project_id (StudyMessage) & pack_id (StudySession.context)
+    assert captured_ctx == [{"project_id": 42, "pack_id": "ai_engineer"}]
 
 
 @pytest.mark.asyncio

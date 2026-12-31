@@ -767,7 +767,7 @@ export interface OpsTraceListItem {
   title: string;
   status: string;
   duration_ms: number;
-  cost_cny: number;
+  cost_cny: number | null;
   model: string | null;
   rounds: number;
   fault_tags: string[];
