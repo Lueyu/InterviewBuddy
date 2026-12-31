@@ -1016,7 +1016,7 @@ test("TwinProfile labels Projects as 商业案例与项目经历 and hides code/
   });
 
   const text = collectText(view.toJSON());
-  assert.match(text, /商业案例与项目经历/);
+  assert.match(text, /简历与案例/);
   assert.doesNotMatch(text, /GitHub 仓库|本地代码同步|配对本地设备/);
   await act(async () => view.unmount());
   client.clear();

@@ -133,6 +133,137 @@ interface TwinLatestVoiceReport {
   completed_at?: string | null;
 }
 
+export interface ResumeCandidateSnapshot {
+  name?: string;
+  headline?: string;
+  current_role?: string;
+  current_company?: string;
+  location?: string;
+  years_summary?: string;
+  target_role_suggestion?: string;
+  target_level_suggestion?: string;
+  summary?: string;
+  skills?: string[];
+  languages?: string[];
+}
+
+export interface ResumeEducationItem {
+  school: string;
+  degree: string;
+  major: string;
+  period: string;
+  location?: string;
+  gpa_or_notes?: string;
+}
+
+export interface ResumeExperienceItem {
+  company: string;
+  role: string;
+  period: string;
+  location?: string;
+  employment_type?: string;
+  summary?: string;
+  highlights?: string[];
+  stack?: string[];
+  related_project_names?: string[];
+  promote_to_project?: boolean;
+  target_project_id?: number | null;
+}
+
+export interface ResumeProjectDraftItem {
+  name: string;
+  role?: string;
+  period?: string;
+  status_label?: string;
+  summary?: string;
+  responsibilities?: string;
+  outcomes?: string;
+  stack?: string[];
+  key_highlights?: string[];
+  interview_probes?: string[];
+  related_experience_company?: string;
+  selected?: boolean;
+  action?: "create" | "merge" | "skip";
+  suggested_action?: "create" | "merge";
+  target_project_id?: number | null;
+  matched_project_name?: string | null;
+}
+
+export interface ResumeHonorItem {
+  title: string;
+  year?: string;
+  issuer?: string;
+}
+
+export interface TwinResumeDossier {
+  id: number;
+  name: string;
+  revision: number;
+  source_filename?: string;
+  source_kind?: string;
+  generation_mode?: "llm" | "degraded_no_llm" | string;
+  model_id?: string | null;
+  redacted_contacts?: boolean;
+  redacted_count?: number;
+  page_count?: number;
+  updated_at?: string | null;
+  candidate: ResumeCandidateSnapshot;
+  education: ResumeEducationItem[];
+  experiences: ResumeExperienceItem[];
+  projects: ResumeProjectDraftItem[];
+  honors: ResumeHonorItem[];
+  weaknesses: string[];
+}
+
+export interface ResumeParsePreviewResponse {
+  source_filename: string;
+  source_kind: string;
+  page_count: number;
+  extracted_chars: number;
+  parser?: string;
+  warning?: string;
+  redacted_contacts: boolean;
+  redacted_count: number;
+  generation_mode: "llm" | "degraded_no_llm";
+  degraded: boolean;
+  degraded_reason?: string | null;
+  llm_calls: number;
+  tokens_used: number;
+  model_id?: string | null;
+  raw_file_persisted: boolean;
+  raw_excerpt?: string;
+  candidate: ResumeCandidateSnapshot;
+  education: ResumeEducationItem[];
+  experiences: ResumeExperienceItem[];
+  projects: ResumeProjectDraftItem[];
+  honors: ResumeHonorItem[];
+  weaknesses: string[];
+  existing_projects: { id: number; name: string }[];
+}
+
+export interface ResumeCommitResponse {
+  committed: boolean;
+  resume: TwinResumeDossier;
+  created_projects: { id: number; name: string }[];
+  merged_projects: { id: number; name: string }[];
+  total_projects_affected: number;
+  rag_sync_scheduled: boolean;
+}
+
+export interface TwinProjectSummary {
+  id: number;
+  name: string;
+  summary: string;
+  outcomes?: string;
+  stack: string[];
+  repo_url?: string;
+  source_origin?: string;
+  source_ready?: boolean;
+  resume_linked?: boolean;
+  has_narratives?: boolean;
+  missing_metrics?: boolean;
+}
+
 export interface TwinProfileData {
   workspace_id?: number;
   pack_id?: string | null;
@@ -140,6 +271,8 @@ export interface TwinProfileData {
   competency_domains?: TwinCompetencyDomain[];
   due_retests?: TwinDueRetest[];
   sprint_timeline?: TwinSprintTimeline | null;
+  resume_dossier?: TwinResumeDossier | null;
+  projects?: TwinProjectSummary[];
   needs_cold_start?: boolean;
   has_active_project?: boolean;
   empty_block_count?: number;

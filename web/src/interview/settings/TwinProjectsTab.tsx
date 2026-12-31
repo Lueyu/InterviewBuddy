@@ -1,8 +1,7 @@
-import { useCloudFirstSpeech } from "../voice/useSentenceTts";
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useInRouterContext } from "react-router-dom";
-import { Cpu, FileUp, Volume2 } from "lucide-react";
-import { api } from "../../api/client";
+import { Volume2 } from "lucide-react";
+import { api, normalizeError } from "../../api/client";
 import { JdBattlegroundCard, type JdBattlegroundCardData } from "../chat/JdBattlegroundCard";
 import { MetricWatercolorBrush } from "../kit/ConsoleArtwork";
 import {
@@ -10,11 +9,15 @@ import {
   humanizeInlineTokens,
   humanizeInternalEnum,
 } from "../kit/EditorialProvenance";
+import { TwinResumeDossierSection } from "./TwinResumeDossierSection";
+import type { IntakeMode } from "./TwinResumeIntakeDrawer";
 import type {
+  ResumeCommitResponse,
   TwinHabitItem,
   TwinProfileData,
   TwinSpokenNarratives,
 } from "./twinTypes";
+import { useCloudFirstSpeech } from "../voice/useSentenceTts";
 
 interface TwinProjectsTabProps {
   profile: TwinProfileData | null;
@@ -22,12 +25,16 @@ interface TwinProjectsTabProps {
   effectiveNarratives: TwinSpokenNarratives;
   jdBattleground: JdBattlegroundCardData | null;
   onJdBattlegroundChange: (next: JdBattlegroundCardData) => void;
+  onNarrativesGenerated: (next: TwinSpokenNarratives) => void;
   onStatusMsg: (msg: string) => void;
-  onTriggerDirectUpload: () => void;
-  uploadingDirect: boolean;
+  onOpenIntake: (mode: IntakeMode) => void;
+  ignitionReceipt: ResumeCommitResponse | null;
+  onDismissReceipt: () => void;
+  onResumeDeleted: () => void | Promise<void>;
   onDismissHabit: (memoryId: number) => Promise<void>;
   dismissingHabitId?: number | null;
   onStartVoiceMock?: (durationMinutes: 15 | 30 | 45) => void;
+  isDemo?: boolean;
   isEn: boolean;
   isStrictMobile: boolean;
   canRepoScan?: boolean;
@@ -39,12 +46,16 @@ export function TwinProjectsTab({
   effectiveNarratives,
   jdBattleground,
   onJdBattlegroundChange,
+  onNarrativesGenerated,
   onStatusMsg,
-  onTriggerDirectUpload,
-  uploadingDirect,
+  onOpenIntake,
+  ignitionReceipt,
+  onDismissReceipt,
+  onResumeDeleted,
   onDismissHabit,
   dismissingHabitId = null,
   onStartVoiceMock,
+  isDemo = false,
   isEn,
   isStrictMobile,
   canRepoScan = true,
@@ -54,16 +65,69 @@ export function TwinProjectsTab({
   const [jdComposerOpen, setJdComposerOpen] = useState(false);
   const [jdDraft, setJdDraft] = useState("");
   const [jdAnalyzing, setJdAnalyzing] = useState(false);
-  const [deepResearchStatus, setDeepResearchStatus] = useState<string | null>(null);
+  const [generatingNarratives, setGeneratingNarratives] = useState(false);
 
-  const activeNarrativeText =
-    narrativeTab === "1m"
+  const projectsList = useMemo(() => profile?.projects ?? [], [profile?.projects]);
+  const [selectedProjectId, setSelectedProjectId] = useState<number | null>(() => {
+    const nPid = Number(narratives?.project_id);
+    if (Number.isFinite(nPid) && nPid > 0) return nPid;
+    return projectsList[0]?.id ?? null;
+  });
+
+  useEffect(() => {
+    if (projectsList.length === 0) {
+      setSelectedProjectId(null);
+      return;
+    }
+    if (!projectsList.some((p) => p.id === selectedProjectId)) {
+      const nPid = Number(narratives?.project_id);
+      const match = projectsList.find((p) => p.id === nPid);
+      setSelectedProjectId(match ? match.id : projectsList[0].id);
+    }
+  }, [projectsList, selectedProjectId, narratives?.project_id]);
+
+  const selectedProject = projectsList.find((p) => p.id === selectedProjectId) ?? null;
+  const narrativesMatchSelected =
+    Boolean(narratives) &&
+    (!selectedProject || Number(narratives?.project_id) === selectedProject.id);
+
+  const activeNarrativeText = narrativesMatchSelected
+    ? narrativeTab === "1m"
       ? effectiveNarratives.pitch_1m || ""
       : narrativeTab === "3m"
         ? effectiveNarratives.narrative_3m || ""
-        : effectiveNarratives.deep_dive_10m || "";
+        : effectiveNarratives.deep_dive_10m || ""
+    : "";
 
-  const speech = useCloudFirstSpeech(narratives ? humanizeInlineTokens(activeNarrativeText, isEn) : "", isEn);
+  const speech = useCloudFirstSpeech(
+    narrativesMatchSelected ? humanizeInlineTokens(activeNarrativeText, isEn) : "",
+    isEn,
+  );
+
+  async function handleGenerateNarratives() {
+    if (!selectedProject || generatingNarratives || isDemo) return;
+    setGeneratingNarratives(true);
+    try {
+      const res = await api.get<TwinSpokenNarratives>(
+        `/twin/projects/${selectedProject.id}/narratives`,
+      );
+      onNarrativesGenerated(res);
+      onStatusMsg(
+        isEn
+          ? `Generated 1/3/10m narratives & 30-Q defense for "${selectedProject.name}".`
+          : `已为「${selectedProject.name}」生成 1/3/10 分钟口述稿与 30 问追问防线。`,
+      );
+    } catch (err) {
+      onStatusMsg(
+        normalizeError(err).message ||
+          (isEn
+            ? "Failed to generate narratives; verify active model credentials."
+            : "生成口述稿失败，请检查模型配置或稍后重试。"),
+      );
+    } finally {
+      setGeneratingNarratives(false);
+    }
+  }
 
   async function handleAnalyzeJd() {
     if (!jdDraft.trim() || jdAnalyzing) return;
@@ -87,20 +151,6 @@ export function TwinProjectsTab({
     }
   }
 
-  function handleTriggerRemoteDeepResearch() {
-    setDeepResearchStatus(
-      isEn
-        ? "Code sync is not available from this page. Import an approved project card in Library. Existing records remain readable."
-        : "此页面暂不支持源码同步。请在资料库导入已授权的项目卡；已有记录仍可查看。",
-    );
-  }
-
-  const blocks = profile?.blocks || {
-    target_focus: [],
-    project_chips: [],
-    combat_power: [],
-    pinned_habits: [],
-  };
   const habits: TwinHabitItem[] = profile?.habits || [];
 
   const homeCount = jdBattleground ? jdBattleground.green_home.length : null;
@@ -123,86 +173,21 @@ export function TwinProjectsTab({
         : "我想补充一段商业案例或 PEI 领导力经历。请先问我业务背景与目标，再逐步追问分析方法、量化成果与个人贡献。",
   });
 
-  const blockDefs: Array<{ key: keyof typeof blocks; title: string }> = [
-    { key: "target_focus", title: isEn ? "Target Focus" : "求职靶心" },
-    {
-      key: "project_chips",
-      title: canRepoScan
-        ? isEn ? "Project Chips" : "项目底牌"
-        : isEn ? "Case & Project Cards" : "商业案例底牌",
-    },
-    { key: "combat_power", title: isEn ? "Combat Power" : "真实战力" },
-    { key: "pinned_habits", title: isEn ? "Pinned Habits" : "盯防病灶" },
-  ];
-
-  const fallbackEmpty = isEn
-    ? "Not yet recorded — supplement via chat or resume import."
-    : "暂未收录，可在对话或导入简历后自动补齐";
-
   return (
     <div className="ib-v5-twin-stack" data-testid="twin-projects-tab">
-      {/* Direct Material Upload Card (Zero NDA Modal) */}
-      <section className="ib-v5-focal-card ib-v5-direct-upload-card" data-testid="twin-direct-upload-card">
-        <div className="ib-v5-section-head">
-          <div>
-            <h2 className="ib-v5-focal-title">
-              {canRepoScan
-                ? isEn ? "Import Resume, Project Docs, or Interview Notes" : "直接导入简历、项目文档或面经"
-                : isEn ? "Import Resume, Case Decks, or Interview Notes" : "直接导入简历、商业案例文稿或面经"}
-            </h2>
-            <p className="ib-v5-domains-sub">
-              {canRepoScan
-                ? isEn
-                  ? "Select a file to parse directly into your prep dossier and coaching context."
-                  : "选择文件后直接解析入档，导入完成后自动关联到备战档案与面经追问上下文。"
-                : isEn
-                  ? "Upload your resume, PPTX case deck, or interview notes to tailor PEI and case coaching."
-                  : "上传简历、PPTX 案例文稿或面经，解析后自动关联到备战档案与 PEI / 案例追问上下文。"}
-            </p>
-          </div>
-          <div className="ib-v5-hub-toolbar">
-            {canRepoScan && (
-              <button
-                type="button"
-                className="ib-v5-btn ib-v5-btn--sm"
-                data-testid="twin-remote-deep-research-btn"
-                onClick={handleTriggerRemoteDeepResearch}
-              >
-                <Cpu size={14} aria-hidden="true" />
-                <span>{isEn ? "Code sync info" : "源码同步说明"}</span>
-              </button>
-            )}
-            <button
-              type="button"
-              className="ib-v5-btn ib-v5-btn--primary ib-v5-btn--sm"
-              data-testid="twin-direct-upload-btn"
-              disabled={uploadingDirect}
-              onClick={onTriggerDirectUpload}
-            >
-              <FileUp size={14} aria-hidden="true" />
-              <span>
-                {uploadingDirect
-                  ? isEn
-                    ? "Importing…"
-                    : "正在解析…"
-                  : isEn
-                    ? "Choose File"
-                    : "选择文件"}
-              </span>
-            </button>
-          </div>
-        </div>
-        <div className="ib-v5-direct-upload-formats cp-tabular">
-          {canRepoScan
-            ? isEn ? "Supports .md · .txt · .pdf · .docx · .pptx · .zip (self-hosted only)" : "支持 .md · .txt · .pdf · .docx · .pptx · .zip（仅本机自托管）"
-            : isEn ? "Supports .pdf · .pptx · .docx · .md · .txt" : "支持 .pdf · .pptx · .docx · .md · .txt"}
-        </div>
-        {deepResearchStatus ? (
-          <div className="ib-v5-section-sub" role="status" data-testid="twin-deep-research-status">
-            {deepResearchStatus}
-          </div>
-        ) : null}
-      </section>
+      <TwinResumeDossierSection
+        resume={profile?.resume_dossier}
+        projects={projectsList}
+        selectedProjectId={selectedProjectId}
+        onSelectProject={setSelectedProjectId}
+        ignitionReceipt={ignitionReceipt}
+        onDismissReceipt={onDismissReceipt}
+        onOpenIntake={onOpenIntake}
+        onResumeDeleted={onResumeDeleted}
+        canRepoScan={canRepoScan}
+        isDemo={isDemo}
+        isEn={isEn}
+      />
 
       {/* Compact 1-Row 30-Q Project Defense Readiness Bar */}
       <section className="ib-v32-defense-bar" data-testid="twin-followup30-gate">
@@ -297,9 +282,11 @@ export function TwinProjectsTab({
       {/* 1 / 3 / 10 Minute Spoken Narratives */}
       <section className="ib-v5-card ib-v32-narrative-card" data-testid="twin-narratives-panel">
         <span className="ib-v5-domains-sub">
-          {canRepoScan
-            ? isEn ? "Project materials · source requires verification" : "项目材料 · 来源需核对"
-            : isEn ? "Case & experience materials · source requires verification" : "案例与经历材料 · 来源需核对"}
+          {selectedProject
+            ? `${selectedProject.name} · ${isEn ? "Spoken Narrative" : "三档口述稿"}`
+            : canRepoScan
+              ? isEn ? "Project materials · source requires verification" : "项目材料 · 来源需核对"
+              : isEn ? "Case & experience materials · source requires verification" : "案例与经历材料 · 来源需核对"}
         </span>
         <div className="ib-v32-narrative-top">
           <div
@@ -328,17 +315,34 @@ export function TwinProjectsTab({
             ))}
           </div>
           <div className="ib-v32-narrative-actions">
-            <GenerationProvenancePill
-              generationMode={effectiveNarratives.generation_mode}
-              degraded={effectiveNarratives.degraded}
-              modelId={effectiveNarratives.model_id}
-              tokensUsed={effectiveNarratives.tokens_used}
-            />
+            {selectedProject && !isDemo ? (
+              <button
+                type="button"
+                className="ib-res-btn"
+                data-testid="twin-generate-narratives-btn"
+                disabled={generatingNarratives}
+                onClick={() => void handleGenerateNarratives()}
+              >
+                {generatingNarratives
+                  ? isEn ? "Generating…" : "正在生成…"
+                  : narrativesMatchSelected
+                    ? isEn ? "Regenerate scripts" : "重新生成口述稿"
+                    : isEn ? "Generate 30-Q & scripts" : "按需生成 30 问与口述稿"}
+              </button>
+            ) : null}
+            {narrativesMatchSelected ? (
+              <GenerationProvenancePill
+                generationMode={effectiveNarratives.generation_mode}
+                degraded={effectiveNarratives.degraded}
+                modelId={effectiveNarratives.model_id}
+                tokensUsed={effectiveNarratives.tokens_used}
+              />
+            ) : null}
             <button
               type="button"
               className="ib-v32-tts-link"
               data-testid="twin-narrative-tts-btn"
-              disabled={!narratives || !activeNarrativeText.trim()}
+              disabled={!narrativesMatchSelected || !activeNarrativeText.trim()}
               onClick={speech.toggle}
             >
               <Volume2 size={14} aria-hidden="true" />
@@ -357,7 +361,13 @@ export function TwinProjectsTab({
 
         {speech.notice && <p role="status">{speech.notice}</p>}
         <p className="ib-v32-narrative-body" data-testid="twin-narrative-active-body">
-          {humanizeInlineTokens(activeNarrativeText, isEn)}
+          {narrativesMatchSelected && activeNarrativeText.trim()
+            ? humanizeInlineTokens(activeNarrativeText, isEn)
+            : selectedProject
+              ? isEn
+                ? `Click "Generate 30-Q & scripts" to build grounded 1/3/10-minute spoken scripts and a 30-question defense bank for "${selectedProject.name}".`
+                : `点击右侧「按需生成 30 问与口述稿」，即可基于简历与代码事实为「${selectedProject.name}」生成 1/3/10 分钟脱稿口述稿与 30 问追问防线。`
+              : humanizeInlineTokens(effectiveNarratives.pitch_1m || "", isEn)}
         </p>
 
         {(effectiveNarratives.evidence_refs ?? []).length > 0 ? (
@@ -541,39 +551,6 @@ export function TwinProjectsTab({
           </div>
         )}
       </section>
-
-      {/* Collapsible 4-Block Summary */}
-      <details className="ib-v32-dossier-fold">
-        <summary className="ib-v32-dossier-summary">
-          <span>
-            {isEn ? "Inspect core profile summary" : "展开查看核心画像摘要"}
-          </span>
-          <span aria-hidden="true">▾</span>
-        </summary>
-        <div className="ib-v32-dossier-body">
-          <div className="ib-v5-grid-2">
-            {blockDefs.map((b) => {
-              const items = blocks[b.key] || [];
-              return (
-                <div key={b.key} className="ib-v5-card">
-                  <div className="ib-v5-section-title">{b.title}</div>
-                  {items.length === 0 ? (
-                    <div className="ib-v5-section-sub">{fallbackEmpty}</div>
-                  ) : (
-                    <ul className="ib-v5-hairline-list">
-                      {items.map((line, i) => (
-                        <li key={i} className="ib-v5-hairline-row">
-                          <span>{humanizeInlineTokens(line, isEn)}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      </details>
     </div>
   );
 }

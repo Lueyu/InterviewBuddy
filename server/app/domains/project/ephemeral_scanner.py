@@ -17,7 +17,6 @@ from xml.etree import ElementTree
 
 import httpx
 
-
 logger = logging.getLogger(__name__)
 
 MAX_UPLOAD_BYTES = 15 * 1024 * 1024
@@ -101,6 +100,17 @@ def _extract_pptx_in_memory(buf: bytearray, streams: list[io.BytesIO]) -> str:
 
 
 def _extract_pdf_in_memory(buf: bytearray, streams: list[io.BytesIO]) -> str:
+    try:
+        from app.platform.documents.markdown import strip_internal_locators
+        from app.platform.documents.markdown.pdf_tables import _parse_pdf
+        from app.platform.documents.policy import KNOWLEDGE_POLICY
+
+        md_text, _meta = _parse_pdf(bytes(buf), KNOWLEDGE_POLICY)
+        cleaned = strip_internal_locators(md_text).strip()
+        if cleaned:
+            return cleaned[:MAX_EXTRACTED_CHARS]
+    except Exception:
+        pass
     parts: list[str] = []
     try:
         import pypdf  # type: ignore[import-not-found]
@@ -121,6 +131,8 @@ def _extract_pdf_in_memory(buf: bytearray, streams: list[io.BytesIO]) -> str:
             parts = []
     if parts:
         return "\n\n".join(parts)[:MAX_EXTRACTED_CHARS]
+    if bytes(buf[:5]) == b"%PDF-":
+        return ""
     return re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]+", " ", _decode_text_bytes(buf)).strip()[:MAX_EXTRACTED_CHARS]
 
 

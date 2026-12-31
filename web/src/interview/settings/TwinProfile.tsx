@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
-import { Link, useInRouterContext, useNavigate } from "react-router-dom";
+import { useContext, useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
+import { Link, useInRouterContext, useNavigate, useSearchParams } from "react-router-dom";
 import { api, normalizeError } from "../../api/client";
+import { WorkspaceSessionContext } from "../auth/AuthGate";
 import { useLocale } from "../../i18n";
 import {
   invalidateTwinAndLibrary,
@@ -18,9 +19,11 @@ import { usePackCapabilities } from "../packCapabilities";
 import { TwinMemoryTab } from "./TwinMemoryTab";
 import { TwinOverviewTab } from "./TwinOverviewTab";
 import { TwinProjectsTab } from "./TwinProjectsTab";
+import { TwinResumeIntakeDrawer, type IntakeMode } from "./TwinResumeIntakeDrawer";
 import {
   resolvePackDisplayLabel,
   type MemoryListResponse,
+  type ResumeCommitResponse,
   type TwinProfileData,
   type TwinSpokenNarratives,
   type TwinTabId,
@@ -53,11 +56,20 @@ interface TwinProfileProps {
 
 function TwinNavigateRegistrar({
   navRef,
+  onTabParam,
 }: {
   navRef: MutableRefObject<((to: string) => void) | null>;
+  onTabParam: (tab: TwinTabId) => void;
 }) {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   navRef.current = navigate;
+  const tabParam = searchParams.get("tab");
+  useEffect(() => {
+    if (tabParam === "overview" || tabParam === "memory" || tabParam === "projects") {
+      onTabParam(tabParam);
+    }
+  }, [tabParam, onTabParam]);
   return null;
 }
 
@@ -133,11 +145,24 @@ export function TwinProfile({
       : null;
   const errorMsg = actionError ?? queryError;
   const setErrorMsg = setActionError;
+  const wsSession = useContext(WorkspaceSessionContext);
+  const isDemo = Boolean(wsSession.demoReadonly || wsSession.activeWorkspace === "demo");
   const [uploadingDirect, setUploadingDirect] = useState(false);
   const [preparing, setPreparing] = useState(false);
   const [intake, setIntake] = useState<IntakePreview | null>(null);
-
+  const [intakeDrawerOpen, setIntakeDrawerOpen] = useState(false);
+  const [intakeDrawerMode, setIntakeDrawerMode] = useState<IntakeMode>("resume");
+  const [ignitionReceipt, setIgnitionReceipt] = useState<ResumeCommitResponse | null>(null);
   const directFileInputRef = useRef<HTMLInputElement | null>(null);
+  const notifyContextChanged = () => {
+    if (typeof window !== "undefined" && typeof window.dispatchEvent === "function") {
+      window.dispatchEvent(new Event("interview-context-changed"));
+    }
+  };
+  const openIntakeDrawer = (mode: IntakeMode = "resume") => {
+    setIntakeDrawerMode(mode);
+    setIntakeDrawerOpen(true);
+  };
 
   useEffect(() => {
     const incoming = profile?.agent_md?.explain_style;
@@ -195,22 +220,12 @@ export function TwinProfile({
     setErrorMsg(null);
     try {
       await uploadProjectMaterial(file, { sourcePlatform: "resume" });
-      setStatusMsg(
-        isEn
-          ? `Imported "${file.name}" directly into your prep dossier.`
-          : `已直接解析并导入「${file.name}」至备战档案。`,
-      );
-      if (typeof window !== "undefined" && typeof window.dispatchEvent === "function") {
-        window.dispatchEvent(new Event("interview-context-changed"));
-      }
+      setStatusMsg(isEn ? `Imported "${file.name}" directly into your prep dossier.` : `已直接解析并导入「${file.name}」至备战档案。`);
+      notifyContextChanged();
       await refreshAll();
     } catch (err) {
       const detail = normalizeError(err).message || (isEn ? "Request failed." : "请求失败");
-      setErrorMsg(
-        isEn
-          ? `Material import failed (not saved): ${detail}`
-          : `资料导入失败（未保存）：${detail}`,
-      );
+      setErrorMsg(isEn ? `Material import failed (not saved): ${detail}` : `资料导入失败（未保存）：${detail}`);
     } finally {
       setUploadingDirect(false);
       if (directFileInputRef.current) directFileInputRef.current.value = "";
@@ -388,6 +403,12 @@ export function TwinProfile({
         : `独立证据覆盖 ${coveredDomainsCount} / ${domains.length} 能力域`,
     );
   }
+  if (profile?.resume_dossier) {
+    const pCount = profile.projects?.length ?? profile.resume_dossier.projects?.length ?? 0;
+    subtitleParts.push(
+      isEn ? `Resume synced (${pCount} projects)` : `简历已建档（${pCount} 个项目）`,
+    );
+  }
 
   const isDegraded =
     profile?.generation_mode === "degraded_no_llm" ||
@@ -432,119 +453,57 @@ export function TwinProfile({
       className="ia-twin-profile ib-v5-page ib-v5-twin-rail"
       data-testid="hub-twin-profile"
     >
-      {inRouter ? <TwinNavigateRegistrar navRef={navRef} /> : null}
+      {inRouter ? <TwinNavigateRegistrar navRef={navRef} onTabParam={setActiveTab} /> : null}
       <input
         ref={directFileInputRef}
         type="file"
         hidden
         data-testid="twin-direct-upload-input"
-        aria-label={
-          caps.canRepoScan
-            ? isEn
-              ? "Import resume, project, or notes"
-              : "导入简历、项目文档或面经"
-            : isEn
-              ? "Import resume, business case, or notes"
-              : "导入简历、商业案例文档或面经"
-        }
-        accept={
-          caps.canRepoScan
-            ? ".md,.markdown,.txt,.pdf,.docx,.pptx,.zip"
-            : ".md,.markdown,.txt,.pdf,.docx,.pptx"
-        }
+        aria-label={caps.canRepoScan ? (isEn ? "Import resume, project, or notes" : "导入简历、项目文档或面经") : (isEn ? "Import resume, business case, or notes" : "导入简历、商业案例文档或面经")}
+        accept={caps.canRepoScan ? ".md,.markdown,.txt,.pdf,.docx,.pptx,.zip" : ".md,.markdown,.txt,.pdf,.docx,.pptx"}
         onChange={(e) => void handleDirectFileSelected(e.target.files)}
       />
-
       {isDegraded ? (
         <DegradedNoLlmBanner
           generationMode="degraded_no_llm"
           degraded={true}
-          degradedReason={
-            effectiveNarratives.degraded_reason ||
-            profile?.degraded_reason ||
-            "NO_ACTIVE_LLM_CREDENTIALS"
-          }
+          degradedReason={effectiveNarratives.degraded_reason || profile?.degraded_reason || "NO_ACTIVE_LLM_CREDENTIALS"}
           testId="twin-degraded-no-llm-banner"
         />
       ) : null}
 
-      {/* Editorial Hero Header */}
       <header className="ib-v5-twin-hero">
         <div className="ib-v5-twin-hero-left">
           <div className="ib-v5-twin-title-row">
-            <h1 className="ib-v5-twin-title" data-testid="twin-hero-title">
-              {heroTitle}
-            </h1>
+            <h1 className="ib-v5-twin-title" data-testid="twin-hero-title">{heroTitle}</h1>
             <TwinCompassDoodle />
           </div>
-          <p className="ib-v5-twin-sub" data-testid="twin-hero-sub">
-            {subtitleParts.join(" · ")}
-          </p>
+          <p className="ib-v5-twin-sub" data-testid="twin-hero-sub">{subtitleParts.join(" · ")}</p>
         </div>
 
         <div className="ib-v5-twin-hero-actions">
           {profile?.needs_cold_start && (
             profile.has_active_project === false && !onColdStart ? (
               inRouter ? (
-                <Link className="ib-v5-btn" to="/library/projects">
-                  {caps.canRepoScan
-                    ? isEn ? "Add project" : "添加项目"
-                    : isEn ? "Add case" : "添加案例经历"}
-                </Link>
+                <Link className="ib-v5-btn" to="/library/projects">{caps.canRepoScan ? (isEn ? "Add project" : "添加项目") : (isEn ? "Add case" : "添加案例经历")}</Link>
               ) : (
-                <a className="ib-v5-btn" href="/library/projects">
-                  {caps.canRepoScan
-                    ? isEn ? "Add project" : "添加项目"
-                    : isEn ? "Add case" : "添加案例经历"}
-                </a>
+                <a className="ib-v5-btn" href="/library/projects">{caps.canRepoScan ? (isEn ? "Add project" : "添加项目") : (isEn ? "Add case" : "添加案例经历")}</a>
               )
             ) : (
-              <button
-                type="button"
-                className="ib-v5-btn"
-                data-testid="twin-cold-start-btn"
-                onClick={() => void handleColdStart()}
-                disabled={preparing || uploadingDirect}
-              >
-                {preparing
-                  ? isEn ? "Preparing…" : "整理中…"
-                  : caps.canRepoScan
-                    ? isEn ? "Project questions" : "整理项目追问"
-                    : isEn ? "Case questions" : "整理案例追问"}
+              <button type="button" className="ib-v5-btn" data-testid="twin-cold-start-btn" onClick={() => void handleColdStart()} disabled={preparing || uploadingDirect}>
+                {preparing ? (isEn ? "Preparing…" : "整理中…") : caps.canRepoScan ? (isEn ? "Project questions" : "整理项目追问") : (isEn ? "Case questions" : "整理案例追问")}
               </button>
             )
           )}
-          {inRouter ? (
-            <Link to="/exam" className="ib-v5-btn ib-v5-twin-exam-btn">
-              {isEn ? "Focused Exam" : "专项测评"}
-            </Link>
-          ) : (
-            <a href="/exam" className="ib-v5-btn ib-v5-twin-exam-btn">
-              {isEn ? "Focused Exam" : "专项测评"}
-            </a>
-          )}
+          {inRouter ? <Link to="/exam" className="ib-v5-btn ib-v5-twin-exam-btn">{isEn ? "Focused Exam" : "专项测评"}</Link> : <a href="/exam" className="ib-v5-btn ib-v5-twin-exam-btn">{isEn ? "Focused Exam" : "专项测评"}</a>}
           <button
             type="button"
             className="ib-v5-btn ib-v5-btn--primary ib-v5-twin-import-btn"
             data-testid="twin-header-import-btn"
             disabled={uploadingDirect || preparing}
-            onClick={() => directFileInputRef.current?.click()}
+            onClick={() => openIntakeDrawer("resume")}
           >
-            {uploadingDirect
-              ? isEn
-                ? "Importing…"
-                : "解析中…"
-              : isStrictMobile
-                ? isEn
-                  ? "Import"
-                  : "导入资料"
-                : caps.canRepoScan
-                  ? isEn
-                    ? "Import Resume / Docs"
-                    : "导入简历 / 项目 / 面经"
-                  : isEn
-                    ? "Import Resume / Cases"
-                    : "导入简历 / 案例 / 面经"}
+            {uploadingDirect ? (isEn ? "Importing…" : "解析中…") : isStrictMobile ? (isEn ? "Import" : "导入资料") : caps.canRepoScan ? (isEn ? "Import Resume / Docs" : "导入简历 / 项目 / 面经") : (isEn ? "Import Resume / Cases" : "导入简历 / 案例 / 面经")}
           </button>
         </div>
       </header>
@@ -596,8 +555,8 @@ export function TwinProfile({
           onClick={() => setActiveTab("projects")}
         >
           {caps.canRepoScan
-            ? isEn ? "Projects & JD" : isStrictMobile ? "项目底牌" : "项目底牌与 JD"
-            : isEn ? "Cases & Projects" : isStrictMobile ? "商业案例" : "商业案例与项目经历"}
+            ? isEn ? "Resume & Projects" : "简历与项目"
+            : isEn ? "Resume & Cases" : "简历与案例"}
         </button>
       </nav>
 
@@ -676,17 +635,52 @@ export function TwinProfile({
           effectiveNarratives={effectiveNarratives}
           jdBattleground={jdBattleground}
           onJdBattlegroundChange={handleJdBattlegroundChange}
+          onNarrativesGenerated={(next) => {
+            setNarrativesOverride(next);
+            void refreshAll();
+          }}
           onStatusMsg={setStatusMsg}
-          onTriggerDirectUpload={() => directFileInputRef.current?.click()}
-          uploadingDirect={uploadingDirect}
+          onOpenIntake={openIntakeDrawer}
+          ignitionReceipt={ignitionReceipt}
+          onDismissReceipt={() => setIgnitionReceipt(null)}
+          onResumeDeleted={async () => {
+            setIgnitionReceipt(null);
+            setStatusMsg(isEn ? "Cleared resume snapshot (projects preserved)." : "已清除简历快照（项目底牌已保留）。");
+            notifyContextChanged();
+            await refreshAll();
+          }}
           onDismissHabit={handleDismissHabit}
           dismissingHabitId={dismissingHabitId}
           onStartVoiceMock={effectiveOnStartVoiceMock}
+          isDemo={isDemo}
           isEn={isEn}
           isStrictMobile={isStrictMobile}
           canRepoScan={caps.canRepoScan}
         />
       ) : null}
+
+      <TwinResumeIntakeDrawer
+        open={intakeDrawerOpen}
+        initialMode={intakeDrawerMode}
+        isEn={isEn}
+        isDemo={isDemo}
+        canRepoScan={caps.canRepoScan}
+        existingProjects={profile?.projects ?? []}
+        onClose={() => setIntakeDrawerOpen(false)}
+        onResumeCommitted={async (receipt) => {
+          notifyContextChanged(); await refreshAll();
+          setIgnitionReceipt(receipt); setActiveTab("projects"); setStatusMsg(null); setErrorMsg(null);
+          navRef.current?.("/twin?tab=projects");
+        }}
+        onProjectImported={async (msg) => {
+          notifyContextChanged(); await refreshAll();
+          setActiveTab("projects"); setStatusMsg(msg); setErrorMsg(null);
+          navRef.current?.("/twin?tab=projects");
+        }}
+        onNotesImported={async (_batchId, msg) => {
+          setStatusMsg(msg); setErrorMsg(null); await refreshAll();
+        }}
+      />
     </div>
   );
 }

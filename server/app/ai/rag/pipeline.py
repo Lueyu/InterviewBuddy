@@ -1,8 +1,8 @@
 """Study Chat 混合资料库检索适配与题库分页检索接口。"""
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
 import re
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from sqlalchemy import and_, func, or_, select
@@ -189,8 +189,8 @@ async def retrieve_library_hybrid(
     billing_scope: Any = None,
 ) -> dict[str, Any]:
     """Unified chat & ReAct tool adapter over `retrieve_knowledge_v2`."""
-    from app.platform.workspace.visibility import is_shared_public_bank_allowed
     from app.platform.runtime.excerpts import excerpt
+    from app.platform.workspace.visibility import is_shared_public_bank_allowed
 
     effective_public = bool(include_public and await is_shared_public_bank_allowed(session, workspace_id))
     spend_fuse_tripped = await is_spend_fuse_tripped(session)
@@ -335,6 +335,7 @@ async def retrieve_library_hybrid(
         "knowledge_doc": 6,
         "project_dossier": 4,
         "jd_source": 4,
+        "career_resume": 4,
     }
 
     for hit in hits:
@@ -424,6 +425,9 @@ async def retrieve_library_hybrid(
                     "jd_source",
                 )
             )
+        elif kind == "career_resume":
+            rid = pmeta.get("career_asset_id") or pmeta.get("id") or hit["source_id"]
+            sources.append(excerpt("career_resume", rid, f"个人简历 · {hit['title']}", {"候选人": pmeta.get("candidate_name") or "", "章节": hit.get("section_path") or "", "摘录": hit["excerpt"][:1200]}, "career_resume"))
         else:
             # Uploaded Multi-Format Knowledge Document (`knowledge_doc`)
             doc_payload: dict[str, Any] = {
@@ -462,6 +466,7 @@ async def retrieve_library_hybrid(
         ),
         "项目档案命中": sum(1 for h in hits if h["source_kind"] == "project_dossier"),
         "收藏JD命中": sum(1 for h in hits if h["source_kind"] == "jd_source"),
+        "个人简历命中": sum(1 for h in hits if h["source_kind"] == "career_resume"),
     }
     if linked_context:
         summary["关联图谱"] = [
