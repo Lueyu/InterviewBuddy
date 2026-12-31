@@ -14,6 +14,12 @@ from codekit.curriculum_author_engine import (
     AuthorLlmCallable,
     AuthorLlmReply,
 )
+from codekit.curriculum_consulting_prompts import (
+    CONSULTING_ANCHOR_SUMMARY,
+    CONSULTING_HTML_EXPLORABLE_SYSTEM_PROMPT,
+    build_consulting_html_task_pack_markdown,
+    is_consulting_personalization,
+)
 from codekit.curriculum_fuse import OuterFuseGuard
 from codekit.curriculum_fuse import extract_json_object as _extract_json_obj
 from codekit.curriculum_fuse import stitch_truncated_continuation as _stitch_continuation
@@ -178,6 +184,8 @@ def _collect_evidence(
 
 def build_html_task_pack_markdown(task: dict[str, Any]) -> str:
     """Export a copyable Task Pack for external agents / chats authoring an `html_explorable` lesson."""
+    if is_consulting_personalization(task.get("personalization_packet")):
+        return build_consulting_html_task_pack_markdown(task)
     mode = str(task.get("mode") or "create")
     payload = {
         "task_id": task.get("task_id"),
@@ -301,8 +309,13 @@ async def author_html_explorable_lesson(
         **({"existing_card_keys": existing_card_keys} if existing_card_keys else {}),
     }
 
+    system_prompt = (
+        CONSULTING_HTML_EXPLORABLE_SYSTEM_PROMPT
+        if is_consulting_personalization(personalization_packet)
+        else HTML_EXPLORABLE_SYSTEM_PROMPT
+    )
     messages: list[dict[str, Any]] = [
-        {"role": "system", "content": HTML_EXPLORABLE_SYSTEM_PROMPT},
+        {"role": "system", "content": system_prompt},
         {
             "role": "user",
             "content": (
@@ -439,7 +452,10 @@ async def author_html_explorable_lesson(
             return None, {"ok": False, "errors": ["[MISSING_SECTIONS] JSON 缺少非空 sections 数组。"], "warnings": [], "stats": {}}
         if not source_disclosure_allowed:
             spec = {**spec, "source_anchors": []}
-        body_html = assemble_explorable_html_from_spec(spec)
+        body_html = assemble_explorable_html_from_spec(
+            spec,
+            anchor_summary=CONSULTING_ANCHOR_SUMMARY if is_consulting_personalization(personalization_packet) else None,
+        )
         cards = _normalize_cards(spec.get("cards"), external_key)
         lesson_dict: dict[str, Any] = {
             "external_key": external_key,

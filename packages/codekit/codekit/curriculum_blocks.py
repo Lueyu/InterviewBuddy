@@ -14,7 +14,10 @@ from typing import Any
 MAX_BODY_CHARS = 118_000  # Backend CurriculumLessonIn hard cap is 120,000
 
 VALID_CARD_KINDS = frozenset({"concept", "tradeoff", "code_mechanism", "failure_mode", "metric"})
-VALID_REQUIRED_DIMS = frozenset({"mechanism", "tradeoffs_or_cost", "verified_metrics_or_bounds"})
+VALID_REQUIRED_DIMS = frozenset({
+    "mechanism", "tradeoffs_or_cost", "verified_metrics_or_bounds",
+    "mece_structure", "quantitative_sizing", "synthesis_recommendation",
+})
 VALID_TEACHING_TYPES = frozenset({
     "analogy_card", "diagram", "table", "step_stepper", "demo", "interactive_lab",
     "code_block", "chart", "micro_check", "interview_playbook", "formula_breakdown",

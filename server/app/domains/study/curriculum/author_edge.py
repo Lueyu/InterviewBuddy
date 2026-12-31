@@ -23,8 +23,39 @@ def _utcnow() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def list_available_runners(workspace_id: int) -> dict[str, Any]:
+def list_available_runners(workspace_id: int, *, allow_repo_scan: bool = True) -> dict[str, Any]:
     """Return A2A Agent Card capability roster combining live Edge WSS runners + cloud/MCP/pack modes."""
+    if not allow_repo_scan:
+        return {
+            "online_wss": False,
+            "managed_repos": [],
+            "authorized_roots": [],
+            "runners": [
+                {
+                    "runner_id": "cloud_concept",
+                    "runner_type": "cloud_concept",
+                    "name": "云端商业知识库精讲引擎（行业指标卡 / 财务估值 / 框架精讲）",
+                    "available": True,
+                    "requires_edge_wss": False,
+                    "supports_modes": ["concept_cloud", "update"],
+                    "reason": "",
+                },
+                {
+                    "runner_id": "task_pack",
+                    "runner_type": "task_pack",
+                    "name": "任务包导出与回贴（零耦合 · 任意外部对话）",
+                    "available": True,
+                    "requires_edge_wss": False,
+                    "supports_modes": ["create", "update", "concept_cloud"],
+                    "reason": "",
+                },
+            ],
+            "create_params_hint": {
+                "required": ["topic"],
+                "optional": ["mode", "content_format", "user_instructions", "runner_type", "runner_id"],
+                "note": "create 必填字段为 topic（非 title），补充大纲/要求写进 user_instructions；管理咨询请传 mode='concept_cloud', runner_type='cloud_concept', content_format='html_explorable'（禁止传 source_repo）。",
+            },
+        }
     hub = get_edge_ws_hub()
     telemetry = hub.get_workspace_live_telemetry(workspace_id)
     online_wss = bool(telemetry.get("online_wss"))

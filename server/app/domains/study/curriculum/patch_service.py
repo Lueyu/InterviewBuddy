@@ -8,6 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.ai.packs import resolve_pack_id_for_workspace
 from app.domains.assessment.exams.note_mastery import (
     build_note_mastery_loop_summary,
     extract_exam_gap_items,
@@ -38,15 +39,24 @@ def _compose_patch_instructions(
     zero_rubric_holes: int,
     gaps: list[dict[str, Any]],
     extra_instructions: str = "",
+    is_consulting: bool = False,
 ) -> str:
     score_txt = f"{exam_score:.1f}%" if isinstance(exam_score, (int, float)) else "未出分"
     hake_txt = f"{hake_gain * 100:.1f}%" if isinstance(hake_gain, (int, float)) else "待对比"
-    fmt_hint = (
-        "请严格按 tech-tutor v3 可交互 HTML 规范增量补洞（零源码主视图、零 border-left 左色条、零 Emoji、保留原有未漂移章节与卡片 external_card_key），"
-        "针对下方每一处失分洞补强对应的交互踩坑开关/排障层或 30 秒四块口述骨架。"
-        if content_format == "html_explorable"
-        else "请增量修订本讲精讲正文与卡片（保留未漂移章节与原 external_card_key），针对下方每一处失分洞补强机制辨析、边界公式与可观测防复发护栏。"
-    )
+    if is_consulting:
+        fmt_hint = (
+            "请严格按管理咨询商业精讲（case-tutor）可交互 HTML 规范增量补洞（零软件/代码术语、零 border-left 左色条、零 Emoji、保留原有未漂移章节与卡片 external_card_key），"
+            "针对下方每一处失分洞补强对应的行业指标卡、财务/估值敏感性沙盘或 30 秒金字塔高管口述骨架。"
+            if content_format == "html_explorable"
+            else "请增量修订本讲商业精讲正文与卡片（零代码术语，保留未漂移章节与原 external_card_key），针对下方每一处失分洞补强 MECE/北极星公式、定量校验与风险缓释方案。"
+        )
+    else:
+        fmt_hint = (
+            "请严格按 tech-tutor v3 可交互 HTML 规范增量补洞（零源码主视图、零 border-left 左色条、零 Emoji、保留原有未漂移章节与卡片 external_card_key），"
+            "针对下方每一处失分洞补强对应的交互踩坑开关/排障层或 30 秒四块口述骨架。"
+            if content_format == "html_explorable"
+            else "请增量修订本讲精讲正文与卡片（保留未漂移章节与原 external_card_key），针对下方每一处失分洞补强机制辨析、边界公式与可观测防复发护栏。"
+        )
     lines = [
         f"【按考试失分按需补洞】目标讲义：《{note_title}》",
         f"触发依据：{_phase_label(exam_phase)}（Exam #{exam_id}，得分 {score_txt}，Hake 增益 {hake_txt}，0 分漏块 {zero_rubric_holes} 处）。",
@@ -157,6 +167,8 @@ async def build_exam_gap_patch_plan(
     else:
         recommended_runner = "task_pack"
 
+    ws_row = await db.get(Workspace, workspace_id)
+    is_consulting = ws_row is not None and resolve_pack_id_for_workspace(ws_row) == "management-consulting"
     instructions = _compose_patch_instructions(
         note_title=note.title,
         content_format=content_format,
@@ -167,6 +179,7 @@ async def build_exam_gap_patch_plan(
         zero_rubric_holes=zero_holes,
         gaps=gaps,
         extra_instructions=extra_instructions,
+        is_consulting=is_consulting,
     )
 
     return {

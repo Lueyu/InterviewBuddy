@@ -23,7 +23,7 @@ function curriculumFormatLabel(raw: unknown, english: boolean): string | null {
   const key = typeof raw === "string" ? raw.trim().toLowerCase() : "";
   if (!key) return null;
   if (key === "html_explorable") {
-    return english ? "Explorable Interactive HTML (v3)" : "可交互实验讲义（HTML · tech-tutor v3）";
+    return english ? "Explorable Interactive HTML" : "可交互实验讲义（HTML）";
   }
   if (key === "markdown") {
     return english ? "Structured Lesson (Markdown)" : "结构化精讲（Markdown）";

@@ -13,6 +13,7 @@ import {
 import { useWorkspaceSession } from "../../components/WorkspaceLogin";
 import { useLocale } from "../../i18n";
 import { SkeletonRows } from "../kit/MotionFeedback";
+import { usePackCapabilities } from "../packCapabilities";
 import { CurriculumAuthorModal } from "./CurriculumAuthorModal";
 import { CurriculumImportModal } from "./CurriculumImportModal";
 
@@ -38,6 +39,8 @@ export function MaterialsCurriculumPanel() {
   const english = useLocale() === "en";
   const text = (zh: string, en: string) => (english ? en : zh);
   const { demoReadonly } = useWorkspaceSession();
+  const caps = usePackCapabilities();
+  const isConsulting = caps.isConsulting;
 
   const [listData, setListData] = useState<CurriculumListResponse | null>(null);
   const [progress, setProgress] = useState<CurriculumProgressResponse | null>(null);
@@ -119,10 +122,15 @@ export function MaterialsCurriculumPanel() {
         <div className="cp-curr-demo-banner" data-testid="curriculum-demo-banner" role="status">
           <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
             <Lock size={14} aria-hidden="true" />
-            {text(
-              "只读体验模式 · 登录后解锁 AI 精讲生成与本机代码增量更新",
-              "Read-only demo mode · Sign in to unlock AI lesson authoring & local source updates",
-            )}
+            {isConsulting
+              ? text(
+                  "只读体验模式 · 登录后解锁 AI 商业精讲生成（行业指标卡 / 财务估值 / 框架精讲）",
+                  "Read-only demo mode · Sign in to unlock AI business lesson authoring (metric cards, valuation & frameworks)",
+                )
+              : text(
+                  "只读体验模式 · 登录后解锁 AI 精讲生成与本机代码增量更新",
+                  "Read-only demo mode · Sign in to unlock AI lesson authoring & local source updates",
+                )}
           </span>
         </div>
       ) : null}
@@ -241,12 +249,21 @@ export function MaterialsCurriculumPanel() {
       ) : lessons.length === 0 ? (
         <div className="cp-curr-empty" data-testid="curriculum-empty-state">
           <BookOpen size={22} aria-hidden="true" />
-          <strong>{text("还没有导入系统精讲课程", "No curriculum lessons imported yet")}</strong>
+          <strong>
+            {isConsulting
+              ? text("还没有生成商业精讲讲义", "No business lessons authored yet")
+              : text("还没有导入系统精讲课程", "No curriculum lessons imported yet")}
+          </strong>
           <p>
-            {text(
-              "导入结构化精讲 JSON 后，即可在此管理学习进度、刷到期抽查卡，或在伴学对话中用 /study 与自然语言随时唤出右侧精读分屏。",
-              "Import structured curriculum JSON to track mastery, drill due SRS cards, or summon the split reader directly in chat via /study.",
-            )}
+            {isConsulting
+              ? text(
+                  "可一键生成交互式行业指标卡、财务三表与估值排雷、或 MECE/北极星框架精讲，也可以在对话中用 /case-tutor 边学边沉淀。",
+                  "Generate interactive industry metric cards, financial valuation guides, or MECE/North Star framework lessons, or study directly via /case-tutor in chat.",
+                )
+              : text(
+                  "导入结构化精讲 JSON 后，即可在此管理学习进度、刷到期抽查卡，或在伴学对话中用 /study 与自然语言随时唤出右侧精读分屏。",
+                  "Import structured curriculum JSON to track mastery, drill due SRS cards, or summon the split reader directly in chat via /study.",
+                )}
           </p>
           <div style={{ display: "inline-flex", gap: 8, flexWrap: "wrap", justifyContent: "center" }}>
             <button
@@ -325,7 +342,9 @@ export function MaterialsCurriculumPanel() {
                         ? text("只读体验模式，登录后可更新", "Read-only demo mode")
                         : lesson.content_format === "html_explorable"
                           ? text("AI 增量更新本讲可交互 HTML 讲义", "AI update this explorable HTML lesson")
-                          : text("按最新源码与个人画像增量更新本讲", "Incrementally update this lesson")
+                          : isConsulting
+                            ? text("按最新商业资料与个人画像增量更新本讲", "Incrementally update this business lesson")
+                            : text("按最新源码与个人画像增量更新本讲", "Incrementally update this lesson")
                     }
                     onClick={() => setAuthorState({ open: true, mode: "update", lesson })}
                   >

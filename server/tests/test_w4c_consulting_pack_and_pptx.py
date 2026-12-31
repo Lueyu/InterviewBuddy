@@ -109,7 +109,7 @@ def test_management_consulting_pack_bundle_and_tool_exclusions() -> None:
         "curriculum_author",
         "commute_podcast",
     ]
-    assert pack["pack_skills"] == ["case", "pei"]
+    assert pack["pack_skills"] == ["case", "pei", "case-tutor"]
     assert pack["ui_capabilities"] == {
         "code_ide": False,
         "repo_scan": False,
@@ -142,7 +142,7 @@ def test_management_consulting_pack_bundle_and_tool_exclusions() -> None:
         tree_obj = json.loads((PACK_DIR / "grill_trees" / tree_name).read_text(encoding="utf-8"))
         assert len(tree_obj["stages"]) >= 4
 
-    for skill_name in ("case.md", "pei.md"):
+    for skill_name in ("case.md", "pei.md", "case-tutor.md"):
         skill_txt = (PACK_DIR / "skills" / skill_name).read_text(encoding="utf-8")
         assert len(skill_txt.strip()) > 200
 

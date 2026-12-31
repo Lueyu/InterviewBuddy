@@ -483,7 +483,7 @@ async def _load_turn(session, message_id, attempt, coach, trace):
             from app.domains.study.mastery_tutor_context import load_study_pane_mastery_context
 
             study_mastery_loop = await load_study_pane_mastery_context(
-                session, row.workspace_id, mastery_note_id,
+                session, row.workspace_id, mastery_note_id, pack_id=pack_id,
             )
         except Exception:
             study_mastery_loop = None

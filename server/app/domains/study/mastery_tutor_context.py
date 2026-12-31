@@ -12,6 +12,8 @@ async def load_study_pane_mastery_context(
     session: AsyncSession,
     workspace_id: int,
     note_id: int | None,
+    *,
+    pack_id: str | None = None,
 ) -> dict[str, Any] | None:
     """Load compact Pre/Post Hake snapshot and exact missed_points for the active study_note turn."""
     if not isinstance(note_id, int) or note_id <= 0:
@@ -42,16 +44,29 @@ async def load_study_pane_mastery_context(
         else ("N/A (baseline 100%)" if summary.get("hake_status") == "baseline_full" else "pending")
     )
 
+    is_consulting = str(pack_id or "").strip().lower() == "management-consulting"
     directive = (
-        "TECH-TUTOR V3 GAP-TARGETED DERIVATION (ACTIVE FOR THIS LESSON): "
+        "CASE-TUTOR GAP-TARGETED DERIVATION (ACTIVE FOR THIS BUSINESS LESSON): "
         "The learner has completed closed-book assessment(s) on this lesson; exact missed_points and zero-score rubric holes are attached in `mastery_loop.latest_gaps`. "
         "1) Skip concepts the learner already answered accurately and spend 100% of effort closing the exact gaps listed. "
-        "2) Lead with a crisp everyday analogy + underlying engine/physical invariant before application layers; ask ONLY ONE crisp trade-off hook per turn. "
-        "3) If a gap scored 0/full (blank or fundamental misconception), first present a clean 2-camp mental model before asking the learner to reason—never force blind guessing. "
-        "4) Immediately honor a user request like '直讲' / 'just explain' by giving a crystal-clear direct derivation (do NOT suggest skipping post-test verification). "
-        "5) Drill the 4-block interview answer skeleton to eliminate 0-point omitted sections: "
-        "(1) Conclusion / stop-the-bleeding first -> (2) Core mechanism / layered attribution -> (3) Boundaries, auth & quantitative formula -> (4) Observability & CI regression guard. "
-        "6) Keep main explanations free of raw multi-line source dumps, internal filenames, or private variable names unless the learner explicitly asks to inspect live source."
+        "2) Lead with crisp commercial intuition and the core equation (unit economics, valuation, or North Star tree) before details; ask ONLY ONE crisp decision or math hook per turn. "
+        "3) If a gap scored 0/full, first lay out the two competing commercial frameworks before asking the learner to reason—never force blind guessing. "
+        "4) Immediately honor a user request like '直讲' / 'just explain' with a crystal-clear direct derivation (do NOT suggest skipping post-test verification). "
+        "5) Drill the 3-block Pyramid executive skeleton to eliminate 0-point omitted sections: "
+        "(1) Conclusion-First recommendation -> (2) 2-3 quantified pillars & formula sanity checks -> (3) Top execution risk & 90-day pilot mitigation. "
+        "6) Strictly stay in business/consulting terminology—zero software engineering, code, or CI jargon."
+        if is_consulting
+        else (
+            "TECH-TUTOR V3 GAP-TARGETED DERIVATION (ACTIVE FOR THIS LESSON): "
+            "The learner has completed closed-book assessment(s) on this lesson; exact missed_points and zero-score rubric holes are attached in `mastery_loop.latest_gaps`. "
+            "1) Skip concepts the learner already answered accurately and spend 100% of effort closing the exact gaps listed. "
+            "2) Lead with a crisp everyday analogy + underlying engine/physical invariant before application layers; ask ONLY ONE crisp trade-off hook per turn. "
+            "3) If a gap scored 0/full (blank or fundamental misconception), first present a clean 2-camp mental model before asking the learner to reason—never force blind guessing. "
+            "4) Immediately honor a user request like '直讲' / 'just explain' by giving a crystal-clear direct derivation (do NOT suggest skipping post-test verification). "
+            "5) Drill the 4-block interview answer skeleton to eliminate 0-point omitted sections: "
+            "(1) Conclusion / stop-the-bleeding first -> (2) Core mechanism / layered attribution -> (3) Boundaries, auth & quantitative formula -> (4) Observability & CI regression guard. "
+            "6) Keep main explanations free of raw multi-line source dumps, internal filenames, or private variable names unless the learner explicitly asks to inspect live source."
+        )
     )
 
     return {
