@@ -125,6 +125,7 @@ async def _hydrate_workspace_overlays(session: AsyncSession | None, workspace_id
         store = get_authored_store(session)
     except ValueError:
         return
+    if isinstance(store, DbDocumentStore) and not isinstance(session, AsyncSession): return
     ws_id = int(workspace_id)
     skill_reg, pack_reg = get_workspace_skill_registry(ws_id), get_workspace_pack_registry(ws_id)
     grouped: dict[str, dict[str, str]] = {}; seen_ov: set[str] = set()
