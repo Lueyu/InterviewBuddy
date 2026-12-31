@@ -25,7 +25,7 @@ tags: [learn, distill, agent-md, skills, memory]
 
 | 教训类型 | 目标层 | 调用工具与约束 |
 | :--- | :--- | :--- |
-| **1. 全局常驻的讲解/沟通偏好**（短规则、跨话题普适、1–2 句话能写清） | `agent.md`（`## 对内讲解风格`） | `propose_resource_change(kind="profile_doc", op="create"\|"update", params={"file_path": "agent.md", "content": ..., "expected_version": ...})`。<br>**硬红线**：① 完整保留现有 `## 对外考场标尺` 原文；② **严禁**把降低难度、不追问源码、放水等要求写入 `## 对外考场标尺`；③ 全文严格 `<= 600` 字符，超预算时先合并精简旧条目。 |
+| **1. 全局常驻的讲解/沟通偏好**（短规则、跨话题普适、1–2 句话能写清） | `agent.md`（`## 对内讲解风格`） | `propose_resource_change(kind="profile_doc", op="create"\|"update", params={"file_path": "agent.md", "content": ..., "expected_version": ...})`。<br>**硬红线**：① 完整保留现有 `## 对外考场标尺` 原文；② **严禁**把降低难度、不追问源码、放水等要求写入 `## 对外考场标尺`；③ 全文严格 `<= 1200` 字符，超预算时先合并精简旧条目。 |
 | **2. 多步骤可复用训练/复盘/诊断流程**（超过 3 行、按特定场景才需触发） | `skills/<slug>.md`（工作区自定义技能） | **必须先调用 `load_skill(name="writing-skills")`** 遵循 TDD 压力基线、CSO 纯触发条件 `description` 与声明式 Frontmatter 规范，再调用 `propose_resource_change(kind="skill", op="create"\|"update", params={"name": "<slug>", "file_path": "skills/<slug>.md", "content": ..., "expected_version": ...})`。 |
 | **3. 具体项目决策、求职目标、14 天阶段聚焦或单次复盘事实** | `MemoryItem`（三层语义记忆） | `propose_resource_change(kind="memory", op="create", params={"mtype": "StandingRule"\|"LearningPreference"\|"ProjectDecision"\|"WorkingFocus", "content": ..., ...})`。 |
 

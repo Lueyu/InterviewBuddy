@@ -1,0 +1,121 @@
+"""PR 1 regression tests: lift length suppression, teaching-first prompts, model output_limit, and agent.md 1200-char cap."""
+from __future__ import annotations
+
+from app.ai.harness.context.tool_gating import apply_turn_runtime_directives
+from app.ai.memory.long_term.dream_induction import (
+    AGENT_MD_EXTERNAL_HEADER,
+    AGENT_MD_INTERNAL_HEADER,
+    AGENT_MD_MAX_CHARS,
+    AGENT_MD_MAX_ENTRY_CHARS,
+    parse_and_render_agent_md,
+)
+from app.config import Settings
+from app.domains.config_control.llm_runtime import MAX_RUNTIME_OUTPUT_TOKENS, OUTPUT_BUDGET_PRESETS
+from app.domains.study.routing_policy import TutoringIntent, tutoring_profiles
+from app.platform.i18n.core import message as localized_message
+
+
+def test_thinking_disabled_decoupled_from_length_compression_in_zh_and_en() -> None:
+    zh = apply_turn_runtime_directives(
+        {"topic": "kv-cache"},
+        effective_thinking="disabled",
+        language="zh-CN",
+        active_model="qwen3.5-plus",
+    )
+    zh_dir = zh["turn_directives"]["fast_reply_mode"]
+    assert "不限制回答篇幅" in zh_dir
+    assert "禁止为了求快而跳步" in zh_dir
+    assert "保持简明扼要" not in zh_dir
+    assert "不要铺陈四段式长文" not in zh_dir
+
+    en = apply_turn_runtime_directives(
+        {"topic": "kv-cache"},
+        effective_thinking="disabled",
+        language="en",
+        active_model="qwen3.5-plus",
+    )
+    en_dir = en["turn_directives"]["fast_reply_mode"]
+    assert "do NOT compress reply length" in en_dir
+    assert "skip reasoning steps" in en_dir
+    assert "concise supporting facts" not in en_dir
+
+
+def test_tutoring_profiles_honors_model_output_limit_and_outer_fuse_defaults() -> None:
+    settings = Settings()
+    assert settings.study_output_budget == 48000
+    assert settings.study_flash_output_tokens == 32000
+    assert settings.study_strong_output_tokens == 32000
+    assert MAX_RUNTIME_OUTPUT_TOKENS == 32000
+    assert OUTPUT_BUDGET_PRESETS["standard"] == 24576
+    assert OUTPUT_BUDGET_PRESETS["detailed"] == 32000
+
+    intent = TutoringIntent("coach", "flash", (("direct_teaching", "direct"),), frozenset(), "not_required", 0)
+    base_with_high_cap = {
+        "provider": "compatible",
+        "base_url": "https://api.example.invalid/v1",
+        "api_key": "sk-test",
+        "model": "qwen3.5-plus",
+        "output_limit": 65536,
+        "override_applied": True,
+    }
+    profiles_high, _ = tutoring_profiles(base_with_high_cap, settings, "auto", intent)
+    assert profiles_high and profiles_high[0].output_tokens == 32000
+
+    base_with_small_cap = {**base_with_high_cap, "output_limit": 8192}
+    profiles_small, _ = tutoring_profiles(base_with_small_cap, settings, "auto", intent)
+    assert profiles_small and profiles_small[0].output_tokens == 8192
+
+    base_no_cap = {k: v for k, v in base_with_high_cap.items() if k != "output_limit"}
+    profiles_default, _ = tutoring_profiles(base_no_cap, settings, "auto", intent)
+    assert profiles_default and profiles_default[0].output_tokens == settings.study_flash_output_tokens
+
+
+def test_teaching_simplify_and_base_prioritize_step_by_step_mastery() -> None:
+    zh_simplify = localized_message("teaching.simplify", "zh-CN")
+    assert "不设篇幅上限" in zh_simplify
+    assert "严禁跳步" in zh_simplify
+    assert "反例" in zh_simplify
+    assert "短例子" not in zh_simplify
+
+    en_simplify = localized_message("teaching.simplify", "en")
+    assert "no artificial length cap" in en_simplify
+    assert "never skip intermediate reasoning steps" in en_simplify
+    assert "counterexample" in en_simplify
+    assert "one short example" not in en_simplify
+
+    zh_base = localized_message("teaching.base", "zh-CN")
+    assert "把学习者彻底教会而非限制字数" in zh_base
+    assert "严禁跳步" in zh_base
+
+
+def test_agent_md_cap_1200_preserves_long_rules_and_external_rubric() -> None:
+    assert AGENT_MD_MAX_CHARS == 1200
+    assert AGENT_MD_MAX_ENTRY_CHARS >= 200
+
+    long_sprint_rule = (
+        "2027-02-06 冲刺唯一主线：只认 00 号路线图的 L01–L18 现成交互精讲 + 绑定题库 + "
+        "C01–C04 压轴 + M01–M04 模面（25 纯工作日×5h 保底）。"
+    )
+    assert len(long_sprint_rule) > 90
+    raw = (
+        f"{AGENT_MD_INTERNAL_HEADER}\n"
+        f"- {long_sprint_rule}\n\n"
+        f"{AGENT_MD_EXTERNAL_HEADER}\n"
+        "- 目标岗位 AI Agent 应用开发工程师 (P6) 标尺：严守架构权衡与源码追问，不降标准。\n"
+    )
+    rendered = parse_and_render_agent_md(raw, "遇到推导必须用具体数值演算和反例把因果讲透。")
+    assert long_sprint_rule in rendered
+    assert "保底）。" in rendered
+    assert AGENT_MD_EXTERNAL_HEADER in rendered
+    assert "不降标准。" in rendered
+    assert len(rendered) <= AGENT_MD_MAX_CHARS
+
+    # Stress test: many long internal entries still keep the external rubric intact
+    many_entries = "\n".join(f"- 规则{i}：" + ("深度推导不跳步并配具体数值反例" * 8) for i in range(10))
+    stress_raw = (
+        f"{AGENT_MD_INTERNAL_HEADER}\n{many_entries}\n\n"
+        f"{AGENT_MD_EXTERNAL_HEADER}\n- 考场标尺完整保留不可截断。\n"
+    )
+    stress_rendered = parse_and_render_agent_md(stress_raw, "新增一条讲解规则，验证不会截断外部考场标尺。")
+    assert len(stress_rendered) <= AGENT_MD_MAX_CHARS
+    assert "- 考场标尺完整保留不可截断。" in stress_rendered

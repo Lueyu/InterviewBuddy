@@ -24,7 +24,8 @@ AGENT_MD_PATH = "agent.md"
 AGENT_MD_INTERNAL_HEADER = "## 对内讲解风格"
 AGENT_MD_EXTERNAL_HEADER = "## 对外考场标尺"
 AGENT_MD_MAX_ENTRIES_PER_SECTION = 8
-AGENT_MD_MAX_CHARS = 600
+AGENT_MD_MAX_CHARS = 1200
+AGENT_MD_MAX_ENTRY_CHARS = 220
 
 _FRICTION_RE = re.compile(
     r"(?:没听懂|没看懂|太抽象|听不懂|说人话|先给结论|先说结论|给个?类比|举例说明|详细点|精简点|don't understand|too abstract|use an analogy)",
@@ -79,7 +80,7 @@ def parse_and_render_agent_md(raw_text: str, new_entry: str) -> str:
             external_lines.append(line.rstrip())
     deduped, seen = [], set()
     for item in [*internal_lines, new_entry]:
-        clean = re.sub(r"\s+", " ", item).strip().lstrip("- ").strip()[:90]
+        clean = re.sub(r"\s+", " ", item).strip().lstrip("- ").strip()[:AGENT_MD_MAX_ENTRY_CHARS]
         if clean and (norm := normalize_memory_text(clean)) not in seen:
             seen.add(norm)
             deduped.append(clean)
@@ -94,7 +95,12 @@ def parse_and_render_agent_md(raw_text: str, new_entry: str) -> str:
     while len(rendered) > AGENT_MD_MAX_CHARS and len(deduped) > 1:
         deduped.pop(0)
         rendered = _assemble(deduped)
-    return rendered[:AGENT_MD_MAX_CHARS]
+    if len(rendered) > AGENT_MD_MAX_CHARS and deduped:
+        ext_section = f"\n\n{AGENT_MD_EXTERNAL_HEADER}\n" + "\n".join(ext_block) + "\n"
+        avail = max(16, AGENT_MD_MAX_CHARS - len(AGENT_MD_INTERNAL_HEADER) - len(ext_section) - 4)
+        deduped[-1] = deduped[-1][:avail].rstrip()
+        rendered = _assemble(deduped)
+    return rendered if len(rendered) <= AGENT_MD_MAX_CHARS else rendered[:AGENT_MD_MAX_CHARS]
 
 
 async def induce_agent_md_default(

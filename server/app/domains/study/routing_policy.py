@@ -244,9 +244,16 @@ def tutoring_profiles(base: dict, settings: Settings, mode: str, intent: Tutorin
         if not STREAM_CAPABILITIES <= capabilities:
             skipped[tier] = "capability"
             continue
+        tier_output_tokens = int(getattr(settings, f"study_{tier}_output_tokens"))
+        raw_model_limit = config.get("output_limit")
+        profile_output_tokens = (
+            min(int(raw_model_limit), 32000)
+            if isinstance(raw_model_limit, int) and not isinstance(raw_model_limit, bool) and raw_model_limit > 0
+            else tier_output_tokens
+        )
         profiles.append(TutoringProfile(
             tier, config, capabilities, getattr(settings, f"study_{tier}_context"),
-            getattr(settings, f"study_{tier}_output_tokens"), identity,
+            profile_output_tokens, identity,
         ))
     profiles.sort(key=lambda candidate: (
         len(intent.specialties - candidate.capabilities), candidate.tier != intent.preferred_tier,

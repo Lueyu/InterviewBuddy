@@ -218,7 +218,8 @@ async def test_fast_reply_directive_injects_in_z4_only_preserving_z1_prefix_cach
         active_model="qwen4-max",
     )
     assert "fast_reply_mode" not in base_req["turn_directives"]  # non-mutating
-    assert "快速直答" in updated_fast["turn_directives"]["fast_reply_mode"]
+    assert "不限制回答篇幅" in updated_fast["turn_directives"]["fast_reply_mode"]
+    assert "保持简明扼要" not in updated_fast["turn_directives"]["fast_reply_mode"]
     assert "qwen4-max" in updated_fast["turn_directives"]["runtime_context"]
     assert updated_fast.get("current_date")
 
