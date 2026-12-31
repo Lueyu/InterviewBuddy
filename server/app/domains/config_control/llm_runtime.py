@@ -12,8 +12,8 @@ from app.models import StudySession, Workspace
 VALID_THINKING_MODES: frozenset[str] = frozenset({"auto", "enabled", "disabled"})
 OUTPUT_BUDGET_PRESETS: dict[str, int] = {
     "concise": 4096,
-    "standard": 12288,
-    "detailed": 24576,
+    "standard": 24576,
+    "detailed": 32000,
 }
 MIN_OUTPUT_TOKENS = 512
 MAX_RUNTIME_OUTPUT_TOKENS = 32000

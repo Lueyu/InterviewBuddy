@@ -72,7 +72,7 @@ async def build_learner_personalization_packet(
     """Assemble the 4-layer Learner Personalization Packet for Curriculum Authoring."""
     # Layer 1: Unified Digital Twin Context (ProfileCard + agent.md)
     twin = await load_unified_twin_context(db, workspace_id, pack_id=pack_id)
-    twin_brief = twin.to_brief_dict(max_item_chars=240, max_agent_md_chars=900)
+    twin_brief = twin.to_brief_dict(max_item_chars=240, max_agent_md_chars=1200)
 
     # Layer 2: Topic-scoped ACTIVE long-term memories
     q_tokens = _topic_tokens(topic, external_key, domain_id)

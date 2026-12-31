@@ -225,13 +225,15 @@ def apply_turn_runtime_directives(
 
     if effective_thinking == "disabled":
         td["fast_reply_mode"] = (
-            "Fast Reply mode is ON: lead with the direct, accurate answer and concise supporting facts—"
-            "do NOT expand into a long multi-section interview essay unless explicitly requested. "
+            "Thinking mode is OFF (reduces hidden reasoning latency and unnecessary tool rounds ONLY—"
+            "do NOT compress reply length, skip reasoning steps, or settle for a terse outline): "
+            "teach thoroughly with clear causal steps, concrete examples, and key edge cases until the learner truly understands. "
             "Answer directly with 0 tool calls when no lookup is needed; when verification is required, "
-            "jump straight to the most relevant tool (1-2 targeted calls max) and wrap up immediately without sprawling exploration."
+            "jump straight to the most relevant tool (1-2 targeted calls max) and wrap up without sprawling exploration."
             if is_en
-            else "当前为「快速直答」模式：先直接给出准确结论与最核心依据，保持简明扼要（除非用户明确要求详细展开、面试八股或长文，否则不要铺陈四段式长文、泛泛面试话术或凑篇幅）。"
-            "仅靠已有知识即可准确回答的问题 0 次调工具直接作答；确需查证时直奔最对口工具做 1–2 次精准查询后立刻收口，禁止多轮发散式翻查。"
+            else "当前已关闭深度思考（仅减少隐藏推理耗时与多余工具翻查，不限制回答篇幅、不压缩教学深度）："
+            "直接聚焦把底层因果、关键边界与具体例子一步步讲透直至教会，禁止为了求快而跳步或敷衍给几行提纲。"
+            "仅靠已有知识即可讲透的问题 0 次调工具直接作答；确需查证时直奔最对口工具做 1–2 次精准查询后立刻进入讲解，禁止多轮发散式翻查。"
         )
     else:
         td.pop("fast_reply_mode", None)

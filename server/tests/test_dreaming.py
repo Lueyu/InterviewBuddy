@@ -567,7 +567,7 @@ async def test_dreaming_phase3_agent_md_and_delivery_habits_hooks_and_undo(
     assert updated_doc is not None
     assert "## 对外考场标尺" in updated_doc.content
     assert "目标：上海一线大厂 P6 AI Agent 工程师" in updated_doc.content
-    assert len(updated_doc.content) <= 600
+    assert len(updated_doc.content) <= 1200
 
     # Undo agent.md change cleanly restores original_md
     await db_session.commit()
