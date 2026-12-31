@@ -23,6 +23,80 @@ from interviewbuddy_cli.privacy_guard import (
 from interviewbuddy_cli.state_db import load_device_policy
 
 
+def _read_single_slice_sync(
+    repo_root: Path,
+    target_file: Path,
+    sl_path: str,
+    start_line: int,
+    raw_end: int,
+    *,
+    blocklist_fn: Any,
+    scrub_fn: Any,
+    home_dir: Path | None,
+) -> dict[str, Any]:
+    chk = blocklist_fn(target_file, home_dir=home_dir)
+    if not chk.allowed:
+        return {"_rpc_error": True, "error_code": PRIVACY_BLOCKLIST_ERROR_CODE, "message": chk.reason}
+    rel_norm = target_file.relative_to(repo_root).as_posix() if repo_root in target_file.parents else sl_path
+    if not target_file.is_file():
+        return {
+            "path": rel_norm,
+            "found": False,
+            "start_line": start_line,
+            "end_line": start_line,
+            "total_lines": 0,
+            "content": "",
+        }
+    try:
+        if target_file.stat().st_size > _MAX_FILE_READ_BYTES:
+            return {
+                "path": rel_norm,
+                "found": False,
+                "start_line": start_line,
+                "end_line": start_line,
+                "total_lines": 0,
+                "content": "",
+                "reason": "file_too_large",
+            }
+        raw_bytes = target_file.read_bytes()
+    except OSError:
+        return {
+            "path": rel_norm,
+            "found": False,
+            "start_line": start_line,
+            "end_line": start_line,
+            "total_lines": 0,
+            "content": "",
+        }
+    if b"\x00" in raw_bytes:
+        return {
+            "path": rel_norm,
+            "found": False,
+            "start_line": start_line,
+            "end_line": start_line,
+            "total_lines": 0,
+            "content": "",
+            "reason": "binary_file",
+        }
+    lines = raw_bytes.decode("utf-8", errors="replace").splitlines()
+    total = len(lines)
+    if total == 0:
+        lo, hi, content = 1, 0, ""
+    else:
+        lo = max(1, min(start_line, total))
+        hi = max(lo, min(raw_end, total, lo + _MAX_SLICE_LINES - 1))
+        content = scrub_fn("\n".join(lines[lo - 1 : hi]))
+    return {
+        "path": rel_norm,
+        "found": True,
+        "start_line": lo,
+        "end_line": hi,
+        "total_lines": total,
+        "citation": f"{rel_norm}:{lo}-{hi}",
+        "content": content,
+    }
+
+
 class DaemonCodeRpcMixin:
     """Mixin implementing zero-index live tree, skeleton, and slice inspection RPCs."""
 
@@ -187,85 +261,22 @@ class DaemonCodeRpcMixin:
                     "error_code": "OUTSIDE_AUTHORIZED_WORKSPACE",
                     "message": f"Slice path escapes repository root: {sl_path!r}",
                 }
-            chk = blocklist_fn(target_file, home_dir=self.home_dir)
-            if not chk.allowed:
-                return {"_rpc_error": True, "error_code": PRIVACY_BLOCKLIST_ERROR_CODE, "message": chk.reason}
-
             start_line = max(1, int(sl.get("start_line") or 1))
             raw_end = int(sl.get("end_line") or (start_line + 79))
-            rel_norm = target_file.relative_to(repo_root).as_posix() if repo_root in target_file.parents else sl_path
-            if not target_file.is_file():
-                slices_out.append(
-                    {
-                        "path": rel_norm,
-                        "found": False,
-                        "start_line": start_line,
-                        "end_line": start_line,
-                        "total_lines": 0,
-                        "content": "",
-                    }
-                )
-                continue
-            try:
-                if target_file.stat().st_size > _MAX_FILE_READ_BYTES:
-                    slices_out.append(
-                        {
-                            "path": rel_norm,
-                            "found": False,
-                            "start_line": start_line,
-                            "end_line": start_line,
-                            "total_lines": 0,
-                            "content": "",
-                            "reason": "file_too_large",
-                        }
-                    )
-                    continue
-                raw_bytes = target_file.read_bytes()
-            except OSError:
-                slices_out.append(
-                    {
-                        "path": rel_norm,
-                        "found": False,
-                        "start_line": start_line,
-                        "end_line": start_line,
-                        "total_lines": 0,
-                        "content": "",
-                    }
-                )
-                continue
-            if b"\x00" in raw_bytes:
-                slices_out.append(
-                    {
-                        "path": rel_norm,
-                        "found": False,
-                        "start_line": start_line,
-                        "end_line": start_line,
-                        "total_lines": 0,
-                        "content": "",
-                        "reason": "binary_file",
-                    }
-                )
-                continue
-
-            lines = raw_bytes.decode("utf-8", errors="replace").splitlines()
-            total = len(lines)
-            if total == 0:
-                lo, hi, content = 1, 0, ""
-            else:
-                lo = max(1, min(start_line, total))
-                hi = max(lo, min(raw_end, total, lo + _MAX_SLICE_LINES - 1))
-                content = scrub_fn("\n".join(lines[lo - 1 : hi]))
-            slices_out.append(
-                {
-                    "path": rel_norm,
-                    "found": True,
-                    "start_line": lo,
-                    "end_line": hi,
-                    "total_lines": total,
-                    "citation": f"{rel_norm}:{lo}-{hi}",
-                    "content": content,
-                }
+            slice_item = await asyncio.to_thread(
+                _read_single_slice_sync,
+                repo_root,
+                target_file,
+                sl_path,
+                start_line,
+                raw_end,
+                blocklist_fn=blocklist_fn,
+                scrub_fn=scrub_fn,
+                home_dir=self.home_dir,
             )
+            if slice_item.get("_rpc_error"):
+                return slice_item
+            slices_out.append(slice_item)
 
         assert repo_root_out is not None
         return {

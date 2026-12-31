@@ -472,7 +472,7 @@ class DaemonRpcDispatchMixin:
                 {
                     "type": "rpc_result",
                     "request_id": request_id,
-                    "result": scrub_fn(result),
+                    "result": await asyncio.to_thread(scrub_fn, result),
                 }
             )
         except PrivacyBlocklistError as exc:
