@@ -358,8 +358,12 @@ test("desktop rail collapse toggles data-rail-collapsed, persists to localStorag
       0,
       "Career track switcher must live in Settings, not the sidebar rail",
     );
-    assert.ok(view.root.findByProps({ "data-testid": "rail-docs-link" }));
-    assert.ok(view.root.findByProps({ "data-testid": "rail-welcome-link" }));
+    const docsLink = view.root.findByProps({ "data-testid": "rail-docs-link" });
+    const welcomeLink = view.root.findByProps({ "data-testid": "rail-welcome-link" });
+    assert.equal(docsLink.props.target, "_blank");
+    assert.equal(docsLink.props.rel, "noopener noreferrer");
+    assert.equal(welcomeLink.props.target, "_blank");
+    assert.equal(welcomeLink.props.rel, "noopener noreferrer");
     assert.ok(
       env1.requests.some((r) => r.path.endsWith("/study/sessions") && r.searchParams.get("limit") === "20"),
       "Expected rail recent chats request with limit=20",

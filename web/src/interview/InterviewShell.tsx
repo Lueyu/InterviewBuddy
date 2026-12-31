@@ -828,10 +828,22 @@ function InterviewShellInner() {
             <div className="ib-v32-rail-craft-foot">
               <SidebarPaperPlaneWatermark />
               <div className="ib-v5-rail-links">
-                <Link to="/docs" className="ib-v5-rail-link" data-testid="rail-docs-link">
+                <Link
+                  to="/docs"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="ib-v5-rail-link"
+                  data-testid="rail-docs-link"
+                >
                   {caps.canRepoScan ? label("架构文档", "Docs") : label("使用文档", "Docs")}
                 </Link>
-                <Link to="/welcome" className="ib-v5-rail-link" data-testid="rail-welcome-link">
+                <Link
+                  to="/welcome"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="ib-v5-rail-link"
+                  data-testid="rail-welcome-link"
+                >
                   {label("产品首页", "Home")}
                 </Link>
                 <FeedbackDialog
