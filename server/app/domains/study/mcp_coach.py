@@ -1,8 +1,8 @@
 """Domain-layer Study Coach runner for MCP `ask_coach` (wired lazily via `register_mcp_coach_runner`)."""
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable, Sequence
 import logging
+from collections.abc import Awaitable, Callable, Sequence
 from typing import Any
 from uuid import uuid4
 
@@ -26,7 +26,7 @@ from app.ai.harness.tools.generic.errors import (
 from app.ai.harness.tools.generic.skill_tool import LoadSkillArgs, load_skill_tool
 from app.ai.harness.tools.registry import AgentToolContext
 from app.ai.harness.tools.validation import validate_tool_arguments
-from app.ai.llm.adapter import AgentAdapter
+from app.ai.llm.adapter import AgentAdapter, _normalize_tool_call
 from app.ai.llm.adapter.config_store import resolve_effective_llm_config
 from app.models import StudyMessage, StudySession, Workspace
 from app.platform.runtime.spend_fuse import get_spend_fuse_status
@@ -146,11 +146,12 @@ async def _run_llm_coach_loop(
             text = (res.content or "").strip()
             return text or None, blocks, tool_proposals
 
-        messages.append({"role": "assistant", "content": res.content or "", "tool_calls": res.tool_calls})
-        for tc in res.tool_calls[:4]:
-            fn = tc.get("function") if isinstance(tc, dict) else {}
-            t_name = str((fn or {}).get("name") or "")
-            raw_args = (fn or {}).get("arguments") or "{}"
+        wire_calls = [_normalize_tool_call(tc) for tc in res.tool_calls[:4]]
+        messages.append({"role": "assistant", "content": res.content or "", "tool_calls": wire_calls})
+        for tc in wire_calls:
+            fn = tc["function"]
+            t_name = fn["name"]
+            raw_args = fn["arguments"] or "{}"
             spec = spec_map.get(t_name)
             if spec is None:
                 obs = teaching_error("TOOL_NOT_AVAILABLE", f"Tool `{t_name}` is not permitted in MCP coach.")
@@ -171,7 +172,7 @@ async def _run_llm_coach_loop(
             messages.append(
                 {
                     "role": "tool",
-                    "tool_call_id": str(tc.get("id") or f"call_{t_name}"),
+                    "tool_call_id": tc["id"],
                     "content": json.dumps(sanitize_mcp_payload(obs), ensure_ascii=False, default=str),
                 }
             )
