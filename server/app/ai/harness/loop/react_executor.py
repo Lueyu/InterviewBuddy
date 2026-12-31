@@ -119,10 +119,13 @@ async def execute_react_turn(
         max_concurrent_subagents=max(1, int(getattr(settings, "subagent_max_concurrent", 3) or 3)),
         cancel_check=default_cancel_check,
     )
+    from app.ai.harness.context.tool_fit import effective_candidate_output_limit
+
+    selected_output_limit = effective_candidate_output_limit(selected)
     effective_per_call_cap = (
         int(per_call_output_cap)
         if per_call_output_cap is not None
-        else int(budget_ref[0] if budget_ref else selected.output_tokens)
+        else int(budget_ref[0] if budget_ref else selected_output_limit)
     )
 
     live_tool_steps: list[dict[str, Any]] = []
@@ -158,7 +161,7 @@ async def execute_react_turn(
             react_messages, tools=react_tools, provider=cfg.get("provider"), model=cfg.get("model"),
         )
         # Each LLM round receives its own full per-call output ceiling (never subtracted by prior rounds).
-        fu_output = min(effective_per_call_cap, selected.context - fu_prompt_tokens - 64, selected.output_tokens)
+        fu_output = min(effective_per_call_cap, selected.context - fu_prompt_tokens - 64, selected_output_limit)
         if fu_output < 128:
             return LLMCallResult(ok=False, error={"kind": "context_budget_exhausted"})
         fu_call = _new_call("tool_followup" if round_no == 1 else f"react_round_{round_no + 1}", fu_output)
@@ -184,7 +187,7 @@ async def execute_react_turn(
             sh_fu_tokens = token_counter(
                 shrunk_react, tools=react_tools, provider=cfg.get("provider"), model=cfg.get("model"),
             )
-            sh_fu_output = min(effective_per_call_cap, selected.context - sh_fu_tokens - 64, selected.output_tokens)
+            sh_fu_output = min(effective_per_call_cap, selected.context - sh_fu_tokens - 64, selected_output_limit)
             if sh_fu_output >= 128:
                 fu_call = _new_call("context_shrink", sh_fu_output)
                 trace["calls"].append(fu_call)

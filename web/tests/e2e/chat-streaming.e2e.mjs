@@ -1126,6 +1126,42 @@ async function run() {
       window.__e2eStreamObserver = obs;
     });
 
+    // 2b. Verify real-browser Ctrl+Enter inserts newline at caret/selection without sending
+    await composer.click();
+    await page.keyboard.type("line1line2");
+    const singleLineHeight = await composer.evaluate((el) => el.getBoundingClientRect().height);
+    for (let i = 0; i < 5; i += 1) {
+      await page.keyboard.press("ArrowLeft");
+    }
+    await page.keyboard.press("Control+Enter");
+    const afterCtrlMid = await composer.evaluate((el) => ({
+      value: el.value,
+      selectionStart: el.selectionStart,
+      selectionEnd: el.selectionEnd,
+      height: el.getBoundingClientRect().height,
+      sentCount: document.querySelectorAll(".ia-chat-user").length,
+    }));
+    assert.equal(afterCtrlMid.value, "line1\nline2", "Ctrl+Enter must insert newline at caret");
+    assert.equal(afterCtrlMid.selectionStart, 6, "Caret must sit right after inserted newline");
+    assert.equal(afterCtrlMid.selectionEnd, 6);
+    assert.ok(afterCtrlMid.height > singleLineHeight, "Composer height should expand after Ctrl+Enter newline");
+    assert.equal(afterCtrlMid.sentCount, 0, "Ctrl+Enter must not submit message");
+
+    // Select "line2" and press Ctrl+Enter to replace selection with newline, then Shift+Enter still works
+    for (let i = 0; i < 5; i += 1) {
+      await page.keyboard.press("Shift+ArrowRight");
+    }
+    await page.keyboard.press("Control+Enter");
+    await page.keyboard.press("Shift+Enter");
+    const afterSelAndShift = await composer.evaluate((el) => ({
+      value: el.value,
+      selectionStart: el.selectionStart,
+      sentCount: document.querySelectorAll(".ia-chat-user").length,
+    }));
+    assert.equal(afterSelAndShift.value, "line1\n\n\n", "Ctrl+Enter selection replacement + Shift+Enter newline");
+    assert.equal(afterSelAndShift.selectionStart, 8);
+    assert.equal(afterSelAndShift.sentCount, 0);
+
     // 3. Drive real user input + Send click
     await composer.fill(USER_PROMPT);
     const sendBtn = page.locator('button.ia-chat-send[type="submit"]');

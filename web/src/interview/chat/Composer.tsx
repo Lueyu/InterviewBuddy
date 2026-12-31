@@ -35,6 +35,7 @@ import { Icon as KitIcon } from "../kit/Icon";
 import { HoldToTalkButton } from "../voice/HoldToTalkButton";
 import { usePackCapabilities } from "../packCapabilities";
 import { AddContextPopover } from "./AddContextPopover";
+import { insertComposerNewline, syncComposerTextareaHeight } from "./chatWorkspaceHelpers";
 import {
   BUILTIN_SKILLS,
   getDefaultSkillParams,
@@ -403,44 +404,20 @@ export default function Composer({
   putRef.current = put;
   const togglePaletteRef = useRef(togglePalette);
   togglePaletteRef.current = togglePalette;
+  const pendingSelectionRef = useRef<{ el: HTMLTextAreaElement | null; pos: number } | null>(null);
 
   const MAX_COMPOSER_HEIGHT = 200;
 
   useLayoutEffect(() => {
-    const syncHeight = () => {
-      const el = localTextarea.current;
-      if (!el || !el.style) return;
-      el.style.height = "auto";
-      const scrollHeight = el.scrollHeight;
-      if (typeof scrollHeight === "number" && scrollHeight > 0) {
-        const computedStyle =
-          typeof window !== "undefined" && typeof window.getComputedStyle === "function"
-            ? window.getComputedStyle(el)
-            : null;
-        const parsedLine = computedStyle ? parseFloat(computedStyle.lineHeight) : NaN;
-        const parsedPadTop = computedStyle ? parseFloat(computedStyle.paddingTop) : NaN;
-        const parsedPadBottom = computedStyle ? parseFloat(computedStyle.paddingBottom) : NaN;
-        const lineHeight = Number.isFinite(parsedLine) && parsedLine > 0 ? parsedLine : 22;
-        const padY =
-          (Number.isFinite(parsedPadTop) ? parsedPadTop : 4) +
-          (Number.isFinite(parsedPadBottom) ? parsedPadBottom : 4);
-        const cssLimit = parseFloat(computedStyle?.maxHeight || "");
-        const maxHeight = Math.min(
-          MAX_COMPOSER_HEIGHT,
-          Math.round(lineHeight * 8 + padY),
-          Number.isFinite(cssLimit) && cssLimit > 0 ? cssLimit : Infinity,
-        );
-        const clamped = Math.min(scrollHeight, maxHeight);
-        el.style.height = `${clamped}px`;
-        el.style.overflowY = scrollHeight > maxHeight ? "auto" : "hidden";
-        if (el === document.activeElement && el.selectionStart === input.length && scrollHeight > maxHeight) {
-          el.scrollTop = el.scrollHeight;
-        }
-      } else {
-        el.style.height = "";
-        el.style.overflowY = "hidden";
-      }
-    };
+    const pending = pendingSelectionRef.current;
+    if (pending) {
+      pendingSelectionRef.current = null;
+      const targetEl = localTextarea.current ?? pending.el;
+      const pos = Math.min(pending.pos, input.length);
+      targetEl?.setSelectionRange?.(pos, pos);
+    }
+    const syncHeight = () =>
+      syncComposerTextareaHeight(localTextarea.current, input.length, MAX_COMPOSER_HEIGHT);
     syncHeight();
     if (typeof window === "undefined" || typeof window.addEventListener !== "function") return;
     window.addEventListener("resize", syncHeight);
@@ -711,7 +688,23 @@ export default function Composer({
       return;
     }
 
-    if (event.key !== "Enter" || event.shiftKey) return;
+    if (event.key !== "Enter") return;
+    if (event.ctrlKey && !event.altKey && !event.metaKey) {
+      event.preventDefault();
+      if (disabled) return;
+      const target = event.currentTarget ?? localTextarea.current;
+      const inserted = insertComposerNewline(input, target);
+      if (!inserted) return;
+      if (inserted.value === input) {
+        target?.setSelectionRange?.(inserted.cursor, inserted.cursor);
+      } else {
+        pendingSelectionRef.current = { el: target ?? null, pos: inserted.cursor };
+        setSlashDismissed(false);
+        put(inserted.value);
+      }
+      return;
+    }
+    if (event.shiftKey) return;
     event.preventDefault();
     if (disabled || running) return;
 

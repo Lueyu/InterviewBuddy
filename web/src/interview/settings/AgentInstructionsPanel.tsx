@@ -51,7 +51,7 @@ export function AgentInstructionsPanel({ focusSection = null }: { focusSection?:
   const [skillError, setSkillError] = useState<string | null>(null);
 
   const serverData = agentMdQuery.data;
-  const maxChars = serverData?.max_chars ?? 600;
+  const maxChars = serverData?.max_chars ?? 1200;
   const readonly = Boolean(serverData?.readonly || skillsQuery.data?.readonly);
   const serverText = serverData
     ? serverData.exists

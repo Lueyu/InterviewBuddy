@@ -271,7 +271,7 @@ async def exam_report_deep(
     from app.domains.learning.twin_context import load_unified_twin_context
 
     twin_ctx = await load_unified_twin_context(session, ws.id, language=request_language())
-    twin_brief = twin_ctx.to_brief_dict(max_item_chars=180, max_agent_md_chars=600)
+    twin_brief = twin_ctx.to_brief_dict(max_item_chars=180, max_agent_md_chars=1200)
     if twin_brief:
         lines.extend([
             "",
