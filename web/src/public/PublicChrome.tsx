@@ -249,6 +249,7 @@ export function PublicNavbar({
       ref={headerRef}
       className="ib-ed-navbar"
       data-testid="ib-public-navbar"
+      data-section={activeSection}
       data-scroll-hidden={scrollHidden ? 'true' : undefined}
     >
       <div className="ib-ed-navbar-inner">
