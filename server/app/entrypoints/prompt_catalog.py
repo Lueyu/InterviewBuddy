@@ -352,7 +352,7 @@ def register_default_prompts(registry: PromptRegistry) -> PromptRegistry:
         ),
         PromptBundleSpec(
             bundle_id="study_chat.agent_tools",
-            bundle_version="interviewbuddy-agent-tools-v6",
+            bundle_version="interviewbuddy-agent-tools-v7",
             category="tool_schema",
             description="Study chat native tool suite combining visual cards and bounded ReAct workspace evidence tools.",
             eval_gates=("auto_quality",),
@@ -361,7 +361,7 @@ def register_default_prompts(registry: PromptRegistry) -> PromptRegistry:
         ),
         PromptBundleSpec(
             bundle_id="study_chat.intent_router",
-            bundle_version="interviewbuddy-intent-router-v1.2",
+            bundle_version="interviewbuddy-intent-router-v1.3",
             category="router",
             description="Three-tier hybrid intent router prompt, output schema, and shared frontend/backend rules.",
             eval_gates=("routing_b2_eval", "auto_quality"),

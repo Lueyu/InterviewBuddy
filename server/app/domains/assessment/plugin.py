@@ -98,14 +98,23 @@ async def get_exam_res(session: AsyncSession, ctx: Any, resource_id: Any) -> dic
                 "该试卷尚未交卷，出于闭卷防透题保护，当前不向对话暴露题干、选项与参考答案。"
             ),
         }
-    overview = build_exam_overview_dict(exam, skill_names)
-    overview["user_answer_provenance"] = "user_statement"
     if order_no is not None:
         eq = next((x for x in exam.questions if x.order_no == order_no), None)
         if eq is None:
             return None
-        overview["question"] = build_question_detail_dict(eq, skill_names)
-    elif exam.questions:
+        return {
+            "exam_id": exam.id,
+            "title": exam.title,
+            "kind": exam.kind,
+            "status": exam.status,
+            "score": exam.score,
+            "question_count": len(exam.questions),
+            "user_answer_provenance": "user_statement",
+            "question": build_question_detail_dict(eq, skill_names),
+        }
+    overview = build_exam_overview_dict(exam, skill_names)
+    overview["user_answer_provenance"] = "user_statement"
+    if exam.questions:
         sorted_eqs = sorted(exam.questions, key=lambda x: x.order_no)
         first_eq = sorted_eqs[0]
         overview["question"] = build_question_detail_dict(first_eq, skill_names)

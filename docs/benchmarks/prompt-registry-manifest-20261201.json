@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "bundle_count": 24,
-  "manifest_sha256": "1abaaa7e051629ad224448f5de559592eb3d0fe027b90d0fb8e769e081a20996",
+  "manifest_sha256": "2463eb987835c6544dea476b4388e9462f314488547ec42d542fefa2d3ce046c",
   "bundles": [
     {
       "bundle_id": "answer.reference_gen",
@@ -316,33 +316,33 @@
     },
     {
       "bundle_id": "study_chat.agent_tools",
-      "bundle_version": "interviewbuddy-agent-tools-v6",
+      "bundle_version": "interviewbuddy-agent-tools-v7",
       "category": "tool_schema",
       "description": "Study chat native tool suite combining visual cards and bounded ReAct workspace evidence tools.",
       "eval_gates": [
         "auto_quality"
       ],
-      "bundle_sha256": "45cef87f3f143069c20806a6e8c4f1d1738777870ca7ef690592f75099287de2",
+      "bundle_sha256": "ca8f33fe896b3daf53a89506d5c37042f841ada242e2bd787ff1ee98319805be",
       "prompt_hashes": {
-        "en": "9be24a06f55bb391824b4b0e194c8d1ea57bc2b8b300d9234ab30952ccc85411",
-        "zh-CN": "a8bbbdce0a28540f2d7647ec5bc5a8dcc00a4c4f01c376b4e906ecfe32cd1c43"
+        "en": "04b79a74a59c577f6c7a691270dece3b761e6ee4c8ed70f350c2f7fa31e395c0",
+        "zh-CN": "d898c2a20beb1c5a05088cb1ac3c4969ceb6d87c2ee90f656cc04a2e3e938649"
       },
       "tool_schema_sha256": "24e67dc553c0f924f3452bc6caf7f2c0c05f8d459634c188faffc9f1106c630d"
     },
     {
       "bundle_id": "study_chat.intent_router",
-      "bundle_version": "interviewbuddy-intent-router-v1.2",
+      "bundle_version": "interviewbuddy-intent-router-v1.3",
       "category": "router",
       "description": "Three-tier hybrid intent router prompt, output schema, and shared frontend/backend rules.",
       "eval_gates": [
         "routing_b2_eval",
         "auto_quality"
       ],
-      "bundle_sha256": "def4b96730b68697d4af9e14f5720a29e214605376832436c36118e849724929",
+      "bundle_sha256": "96b987f48dcfab9b84ede2fcefa873bd5911cef4d1bad46dacd0f8c3a083d21c",
       "prompt_hashes": {
         "flash_system": "f87576deb0d78932e66c9a5c83a1200b31c01b2cfed668ceb34fece6fafe77b6",
         "output_schema": "112e6198108eb54828b4ff56ac5c6e6c3218feb9a6cf640bf0a903c4225128bf",
-        "shared_rules": "34d9e800be053f2acb67600957d4baef1a85f7ba53afa69b9108efa1a40a4de8"
+        "shared_rules": "736215ea19055a8cc8e50e033f579361098d855d1a4c8c57c70e35ef6aeee769"
       },
       "tool_schema_sha256": null
     },
