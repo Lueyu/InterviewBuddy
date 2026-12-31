@@ -202,10 +202,10 @@ test("TwinProfile renders editorial tabs: memory & core dossier, projects & habi
   const projectsHtml = renderToStaticMarkup(
     React.createElement(TwinProfile, { initialProfile: profile, initialTab: "projects", language: "zh-CN" }),
   );
-  assert.match(projectsHtml, /求职靶心/);
-  assert.match(projectsHtml, /项目底牌/);
-  assert.match(projectsHtml, /真实战力/);
-  assert.match(projectsHtml, /盯防病灶/);
+  assert.match(projectsHtml, /简历与项目/);
+  assert.match(projectsHtml, /还没有简历档案|个人简历档案/);
+  assert.match(projectsHtml, /30 问项目追问防线/);
+  assert.match(projectsHtml, /表达习惯盯防清单/);
   assert.match(projectsHtml, /这条不准/);
 });
 

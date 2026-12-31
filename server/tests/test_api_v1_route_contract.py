@@ -1110,6 +1110,15 @@ EXPECTED_OPENAPI_ROUTES: dict[str, list[str]] = {
     "/api/v1/twin/projects/{project_id}/narratives": [
         "GET"
     ],
+    "/api/v1/twin/resume": [
+        "DELETE"
+    ],
+    "/api/v1/twin/resume/commit": [
+        "POST"
+    ],
+    "/api/v1/twin/resume/parse-preview": [
+        "POST"
+    ],
     "/api/v1/twin/retake": [
         "POST"
     ],

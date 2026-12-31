@@ -19,7 +19,7 @@ export function requireProjectReceipt(result: ProjectReceipt, upload = false) {
 
 export async function uploadProjectMaterial<T extends ProjectReceipt = ProjectReceipt>(
   file: File,
-  options: { sourcePlatform?: string } = {},
+  options: { sourcePlatform?: string; allowExternalModel?: boolean; projectId?: number } = {},
 ): Promise<T> {
   // Cloud rejects code archives after multipart parsing. Check before sending any bytes.
   if (/\.(zip|tar|gz|tgz|7z|rar)$/i.test(file.name.trim())) {
@@ -32,8 +32,9 @@ export async function uploadProjectMaterial<T extends ProjectReceipt = ProjectRe
   }
   const form = new FormData();
   form.append("file", file);
-  form.append("allow_external_model", "false");
+  form.append("allow_external_model", options.allowExternalModel === true ? "true" : "false");
   if (options.sourcePlatform) form.append("source_platform", options.sourcePlatform);
+  if (options.projectId != null) form.append("project_id", String(options.projectId));
   const result = await api.upload<T>("/projects/scan-ephemeral-upload", form);
   requireProjectReceipt(result, true);
   return result;

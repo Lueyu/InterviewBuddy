@@ -124,7 +124,7 @@ async def scan_ephemeral_upload(
                 role_hint=eff_role,
                 split_multiple=True,
             )
-            if len(candidate_dossiers) >= 2:
+            if len(candidate_dossiers) >= 2 or (external_allowed and source_platform == "resume"):
                 multi_dossiers = (
                     await enrich_multi_fn(
                         raw_extracted_text,
