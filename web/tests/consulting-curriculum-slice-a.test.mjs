@@ -11,7 +11,6 @@ import { packSkillToBuiltinSpec } from "../src/interview/chat/builtinSkills.ts";
 import { CurriculumAuthorModal } from "../src/interview/library/CurriculumAuthorModal.tsx";
 import { Materials } from "../src/interview/library/Collections.tsx";
 import { OnboardingProvider } from "../src/interview/onboarding/OnboardingContext.tsx";
-import { api } from "../src/api/client.ts";
 
 function collectText(node) {
   if (node == null || typeof node === "boolean") return "";
@@ -255,12 +254,14 @@ test("CurriculumAuthorModal adapts to management-consulting: hides repo/builtin 
     await new Promise((r) => setTimeout(r, 30));
   });
 
-  // Repo input and builtin/mcp_pull runners must be hidden
+  // Repo input and builtin/mcp_pull runners must be hidden and zero code/source copy leaks
   assert.equal(renderer.root.findAllByProps({ "data-testid": "author-repo-input" }).length, 0);
   assert.equal(renderer.root.findAllByProps({ "data-testid": "author-repo-select" }).length, 0);
   assert.equal(renderer.root.findAllByProps({ "data-testid": "author-runner-builtin" }).length, 0);
   assert.equal(renderer.root.findAllByProps({ "data-testid": "author-runner-mcp_pull" }).length, 0);
   assert.equal(renderer.root.findAllByProps({ "data-testid": "author-runner-cloud_concept" }).length, 1);
+  const modalText = collectText(renderer.toJSON());
+  assert.doesNotMatch(modalText, /真实源码|私有源码|代码仓/);
 
   // HTML explorable format selected by default
   const htmlTab = renderer.root.findByProps({ "data-testid": "author-format-html" });

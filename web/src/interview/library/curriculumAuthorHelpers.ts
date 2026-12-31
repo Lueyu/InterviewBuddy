@@ -134,6 +134,34 @@ export function humanRunnerCopy(
   }
 }
 
+export function getAuthorModalCopy(isConsulting: boolean, english: boolean) {
+  const t = (zh: string, en: string) => (english ? en : zh);
+  if (isConsulting) {
+    return {
+      subCompleted: t("商业结构与口径校验通过 · 原个人批注与抽查进度零丢失。", "Business structure verified. Personal notes & SRS intervals preserved."),
+      subStreaming: t("正在结合商业资料与个人画像撰写交互沙盘与指标卡。", "Drafting interactive calculators and metric cards from your business profile."),
+      subConfigure: t("基于商业资料库与学习画像生成，增量更新绝不覆盖个人笔记与抽查进度。", "Grounded in your business docs and learner memory. Updates preserve notes & SRS."),
+      demoDesc: t("体验账号可完整浏览商业精讲与抽查卡；登录后解锁 AI 商业精讲生成与增量更新。", "Demo accounts can browse lessons and SRS cards. Sign in to generate or update business lessons."),
+      persItem1: t("目标岗位与商业背景画像（贴合咨询/战略 BA 视角）", "Career profile & target role for consulting/BA framing"),
+      persItem2: t("与本主题相关的已确认长期记忆与复盘结论", "Topic-scoped memories and past debrief conclusions"),
+      taskPackHtmlPlaceholder: '{\n  "external_key": "retail_ue_card",\n  "title": "消费零售单店 UE 指标卡",\n  "content_format": "html_explorable",\n  "body_html": "<!doctype html><html lang=\\"zh-CN\\">...</html>",\n  "cards": []\n}',
+      taskPackMdPlaceholder: '{\n  "external_key": "dd_ebitda_guide",\n  "title": "商业尽调 Adjusted EBITDA 排雷手册",\n  "body_markdown": "## 一、商业痛点 {#pain}\\n...",\n  "cards": []\n}',
+      footConfigure: t("支持云端纯概念与离线任务包，绝不上传敏感原文件", "Cloud concept & offline task pack · zero raw file persistence"),
+    };
+  }
+  return {
+    subCompleted: t("内容结构校验通过并完成行号锚定 · 原个人批注与抽查进度零丢失。", "Lesson structure verified with line anchors. Personal notes & SRS intervals preserved."),
+    subStreaming: t("仅重修漂移章节，实时校验源码锚点与个人学习画像融合。", "Updating drifted sections with grounded source anchoring and your learner profile."),
+    subConfigure: t("按你的真实源码与学习画像生成，增量更新绝不覆盖个人笔记与抽查进度。", "Grounded in your codebase and learner memory. Updates never overwrite personal notes or SRS."),
+    demoDesc: t("体验账号可完整浏览系统精讲与抽查卡；登录后即可使用 AI 精讲生成、本机源码增量更新与记忆联动。", "Demo accounts can browse lessons and SRS cards. Sign in to generate or incrementally update lessons."),
+    persItem1: t("职业背景与目标岗位画像（用你熟悉的架构做类比）", "Career profile & target role for tailored analogies"),
+    persItem2: t("与本主题相关的已确认长期记忆（并在发现源码过时时生成待审批建议）", "Topic-scoped memories (proposing updates for review if code drifted)"),
+    taskPackHtmlPlaceholder: '{\n  "external_key": "d2_prefix_kv_cache",\n  "title": "Prefix KV-Cache 可探索精讲",\n  "content_format": "html_explorable",\n  "body_html": "<!doctype html><html lang=\\"zh-CN\\">...</html>",\n  "cards": []\n}',
+    taskPackMdPlaceholder: '{\n  "external_key": "d2_bounded_react_loop",\n  "title": "第 05 讲 · ReAct 边界循环与上下文预算治理",\n  "body_markdown": "## 1. 核心痛点 {#pain}\\n...",\n  "cards": []\n}',
+    footConfigure: t("私有源码默认脱敏，绝不上传原文至云端", "Private source stays local by default"),
+  };
+}
+
 export async function copyTextToClipboard(text: string): Promise<boolean> {
   try {
     if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {

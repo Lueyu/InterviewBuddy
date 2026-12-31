@@ -32,6 +32,7 @@ import {
   CONSULTING_PIPELINE_STAGES,
   CONSULTING_TOPIC_PRESETS,
   copyTextToClipboard,
+  getAuthorModalCopy,
   humanRunnerCopy,
   PIPELINE_STAGES,
   stageIndexFor,
@@ -80,6 +81,7 @@ export function CurriculumAuthorModal({
   const caps = usePackCapabilities();
   const isConsulting = caps.isConsulting || !caps.canRepoScan;
   const pipelineStages = isConsulting ? CONSULTING_PIPELINE_STAGES : PIPELINE_STAGES;
+  const modalCopy = getAuthorModalCopy(isConsulting, english);
 
   const [mode, setMode] = useState<"create" | "update">(initialMode);
   const [contentFormat, setContentFormat] = useState<"markdown" | "html_explorable">(
@@ -163,7 +165,7 @@ export function CurriculumAuthorModal({
       .then((res) => {
         if (cancelled) return;
         setRunnersData(res);
-        if (initConsulting) {
+        if (openPropsRef.current.isConsulting) {
           setSelectedRunnerId("cloud_concept");
         } else {
           const repos = [...(res.managed_repos || []), ...(res.authorized_roots || [])];
@@ -544,19 +546,10 @@ export function CurriculumAuthorModal({
               </h2>
               <p>
                 {view === "completed"
-                  ? text(
-                      "内容结构校验通过并完成行号锚定 · 原个人批注与抽查进度零丢失。",
-                      "Lesson structure verified with line anchors. Personal notes & SRS intervals preserved.",
-                    )
+                  ? modalCopy.subCompleted
                   : view === "streaming"
-                    ? text(
-                        "仅重修漂移章节，实时校验源码锚点与个人学习画像融合。",
-                        "Updating drifted sections with grounded source anchoring and your learner profile.",
-                      )
-                    : text(
-                        "按你的真实源码与学习画像生成，增量更新绝不覆盖个人笔记与抽查进度。",
-                        "Grounded in your codebase and learner memory. Updates never overwrite personal notes or SRS.",
-                      )}
+                    ? modalCopy.subStreaming
+                    : modalCopy.subConfigure}
               </p>
             </div>
           </div>
@@ -582,12 +575,7 @@ export function CurriculumAuthorModal({
                   {text("当前为只读体验模式", "Read-Only Demo Mode")}
                 </span>
               </div>
-              <p className="cp-author-callout-desc">
-                {text(
-                  "体验账号可完整浏览系统精讲与抽查卡；登录后即可使用 AI 精讲生成、本机源码增量更新与记忆联动。",
-                  "Demo accounts can browse lessons and SRS cards. Sign in to generate or incrementally update lessons.",
-                )}
-              </p>
+              <p className="cp-author-callout-desc">{modalCopy.demoDesc}</p>
             </div>
           ) : null}
 
@@ -830,8 +818,8 @@ export function CurriculumAuthorModal({
                   <div className="cp-author-pers-detail">
                     {text("撰写与更新时会自动注入 4 层个性化上下文：", "Four personalization layers are injected automatically:")}
                     <ul>
-                      <li>{text("职业背景与目标岗位画像（用你熟悉的架构做类比）", "Career profile & target role for tailored analogies")}</li>
-                      <li>{text("与本主题相关的已确认长期记忆（并在发现源码过时时生成待审批建议）", "Topic-scoped memories (proposing updates for review if code drifted)")}</li>
+                      <li>{modalCopy.persItem1}</li>
+                      <li>{modalCopy.persItem2}</li>
                       <li>{text("近期失分薄弱知识点与高频遗忘卡片（强化针对性拆解与反例）", "Weak IRT skills & high-lapse SRS cards for targeted drills")}</li>
                       <li>{text("既有个人笔记只读参考（绝不覆盖你的手写批注）", "Read-only personal notes context (never overwritten)")}</li>
                     </ul>
@@ -1042,8 +1030,8 @@ export function CurriculumAuthorModal({
                   onChange={(e) => setPasteJson(e.target.value)}
                   placeholder={
                     activeTask.content_format === "html_explorable"
-                      ? '{\n  "external_key": "d2_prefix_kv_cache",\n  "title": "Prefix KV-Cache 可探索精讲",\n  "content_format": "html_explorable",\n  "body_html": "<!doctype html><html lang=\\"zh-CN\\">...</html>",\n  "cards": []\n}'
-                      : '{\n  "external_key": "d2_bounded_react_loop",\n  "title": "第 05 讲 · ReAct 边界循环与上下文预算治理",\n  "body_markdown": "## 1. 核心痛点 {#pain}\\n...",\n  "cards": []\n}'
+                      ? modalCopy.taskPackHtmlPlaceholder
+                      : modalCopy.taskPackMdPlaceholder
                   }
                 />
               </div>
@@ -1139,7 +1127,7 @@ export function CurriculumAuthorModal({
         <footer className="cp-author-foot">
           <span className="cp-author-foot-hint">
             {view === "configure"
-              ? text("私有源码默认脱敏，绝不上传原文至云端", "Private source stays local by default")
+              ? modalCopy.footConfigure
               : view === "task_pack"
                 ? text("入库前自动执行内容结构校验与脱敏扫描", "Auto-validates lesson structure & redaction before saving")
                 : view === "completed" && resultNoteId

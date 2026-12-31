@@ -226,7 +226,7 @@ export function Materials({ initialTab = "notes" }: { initialTab?: MaterialsTab 
                 className={`cp-notes-kind-pill${noteKindFilter === "curriculum" ? " is-active" : ""}`}
                 onClick={() => setNoteKindFilter("curriculum")}
               >
-                系统精讲
+                {consultingMaterials ? "商业精讲" : "系统精讲"}
               </button>
               <button
                 type="button"
@@ -274,7 +274,7 @@ export function Materials({ initialTab = "notes" }: { initialTab?: MaterialsTab 
                 : `/chat?study_note=${note.id}&tab=read`;
               const subtitle = isCurriculum
                 ? [
-                    note.order_no != null ? `第 ${note.order_no} 讲` : "系统精讲",
+                    note.order_no != null ? `第 ${note.order_no} 讲` : (consultingMaterials ? "商业精讲" : "系统精讲"),
                     masteryStatusLabel(note.mastery_status, false),
                     note.has_personal_notes ? "含个人批注" : null,
                   ]

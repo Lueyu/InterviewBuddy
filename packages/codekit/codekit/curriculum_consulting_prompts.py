@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+import json
 from typing import Any
 
 
@@ -91,8 +92,280 @@ CONSULTING_AUTHOR_SYSTEM_PROMPT = """你是一位兼具**MBB 管理咨询合伙�
 """
 
 
+CONSULTING_ANCHOR_SUMMARY = "▸ 参考资料与口径锚点（默认折叠 · 按需核验）"
+
+
+def build_consulting_shared_context_message(
+    *,
+    mode: str,
+    topic: str,
+    external_key: str,
+    domain_id: str | None,
+    topic_id: str | None,
+    user_instructions: str,
+    personalization_packet: dict[str, Any],
+    evidence_ledger: dict[str, Any],
+) -> dict[str, Any]:
+    blob = {
+        "task_meta": {
+            "mode": mode,
+            "topic": topic,
+            "external_key": external_key,
+            "domain_id": domain_id,
+            "topic_id": topic_id,
+            "user_instructions": user_instructions,
+        },
+        "learner_personalization_packet": personalization_packet,
+        "evidence_ledger": evidence_ledger,
+    }
+    return {
+        "role": "user",
+        "content": (
+            "以下是本次管理咨询商业精讲创作的**参考资料库（Evidence Ledger）**与**学习者 4 层个性化画像**。\n"
+            "严禁编造未披露客户真实财报数字，严禁混入任何软件工程或代码术语；教学算例必须显式标注 `teaching` 并保证公式量级 100% 自洽。\n\n"
+            f"```json\n{json.dumps(blob, ensure_ascii=False, indent=2)}\n```"
+        ),
+    }
+
+
+def build_consulting_outline_instruction() -> str:
+    return (
+        "【阶段 1：商业精讲结构大纲与个性化融合】\n"
+        "请基于上方商业资料与学习者画像规划 5 幕商业精讲蓝图，只返回严格 JSON：\n"
+        "{\n"
+        '  "title": "精炼有力的商业精讲标题（<=80字，无代码或内部编号）",\n'
+        '  "sections": [\n'
+        '    {"id": "pain", "h2": "## 一、商业痛点与核心目标函数 {#pain}", "focus": "..."},\n'
+        '    {"id": "principle", "h2": "## 二、行业指标卡、公式拆解与手算推演 {#principle}", "focus": "..."},\n'
+        '    {"id": "case_flow", "h2": "## 三、实战案例全链路拆解与口径排雷 {#case_flow}", "focus": "..."},\n'
+        '    {"id": "pitfalls", "h2": "## 四、常见面试陷阱、商业沙盘与即时自测 {#pitfalls}", "focus": "..."},\n'
+        '    {"id": "interview", "h2": "## 五、合伙人高压追问、金字塔重练与全景脑图 {#interview}", "focus": "..."}\n'
+        "  ],\n"
+        '  "personalization_plan": {\n'
+        '    "background_bridge": "如何结合学习者过往商业/行业背景类比",\n'
+        '    "weakness_targets": ["针对哪些薄弱能力项与错题出题"],\n'
+        '    "habit_fixes": ["针对哪些口述病灶（无顶层结论/心算不出声/缺 So-What）设计重练卡"]\n'
+        "  },\n"
+        '  "stale_memory_proposals": []\n'
+        "}\n"
+        "严禁规划 `code-walkthrough` 或代码路径。"
+    )
+
+
+def build_consulting_pass_a_instruction(outline_json: str) -> str:
+    return (
+        "【阶段 2A：撰写 H2 第一章 {#pain} 与第二章 {#principle}】\n"
+        f"大纲参考：\n```json\n{outline_json}\n```\n\n"
+        "直接输出完整 Markdown 正文（从 `## 一、... {#pain}` 开始，不包外层 markdown 围栏），零软件/代码术语：\n"
+        "1. 第一章 `{#pain}`：2–3 个真实商业决策困境/终面翻车现场 + 1 个 `teaching-block` (`type: \"diagram\"`, `kind: \"decision_tree\"` 或 `\"flow\"`, 5–6 节点) + 1 张 6–8 行行业核心指标/财务术语人话直译表。\n"
+        "2. 第二章 `{#principle}`：`analogy_card`（商业第一性直觉）+ `formula_breakdown`（单店 UE / 估值 / 北极星核心公式拆解）+ `step_stepper`（3–4 步真实商业算账推演）+ `table`（行业基准对比表或财务口径对照表，含 `verdict`）+ `chart`（`basis: \"teaching\", data_origin: \"teaching\"`）+ `micro_check` (`single_choice`, 4 选项)。"
+    )
+
+
+def build_consulting_pass_b_instruction(outline_json: str) -> str:
+    return (
+        "【阶段 2B：撰写 H2 第三章 {#case_flow}（实战案例全链路拆解与口径排雷）】\n"
+        f"大纲参考：\n```json\n{outline_json}\n```\n\n"
+        "直接输出第三章 Markdown 正文（从 `## 三、... {#case_flow}` 开始，不包外层 markdown 围栏，严禁 `code-walkthrough` 或 `code_block`）：\n"
+        "1. 1 个高质量 `mermaid` 商业因果/假设拆解流程图（含括号节点必须加双引号，禁止 `<br/>`）。\n"
+        "2. 至少 3 个深度拆解小节（H3），讲清商业变量勾稽、典型数据口径扭曲（如一次性补贴/辛普森悖论/渠道串货）与反模板裁剪逻辑。\n"
+        "3. 至少 1 个 `teaching-block` (`type: \"table\"` 或 `\"demo\"`) 展示真实 Exhibit 读表 → So-What → 决策翻转走查。"
+    )
+
+
+def build_consulting_pass_c_instruction(outline_json: str) -> str:
+    return (
+        "【阶段 2C：撰写 H2 第四章 {#pitfalls} 与第五章 {#interview}】\n"
+        f"大纲参考：\n```json\n{outline_json}\n```\n\n"
+        "直接输出第四章与第五章 Markdown（以 `## 四、... {#pitfalls}` 开头紧接 `## 五、... {#interview}`，不包外层围栏，零软件/代码术语）：\n"
+        "1. 第四章 `{#pitfalls}`：3 个高频商业/面试误区 + 1 个 `interactive_lab`（2–3 个商业变量控件如客单价/补贴率/渠道占比，全组合覆盖或含 `default_outcome`+`default_metrics`）+ 1 个 `micro_check` (`fill_blank`，`___` 个数严格等于 `blanks` 长度) + 1 个 `self-check`。\n"
+        "2. 第五章 `{#interview}`：1 个 `interview_playbook`（30 秒结论先行开场 + >=4 层递进推演 + >=3 轮合伙人压力追问 + >=3 条红线警示）+ 1 个 `coach_retake_card`（针对口述病灶的 90 秒重练脚本 + >=2 条商业公式/指标锚点）+ 1 个 `self-check` + 1 个 `mindmap`（MECE / 指标体系全景脑图）。"
+    )
+
+
+def build_consulting_pass_d_cards_instruction(
+    *,
+    external_key: str,
+    outline_json: str,
+    existing_cards: list[dict[str, Any]] | None = None,
+) -> str:
+    preserve_note = ""
+    if existing_cards:
+        existing_keys = [
+            {"external_card_key": c.get("external_card_key"), "knowledge_point": c.get("knowledge_point"), "card_kind": c.get("card_kind")}
+            for c in existing_cards
+            if c.get("external_card_key")
+        ]
+        preserve_note = f"\n必须 100% 保留原有 `external_card_key`：\n{json.dumps(existing_keys, ensure_ascii=False)}\n"
+    return (
+        "【阶段 2D：生成咨询/战略 SRS 面试闪卡】\n"
+        f"大纲参考：\n```json\n{outline_json}\n```{preserve_note}\n"
+        "只返回严格 JSON：`{\"cards\": [...], \"stale_memory_proposals\": []}`。\n"
+        "每张卡只能且必须包含 6 个键：`external_card_key` (`" + external_key + "_c01` 等)、`question`、`answer`（结论先行 + 量化公式 + 风险试点）、`knowledge_point`、`card_kind`（仅限 `concept` / `tradeoff` / `failure_mode` / `metric`，严禁用 `code_mechanism`）、`requires_dimensions`（从 `mece_structure`, `quantitative_sizing`, `synthesis_recommendation` 中选取）。生成 12–16 张高质量商业追问卡。"
+    )
+
+
+def build_consulting_incremental_update_instruction(
+    *,
+    section_id: str,
+    existing_section_md: str,
+    drift_reasons: list[str],
+    user_instructions: str,
+) -> str:
+    return (
+        f"【管理咨询增量更新：仅更新章节 `#{section_id}`】\n"
+        f"触发原因：\n{json.dumps(drift_reasons, ensure_ascii=False, indent=2)}\n"
+        f"补充要求：{user_instructions or '结合最新学习者薄弱项强化商业定量与金字塔表达。'}\n\n"
+        f"旧版章节：\n```markdown\n{existing_section_md}\n```\n\n"
+        f"直接输出更新后的该 H2 章节 Markdown（以 `## ... {{#{section_id}}}` 开头，不包外层围栏，严禁出现代码/源码术语）。"
+    )
+
+
+def build_consulting_repair_instruction(
+    *,
+    section_id: str,
+    current_content: str,
+    error_messages: list[str],
+) -> str:
+    if section_id == "__cards__":
+        return (
+            "【定点修复：咨询 SRS cards 校验错误】\n"
+            f"报错：\n{json.dumps(error_messages, ensure_ascii=False, indent=2)}\n"
+            f"当前 JSON：\n```json\n{current_content}\n```\n"
+            '修复全部报错（保留原 external_card_key，仅用商业 card_kind 与咨询维度），只返回 `{"cards": [...]}`。'
+        )
+    return (
+        f"【定点修复：修复商业精讲章节 `#{section_id}` 校验错误】\n"
+        f"报错：\n{json.dumps(error_messages, ensure_ascii=False, indent=2)}\n"
+        f"当前内容：\n```markdown\n{current_content}\n```\n"
+        f"逐条修复上述校验错误（`interactive_lab` 补全组合或默认指标、`fill_blank` 对齐 `___` 与 `blanks`、Mermaid 括号加双引号禁用 `<br/>`），仅输出该章（以 `## ... {{#{section_id}}}` 开头，零代码术语）。"
+    )
+
+
+def build_consulting_html_task_pack_markdown(task: dict[str, Any]) -> str:
+    mode = str(task.get("mode") or "create")
+    payload = {
+        "task_id": task.get("task_id"),
+        "mode": mode,
+        "content_format": "html_explorable",
+        "topic": task.get("topic"),
+        "external_key": task.get("external_key"),
+        "user_instructions": task.get("user_instructions") or "",
+        "personalization_packet": task.get("personalization_packet") or {},
+    }
+    lines = [
+        f"# InterviewBuddy 商业交互精讲 HTML 任务包 (Task #{task.get('task_id')})",
+        "",
+        "请生成面向管理咨询与大厂战略 BA 的单文件可交互商业 HTML 讲义（行业指标卡 / 财务估值 / 商业框架精讲），并以 JSON 回贴：",
+        "- **安全门禁**：零外链 URL、零 `<script src>`、零 `on*=` 内联事件、零 `fetch`/`XMLHttpRequest`/`document.cookie`/`window.top`/`postMessage`、体积 ≤ 256 KB。",
+        "- **商业精讲视觉与内容门禁**：零软件/代码术语、零 `border-left` / `border-inline-start` / `box-shadow: inset` 左色条、零 Emoji；至少 ≥3 个带稳定 `id` 的 `<section>`、≥2 个真实商业交互微件（单店盈利滑块/EBITDA 排雷开关/敏感性沙盘），且 `cards` ≥3 张（`requires_dimensions` 用 `mece_structure`/`quantitative_sizing`/`synthesis_recommendation`）。",
+        "- **五幕结构与 Editorial 契约**：暖纸 `#F8F6F1` / 深墨 `#141318`，覆盖商业痛点直觉、行业指标卡/估值口径、定量敏感性沙盘、面试官陷阱漏斗与 30 秒金字塔高管口述骨架。",
+        "",
+        "```json",
+        "{",
+        f'  "external_key": "{task.get("external_key") or "biz_lesson_html"}",',
+        f'  "title": "{task.get("topic") or "商业交互精讲"}",',
+        '  "content_format": "html_explorable",',
+        '  "body_html": "<!doctype html>...",',
+        '  "cards": [{"external_card_key": "c1", "question": "...", "answer": "...", "knowledge_point": "...", "card_kind": "metric", "requires_dimensions": ["mece_structure", "quantitative_sizing"]}]',
+        "}",
+        "```",
+        "",
+        "## 任务上下文与个人画像",
+        "",
+        f"```json\n{json.dumps(payload, ensure_ascii=False, indent=2)}\n```",
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def build_consulting_task_pack_markdown(task_envelope: dict[str, Any]) -> str:
+    topic = str(task_envelope.get("topic") or task_envelope.get("title") or "Untitled Business Lesson")
+    mode = str(task_envelope.get("mode") or "create")
+    ek = str(task_envelope.get("external_key") or "")
+    pers = task_envelope.get("personalization_packet") or {}
+    instructions = str(task_envelope.get("user_instructions") or "").strip()
+    lines = [
+        f"# InterviewBuddy 商业精讲任务包（Task #{task_envelope.get('task_id', '?')}）",
+        "",
+        f"- **模式**：`{mode}`",
+        f"- **external_key**：`{ek}`",
+        f"- **主题**：{topic}",
+        f"- **附加要求**：{instructions or '无'}",
+        "",
+        "## 一、学习者个性化画像",
+        "```json",
+        json.dumps(pers, ensure_ascii=False, indent=2),
+        "```",
+        "",
+        "## 二、输出格式要求（回贴到 InterviewBuddy 即校验入库）",
+        "请只输出一个合法 JSON 对象（`CurriculumLessonIn`）：`external_key`, `title`, `domain_id`, `topic_id`, `order_no`, `body_markdown`, `cards`（严禁包含软件工程、代码路径或 `code-walkthrough`）。",
+        "- `body_markdown` 含 ≥5 个带 `{#section_id}` 的 H2 章节，涵盖商业痛点、行业指标卡/公式拆解、实战案例排雷、交互商业沙盘（`interactive_lab`）、`interview_playbook`、`coach_retake_card` 与 `mindmap`。",
+        "- `cards` 含 12–16 张咨询/战略 SRS 闪卡（`card_kind` 选 `concept`/`tradeoff`/`failure_mode`/`metric`，`requires_dimensions` 选 `mece_structure`/`quantitative_sizing`/`synthesis_recommendation`）。",
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def resolve_author_prompt_bundle(is_consulting: bool) -> dict[str, Any]:
+    """Return domain-matched Markdown authoring prompt functions (consulting vs engineering)."""
+    if is_consulting:
+        return {
+            "system": CONSULTING_AUTHOR_SYSTEM_PROMPT,
+            "shared_ctx": lambda **kw: build_consulting_shared_context_message(
+                mode=kw["mode"], topic=kw["topic"], external_key=kw["external_key"],
+                domain_id=kw["domain_id"], topic_id=kw["topic_id"],
+                user_instructions=kw["user_instructions"],
+                personalization_packet=kw["personalization_packet"], evidence_ledger=kw["evidence_ledger"],
+            ),
+            "outline": lambda mode: build_consulting_outline_instruction(),
+            "pass_a": lambda oj, mode: build_consulting_pass_a_instruction(oj),
+            "pass_b": lambda oj, mode: build_consulting_pass_b_instruction(oj),
+            "pass_c": build_consulting_pass_c_instruction,
+            "pass_d": build_consulting_pass_d_cards_instruction,
+            "inc_update": lambda **kw: build_consulting_incremental_update_instruction(
+                section_id=kw["section_id"], existing_section_md=kw["raw_section_md"],
+                drift_reasons=kw["drift_reasons"], user_instructions=kw["user_instructions"],
+            ),
+            "repair": build_consulting_repair_instruction,
+            "default_reason": "对齐最新资料与个人学习画像",
+            "draft_msg": "四路并行撰写商业精讲、案例排雷、沙盘追问与 SRS 闪卡",
+        }
+    from codekit.curriculum_author_prompts import (
+        AUTHOR_SYSTEM_PROMPT, build_incremental_section_update_instruction, build_outline_instruction,
+        build_pass_a_instruction, build_pass_b_instruction, build_pass_c_instruction,
+        build_pass_d_cards_instruction, build_repair_instruction, build_shared_context_message,
+    )
+    return {
+        "system": AUTHOR_SYSTEM_PROMPT,
+        "shared_ctx": build_shared_context_message,
+        "outline": lambda mode: build_outline_instruction(mode=mode),
+        "pass_a": lambda oj, mode: build_pass_a_instruction(oj, mode=mode),
+        "pass_b": lambda oj, mode: build_pass_b_instruction(oj, mode=mode),
+        "pass_c": build_pass_c_instruction,
+        "pass_d": build_pass_d_cards_instruction,
+        "inc_update": lambda **kw: build_incremental_section_update_instruction(
+            section_id=kw["section_id"], existing_section_md=kw["compact_section_md"],
+            drift_reasons=kw["drift_reasons"], user_instructions=kw["user_instructions"],
+        ),
+        "repair": build_repair_instruction,
+        "default_reason": "对齐最新源码与个人学习画像",
+        "draft_msg": "四路并行撰写痛点原理、源码走读、踩坑面试与 SRS 闪卡（共享热前缀缓存）",
+    }
+
+
 __all__ = [
+    "CONSULTING_ANCHOR_SUMMARY",
     "CONSULTING_AUTHOR_SYSTEM_PROMPT",
     "CONSULTING_HTML_EXPLORABLE_SYSTEM_PROMPT",
+    "build_consulting_html_task_pack_markdown",
+    "build_consulting_incremental_update_instruction",
+    "build_consulting_outline_instruction",
+    "build_consulting_pass_a_instruction",
+    "build_consulting_pass_b_instruction",
+    "build_consulting_pass_c_instruction",
+    "build_consulting_pass_d_cards_instruction",
+    "build_consulting_repair_instruction",
+    "build_consulting_shared_context_message",
+    "build_consulting_task_pack_markdown",
     "is_consulting_personalization",
+    "resolve_author_prompt_bundle",
 ]

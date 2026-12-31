@@ -182,11 +182,11 @@ async def create_author_task(
     eff_domain = domain_id if domain_id is not None else (existing_note.domain_id if existing_note else None)
     eff_topic_id = str(topic_id or (existing_note.topic_id if existing_note else None) or eff_ek).strip()[:80]
     eff_order = order_no if order_no is not None else (existing_note.order_no if existing_note else None)
+    if not pack_allows_capability(ws, "repo_scan") and (source_repo or focus_paths or runner_type not in {"cloud_concept", "task_pack"}):
+        require_pack_capability(ws, "repo_scan")
     if mode == "concept_cloud" and runner_type in {"builtin", "cli_adapter"}:
         runner_type = "cloud_concept"
         runner_id = "cloud_concept"
-    if not pack_allows_capability(ws, "repo_scan") and (source_repo or runner_type in {"builtin", "cli_adapter"}):
-        require_pack_capability(ws, "repo_scan")
     eff_repo = None if runner_type == "cloud_concept" else (source_repo if source_repo is not None else (existing_note.source_repo if existing_note else None))
 
     live_tel = get_edge_ws_hub().get_workspace_live_telemetry(ws.id)

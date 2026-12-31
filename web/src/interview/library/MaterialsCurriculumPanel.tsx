@@ -342,7 +342,9 @@ export function MaterialsCurriculumPanel() {
                         ? text("只读体验模式，登录后可更新", "Read-only demo mode")
                         : lesson.content_format === "html_explorable"
                           ? text("AI 增量更新本讲可交互 HTML 讲义", "AI update this explorable HTML lesson")
-                          : text("按最新源码与个人画像增量更新本讲", "Incrementally update this lesson")
+                          : isConsulting
+                            ? text("按最新商业资料与个人画像增量更新本讲", "Incrementally update this business lesson")
+                            : text("按最新源码与个人画像增量更新本讲", "Incrementally update this lesson")
                     }
                     onClick={() => setAuthorState({ open: true, mode: "update", lesson })}
                   >

@@ -3,6 +3,7 @@ from __future__ import annotations
 from app.platform.runtime.product_boundary import require_new_pack
 
 from datetime import datetime, timedelta, timezone
+import re
 from types import SimpleNamespace
 from typing import Annotated, Any, Literal
 
@@ -135,11 +136,10 @@ async def _select_calibration_questions(
         existing = sorted(existing, key=lambda q: (rank_map.get(q.skill_id, 999), 0 if q.workspace_id == ws.id else 1, q.id))
     selected: list[Question] = []
     seen_ids: set[int] = set()
+    _non_verbal = frozenset({"single_choice", "multi_choice", "fill_blank", "spot_bug"})
     for q in existing:
-        if q.qtype != "open" or "{{blank_" in (q.title or ""):
-            continue
         meta = q.generation_meta or {}
-        if str(meta.get("format") or "").lower() in {"single_choice", "multi_choice", "fill_blank", "spot_bug"}:
+        if q.qtype != "open" or re.search(r"\{\{\s*blank_", q.title or "") or str(meta.get("format") or "").lower() in _non_verbal or ({str(t).lower() for t in (q.tags or ())} & _non_verbal):
             continue
         if require_exhibit and not (meta.get("exhibit") and meta.get("answer_key")):
             continue
@@ -152,7 +152,7 @@ async def _select_calibration_questions(
     for sq_idx, sq in enumerate(getattr(getattr(loaded_pack, "starter_bank", None), "questions", None) or [], 1):
         if len(selected) >= count:
             break
-        if sq.qtype != "open" or (sq.format or "").lower() in {"single_choice", "multi_choice", "fill_blank", "spot_bug"} or "{{blank_" in (sq.title or "") or (require_exhibit and not (sq.exhibit and sq.answer_key)):
+        if sq.qtype != "open" or (sq.format or "").lower() in _non_verbal or re.search(r"\{\{\s*blank_", sq.title or "") or (require_exhibit and not (sq.exhibit and sq.answer_key)):
             continue
         sq_id = sq.short_code or sq.id or f"Q{sq_idx}"
         code = f"{sq_id}-W{ws.id}"
@@ -162,7 +162,7 @@ async def _select_calibration_questions(
                 selected.append(dup); seen_ids.add(dup.id)
             continue
         sk = skill_by_key.get(sq.skill_key or "") or default_skill
-        gen_meta: dict[str, Any] = {"starter_id": sq_id, "pack_id": pack_id}
+        gen_meta: dict[str, Any] = {"starter_id": sq_id, "pack_id": pack_id, **({"format": sq.format} if sq.format else {})}
         if sq.exhibit is not None:
             gen_meta["exhibit"] = _as_json_obj(sq.exhibit)
         if sq.answer_key is not None:

@@ -549,8 +549,8 @@ export const FALLBACK_DOMAIN_PACKS: ReadonlyArray<DomainPackItem> = [
         focus_directions: ['商业尽调与增长诊断', '行业竞争格局与终局研判', '财务三表与估值建模'],
       },
     ],
-    workflows: ['exam', 'grill', 'mock', 'import', 'ingest', 'case'],
-    pack_skills: ['case', 'pei'],
+    workflows: ['exam', 'grill', 'mock', 'import', 'ingest', 'case', 'curriculum_author'],
+    pack_skills: ['case', 'pei', 'case-tutor'],
     project_dimensions: ['问题定义', '假设树', '分析方法', '关键发现', '建议与落地', '客户影响', '个人角色'],
     ui_capabilities: {
       code_ide: false,
