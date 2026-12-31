@@ -1037,6 +1037,13 @@ EXPECTED_OPENAPI_ROUTES: dict[str, list[str]] = {
         "GET",
         "POST"
     ],
+    "/api/v1/study/sessions/{session_id}/side-threads": [
+        "GET",
+        "POST"
+    ],
+    "/api/v1/study/sessions/{session_id}/side-threads/{side_session_id}": [
+        "DELETE"
+    ],
     "/api/v1/study/sessions/{session_id}/synthesize-note": [
         "POST"
     ],
