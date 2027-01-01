@@ -2358,6 +2358,10 @@
     margin-bottom: 0;
   }
 
+  .interview-app .ial-page .ial-questions > .ial-toolbar:not(:has(> .cp-q-draw-btn)) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   .interview-app .ial-page .ial-questions > .ial-toolbar .ial-search {
     position: relative;
     height: 34px;

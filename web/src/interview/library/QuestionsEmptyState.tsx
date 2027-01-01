@@ -76,8 +76,12 @@ export default function QuestionsEmptyState(props: QuestionsEmptyStateProps) {
           <Link className="cp-q-empty-btn is-primary" to={props.importHref}>
             导入题目
           </Link>
-          <Link className="cp-q-empty-btn" to={props.drawHref}>
-            去抽题
+          <Link
+            className="cp-q-empty-btn"
+            data-testid="questions-empty-draw-btn"
+            to={props.drawHref}
+          >
+            从题库抽题
           </Link>
         </div>
       </div>
