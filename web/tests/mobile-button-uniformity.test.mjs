@@ -177,3 +177,21 @@ test("workspace, auth, and dev topbars unify desktop heights and preserve 44px t
     /@media \(max-width: 768px\), \(pointer: coarse\)[\s\S]*?\.cp-dev-shell \.cp-dev-back-btn\s*\{[^}]*position:\s*relative;[^}]*height:\s*32px;[\s\S]*?\.cp-dev-shell \.cp-dev-back-btn::after\s*\{[^}]*min-width:\s*44px;[^}]*min-height:\s*44px;[\s\S]*?\.cp-dev-shell \.cp-dev-win-btn\s*\{[^}]*position:\s*relative;[^}]*min-width:\s*36px;[\s\S]*?\.cp-dev-shell \.cp-dev-win-btn::after\s*\{[^}]*inset-inline:\s*0;[^}]*height:\s*44px;[\s\S]*?\.cp-dev-shell \.cp-dev-seg-group\.is-three-up \.cp-dev-seg-btn::after\s*\{[^}]*inset-inline:\s*0;[^}]*height:\s*44px;/,
   );
 });
+
+test("empty-chat mobile composer >=360px decouples 32px painted circles/pills from non-overlapping ::after touch targets", async () => {
+  const mobileCss = await readFile(MOBILE_NATIVE, "utf8");
+  const idx = mobileCss.indexOf("/* QA-A2 decoupled >=360px composer touch targets */");
+  assert.ok(idx > 0, "expected >=360px decoupled composer touch-target block in mobile-native.css");
+  const block = mobileCss.slice(idx, idx + 4200);
+  assert.match(block, /@media \(min-width: 360px\)/);
+  assert.match(block, /\.ia-composer-minimal-left\s*\{[^}]*gap:\s*5px;/);
+  assert.match(block, /\.ia-composer-minimal-right\s*\{[^}]*gap:\s*5px;/);
+  assert.match(block, /position:\s*relative;/);
+  assert.match(block, /height:\s*var\(--cp-tab-height,\s*32px\);/);
+  assert.match(block, /border:\s*0;/);
+  assert.match(block, /border-radius:\s*9999px;/);
+  assert.match(block, /inset-block:\s*calc\(\(var\(--cp-tab-height,\s*32px\) - var\(--cp-touch,\s*44px\)\) \/ 2\);/);
+  assert.match(block, /inset-inline:\s*-2px;/);
+  assert.match(block, /@media \(min-width: 360px\) and \(max-width: 379px\)/);
+  assert.match(block, /\.ia-chat-voice-companion-cta::after\s*\{[^}]*inset-inline:\s*-2px;/);
+});
