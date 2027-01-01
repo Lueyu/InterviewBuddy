@@ -92,6 +92,31 @@ export function HarnessTriageTab({
   const providerTtlMiss = breakZones.provider_ttl_or_miss ?? 0;
   const storageAlert = (hb?.storage?.total_mb ?? 0) >= 50 || (hb?.storage?.top_table_pct ?? 0) >= 60;
   const contextSampleTotal = (ctx?.break_samples?.length ?? 0) + (ctx?.routing?.low_conf_samples?.length ?? 0);
+  const harnessSubTabs: ReadonlyArray<{
+    id: HarnessSubPanel;
+    testId: string;
+    label: string;
+    mobileLabel: string;
+  }> = [
+    {
+      id: "tools",
+      testId: "harness-sub-tools",
+      label: `工具与 MCP 契约 (${triage?.clusters?.length ?? 0})`,
+      mobileLabel: `工具与 MCP (${triage?.clusters?.length ?? 0})`,
+    },
+    {
+      id: "context",
+      testId: "harness-sub-context",
+      label: `上下文、4-Zone 与路由 (${contextSampleTotal})`,
+      mobileLabel: `4-Zone 路由 (${contextSampleTotal})`,
+    },
+    {
+      id: "fuse",
+      testId: "harness-sub-fuse",
+      label: `TurnFuse、子代理与检查点 (${fuse?.samples?.length ?? 0})`,
+      mobileLabel: `TurnFuse (${fuse?.samples?.length ?? 0})`,
+    },
+  ];
 
   return (
     <div className="cp-dev-page-stack" data-testid="dev-view-overview">
@@ -207,9 +232,12 @@ export function HarnessTriageTab({
         <article className="cp-dev-kpi-cell">
           <span className="cp-dev-kpi-label">工具可修复错误 / 重试浪费</span>
           <strong
-            className={`cp-dev-kpi-value cp-dev-tabular ${(tools?.actionable_errors ?? 0) > 0 ? "is-err" : ""}`}
+            className={`cp-dev-kpi-value is-paired cp-dev-tabular ${(tools?.actionable_errors ?? 0) > 0 ? "is-err" : ""}`}
+            data-testid="harness-kpi-tool-errors"
           >
-            {fmtNum(tools?.actionable_errors)} 次 · {fmtTokens(tools?.retry_waste_tokens)}
+            <span className="cp-dev-kpi-val-part">{fmtNum(tools?.actionable_errors)} 次</span>
+            <span className="cp-dev-kpi-sep" aria-hidden="true">·</span>
+            <span className="cp-dev-kpi-val-part">{fmtTokens(tools?.retry_waste_tokens)} tok</span>
           </strong>
           <span className="cp-dev-kpi-sub cp-dev-tabular">
             <span>总调用 {fmtNum(tools?.total_calls)} 次</span>
@@ -220,8 +248,13 @@ export function HarnessTriageTab({
 
         <article className="cp-dev-kpi-cell">
           <span className="cp-dev-kpi-label">流式首字 P95 / 推理占比</span>
-          <strong className="cp-dev-kpi-value cp-dev-tabular">
-            {fmtMs(stream?.ttft_p95_ms)} · {fmtPct(stream?.reasoning_token_share_pct)}
+          <strong
+            className="cp-dev-kpi-value is-paired cp-dev-tabular"
+            data-testid="harness-kpi-stream-ttft"
+          >
+            <span className="cp-dev-kpi-val-part">{fmtMs(stream?.ttft_p95_ms)}</span>
+            <span className="cp-dev-kpi-sep" aria-hidden="true">·</span>
+            <span className="cp-dev-kpi-val-part">{fmtPct(stream?.reasoning_token_share_pct)}</span>
           </strong>
           <span className="cp-dev-kpi-sub cp-dev-tabular">
             <span>P50 {fmtMs(stream?.ttft_p50_ms)}</span>
@@ -233,37 +266,23 @@ export function HarnessTriageTab({
 
       {/* 3-Way Segmented Harness Execution Switcher */}
       <div className="cp-dev-toolbar-row">
-        <div className="cp-dev-seg-group" role="tablist" aria-label="Harness 排障维度">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={subPanel === "tools"}
-            className={`cp-dev-seg-btn ${subPanel === "tools" ? "is-active" : ""}`}
-            data-testid="harness-sub-tools"
-            onClick={() => setSubPanel("tools")}
-          >
-            工具与 MCP 契约 ({triage?.clusters?.length ?? 0})
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={subPanel === "context"}
-            className={`cp-dev-seg-btn ${subPanel === "context" ? "is-active" : ""}`}
-            data-testid="harness-sub-context"
-            onClick={() => setSubPanel("context")}
-          >
-            上下文、4-Zone 与路由 ({contextSampleTotal})
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={subPanel === "fuse"}
-            className={`cp-dev-seg-btn ${subPanel === "fuse" ? "is-active" : ""}`}
-            data-testid="harness-sub-fuse"
-            onClick={() => setSubPanel("fuse")}
-          >
-            TurnFuse、子代理与检查点 ({fuse?.samples?.length ?? 0})
-          </button>
+        <div className="cp-dev-seg-group is-three-up" role="tablist" aria-label="Harness 排障维度">
+          {harnessSubTabs.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              role="tab"
+              aria-selected={subPanel === item.id}
+              aria-label={item.label}
+              title={item.label}
+              className={`cp-dev-seg-btn ${subPanel === item.id ? "is-active" : ""}`}
+              data-testid={item.testId}
+              onClick={() => setSubPanel(item.id)}
+            >
+              <span className="cp-dev-desktop-only">{item.label}</span>
+              <span className="cp-dev-mobile-only">{item.mobileLabel}</span>
+            </button>
+          ))}
         </div>
 
         {subPanel === "tools" && (

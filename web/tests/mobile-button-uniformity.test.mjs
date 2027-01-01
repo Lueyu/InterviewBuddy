@@ -171,9 +171,9 @@ test("workspace, auth, and dev topbars unify desktop heights and preserve 44px t
     /@media \(max-width: 768px\), \(pointer: coarse\)\s*\{[\s\S]*?\.cp-auth-root \.cp-auth-util-btn\s*\{[\s\S]*?border:\s*0 solid transparent;[\s\S]*?\.cp-auth-root \.cp-auth-theme-pill::before\s*\{/,
   );
 
-  // Mobile & touch DevTelemetry topbar preserves 44px touch targets on buttons/tabs and 40px window pills after mobile rules
+  // Mobile & touch DevTelemetry controls decouple compact painted height from 44px ::after touch targets
   assert.match(
     devCss,
-    /@media \(max-width: 768px\)[\s\S]*@media \(pointer: coarse\)\s*\{[\s\S]*?\.cp-dev-shell :is\([^)]*\.cp-dev-back-btn[^)]*\.cp-dev-mobile-tab[^)]*\)\s*\{[^}]*min-height:\s*44px;[\s\S]*?\.cp-dev-shell \.cp-dev-win-btn\s*\{[^}]*min-height:\s*40px;/,
+    /@media \(max-width: 768px\), \(pointer: coarse\)[\s\S]*?\.cp-dev-shell \.cp-dev-back-btn\s*\{[^}]*position:\s*relative;[^}]*height:\s*32px;[\s\S]*?\.cp-dev-shell \.cp-dev-back-btn::after\s*\{[^}]*min-width:\s*44px;[^}]*min-height:\s*44px;[\s\S]*?\.cp-dev-shell \.cp-dev-win-btn\s*\{[^}]*position:\s*relative;[^}]*min-width:\s*36px;[\s\S]*?\.cp-dev-shell \.cp-dev-win-btn::after\s*\{[^}]*inset-inline:\s*0;[^}]*height:\s*44px;[\s\S]*?\.cp-dev-shell \.cp-dev-seg-group\.is-three-up \.cp-dev-seg-btn::after\s*\{[^}]*inset-inline:\s*0;[^}]*height:\s*44px;/,
   );
 });
