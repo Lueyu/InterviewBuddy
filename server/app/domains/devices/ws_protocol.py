@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import json
 from collections.abc import Awaitable, Callable, Mapping, Sequence
+from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Literal
@@ -334,8 +335,15 @@ __all__ = [
     "offline_error",
     "sanitize_local_author_runners",
     "sanitize_tier_c_plugins",
+    "send_rpc_cancel",
     "utcnow",
 ]
+
+
+async def send_rpc_cancel(conn: EdgeWsConnection, request_id: str) -> None:
+    """Best-effort rpc_cancel frame so the daemon aborts timed-out/cancelled RPC work."""
+    with suppress(Exception, asyncio.CancelledError):
+        await conn.send_json({"type": "rpc_cancel", "request_id": request_id})
 
 
 def sanitize_local_author_runners(raw_runners: Any) -> list[dict[str, Any]]:
