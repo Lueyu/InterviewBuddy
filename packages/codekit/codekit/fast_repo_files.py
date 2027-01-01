@@ -60,7 +60,7 @@ def _subproc_kwargs(*, timeout: float = DEFAULT_TOOL_TIMEOUT_S, repo_root: Path 
         env["GIT_CEILING_DIRECTORIES"] = f"{ceiling}{os.pathsep}{existing}" if existing else ceiling
     kwargs: dict[str, Any] = {
         "capture_output": True,
-        "timeout": max(1.0, float(timeout)),
+        "timeout": max(0.05, float(timeout)),
         "shell": False,
         "env": env,
     }

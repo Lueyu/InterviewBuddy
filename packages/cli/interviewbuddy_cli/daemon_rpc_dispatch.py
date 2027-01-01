@@ -402,10 +402,16 @@ class DaemonRpcDispatchMixin:
                 )
                 return
 
+            raw_timeout_ms = frame.get("timeout_ms")
+            rpc_timeout_ms = (
+                float(raw_timeout_ms)
+                if isinstance(raw_timeout_ms, (int, float)) and not isinstance(raw_timeout_ms, bool) and raw_timeout_ms > 0
+                else None
+            )
             if method == "call_local_plugin":
                 result = await self._rpc_call_local_plugin(request_id, params)
             elif method == "fast_search":
-                result = await self._rpc_fast_search(request_id, params)
+                result = await self._rpc_fast_search(request_id, params, timeout_ms=rpc_timeout_ms)
             elif method == "list_tree":
                 result = await self._rpc_list_tree(request_id, params)
             elif method == "read_skeletons":
@@ -413,9 +419,9 @@ class DaemonRpcDispatchMixin:
             elif method == "read_slices":
                 result = await self._rpc_read_slices(request_id, params)
             elif method == "search_text":
-                result = await self._rpc_search_text(request_id, params)
+                result = await self._rpc_search_text(request_id, params, timeout_ms=rpc_timeout_ms)
             elif method == "read_symbol_slice":
-                result = await self._rpc_read_symbol_slice(request_id, params)
+                result = await self._rpc_read_symbol_slice(request_id, params, timeout_ms=rpc_timeout_ms)
             elif method == "git_forensics":
                 result = await self._rpc_git_forensics(request_id, params)
             elif method == "run_readonly_command":
