@@ -378,14 +378,10 @@ async def execute_cloud_concept_task(
             return False
 
     settings = get_settings()
-    wall_timeout = min(
-        float(MAX_STUDY_TIMEOUT_SECONDS),
-        max(60.0, float(getattr(settings, "study_generation_timeout_seconds", 600.0) or 600.0)),
-    )
-    idle_timeout = float(
-        getattr(settings, "study_stream_idle_timeout_seconds", DEFAULT_STREAM_IDLE_TIMEOUT_SECONDS)
-        or DEFAULT_STREAM_IDLE_TIMEOUT_SECONDS
-    )
+    cfg_wall = getattr(settings, "study_timeout_seconds", MAX_STUDY_TIMEOUT_SECONDS) or MAX_STUDY_TIMEOUT_SECONDS
+    wall_timeout = min(float(MAX_STUDY_TIMEOUT_SECONDS), max(1.0, float(cfg_wall)))
+    cfg_idle = getattr(settings, "study_first_content_timeout_seconds", DEFAULT_STREAM_IDLE_TIMEOUT_SECONDS)
+    idle_timeout = max(1.0, float(cfg_idle or DEFAULT_STREAM_IDLE_TIMEOUT_SECONDS))
     outer_fuse = TurnFuse.from_timeout(
         wall_timeout,
         stream_idle_timeout=idle_timeout,
