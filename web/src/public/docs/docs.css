@@ -59,6 +59,7 @@
 }
 
 .ib-docs-anchor-btn {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -77,6 +78,14 @@
   opacity: 1;
   color: var(--text-accent);
   background-color: var(--bg-canvas);
+}
+
+@media (max-width: 768px), (pointer: coarse) {
+  .ib-docs-anchor-btn::after {
+    content: '';
+    position: absolute;
+    inset: -8px;
+  }
 }
 
 /* ---------- Scroll-Spy Active TOC Link ---------- */
