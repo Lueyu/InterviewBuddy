@@ -1201,9 +1201,15 @@
   gap: 10px;
   padding: 14px 16px;
   border-radius: var(--cp-radius-md);
-  border: 1px solid var(--cp-accent-border);
-  background: var(--cp-accent-tint);
+  border: 1px solid var(--cp-status-partial-border);
+  background: color-mix(in srgb, var(--cp-status-partial-bg) 48%, var(--bg-surface));
   color: var(--cp-text-primary);
+}
+
+.interview-app .cp-report-priority > svg {
+  color: var(--cp-status-partial-fg);
+  flex-shrink: 0;
+  margin-top: 2px;
 }
 
 .interview-app .cp-report-priority p {
@@ -1496,10 +1502,37 @@
 
 @media (pointer: coarse) {
   .interview-app .cp-exam-report-shell .cp-btn,
-  .interview-app .cp-review-pane :is(.cp-btn, .cp-skill-retest-btn, .cp-skill-clear-btn, .cp-filter-pill,
+  .interview-app .cp-review-pane :is(.cp-btn, .cp-skill-clear-btn, .cp-filter-pill,
     .cp-report-item-toggle, .cp-skill-bar-trigger) {
     min-width: 44px;
     min-height: 44px;
+  }
+}
+
+@media (max-width: 768px), (pointer: coarse) {
+  .interview-app .cp-review-pane button.cp-skill-retest-btn {
+    position: relative;
+    overflow: visible;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    height: 28px;
+    min-height: 28px;
+    min-width: 0;
+    padding: 0 11px;
+    border-radius: var(--cp-radius-full, 9999px);
+    white-space: nowrap;
+    word-break: keep-all;
+    overflow-wrap: normal;
+    line-height: 1;
+  }
+
+  .interview-app .cp-review-pane button.cp-skill-retest-btn::after {
+    content: "";
+    position: absolute;
+    inset-block: -9px;
+    inset-inline: -3px;
   }
 }
 
@@ -1673,7 +1706,8 @@
 
   .interview-app .cp-report-topbar {
     flex-wrap: nowrap;
-    padding: max(6px, env(safe-area-inset-top, 0px)) var(--cp-page-right) 8px var(--cp-page-left);
+    align-items: center;
+    padding: max(8px, env(safe-area-inset-top, 0px)) var(--cp-page-right) 8px var(--cp-page-left);
     gap: 8px;
     background: var(--bg-surface);
     border-color: var(--border-hairline);
@@ -1742,6 +1776,7 @@
     width: auto;
     flex-shrink: 0;
     display: inline-flex;
+    align-items: center;
     flex-wrap: nowrap;
     gap: 6px;
   }
@@ -1753,6 +1788,7 @@
   .interview-app .cp-report-top-actions.has-lesson-links {
     width: 100%;
     flex-wrap: wrap;
+    gap: 12px 6px;
   }
 
   .interview-app .cp-exam-report-shell .cp-report-main {
@@ -1763,7 +1799,6 @@
 
   .interview-app .cp-exam-report-shell .cp-btn,
   .interview-app .cp-review-pane .cp-btn,
-  .interview-app .cp-review-pane .cp-skill-retest-btn,
   .interview-app .cp-review-pane .cp-skill-clear-btn,
   .interview-app .cp-review-pane .cp-filter-pill {
     min-height: 44px;
@@ -1781,10 +1816,44 @@
     overflow-wrap: anywhere;
   }
 
-  .interview-app .cp-report-topbar .cp-btn {
-    padding-inline: 7px;
+  .interview-app .cp-exam-report-shell .cp-report-topbar .cp-btn {
+    position: relative;
+    overflow: visible;
+    height: var(--cp-tab-height, 32px);
+    min-height: var(--cp-tab-height, 32px);
+    min-width: 0;
+    padding: 0 11px;
     gap: 4px;
-    text-wrap: balance;
+    border-radius: var(--cp-radius-sm, 8px);
+    font-size: 12.5px;
+    line-height: 1;
+    white-space: nowrap;
+    word-break: keep-all;
+    overflow-wrap: normal;
+    flex-shrink: 0;
+  }
+
+  .interview-app .cp-exam-report-shell .cp-report-topbar .cp-btn::before {
+    border-radius: inherit;
+    overflow: hidden;
+  }
+
+  .interview-app .cp-exam-report-shell .cp-report-topbar .cp-btn::after {
+    content: "";
+    position: absolute;
+    inset-block: calc((var(--cp-tab-height, 32px) - 2px - var(--cp-touch, 44px)) / 2);
+    inset-inline: 0;
+  }
+
+  .interview-app .cp-exam-report-shell .cp-report-topbar .cp-report-top-left > a.cp-btn {
+    width: var(--cp-tab-height, 32px);
+    min-width: var(--cp-tab-height, 32px);
+    padding: 0;
+    gap: 0;
+  }
+
+  .interview-app .cp-exam-report-shell .cp-report-topbar .cp-report-top-left > a.cp-btn::after {
+    inset-inline: calc((var(--cp-tab-height, 32px) - 2px - var(--cp-touch, 44px)) / 2);
   }
 
   .interview-app .cp-skill-breakdown {
@@ -1827,8 +1896,8 @@
     display: grid;
     grid-template-columns: auto minmax(0, 1fr);
     padding: 10px 12px;
-    background: var(--bg-surface);
-    border-color: var(--border-hairline);
+    background: color-mix(in srgb, var(--cp-status-partial-bg) 42%, var(--bg-surface));
+    border-color: var(--cp-status-partial-border);
     gap: 0 6px;
   }
 
@@ -2253,6 +2322,7 @@
 
 .cp-skill-clear-btn,
 .cp-skill-retest-btn {
+  flex-shrink: 0;
   padding: 3px 9px;
   border-radius: var(--cp-radius-full);
   border: 1px solid var(--cp-border-default);
@@ -2260,6 +2330,8 @@
   color: var(--cp-accent-text);
   font-size: 11px;
   font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
   cursor: pointer;
 }
 

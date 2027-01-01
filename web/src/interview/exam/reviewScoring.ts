@@ -62,6 +62,24 @@ export function isDeterministicBoilerplate(text?: string | null): boolean {
   return BOILERPLATE_RE.test(text.trim());
 }
 
+export function formatPriorityAdvice(priority: {
+  skill_name?: string | null;
+  status?: string | null;
+  advice?: string | null;
+}): string {
+  let text = (priority.advice ?? "").trim();
+  if (priority.status) {
+    text = text.replace(`（${priority.status}）`, "");
+  }
+  const name = (priority.skill_name ?? "").trim();
+  if (name) {
+    const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    text = text.replace(new RegExp(`^优先补(?:强域)?\\s*[「“"]?${escaped}[」”"]?\\s*[：:·]\\s*`), "");
+    text = text.replace(new RegExp(`^Prioriti[sz]e\\s+["'“]?${escaped}["'”]?\\s*[:·-]\\s*`, "i"), "");
+  }
+  return text.trim();
+}
+
 export function pendingScoreMessage(report: Report, copy: ReturnType<typeof useCopy>) {
   const task = report.scoring_task;
   const steps = task?.questions ?? [];
