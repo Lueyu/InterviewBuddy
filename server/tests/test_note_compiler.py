@@ -375,16 +375,17 @@ async def test_manual_edit_preserved_when_no_new_turns_and_map_cancels_siblings_
     assert seen_sessions and all(s is None for s in seen_sessions)
 
 
-def test_resolve_compile_output_limit_respects_profile_fuses_and_model_caps():
+def test_resolve_compile_output_limit_honors_model_caps_and_global_setting():
     from app.domains.study.note_compiler import resolve_compile_output_limit, stitch_markdown_continuation
 
-    assert resolve_compile_output_limit({"provider": "custom", "model": "qwen4-max"}, profile="curriculum") == 8192
+    assert resolve_compile_output_limit({"provider": "custom", "model": "qwen4-max"}, profile="curriculum") == 12000
     assert resolve_compile_output_limit({"provider": "custom", "model": "qwen4-max"}, profile="session") == 12000
-    assert resolve_compile_output_limit({"provider": "custom", "model": "qwen4-max"}, profile="map") == 4096
-    # Explicit lower model cap is respected; higher model cap is bounded by profile outer fuse
+    assert resolve_compile_output_limit({"provider": "custom", "model": "qwen4-max"}, profile="map") == 12000
+    # Explicit positive model output_limit is honored directly without role-level magic clamping
     assert resolve_compile_output_limit({"output_limit": 4096}, profile="curriculum") == 4096
-    assert resolve_compile_output_limit({"output_limit": 16384}, profile="curriculum") == 8192
-    assert resolve_compile_output_limit({"output_limit": 16384}, profile="session") == 12000
+    assert resolve_compile_output_limit({"output_limit": 16384}, profile="curriculum") == 16384
+    assert resolve_compile_output_limit({"output_limit": 16384}, profile="session") == 16384
+    assert resolve_compile_output_limit({"output_limit": 32000}, profile="map") == 32000
 
     # Continuation stitching deduplicates overlapping boundary text without corrupting flow
     stitched = stitch_markdown_continuation(
@@ -466,7 +467,7 @@ async def test_compile_session_note_auto_continues_on_length_finish_and_fails_cl
         cfg={"provider": "custom", "api_key": "test", "model": "qwen4-max"},
     )
     assert seen_cfgs[0]["allow_length_finish"] is True
-    assert seen_cfgs[0]["output_limit"] == 8192
+    assert seen_cfgs[0]["output_limit"] == 12000
     assert seen_spans == ["note_compile_single_pass", "note_compile_single_pass_cont_1"]
     assert res.tokens_used == 4100
     assert res.body.count("借用数据库本地事务") == 1
