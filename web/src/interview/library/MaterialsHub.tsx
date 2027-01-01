@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { masteryStatusLabel } from "../../api/curriculum";
 import { usePackCapabilities } from "../packCapabilities";
@@ -122,13 +122,59 @@ export function Materials({ initialTab = "notes" }: { initialTab?: MaterialsTab 
             : undefined;
   const materialCaps = usePackCapabilities();
   const consultingMaterials = materialCaps.isConsulting;
+  const tabsRef = useRef<HTMLDivElement | null>(null);
+  const [tabFade, setTabFade] = useState<{ left: boolean; right: boolean }>({
+    left: false,
+    right: false,
+  });
+
+  const updateTabFade = useCallback(() => {
+    const el = tabsRef.current;
+    if (!el) return;
+    const maxScroll = el.scrollWidth - el.clientWidth;
+    const nextLeft = maxScroll > 2 && el.scrollLeft > 2;
+    const nextRight = maxScroll > 2 && el.scrollLeft < maxScroll - 2;
+    setTabFade((prev) =>
+      prev.left === nextLeft && prev.right === nextRight
+        ? prev
+        : { left: nextLeft, right: nextRight },
+    );
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    updateTabFade();
+    const el = tabsRef.current;
+    if (!el) return;
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(updateTabFade) : null;
+    ro?.observe(el);
+    window.addEventListener("resize", updateTabFade);
+    if (typeof document !== "undefined" && document.fonts?.ready) {
+      void document.fonts.ready.then(() => {
+        if (!cancelled) updateTabFade();
+      });
+    }
+    return () => {
+      cancelled = true;
+      ro?.disconnect();
+      window.removeEventListener("resize", updateTabFade);
+    };
+  }, [updateTabFade, consultingMaterials]);
+
+  const tabStripClass = `cp-materials-tabs${tabFade.left ? " has-scroll-left" : ""}${tabFade.right ? " has-scroll-right" : ""}`;
 
   return (
     <>
       <div className="cp-subhub-head" data-testid="materials-hub-header">
         <div className="cp-subhub-head-left">
           <h1>{consultingMaterials ? "商业资料" : "资料库"}</h1>
-          <div className="cp-materials-tabs" role="tablist" aria-label="资料库视图切换">
+          <div
+            ref={tabsRef}
+            onScroll={updateTabFade}
+            className={tabStripClass}
+            role="tablist"
+            aria-label="资料库视图切换"
+          >
             <button
               type="button"
               role="tab"
