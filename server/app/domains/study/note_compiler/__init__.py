@@ -21,7 +21,6 @@ from app.domains.study.note_compiler.grounding import (
 )
 from app.domains.study.note_compiler.llm_runner import (
     MAX_LENGTH_CONTINUATIONS,
-    PROFILE_OUTPUT_FUSES,
     resolve_compile_output_limit,
     stitch_markdown_continuation,
 )
@@ -56,7 +55,6 @@ __all__ = [
     "NoteCompileMode",
     "NoteCompileProfile",
     "OUTER_COMPILE_TIMEOUT_SECONDS",
-    "PROFILE_OUTPUT_FUSES",
     "REDUCE_MIN_BUDGET_SECONDS",
     "SINGLE_PASS_TOKEN_BUDGET",
     "build_compile_system_prompt",
