@@ -17,7 +17,7 @@ import { ReviewScoreRibbon } from "./ReviewScoreRibbon";
 import { reviewEvidence } from "./reviewEvidence";
 import {
   buildChoiceSummaryLine,
-  displaySkillLabel,
+  displaySkillLabel, formatPriorityAdvice,
   hasChoiceOptions,
   pendingScoreMessage,
   reviewQuestion,
@@ -452,7 +452,7 @@ function ReviewPane({
                     {copy("优先补强域", "Priority domain")} · {report.overall.priority.skill_name}
                   </strong>
                   <p>
-                    {report.overall.priority.advice.replace(`（${report.overall.priority.status}）`, "")}
+                    {formatPriorityAdvice(report.overall.priority)}
                   </p>
                 </div>
                 {compact && gapCount > 0 && (
