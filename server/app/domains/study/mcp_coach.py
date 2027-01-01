@@ -30,7 +30,7 @@ from app.ai.llm.adapter import AgentAdapter, _normalize_tool_call
 from app.ai.llm.adapter.config_store import resolve_effective_llm_config
 from app.models import StudyMessage, StudySession, Workspace
 from app.platform.runtime.spend_fuse import get_spend_fuse_status
-from app.platform.security.chat_secret_guard import scrub_chat_secrets
+from app.platform.security.chat_secret_guard import redact_telemetry_text, scrub_chat_secrets
 from app.platform.workspace.authored_store import get_authored_store
 
 _log = logging.getLogger("interviewbuddy.domains.study.mcp_coach")
@@ -282,6 +282,7 @@ async def run_mcp_coach(
     reply_text: str | None = None
     blocks: list[dict[str, Any]] = []
     tool_proposals: list[dict[str, Any]] = []
+    degraded_reason: str | None = None
 
     cfg = await resolve_effective_llm_config(ws.id, is_owner=ctx.is_owner, session=session)
     has_llm = bool((cfg or {}).get("source") != "denied" and (cfg or {}).get("api_key"))
@@ -303,10 +304,21 @@ async def run_mcp_coach(
                 ws=ws,
                 cfg=cfg,
             )
+            if reply_text is None:
+                degraded_reason = "LLM_UPSTREAM_UNAVAILABLE"
         except Exception as exc:  # pragma: no cover - defensive fallback
-            _log.warning("MCP coach LLM loop fell back to deterministic summary: %s", exc)
+            safe_exc = redact_telemetry_text(f"{type(exc).__name__}: {exc}", max_len=160)
+            degraded_reason = f"LLM_LOOP_ERROR:{safe_exc}"
+            _log.warning("MCP coach LLM loop fell back to deterministic summary: %s", safe_exc)
+    else:
+        degraded_reason = (
+            "EXTERNAL_MODEL_NOT_GRANTED"
+            if (cfg or {}).get("source") == "denied"
+            else "NO_ACTIVE_LLM_CREDENTIALS"
+        )
 
-    if reply_text is None:
+    degraded = reply_text is None
+    if degraded:
         reply_text = _build_deterministic_reply(
             message=message,
             ws=ws,
@@ -314,6 +326,15 @@ async def run_mcp_coach(
             skill_data=skill_data,
             profile_excerpt=profile_excerpt,
         )
+        degraded_reason = degraded_reason or "LLM_UPSTREAM_UNAVAILABLE"
+    else:
+        degraded_reason = None
+
+    provenance: dict[str, Any] = {
+        "generation_mode": "degraded_no_llm" if degraded else "llm",
+        "degraded": degraded,
+        "degraded_reason": degraded_reason,
+    }
 
     safe_reply = scrub_chat_secrets(reply_text).scrubbed_text
     if progress_callback is not None:
@@ -331,8 +352,9 @@ async def run_mcp_coach(
             "skill_used": skill_used,
             "blocks": blocks,
             "tool_proposals": tool_proposals,
+            **provenance,
         },
-        model=str((cfg or {}).get("model") or "deterministic-fallback"),
+        model="deterministic-fallback" if degraded else str((cfg or {}).get("model") or "unknown"),
     )
     session.add(assistant_msg)
     await session.flush()
@@ -347,6 +369,7 @@ async def run_mcp_coach(
         "blocks": blocks,
         "tool_proposals": tool_proposals,
         "audit": audit_meta,
+        **provenance,
     }
 
 
