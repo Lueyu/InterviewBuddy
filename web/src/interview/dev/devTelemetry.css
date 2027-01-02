@@ -525,6 +525,13 @@
   color: var(--dev-ink-muted);
 }
 
+.cp-dev-status-pill.is-quiet {
+  background: transparent;
+  color: var(--dev-ink-muted);
+  border-color: var(--dev-border);
+  font-weight: 500;
+}
+
 .cp-dev-dot {
   width: 6px;
   height: 6px;
@@ -866,6 +873,43 @@
   font-weight: 600;
   color: var(--dev-ink);
   line-height: 1.25;
+}
+
+.cp-dev-rsi-window-metric {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 8px;
+  row-gap: 2px;
+}
+
+.cp-dev-rsi-window-pair {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.cp-dev-rsi-window-label {
+  font-family: var(--dev-font-mono);
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--dev-ink-muted);
+  letter-spacing: 0.01em;
+}
+
+.cp-dev-rsi-window-count {
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.2;
+  color: var(--dev-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.cp-dev-rsi-window-sep {
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--dev-ink-muted);
 }
 
 .cp-dev-rsi-stage-detail {
