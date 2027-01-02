@@ -1,8 +1,21 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { sanitizeNextPath } from '../src/interview/auth/AuthGate.tsx';
 import { isZeroCostPublicRoute } from '../src/public/editorialTheme.ts';
 import { BYO_AI_INDUSTRY_PRESETS, buildByoAiBankPrompt } from '../src/public/banks/byoAiPrompt.ts';
 import { BANK_REGISTRY_FALLBACK } from '../src/public/banks/registrySnapshot.ts';
+
+test('sanitizeNextPath blocks backslash, control-char, protocol-relative, and auth-loop redirects', () => {
+  assert.equal(sanitizeNextPath('/banks?import=ai-agent-core-100#top'), '/banks?import=ai-agent-core-100#top');
+  assert.equal(sanitizeNextPath('/library/questions?pack_drawer=import'), '/library/questions?pack_drawer=import');
+  assert.equal(sanitizeNextPath('/\\evil.com'), '/chat');
+  assert.equal(sanitizeNextPath('/\t/evil.com'), '/chat');
+  assert.equal(sanitizeNextPath('/\n/evil.com'), '/chat');
+  assert.equal(sanitizeNextPath('//evil.com/phish'), '/chat');
+  assert.equal(sanitizeNextPath('https://evil.com'), '/chat');
+  assert.equal(sanitizeNextPath('/login?next=/banks'), '/chat');
+  assert.equal(sanitizeNextPath('/register'), '/chat');
+});
 
 test('/banks is a zero-cost public route (zero anonymous /api/v1/* calls)', () => {
   assert.equal(isZeroCostPublicRoute('/banks'), true);

@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import json
-import re
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
@@ -17,6 +16,7 @@ from app.db import get_session
 from app.domains.bank.pack_bundle import (
     IB_BANK_SCHEMA_VERSION,
     MAX_BUNDLE_BYTES,
+    MAX_BUNDLE_QUESTIONS,
     BankPackMeta,
     IbBankBundle,
     build_markdown_zip,
@@ -260,7 +260,7 @@ async def import_bank_pack_upload(
     session: AsyncSession = Depends(get_session),
 ):
     """Multipart upload endpoint for `.ib-bank.json` files."""
-    data = await file.read()
+    data = await file.read(MAX_BUNDLE_BYTES + 1)
     if len(data) > MAX_BUNDLE_BYTES:
         raise HTTPException(status_code=413, detail={"code": "FILE_TOO_LARGE", "message": "文件超过 15 MB 上限。"})
     try:
@@ -308,7 +308,7 @@ async def export_bank_pack(
     if topic:
         stmt = stmt.where(Question.topic == topic)
 
-    rows = (await session.execute(stmt.order_by(Question.id))).scalars().all()
+    rows = (await session.execute(stmt.order_by(Question.id).limit(MAX_BUNDLE_QUESTIONS))).scalars().all()
     if not rows:
         raise HTTPException(status_code=404, detail={"code": "EMPTY_EXPORT", "message": "当前范围内没有可导出的题目。"})
 
@@ -343,7 +343,8 @@ async def export_bank_pack(
             )
         )
 
-    violations = scan_privacy_violations(items)
+    clean_title = (title.strip()[:160] if title and title.strip() else f"InterviewBuddy 共享题库包（{len(items)} 题）")
+    violations = scan_privacy_violations(items, extra_texts=(clean_title,))
     if violations:
         raise HTTPException(
             status_code=422,
@@ -354,15 +355,14 @@ async def export_bank_pack(
             },
         )
 
-    safe_slug = re.sub(r"[^a-z0-9-]+", "-", (ws.slug or "shared-bank").lower()).strip("-") or "shared-bank"
-    pack_slug = f"{safe_slug}-bank-{len(items)}"[:80]
+    pack_slug = f"shared-bank-{len(items)}"
     pack_meta = BankPackMeta(
         slug=pack_slug,
         version="1.0.0",
         industry_key=eff_industry,
         industry_name_zh=ind_zh,
         industry_name_en=ind_en,
-        title_zh=(title or f"{ws.name} 共享题库包（{len(items)} 题）")[:160],
+        title_zh=clean_title,
         summary_zh=f"由 InterviewBuddy 脱敏导出的 {ind_zh} 结构化题库包，共 {len(items)} 题，可直接无损导入他人工作台。",
         author="InterviewBuddy User Export",
         question_count=len(items),

@@ -90,7 +90,8 @@
   padding: 10px 12px;
   border-radius: 10px;
   border: 1px solid var(--cp-border-default, #DDD7C8);
-  background: var(--cp-surface-subtle, #FAF8F3);
+  background: var(--cp-bg-surface, var(--bg-canvas, #FAF8F3));
+  color: var(--cp-text-primary, var(--text-primary, #1C1A17));
   text-align: left;
   cursor: pointer;
   display: flex;
@@ -118,7 +119,8 @@
   padding: 16px;
   border-radius: 10px;
   border: 1px dashed var(--cp-border-strong, #C5BDA9);
-  background: var(--cp-surface-subtle, #FAF8F3);
+  background: var(--cp-bg-surface, var(--bg-canvas, #FAF8F3));
+  color: var(--cp-text-primary, var(--text-primary, #1C1A17));
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -132,8 +134,8 @@
   padding: 10px 12px;
   border-radius: 8px;
   border: 1px solid var(--cp-border-default, #DDD7C8);
-  background: var(--cp-surface-subtle, #FAF8F3);
-  color: var(--cp-text-primary, #1C1A17);
+  background: var(--cp-bg-surface, var(--bg-canvas, #FAF8F3));
+  color: var(--cp-text-primary, var(--text-primary, #1C1A17));
   font-family: var(--font-mono, monospace);
   font-size: 12px;
   line-height: 1.5;
@@ -144,7 +146,8 @@
   padding: 14px 16px;
   border-radius: 10px;
   border: 1px solid var(--cp-border-default, #DDD7C8);
-  background: var(--stage-celadon, #DCE5DF);
+  background: var(--cp-bg-subtle, var(--bg-subtle, #EAE4D7));
+  color: var(--cp-text-primary, var(--text-primary, #1C1A17));
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -154,9 +157,9 @@
 .cp-pack-privacy-box {
   padding: 14px 16px;
   border-radius: 10px;
-  border: 1px solid var(--cp-border-default, #DDD7C8);
-  background: var(--text-online-bg, #E6F2EC);
-  color: var(--cp-text-primary, #1C1A17);
+  border: 1px solid var(--cp-status-pass-border, var(--cp-border-default, #DDD7C8));
+  background: var(--cp-status-pass-bg, var(--text-online-bg, #E6F2EC));
+  color: var(--cp-text-primary, var(--text-primary, #1C1A17));
   display: flex;
   flex-direction: column;
   gap: 5px;

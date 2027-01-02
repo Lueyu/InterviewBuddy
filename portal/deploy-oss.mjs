@@ -12,10 +12,10 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(__dirname, '..');
 const DIST = process.env.PORTAL_DIST || path.join(__dirname, 'dist');
 
-// Load deploy/node_modules/ali-oss from either worktree or primary repo
+// Load deploy/node_modules/ali-oss from current repo or optional IB_PRIMARY_REPO fallback
 const deployNodeModules = [
   path.join(ROOT, 'deploy', 'node_modules'),
-  path.join('D:\\agent-interview', 'deploy', 'node_modules'),
+  ...(process.env.IB_PRIMARY_REPO ? [path.join(process.env.IB_PRIMARY_REPO, 'deploy', 'node_modules')] : []),
 ].find((p) => existsSync(p));
 if (!deployNodeModules) {
   console.error('[ERROR] Missing deploy/node_modules (ali-oss).');
@@ -28,7 +28,7 @@ function loadAliEnv() {
   const env = { ...process.env };
   const candidates = [
     path.join(ROOT, 'deploy', '.ali-env'),
-    path.join('D:\\agent-interview', 'deploy', '.ali-env'),
+    ...(process.env.IB_PRIMARY_REPO ? [path.join(process.env.IB_PRIMARY_REPO, 'deploy', '.ali-env')] : []),
   ];
   for (const fp of candidates) {
     if (!existsSync(fp)) continue;
