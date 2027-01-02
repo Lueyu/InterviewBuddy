@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { createElement as h } from "react";
 import { act, create } from "react-test-renderer";
 import { RsiLabTab } from "../src/interview/dev/RsiLabTab.tsx";
+
+const DEV_CSS_PATH = new URL("../src/interview/dev/devTelemetry.css", import.meta.url);
 
 function textContent(node) {
   if (node == null || typeof node === "boolean") return "";
@@ -185,6 +188,15 @@ test("RsiLabTab renders Online Judge KPIs, fuse status, Control-vs-Canary metric
   assert.match(stripText, /1 条待分诊/);
   assert.match(stripText, /1 项放量中/);
 
+  // Healthy fuse badge stays visually quiet (no bright green pill or dot)
+  const fuseBadge = view.root.findByProps({ "data-testid": "rsi-fuse-badge" });
+  assert.match(fuseBadge.props.className, /\bis-quiet\b/);
+  assert.doesNotMatch(fuseBadge.props.className, /\bis-ok\b/);
+  assert.equal(
+    fuseBadge.findAll((n) => typeof n.type === "string" && String(n.props.className || "").includes("cp-dev-dot")).length,
+    0,
+  );
+
   await act(async () => view.unmount());
 });
 
@@ -321,4 +333,138 @@ test("RsiLabTab 4-Stage Flywheel Strip reads exact Phase 2 overview.flywheel_sta
   assert.doesNotMatch(textContent(stage4Err), /DEV_ONLY|error_rate_pp/);
 
   await act(async () => view.unmount());
+});
+
+test("RsiLabTab keeps healthy flywheel & fuse badges quiet, preserves alert dots, and splits 24h/7d metric typography", async () => {
+  const allHealthyOverview = {
+    ...SAMPLE_OVERVIEW,
+    flywheel_stages: {
+      stage1_signals: {
+        window_24h: { judge_bad_cases: 1, tool_error_clusters: 0, system_error_clusters: 1, open_user_feedback: 0 },
+        window_7d: { judge_bad_cases: 2, tool_error_clusters: 0, system_error_clusters: 2, open_user_feedback: 0 },
+        open_user_feedback_total: 0,
+      },
+      stage2_triage: {
+        active_cooldown_domains: [],
+        cooldown_details: {},
+        eligible_top_tracks: [{ track: "rag", label: "检索重排", ship_policy: "canary", candidates_7d: 2, eligible: true }],
+        daily_budget_cap_cny: 200,
+        daily_budget_spent_cny: 0,
+        daily_budget_remaining_cny: 200,
+      },
+      stage3_gates: {
+        ledger_exists: true,
+        total_runs: 35,
+        keep_count: 34,
+        discard_count: 1,
+        rollback_count: 0,
+        recent_runs: [],
+        blind_holdout: { verified: true, status: "VERIFIED", manifest_present: true, reason: null },
+        tier3_evolution_fused_off: true,
+      },
+      stage4_rollout: {
+        active_experiments_count: 1,
+        active_experiments: [],
+        by_status: { CANARY_10: 1 },
+        soak_stage: "CANARY_10",
+        watchdog_status: "HEALTHY",
+        watchdog_reasons: [],
+        watchdog_warnings: [],
+        latest_watchdog_event: null,
+      },
+    },
+  };
+
+  let view;
+  await act(async () => {
+    view = create(
+      h(RsiLabTab, {
+        overview: allHealthyOverview,
+        loading: false,
+        onTransition: async () => {},
+        onRefresh: () => {},
+        onCopyPullCommand: () => {},
+      }),
+    );
+  });
+
+  const hasDot = (node) =>
+    node.findAll((n) => typeof n.type === "string" && String(n.props.className || "").includes("cp-dev-dot")).length > 0;
+  const stagePill = (key) =>
+    view.root
+      .findByProps({ "data-testid": `rsi-flywheel-stage-${key}` })
+      .find((n) => typeof n.type === "string" && String(n.props.className || "").includes("cp-dev-status-pill"));
+
+  for (const key of ["signals", "triage", "holdout_gate", "watchdog"]) {
+    const pill = stagePill(key);
+    assert.match(pill.props.className, /\bis-quiet\b/, `${key} healthy pill must use is-quiet`);
+    assert.doesNotMatch(pill.props.className, /\bis-ok\b/, `${key} healthy pill must not use bright is-ok`);
+    assert.equal(hasDot(pill), false, `${key} healthy pill must omit status dot`);
+  }
+
+  const stage1 = view.root.findByProps({ "data-testid": "rsi-flywheel-stage-signals" });
+  const labels = stage1.findAll((n) => typeof n.type === "string" && String(n.props.className || "").includes("cp-dev-rsi-window-label"));
+  const counts = stage1.findAll((n) => typeof n.type === "string" && String(n.props.className || "").includes("cp-dev-rsi-window-count"));
+  assert.deepEqual(labels.map((n) => textContent(n).trim()), ["24h", "7d"]);
+  assert.deepEqual(counts.map((n) => textContent(n).trim()), ["2", "4"]);
+
+  const fuseBadgeHealthy = view.root.findByProps({ "data-testid": "rsi-fuse-badge" });
+  assert.match(fuseBadgeHealthy.props.className, /\bis-quiet\b/);
+  assert.equal(hasDot(fuseBadgeHealthy), false);
+
+  // Tripped fuse escalates back to alert pill + dot
+  await act(async () => {
+    view.update(
+      h(RsiLabTab, {
+        overview: {
+          ...allHealthyOverview,
+          online_judge: {
+            ...allHealthyOverview.online_judge,
+            safety_fuse: { ...allHealthyOverview.online_judge.safety_fuse, tripped: true, reason: "hourly_cap" },
+          },
+        },
+        loading: false,
+        onTransition: async () => {},
+        onRefresh: () => {},
+        onCopyPullCommand: () => {},
+      }),
+    );
+  });
+  const fuseBadgeTripped = view.root.findByProps({ "data-testid": "rsi-fuse-badge" });
+  assert.match(fuseBadgeTripped.props.className, /\bis-err\b/);
+  assert.equal(hasDot(fuseBadgeTripped), true);
+  assert.match(stagePill("signals").props.className, /\bis-err\b/);
+  assert.equal(hasDot(stagePill("signals")), true);
+
+  // Unconfigured judge key escalates to warn pill + dot
+  await act(async () => {
+    view.update(
+      h(RsiLabTab, {
+        overview: {
+          ...allHealthyOverview,
+          online_judge: {
+            ...allHealthyOverview.online_judge,
+            safety_fuse: { ...allHealthyOverview.online_judge.safety_fuse, tripped: false, judge_configured: false },
+          },
+        },
+        loading: false,
+        onTransition: async () => {},
+        onRefresh: () => {},
+        onCopyPullCommand: () => {},
+      }),
+    );
+  });
+  const fuseBadgeNoKey = view.root.findByProps({ "data-testid": "rsi-fuse-badge" });
+  assert.match(fuseBadgeNoKey.props.className, /\bis-warn\b/);
+  assert.equal(hasDot(fuseBadgeNoKey), true);
+  assert.match(stagePill("signals").props.className, /\bis-warn\b/);
+  assert.equal(hasDot(stagePill("signals")), true);
+
+  await act(async () => view.unmount());
+
+  // CSS contract for quiet badge and differentiated 24h/7d metric typography
+  const css = await readFile(DEV_CSS_PATH, "utf8");
+  assert.match(css, /\.cp-dev-status-pill\.is-quiet\s*\{[^}]*color:\s*var\(--dev-ink-muted\)/s);
+  assert.match(css, /\.cp-dev-rsi-window-label\s*\{[^}]*color:\s*var\(--dev-ink-muted\)/s);
+  assert.match(css, /\.cp-dev-rsi-window-count\s*\{[^}]*font-weight:\s*700/s);
 });

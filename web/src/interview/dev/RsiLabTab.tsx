@@ -400,11 +400,11 @@ export function RsiLabTab({
           <strong className="cp-dev-kpi-value">
             <span
               className={`cp-dev-status-pill ${
-                fuse?.tripped ? "is-err" : !judgeConfigured ? "is-warn" : "is-ok"
+                fuse?.tripped ? "is-err" : !judgeConfigured ? "is-warn" : "is-quiet"
               }`}
               data-testid="rsi-fuse-badge"
             >
-              <span className="cp-dev-dot" />
+              {(fuse?.tripped || !judgeConfigured) && <span className="cp-dev-dot" />}
               {fuse?.tripped
                 ? `已熔断（${fuseReasonLabel(fuse.reason)}）`
                 : !judgeConfigured
