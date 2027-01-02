@@ -168,7 +168,13 @@ export function hasStoredAuthSession(): boolean {
 }
 
 export function isZeroCostPublicRoute(pathname: string, search = ''): boolean {
-  if (pathname === '/welcome' || pathname === '/docs' || pathname.startsWith('/docs/')) {
+  if (
+    pathname === '/welcome' ||
+    pathname === '/banks' ||
+    pathname.startsWith('/banks/') ||
+    pathname === '/docs' ||
+    pathname.startsWith('/docs/')
+  ) {
     return true;
   }
   if (pathname === '/') {

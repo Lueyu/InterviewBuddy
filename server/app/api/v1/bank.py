@@ -64,6 +64,13 @@ from app.api.v1.bank_imports import (
     start_import_upload,
 )
 from app.api.v1.bank_imports import router as _imports_router
+from app.api.v1.bank_packs import (
+    PackImportRequest,
+    export_bank_pack,
+    import_bank_pack,
+    import_bank_pack_upload,
+)
+from app.api.v1.bank_packs import router as _packs_router
 from app.db import SessionLocal
 from app.domains.bank import review_actions
 from app.domains.bank.answer_gen import generate_answer
@@ -74,6 +81,7 @@ from app.domains.project.context import PROFILE_LABELS, project_profile
 from app.platform.documents.text_extract import MAX_FILE_BYTES, MAX_TEXT_CHARS, extract_many_async
 
 router = APIRouter()
+router.include_router(_packs_router)
 router.include_router(_browse_router)
 router.include_router(_imports_router)
 router.include_router(_import_review_router)
@@ -88,6 +96,7 @@ __all__ = [
     "MAX_FILE_BYTES",
     "MAX_TEXT_CHARS",
     "MergeReq",
+    "PackImportRequest",
     "PROFILE_LABELS",
     "QuestionUpdate",
     "SKILL_KEYWORDS",
@@ -118,9 +127,12 @@ __all__ = [
     "bank_detail",
     "create_interview_paper",
     "create_interview_set",
+    "export_bank_pack",
     "extract_many_async",
     "generate_answer",
     "generate_question_answer",
+    "import_bank_pack",
+    "import_bank_pack_upload",
     "import_status",
     "list_bank",
     "list_experienced_bank",

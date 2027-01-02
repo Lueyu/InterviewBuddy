@@ -90,6 +90,9 @@ EXPECTED_OPENAPI_ROUTES: dict[str, list[str]] = {
     "/api/v1/bank/experienced": [
         "GET"
     ],
+    "/api/v1/bank/export": [
+        "GET"
+    ],
     "/api/v1/bank/imports": [
         "POST"
     ],
@@ -122,6 +125,12 @@ EXPECTED_OPENAPI_ROUTES: dict[str, list[str]] = {
     ],
     "/api/v1/bank/interview-sets": [
         "GET"
+    ],
+    "/api/v1/bank/packs/import": [
+        "POST"
+    ],
+    "/api/v1/bank/packs/import/upload": [
+        "POST"
     ],
     "/api/v1/bank/questions/{short_code}": [
         "PATCH"

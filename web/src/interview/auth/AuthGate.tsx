@@ -33,6 +33,23 @@ import { InterviewAppearance } from '../appearance';
 import { BrandEmblem } from '../kit/BrandEmblem';
 import '../styles/tokens-v4.css';
 import '../kit/kit.css';
+
+const _UNSAFE_NEXT_CHARS = /[\u0000-\u001f\\]/;
+
+export function sanitizeNextPath(raw: string | null | undefined, fallback = '/chat'): string {
+  if (!raw || typeof raw !== 'string') return fallback;
+  if (_UNSAFE_NEXT_CHARS.test(raw) || !raw.startsWith('/') || raw.startsWith('//')) {
+    return fallback;
+  }
+  try {
+    const parsed = new URL(raw, 'https://local.invalid');
+    if (parsed.origin !== 'https://local.invalid') return fallback;
+    if (parsed.pathname === '/login' || parsed.pathname === '/register') return fallback;
+    return `${parsed.pathname}${parsed.search}${parsed.hash}`;
+  } catch {
+    return fallback;
+  }
+}
 import './auth.css';
 import '../mobile/mobile-auth.css';
 import '../mobile/mobile-controls.css';
@@ -496,12 +513,13 @@ function AuthGateCore({
             onContinue={() => {
               const nextSession = pendingRecovery.session;
               const shouldOnboard = !pendingRecovery.isReset && Boolean(nextSession.requires_onboarding);
+              const safeNext = sanitizeNextPath(navParams.get('next'));
               syncWorkspaceAndPodcast(nextSession);
               setPendingRecovery(null);
               setScreen('account');
               setSession(nextSession);
               setReady(true);
-              nav.go(shouldOnboard ? '/onboarding' : '/chat', true);
+              nav.go(shouldOnboard ? '/onboarding' : safeNext, true);
             }}
           />
         ) : screen === 'reset' ? (
@@ -522,10 +540,11 @@ function AuthGateCore({
         ) : screen === 'pat' ? (
           <DeveloperPatView
             onAuthenticated={(resp, rawPat) => {
+              const safeNext = sanitizeNextPath(navParams.get('next'));
               syncWorkspaceAndPodcast(resp, rawPat);
               setSession(resp);
               setReady(true);
-              nav.go('/chat', true);
+              nav.go(safeNext, true);
             }}
             onBack={() => setScreen('account')}
           />
@@ -552,7 +571,7 @@ function AuthGateCore({
               if (resp.requires_onboarding) {
                 nav.go('/onboarding', true);
               } else if (nav.pathname === '/login' || nav.pathname === '/register') {
-                nav.go('/chat', true);
+                nav.go(sanitizeNextPath(navParams.get('next')), true);
               }
             }}
             onOpenReset={() => setScreen('reset')}

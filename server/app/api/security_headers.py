@@ -13,8 +13,8 @@ from starlette.datastructures import MutableHeaders
 # - LF form: canonical per WHATWG HTML5 §13.2.3.5 newline normalization (browsers)
 # - CRLF form: raw Windows checkout bytes
 DEFAULT_THEME_BOOT_SCRIPT_HASHES: tuple[str, ...] = (
-    "'sha256-TX6zoljIvV4SDDcres25h4DTgK/e40gpB8GTxil6ENQ='",
-    "'sha256-swNbhyb610XgEXUD2h0czERg0fvIctkbB3AJEaAV3DY='",
+    "'sha256-HaVnnqUgyhUTEcrRgUqxwbcGXA7SHeeMSBvrNcWAEKo='",
+    "'sha256-xhlpVcXGj7gtL8XV7bZ2sLlvSQMGIeJl+1eVRECE0Pc='",
 )
 
 _EXECUTABLE_SCRIPT_TYPES = frozenset({"", "text/javascript", "application/javascript", "module"})

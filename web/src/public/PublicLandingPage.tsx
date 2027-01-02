@@ -785,9 +785,7 @@ Dynamic plugin execution is currently frozen (read-only).`,
           </span>
           <div className="ib-airy-footer-links">
             <a href="#bento">{text('功能', 'Features')}</a>
-            <a href="https://agent-interview.icu/" target="_blank" rel="noopener noreferrer">
-              {text('公开题库', 'Questions')}
-            </a>
+            <Link to="/banks">{text('多行业题库广场', 'Question Hub')}</Link>
             <Link to="/docs">{text('文档中心', 'Docs')}</Link>
             <a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">
               沪ICP备2026066742号-1

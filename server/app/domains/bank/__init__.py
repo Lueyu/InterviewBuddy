@@ -6,6 +6,8 @@ __all__ = [
     "experienced_pack",
     "import_helpers",
     "import_text",
+    "pack_bundle",
+    "pack_markdown_export",
     "practice",
     "question_generation",
     "question_review",

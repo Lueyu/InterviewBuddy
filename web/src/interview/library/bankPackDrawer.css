@@ -1,0 +1,195 @@
+/* ==========================================================================
+ * Workspace /library/questions — Lossless Pack Import & Redacted Export Drawer
+ * Single-layer opaque slide-over sheet (Zero nested modals, Figma Frame 04)
+ * ========================================================================== */
+
+.cp-pack-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  background: rgba(20, 19, 17, 0.54);
+  display: flex;
+  justify-content: flex-end;
+}
+
+.cp-pack-drawer {
+  width: min(640px, 100%);
+  height: 100dvh;
+  background: var(--cp-surface-card, var(--bg-surface, #FFFEFA));
+  color: var(--cp-text-primary, var(--text-primary, #1C1A17));
+  border-left: 1px solid var(--cp-border-strong, var(--border-strong, #C5BDA9));
+  box-shadow: -18px 0 48px rgba(20, 19, 17, 0.24);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.cp-pack-drawer-head {
+  padding: 18px 22px 14px;
+  border-bottom: 1px solid var(--cp-border-subtle, var(--border-hairline, #DDD7C8));
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.cp-pack-drawer-head h2 {
+  margin: 0;
+  font-family: var(--font-serif, 'Noto Serif SC', Georgia, serif);
+  font-size: 19px;
+  font-weight: 500;
+}
+
+.cp-pack-drawer-tabs {
+  padding: 12px 22px 0;
+  display: flex;
+  gap: 8px;
+}
+
+.cp-pack-tab-btn {
+  height: 34px;
+  padding: 0 14px;
+  border-radius: 8px;
+  border: 1px solid var(--cp-border-default, var(--border-hairline, #DDD7C8));
+  background: transparent;
+  color: var(--cp-text-secondary, var(--text-secondary, #57524A));
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.cp-pack-tab-btn.is-active {
+  background: var(--cp-text-primary, #1C1A17);
+  border-color: var(--cp-text-primary, #1C1A17);
+  color: var(--cp-surface-card, #FFFEFA);
+}
+
+.cp-pack-drawer-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 18px 22px 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.cp-pack-section-label {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--cp-text-secondary, #57524A);
+  margin-bottom: 6px;
+}
+
+.cp-pack-hub-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.cp-pack-hub-item {
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--cp-border-default, #DDD7C8);
+  background: var(--cp-bg-surface, var(--bg-canvas, #FAF8F3));
+  color: var(--cp-text-primary, var(--text-primary, #1C1A17));
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.cp-pack-hub-item:hover,
+.cp-pack-hub-item.is-active {
+  border-color: var(--cp-text-primary, #1C1A17);
+}
+
+.cp-pack-hub-item strong {
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+.cp-pack-hub-item span {
+  font-family: var(--font-mono, monospace);
+  font-size: 11px;
+  color: var(--cp-text-muted, #787166);
+}
+
+.cp-pack-upload-zone {
+  padding: 16px;
+  border-radius: 10px;
+  border: 1px dashed var(--cp-border-strong, #C5BDA9);
+  background: var(--cp-bg-surface, var(--bg-canvas, #FAF8F3));
+  color: var(--cp-text-primary, var(--text-primary, #1C1A17));
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.cp-pack-textarea {
+  width: 100%;
+  min-height: 120px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--cp-border-default, #DDD7C8);
+  background: var(--cp-bg-surface, var(--bg-canvas, #FAF8F3));
+  color: var(--cp-text-primary, var(--text-primary, #1C1A17));
+  font-family: var(--font-mono, monospace);
+  font-size: 12px;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.cp-pack-preview-box {
+  padding: 14px 16px;
+  border-radius: 10px;
+  border: 1px solid var(--cp-border-default, #DDD7C8);
+  background: var(--cp-bg-subtle, var(--bg-subtle, #EAE4D7));
+  color: var(--cp-text-primary, var(--text-primary, #1C1A17));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.cp-pack-privacy-box {
+  padding: 14px 16px;
+  border-radius: 10px;
+  border: 1px solid var(--cp-status-pass-border, var(--cp-border-default, #DDD7C8));
+  background: var(--cp-status-pass-bg, var(--text-online-bg, #E6F2EC));
+  color: var(--cp-text-primary, var(--text-primary, #1C1A17));
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12.5px;
+}
+
+.cp-pack-error {
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: var(--text-seal-bg, #F7EAE7);
+  color: var(--text-seal, #A8382B);
+  font-size: 13px;
+}
+
+.cp-pack-actions-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+@media (max-width: 768px) {
+  .cp-pack-drawer {
+    width: 100%;
+  }
+  .cp-pack-hub-list {
+    grid-template-columns: 1fr;
+  }
+  .cp-pack-textarea {
+    font-size: 16px;
+  }
+}
