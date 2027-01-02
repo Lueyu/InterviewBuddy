@@ -496,12 +496,14 @@ function AuthGateCore({
             onContinue={() => {
               const nextSession = pendingRecovery.session;
               const shouldOnboard = !pendingRecovery.isReset && Boolean(nextSession.requires_onboarding);
+              const rawNext = navParams.get('next');
+              const safeNext = rawNext && rawNext.startsWith('/') && !rawNext.startsWith('//') ? rawNext : '/chat';
               syncWorkspaceAndPodcast(nextSession);
               setPendingRecovery(null);
               setScreen('account');
               setSession(nextSession);
               setReady(true);
-              nav.go(shouldOnboard ? '/onboarding' : '/chat', true);
+              nav.go(shouldOnboard ? '/onboarding' : safeNext, true);
             }}
           />
         ) : screen === 'reset' ? (
@@ -522,10 +524,12 @@ function AuthGateCore({
         ) : screen === 'pat' ? (
           <DeveloperPatView
             onAuthenticated={(resp, rawPat) => {
+              const rawNext = navParams.get('next');
+              const safeNext = rawNext && rawNext.startsWith('/') && !rawNext.startsWith('//') ? rawNext : '/chat';
               syncWorkspaceAndPodcast(resp, rawPat);
               setSession(resp);
               setReady(true);
-              nav.go('/chat', true);
+              nav.go(safeNext, true);
             }}
             onBack={() => setScreen('account')}
           />
@@ -552,7 +556,9 @@ function AuthGateCore({
               if (resp.requires_onboarding) {
                 nav.go('/onboarding', true);
               } else if (nav.pathname === '/login' || nav.pathname === '/register') {
-                nav.go('/chat', true);
+                const rawNext = navParams.get('next');
+                const safeNext = rawNext && rawNext.startsWith('/') && !rawNext.startsWith('//') ? rawNext : '/chat';
+                nav.go(safeNext, true);
               }
             }}
             onOpenReset={() => setScreen('reset')}

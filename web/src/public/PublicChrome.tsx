@@ -182,7 +182,7 @@ export function PublicNavbar({
   activeSection = 'landing',
   onOpenDocSearch,
 }: {
-  activeSection?: 'landing' | 'docs';
+  activeSection?: 'landing' | 'docs' | 'banks';
   onOpenDocSearch?: () => void;
 }) {
   const locale = useLocale();
@@ -264,14 +264,12 @@ export function PublicNavbar({
           <a href={anchorHref('#bento')} className="ib-ed-nav-link">
             {text('功能', 'Features')}
           </a>
-          <a
-            href="https://agent-interview.icu/"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="ib-ed-nav-link"
+          <Link
+            to="/banks"
+            className={`ib-ed-nav-link ${activeSection === 'banks' ? 'is-active' : ''}`}
           >
             {text('题库', 'Questions')}
-          </a>
+          </Link>
           <Link
             to="/docs"
             className={`ib-ed-nav-link ${activeSection === 'docs' ? 'is-active' : ''}`}
@@ -382,15 +380,13 @@ export function PublicNavbar({
           <a href={anchorHref('#bento')} className="ib-ed-nav-link" onClick={() => setMobileOpen(false)}>
             {text('功能', 'Features')}
           </a>
-          <a
-            href="https://agent-interview.icu/"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="ib-ed-nav-link"
+          <Link
+            to="/banks"
+            className={`ib-ed-nav-link ${activeSection === 'banks' ? 'is-active' : ''}`}
             onClick={() => setMobileOpen(false)}
           >
-            {text('题库 ↗', 'Questions ↗')}
-          </a>
+            {text('题库广场', 'Question Hub')}
+          </Link>
           <Link to="/docs" className="ib-ed-nav-link" onClick={() => setMobileOpen(false)}>
             {text('文档', 'Docs')}
           </Link>

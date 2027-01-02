@@ -11,6 +11,7 @@ import InterviewNotes from "./InterviewNotes";
 import { formatRubricMarkdown } from "./questionFormat";
 import QuestionsEmptyState from "./QuestionsEmptyState";
 import QuestionsMobileFilterSheet from "./QuestionsMobileFilterSheet";
+import BankPackDrawer from "./BankPackDrawer";
 import WrongBookPanel from "./WrongBookPanel";
 import { useBankInventory } from "./useBankInventory";
 import {
@@ -383,6 +384,25 @@ export default function Questions({ initialTab = "bank" }: { initialTab?: Questi
     urlTab === "wrong" || urlTab === "extract" || urlTab === "bank" ? urlTab : initialTab;
   const [activeTab, setActiveTab] = useState<QuestionsHubTab>(resolvedTab);
   const [wrongCount, setWrongCount] = useState<number | null>(null);
+  const urlPackDrawer = searchParams.get("pack_drawer");
+  const [packDrawerTab, setPackDrawerTab] = useState<"import" | "export" | null>(
+    urlPackDrawer === "import" || urlPackDrawer === "export" ? urlPackDrawer : null,
+  );
+
+  useEffect(() => {
+    if (urlPackDrawer === "import" || urlPackDrawer === "export") {
+      setPackDrawerTab(urlPackDrawer);
+    }
+  }, [urlPackDrawer]);
+
+  function closePackDrawer() {
+    setPackDrawerTab(null);
+    if (searchParams.has("pack_drawer")) {
+      const updated = new URLSearchParams(searchParams);
+      updated.delete("pack_drawer");
+      setSearchParams(updated, { replace: true });
+    }
+  }
 
   useEffect(() => {
     setActiveTab(resolvedTab);
@@ -724,10 +744,22 @@ export default function Questions({ initialTab = "bank" }: { initialTab?: Questi
               <ButtonLink to="/exam?new=1" primary>
                 {(wrongCount ?? 0) > 0 ? "发起错题复测" : "去发起专项测评"}
               </ButtonLink>
-            ) : activeTab === "bank" && !isColdStartEmpty ? (
-              <ButtonLink to={examLink(topic)} primary>
-                从题库抽题
-              </ButtonLink>
+            ) : activeTab === "bank" ? (
+              <>
+                <button
+                  type="button"
+                  className="ial-button"
+                  data-testid="questions-pack-drawer-trigger"
+                  onClick={() => setPackDrawerTab("import")}
+                >
+                  导入 / 导出题库包
+                </button>
+                {!isColdStartEmpty ? (
+                  <ButtonLink to={examLink(topic)} primary>
+                    从题库抽题
+                  </ButtonLink>
+                ) : null}
+              </>
             ) : null}
           </div>
         ) : null}
@@ -917,6 +949,14 @@ export default function Questions({ initialTab = "bank" }: { initialTab?: Questi
                       ? ` · ${[topic, difficulty, sort !== "default" ? sort : "", ...selectedTags].filter(Boolean).length}`
                       : ""
                   } ▾`}
+                </button>
+                <button
+                  type="button"
+                  className="cp-m-preset-pill"
+                  data-testid="mobile-questions-pack-drawer-trigger"
+                  onClick={() => setPackDrawerTab("import")}
+                >
+                  导入/导出包
                 </button>
               </div>
             </>
@@ -1279,6 +1319,21 @@ export default function Questions({ initialTab = "bank" }: { initialTab?: Questi
           onClose={closeDetail}
         />
       )}
+
+      {packDrawerTab ? (
+        <BankPackDrawer
+          initialTab={packDrawerTab}
+          selectedShortCodes={
+            selection
+              ? (source.data?.items ?? [])
+                  .filter((item) => selection.includes(item.id))
+                  .map((item) => item.short_code)
+              : []
+          }
+          onClose={closePackDrawer}
+          onImported={() => source.reload()}
+        />
+      ) : null}
 
       {isMobile && (
         <QuestionsMobileFilterSheet
