@@ -6,10 +6,10 @@ All outbound calls pass through `app.platform.security.outbound` (SSRF & DNS reb
 """
 from __future__ import annotations
 
-from collections.abc import Sequence
-from functools import lru_cache
 import re
 import time
+from collections.abc import Sequence
+from functools import lru_cache
 from typing import Any
 
 import httpx
@@ -406,6 +406,14 @@ def _normalize_transcribe_url(raw_url: str) -> str:
     return url
 
 
+def _outbound_detail(exc: OutboundPolicyError, fallback: str = "ASR 地址被出站安全策略拒绝。") -> str:
+    detail = exc.detail
+    if isinstance(detail, dict):
+        msg = str(detail.get("message") or "").strip()
+        return msg or fallback
+    return str(detail or "").strip() or fallback
+
+
 async def transcribe_audio_bytes(
     cfg: dict[str, Any],
     *,
@@ -430,7 +438,7 @@ async def transcribe_audio_bytes(
     try:
         await validate_model_url(url)
     except OutboundPolicyError as exc:
-        raise AsrError("ASR_OUTBOUND_BLOCKED", str(exc.detail or "ASR 地址被出站安全策略拒绝。"), 422) from exc
+        raise AsrError("ASR_OUTBOUND_BLOCKED", _outbound_detail(exc), 422) from exc
 
     form_data: dict[str, str] = {"model": model}
     if language and language.strip():
@@ -446,7 +454,7 @@ async def transcribe_audio_bytes(
                 files={"file": (filename or "voice.webm", data, content_type or "audio/webm")},
             )
     except OutboundPolicyError as exc:
-        raise AsrError("ASR_OUTBOUND_BLOCKED", str(exc.detail or "ASR 地址被出站安全策略拒绝。"), 422) from exc
+        raise AsrError("ASR_OUTBOUND_BLOCKED", _outbound_detail(exc), 422) from exc
     except httpx.TimeoutException as exc:
         raise AsrError("ASR_TIMEOUT", "云端语音转写超时，请缩短单次录音或稍后重试。", 504) from exc
     except httpx.HTTPError as exc:
@@ -498,7 +506,7 @@ async def test_asr_connection(cfg: dict[str, Any]) -> dict[str, Any]:
     try:
         await validate_model_url(url)
     except OutboundPolicyError as exc:
-        raise AsrError("ASR_OUTBOUND_BLOCKED", str(exc.detail or "ASR 地址被出站策略拦截。"), 422) from exc
+        raise AsrError("ASR_OUTBOUND_BLOCKED", _outbound_detail(exc, "ASR 地址被出站策略拦截。"), 422) from exc
 
     # Probe /v1/models when endpoint follows OpenAI /v1/audio/transcriptions convention
     probe_url = url.replace("/audio/transcriptions", "/models") if url.endswith("/audio/transcriptions") else url
@@ -507,7 +515,7 @@ async def test_asr_connection(cfg: dict[str, Any]) -> dict[str, Any]:
         async with model_client(probe_url, timeout=12.0) as client:
             resp = await client.get(probe_url, headers={"Authorization": f"Bearer {api_key}"})
     except OutboundPolicyError as exc:
-        raise AsrError("ASR_OUTBOUND_BLOCKED", str(exc.detail or "ASR 地址被出站策略拦截。"), 422) from exc
+        raise AsrError("ASR_OUTBOUND_BLOCKED", _outbound_detail(exc, "ASR 地址被出站策略拦截。"), 422) from exc
     except httpx.TimeoutException as exc:
         raise AsrError("ASR_TIMEOUT", "连接语音服务超时。", 504) from exc
     except httpx.HTTPError as exc:

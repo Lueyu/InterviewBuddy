@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement as h } from "react";
@@ -82,7 +83,10 @@ test("QuestionsEmptyState distinguishes cold-start onboarding from filtered zero
     assert.match(txt, /题库还是空的/);
     assert.match(txt, /粘贴面经自动拆题/);
     assert.match(txt, /导入题目/);
-    assert.match(txt, /去抽题/);
+    assert.match(txt, /从题库抽题/);
+    assert.doesNotMatch(txt, /去抽题/);
+    const drawLink = cold.root.findByProps({ "data-testid": "questions-empty-draw-btn" });
+    assert.equal(drawLink.props.to, "/exam?new=1");
     const svg = cold.root.findByType("svg");
     assert.equal(svg.props.width, "56");
     assert.equal(svg.props.height, "44");
@@ -117,7 +121,7 @@ test("QuestionsEmptyState distinguishes cold-start onboarding from filtered zero
   }
 });
 
-test("Questions mobile renders cold-start empty state, inline history link, toolbar draw CTA, and no duplicate footer import button", async (t) => {
+test("Questions mobile cold-start empty state keeps single draw CTA inside empty card without duplicate toolbar trigger", async (t) => {
   installViewport(t, { mobile: true });
   t.mock.method(api, "get", async (url) => {
     if (String(url).startsWith("/bank")) {
@@ -153,8 +157,14 @@ test("Questions mobile renders cold-start empty state, inline history link, tool
       view.root
         .findAllByProps({ "data-testid": "mobile-questions-draw-btn" })
         .filter((n) => typeof n.type === "string").length,
-      1,
+      0,
     );
+    const drawLinks = view.root
+      .findAllByType("a")
+      .filter((n) => collectText(n.children).includes("从题库抽题"));
+    assert.equal(drawLinks.length, 1);
+    assert.equal(drawLinks[0].props["data-testid"], "questions-empty-draw-btn");
+    assert.doesNotMatch(collectText(view.toJSON()), /去抽题/);
     assert.equal(
       view.root
         .findAllByProps({ "data-testid": "questions-history-link" })
@@ -166,6 +176,116 @@ test("Questions mobile renders cold-start empty state, inline history link, tool
   } finally {
     await act(async () => view.unmount());
   }
+});
+
+test("Questions desktop cold-start empty state keeps single draw CTA inside empty card and retains header trigger when non-empty", async (t) => {
+  installViewport(t, { mobile: false });
+  let mode = "empty";
+  t.mock.method(api, "get", async (url) => {
+    if (String(url).startsWith("/bank")) {
+      if (mode === "empty") {
+        return { items: [], total: 0, facets: { topics: [], tags: [] } };
+      }
+      return {
+        items: [
+          {
+            id: 2,
+            short_code: "Q-2",
+            title: "Agent ReAct 循环何时终止",
+            qtype: "short_answer",
+            topic: "agent",
+            difficulty: 3,
+            source_type: "MANUAL",
+            tags: [],
+          },
+        ],
+        total: 1,
+        facets: { topics: [{ name: "agent", count: 1 }], tags: [] },
+      };
+    }
+    return { items: [] };
+  });
+
+  const renderDesktop = async (entry) => {
+    let view;
+    await act(async () => {
+      view = create(
+        h(
+          MemoryRouter,
+          {
+            initialEntries: [entry],
+            future: { v7_startTransition: true, v7_relativeSplatPath: true },
+          },
+          h(
+            WorkspaceSessionProviderForTest,
+            { isOwner: false, isDeveloper: false, accountTier: "standard" },
+            h(Questions, { initialTab: "bank" }),
+          ),
+        ),
+      );
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    return view;
+  };
+
+  const coldView = await renderDesktop("/library/questions");
+  try {
+    const headRight = coldView.root.findByProps({ className: "cp-subhub-head-right" });
+    assert.equal(
+      headRight.findAllByType("a").filter((n) => collectText(n.children).includes("从题库抽题")).length,
+      0,
+    );
+    const drawLinks = coldView.root
+      .findAllByType("a")
+      .filter((n) => collectText(n.children).includes("从题库抽题"));
+    assert.equal(drawLinks.length, 1);
+    assert.equal(drawLinks[0].props["data-testid"], "questions-empty-draw-btn");
+    assert.doesNotMatch(collectText(coldView.toJSON()), /去抽题/);
+  } finally {
+    await act(async () => coldView.unmount());
+  }
+
+  const filteredView = await renderDesktop("/library/questions?q=missing");
+  try {
+    const empty = filteredView.root.findByProps({ "data-testid": "questions-empty-state" });
+    assert.equal(empty.props["data-empty-kind"], "filtered");
+    const headRight = filteredView.root.findByProps({ className: "cp-subhub-head-right" });
+    assert.equal(
+      headRight.findAllByType("a").filter((n) => collectText(n.children).includes("从题库抽题")).length,
+      1,
+    );
+  } finally {
+    await act(async () => filteredView.unmount());
+  }
+
+  mode = "nonempty";
+  const nonEmptyView = await renderDesktop("/library/questions");
+  try {
+    const headRight = nonEmptyView.root.findByProps({ className: "cp-subhub-head-right" });
+    assert.equal(
+      headRight.findAllByType("a").filter((n) => collectText(n.children).includes("从题库抽题")).length,
+      1,
+    );
+    assert.equal(
+      nonEmptyView.root.findAllByProps({ "data-testid": "questions-empty-draw-btn" }).length,
+      0,
+    );
+  } finally {
+    await act(async () => nonEmptyView.unmount());
+  }
+});
+
+test("library-v3-bento.css collapses mobile questions toolbar to single column when draw CTA is omitted", async () => {
+  const css = await readFile(
+    new URL("../src/interview/library/library-v3-bento.css", import.meta.url),
+    "utf8",
+  );
+  assert.match(
+    css,
+    /\.interview-app\s+\.ial-page\s+\.ial-questions\s*>\s*\.ial-toolbar:not\(:has\(>\s*\.cp-q-draw-btn\)\)\s*\{\s*grid-template-columns:\s*minmax\(0,\s*1fr\);/,
+  );
 });
 
 test("Questions mobile renders filtered empty state when search yields no matches and clears filter cleanly", async (t) => {
@@ -219,6 +339,12 @@ test("Questions mobile renders filtered empty state when search yields no matche
   try {
     const empty = view.root.findByProps({ "data-testid": "questions-empty-state" });
     assert.equal(empty.props["data-empty-kind"], "filtered");
+    assert.equal(
+      view.root
+        .findAllByProps({ "data-testid": "mobile-questions-draw-btn" })
+        .filter((n) => typeof n.type === "string").length,
+      1,
+    );
     const clearBtn = view.root.findByProps({ "data-testid": "questions-empty-clear-btn" });
     await act(async () => clearBtn.props.onClick());
     await act(async () => {
@@ -227,6 +353,12 @@ test("Questions mobile renders filtered empty state when search yields no matche
     assert.equal(
       view.root.findAllByProps({ "data-testid": "questions-empty-state" }).length,
       0,
+    );
+    assert.equal(
+      view.root
+        .findAllByProps({ "data-testid": "mobile-questions-draw-btn" })
+        .filter((n) => typeof n.type === "string").length,
+      1,
     );
     assert.match(collectText(view.toJSON()), /Hybrid RAG RRF/);
   } finally {

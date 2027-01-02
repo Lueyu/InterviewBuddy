@@ -241,6 +241,17 @@ test("DevTelemetryPage renders 5-Tab SOTA Harness, Cognitive, Stability views, 1
     assert.deepEqual(kpiTags, ["北极星 SLO", "4-Zone 温调用"]);
     const kpiPair = textContent(harnessNode.findByProps({ className: "cp-dev-kpi-pair" }));
     assert.match(kpiPair, /Z1 断链\s+1\s+次\s*·\s*Z2 压缩\s+0\s+次/);
+    const toolErrorKpi = textContent(harnessNode.findByProps({ "data-testid": "harness-kpi-tool-errors" }));
+    assert.match(toolErrorKpi, /1\s+次\s*·\s*900\s+tok\b/);
+
+    const subTabGroup = harnessNode.findByProps({ "aria-label": "Harness 排障维度" });
+    assert.match(String(subTabGroup.props.className || ""), /\bis-three-up\b/);
+    const subTabs = subTabGroup.findAllByProps({ role: "tab" });
+    assert.equal(subTabs.length, 3);
+    assert.equal(subTabs[0].props["aria-label"], "工具与 MCP 契约 (1)");
+    assert.equal(subTabs[1].props["aria-label"], "上下文、4-Zone 与路由 (0)");
+    assert.equal(subTabs[2].props["aria-label"], "TurnFuse、子代理与检查点 (0)");
+    assert.match(textContent(subTabs[2].findByProps({ className: "cp-dev-mobile-only" })), /TurnFuse \(0\)/);
 
     await act(async () => {
       view.root.findByProps({ "data-testid": "harness-sub-context" }).props.onClick();

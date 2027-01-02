@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import math
 import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
@@ -12,9 +13,11 @@ from typing import TYPE_CHECKING, Any
 from app.ai.harness.context.masking import (
     derive_tool_output_budget,
 )
+from app.ai.harness.loop.turn_fuse import DEFAULT_STREAM_IDLE_TIMEOUT_SECONDS, TurnFuse
 from app.ai.harness.tools.registry import AgentToolContext
 from app.ai.llm.adapter.types import LLMCallResult
 from app.ai.llm.billing import BillingScope
+from app.config import MAX_STUDY_TIMEOUT_SECONDS
 from app.platform.auth.secret_storage import SecretStorageError
 
 if TYPE_CHECKING:
@@ -216,6 +219,34 @@ async def resolve_subagent_llm_config(ctx: AgentToolContext) -> tuple[dict[str, 
         return dict(_BLOCKED_CFG), "error"
 
 
+def _positive_finite_float(value: Any) -> float | None:
+    if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) and value > 0:
+        return float(value)
+    return None
+
+
+def _read_subagent_fuse_defaults() -> tuple[float, float]:
+    """Derive fallback outer wall-clock & stream-idle timeouts from settings/TurnFuse."""
+    wall_default = float(MAX_STUDY_TIMEOUT_SECONDS)
+    idle_default = float(DEFAULT_STREAM_IDLE_TIMEOUT_SECONDS)
+    try:
+        from app.config import get_settings
+
+        settings = get_settings()
+        sub_wall = _positive_finite_float(getattr(settings, "subagent_deep_dive_timeout_seconds", None))
+        study_wall = _positive_finite_float(getattr(settings, "study_timeout_seconds", None))
+        if sub_wall is not None:
+            wall_default = min(sub_wall, float(MAX_STUDY_TIMEOUT_SECONDS))
+        elif study_wall is not None:
+            wall_default = min(study_wall, float(MAX_STUDY_TIMEOUT_SECONDS))
+        cfg_idle = _positive_finite_float(getattr(settings, "study_first_content_timeout_seconds", None))
+        if cfg_idle is not None:
+            idle_default = max(1.0, cfg_idle)
+    except Exception:
+        pass
+    return wall_default, idle_default
+
+
 def build_subagent_llm_caller(
     ctx: AgentToolContext,
     wall_deadline_getter: Any,
@@ -237,6 +268,7 @@ def build_subagent_llm_caller(
     )
     telemetry.prompt_cache_key = cache_key
     resolved_state: dict[str, Any] = {"loaded": False, "cfg": None}
+    fallback_deadline_ref: list[float | None] = [None]
 
     async def _caller(
         msgs: list[dict[str, Any]],
@@ -252,16 +284,31 @@ def build_subagent_llm_caller(
             telemetry.model_slot = slot_label
             if isinstance(cfg, Mapping) and cfg.get("model"):
                 telemetry.model = str(cfg["model"])
+        now = time.monotonic()
+        wall_default, idle_default = _read_subagent_fuse_defaults()
         dl = wall_deadline_getter() if callable(wall_deadline_getter) else wall_deadline_getter
-        rem = (float(dl) - time.monotonic()) if dl is not None else 180.0
+        if dl is not None:
+            rem = float(dl) - now
+        else:
+            if fallback_deadline_ref[0] is None:
+                fallback_deadline_ref[0] = now + wall_default
+            rem = fallback_deadline_ref[0] - now
         if rem < 0.5:
             return LLMCallResult(ok=False, error={"kind": "timeout"})
+        total_cap = min(max(0.5, rem), float(MAX_STUDY_TIMEOUT_SECONDS))
+        fuse = TurnFuse(wall_deadline=now + total_cap, stream_idle_timeout=idle_default)
+        idle_cap = fuse.effective_stream_idle_timeout(now=now)
+        base_cfg = resolved_state["cfg"]
+        call_cfg = {**base_cfg, "stream_idle_timeout": idle_cap} if isinstance(base_cfg, Mapping) else base_cfg
         return await adapter.complete(
             msgs,
-            cfg=resolved_state["cfg"],
+            cfg=call_cfg,
             tools=call_tools,
             tool_choice=tool_choice,
-            timeout=max(0.5, rem),
+            stream=True,
+            timeout=idle_cap,
+            total_timeout=total_cap,
+            first_content_timeout=idle_cap,
             billing_scope=BillingScope(ctx.workspace_id, f"subagent:{subagent_name}:{ctx.session_id or 0}"),
             cache_prefix=True,
             prompt_cache_key=cache_key,

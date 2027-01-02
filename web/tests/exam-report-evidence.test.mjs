@@ -6,7 +6,7 @@ import { MemoryRouter } from "react-router-dom";
 import { api } from "../src/api/client.ts";
 import { ExamReport } from "../src/interview/exam/ExamReport.tsx";
 import { ExamReviewPane } from "../src/interview/exam/ExamReviewPane.tsx";
-import { reviewQuestion } from "../src/interview/exam/reviewScoring.ts";
+import { formatPriorityAdvice, reviewQuestion } from "../src/interview/exam/reviewScoring.ts";
 
 const answer = {
   text_answer: "my response",
@@ -342,4 +342,55 @@ test("full report hides duplicate whole-exam review CTA while compact split pane
   await act(async () => wholeExamBtn.props.onClick());
   assert.equal(asks.length, 1);
   assert.equal(asks[0].orderNo, null);
+});
+
+test("priority banner drops redundant heading echo while preserving exact facts and raw advice", async (t) => {
+  const priority = {
+    skill_key: "rag",
+    skill_name: "RAG 与上下文工程",
+    status: "UNKNOWN",
+    advice: "优先补「RAG 与上下文工程」：本次得分率 20%，整体能力仍未知；当前观察已记录，需更多独立题目验证。",
+  };
+  assert.equal(
+    formatPriorityAdvice(priority),
+    "本次得分率 20%，整体能力仍未知；当前观察已记录，需更多独立题目验证。",
+  );
+  assert.equal(
+    formatPriorityAdvice({
+      skill_name: "RAG",
+      status: "BELOW_TARGET",
+      advice: "当前估计 3.3/5（BELOW_TARGET）。",
+    }),
+    "当前估计 3.3/5。",
+  );
+  assert.equal(
+    formatPriorityAdvice({
+      skill_name: "RAG & Context (v2)",
+      status: "UNKNOWN",
+      advice: "Prioritize \"RAG & Context (v2)\": score 20% this run.",
+    }),
+    "score 20% this run.",
+  );
+  assert.match(priority.advice, /^优先补「RAG 与上下文工程」：/);
+
+  const report = {
+    ...pending,
+    status: "COMPLETED",
+    scoring_task: null,
+    score: 20,
+    gained_points: 2,
+    total_points: 10,
+    questions: [
+      { ...first, order_no: 1, skill_key: "rag", skill: "RAG 与上下文工程", answer: { ...answer, verdict: "WRONG", points: 0 } },
+      { ...first, order_no: 2, skill_key: "rag", skill: "RAG 与上下文工程", answer: { ...answer, verdict: "PARTIAL", points: 2 } },
+    ],
+    skill_breakdown: [{ skill_key: "rag", skill_name: "RAG 与上下文工程", q_count: 2, ratio: 0.2, order_nos: [1, 2] }],
+    overall: { priority },
+  };
+  const view = await render(t, h(ExamReviewPane, { examId: report.id, initialReport: report }));
+  const banner = view.root.findByProps({ className: "cp-report-priority" });
+  const bannerText = text(banner);
+  assert.match(bannerText, /优先补强域 · RAG 与上下文工程/);
+  assert.match(bannerText, /本次得分率 20%，整体能力仍未知；当前观察已记录，需更多独立题目验证。/);
+  assert.doesNotMatch(bannerText, /优先补「RAG 与上下文工程」/);
 });

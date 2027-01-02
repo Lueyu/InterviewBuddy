@@ -724,7 +724,7 @@ export default function Questions({ initialTab = "bank" }: { initialTab?: Questi
               <ButtonLink to="/exam?new=1" primary>
                 {(wrongCount ?? 0) > 0 ? "发起错题复测" : "去发起专项测评"}
               </ButtonLink>
-            ) : activeTab === "bank" ? (
+            ) : activeTab === "bank" && !isColdStartEmpty ? (
               <ButtonLink to={examLink(topic)} primary>
                 从题库抽题
               </ButtonLink>
@@ -873,13 +873,15 @@ export default function Questions({ initialTab = "bank" }: { initialTab?: Questi
           />
           {isMobile ? (
             <>
-              <Link
-                to={examLink(topic)}
-                className="cp-q-draw-btn"
-                data-testid="mobile-questions-draw-btn"
-              >
-                从题库抽题
-              </Link>
+              {!isColdStartEmpty && (
+                <Link
+                  to={examLink(topic)}
+                  className="cp-q-draw-btn"
+                  data-testid="mobile-questions-draw-btn"
+                >
+                  从题库抽题
+                </Link>
+              )}
               <div className="cp-m-q-scope-pills" role="group" aria-label="题目范围">
                 {(
                   [

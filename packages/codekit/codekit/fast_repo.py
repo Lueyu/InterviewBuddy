@@ -226,10 +226,11 @@ _GREP_LINE_RE = re.compile(r"^([^:\r\n]+):(\d+):(.*)$")
 
 
 def _grep_timeout_result(timeout: float) -> dict[str, Any]:
+    label = f"{timeout:.1f}s" if timeout < 1.0 else f"{timeout:.0f}s"
     return {
         "ok": False,
         "error_code": "GREP_TIMEOUT",
-        "message": f"搜索超时（>{timeout:.0f}s），请通过 path_prefix 缩小目录范围或细化关键词。",
+        "message": f"搜索超时（>{label}），请通过 path_prefix 缩小目录范围或细化关键词。",
         "matches": [],
     }
 
@@ -392,7 +393,7 @@ def fast_grep_repo(
     if clean_prefix is None:
         return {"ok": True, "query": clean_q, "matches": [], "truncated": False, "engine": "rejected_prefix"}
     cap = max(1, min(int(limit), 100))
-    deadline = time.monotonic() + max(1.0, float(timeout))
+    deadline = time.monotonic() + max(0.05, float(timeout))
 
     compiled: re.Pattern[str] | None = None
     if is_regex:

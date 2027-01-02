@@ -106,6 +106,33 @@ def _read_symbol_slice_sync(
     }
 
 
+def _remaining_grep_deadline(
+    started: float,
+    timeout_ms: int | float | None,
+    *,
+    default_s: float = 15.0,
+) -> float:
+    """Compute a monotonic deadline strictly inside the caller's outer RPC timeout budget."""
+    cap_deadline = time.monotonic() + default_s
+    if timeout_ms is None or isinstance(timeout_ms, bool):
+        return cap_deadline
+    outer_s = float(timeout_ms) / 1000.0
+    if outer_s <= 0:
+        return cap_deadline
+    margin_s = min(2.0, max(0.05, outer_s * 0.15))
+    outer_deadline = started + max(0.05, outer_s - margin_s)
+    return min(cap_deadline, outer_deadline)
+
+
+def _grep_budget_exhausted_error(timeout_ms: int | float | None) -> dict[str, Any]:
+    label = f"{float(timeout_ms) / 1000.0:.1f}s" if timeout_ms else "15s"
+    return {
+        "_rpc_error": True,
+        "error_code": "GREP_TIMEOUT",
+        "message": f"搜索超时（>{label}），请通过 path_prefix 缩小目录范围或细化关键词。",
+    }
+
+
 class DaemonSearchRpcMixin:
     """Mixin implementing zero-index live search and symbol lookup RPCs."""
 
@@ -133,6 +160,7 @@ class DaemonSearchRpcMixin:
         *,
         path_prefix: str = "",
         is_regex: bool = False,
+        timeout: float = 15.0,
     ) -> dict[str, Any]:
         grep_fn = _daemon_attr("fast_grep_repo", fast_grep_repo)
         blocklist_fn = _daemon_attr("check_privacy_blocklist", check_privacy_blocklist)
@@ -142,15 +170,22 @@ class DaemonSearchRpcMixin:
             path_prefix=path_prefix,
             is_regex=is_regex,
             limit=limit,
-            timeout=15.0,
+            timeout=timeout,
             allowed=lambda p: blocklist_fn(p, home_dir=self.home_dir).allowed,
         )
 
-    async def _rpc_search_text(self, request_id: str, params: Mapping[str, Any]) -> dict[str, Any]:
+    async def _rpc_search_text(
+        self,
+        request_id: str,
+        params: Mapping[str, Any],
+        *,
+        timeout_ms: int | float | None = None,
+    ) -> dict[str, Any]:
         provider_cls = _daemon_attr("LocalRepoSourceProvider", LocalRepoSourceProvider)
         blocklist_fn = _daemon_attr("check_privacy_blocklist", check_privacy_blocklist)
         scrub_fn = _daemon_attr("scrub_outbound_payload", scrub_outbound_payload)
 
+        started = time.monotonic()
         path_prefix = str(params.get("path_prefix") or "").strip()
         repo_root, _, err = await self._check_repo_policy_and_ask(
             request_id=request_id,
@@ -169,6 +204,12 @@ class DaemonSearchRpcMixin:
         def _is_allowed(p: Path) -> bool:
             return bool(blocklist_fn(p, home_dir=self.home_dir).allowed)
 
+        deadline = _remaining_grep_deadline(started, timeout_ms)
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return _grep_budget_exhausted_error(timeout_ms)
+        timeout_kwargs = {"timeout": remaining} if timeout_ms is not None else {}
+
         try:
             res = await asyncio.to_thread(
                 lambda: provider_cls(repo_root, allow_excerpts=True).search_text(
@@ -176,6 +217,7 @@ class DaemonSearchRpcMixin:
                     path_prefix=path_prefix,
                     limit=limit,
                     allowed=_is_allowed,
+                    **timeout_kwargs,
                 )
             )
         except ValueError as exc:
@@ -202,12 +244,19 @@ class DaemonSearchRpcMixin:
             "matches": matches,
         }
 
-    async def _rpc_fast_search(self, request_id: str, params: Mapping[str, Any]) -> dict[str, Any]:
+    async def _rpc_fast_search(
+        self,
+        request_id: str,
+        params: Mapping[str, Any],
+        *,
+        timeout_ms: int | float | None = None,
+    ) -> dict[str, Any]:
         provider_cls = _daemon_attr("LocalRepoSourceProvider", LocalRepoSourceProvider)
         blocklist_fn = _daemon_attr("check_privacy_blocklist", check_privacy_blocklist)
         scrub_fn = _daemon_attr("scrub_outbound_payload", scrub_outbound_payload)
 
         t0 = time.perf_counter()
+        started = time.monotonic()
         repo_root, _, err = await self._check_repo_policy_and_ask(
             request_id=request_id,
             action_kind="fast_search",
@@ -260,7 +309,13 @@ class DaemonSearchRpcMixin:
                 "local_elapsed_ms": max(0, int(round((time.perf_counter() - t0) * 1000))),
             }
 
-        grep_res = await asyncio.to_thread(self._live_grep, repo_root, query, limit, path_prefix=path_prefix)
+        deadline = _remaining_grep_deadline(started, timeout_ms)
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return _grep_budget_exhausted_error(timeout_ms)
+        grep_res = await asyncio.to_thread(
+            self._live_grep, repo_root, query, limit, path_prefix=path_prefix, timeout=remaining
+        )
         if not grep_res.get("ok"):
             return {
                 "_rpc_error": True,
@@ -292,10 +347,17 @@ class DaemonSearchRpcMixin:
             "local_elapsed_ms": max(0, int(round((time.perf_counter() - t0) * 1000))),
         }
 
-    async def _rpc_read_symbol_slice(self, request_id: str, params: Mapping[str, Any]) -> dict[str, Any]:
+    async def _rpc_read_symbol_slice(
+        self,
+        request_id: str,
+        params: Mapping[str, Any],
+        *,
+        timeout_ms: int | float | None = None,
+    ) -> dict[str, Any]:
         blocklist_fn = _daemon_attr("check_privacy_blocklist", check_privacy_blocklist)
         scrub_fn = _daemon_attr("scrub_outbound_payload", scrub_outbound_payload)
 
+        started = time.monotonic()
         rel_path = str(params.get("path") or "").strip() or None
         symbol = str(params.get("symbol") or "").strip() or None
         repo_root, target_file, err = await self._check_repo_policy_and_ask(
@@ -310,8 +372,14 @@ class DaemonSearchRpcMixin:
         start_line = int(params.get("start_line") or 1)
         end_line = int(params.get("end_line") or (start_line + 59))
         if symbol and target_file is None:
+            deadline = _remaining_grep_deadline(started, timeout_ms)
+            rem1 = deadline - time.monotonic()
+            if rem1 <= 0:
+                return _grep_budget_exhausted_error(timeout_ms)
             decl_pattern = self._DECL_ERE_PREFIX + re.escape(symbol) + r"([^A-Za-z0-9_]|$)"
-            decl_res = await asyncio.to_thread(self._live_grep, repo_root, decl_pattern, 5, is_regex=True)
+            decl_res = await asyncio.to_thread(
+                self._live_grep, repo_root, decl_pattern, 5, is_regex=True, timeout=rem1
+            )
             if not decl_res.get("ok"):
                 return {
                     "_rpc_error": True,
@@ -324,7 +392,10 @@ class DaemonSearchRpcMixin:
                 decl_hits[0] if decl_hits else None,
             )
             if best is None:
-                plain_res = await asyncio.to_thread(self._live_grep, repo_root, symbol, 20)
+                rem2 = deadline - time.monotonic()
+                if rem2 <= 0:
+                    return _grep_budget_exhausted_error(timeout_ms)
+                plain_res = await asyncio.to_thread(self._live_grep, repo_root, symbol, 20, timeout=rem2)
                 if not plain_res.get("ok"):
                     return {
                         "_rpc_error": True,

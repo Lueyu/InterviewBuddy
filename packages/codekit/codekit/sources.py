@@ -426,14 +426,23 @@ class LocalRepoSourceProvider:
             "slices": _slices_from_reader(validated, self._read_text, allow_excerpts=self.allow_excerpts),
         }
 
-    def search_text(self, *, query: str, path_prefix: str = "", limit: int = 30, allowed: Callable[[Path], bool] | None = None) -> dict[str, Any]:
+    def search_text(
+        self,
+        *,
+        query: str,
+        path_prefix: str = "",
+        limit: int = 30,
+        allowed: Callable[[Path], bool] | None = None,
+        timeout: float | None = None,
+    ) -> dict[str, Any]:
         q = (query or "").strip()
         if not q:
             raise ValueError("search_text 需要非空 query。")
         prefix, cap = _normalize_prefix(path_prefix), max(1, min(int(limit), 100))
         from codekit.fast_repo import DEFAULT_TOOL_TIMEOUT_S, fast_grep_repo
 
-        res = fast_grep_repo(self.root, q, path_prefix=prefix, is_regex=False, limit=cap, timeout=DEFAULT_TOOL_TIMEOUT_S, allowed=allowed)
+        eff_timeout = DEFAULT_TOOL_TIMEOUT_S if timeout is None else max(0.05, min(DEFAULT_TOOL_TIMEOUT_S, float(timeout)))
+        res = fast_grep_repo(self.root, q, path_prefix=prefix, is_regex=False, limit=cap, timeout=eff_timeout, allowed=allowed)
         if not res.get("ok", True):
             return {"ok": False, "error_code": res.get("error_code"), "message": res.get("message"), "matches": []}
         matches = [

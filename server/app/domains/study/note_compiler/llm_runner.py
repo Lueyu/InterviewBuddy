@@ -14,13 +14,6 @@ from app.platform.i18n.core import Locale
 from app.platform.i18n.core import message as localized_message
 from app.platform.security.outbound import OutboundPolicyError
 
-# Outer physical output ceilings per compilation role (bounded by model/global settings).
-PROFILE_OUTPUT_FUSES: dict[str, int] = {
-    "curriculum": 8192,
-    "session": 12000,
-    "voice": 12000,
-    "map": 4096,
-}
 MAX_LENGTH_CONTINUATIONS = 2
 MIN_CONTINUATION_BUDGET_SECONDS = 10.0
 
@@ -35,18 +28,33 @@ class NoteCompileError(ValueError):
         self.status_code = status_code
 
 
-def resolve_compile_output_limit(cfg: Mapping[str, Any] | None, *, profile: str) -> int:
-    """Resolve outer per-call output cap without hardcoding tiny magic ceilings.
-
-    Respects explicit per-model `cfg["output_limit"]` when declared; otherwise bounds by
-    deployment `private_llm_max_output_tokens` and the role's outer physical fuse.
-    """
-    role_fuse = int(PROFILE_OUTPUT_FUSES.get(profile, 12000))
+def resolve_compile_output_limit(cfg: Mapping[str, Any] | None, *, profile: str = "session") -> int:
+    """Resolve per-call output limit from model capability or deployment ceiling without magic profile clamps."""
+    del profile  # Retained for caller compatibility; outer TurnFuse/settings own output ceilings.
     raw_cfg_limit = cfg.get("output_limit") if isinstance(cfg, Mapping) else None
     if isinstance(raw_cfg_limit, int) and not isinstance(raw_cfg_limit, bool) and raw_cfg_limit > 0:
-        return min(role_fuse, raw_cfg_limit)
+        return raw_cfg_limit
     global_cap = int(getattr(get_settings(), "private_llm_max_output_tokens", 12000) or 12000)
-    return min(role_fuse, max(1, global_cap))
+    return max(1, global_cap)
+
+
+def _classify_truncation_error(res: Any, language: Locale) -> NoteCompileError | None:
+    """Classify output truncation vs reasoning exhaustion without collapsing into PROVIDER_ERROR."""
+    meta = res.meta if isinstance(getattr(res, "meta", None), Mapping) else {}
+    err = res.error if isinstance(getattr(res, "error", None), Mapping) else {}
+    err_kind = str(err.get("kind") or "").strip().lower()
+    stream_err = str(meta.get("stream_error") or "").strip().lower()
+    finish = str(getattr(res, "finish_reason", None) or meta.get("finish_reason") or "").strip().lower()
+    raw_rc = meta.get("reasoning_chars")
+    reasoning_chars = raw_rc if isinstance(raw_rc, int) and not isinstance(raw_rc, bool) else 0
+    has_content = bool((getattr(res, "content", None) or "").strip())
+    if finish == "length" or err_kind == "output_truncated" or stream_err == "output_truncated":
+        if not has_content and reasoning_chars > 0:
+            return NoteCompileError("REASONING_EXHAUSTED", localized_message("note.limit", language))
+        return NoteCompileError("LENGTH_LIMIT", localized_message("note.limit", language))
+    if not has_content and stream_err == "empty_content" and reasoning_chars > 0:
+        return NoteCompileError("REASONING_EXHAUSTED", localized_message("note.limit", language))
+    return None
 
 
 _FENCE_LINE_RE = re.compile(r"^\s*(?:```|~~~)")
@@ -158,8 +166,9 @@ async def _invoke_once(
         ) from exc
 
     if not res.ok:
-        if res.finish_reason == "length":
-            raise NoteCompileError("LENGTH_LIMIT", localized_message("note.limit", language))
+        trunc_err = _classify_truncation_error(res, language)
+        if trunc_err is not None:
+            raise trunc_err
         err_kind = res.error.get("kind") if isinstance(res.error, Mapping) else None
         if err_kind == "timeout":
             raise NoteCompileError(
@@ -174,8 +183,9 @@ async def _invoke_once(
 
     raw_content = res.content or ""
     if not raw_content.strip():
-        if res.finish_reason == "length":
-            raise NoteCompileError("LENGTH_LIMIT", localized_message("note.limit", language))
+        trunc_err = _classify_truncation_error(res, language)
+        if trunc_err is not None:
+            raise trunc_err
         raise NoteCompileError(
             "EMPTY_OUTPUT",
             localized_message("errors.the_model_returned_incomplete_content_try_again", language),

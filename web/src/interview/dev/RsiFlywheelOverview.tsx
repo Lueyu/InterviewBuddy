@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type {
   RsiFlywheelStagesData,
   RsiLedgerData,
@@ -16,7 +17,7 @@ interface ResolvedStage {
   subtitle: string;
   tone: StageTone;
   badge: string;
-  headline: string;
+  headline: ReactNode;
   detail: string;
 }
 
@@ -162,7 +163,19 @@ function resolveStagesFromContract(
       subtitle: "Signals",
       tone: s1Tone,
       badge: s1Badge,
-      headline: `24h ${total24h} · 7d ${total7d}`,
+      headline: (
+        <span className="cp-dev-rsi-window-metric">
+          <span className="cp-dev-rsi-window-pair">
+            <span className="cp-dev-rsi-window-label">24h</span>{" "}
+            <strong className="cp-dev-rsi-window-count">{total24h}</strong>
+          </span>
+          <span className="cp-dev-rsi-window-sep" aria-hidden="true">{" · "}</span>
+          <span className="cp-dev-rsi-window-pair">
+            <span className="cp-dev-rsi-window-label">7d</span>{" "}
+            <strong className="cp-dev-rsi-window-count">{total7d}</strong>
+          </span>
+        </span>
+      ),
       detail: `低分 ${w7d?.judge_bad_cases ?? 0} · 工具簇 ${w7d?.tool_error_clusters ?? 0} · 系统错 ${w7d?.system_error_clusters ?? 0} · 待处理反馈 ${openFbTotal}`,
     },
     {
@@ -280,10 +293,9 @@ function resolveFlywheelStages(
 }
 
 function tonePillClass(tone: StageTone): string {
-  if (tone === "ok") return "is-ok";
   if (tone === "warn") return "is-warn";
   if (tone === "err") return "is-err";
-  return "";
+  return "is-quiet";
 }
 
 export function RsiFlywheelOverview({
@@ -319,7 +331,7 @@ export function RsiFlywheelOverview({
             <div className="cp-dev-rsi-stage-head">
               <span className="cp-dev-rsi-stage-index cp-dev-mono">{stage.index}</span>
               <span className={`cp-dev-status-pill ${tonePillClass(stage.tone)}`}>
-                <span className="cp-dev-dot" />
+                {(stage.tone === "warn" || stage.tone === "err") && <span className="cp-dev-dot" />}
                 {stage.badge}
               </span>
             </div>

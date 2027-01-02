@@ -88,3 +88,15 @@ test('public.css, auth.css, and EditorialArtwork.tsx enforce Xuan-Paper/Pine-Soo
   assert.match(touchTrimBlock, /\.ib-ed-mobile-menu-btn\s*\{[\s\S]*?height:\s*44px;[\s\S]*?border:\s*5px solid transparent;[\s\S]*?background-clip:\s*padding-box;/);
   assert.match(touchTrimBlock, /\.ib-cmdk-esc\s*\{[\s\S]*?height:\s*44px;[\s\S]*?border:\s*0 solid transparent;[\s\S]*?border-block-width:\s*9px;/);
 });
+
+test('docs section anchor button keeps compact 28px painted icon while expanding 44x44 touch hit area on mobile/coarse pointers', async () => {
+  const docsCss = await readFile(new URL('../src/public/docs/docs.css', import.meta.url), 'utf8');
+  const anchorRule = docsCss.match(/\.ib-docs-anchor-btn\s*\{([^}]+)\}/)?.[1] ?? '';
+  assert.match(anchorRule, /position:\s*relative;/);
+  assert.match(anchorRule, /width:\s*28px;/);
+  assert.match(anchorRule, /height:\s*28px;/);
+  assert.match(
+    docsCss,
+    /@media\s*\(max-width:\s*768px\),\s*\(pointer:\s*coarse\)\s*\{[\s\S]*?\.ib-docs-anchor-btn::after\s*\{[^}]*content:\s*'';[^}]*position:\s*absolute;[^}]*inset:\s*-8px;/,
+  );
+});

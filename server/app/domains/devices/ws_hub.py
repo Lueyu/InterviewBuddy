@@ -25,7 +25,7 @@ from app.domains.devices.ws_protocol import (
     ApprovalDecision, ApprovalStatus, ApprovalTier, EdgeWsConnection, PendingAskApproval, PendingRpc,
     PolicyMode, RpcMethod, clean_str_list, daemon_upgrade_required_error,
     default_rpc_timeout_ms, ensure_no_plugin_code_keys, local_action_required_error, offline_error,
-    sanitize_local_author_runners, sanitize_tier_c_plugins, snapshot_meta, utcnow,
+    sanitize_local_author_runners, sanitize_tier_c_plugins, send_rpc_cancel, snapshot_meta, utcnow,
 )
 
 class EdgeWsHub:
@@ -432,12 +432,14 @@ class EdgeWsHub:
             outcome = await asyncio.wait_for(fut, timeout=eff_ms / 1000.0)
             elapsed_ms = max(0, int(round((time.perf_counter() - started) * 1000)))
             return {**outcome, "request_id": request_id, "elapsed_ms": elapsed_ms, "rtt_ms": conn.rtt_ms}
+        except asyncio.CancelledError:
+            await send_rpc_cancel(conn, request_id)
+            raise
         except asyncio.TimeoutError:
+            await send_rpc_cancel(conn, request_id)
             from app.domains.devices.ws_telemetry import schedule_edge_diagnostic
-
             schedule_edge_diagnostic(workspace_id=workspace_id, device_id=conn.device_id, method=str(method), error_code="EDGE_RPC_TIMEOUT", message=f"RPC {method} 超时 >{eff_ms}ms", elapsed_ms=eff_ms)
             return {"ok": False, "status": "error", "error_code": "EDGE_RPC_TIMEOUT", "request_id": request_id, "device_id": conn.device_id, "message": f"本地边缘节点响应超时（>{eff_ms}ms）。"}
-
         finally:
             self._pending_rpcs.pop(request_id, None)
 
@@ -530,8 +532,6 @@ class EdgeWsHub:
                         continue
                 items.append({"device_id": dev_id, "device_name": conn.device_name if conn is not None else f"Device #{dev_id}", "online": conn is not None, **p})
         return items
-
-
 
 _DEFAULT_EDGE_WS_HUB = EdgeWsHub()
 register_hub_with_llm_bridge(_DEFAULT_EDGE_WS_HUB)
