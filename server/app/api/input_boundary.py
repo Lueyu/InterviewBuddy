@@ -9,6 +9,7 @@ from app.api.errors import error_response, validation_error
 _SCOPES = (
     ('POST', re.compile(r'/api/v1/telemetry/events/?$'), 128 * 1024),
     ('POST', re.compile(r'/api/v1/bank/imports(?:/[^/]+/approve)?/?$'), 2 * 1024 * 1024),
+    ('POST', re.compile(r'/api/v1/bank/packs/import/?$'), 16 * 1024 * 1024),
     ('POST', re.compile(r'/api/v1/learning/activities/[^/]+/submissions/?$'), 512 * 1024),
     ('POST', re.compile(r'/api/v1/study/curriculum/import/?$'), 4 * 1024 * 1024),
     ('POST', re.compile(r'/api/v1/study/curriculum/author-tasks/\d+/submit/?$'), 4 * 1024 * 1024),

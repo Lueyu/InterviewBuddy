@@ -57,13 +57,13 @@ ALLOWED_QTYPES: frozenset[str] = frozenset({
     "case_proposal",
 })
 
-_SCRIPT_TAG_RE = re.compile(r"<\s*(script|iframe|object|embed|style)[^>]*>[\s\S]*?<\s*/\s*\1\s*>", re.IGNORECASE)
-_OPEN_DANGEROUS_TAG_RE = re.compile(r"<\s*(script|iframe|object|embed)\b[^>]*>", re.IGNORECASE)
-_EVENT_HANDLER_RE = re.compile(r"\son[a-z]+\s*=\s*(?:\"[^\"]*\"|'[^']*'|[^\s>]+)", re.IGNORECASE)
-_JS_URI_RE = re.compile(r"javascript\s*:", re.IGNORECASE)
+_SCRIPT_TAG_RE = re.compile(r"<\s*(script|iframe|object|embed|style|svg)[^>]*>[\s\S]*?<\s*/\s*\1\s*>", re.IGNORECASE)
+_OPEN_DANGEROUS_TAG_RE = re.compile(r"<\s*(script|iframe|object|embed|style|svg)\b[^>]*>", re.IGNORECASE)
+_EVENT_HANDLER_RE = re.compile(r"[\s/]on[a-z]+\s*=\s*(?:\"[^\"]*\"|'[^']*'|[^\s>]+)", re.IGNORECASE)
+_JS_URI_RE = re.compile(r"(?:javascript|vbscript)\s*:|data\s*:\s*text/html", re.IGNORECASE)
 
 _SECRET_RE = re.compile(
-    r"(?:sk-[A-Za-z0-9_-]{20,}|ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----)"
+    r"(?:sk-[A-Za-z0-9_-]{20,}|ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|LTAI[A-Za-z0-9]{12,}|-----BEGIN [A-Z ]*PRIVATE KEY-----)"
 )
 _EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 _PHONE_RE = re.compile(r"(?<!\d)1[3-9]\d{9}(?!\d)")
@@ -309,21 +309,31 @@ def extract_one_liner_and_skeleton(answer_md: str) -> tuple[str, list[str]]:
     return one_liner, skeleton[:6]
 
 
-def scan_privacy_violations(questions: list[BankQuestionItem]) -> list[str]:
-    """Fail-closed scanner blocking secrets or real personal contact PII in public exports."""
+def scan_privacy_violations(questions: list[BankQuestionItem], *, extra_texts: tuple[str, ...] = ()) -> list[str]:
+    """Fail-closed scanner blocking secrets or real personal contact PII across all exported fields."""
     hits: list[str] = []
-    for q in questions:
-        blob = f"{q.title}\n{q.company or ''}\n{q.answer_markdown}"
+
+    def _scan_blob(label: str, blob: str) -> None:
         if _SECRET_RE.search(blob):
-            hits.append(f"{q.short_code}: potential secret/token detected")
+            hits.append(f"{label}: potential secret/token detected")
         for em in _EMAIL_RE.findall(blob):
             low = em.lower()
             if low.endswith(".md") or low.startswith("%@") or any(low.endswith(s) for s in _SAFE_EMAIL_SUFFIXES):
                 continue
-            hits.append(f"{q.short_code}: unexpected email {em}")
+            hits.append(f"{label}: unexpected email {em}")
         for ph in _PHONE_RE.findall(blob):
             if ph not in _SAFE_PHONES:
-                hits.append(f"{q.short_code}: unexpected phone {ph}")
+                hits.append(f"{label}: unexpected phone {ph}")
+
+    for idx, txt in enumerate(extra_texts, start=1):
+        if txt:
+            _scan_blob(f"meta-{idx}", str(txt))
+    for q in questions:
+        serialized = json.dumps(
+            q.model_dump(exclude={"content_hash", "slug", "short_code", "qtype", "difficulty", "answer_index", "answer_indices"}),
+            ensure_ascii=False,
+        )
+        _scan_blob(q.short_code, serialized)
     return hits
 
 
@@ -336,7 +346,8 @@ def sanitize_question_record(
 ) -> BankQuestionItem:
     """Normalize a DB/API/starter_bank question dict into a clean `BankQuestionItem`."""
     short_code = str(raw.get("short_code") or raw.get("id") or f"Q-{index:03d}").strip()[:48]
-    title = str(raw.get("title") or "").strip()
+    raw_title = str(raw.get("title") or "").strip()[:1200]
+    title = raw_title if len(raw_title) >= 2 else "未命名题目"
     qtype = str(raw.get("qtype") or raw.get("format") or "open").strip().lower()
     topic = normalize_topic(raw.get("topic") or raw.get("domain"), industry_key=industry_key)
 

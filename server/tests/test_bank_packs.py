@@ -87,9 +87,20 @@ def test_pack_bundle_fenced_ai_json_and_xss_and_company_sanitization() -> None:
 def test_privacy_gate_blocks_secrets_and_real_personal_contacts() -> None:
     bad = _sample_bundle_dict("bad-pack")
     bad["questions"][0]["answer_markdown"] = "请联系 real.person@mycorp.cn 或 13987654321，密钥 sk-1234567890abcdefghijklmno"
+    bad["questions"][0]["code_snippet"] = "AK = 'LTAI5tAbCdEfGhIjKlMnOpQr'"
+    bad["questions"][1]["rubric"] = ["联系 ops@realcorp.io 获取内部秘钥"]
     bundle = parse_ib_bank_payload(json.dumps(bad, ensure_ascii=False), for_public=True)
-    hits = scan_privacy_violations(bundle.questions)
-    assert len(hits) == 3
+    hits = scan_privacy_violations(bundle.questions, extra_texts=("含私人邮箱 bob@private.org",))
+    assert len(hits) >= 6
+
+    # Slash-separated event handlers and <svg> XSS vectors are stripped
+    xss_pack = _sample_bundle_dict("xss-pack")
+    xss_pack["questions"][0]["answer_markdown"] = "正常内容 <img src=x/onerror=alert(1)><svg/onload=alert(2)> [click](vbscript:alert(1))"
+    cleaned = parse_ib_bank_payload(json.dumps(xss_pack, ensure_ascii=False), for_public=True)
+    md = cleaned.questions[0].answer_markdown
+    assert "onerror=" not in md.lower()
+    assert "<svg" not in md.lower()
+    assert "vbscript:" not in md.lower()
 
 
 @pytest.mark.asyncio
@@ -161,6 +172,8 @@ async def test_bank_pack_import_idempotent_subset_and_export_roundtrip(db_sessio
         exported = r_exp.json()
         assert exported["schema_version"] == IB_BANK_SCHEMA_VERSION
         assert exported["pack"]["question_count"] >= 2
+        assert test_workspace.slug not in exported["pack"]["slug"]
+        assert test_workspace.name not in exported["pack"]["title_zh"]
 
         r_zip = await api_client.get("/api/v1/bank/export?format=markdown_zip&scope=mine")
         assert r_zip.status_code == 200
