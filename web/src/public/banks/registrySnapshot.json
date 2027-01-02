@@ -1,0 +1,663 @@
+{
+  "schema_version": "ib-bank/v1",
+  "generated_at": "2026-12-31T07:52:37Z",
+  "portal_origin": "https://agent-interview.icu",
+  "industries": [
+    {
+      "key": "tech_ai",
+      "name_zh": "AI 工程",
+      "name_en": "Tech & AI Engineering",
+      "status": "active",
+      "pack_count": 5,
+      "question_count": 979
+    },
+    {
+      "key": "management_consulting",
+      "name_zh": "管理咨询",
+      "name_en": "Management Consulting",
+      "status": "active",
+      "pack_count": 1,
+      "question_count": 14
+    },
+    {
+      "key": "backend_distributed",
+      "name_zh": "后端与分布式",
+      "name_en": "Backend & Distributed Systems",
+      "status": "community_open",
+      "pack_count": 0,
+      "question_count": 0
+    },
+    {
+      "key": "product_strategy",
+      "name_zh": "产品与商业",
+      "name_en": "Product & Business",
+      "status": "community_open",
+      "pack_count": 0,
+      "question_count": 0
+    },
+    {
+      "key": "finance_quant",
+      "name_zh": "金融与量化",
+      "name_en": "Finance & Quant",
+      "status": "community_open",
+      "pack_count": 0,
+      "question_count": 0
+    }
+  ],
+  "packs": [
+    {
+      "slug": "ai-agent-full-979",
+      "version": "2026.12.31",
+      "industry_key": "tech_ai",
+      "industry_name_zh": "AI 工程",
+      "industry_name_en": "Tech & AI Engineering",
+      "pack_id": "ai-engineering",
+      "title_zh": "AI Agent 社招全景题库（全量 979 题）",
+      "title_en": "AI Agent Senior Interview Bank (979 Questions)",
+      "summary_zh": "完整覆盖 9 大能力支柱与 8 种题型（问答 / 行为 / 手撕代码 / 客观互动自测），每题附深度原理图解、选型量化边界、Rubric 评分要点与参考工程案例。",
+      "summary_en": "Complete 9-pillar, 8-format senior AI Agent engineering bank with architecture diagrams, quantitative trade-offs, scoring rubrics, and production case studies.",
+      "license": "CC-BY-NC-SA-4.0",
+      "author": "InterviewBuddy Curated",
+      "portal_url": "https://agent-interview.icu/questions/",
+      "updated_at": "2026-12-31T07:52:35Z",
+      "question_count": 979,
+      "content_sha256": "7028ec79f2b75b4c561db039a618a8c7f7b79eef2b93d9c94151968c4551efae",
+      "taxonomy": [
+        {
+          "key": "一、工程底子",
+          "count": 121
+        },
+        {
+          "key": "二、LLM与Agent原理",
+          "count": 142
+        },
+        {
+          "key": "三、Harness与框架选型",
+          "count": 131
+        },
+        {
+          "key": "四、评测",
+          "count": 97
+        },
+        {
+          "key": "五、线上工程化",
+          "count": 119
+        },
+        {
+          "key": "六、场景与取舍",
+          "count": 132
+        },
+        {
+          "key": "七、RAG与记忆系统",
+          "count": 129
+        },
+        {
+          "key": "八、LLM底层原理与推理",
+          "count": 69
+        },
+        {
+          "key": "九、算法与数据结构",
+          "count": 39
+        }
+      ],
+      "featured": true,
+      "badge_zh": "官方旗舰全景包",
+      "badge_en": "Flagship Complete Pack",
+      "qtype_counts": {
+        "open": 825,
+        "mcq": 12,
+        "multi_choice": 10,
+        "fill_blank": 6,
+        "spot_bug": 8,
+        "code": 4,
+        "coding": 46,
+        "behavioral": 68
+      },
+      "median_answer_chars": 5780,
+      "has_exhibit_count": 0,
+      "sample_questions": [
+        {
+          "short_code": "rag-001",
+          "slug": "rag-001",
+          "title": "设计日均100万查询的企业级RAG系统",
+          "topic": "七、RAG与记忆系统",
+          "qtype": "open",
+          "difficulty": 5,
+          "company": "字节跳动 / 阿里巴巴 / 腾讯（高频）",
+          "summary_one_liner": "日均 100 万查询的企业 RAG，不是「把文档塞进向量库再调一次大模型」，而是围绕权限不泄密、延迟不崩盘、成本算得清、答错能拒答搭建的分布式开卷考试流水线。",
+          "has_exhibit": false,
+          "exhibit_title": null
+        },
+        {
+          "short_code": "rag-002",
+          "slug": "rag-002",
+          "title": "设计支持流式输出的RAG系统",
+          "topic": "一、工程底子",
+          "qtype": "open",
+          "difficulty": 4,
+          "company": null,
+          "summary_one_liner": "流式 RAG 不能让总生成时长变短，但能靠「边检索边汇报进度、边生成边逐字吐出」，把用户等待的焦虑感压到几百毫秒，并在用户关页时立刻刹车省算力。",
+          "has_exhibit": false,
+          "exhibit_title": null
+        },
+        {
+          "short_code": "rag-003",
+          "slug": "rag-003",
+          "title": "设计Agent知识库更新系统",
+          "topic": "七、RAG与记忆系统",
+          "qtype": "open",
+          "difficulty": 4,
+          "company": null,
+          "summary_one_liner": "知识库更新的核心是「日常只重算改过的那一小块，大改版就旁边造座新楼验收好再一秒切门牌」，全程不停服、不丢数据、随时能秒级回滚。",
+          "has_exhibit": false,
+          "exhibit_title": null
+        }
+      ],
+      "json_bytes": 14126777,
+      "gzip_bytes": 5174789,
+      "markdown_zip_bytes": 4637326,
+      "download_json_url": "https://agent-interview.icu/bundles/ai-agent-full-979.ib-bank.json",
+      "download_markdown_url": "https://agent-interview.icu/bundles/ai-agent-full-979-markdown.zip"
+    },
+    {
+      "slug": "ai-agent-core-100",
+      "version": "2026.12.31",
+      "industry_key": "tech_ai",
+      "industry_name_zh": "AI 工程",
+      "industry_name_en": "Tech & AI Engineering",
+      "pack_id": "ai-engineering",
+      "title_zh": "核心高频 100 题冲刺包",
+      "title_en": "Core High-Frequency 100 Sprint Pack",
+      "summary_zh": "从 979 题主库按核心高频标签自动切片，覆盖 Agent / RAG / Harness / 评测高频必考，适合 2 周突击复盘。",
+      "summary_en": "Auto-sliced top high-frequency AI Agent engineering questions for focused 2-week interview sprints.",
+      "license": "CC-BY-NC-SA-4.0",
+      "author": "InterviewBuddy Curated",
+      "portal_url": "https://agent-interview.icu/questions/?collection=core100",
+      "updated_at": "2026-12-31T07:52:35Z",
+      "question_count": 100,
+      "content_sha256": "a10c1d4879adede3e504092be9cc8d844cefbd61e64a38e0f61aed0795fcf2a9",
+      "taxonomy": [
+        {
+          "key": "一、工程底子",
+          "count": 12
+        },
+        {
+          "key": "二、LLM与Agent原理",
+          "count": 16
+        },
+        {
+          "key": "三、Harness与框架选型",
+          "count": 14
+        },
+        {
+          "key": "四、评测",
+          "count": 12
+        },
+        {
+          "key": "五、线上工程化",
+          "count": 13
+        },
+        {
+          "key": "六、场景与取舍",
+          "count": 10
+        },
+        {
+          "key": "七、RAG与记忆系统",
+          "count": 11
+        },
+        {
+          "key": "八、LLM底层原理与推理",
+          "count": 6
+        },
+        {
+          "key": "九、算法与数据结构",
+          "count": 6
+        }
+      ],
+      "featured": false,
+      "badge_zh": "2 周冲刺推荐",
+      "badge_en": "Sprint Pick",
+      "qtype_counts": {
+        "open": 94,
+        "coding": 6
+      },
+      "median_answer_chars": 5920,
+      "has_exhibit_count": 0,
+      "sample_questions": [
+        {
+          "short_code": "rag-001",
+          "slug": "rag-001",
+          "title": "设计日均100万查询的企业级RAG系统",
+          "topic": "七、RAG与记忆系统",
+          "qtype": "open",
+          "difficulty": 5,
+          "company": "字节跳动 / 阿里巴巴 / 腾讯（高频）",
+          "summary_one_liner": "日均 100 万查询的企业 RAG，不是「把文档塞进向量库再调一次大模型」，而是围绕权限不泄密、延迟不崩盘、成本算得清、答错能拒答搭建的分布式开卷考试流水线。",
+          "has_exhibit": false,
+          "exhibit_title": null
+        },
+        {
+          "short_code": "rag-005",
+          "slug": "rag-005",
+          "title": "如何将RAG系统的P99延迟从2s降到300ms",
+          "topic": "七、RAG与记忆系统",
+          "qtype": "open",
+          "difficulty": 4,
+          "company": "字节跳动（真题）",
+          "summary_one_liner": "把 RAG 的 P99 从 2 秒压到 300 毫秒，第一步永远不是调参数而是拿秒表分段测量——而且必须盯紧那 1% 最慢的冷路径，因为普通缓存救不了 P99。",
+          "has_exhibit": false,
+          "exhibit_title": null
+        },
+        {
+          "short_code": "rag-010",
+          "slug": "rag-010",
+          "title": "提升GraphRAG多跳推理召回率",
+          "topic": "七、RAG与记忆系统",
+          "qtype": "open",
+          "difficulty": 4,
+          "company": "字节跳动 / 阿里巴巴（真题）",
+          "summary_one_liner": "多跳召回低通常不是检索那一步不够强，而是建图漏边、别名断链与查询失焦引发的级联损耗。",
+          "has_exhibit": false,
+          "exhibit_title": null
+        }
+      ],
+      "json_bytes": 1491123,
+      "gzip_bytes": 560998,
+      "markdown_zip_bytes": 510047,
+      "download_json_url": "https://agent-interview.icu/bundles/ai-agent-core-100.ib-bank.json",
+      "download_markdown_url": "https://agent-interview.icu/bundles/ai-agent-core-100-markdown.zip"
+    },
+    {
+      "slug": "ai-agent-coding-debug-58",
+      "version": "2026.12.31",
+      "industry_key": "tech_ai",
+      "industry_name_zh": "AI 工程",
+      "industry_name_en": "Tech & AI Engineering",
+      "pack_id": "ai-engineering",
+      "title_zh": "手撕代码与线上排错专项包（58 题）",
+      "title_en": "Agent Coding & Production Debug Pack (58 Questions)",
+      "summary_zh": "汇总 ReAct 执行器、检索重排、限流熔断、状态机手撕与 8 道真实 Agent 故障挑错题。",
+      "summary_en": "Hands-on coding implementations and real-world Agent loop spot-the-bug diagnostics.",
+      "license": "CC-BY-NC-SA-4.0",
+      "author": "InterviewBuddy Curated",
+      "portal_url": "https://agent-interview.icu/questions/?collection=coding",
+      "updated_at": "2026-12-31T07:52:35Z",
+      "question_count": 58,
+      "content_sha256": "910c553f3c9f97adac8f550757ad49b5cb954ade5d85c27d5433e5392edd8131",
+      "taxonomy": [
+        {
+          "key": "一、工程底子",
+          "count": 4
+        },
+        {
+          "key": "二、LLM与Agent原理",
+          "count": 4
+        },
+        {
+          "key": "三、Harness与框架选型",
+          "count": 4
+        },
+        {
+          "key": "四、评测",
+          "count": 3
+        },
+        {
+          "key": "六、场景与取舍",
+          "count": 1
+        },
+        {
+          "key": "七、RAG与记忆系统",
+          "count": 3
+        },
+        {
+          "key": "八、LLM底层原理与推理",
+          "count": 2
+        },
+        {
+          "key": "九、算法与数据结构",
+          "count": 37
+        }
+      ],
+      "featured": false,
+      "badge_zh": "编码与排错",
+      "badge_en": "Coding & Debug",
+      "qtype_counts": {
+        "spot_bug": 8,
+        "code": 4,
+        "coding": 46
+      },
+      "median_answer_chars": 6496,
+      "has_exhibit_count": 0,
+      "sample_questions": [
+        {
+          "short_code": "SP-384C355B2",
+          "slug": "sp-384c355b2",
+          "title": "以下 Agent 工具执行循环在工具返回错误时存在什么生产缺陷？",
+          "topic": "三、Harness与框架选型",
+          "qtype": "spot_bug",
+          "difficulty": 3,
+          "company": null,
+          "summary_one_liner": "没有异常兜底、重试上限和总预算的 Agent 循环，遇一次工具报错就会整链崩溃或烧光预算。",
+          "has_exhibit": false,
+          "exhibit_title": null
+        },
+        {
+          "short_code": "SP-FDFE0C203",
+          "slug": "sp-fdfe0c203",
+          "title": "请用 Python 实现一个带最大步数与重复工具调用检测的 Agent 执行循环 `run_agent`，当超过最大步数或检测到连续重复相同工具调用时安全终止并返回原因。",
+          "topic": "三、Harness与框架选型",
+          "qtype": "code",
+          "difficulty": 3,
+          "company": null,
+          "summary_one_liner": "给自由奔跑的 Agent 装上「总步数计步器」和「原地打转检测仪」，既不让它无限耗下去，也不让它在同一报错上死磕。",
+          "has_exhibit": false,
+          "exhibit_title": null
+        },
+        {
+          "short_code": "AI-B0919549FA",
+          "slug": "ai-b0919549fa",
+          "title": "以下 ReAct Agent 循环中，工具调用返回非法 JSON 时的处理代码存在什么生产缺陷？",
+          "topic": "二、LLM与Agent原理",
+          "qtype": "spot_bug",
+          "difficulty": 3,
+          "company": null,
+          "summary_one_liner": "模型与工具之间传递的文本是不可信数据；解析失败不能炸穿整个主循环，而要包成明确的报错观察回填，让模型修正或优雅熔断。",
+          "has_exhibit": false,
+          "exhibit_title": null
+        }
+      ],
+      "json_bytes": 802187,
+      "gzip_bytes": 290726,
+      "markdown_zip_bytes": 273430,
+      "download_json_url": "https://agent-interview.icu/bundles/ai-agent-coding-debug-58.ib-bank.json",
+      "download_markdown_url": "https://agent-interview.icu/bundles/ai-agent-coding-debug-58-markdown.zip"
+    },
+    {
+      "slug": "ai-agent-interactive-36",
+      "version": "2026.12.31",
+      "industry_key": "tech_ai",
+      "industry_name_zh": "AI 工程",
+      "industry_name_en": "Tech & AI Engineering",
+      "pack_id": "ai-engineering",
+      "title_zh": "Agent / RAG 客观互动自测包（36 题）",
+      "title_en": "Interactive Objective Self-Check Pack (36 Questions)",
+      "summary_zh": "包含单选、多选、填空与代码挑错题，支持工作台自动判分与错题本闭环沉淀。",
+      "summary_en": "Single-choice, multi-choice, fill-in-the-blank, and spot-bug drills with instant grading.",
+      "license": "CC-BY-NC-SA-4.0",
+      "author": "InterviewBuddy Curated",
+      "portal_url": "https://agent-interview.icu/questions/?collection=interactive",
+      "updated_at": "2026-12-31T07:52:35Z",
+      "question_count": 36,
+      "content_sha256": "11890c80a45f2cff530bd5e398f2d712c046951310a4e0995bf12405f4ca5f62",
+      "taxonomy": [
+        {
+          "key": "二、LLM与Agent原理",
+          "count": 11
+        },
+        {
+          "key": "三、Harness与框架选型",
+          "count": 8
+        },
+        {
+          "key": "四、评测",
+          "count": 10
+        },
+        {
+          "key": "七、RAG与记忆系统",
+          "count": 7
+        }
+      ],
+      "featured": false,
+      "badge_zh": "即时判分",
+      "badge_en": "Auto-Graded",
+      "qtype_counts": {
+        "mcq": 12,
+        "multi_choice": 10,
+        "fill_blank": 6,
+        "spot_bug": 8
+      },
+      "median_answer_chars": 4146,
+      "has_exhibit_count": 0,
+      "sample_questions": [
+        {
+          "short_code": "SP-A0BD49CB9",
+          "slug": "sp-a0bd49cb9",
+          "title": "在基于 MCP（Model Context Protocol）的工具接入架构中，Agent 主机（Host）同时连接多个 MCP Server，以下哪种设计最能兼顾工具发现的可扩展性与调用安全？",
+          "topic": "二、LLM与Agent原理",
+          "qtype": "mcq",
+          "difficulty": 3,
+          "company": null,
+          "summary_one_liner": "把多部门业务登记到统一总表、冠上部门前缀防撞名，每次派单前核对格式和门禁权限，既好扩容又防越权。",
+          "has_exhibit": false,
+          "exhibit_title": null
+        },
+        {
+          "short_code": "SP-6D1D85F79",
+          "slug": "sp-6d1d85f79",
+          "title": "关于生产级 RAG 的上下文工程，以下哪些做法是正确且常见的？",
+          "topic": "七、RAG与记忆系统",
+          "qtype": "multi_choice",
+          "difficulty": 3,
+          "company": null,
+          "summary_one_liner": "喂给模型的不是整座仓库的原始散纸，而是按结构切整齐、挑过重点、压过旧账的精装摘要包。",
+          "has_exhibit": false,
+          "exhibit_title": null
+        },
+        {
+          "short_code": "SP-11DF79683",
+          "slug": "sp-11df79683",
+          "title": "在 Agent 状态管理中，为支持多轮对话与断点恢复，通常将对话与执行轨迹持久化为 {{blank_0}}，并通过 {{blank_1}} 机制在进程重启后从最近一次成功步骤继续执行，避免重复副作用。",
+          "topic": "三、Harness与框架选型",
+          "qtype": "fill_blank",
+          "difficulty": 3,
+          "company": null,
+          "summary_one_liner": "每做完一步就拍张带编号的存档照，崩了重启后读最近一张存档接着干，绝不把扣过的款再扣一遍。",
+          "has_exhibit": false,
+          "exhibit_title": null
+        }
+      ],
+      "json_bytes": 316388,
+      "gzip_bytes": 113368,
+      "markdown_zip_bytes": 105129,
+      "download_json_url": "https://agent-interview.icu/bundles/ai-agent-interactive-36.ib-bank.json",
+      "download_markdown_url": "https://agent-interview.icu/bundles/ai-agent-interactive-36-markdown.zip"
+    },
+    {
+      "slug": "ai-agent-bigtech-real",
+      "version": "2026.12.31",
+      "industry_key": "tech_ai",
+      "industry_name_zh": "AI 工程",
+      "industry_name_en": "Tech & AI Engineering",
+      "pack_id": "ai-engineering",
+      "title_zh": "大厂社招高频真题精选（672 题）",
+      "title_en": "Big-Tech Real Interview Selection (672 Questions)",
+      "summary_zh": "已脱敏清洗的字节跳动、阿里巴巴、腾讯、商汤、英伟达、美团等一线大厂高频社招真题。",
+      "summary_en": "Sanitized real-world senior interview questions from top AI & cloud engineering teams.",
+      "license": "CC-BY-NC-SA-4.0",
+      "author": "InterviewBuddy Curated",
+      "portal_url": "https://agent-interview.icu/questions/?collection=bigtech",
+      "updated_at": "2026-12-31T07:52:35Z",
+      "question_count": 672,
+      "content_sha256": "7179adeacb2427195e8048cb6d4853fe233d8300d9c7e5a78e1f3b249e110c09",
+      "taxonomy": [
+        {
+          "key": "一、工程底子",
+          "count": 92
+        },
+        {
+          "key": "二、LLM与Agent原理",
+          "count": 90
+        },
+        {
+          "key": "三、Harness与框架选型",
+          "count": 95
+        },
+        {
+          "key": "四、评测",
+          "count": 65
+        },
+        {
+          "key": "五、线上工程化",
+          "count": 79
+        },
+        {
+          "key": "六、场景与取舍",
+          "count": 81
+        },
+        {
+          "key": "七、RAG与记忆系统",
+          "count": 93
+        },
+        {
+          "key": "八、LLM底层原理与推理",
+          "count": 43
+        },
+        {
+          "key": "九、算法与数据结构",
+          "count": 34
+        }
+      ],
+      "featured": false,
+      "badge_zh": "一线大厂",
+      "badge_en": "Big-Tech Real",
+      "qtype_counts": {
+        "open": 590,
+        "coding": 42,
+        "behavioral": 40
+      },
+      "median_answer_chars": 5802,
+      "has_exhibit_count": 0,
+      "sample_questions": [
+        {
+          "short_code": "rag-001",
+          "slug": "rag-001",
+          "title": "设计日均100万查询的企业级RAG系统",
+          "topic": "七、RAG与记忆系统",
+          "qtype": "open",
+          "difficulty": 5,
+          "company": "字节跳动 / 阿里巴巴 / 腾讯（高频）",
+          "summary_one_liner": "日均 100 万查询的企业 RAG，不是「把文档塞进向量库再调一次大模型」，而是围绕权限不泄密、延迟不崩盘、成本算得清、答错能拒答搭建的分布式开卷考试流水线。",
+          "has_exhibit": false,
+          "exhibit_title": null
+        },
+        {
+          "short_code": "rag-005",
+          "slug": "rag-005",
+          "title": "如何将RAG系统的P99延迟从2s降到300ms",
+          "topic": "七、RAG与记忆系统",
+          "qtype": "open",
+          "difficulty": 4,
+          "company": "字节跳动（真题）",
+          "summary_one_liner": "把 RAG 的 P99 从 2 秒压到 300 毫秒，第一步永远不是调参数而是拿秒表分段测量——而且必须盯紧那 1% 最慢的冷路径，因为普通缓存救不了 P99。",
+          "has_exhibit": false,
+          "exhibit_title": null
+        },
+        {
+          "short_code": "rag-009",
+          "slug": "rag-009",
+          "title": "RAG+知识图谱的更新机制与实时性保证",
+          "topic": "七、RAG与记忆系统",
+          "qtype": "open",
+          "difficulty": 3,
+          "company": "字节跳动（真题）",
+          "summary_one_liner": "RAG 加知识图谱的实时更新，本质是「离线全量定底盘、在线事件补增量、版本快照保一致」，把数据新鲜度当成可量化的 SLA 来管。",
+          "has_exhibit": false,
+          "exhibit_title": null
+        }
+      ],
+      "json_bytes": 9923862,
+      "gzip_bytes": 3637597,
+      "markdown_zip_bytes": 3257550,
+      "download_json_url": "https://agent-interview.icu/bundles/ai-agent-bigtech-real.ib-bank.json",
+      "download_markdown_url": "https://agent-interview.icu/bundles/ai-agent-bigtech-real-markdown.zip"
+    },
+    {
+      "slug": "management-consulting-case-pei",
+      "version": "2026.12.31",
+      "industry_key": "management_consulting",
+      "industry_name_zh": "管理咨询",
+      "industry_name_en": "Management Consulting",
+      "pack_id": "management-consulting",
+      "title_zh": "管理咨询 MBB / Strategy Case & PEI 实战包（14 题）",
+      "title_en": "Management Consulting Case & PEI Pack (14 Questions)",
+      "summary_zh": "覆盖 MECE 盈利诊断、市场测算 Sizing、Exhibit 商业图表解读与 PEI 领导力追问，附完整结构化评分要点。",
+      "summary_en": "MECE profitability cases, market sizing, Exhibit tables, and PEI leadership drills with structured rubrics.",
+      "license": "CC-BY-NC-SA-4.0",
+      "author": "InterviewBuddy Curated",
+      "portal_url": null,
+      "updated_at": "2026-12-31T07:52:35Z",
+      "question_count": 14,
+      "content_sha256": "a22e56ae622ab910726a8a0351d1e607b67601de718bedf839302b6d34d243b5",
+      "taxonomy": [
+        {
+          "key": "咨询基本功与 PEI",
+          "count": 9
+        },
+        {
+          "key": "商业盈利与战略 Case",
+          "count": 3
+        },
+        {
+          "key": "商业量化与 Exhibit",
+          "count": 2
+        }
+      ],
+      "featured": false,
+      "badge_zh": "含 Exhibit 图表",
+      "badge_en": "With Exhibits",
+      "qtype_counts": {
+        "case_proposal": 3,
+        "spot_bug": 2,
+        "mcq": 2,
+        "fill_blank": 1,
+        "multi_choice": 1,
+        "open": 5
+      },
+      "median_answer_chars": 142,
+      "has_exhibit_count": 5,
+      "sample_questions": [
+        {
+          "short_code": "MC-CASE-01",
+          "slug": "mc-case-01",
+          "title": "某连锁现制茶饮品牌华东区近 6 个月单店净利润同比下滑 22%，请给出 MECE 盈利诊断框架与 90 天止血落地方案。",
+          "topic": "商业盈利与战略 Case",
+          "qtype": "case_proposal",
+          "difficulty": 4,
+          "company": null,
+          "summary_one_liner": "先按单店利润=订单量×实收客单价×毛利率-固定费用做 MECE 拆解，识别出外卖占比跃升与高补贴导致实收客单价与毛利率双杀且未换来老客留存；建议立即收缩低毛利平台满减，重构外卖加价组合拳与高毛利小料连带，并将补贴重分配至直营小程序高频会员召回。",
+          "has_exhibit": true,
+          "exhibit_title": "Exhibit 1：华东区单店月均盈亏与渠道拆解对比表"
+        },
+        {
+          "short_code": "MC-CASE-02",
+          "slug": "mc-case-02",
+          "title": "某国内新能源汽车品牌计划于未来 12 个月进入东南亚 R 国市场，请评估本地 CKD 组装建厂 vs 整车进口方案并给出首年渠道布局。",
+          "topic": "商业盈利与战略 Case",
+          "qtype": "case_proposal",
+          "difficulty": 4,
+          "company": null,
+          "summary_one_liner": "通过单车关税利差（每台差 4.2 万元）测算 CKD 产线改造成本 2.4 亿元的盈亏平衡点约为 5,715 台；若首年目标销量超过 6,000 台且具备中长期出海布局，应采用 CKD 本地组装+首都圈直营树立品牌+本土龙头经销商铺网的混合进入策略，同时以保底采购协议锁定核心经销商。",
+          "has_exhibit": true,
+          "exhibit_title": "Exhibit 2：R 国市场进入方式单车经济与盈亏平衡测算表"
+        },
+        {
+          "short_code": "MC-CASE-03",
+          "slug": "mc-case-03",
+          "title": "商业尽调（Commercial DD）财务口径纠偏：请找出下方拟收购口腔连锁标的《EBITDA 核实备忘录》中最致命的估值水分陷阱。",
+          "topic": "商业量化与 Exhibit",
+          "qtype": "spot_bug",
+          "difficulty": 4,
+          "company": null,
+          "summary_one_liner": "正确选项为 A：一次性政府补贴本应从 EBITDA 中扣减而非加回，且持续扩张商业模式下新店爬坡期亏损是内生代价；卖方把两项合计 3,000 万反向加回，属于典型的商业尽调估值注水。",
+          "has_exhibit": true,
+          "exhibit_title": "Exhibit 3：拟收购口腔连锁标的《Adjusted EBITDA 核实表》（单位：万元）"
+        }
+      ],
+      "json_bytes": 38228,
+      "gzip_bytes": 14456,
+      "markdown_zip_bytes": 9821,
+      "download_json_url": "https://agent-interview.icu/bundles/management-consulting-case-pei.ib-bank.json",
+      "download_markdown_url": "https://agent-interview.icu/bundles/management-consulting-case-pei-markdown.zip"
+    }
+  ]
+}

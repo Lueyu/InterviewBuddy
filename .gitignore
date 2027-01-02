@@ -52,6 +52,8 @@ deploy/.ali-env
 
 # 公开门户构建产物（portal/content 才是源，portal/dist 由 build.mjs 生成后发布 OSS）
 portal/dist/
+portal/.cache/
+portal/assets/mermaid.min.js
 vite-dev.log
 .archify/
 .tmp/node-compile-cache/

@@ -1,0 +1,709 @@
+/* ==========================================================================
+ * interview-buddy.com/banks — Multi-Industry Shared Question Bank Hub
+ * Aligned 1:1 with Figma Page 22 (03A, 03B, 05B, 05C) & Mobile SOTA Primitives
+ * ========================================================================== */
+
+.ib-banks-page {
+  min-height: 100dvh;
+  background: var(--bg-paper);
+  color: var(--text-primary);
+}
+
+.ib-banks-main {
+  width: min(1240px, calc(100% - 64px));
+  margin-inline: auto;
+  padding: 44px 0 72px;
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+}
+
+/* ---- Hero ---- */
+.ib-banks-hero {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 24px;
+  flex-wrap: wrap;
+}
+.ib-banks-hero-copy {
+  max-width: 760px;
+}
+.ib-banks-hero h1 {
+  margin: 0 0 10px;
+  font-family: var(--font-serif);
+  font-weight: 400;
+  font-size: clamp(28px, 3.3vw, 42px);
+  line-height: 1.2;
+  letter-spacing: -0.015em;
+  color: var(--text-primary);
+}
+.ib-banks-hero p {
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.65;
+  color: var(--text-secondary);
+}
+.ib-banks-hero-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+/* ---- Degraded Snapshot Banner ---- */
+.ib-banks-degraded-banner {
+  padding: 10px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--border-strong);
+  background: var(--text-amber-bg);
+  color: var(--text-amber);
+  font-size: 13px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+/* ---- Industry Filter Bar ---- */
+.ib-banks-filter-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.ib-banks-pill-rail {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.ib-banks-pill {
+  position: relative;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 9999px;
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  font-weight: 400;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+  transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease;
+}
+.ib-banks-pill:hover {
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+.ib-banks-pill.is-active {
+  background: var(--text-primary);
+  border-color: var(--text-primary);
+  color: var(--bg-surface);
+  font-weight: 500;
+}
+.ib-banks-pill.is-muted {
+  background: var(--bg-subtle);
+  color: var(--text-muted);
+}
+.ib-banks-search {
+  height: 34px;
+  min-width: 240px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: 13px;
+}
+
+/* ---- Action Buttons (Strict 8px Radius, Uniform Row Heights) ---- */
+.ib-banks-btn {
+  position: relative;
+  height: 34px;
+  padding: 0 14px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: border-color 140ms ease, opacity 140ms ease, background-color 140ms ease;
+}
+.ib-banks-btn:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+.ib-banks-btn-primary {
+  background: var(--text-primary);
+  border-color: var(--text-primary);
+  color: var(--bg-surface);
+}
+.ib-banks-btn-primary:hover:not(:disabled) {
+  opacity: 0.9;
+}
+.ib-banks-btn-secondary {
+  background: var(--bg-surface);
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+.ib-banks-btn-secondary:hover:not(:disabled) {
+  background: var(--bg-subtle);
+}
+.ib-banks-btn-ghost {
+  background: transparent;
+  border-color: transparent;
+  color: var(--text-accent);
+  padding-inline: 8px;
+}
+.ib-banks-btn-ghost:hover:not(:disabled) {
+  text-decoration: underline;
+}
+.ib-banks-btn-lg {
+  height: 40px;
+  padding: 0 18px;
+  font-size: 13.5px;
+}
+
+/* ---- Flagship Featured Pack Card ---- */
+.ib-banks-flagship {
+  padding: 28px 32px;
+  border-radius: 12px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 268px;
+  gap: 32px;
+  align-items: center;
+}
+.ib-banks-meta-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+.ib-banks-tag {
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  font-weight: 500;
+}
+.ib-banks-mono-meta {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.ib-banks-flagship h2 {
+  margin: 0 0 10px;
+  font-family: var(--font-serif);
+  font-weight: 500;
+  font-size: clamp(21px, 2.2vw, 26px);
+  line-height: 1.3;
+}
+.ib-banks-flagship p {
+  margin: 0 0 14px;
+  font-size: 14px;
+  line-height: 1.65;
+  color: var(--text-secondary);
+}
+.ib-banks-stats-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+.ib-banks-stats-row strong {
+  font-family: var(--font-mono);
+  font-weight: 500;
+  color: var(--text-primary);
+  margin-right: 4px;
+}
+.ib-banks-flagship-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.ib-banks-flagship-actions .ib-banks-btn {
+  width: 100%;
+}
+
+/* ---- Curated 2-Column Pack Grid ---- */
+.ib-banks-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+}
+.ib-banks-card {
+  padding: 22px 24px;
+  border-radius: 12px;
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-surface);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.ib-banks-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.ib-banks-card h3 {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-weight: 500;
+  font-size: 19px;
+  line-height: 1.35;
+}
+.ib-banks-card-desc {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.6;
+  color: var(--text-secondary);
+  flex: 1;
+}
+.ib-banks-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-top: 4px;
+}
+
+/* ---- Inline Expanded Pack Preview (Zero Nested Modals!) ---- */
+.ib-banks-inline-preview {
+  padding: 20px 24px;
+  border-radius: 12px;
+  border: 1px solid var(--border-strong);
+  background: var(--stage-amber);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.ib-banks-preview-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.ib-banks-preview-head h3 {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: 17px;
+  font-weight: 500;
+}
+.ib-banks-sha-pill {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--text-online);
+}
+.ib-banks-subset-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.ib-banks-subset-btn {
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-size: 12px;
+  cursor: pointer;
+}
+.ib-banks-subset-btn.is-selected {
+  background: var(--text-primary);
+  border-color: var(--text-primary);
+  color: var(--bg-surface);
+  font-weight: 500;
+}
+:root[data-ib-theme='night'] .ib-banks-subset-btn.is-selected,
+:root[data-theme='dark'] .ib-banks-subset-btn.is-selected {
+  background: rgba(122, 176, 199, 0.16);
+  border-color: var(--text-accent);
+  color: var(--text-primary);
+}
+.ib-banks-samples {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+}
+.ib-banks-sample-row {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.ib-banks-sample-code {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+.ib-banks-preview-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+/* ---- Community Open Industry Empty Notice ---- */
+.ib-banks-community-empty {
+  padding: 24px 28px;
+  border-radius: 12px;
+  border: 1px dashed var(--border-strong);
+  background: var(--bg-surface);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  flex-wrap: wrap;
+}
+.ib-banks-community-empty h3 {
+  margin: 0 0 6px;
+  font-family: var(--font-serif);
+  font-size: 18px;
+  font-weight: 500;
+}
+.ib-banks-community-empty p {
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--text-secondary);
+}
+
+/* ---- BYO-AI Industry Prompt Generator Card ---- */
+.ib-byo-ai-card {
+  padding: 24px 28px;
+  border-radius: 12px;
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-surface);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.ib-byo-ai-card.is-compact {
+  padding: 16px 18px;
+  background: var(--bg-canvas);
+}
+.ib-byo-ai-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.ib-byo-ai-head h3 {
+  margin: 0 0 6px;
+  font-family: var(--font-serif);
+  font-size: 19px;
+  font-weight: 500;
+}
+.ib-byo-ai-card.is-compact .ib-byo-ai-head h3 {
+  font-size: 15.5px;
+}
+.ib-byo-ai-head p {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.6;
+  color: var(--text-secondary);
+}
+.ib-byo-ai-steps {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  background: var(--bg-subtle);
+  font-size: 12px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+.ib-byo-ai-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.ib-byo-ai-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 180px;
+  gap: 12px;
+}
+.ib-byo-ai-card.is-compact .ib-byo-ai-fields {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 132px;
+  gap: 10px;
+}
+.ib-byo-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+.ib-byo-field input,
+.ib-byo-field select {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-canvas);
+  color: var(--text-primary);
+  font-size: 13.5px;
+}
+.ib-byo-ai-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.ib-byo-ai-preview {
+  margin: 0;
+  padding: 14px 16px;
+  border-radius: 10px;
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-canvas);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.6;
+  max-height: 280px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+/* ---- Opaque Hub Import Sheet (Single Layer, Zero Bleed-Through) ---- */
+.ib-banks-sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 95;
+  background: rgba(20, 19, 17, 0.56);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+.ib-banks-sheet {
+  width: min(560px, 100%);
+  max-height: 86dvh;
+  overflow-y: auto;
+  padding: 24px 26px;
+  border-radius: 14px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-modal);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.ib-banks-sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.ib-banks-sheet-head h2 {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: 20px;
+  font-weight: 500;
+}
+.ib-banks-progress-box {
+  padding: 14px 16px;
+  border-radius: 10px;
+  background: var(--stage-celadon);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+}
+.ib-banks-progress-bar {
+  height: 6px;
+  border-radius: 9999px;
+  background: var(--bg-subtle);
+  overflow: hidden;
+}
+.ib-banks-progress-fill {
+  height: 100%;
+  background: var(--text-online);
+  transition: width 180ms ease;
+}
+
+/* ---- Community Footer Strip ---- */
+.ib-banks-footer-strip {
+  padding: 18px 22px;
+  border-radius: 12px;
+  background: var(--bg-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.ib-banks-cli-chip {
+  padding: 7px 12px;
+  border-radius: 8px;
+  background: var(--bg-code);
+  color: #ECE7DF;
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+/* ---- Responsive Mobile SOTA (360x680 Android & 390x700 iPhone — Zero <=360px Collapse!) ---- */
+@media (max-width: 1040px) {
+  .ib-banks-flagship {
+    grid-template-columns: 1fr;
+    gap: 18px;
+  }
+  .ib-banks-grid {
+    grid-template-columns: 1fr;
+  }
+  .ib-byo-ai-fields {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 768px) {
+  .ib-banks-main {
+    width: calc(100% - 28px);
+    padding: 12px 0 40px;
+    gap: 14px;
+  }
+  .ib-banks-hero {
+    display: none;
+  }
+  .ib-banks-filter-bar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+  .ib-banks-pill-rail {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding-block: 6px;
+    margin-block: -6px;
+    gap: 6px;
+  }
+  .ib-banks-pill-rail::-webkit-scrollbar {
+    display: none;
+  }
+  .ib-banks-pill {
+    height: 28px;
+    padding: 0 11px;
+    font-size: 12px;
+    flex-shrink: 0;
+  }
+  .ib-banks-pill::after {
+    content: "";
+    position: absolute;
+    inset-block: -9px;
+    inset-inline: -2px;
+  }
+  .ib-banks-search {
+    display: none;
+  }
+  .ib-banks-flagship {
+    padding: 14px;
+    gap: 12px;
+  }
+  .ib-banks-flagship h2 {
+    font-size: 17px;
+    margin-bottom: 6px;
+  }
+  .ib-banks-flagship p {
+    font-size: 12.5px;
+    margin-bottom: 8px;
+  }
+  .ib-banks-flagship-actions {
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .ib-banks-flagship-actions .ib-banks-btn-primary {
+    flex: 1 0 100%;
+    width: 100%;
+    height: 34px;
+    font-size: 12.5px;
+  }
+  .ib-banks-flagship-actions .ib-banks-btn-secondary {
+    flex: 1 1 calc(50% - 4px);
+    width: auto;
+    height: 34px;
+    padding-inline: 8px;
+    font-size: 11.5px;
+  }
+  .ib-banks-flagship-actions .ib-banks-btn-ghost {
+    width: 100%;
+    justify-content: flex-start;
+    padding-left: 0;
+    height: 28px;
+    font-size: 12px;
+  }
+  .ib-banks-flagship-actions .ib-banks-btn-ghost::after {
+    inset-block: -9px;
+  }
+  .ib-banks-card {
+    padding: 14px;
+    gap: 8px;
+  }
+  .ib-banks-card h3 {
+    font-size: 16px;
+  }
+  .ib-banks-card-desc {
+    font-size: 12.5px;
+  }
+  .ib-banks-btn {
+    height: 34px;
+    padding: 0 12px;
+    font-size: 12.5px;
+  }
+  .ib-banks-btn::after {
+    content: "";
+    position: absolute;
+    inset-block: -6px;
+    inset-inline: -2px;
+  }
+  .ib-byo-field input,
+  .ib-byo-field select {
+    font-size: 16px;
+  }
+  .ib-banks-sheet-backdrop {
+    align-items: flex-end;
+    padding: 0;
+  }
+  .ib-banks-sheet {
+    width: 100%;
+    max-height: 88dvh;
+    border-bottom-left-radius: 0;
+    border-bottom-right-radius: 0;
+    padding: 18px 16px 24px;
+  }
+}

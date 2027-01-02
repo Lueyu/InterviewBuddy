@@ -6,6 +6,7 @@ import WorkspaceLogin, { useWorkspaceSession } from './components/WorkspaceLogin
 import { WorkspacePodcastPlayer } from './podcasts/PodcastPlayer';
 import DocsCenterPage from './public/DocsCenterPage';
 import PublicLandingPage from './public/PublicLandingPage';
+import BanksHubPage from './public/banks/BanksHubPage';
 import { isZeroCostPublicRoute } from './public/editorialTheme';
 import { AppQueryProvider } from './query/client';
 
@@ -66,6 +67,15 @@ function RoutedAppSwitch() {
         <Route path="/docs" element={<DocsCenterPage />} />
         <Route path="/docs/:slug" element={<DocsCenterPage />} />
         <Route path="/docs/*" element={<DocsCenterPage />} />
+      </Routes>
+    );
+  }
+
+  if (location.pathname === '/banks' || location.pathname.startsWith('/banks/')) {
+    return (
+      <Routes>
+        <Route path="/banks" element={<BanksHubPage />} />
+        <Route path="/banks/*" element={<BanksHubPage />} />
       </Routes>
     );
   }
